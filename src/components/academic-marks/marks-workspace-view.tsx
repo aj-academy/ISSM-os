@@ -307,7 +307,7 @@ export function MarksWorkspaceView({
         ) : null}
       </div>
 
-      <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+      <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
         <table className="min-w-[880px] w-full border-collapse text-left text-[13px]">
           <thead className="sticky top-0 bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
             <tr>

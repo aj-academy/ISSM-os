@@ -93,7 +93,7 @@ export function OperationalQueueWorkspace({
 
       <AdmissionsFilterBar>
         {universities ? (
-          <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[12rem] flex-1">
+          <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1">
             <select
               id="awardingUniversityId"
               className={admissionsControlClassName}

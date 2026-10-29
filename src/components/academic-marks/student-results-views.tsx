@@ -82,7 +82,7 @@ export function StudentResultsListView({
       <p className="text-[13px] text-[var(--issm-muted)]">
         Published assessment results for your student record.
       </p>
-      <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+      <div className="issm-table-scroll hidden rounded-md border border-[var(--issm-line)] bg-white md:block">
         <table className="min-w-[820px] w-full border-collapse text-left text-[13px]">
           <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
             <tr>
@@ -125,6 +125,47 @@ export function StudentResultsListView({
           </tbody>
         </table>
       </div>
+
+      <ul className="space-y-2 md:hidden" aria-label="Published results">
+        {items.map((item) => (
+          <li
+            key={item.assessmentId}
+            className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <p className="min-w-0 text-[14px] font-semibold text-[var(--issm-ink)]">{item.title}</p>
+              <span className="shrink-0 text-[12px] font-semibold text-[var(--issm-muted)]">
+                {markEntryStatusLabel(item.entryStatus)}
+              </span>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
+              <dt className="text-[var(--issm-muted)]">Type</dt>
+              <dd>{typeLabel(item.assessmentType)}</dd>
+              <dt className="text-[var(--issm-muted)]">Subject</dt>
+              <dd>{item.subjectLabel}</dd>
+              <dt className="text-[var(--issm-muted)]">Date</dt>
+              <dd>{formatDate(item.startsAt)}</dd>
+              <dt className="text-[var(--issm-muted)]">Marks</dt>
+              <dd>
+                {formatStudentResultDisplay(
+                  item.entryStatus,
+                  item.marksObtained,
+                  item.maximumMarks,
+                )}
+              </dd>
+            </dl>
+            <div className="flex justify-end">
+              <AcademicIconAction
+                label={`View ${item.title}`}
+                icon="view"
+                data-action="VIEW"
+                className="issm-touch"
+                onClick={() => setSelected(item)}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
 
       {selected ? (
         <AcademicsLargeModal title={selected.title} onClose={() => setSelected(null)}>

@@ -27,7 +27,7 @@ export default async function PublicAdmissionFormPage({
   if (!form) notFound();
 
   return (
-    <main className="relative min-h-screen overflow-x-hidden bg-[#faf7f8]">
+    <main className="relative min-h-screen min-w-0 overflow-x-hidden bg-[#faf7f8]">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[linear-gradient(135deg,#e81848_0%,#c4123c_42%,#7a0f2c_100%)]"

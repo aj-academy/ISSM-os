@@ -227,6 +227,61 @@ export function DriveWorkspace({
         ) : null}
 
         {rows.length > 0 ? (
+          <>
+            <ul className="m-0 min-w-0 list-none space-y-3 p-0 min-[1025px]:hidden">
+              {rows.map((row) => {
+                const driveStatus = String(row.status) as PlacementDriveStatus;
+                const audience = String(row.application_audience ?? "RESTRICTED");
+                const method = String(row.application_method ?? "ISSM");
+                return (
+                  <li
+                    key={String(row.id)}
+                    className="min-w-0 rounded-lg border border-[#E5E7EB] bg-white p-3"
+                  >
+                    <p className="m-0 text-sm font-semibold text-[#102A43]">{companyLabel(row)}</p>
+                    <p className="m-0 mt-0.5 text-sm text-[#102A43]">{String(row.job_role)}</p>
+                    <p className="m-0 mt-0.5 text-xs text-[var(--issm-muted)]">
+                      {placementReadableLabel(String(row.title))}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <PlacementDriveStatusBadge status={driveStatus} />
+                      <PlacementAudienceBadge audience={audience} />
+                      <PlacementApplicationMethodBadge method={method} />
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <dt className="text-[var(--issm-muted)]">Deadline</dt>
+                        <dd className="m-0">
+                          {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[var(--issm-muted)]">Drive date</dt>
+                        <dd className="m-0">
+                          {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3">
+                      <DriveActions
+                        layout="wrap"
+                        row={row}
+                        basePath={basePath}
+                        onEdit={() => {
+                          setNotice(null);
+                          setModal({ mode: "edit", row });
+                        }}
+                        onSchedule={() => {
+                          setNotice(null);
+                          setModal({ mode: "schedule", row });
+                        }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden min-w-0 min-[1025px]:block">
           <PlacementTable minWidth={1280} className="[&_table]:table-fixed">
             <colgroup>
               <col className="w-[13rem]" />
@@ -317,6 +372,8 @@ export function DriveWorkspace({
               })}
             </tbody>
           </PlacementTable>
+            </div>
+          </>
         ) : null}
 
         <div className="px-1">
@@ -415,17 +472,25 @@ function DriveActions({
   basePath,
   onEdit,
   onSchedule,
+  layout = "row",
 }: {
   row: Row;
   basePath: string;
   onEdit: () => void;
   onSchedule: () => void;
+  layout?: "row" | "wrap";
 }) {
   const status = String(row.status) as PlacementDriveStatus;
   const id = String(row.id);
 
   return (
-    <div className={DRIVE_ROW_ACTIONS}>
+    <div
+      className={
+        layout === "wrap"
+          ? "flex flex-wrap items-center gap-2 [&_a]:h-11 [&_button]:h-11"
+          : DRIVE_ROW_ACTIONS
+      }
+    >
       <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
         <Link href={`${basePath}/${id}`}>Manage</Link>
       </Button>

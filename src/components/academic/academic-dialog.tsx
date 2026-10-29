@@ -110,7 +110,7 @@ export function AcademicDialog({
             type="button"
             aria-label="Close"
             onClick={requestClose}
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[var(--issm-muted)] transition-colors hover:bg-accent hover:text-[var(--issm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="issm-touch flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[var(--issm-muted)] transition-colors hover:bg-accent hover:text-[var(--issm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>

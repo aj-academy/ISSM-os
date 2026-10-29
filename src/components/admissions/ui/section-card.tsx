@@ -68,7 +68,7 @@ export function AdmissionsFilterBar({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/70 p-2.5",
+        "grid w-full min-w-0 grid-cols-1 items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/70 p-2.5 sm:flex sm:flex-wrap",
         className,
       )}
     >
@@ -85,19 +85,30 @@ export function AdmissionsDataTable({
   children,
   className,
   stickyHeader = false,
+  cards,
 }: {
   children: ReactNode;
   className?: string;
   stickyHeader?: boolean;
+  /**
+   * Record list shown below 1025px. The desktop table is unchanged at that width and above.
+   * Pass `<li>` elements; this component supplies the list.
+   */
+  cards?: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "issm-table-wrap overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]",
-        stickyHeader && "issm-adm-table-sticky max-h-[min(70vh,40rem)] overflow-y-auto",
-        className,
-      )}
-    >
+    <>
+      {cards ? (
+        <ul className="m-0 min-w-0 list-none space-y-2 p-0 min-[1025px]:hidden">{cards}</ul>
+      ) : null}
+      <div
+        className={cn(
+          "issm-table-wrap min-w-0 max-w-full overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)] max-[1024px]:[contain:inline-size]",
+          cards && "hidden min-[1025px]:block",
+          stickyHeader && "issm-adm-table-sticky max-h-[min(70vh,40rem)] overflow-y-auto",
+          className,
+        )}
+      >
       <table
         className={cn(
           "w-full min-w-[640px] border-collapse text-left text-[12px] leading-snug",
@@ -113,5 +124,6 @@ export function AdmissionsDataTable({
         {children}
       </table>
     </div>
+    </>
   );
 }

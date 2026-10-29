@@ -101,7 +101,7 @@ export function OffersWorkspace({
       </div>
 
       <AdmissionsFilterBar>
-        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[12rem] flex-1">
+        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1">
           <select
             id="awardingUniversityId"
             className={admissionsControlClassName}
@@ -168,7 +168,7 @@ export function OffersWorkspace({
           name="search"
           defaultValue={search ?? ""}
           placeholder="Search offer, applicant, application"
-          className="h-10 min-w-[16rem] flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm"
+          className="h-11 min-w-0 w-full flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm sm:h-10 sm:min-w-[16rem]"
         />
         <Button type="submit" variant="outline">
           Search

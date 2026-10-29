@@ -175,24 +175,24 @@ export function SuperAdminAuditWorkspace({
           className="w-full max-w-md"
         />
         <div className="flex flex-wrap gap-2 text-sm">
-          <label className="flex items-center gap-2">
+          <label className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <span className="text-muted-foreground">From</span>
             <input
               type="date"
               value={from}
               aria-label="From date"
               onChange={(event) => updateParams({ from: event.target.value })}
-              className="h-9 rounded-md border border-[var(--issm-line)] bg-white px-2"
+              className="h-11 w-full min-w-0 max-w-full rounded-md border border-[var(--issm-line)] bg-white px-2 sm:h-9 sm:w-auto"
             />
           </label>
-          <label className="flex items-center gap-2">
+          <label className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <span className="text-muted-foreground">To</span>
             <input
               type="date"
               value={to}
               aria-label="To date"
               onChange={(event) => updateParams({ to: event.target.value })}
-              className="h-9 rounded-md border border-[var(--issm-line)] bg-white px-2"
+              className="h-11 w-full min-w-0 max-w-full rounded-md border border-[var(--issm-line)] bg-white px-2 sm:h-9 sm:w-auto"
             />
           </label>
         </div>
@@ -206,7 +206,7 @@ export function SuperAdminAuditWorkspace({
 
       {initial.items.length > 0 ? (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden min-w-0 max-w-full overflow-x-auto min-[1025px]:block">
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--issm-line)]">
@@ -309,7 +309,7 @@ export function SuperAdminAuditWorkspace({
             </table>
           </div>
 
-          <ul className="space-y-3 md:hidden">
+          <ul className="min-w-0 space-y-3 min-[1025px]:hidden">
             {initial.items.map((row) => (
               <li
                 key={row.id}

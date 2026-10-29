@@ -30,13 +30,13 @@ export default async function VendorDashboardPage({
         <div className="flex flex-wrap gap-2">
           <Link
             href="/vendor/leads/new"
-            className="rounded-md bg-[var(--issm-navy)] px-4 py-2 text-sm font-semibold text-white no-underline"
+            className="inline-flex h-11 items-center rounded-md bg-[var(--issm-navy)] px-4 text-sm font-semibold text-white no-underline"
           >
             Add Lead
           </Link>
           <Link
             href="/vendor/import"
-            className="rounded-md border border-[#d7e0ea] bg-white px-4 py-2 text-sm font-semibold text-[var(--issm-navy)] no-underline"
+            className="inline-flex h-11 items-center rounded-md border border-[#d7e0ea] bg-white px-4 text-sm font-semibold text-[var(--issm-navy)] no-underline"
           >
             Bulk Upload
           </Link>
@@ -55,11 +55,11 @@ export default async function VendorDashboardPage({
         ) : (
           <ul className="mt-3 space-y-2">
             {data.recentSubmissions.map((row) => (
-              <li key={row.id} className="flex items-center justify-between gap-2 text-sm">
-                <Link href={`/vendor/leads/${row.id}`} className="font-semibold no-underline">
+              <li key={row.id} className="flex min-w-0 items-center justify-between gap-2 text-sm">
+                <Link href={`/vendor/leads/${row.id}`} className="min-w-0 truncate font-semibold no-underline">
                   {row.candidateName}
                 </Link>
-                <span className="text-xs text-[var(--issm-muted)]">
+                <span className="shrink-0 text-xs text-[var(--issm-muted)]">
                   {vendorFacingMilestoneLabel(toVendorFacingMilestone(row.vendorStatus))}
                 </span>
               </li>

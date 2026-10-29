@@ -89,7 +89,7 @@ export function WeekCalendarGrid({
   }, [weekStart]);
 
   return (
-    <div className="overflow-x-auto rounded-md border border-[var(--issm-line)]">
+    <div className="issm-table-scroll rounded-md border border-[var(--issm-line)]">
       <div
         className="grid min-w-[720px]"
         style={{

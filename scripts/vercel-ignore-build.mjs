@@ -4,17 +4,22 @@
  * Exit 0 = skip deployment; exit 1 = build.
  *
  * Policy: keep production `main` builds, and allow preview builds only for the
- * active Admissions UI reconstruction branch (and its PR commits). All other
+ * active Admissions UI reconstruction branch (and its PR commits) plus the
+ * Mobile + PWA integration branch while VERCEL_ENV is preview. All other
  * branches remain ignored so we do not broadly re-enable every feature preview.
  *
  * See docs/VERCEL_ENVIRONMENTS.md (previews historically disabled).
  */
 const ref = process.env.VERCEL_GIT_COMMIT_REF || "";
+const vercelEnv = process.env.VERCEL_ENV || "";
 
-const allow =
+const approvedBranch =
   ref === "main" ||
   ref === "feature/issm-institutional-branding" ||
   ref === "cursor/admissions-ui-ux-reconstruction-4ffe" ||
   ref.startsWith("cursor/admissions-ui-ux-reconstruction-");
 
-process.exit(allow ? 1 : 0);
+const integrationPreview =
+  vercelEnv === "preview" && ref === "integration/pre-handover-mobile-pwa";
+
+process.exit(approvedBranch || integrationPreview ? 1 : 0);

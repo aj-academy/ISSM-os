@@ -34,7 +34,7 @@ export default async function StudentApplyPage({
   }
 
   return (
-    <main className="min-h-screen bg-background">
+    <main className="min-h-screen min-w-0 overflow-x-hidden bg-background">
       <div className="mx-auto max-w-2xl px-4 py-10">
         <IssmLogo variant="login" className="mb-6 max-w-[220px]" />
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">Complete your application</h1>

@@ -384,9 +384,13 @@ function IssmAppShellInner({
   }
 
   const effectiveCollapsed = admissionsShell && sidebarCollapsed;
+  /** Desktop collapse must not shrink the mobile drawer; expand labels while open. */
+  const drawerExpanded = navOpen;
+  const academicsNavCollapsed = academicsCollapsed && !drawerExpanded;
+  const placementsNavCollapsed = placementsCollapsed && !drawerExpanded;
 
   useEffect(() => {
-    if (!admissionsShell || !navOpen) return;
+    if (!navOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function onKey(event: KeyboardEvent) {
@@ -397,11 +401,32 @@ function IssmAppShellInner({
       document.body.style.overflow = previous;
       window.removeEventListener("keydown", onKey);
     };
-  }, [admissionsShell, navOpen]);
+  }, [navOpen]);
 
   function toggleSidebarCollapsed() {
     setSidebarCollapsed(!sidebarCollapsed);
   }
+
+  function closeNav() {
+    setNavOpen(false);
+  }
+
+  function toggleNav() {
+    setNavOpen((open) => !open);
+  }
+
+  const navToggleButton = (
+    <button
+      type="button"
+      className="issm-nav-toggle"
+      aria-expanded={navOpen}
+      aria-controls={navId}
+      aria-label={navOpen ? "Close navigation" : "Open navigation"}
+      onClick={toggleNav}
+    >
+      <Menu className="h-4 w-4" aria-hidden />
+    </button>
+  );
 
   const institutionText = resolvedInstitutionLabel
     ? resolvedInstitutionShortName
@@ -434,16 +459,14 @@ function IssmAppShellInner({
           </div>
         )}
       </div>
-      {admissionsShell ? (
-        <button
-          type="button"
-          className="issm-drawer-close"
-          aria-label="Close navigation"
-          onClick={() => setNavOpen(false)}
-        >
-          <X className="h-4 w-4" aria-hidden />
-        </button>
-      ) : null}
+      <button
+        type="button"
+        className="issm-drawer-close"
+        aria-label="Close navigation"
+        onClick={closeNav}
+      >
+        <X className="h-4 w-4" aria-hidden />
+      </button>
     </div>
   );
 
@@ -455,12 +478,12 @@ function IssmAppShellInner({
         effectiveCollapsed || placementsCollapsed || academicsCollapsed ? "true" : "false"
       }
     >
-      {admissionsShell && navOpen ? (
+      {navOpen ? (
         <button
           type="button"
           className="issm-nav-backdrop"
           aria-label="Close navigation"
-          onClick={() => setNavOpen(false)}
+          onClick={closeNav}
         />
       ) : null}
       <aside id={navId} className="issm-sidebar scrollbar-hidden">
@@ -518,8 +541,9 @@ function IssmAppShellInner({
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={academicsCollapsed}
+                collapsed={academicsNavCollapsed}
                 accordionGroups
+                onNavigate={closeNav}
               />
             </Suspense>
           </AcademicsSidebarScrollRegion>
@@ -535,16 +559,21 @@ function IssmAppShellInner({
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={placementsCollapsed || (effectiveCollapsed && !navOpen)}
+                collapsed={placementsNavCollapsed || (effectiveCollapsed && !drawerExpanded)}
                 accordionGroups={admissionsShell || placementsShell}
                 exclusiveGroups={admissionsShell}
-                onNavigate={() => setNavOpen(false)}
+                onNavigate={closeNav}
               />
             </Suspense>
           </div>
         )}
         <div className="issm-side-user">
-          {placementsCollapsed || academicsCollapsed ? null : !(effectiveCollapsed && !navOpen) ? (
+          {!drawerExpanded && (placementsCollapsed || academicsCollapsed) ? null : effectiveCollapsed &&
+            !drawerExpanded ? (
+            <b className="text-[10px]" title={`${userName} · ${roleLabel}`}>
+              {userName.slice(0, 1).toUpperCase()}
+            </b>
+          ) : (
             <>
               <b className="block truncate text-[11px]">{userName}</b>
               <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
@@ -552,17 +581,12 @@ function IssmAppShellInner({
                 <small className="mb-2 block truncate text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
               ) : null}
             </>
-          ) : (
-            <b className="text-[10px]" title={`${userName} · ${roleLabel}`}>
-              {userName.slice(0, 1).toUpperCase()}
-            </b>
           )}
           {academicAdminChrome || admissionsShell ? (
             <SignOutButton
               compact={
-                placementsCollapsed ||
-                academicsCollapsed ||
-                (admissionsShell && effectiveCollapsed && !navOpen)
+                (!drawerExpanded && (placementsCollapsed || academicsCollapsed)) ||
+                (admissionsShell && effectiveCollapsed && !drawerExpanded)
               }
             />
           ) : null}
@@ -571,27 +595,34 @@ function IssmAppShellInner({
       <div className="issm-main min-w-0">
         {academicAdminChrome && showCampusViewingBadge && indicatorName ? (
           <div
-            className="flex shrink-0 items-center justify-end border-b border-[var(--issm-line)] bg-white px-4 py-2"
+            className="issm-campus-indicator flex shrink-0 items-center justify-end border-b border-[var(--issm-line)] bg-white px-4 py-2"
             data-testid="campus-indicator"
           >
             <CampusViewingBadge name={indicatorName} />
           </div>
         ) : null}
+        {academicAdminChrome ? (
+          <header className="issm-mobile-topbar">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {navToggleButton}
+              <div className="min-w-0 flex-1">
+                <p className="m-0 truncate text-sm font-bold text-[var(--issm-ink)]">{resolvedTitle}</p>
+                {resolvedSubtitle ? (
+                  <small className="block truncate text-[10px] text-[var(--issm-muted)]">
+                    {resolvedSubtitle}
+                  </small>
+                ) : null}
+              </div>
+            </div>
+            {showCampusViewingBadge && indicatorName ? (
+              <CampusViewingBadge name={indicatorName} />
+            ) : null}
+          </header>
+        ) : null}
         {academicAdminChrome ? null : (
           <header className="issm-topbar">
             <div className="flex min-w-0 flex-1 items-start gap-2">
-              {admissionsShell ? (
-                <button
-                  type="button"
-                  className="issm-nav-toggle"
-                  aria-expanded={navOpen}
-                  aria-controls={navId}
-                  aria-label={navOpen ? "Close navigation" : "Open navigation"}
-                  onClick={() => setNavOpen((open) => !open)}
-                >
-                  <Menu className="h-4 w-4" aria-hidden />
-                </button>
-              ) : null}
+              {navToggleButton}
               <div className="min-w-0 flex-1">
                 {resolvedBreadcrumbs && resolvedBreadcrumbs.length > 0 ? (
                   <nav aria-label="Breadcrumb" className="issm-breadcrumb mb-0.5">

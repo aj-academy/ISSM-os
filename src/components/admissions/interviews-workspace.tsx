@@ -79,7 +79,7 @@ export function InterviewsWorkspace({
         <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
         <AdmissionsFilterBar>
           {universities ? (
-            <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[12rem] flex-1">
+            <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1">
               <select
                 id="awardingUniversityId"
                 className={admissionsControlClassName}
@@ -146,7 +146,53 @@ export function InterviewsWorkspace({
             description="Try a different filter or schedule interviews from an application."
           />
         ) : (
-          <AdmissionsDataTable>
+          <AdmissionsDataTable
+            cards={interviews.map((interview) => (
+              <li key={interview.id} className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3">
+                <p className="m-0 text-sm font-semibold">{interview.applicant_name || "Applicant"}</p>
+                <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
+                  {interview.application_number ?? "—"}
+                </p>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                  <div>
+                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Round</dt>
+                    <dd className="m-0">{interview.round_name ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Type</dt>
+                    <dd className="m-0">
+                      {interview.interview_type
+                        ? ADMISSION_INTERVIEW_TYPE_LABELS[interview.interview_type]
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">When</dt>
+                    <dd className="m-0">{formatDateTime(interview.scheduled_at)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Score</dt>
+                    <dd className="m-0">{interview.final_score ?? "—"}</dd>
+                  </div>
+                </dl>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <AdmissionsStatusBadge
+                    domain="interview"
+                    value={interview.status}
+                    tone={toneForInterviewStatus(interview.status)}
+                  />
+                  <span className="text-xs text-[var(--issm-muted)]">
+                    {interview.final_recommendation
+                      ? ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS[interview.final_recommendation]
+                      : "No recommendation"}
+                  </span>
+                </div>
+                <Button asChild size="sm" variant="outline" className="mt-3 h-11">
+                  <Link href={`/admissions/interviews/${interview.id}`}>Open</Link>
+                </Button>
+              </li>
+            ))}
+          >
             <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>
                 <th className="px-2 py-2 font-semibold">Applicant</th>

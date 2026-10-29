@@ -21,13 +21,13 @@ export function VendorDateFilter({
   to?: string | null;
 }) {
   return (
-    <form method="get" action={action} className="flex flex-wrap items-end gap-2">
-      <label className="text-xs font-semibold">
+    <form method="get" action={action} className="grid min-w-0 grid-cols-1 items-end gap-2 sm:flex sm:flex-wrap">
+      <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold">
         Period
         <select
           name="preset"
           defaultValue={preset}
-          className="ml-2 h-9 rounded-md border border-[#d7e0ea] bg-white px-2"
+          className="h-11 w-full min-w-0 rounded-md border border-[#d7e0ea] bg-white px-2 sm:h-9 sm:w-auto"
         >
           {PRESETS.map((p) => (
             <option key={p.value} value={p.value}>
@@ -36,27 +36,27 @@ export function VendorDateFilter({
           ))}
         </select>
       </label>
-      <label className="text-xs font-semibold">
+      <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold">
         From
         <input
           type="date"
           name="from"
           defaultValue={from?.slice(0, 10) ?? ""}
-          className="ml-2 h-9 rounded-md border border-[#d7e0ea] bg-white px-2"
+          className="h-11 w-full min-w-0 max-w-full rounded-md border border-[#d7e0ea] bg-white px-2 sm:h-9 sm:w-auto"
         />
       </label>
-      <label className="text-xs font-semibold">
+      <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold">
         To
         <input
           type="date"
           name="to"
           defaultValue={to?.slice(0, 10) ?? ""}
-          className="ml-2 h-9 rounded-md border border-[#d7e0ea] bg-white px-2"
+          className="h-11 w-full min-w-0 max-w-full rounded-md border border-[#d7e0ea] bg-white px-2 sm:h-9 sm:w-auto"
         />
       </label>
       <button
         type="submit"
-        className="h-9 rounded-md bg-[var(--issm-navy)] px-3 text-xs font-semibold text-white"
+        className="inline-flex h-11 items-center justify-center rounded-md bg-[var(--issm-navy)] px-3 text-xs font-semibold text-white sm:h-9"
       >
         Apply
       </button>

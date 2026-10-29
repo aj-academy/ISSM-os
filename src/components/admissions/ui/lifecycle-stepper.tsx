@@ -64,7 +64,10 @@ export function AdmissionsLifecycleStepper({
 }) {
   return (
     <ol
-      className={cn("flex gap-2 overflow-x-auto pb-1", className)}
+      className={cn(
+        "flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1 max-[1024px]:[contain:inline-size]",
+        className,
+      )}
       aria-label="Admission lifecycle"
     >
       {stages.map((stage, index) => {
@@ -102,11 +105,11 @@ export function AdmissionsLifecycleStepper({
         );
 
         return (
-          <li key={stage.id} className="flex min-w-[7.5rem] flex-1 flex-col gap-1.5">
+          <li key={stage.id} className="flex min-w-[7.5rem] shrink-0 flex-col gap-1.5 sm:flex-1">
             {onStageSelect ? (
               <button
                 type="button"
-                className="rounded-md p-0.5 text-left hover:bg-[var(--issm-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--issm-brand)]"
+                className="min-h-11 rounded-md p-0.5 text-left hover:bg-[var(--issm-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--issm-brand)] min-[1025px]:min-h-0"
                 onClick={() => onStageSelect(tabId)}
                 aria-label={`${stage.label}: ${STATE_LABEL[stage.state]}. Open ${stage.label} stage.`}
               >

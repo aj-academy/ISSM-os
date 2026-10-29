@@ -966,7 +966,7 @@ function ManageMentorsDialog({
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
           <input
-            className={`${selectClass} min-w-[220px] flex-1`}
+            className={`${selectClass} min-w-0 w-full flex-1 sm:min-w-[220px]`}
             placeholder="Mentor name"
             value={name}
             onChange={(event) => setName(event.target.value)}

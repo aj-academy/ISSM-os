@@ -1607,7 +1607,7 @@ export function LeadCrmWorkspace({
   moreItems.push({ key: "back", label: "Back to leads", href: "/admissions/leads" });
 
   const quickBtn =
-    "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-semibold no-underline transition-colors";
+    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-semibold no-underline transition-colors min-[1025px]:min-h-10";
   const quickBtnEnabled =
     "border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]";
   const quickBtnDisabled =

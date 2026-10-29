@@ -213,7 +213,7 @@ export function PlatformDataWorkspace({
       ) : null}
 
       <div
-        className="-mx-1 flex gap-1 overflow-x-auto pb-1"
+        className="flex min-w-0 max-w-full gap-1 overflow-x-auto pb-1 max-[1024px]:[contain:inline-size]"
         role="tablist"
         aria-label="Datasets"
       >
@@ -261,7 +261,7 @@ export function PlatformDataWorkspace({
 
           {tableRows.length > 0 ? (
             <>
-              <div className="hidden overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white md:block">
+              <div className="hidden min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white min-[1025px]:block">
                 <table className="w-full min-w-[720px] text-left text-sm">
                   <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
                     <tr className="border-b border-[var(--issm-line)]">
@@ -330,7 +330,7 @@ export function PlatformDataWorkspace({
                 </table>
               </div>
 
-              <ul className="space-y-3 md:hidden" data-testid="data-mobile-cards">
+              <ul className="min-w-0 space-y-3 min-[1025px]:hidden" data-testid="data-mobile-cards">
                 {tableRows.map((row) => {
                   const rowKey = String(row.id ?? JSON.stringify(row));
                   return (
@@ -404,7 +404,7 @@ export function PlatformDataWorkspace({
                   {section.emptyMessage ?? "No records available."}
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
+                <div className="min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white max-[1024px]:[contain:inline-size]">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-[var(--issm-line)] text-muted-foreground">

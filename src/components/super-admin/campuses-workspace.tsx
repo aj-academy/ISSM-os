@@ -63,8 +63,8 @@ export function SuperAdminCampusesWorkspaceView({
       <p className="text-sm text-muted-foreground">
         Campus code stays stable. Deactivating a campus is blocked while staff still have an active assignment there.
       </p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-left text-sm">
+      <div className="min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
+        <table className="hidden w-full min-w-[720px] text-left text-sm min-[1025px]:table">
           <thead>
             <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
               <th className="py-2 pr-3 font-medium">Code</th>
@@ -137,6 +137,64 @@ export function SuperAdminCampusesWorkspaceView({
           </tbody>
         </table>
       </div>
+      <ul className="m-0 min-w-0 list-none space-y-3 p-0 min-[1025px]:hidden">
+        {campuses.map((campus) => {
+          const draft = drafts[campus.id];
+          if (!draft) return null;
+          return (
+            <li key={`card-${campus.id}`} className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3">
+              <p className="m-0 text-sm font-semibold">{campus.code}</p>
+              <label className="mt-2 block text-xs font-semibold text-muted-foreground">
+                Name
+                <input
+                  aria-label={`${campus.code} name`}
+                  value={draft.name}
+                  onChange={(event) => onDraft(campus.id, { name: event.target.value })}
+                  className="mt-1 h-11 w-full rounded border border-[var(--issm-line)] bg-white px-2 text-sm"
+                />
+              </label>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="block text-xs font-semibold text-muted-foreground">
+                  Order
+                  <input
+                    aria-label={`${campus.code} display order`}
+                    type="number"
+                    value={draft.displayOrder}
+                    onChange={(event) => onDraft(campus.id, { displayOrder: event.target.value })}
+                    className="mt-1 h-11 w-full rounded border border-[var(--issm-line)] bg-white px-2 text-sm"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-muted-foreground">
+                  Status
+                  <select
+                    aria-label={`${campus.code} status`}
+                    value={draft.status}
+                    onChange={(event) =>
+                      onDraft(campus.id, {
+                        status: event.target.value === "INACTIVE" ? "INACTIVE" : "ACTIVE",
+                      })
+                    }
+                    className="mt-1 h-11 w-full rounded border border-[var(--issm-line)] bg-white px-2 text-sm"
+                  >
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                  </select>
+                </label>
+              </div>
+              <Button
+                type="button"
+                size="compact"
+                disabled={pending}
+                aria-label={`Save ${campus.code}`}
+                className="mt-3 h-11"
+                onClick={() => onSave(campus)}
+              >
+                Save
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
       {confirmCampus ? (
         <AcademicConfirmDialog
           title="Deactivate campus"

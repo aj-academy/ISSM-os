@@ -284,7 +284,7 @@ export function AdmissionsCounsellingWorkspace({
       </div>
 
       <AdmissionsFilterBar className="items-end">
-        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[180px] flex-1">
+        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[180px] sm:w-auto sm:flex-1">
           <select
             id="awardingUniversityId"
             className={admissionsControlClassName}
@@ -304,9 +304,9 @@ export function AdmissionsCounsellingWorkspace({
             ))}
           </select>
         </AdmissionsField>
-        <AdmissionsField id="counsellingSearch" label="Search" className="min-w-[200px] flex-[2]">
+        <AdmissionsField id="counsellingSearch" label="Search" className="min-w-0 w-full basis-full sm:min-w-[200px] sm:w-auto sm:flex-[2]">
           <form
-            className="flex gap-2"
+            className="flex min-w-0 flex-wrap gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
@@ -317,9 +317,9 @@ export function AdmissionsCounsellingWorkspace({
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
               placeholder="Student, application, email…"
-              className="h-9"
+              className="h-11 min-w-0 flex-1 sm:h-9"
             />
-            <Button type="submit" size="sm" variant="outline">
+            <Button type="submit" size="sm" variant="outline" className="h-11 sm:h-9">
               Search
             </Button>
           </form>
@@ -373,7 +373,51 @@ export function AdmissionsCounsellingWorkspace({
       ) : null}
 
       {items.length > 0 ? (
-        <AdmissionsDataTable className="[&_table]:min-w-[720px]">
+        <AdmissionsDataTable
+          className="[&_table]:min-w-[720px]"
+          cards={items.map((row) => (
+            <li
+              key={row.application_id}
+              className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3"
+            >
+              <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{row.student_name}</p>
+              <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
+                {row.application_number}
+              </p>
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
+                  <dd className="m-0 truncate">
+                    {row.programme_code ? `${row.programme_code} — ${row.programme_name}` : "—"}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Counsellor</dt>
+                  <dd className="m-0 truncate">{row.assigned_counsellor_name ?? "—"}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Scheduled</dt>
+                  <dd className="m-0">{formatDateTime(row.scheduled_at)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Next action</dt>
+                  <dd className="m-0 truncate">{row.next_action}</dd>
+                </div>
+              </dl>
+              <div className="mt-2">
+                <AdmissionsStatusBadge
+                  label={COUNSELLING_QUEUE_STATUS_LABELS[row.queue_status]}
+                  tone={toneForQueueStatus(row.queue_status)}
+                />
+              </div>
+              <Button asChild size="sm" variant="outline" className="mt-3 h-11">
+                <Link href={`/admissions/applications/${row.application_id}?tab=counselling`}>
+                  Open
+                </Link>
+              </Button>
+            </li>
+          ))}
+        >
           <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
             <tr>
               <th className="px-3 py-2 font-semibold">Student</th>

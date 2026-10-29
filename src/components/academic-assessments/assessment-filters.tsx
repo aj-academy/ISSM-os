@@ -104,7 +104,7 @@ export function AssessmentFilters({
       role="search"
       aria-label="Filter assessments"
       onSubmit={apply}
-      className="flex flex-wrap items-end gap-2 rounded-md border border-[var(--issm-line)] bg-white p-2"
+      className="issm-stack rounded-md border border-[var(--issm-line)] bg-white p-2"
     >
       <label className={labelClass}>
         Search

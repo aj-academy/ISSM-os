@@ -5,8 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 export default function ForgotPasswordPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-8">
-      <Card className="w-full max-w-md">
+    <main className="issm-login">
+      <Card className="w-full max-w-md shrink-0">
         <CardHeader>
           <BrandMark />
           <CardTitle className="pt-4">Forgot password</CardTitle>

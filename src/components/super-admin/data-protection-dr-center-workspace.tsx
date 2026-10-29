@@ -246,7 +246,7 @@ export function DataProtectionDrCenterWorkspace({
             No live restore control is offered here.
           </p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-[var(--issm-line)] text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
@@ -289,7 +289,7 @@ export function DataProtectionDrCenterWorkspace({
             verification — not checksum alone.
           </p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <div className="mt-3 min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
             <table className="min-w-full text-left text-sm">
               <thead className="border-b border-[var(--issm-line)] text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>

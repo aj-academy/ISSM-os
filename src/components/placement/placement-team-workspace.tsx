@@ -132,7 +132,7 @@ export function PlacementTeamWorkspace({
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-[180px] flex-1 text-sm">
+            <label className="min-w-0 w-full flex-1 text-sm sm:min-w-[180px] sm:w-auto">
               <span className="mb-1 block text-muted-foreground">Search</span>
               <Input
                 value={query}

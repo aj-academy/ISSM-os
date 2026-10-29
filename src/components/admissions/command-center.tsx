@@ -154,7 +154,7 @@ export function AdmissionsFunnel({
 
       <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
         {stages.map((stage, index) => (
-          <li key={stage.key} className="list-none min-w-[16rem]">
+          <li key={stage.key} className="list-none min-w-0">
             <ClickableSurface href={stage.href} className="p-3" data-testid="funnel-stage">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">

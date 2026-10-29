@@ -59,7 +59,7 @@ export function VendorImportForm() {
             <li>Invalid: {state.summary.invalid}</li>
           </ul>
         ) : null}
-        <Button type="submit" className="mt-4" disabled={pending}>
+        <Button type="submit" className="mt-4 h-11" disabled={pending}>
           {pending ? "Processing..." : "Upload and process"}
         </Button>
       </form>

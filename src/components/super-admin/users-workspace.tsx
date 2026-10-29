@@ -224,7 +224,7 @@ export function SuperAdminUsersWorkspace({
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-[16rem] flex-1">
+        <div className="min-w-0 w-full flex-1 sm:min-w-[16rem]">
           <label className="block text-sm">
             <span className="mb-1 block text-muted-foreground">Search people</span>
             <input
@@ -248,7 +248,7 @@ export function SuperAdminUsersWorkspace({
       </div>
 
       <div
-        className="-mx-1 flex gap-1 overflow-x-auto pb-1"
+        className="flex min-w-0 max-w-full gap-1 overflow-x-auto pb-1 max-[1024px]:[contain:inline-size]"
         role="tablist"
         aria-label="User categories"
       >
@@ -300,7 +300,7 @@ export function SuperAdminUsersWorkspace({
           ) : null}
 
           {initialUsers.length > 0 ? (
-            <div className="hidden overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white md:block">
+            <div className="hidden min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white min-[1025px]:block">
               <table className="w-full min-w-[960px] text-left text-sm">
                 <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
                   <tr className="border-b border-[var(--issm-line)]">
@@ -436,7 +436,7 @@ export function SuperAdminUsersWorkspace({
 
           {/* Mobile cards when the table is horizontally constrained */}
           {initialUsers.length > 0 ? (
-            <ul className="space-y-3 md:hidden">
+            <ul className="min-w-0 space-y-3 min-[1025px]:hidden">
               {initialUsers.map((row) => (
                 <li key={`m-${row.id}`} className="rounded-md border border-[var(--issm-line)] bg-white p-3">
                   <div className="flex items-start justify-between gap-2">
@@ -450,11 +450,14 @@ export function SuperAdminUsersWorkspace({
                     <span className="text-xs font-semibold">{userStatusLabel(row.status)}</span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button type="button" size="compact" variant="outline" onClick={() => openPanel("view", row.id)}>
+                    <Button type="button" size="compact" variant="outline" className="h-11" onClick={() => openPanel("view", row.id)}>
                       View
                     </Button>
-                    <Button type="button" size="compact" variant="outline" onClick={() => openPanel("access", row.id)}>
+                    <Button type="button" size="compact" variant="outline" className="h-11" onClick={() => openPanel("access", row.id)}>
                       Access
+                    </Button>
+                    <Button type="button" size="compact" variant="outline" className="h-11" onClick={() => openPanel("status", row.id)}>
+                      {row.status === "ACTIVE" ? "Deactivate" : "Activate"}
                     </Button>
                   </div>
                 </li>

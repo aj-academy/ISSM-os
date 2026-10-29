@@ -113,7 +113,7 @@ function SecretField({
       name={name}
       type="password"
       placeholder={configured ? SECRET_MASK : placeholder}
-      className="h-9 min-w-[180px] rounded border border-[var(--issm-border)] px-2 text-sm"
+      className="h-11 w-full min-w-0 rounded border border-[var(--issm-border)] px-2 text-sm sm:h-9 sm:w-auto sm:min-w-[180px]"
       autoComplete="off"
     />
   );
@@ -499,7 +499,7 @@ export function IntegrationConnectionPanel({
                   defaultValue={
                     (integration.config as { spreadsheet_id?: string }).spreadsheet_id ?? ""
                   }
-                  className="h-9 min-w-[220px] rounded border border-[var(--issm-border)] px-2 text-sm"
+                  className="h-11 w-full min-w-0 rounded border border-[var(--issm-border)] px-2 text-sm sm:h-9 sm:w-auto sm:min-w-[220px]"
                   onChange={(event) => {
                     const spreadsheetId = spreadsheetIdFromInput(event.target.value);
                     if (spreadsheetId !== event.target.value.trim()) {

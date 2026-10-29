@@ -197,7 +197,7 @@ export function PlatformStorageWorkspace({
           </div>
 
           {buckets.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-[var(--issm-line)] text-muted-foreground">
@@ -256,7 +256,7 @@ export function PlatformStorageWorkspace({
           ) : null}
 
           {files.items.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-[var(--issm-line)] text-muted-foreground">

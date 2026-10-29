@@ -44,9 +44,10 @@ export function PlacementTable({
     <div
       className={cn(
         PLACEMENT_TABLE_WRAP,
+        "min-w-0 max-w-full",
         wide
           ? "overflow-x-auto overflow-y-visible"
-          : "overflow-visible [&_table]:!min-w-0",
+          : "max-[1024px]:overflow-x-auto max-[1024px]:[contain:inline-size] min-[1025px]:overflow-visible min-[1025px]:[&_table]:!min-w-0",
         className,
       )}
     >
