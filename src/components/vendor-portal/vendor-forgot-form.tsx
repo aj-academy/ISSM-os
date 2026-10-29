@@ -30,7 +30,7 @@ export function VendorForgotForm() {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending}>
+      <Button type="submit" className="h-11 w-full" disabled={pending}>
         {pending ? "Sending..." : "Send reset link"}
       </Button>
       <p className="mt-4 text-center text-[11px]">

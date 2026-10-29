@@ -427,7 +427,7 @@ function PoliciesPanel({
           description="Create draft policies from configurable defaults, then activate only after owner/legal approval."
         />
       ) : (
-        <div className="overflow-x-auto rounded-[12px] border border-[var(--issm-line)] bg-white">
+        <div className="min-w-0 max-w-full overflow-x-auto rounded-[12px] border border-[var(--issm-line)] bg-white max-[1024px]:[contain:inline-size]">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)] text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -583,7 +583,7 @@ function HoldsPanel({
           description="Create a hold, then approve it. Release requires a separate independent approval. Holds stay protective until RELEASED."
         />
       ) : (
-        <div className="overflow-x-auto rounded-[12px] border border-[var(--issm-line)] bg-white">
+        <div className="min-w-0 max-w-full overflow-x-auto rounded-[12px] border border-[var(--issm-line)] bg-white max-[1024px]:[contain:inline-size]">
           <table className="min-w-full text-left text-sm">
             <thead className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)] text-xs uppercase tracking-wide text-muted-foreground">
               <tr>

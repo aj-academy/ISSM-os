@@ -147,7 +147,7 @@ export function ConfirmedAdmissionsWorkspace({
         <AdmissionsField
           id="awardingUniversityId"
           label="University"
-          className="min-w-[180px] flex-1"
+          className="min-w-0 w-full basis-full sm:min-w-[180px] sm:w-auto sm:flex-1"
         >
           <select
             id="awardingUniversityId"
@@ -232,7 +232,7 @@ export function ConfirmedAdmissionsWorkspace({
           name="search"
           defaultValue={search ?? ""}
           placeholder="Search admission number, applicant, application"
-          className="h-10 min-w-[16rem] flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm"
+          className="h-11 min-w-0 w-full flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm sm:h-10 sm:min-w-[16rem]"
         />
         <Button type="submit" variant="outline">
           Search
@@ -277,7 +277,56 @@ export function ConfirmedAdmissionsWorkspace({
             description="Try a different filter or confirm a ready application."
           />
         ) : (
-          <AdmissionsDataTable>
+          <AdmissionsDataTable
+            cards={items.map((item) => {
+              const ready = !!item.ready_application;
+              const href = ready
+                ? `/admissions/applications/${item.application_id}`
+                : `/admissions/confirmed/${item.id}`;
+              return (
+                <li key={item.id} className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3">
+                  <p className="m-0 text-sm font-semibold">
+                    {item.applicant_name || item.snapshot_applicant_name || "Applicant"}
+                  </p>
+                  <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
+                    {ready ? "Ready to confirm" : item.admission_number}
+                  </p>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
+                      <dd className="m-0 truncate">{item.programme_name || item.snapshot_programme_name || "—"}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">University</dt>
+                      <dd className="m-0 truncate">{universityLabel(item)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Campus</dt>
+                      <dd className="m-0 truncate">{confirmationCampusSnapshotLabel(item)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Handover</dt>
+                      <dd className="m-0">{ready ? "—" : handoverStatusLabel(item.handover_status)}</dd>
+                    </div>
+                  </dl>
+                  <div className="mt-2">
+                    {ready ? (
+                      <AdmissionsStatusBadge label="Ready to confirm" tone="info" />
+                    ) : (
+                      <AdmissionsStatusBadge
+                        domain="confirmation"
+                        value={item.status}
+                        tone={toneForConfirmationStatus(item.status)}
+                      />
+                    )}
+                  </div>
+                  <Button asChild size="sm" variant="outline" className="mt-3 h-11">
+                    <Link href={href}>{ready ? "Open application" : "Open"}</Link>
+                  </Button>
+                </li>
+              );
+            })}
+          >
             <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>
                 <th className="px-2 py-2 font-semibold">Admission No.</th>

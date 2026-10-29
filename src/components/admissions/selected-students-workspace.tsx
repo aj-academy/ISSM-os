@@ -345,7 +345,7 @@ export function AdmissionsSelectedStudentsWorkspace({
       </div>
 
       <AdmissionsFilterBar className="items-end">
-        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-[180px] flex-1">
+        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[180px] sm:w-auto sm:flex-1">
           <select
             id="awardingUniversityId"
             className={admissionsControlClassName}
@@ -365,9 +365,9 @@ export function AdmissionsSelectedStudentsWorkspace({
             ))}
           </select>
         </AdmissionsField>
-        <AdmissionsField id="selectedStudentsSearch" label="Search" className="min-w-[200px] flex-[2]">
+        <AdmissionsField id="selectedStudentsSearch" label="Search" className="min-w-0 w-full basis-full sm:min-w-[200px] sm:w-auto sm:flex-[2]">
           <form
-            className="flex gap-2"
+            className="flex min-w-0 flex-wrap gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
@@ -378,9 +378,9 @@ export function AdmissionsSelectedStudentsWorkspace({
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
               placeholder="Student, application, email…"
-              className="h-9"
+              className="h-11 min-w-0 flex-1 sm:h-9"
             />
-            <Button type="submit" size="sm" variant="outline">
+            <Button type="submit" size="sm" variant="outline" className="h-11 sm:h-9">
               Search
             </Button>
           </form>

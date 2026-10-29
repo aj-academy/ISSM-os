@@ -79,7 +79,7 @@ export function CallsMultiSelect({
   }
 
   return (
-    <div ref={rootRef} className="relative min-w-[11rem] space-y-1">
+    <div ref={rootRef} className="relative w-full min-w-0 space-y-1 sm:w-auto sm:min-w-[11rem]">
       <label htmlFor={id} className="block text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
         {label}
       </label>
@@ -90,7 +90,7 @@ export function CallsMultiSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-white px-2.5 text-left text-xs font-medium text-[var(--issm-ink)] disabled:opacity-60"
+        className="flex h-11 w-full items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-white px-2.5 text-left text-xs font-medium text-[var(--issm-ink)] disabled:opacity-60 sm:h-9"
         onClick={() => setOpen((value) => !value)}
       >
         <span className="truncate">{summary}</span>
@@ -104,7 +104,7 @@ export function CallsMultiSelect({
           role="listbox"
           aria-multiselectable="true"
           aria-label={label}
-          className="absolute z-40 mt-1 w-full min-w-[14rem] rounded-md border border-[var(--issm-line)] bg-white p-2 shadow-lg"
+          className="absolute left-0 z-40 mt-1 w-full max-w-[calc(100vw-1.5rem)] rounded-md border border-[var(--issm-line)] bg-white p-2 shadow-lg sm:min-w-[14rem]"
         >
           <input
             type="search"
@@ -135,7 +135,7 @@ export function CallsMultiSelect({
               const checked = selected.has(option.value);
               return (
                 <li key={option.value}>
-                  <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-xs hover:bg-[var(--issm-bg)]">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-xs hover:bg-[var(--issm-bg)] sm:min-h-0">
                     <input
                       type="checkbox"
                       checked={checked}

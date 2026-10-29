@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-screen bg-background">
+    <main className="min-h-screen min-w-0 overflow-x-hidden bg-background">
       <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-10">{children}</div>
     </main>
   );

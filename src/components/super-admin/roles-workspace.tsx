@@ -124,7 +124,7 @@ export function SuperAdminRolesWorkspace({
             {section.group}
           </h3>
 
-          <div className="hidden overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white md:block">
+          <div className="hidden min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white min-[1025px]:block">
             <table className="w-full min-w-[960px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
                 <tr className="border-b border-[var(--issm-line)]">
@@ -182,7 +182,7 @@ export function SuperAdminRolesWorkspace({
             </table>
           </div>
 
-          <ul className="space-y-3 md:hidden">
+          <ul className="min-w-0 space-y-3 min-[1025px]:hidden">
             {section.rows.map((role) => (
               <li
                 key={`m-${role.kind}-${role.code}`}

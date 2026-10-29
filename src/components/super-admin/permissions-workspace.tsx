@@ -170,7 +170,7 @@ export function SuperAdminPermissionsWorkspace({
             {group.name}
           </h3>
 
-          <div className="hidden overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white lg:block">
+          <div className="hidden min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white min-[1025px]:block">
             <table className="w-full min-w-[1100px] text-left text-sm">
               <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
                 <tr className="border-b border-[var(--issm-line)]">
@@ -229,7 +229,7 @@ export function SuperAdminPermissionsWorkspace({
             </table>
           </div>
 
-          <div className="space-y-3 lg:hidden">
+          <div className="min-w-0 space-y-3 min-[1025px]:hidden">
             <label className="block text-sm">
               <span className="mb-1 block text-muted-foreground">Role column</span>
               <select

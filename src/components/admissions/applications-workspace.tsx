@@ -419,7 +419,7 @@ export function AdmissionsApplicationsWorkspace({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <form
-              className="relative min-w-[10rem] max-w-[16rem] flex-1 sm:flex-none"
+              className="relative min-w-0 w-full max-w-none flex-1 sm:w-auto sm:max-w-[16rem] sm:flex-none"
               onSubmit={(event) => {
                 event.preventDefault();
                 const formData = new FormData(event.currentTarget);
@@ -475,7 +475,7 @@ export function AdmissionsApplicationsWorkspace({
               {intakeOpen ? (
                 <div
                   role="menu"
-                  className="absolute right-0 z-40 mt-1 w-[16.5rem] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
+                  className="absolute right-0 z-40 mt-1 w-[min(16.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
                 >
                   {INTAKE_LINKS.map((item) => (
                     <Link
@@ -534,8 +534,8 @@ export function AdmissionsApplicationsWorkspace({
       ) : null}
 
       {!creating ? (
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5">
-          <AdmissionsField id="scopeCycleId" label="Cycle" className="min-w-[10rem] flex-1">
+        <div className="flex w-full min-w-0 flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5">
+          <AdmissionsField id="scopeCycleId" label="Cycle" className="min-w-0 w-full basis-full sm:min-w-[10rem] sm:w-auto sm:flex-1">
             <select
               id="scopeCycleId"
               className={admissionsControlClassName}
@@ -564,7 +564,7 @@ export function AdmissionsApplicationsWorkspace({
               ))}
             </select>
           </AdmissionsField>
-          <AdmissionsField id="scopeProgrammeId" label="Programme" className="min-w-[10rem] flex-1">
+          <AdmissionsField id="scopeProgrammeId" label="Programme" className="min-w-0 w-full basis-full sm:min-w-[10rem] sm:w-auto sm:flex-1">
             <select
               id="scopeProgrammeId"
               className={admissionsControlClassName}
@@ -594,7 +594,7 @@ export function AdmissionsApplicationsWorkspace({
               ))}
             </select>
           </AdmissionsField>
-          <AdmissionsField id="scopeOfferingId" label="Offering" className="min-w-[12rem] flex-[1.4]">
+          <AdmissionsField id="scopeOfferingId" label="Offering" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-[1.4]">
             <select
               id="scopeOfferingId"
               className={admissionsControlClassName}
@@ -624,7 +624,7 @@ export function AdmissionsApplicationsWorkspace({
           <AdmissionsField
             id="scopeAwardingUniversityId"
             label="Awarding University"
-            className="min-w-[12rem] flex-[1.2]"
+            className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-[1.2]"
           >
             <select
               id="scopeAwardingUniversityId"
@@ -702,9 +702,9 @@ export function AdmissionsApplicationsWorkspace({
           title="Reached funnel"
           description="Applicants who reached each round — click to filter by reached stage."
         >
-          <ol className="m-0 flex gap-2 overflow-x-auto p-0 pb-1">
+          <ol className="m-0 flex w-full min-w-0 max-w-full gap-2 overflow-x-auto p-0 pb-1 max-[1024px]:[contain:inline-size]">
             {funnel.map((stage, index) => (
-              <li key={stage.key} className="list-none min-w-[8.5rem] flex-1">
+              <li key={stage.key} className="list-none min-w-[8.5rem] shrink-0 flex-1">
                 <Link
                   href={stage.href}
                   className="block h-full rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-2.5 py-2 no-underline transition hover:border-[var(--issm-brand)]/40"
@@ -783,7 +783,7 @@ export function AdmissionsApplicationsWorkspace({
               <AdmissionsField
                 id="applicantSearch"
                 label="Search applicant"
-                className="min-w-[240px] flex-1"
+                className="min-w-0 w-full basis-full sm:min-w-[240px] sm:w-auto sm:flex-1"
                 help="Name, email, or mobile"
               >
                 <Input
@@ -1055,7 +1055,59 @@ export function AdmissionsApplicationsWorkspace({
                 }
               />
             ) : (
-              <AdmissionsDataTable stickyHeader>
+              <AdmissionsDataTable
+                stickyHeader
+                cards={applications.map((row) => {
+                  const stage = {
+                    currentStage: row.business_round_label ?? "—",
+                    roundStatus: row.business_round_status ?? "—",
+                    nextAction: row.business_next_action ?? "Open application journey",
+                  };
+                  const action = contextualRowAction(row);
+                  const name = admissionApplicantDisplayName({
+                    first_name: row.applicant_first_name,
+                    middle_name: row.applicant_middle_name,
+                    last_name: row.applicant_last_name,
+                  });
+                  return (
+                    <li key={row.id} className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3">
+                      <p className="m-0 truncate text-sm font-semibold text-[var(--issm-ink)]">{name}</p>
+                      <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
+                        {row.application_number}
+                      </p>
+                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                        <div className="min-w-0">
+                          <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
+                          <dd className="m-0 truncate">
+                            {row.programme_code} — {row.programme_name}
+                          </dd>
+                        </div>
+                        <div className="min-w-0">
+                          <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Round</dt>
+                          <dd className="m-0 truncate">{stage.currentStage}</dd>
+                        </div>
+                        <div className="min-w-0 col-span-2">
+                          <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Next action</dt>
+                          <dd className="m-0">{stage.nextAction}</dd>
+                        </div>
+                      </dl>
+                      <div className="mt-2">
+                        <StatusBadge status={row.status} />
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button asChild size="sm" variant="outline" className="h-11">
+                          <Link href={`${BASE}/${row.id}`}>Open</Link>
+                        </Button>
+                        {action ? (
+                          <Button asChild size="sm" variant="ghost" className="h-11">
+                            <Link href={action.href}>{action.label}</Link>
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              >
                 <thead>
                   <tr>
                     <th>Applicant</th>

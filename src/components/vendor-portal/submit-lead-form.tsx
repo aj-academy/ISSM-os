@@ -80,7 +80,7 @@ export function VendorSubmitLeadForm() {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending} className="h-11 w-full">
         {pending ? "Submitting..." : "Submit lead"}
       </Button>
     </form>

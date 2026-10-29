@@ -115,13 +115,14 @@ export function StudentApplyWorkspace({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" className="h-11 min-[1025px]:h-10" disabled={pending}>
           {pending ? "Saving…" : session ? "Save draft" : "Start application"}
         </Button>
         {session ? (
           <Button
             type="button"
             variant="secondary"
+            className="h-11 min-[1025px]:h-10"
             disabled={pending}
             onClick={(event) => {
               const form = (event.currentTarget as HTMLButtonElement).form;

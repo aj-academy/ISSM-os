@@ -373,7 +373,7 @@ export function DataProtectionRequestsWorkspace({
         <section className="space-y-2">
           <h2 className="m-0 text-base font-semibold text-[var(--issm-ink)]">Pending batches</h2>
           <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
-            <div className="overflow-x-auto">
+            <div className="min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">
@@ -488,7 +488,7 @@ export function DataProtectionRequestsWorkspace({
         />
       ) : (
         <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
-          <div className="overflow-x-auto">
+          <div className="min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
             <table className="w-full min-w-[860px] text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">
@@ -999,7 +999,7 @@ export function DataProtectionRequestsWorkspace({
                   </div>
                 </dl>
 
-                <div className="overflow-x-auto rounded-md border border-[var(--issm-line)]">
+                <div className="min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] max-[1024px]:[contain:inline-size]">
                   <table className="w-full min-w-[720px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">

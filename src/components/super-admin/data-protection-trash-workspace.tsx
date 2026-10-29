@@ -352,7 +352,7 @@ export function DataProtectionTrashWorkspace({
         />
       ) : (
         <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white">
-          <div className="overflow-x-auto">
+          <div className="min-w-0 max-w-full overflow-x-auto max-[1024px]:[contain:inline-size]">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead>
                 <tr className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/60 text-xs uppercase tracking-wide text-muted-foreground">

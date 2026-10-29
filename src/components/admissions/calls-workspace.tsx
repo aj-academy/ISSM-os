@@ -329,7 +329,7 @@ export function AdmissionsCallsWorkspace({
         onSubmit={applyFilters}
       >
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[10rem] space-y-1">
+          <div className="min-w-0 w-full space-y-1 sm:w-auto sm:min-w-[10rem]">
             <label htmlFor="datePreset" className="block text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
               Date Range
             </label>
@@ -398,7 +398,7 @@ export function AdmissionsCallsWorkspace({
             onChange={setDraftOutcomes}
             placeholder="All outcomes"
           />
-          <div className="min-w-[12rem] flex-1 space-y-1">
+          <div className="min-w-0 w-full flex-1 space-y-1 sm:w-auto sm:min-w-[12rem]">
             <label htmlFor="calls-search" className="block text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
               Search
             </label>

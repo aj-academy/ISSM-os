@@ -265,7 +265,7 @@ function AddPortalConnectionForm({
   return (
     <form action={action} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="provider" value={provider} />
-      <label className="flex min-w-[220px] flex-col gap-1 text-xs text-[var(--issm-muted)]">
+      <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[220px]">
         Display name
         <input
           name="displayName"
@@ -420,7 +420,7 @@ function ProgrammeMappingEditor({
             {canConfigure ? (
               <form action={action} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id || primaryId} />
-                <label className="flex min-w-[180px] flex-col gap-1 text-xs text-[var(--issm-muted)]">
+                <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[180px]">
                   External value
                   <input
                     name="externalValue"
@@ -430,7 +430,7 @@ function ProgrammeMappingEditor({
                   />
                 </label>
                 {programmes.length > 0 ? (
-                  <label className="flex min-w-[220px] flex-col gap-1 text-xs text-[var(--issm-muted)]">
+                  <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[220px]">
                     Programme
                     <select
                       name="programmeId"
@@ -449,7 +449,7 @@ function ProgrammeMappingEditor({
                     </select>
                   </label>
                 ) : (
-                  <label className="flex min-w-[220px] flex-col gap-1 text-xs text-[var(--issm-muted)]">
+                  <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[220px]">
                     Programme id
                     <input
                       name="programmeId"
@@ -664,7 +664,7 @@ function AcknowledgementsPanel({
           description="Admin action — provide the acknowledgement record id to re-queue a FAILED delivery."
         >
           <form action={action} className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[260px] flex-col gap-1 text-xs text-[var(--issm-muted)]">
+            <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[260px]">
               Acknowledgement id
               <input
                 name="acknowledgementId"

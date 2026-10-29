@@ -1233,7 +1233,7 @@ export function AdmissionsLeadsWorkspace({
                               <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                             </LeadListActionIcon>
                             {wa ? (
-                              <Button asChild size="sm" variant="ghost" className="h-8 w-8 shrink-0 px-0" title="WhatsApp">
+                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
                                 <a
                                   href={wa}
                                   target="_blank"
@@ -1249,14 +1249,14 @@ export function AdmissionsLeadsWorkspace({
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                               </LeadListActionIcon>
                             )}
-                            <Button asChild size="sm" variant="ghost" className="h-8 w-8 shrink-0 px-0" title="Call lead">
+                            <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
                               <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
                                 <Phone className="h-3.5 w-3.5" aria-hidden />
                                 <span className="sr-only">Call</span>
                               </Link>
                             </Button>
                             {hasEmail ? (
-                              <Button asChild size="sm" variant="ghost" className="h-8 w-8 shrink-0 px-0" title="Email">
+                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
                                 <a
                                   href={`mailto:${lead.email}`}
                                   onClick={() => logChannelInitiation(institutionId, lead.id, "EMAIL")}
@@ -1416,7 +1416,7 @@ export function AdmissionsLeadsWorkspace({
                         <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                       </LeadListActionIcon>
                       {wa ? (
-                        <Button asChild size="sm" variant="ghost" className="h-8 w-8 shrink-0 px-0" title="WhatsApp">
+                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
                           <a
                             href={wa}
                             target="_blank"
@@ -1432,14 +1432,14 @@ export function AdmissionsLeadsWorkspace({
                           <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                         </LeadListActionIcon>
                       )}
-                      <Button asChild size="sm" variant="ghost" className="h-8 w-8 shrink-0 px-0" title="Call lead">
+                      <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
                         <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
                           <Phone className="h-3.5 w-3.5" aria-hidden />
                           <span className="sr-only">Call</span>
                         </Link>
                       </Button>
                       {hasEmail ? (
-                        <Button asChild size="sm" variant="ghost" className="h-8 w-8 shrink-0 px-0" title="Email">
+                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
                           <a
                             href={`mailto:${lead.email}`}
                             onClick={() => logChannelInitiation(institutionId, lead.id, "EMAIL")}

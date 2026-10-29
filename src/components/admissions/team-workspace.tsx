@@ -396,7 +396,7 @@ export function AdmissionsTeamWorkspace({
               <AdmissionsField
                 id="search"
                 label="Search by name or email"
-                className="min-w-[14rem] flex-[2]"
+                className="min-w-0 w-full basis-full sm:min-w-[14rem] sm:w-auto sm:flex-[2]"
               >
                 <Input
                   id="search"
