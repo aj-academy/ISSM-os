@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const SCRIPT = path.join(ROOT, "scripts/vercel-ignore-build.mjs");
+
+function exitCode(env) {
+  const result = spawnSync(process.execPath, [SCRIPT], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "",
+      ...env,
+    },
+  });
+  assert.equal(result.error, undefined);
+  return result.status;
+}
+
+test("integration preview branch is allowed to build", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "integration/pre-handover-mobile-pwa",
+    }),
+    1,
+  );
+});
+
+test("production main still builds", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "main",
+    }),
+    1,
+  );
+});
+
+test("main still builds when the environment is unset", () => {
+  assert.equal(exitCode({ VERCEL_ENV: "", VERCEL_GIT_COMMIT_REF: "main" }), 1);
+});
+
+test("unrelated preview branch is skipped", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/unrelated-preview",
+    }),
+    0,
+  );
+});
+
+test("approved feature branches still build", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/issm-institutional-branding",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/issm-institutional-branding",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "cursor/admissions-ui-ux-reconstruction-4ffe",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "cursor/admissions-ui-ux-reconstruction-follow-up",
+    }),
+    1,
+  );
+});
+
+test("integration branch is skipped outside preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "integration/pre-handover-mobile-pwa",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "integration/pre-handover-mobile-pwa",
+    }),
+    0,
+  );
+});
+
+test("a near-miss integration ref is skipped on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "integration/pre-handover-mobile-pwa-extra",
+    }),
+    0,
+  );
+});
+
+test("an empty ref is skipped", () => {
+  assert.equal(exitCode({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "" }), 0);
+});
