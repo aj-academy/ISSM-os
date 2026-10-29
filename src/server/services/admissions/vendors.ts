@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { zodFieldErrors } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { canManageAdmissionVendors, assertCanManageAdmissionVendors } from "@/lib/admissions/access";
@@ -43,6 +44,13 @@ function isMissingColumnError(error: { message?: string; code?: string } | null 
   );
 }
 
+function warnVendorSchemaLagFallback(operation: string, code?: string | null) {
+  logger.warn("Vendor directory schema-lag fallback activated", {
+    operation,
+    errorCode: code ?? "unknown",
+  });
+}
+
 async function selectAdmissionVendors(
   service: ReturnType<typeof createServiceRoleClient>,
   institutionId: string,
@@ -56,6 +64,7 @@ async function selectAdmissionVendors(
 
   if (!isMissingColumnError(full.error)) return full;
 
+  warnVendorSchemaLagFallback("listAdmissionVendors.select", full.error.code);
   return service
     .from("admission_vendors")
     .select(VENDOR_SELECT_LEGACY)
@@ -78,6 +87,7 @@ async function selectVendorMemberships(
 
   if (!isMissingColumnError(full.error)) return full;
 
+  warnVendorSchemaLagFallback("listAdmissionVendorDirectory.membershipSelect", full.error.code);
   return service
     .from("admission_vendor_memberships")
     .select(MEMBERSHIP_SELECT_LEGACY)
@@ -247,6 +257,7 @@ export async function getAdmissionVendor(vendorId: string) {
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
   if (error && isMissingColumnError(error)) {
+    warnVendorSchemaLagFallback("getAdmissionVendor.select", error.code);
     ({ data, error } = await service
       .from("admission_vendors")
       .select(VENDOR_SELECT_LEGACY)
@@ -448,6 +459,7 @@ export async function upsertAdmissionVendor(input: unknown) {
       .eq("institution_id", institutionId)
       .maybeSingle();
     if (result.error && isMissingColumnError(result.error)) {
+      warnVendorSchemaLagFallback("upsertAdmissionVendor.selectAfterWrite", result.error.code);
       result = await service
         .from("admission_vendors")
         .select(VENDOR_SELECT_LEGACY)
@@ -481,6 +493,7 @@ export async function upsertAdmissionVendor(input: unknown) {
       .maybeSingle();
 
     if (error && isMissingColumnError(error)) {
+      warnVendorSchemaLagFallback("upsertAdmissionVendor.update", error.code);
       ({ data, error } = await service
         .from("admission_vendors")
         .update({
@@ -534,6 +547,7 @@ export async function upsertAdmissionVendor(input: unknown) {
     .maybeSingle();
 
   if (error && isMissingColumnError(error)) {
+    warnVendorSchemaLagFallback("upsertAdmissionVendor.insert", error.code);
     ({ data, error } = await service
       .from("admission_vendors")
       .insert({
@@ -591,6 +605,7 @@ export async function setAdmissionVendorStatus(vendorId: string, status: VendorM
     .select(VENDOR_SELECT)
     .maybeSingle();
   if (error && isMissingColumnError(error)) {
+    warnVendorSchemaLagFallback("setAdmissionVendorStatus.select", error.code);
     ({ data, error } = await service
       .from("admission_vendors")
       .update({ status, updated_by: ctx.session.user.id })

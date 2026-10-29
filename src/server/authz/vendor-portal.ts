@@ -2,6 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { requireAuthenticatedUser, type SessionUser } from "@/server/authz/require-user";
 import type {
@@ -85,6 +86,13 @@ function isMissingColumnError(error: { message?: string; code?: string } | null 
   );
 }
 
+function warnVendorSchemaLagFallback(operation: string, code?: string | null) {
+  logger.warn("Vendor directory schema-lag fallback activated", {
+    operation,
+    errorCode: code ?? "unknown",
+  });
+}
+
 /**
  * Authenticated Vendor Portal user: ACTIVE app user + ACTIVE membership + ACTIVE vendor.
  * Does not grant Admissions staff / Lead CRM access.
@@ -98,29 +106,34 @@ export async function requireVendorPortalUser(): Promise<VendorPortalContext> {
   const institutionId = session.user.institution_id;
   const service = createServiceRoleClient();
 
-  let { data: membershipRow, error: membershipError } = await service
+  const membershipFull = await service
     .from("admission_vendor_memberships")
     .select(MEMBERSHIP_SELECT)
     .eq("institution_id", institutionId)
     .eq("user_id", session.user.id)
     .maybeSingle();
-  if (membershipError && isMissingColumnError(membershipError)) {
-    ({ data: membershipRow, error: membershipError } = await service
+  let membershipResolved = membershipFull;
+  if (membershipFull.error && isMissingColumnError(membershipFull.error)) {
+    warnVendorSchemaLagFallback(
+      "requireVendorPortalUser.membershipSelect",
+      membershipFull.error.code,
+    );
+    membershipResolved = await service
       .from("admission_vendor_memberships")
       .select(MEMBERSHIP_SELECT_LEGACY)
       .eq("institution_id", institutionId)
       .eq("user_id", session.user.id)
-      .maybeSingle());
+      .maybeSingle();
   }
 
-  if (membershipError) {
+  if (membershipResolved.error) {
     throw new AppError("INTERNAL_ERROR", "Unable to verify vendor access.");
   }
-  if (!membershipRow) {
+  if (!membershipResolved.data) {
     throw new AppError("FORBIDDEN", "You do not have Vendor Portal access.");
   }
 
-  const membership = mapMembership(membershipRow as Record<string, unknown>);
+  const membership = mapMembership(membershipResolved.data as Record<string, unknown>);
   if (membership.status === "SUSPENDED") {
     throw new AppError("FORBIDDEN", "Your vendor access has been suspended.");
   }
@@ -128,24 +141,30 @@ export async function requireVendorPortalUser(): Promise<VendorPortalContext> {
     throw new AppError("FORBIDDEN", "Your vendor access is not active.");
   }
 
-  let { data: vendorRow, error: vendorError } = await service
+  const vendorFull = await service
     .from("admission_vendors")
     .select(VENDOR_SELECT)
     .eq("id", membership.vendor_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  if (vendorError && isMissingColumnError(vendorError)) {
-    ({ data: vendorRow, error: vendorError } = await service
+  let vendorResolved = vendorFull;
+  if (vendorFull.error && isMissingColumnError(vendorFull.error)) {
+    warnVendorSchemaLagFallback(
+      "requireVendorPortalUser.vendorSelect",
+      vendorFull.error.code,
+    );
+    vendorResolved = await service
       .from("admission_vendors")
       .select(VENDOR_SELECT_LEGACY)
       .eq("id", membership.vendor_id)
       .eq("institution_id", institutionId)
-      .maybeSingle());
+      .maybeSingle();
   }
 
-  if (vendorError || !vendorRow) {
+  if (vendorResolved.error || !vendorResolved.data) {
     throw new AppError("FORBIDDEN", "Vendor account was not found.");
   }
+  const vendorRow = vendorResolved.data;
 
   const vendor = mapVendor(vendorRow as Record<string, unknown>);
   if (vendor.status === "SUSPENDED") {
@@ -174,40 +193,52 @@ export async function guardVendorPortalRoute(): Promise<VendorPortalContext> {
 /** Load membership+vendor for login gate without requiring ACTIVE (to show suspend messages). */
 export async function loadVendorPortalAccessState(userId: string, institutionId: string) {
   const service = createServiceRoleClient();
-  let { data: membershipRow, error: membershipError } = await service
+  const membershipFull = await service
     .from("admission_vendor_memberships")
     .select(MEMBERSHIP_SELECT)
     .eq("institution_id", institutionId)
     .eq("user_id", userId)
     .maybeSingle();
-  if (membershipError && isMissingColumnError(membershipError)) {
-    ({ data: membershipRow } = await service
+  let membershipResolved = membershipFull;
+  if (membershipFull.error && isMissingColumnError(membershipFull.error)) {
+    warnVendorSchemaLagFallback(
+      "loadVendorPortalAccessState.membershipSelect",
+      membershipFull.error.code,
+    );
+    membershipResolved = await service
       .from("admission_vendor_memberships")
       .select(MEMBERSHIP_SELECT_LEGACY)
       .eq("institution_id", institutionId)
       .eq("user_id", userId)
-      .maybeSingle());
+      .maybeSingle();
   }
+  const membershipRow = membershipResolved.data;
 
   if (!membershipRow) {
     return { kind: "NONE" as const };
   }
 
   const membership = mapMembership(membershipRow as Record<string, unknown>);
-  let { data: vendorRow, error: vendorError } = await service
+  const vendorFull = await service
     .from("admission_vendors")
     .select(VENDOR_SELECT)
     .eq("id", membership.vendor_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  if (vendorError && isMissingColumnError(vendorError)) {
-    ({ data: vendorRow } = await service
+  let vendorResolved = vendorFull;
+  if (vendorFull.error && isMissingColumnError(vendorFull.error)) {
+    warnVendorSchemaLagFallback(
+      "loadVendorPortalAccessState.vendorSelect",
+      vendorFull.error.code,
+    );
+    vendorResolved = await service
       .from("admission_vendors")
       .select(VENDOR_SELECT_LEGACY)
       .eq("id", membership.vendor_id)
       .eq("institution_id", institutionId)
-      .maybeSingle());
+      .maybeSingle();
   }
+  const vendorRow = vendorResolved.data;
 
   if (!vendorRow) {
     return { kind: "NONE" as const };

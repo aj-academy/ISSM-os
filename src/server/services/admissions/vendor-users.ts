@@ -320,6 +320,10 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
       `${error.code ?? ""} ${error.message ?? ""}`,
     ))
   ) {
+    logger.warn("Vendor directory schema-lag fallback activated", {
+      operation: "inviteVendorUser.membershipInsert",
+      errorCode: error.code ?? "unknown",
+    });
     ({ data: membership, error } = await service
       .from("admission_vendor_memberships")
       .insert({
