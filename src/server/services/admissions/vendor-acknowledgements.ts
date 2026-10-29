@@ -10,6 +10,8 @@ import {
   shouldSendBatchSummaryEmail,
   type VendorAckSettings,
 } from "@/lib/admissions/vendor-acknowledgement";
+import { plainTextBodyToEmailHtml } from "@/lib/email/institution-email-layout";
+import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider } from "@/server/services/email/provider";
@@ -721,15 +723,19 @@ export async function processVendorAcknowledgementQueue(options?: {
       let providerMessageId: string | null = null;
 
       for (const to of toEmails) {
+        const subject = String(row.subject);
+        const text = String(row.body_text);
+        const branded = prepareInstitutionEmail({
+          bodyHtml: plainTextBodyToEmailHtml(text),
+          previewText: subject,
+        });
         const result = await provider.send({
           to,
-          subject: String(row.subject),
-          text: String(row.body_text),
-          html: `<pre style="font-family:sans-serif;white-space:pre-wrap">${String(row.body_text)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")}</pre>`,
+          subject,
+          text,
+          html: branded.html,
           idempotencyKey: `${row.idempotency_key}:${to}`,
+          attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
         });
         if (!result.ok) {
           allOk = false;

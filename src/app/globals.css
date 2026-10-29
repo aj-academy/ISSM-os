@@ -575,11 +575,17 @@ body:has(.issm-shell-admissions) {
 }
 
 .issm-brand-logo {
-  width: 48px !important;
+  /* Horizontal institutional lockup — preserve aspect; never stretch. */
+  width: 132px !important;
   height: auto !important;
-  max-width: 48px;
+  max-width: min(132px, 100%);
   object-fit: contain;
   flex-shrink: 0;
+}
+
+.issm-brand-logo-only .issm-brand-logo {
+  width: 148px !important;
+  max-width: min(148px, 100%);
 }
 
 .issm-drawer-close {

@@ -1,3 +1,6 @@
+import { emailActionButtonHtml } from "@/lib/email/institution-email-layout";
+import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
+import { resolveAppUrl } from "@/lib/env/app-url";
 import type { NotificationEventKey } from "@/types/notifications";
 
 export type TimetableTemplateContext = {
@@ -61,14 +64,23 @@ export function renderTimetableInApp(eventKey: NotificationEventKey, context: Ti
 
 export function renderTimetableEmail(eventKey: NotificationEventKey, context: TimetableTemplateContext) {
   const inApp = renderTimetableInApp(eventKey, context);
-  const safeInstitution = escapeHtml(context.institutionName);
   const safeBody = escapeHtml(inApp.body);
-  const ctaUrl = sanitizeCtaUrl(context.ctaUrl);
+  const ctaUrl = absoluteCtaUrl(sanitizeCtaUrl(context.ctaUrl));
+  const bodyHtml = [
+    `<p style="margin:0 0 16px 0;">${safeBody}</p>`,
+    emailActionButtonHtml("Open Timetable", ctaUrl),
+  ].join("");
+  const prepared = prepareInstitutionEmail({
+    bodyHtml,
+    institutionName: context.institutionName,
+    previewText: inApp.title,
+  });
   return {
     templateKey: templateKeyForEvent(eventKey),
     subject: `${context.institutionName}: ${inApp.title}`,
     text: `${inApp.body}\n\nOpen timetable: ${ctaUrl}`,
-    html: `<p>${safeInstitution}</p><p>${safeBody}</p><p><a href="${escapeHtml(ctaUrl)}">Open Timetable</a></p>`,
+    html: prepared.html,
+    attachments: prepared.logoAttachment ? [prepared.logoAttachment] : [],
   };
 }
 
@@ -96,4 +108,10 @@ function sanitizeCtaUrl(value: string) {
     return value;
   }
   return "/";
+}
+
+function absoluteCtaUrl(value: string) {
+  if (value.startsWith("https://")) return value;
+  if (value.startsWith("/")) return `${resolveAppUrl().replace(/\/$/, "")}${value}`;
+  return resolveAppUrl();
 }

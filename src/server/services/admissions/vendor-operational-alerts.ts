@@ -1,12 +1,16 @@
 import "server-only";
 
-import { createEmailProvider } from "@/server/services/email/create-email-provider";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { plainTextBodyToEmailHtml } from "@/lib/email/institution-email-layout";
+import { filterDeliverableOutboundRecipients } from "@/lib/email/outbound-recipient-policy";
+import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
+import { formatTemplateDateTime } from "@/lib/admissions/domain-event-policy";
 import {
   parseVendorAckSettings,
   type VendorAckSettings,
 } from "@/lib/admissions/vendor-acknowledgement";
-import { formatTemplateDateTime } from "@/lib/admissions/domain-event-policy";
+import { createEmailProvider } from "@/server/services/email/create-email-provider";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { logger } from "@/lib/logger/logger";
 
 /**
  * Phase 1B vendor operational alerts (exceptions only — never per-lead success).
@@ -93,21 +97,32 @@ async function sendSafeVendorAlert(input: {
   internalFallbackEmails?: string[];
 }): Promise<{ sent: number; usedInternalFallback: boolean }> {
   const resolved = await resolveVendorAlertRecipients(input.institutionId, input.integrationId);
-  const recipients =
+  const candidates =
     resolved && resolved.toEmails.length > 0
       ? resolved.toEmails
       : (input.internalFallbackEmails ?? []);
+  const { allowed: recipients, skipped } = filterDeliverableOutboundRecipients(candidates);
+  if (skipped.length > 0) {
+    logger.warn("Vendor ops alert skipped non-deliverable recipients", {
+      skippedCount: skipped.length,
+    });
+  }
   if (recipients.length === 0) return { sent: 0, usedInternalFallback: false };
 
   const provider = createEmailProvider();
   let sent = 0;
   for (const to of recipients) {
+    const branded = prepareInstitutionEmail({
+      bodyHtml: plainTextBodyToEmailHtml(input.text),
+      previewText: input.subject,
+    });
     const result = await provider.send({
       to,
       subject: input.subject,
       text: input.text,
-      html: `<pre>${input.text.replace(/</g, "&lt;")}</pre>`,
+      html: branded.html,
       idempotencyKey: `${input.idempotencyKey}:${to}`,
+      attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
     });
     if (result.ok) sent += 1;
   }

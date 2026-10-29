@@ -1,5 +1,11 @@
 import Image from "next/image";
 import { cn } from "@/lib/utils";
+import {
+  ISSM_LOGO_INTRINSIC,
+  ISSM_LOGO_PUBLIC_PATH,
+} from "@/lib/email/institution-branding";
+
+const ASPECT = ISSM_LOGO_INTRINSIC.height / ISSM_LOGO_INTRINSIC.width;
 
 export function IssmLogo({
   className,
@@ -8,14 +14,16 @@ export function IssmLogo({
   className?: string;
   variant?: "sidebar" | "login";
 }) {
-  const width = variant === "login" ? 235 : 74;
+  // Horizontal lockup: keep intrinsic proportions (never stretch/crop).
+  const width = variant === "login" ? 220 : 120;
+  const height = Math.round(width * ASPECT);
   return (
     <Image
-      src="/issm-logo.png"
-      alt="ISSM College"
+      src={ISSM_LOGO_PUBLIC_PATH}
+      alt="ISSM Business School"
       width={width}
-      height={Math.round(width * 0.35)}
-      className={cn("h-auto w-auto max-w-full", className)}
+      height={height}
+      className={cn("h-auto w-auto max-w-full object-contain", className)}
       priority
     />
   );

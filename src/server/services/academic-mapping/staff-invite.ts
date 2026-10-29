@@ -17,9 +17,11 @@ import { userStatusForFaculty } from "@/lib/people/account-status";
 import {
   ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
   ACADEMICS_STAFF_INVITE_ROLES,
+  ACADEMICS_STAFF_ROLE_LABELS,
   isAcademicsStaffInviteRole,
   type AcademicsStaffInviteRole,
 } from "@/lib/academic/staff-invite-roles";
+import { maybeSendInstitutionStaffWelcomeEmail } from "@/server/services/email/institution-welcome";
 import type {
   AcademicsStaffScopeInput,
   AcademicsTeamMember,
@@ -346,10 +348,12 @@ export async function inviteAcademicsStaff(input: {
       role: input.role,
       actorUserId: session.user.id,
       existingUserId: existing.id,
+      inviteRedirectModule: "ACADEMICS",
     });
     userId = authUser.id;
-    reused = true;
-    delivery = "REUSED";
+    reused = authUser.reused;
+    provisioned = authUser.provisioned;
+    delivery = authUser.delivery;
   } else {
     const authUser = await provisionAuthUser({
       email,
@@ -357,11 +361,12 @@ export async function inviteAcademicsStaff(input: {
       institutionId,
       role: input.role,
       actorUserId: session.user.id,
+      inviteRedirectModule: "ACADEMICS",
     });
     userId = authUser.id;
     reused = authUser.reused;
     provisioned = authUser.provisioned;
-    delivery = authUser.reused ? "REUSED" : "INVITE_SENT";
+    delivery = authUser.delivery;
   }
 
   await syncAppUserStatus({
@@ -427,6 +432,17 @@ export async function inviteAcademicsStaff(input: {
       mailEvent: ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
     },
   });
+
+  if (delivery === "INVITE_SENT") {
+    await maybeSendInstitutionStaffWelcomeEmail({
+      to: email,
+      fullName,
+      roleLabel: ACADEMICS_STAFF_ROLE_LABELS[input.role],
+      module: "ACADEMICS",
+      activationInviteSent: true,
+      idempotencyKey: `staff-welcome:academics:${userId}:${input.role}`,
+    });
+  }
 
   return {
     userId,

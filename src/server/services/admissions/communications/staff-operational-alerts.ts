@@ -1,5 +1,8 @@
 import "server-only";
 
+import { plainTextBodyToEmailHtml } from "@/lib/email/institution-email-layout";
+import { filterDeliverableOutboundRecipients } from "@/lib/email/outbound-recipient-policy";
+import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { logger } from "@/lib/logger/logger";
@@ -16,6 +19,14 @@ const ALERT_MARKER = "staff-ops-alert";
 
 function maskSupportCopy(lines: string[]) {
   return lines.filter(Boolean).join("\n");
+}
+
+function brandOpsEmail(text: string, previewText: string) {
+  return prepareInstitutionEmail({
+    bodyHtml: plainTextBodyToEmailHtml(text),
+    previewText,
+    includeAutomatedDisclaimer: true,
+  });
 }
 
 async function resolveOpsRecipients(institutionId: string): Promise<string[]> {
@@ -43,7 +54,15 @@ async function resolveOpsRecipients(institutionId: string): Promise<string[]> {
       .toLowerCase();
     if (email.includes("@")) emails.push(email);
   }
-  return [...new Set(emails)].slice(0, 10);
+  const { allowed, skipped } = filterDeliverableOutboundRecipients(emails);
+  if (skipped.length > 0) {
+    logger.warn("Staff ops alert skipped non-deliverable synthetic recipients", {
+      skippedCount: skipped.length,
+      // Domains only — never log full mailboxes in aggregate beyond count.
+      sampleDomains: [...new Set(skipped.map((e) => e.split("@")[1] ?? ""))].slice(0, 5),
+    });
+  }
+  return allowed.slice(0, 10);
 }
 
 /**
@@ -79,12 +98,14 @@ export async function notifyStaffCommunicationJobTerminalFailure(input: {
   let sent = 0;
   for (const to of recipients) {
     try {
+      const branded = brandOpsEmail(text, subject);
       const result = await provider.send({
         to,
         subject,
         text,
-        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        html: branded.html,
         idempotencyKey: `${idempotencyKey}:${to}`,
+        attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
       });
       if (result.ok) sent += 1;
     } catch (error) {
@@ -122,12 +143,14 @@ export async function notifyStaffHandoverNeedsAttention(input: {
   let sent = 0;
   for (const to of recipients) {
     try {
+      const branded = brandOpsEmail(text, subject);
       const result = await provider.send({
         to,
         subject,
         text,
-        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        html: branded.html,
         idempotencyKey: `${idempotencyKey}:${to}`,
+        attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
       });
       if (result.ok) sent += 1;
     } catch {
@@ -169,12 +192,14 @@ export async function notifyStaffCriticalIntakeFailure(input: {
   let sent = 0;
   for (const to of recipients) {
     try {
+      const branded = brandOpsEmail(text, subject);
       const result = await provider.send({
         to,
         subject,
         text,
-        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        html: branded.html,
         idempotencyKey: `${idempotencyKey}:${to}`,
+        attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
       });
       if (result.ok) sent += 1;
     } catch {
@@ -210,12 +235,14 @@ export async function notifyStaffVendorAckBacklog(input: {
   let sent = 0;
   for (const to of recipients) {
     try {
+      const branded = brandOpsEmail(text, subject);
       const result = await provider.send({
         to,
         subject,
         text,
-        html: `<pre>${text.replace(/</g, "&lt;")}</pre>`,
+        html: branded.html,
         idempotencyKey: `${idempotencyKey}:${to}`,
+        attachments: branded.logoAttachment ? [branded.logoAttachment] : undefined,
       });
       if (result.ok) sent += 1;
     } catch {

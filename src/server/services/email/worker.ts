@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-policy";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { getEmailWorkerBatchSize, isOutboundEmailConfigured, isServiceRoleConfigured } from "@/lib/env/server";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -129,12 +130,27 @@ export async function processClaimedDelivery(
     ctaUrl: `${appUrl}/academics/student/timetable`,
   });
 
+  if (isNonDeliverableOutboundEmail(row.to_email)) {
+    await deps.supabase
+      .from("email_deliveries")
+      .update({
+        status: "SKIPPED",
+        last_error_code: "NON_DELIVERABLE_RECIPIENT",
+        last_error_message: "Recipient address uses a non-deliverable or synthetic domain.",
+        failed_at: new Date().toISOString(),
+      })
+      .eq("id", row.id)
+      .eq("status", "PROCESSING");
+    return "SKIPPED";
+  }
+
   const result: ProviderResult = await deps.provider.send({
     to: row.to_email,
     subject: rendered.subject,
     text: rendered.text,
     html: rendered.html,
     idempotencyKey: row.idempotency_key,
+    attachments: rendered.attachments.length > 0 ? rendered.attachments : undefined,
   });
 
   if (result.ok) {

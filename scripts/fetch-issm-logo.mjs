@@ -1,11 +1,14 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-
-const res = await fetch("https://issm-admission.vercel.app/");
-const html = await res.text();
-const match = html.match(/data:image\/png;base64,([^"']+)/);
-if (!match) {
-  throw new Error("ISSM logo not found on reference site");
-}
-mkdirSync("public", { recursive: true });
-writeFileSync("public/issm-logo.png", Buffer.from(match[1], "base64"));
-console.log("wrote public/issm-logo.png");
+/**
+ * Legacy helper — prefer the official HD asset at public/branding/issm-logo-hd.png.
+ * Regenerating from the old admissions site will overwrite institutional branding.
+ *
+ * Canonical paths:
+ * - public/branding/issm-logo-hd.png (source)
+ * - public/issm-logo.png (web)
+ * - public/email/issm-logo.png (email)
+ */
+console.error(
+  "Refusing to overwrite institutional logo from the legacy admissions site.\n" +
+    "Place the official HD PNG at public/branding/issm-logo-hd.png and regenerate optimized copies instead.",
+);
+process.exit(1);

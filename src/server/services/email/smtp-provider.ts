@@ -136,6 +136,17 @@ export class SmtpProvider implements EmailProvider {
         text: message.text,
         html: message.html,
         ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((attachment) => ({
+                filename: attachment.filename,
+                content: attachment.content,
+                contentType: attachment.contentType,
+                cid: attachment.cid,
+                contentDisposition: attachment.cid ? ("inline" as const) : ("attachment" as const),
+              })),
+            }
+          : {}),
         headers: {
           "X-Entity-Ref-ID": message.idempotencyKey,
         },

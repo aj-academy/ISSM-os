@@ -32,6 +32,7 @@ import {
   interviewModeLabel,
   safePersistedMeetingLink,
 } from "@/lib/admissions/interview-invitation";
+import { resolveConfiguredSupportEmail } from "@/lib/email/institution-branding-url";
 import { listMissingRequiredDocuments } from "@/server/services/admissions/document-requests";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
@@ -481,6 +482,11 @@ export async function buildTemplateVars(
   if (counsellorUserId) {
     const counsellor = await loadInstitutionUser(service, inst, counsellorUserId);
     vars.counsellor_name = counsellor?.full_name ?? null;
+  }
+
+  // Resolve allowlisted support_email from verified env only — never invent contacts.
+  if (!vars.support_email) {
+    vars.support_email = resolveConfiguredSupportEmail();
   }
 
   return vars;

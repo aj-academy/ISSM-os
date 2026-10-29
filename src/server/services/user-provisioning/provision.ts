@@ -347,21 +347,18 @@ export async function provisionAuthUser(input: {
   actorUserId: string;
   /** Skip invite and reconcile this known Auth/app user id (orphan recovery). */
   existingUserId?: string | null;
-}): Promise<ProvisionedAuthUser> {
+  inviteRedirectModule?: OsModule;
+}): Promise<ProvisionedAuthIdentity> {
   const identity = await ensureAuthAppUser({
     email: input.email,
     fullName: input.fullName,
     institutionId: input.institutionId,
     existingUserId: input.existingUserId,
+    inviteRedirectModule: input.inviteRedirectModule,
   });
   await assignRole(identity.id, input.role, input.actorUserId);
   await grantAcademicsModule(identity.id, input.institutionId, input.actorUserId);
-  return {
-    id: identity.id,
-    email: identity.email,
-    reused: identity.reused,
-    provisioned: identity.provisioned,
-  };
+  return identity;
 }
 
 async function waitForAppUser(
