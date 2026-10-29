@@ -14,40 +14,41 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { processAdmissionLeadIntake } from "@/server/services/admissions/lead-intake";
 import type { VendorSubmitOutcome } from "@/types/vendor-portal";
 
+/** FormData.get / bulk rows may pass null; coerce nullish → "" before string rules. */
+function optionalText(max: number) {
+  return z.preprocess(
+    (v) => (v == null ? "" : String(v)),
+    z
+      .string()
+      .trim()
+      .max(max)
+      .transform((v) => v || null),
+  );
+}
+
 const submitSchema = z.object({
-  studentName: z.string().trim().min(1, "Student name is required").max(120),
-  mobile: z.string().trim().min(8, "Mobile is required").max(20),
-  email: z.string().trim().email().optional().or(z.literal("")).transform((v) => v || null),
-  programmeCode: z
-    .string()
-    .trim()
-    .max(64)
-    .optional()
-    .or(z.literal(""))
-    .transform((v) => v || null),
-  offeringId: z
-    .string()
-    .uuid()
-    .optional()
-    .or(z.literal(""))
-    .transform((v) => v || null),
-  city: z.string().trim().max(80).optional().or(z.literal("")).transform((v) => v || null),
-  state: z.string().trim().max(80).optional().or(z.literal("")).transform((v) => v || null),
-  notes: z.string().trim().max(1000).optional().or(z.literal("")).transform((v) => v || null),
-  vendorReference: z
-    .string()
-    .trim()
-    .max(120)
-    .optional()
-    .or(z.literal(""))
-    .transform((v) => v || null),
-  externalReference: z
-    .string()
-    .trim()
-    .max(120)
-    .optional()
-    .or(z.literal(""))
-    .transform((v) => v || null),
+  studentName: z.preprocess(
+    (v) => (v == null ? "" : String(v)),
+    z.string().trim().min(1, "Student name is required").max(120),
+  ),
+  mobile: z.preprocess(
+    (v) => (v == null ? "" : String(v)),
+    z.string().trim().min(8, "Mobile is required").max(20),
+  ),
+  email: z.preprocess(
+    (v) => (v == null ? "" : String(v)).trim(),
+    z.union([z.literal(""), z.string().email()]).transform((v) => v || null),
+  ),
+  programmeCode: optionalText(64),
+  offeringId: z.preprocess(
+    (v) => (v == null ? "" : String(v)).trim(),
+    z.union([z.literal(""), z.string().uuid()]).transform((v) => v || null),
+  ),
+  city: optionalText(80),
+  state: optionalText(80),
+  notes: optionalText(1000),
+  vendorReference: optionalText(120),
+  externalReference: optionalText(120),
 });
 
 function splitName(full: string): { firstName: string; lastName: string } {
