@@ -59,14 +59,37 @@ export const VENDOR_PORTAL_DATE_PRESETS = [
 
 export type VendorPortalDatePreset = (typeof VENDOR_PORTAL_DATE_PRESETS)[number];
 
+export const VENDOR_INVITE_STATUSES = [
+  "NOT_SENT",
+  "SENDING",
+  "SENT",
+  "FAILED",
+  "ACCEPTED",
+] as const;
+export type VendorInviteStatus = (typeof VENDOR_INVITE_STATUSES)[number];
+
+export const VENDOR_PORTAL_LOGIN_STATUSES = [
+  "NOT_CREATED",
+  "ACTIVE",
+  "SUSPENDED",
+] as const;
+export type VendorPortalLoginStatus = (typeof VENDOR_PORTAL_LOGIN_STATUSES)[number];
+
 export type AdmissionVendor = {
   id: string;
   institution_id: string;
   code: string;
   name: string;
   contact_email: string | null;
+  company_name: string | null;
+  website: string | null;
+  primary_contact_name: string | null;
+  mobile: string | null;
+  mobile_canonical: string | null;
+  notes: string | null;
   config: Record<string, unknown>;
   status: VendorMasterStatus;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -77,8 +100,25 @@ export type AdmissionVendorMembership = {
   vendor_id: string;
   user_id: string;
   status: VendorMembershipStatus;
+  invite_email: string | null;
+  invite_status: VendorInviteStatus;
+  invite_requested_at: string | null;
+  invite_requested_by: string | null;
+  last_invite_attempt_at: string | null;
+  last_invite_error: string | null;
+  invite_accepted_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type VendorDirectoryRow = AdmissionVendor & {
+  portalLoginStatus: VendorPortalLoginStatus;
+  inviteStatus: VendorInviteStatus;
+  lastInviteAttemptAt: string | null;
+  lastInviteError: string | null;
+  membershipId: string | null;
+  loginEmail: string | null;
+  volumes: { total: number; duplicates: number; confirmed: number };
 };
 
 /** Vendor UI milestone — intentionally tiny (no funnel stages). */

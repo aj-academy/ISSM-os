@@ -5,15 +5,15 @@ import {
   canManageAdmissionVendors,
   requireAdmissionsUser,
 } from "@/server/authz/admissions";
-import {
-  getAdmissionVendorVolume,
-  listAdmissionVendors,
-} from "@/server/services/admissions/vendors";
-import { listVendorUsers } from "@/server/services/admissions/vendor-users";
+import { listAdmissionVendorDirectory } from "@/server/services/admissions/vendors";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdmissionsVendorsPage() {
+export default async function AdmissionsVendorsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionVendors(
     canManageAdmissionVendors(
@@ -24,25 +24,26 @@ export default async function AdmissionsVendorsPage() {
     ),
   );
 
-  const vendors = await listAdmissionVendors();
-  const usersByVendor: Record<string, Awaited<ReturnType<typeof listVendorUsers>>> = {};
-  const volumes: Record<string, { total: number; duplicates: number; created: number }> = {};
+  const params = (await searchParams) ?? {};
+  const pageRaw = Array.isArray(params.page) ? params.page[0] : params.page;
+  const page = Math.max(1, Number(pageRaw) || 1);
 
-  for (const vendor of vendors) {
-    usersByVendor[vendor.id] = await listVendorUsers(vendor.id);
-    volumes[vendor.id] = await getAdmissionVendorVolume(vendor.id);
-  }
+  const directory = await listAdmissionVendorDirectory({
+    page,
+    pageSize: 20,
+  });
 
   return (
     <>
       <ShellPageChrome
-        pageTitle="Vendors"
-        pageSubtitle="Manage Admissions vendor organisations and portal users."
+        pageTitle="Vendor Management"
+        pageSubtitle="Manage lead-source partners, vendor contacts and portal access."
       />
       <VendorsAdminWorkspace
-        vendors={vendors}
-        usersByVendor={usersByVendor}
-        volumes={volumes}
+        initialRows={directory.rows}
+        total={directory.total}
+        page={directory.page}
+        pageSize={directory.pageSize}
       />
     </>
   );

@@ -25,8 +25,15 @@ function mapVendor(row: Record<string, unknown>): AdmissionVendor {
     code: String(row.code),
     name: String(row.name),
     contact_email: (row.contact_email as string | null) ?? null,
+    company_name: (row.company_name as string | null) ?? null,
+    website: (row.website as string | null) ?? null,
+    primary_contact_name: (row.primary_contact_name as string | null) ?? null,
+    mobile: (row.mobile as string | null) ?? null,
+    mobile_canonical: (row.mobile_canonical as string | null) ?? null,
+    notes: (row.notes as string | null) ?? null,
     config: (row.config as Record<string, unknown>) ?? {},
     status: String(row.status) as VendorMasterStatus,
+    created_by: (row.created_by as string | null) ?? null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -39,10 +46,23 @@ function mapMembership(row: Record<string, unknown>): AdmissionVendorMembership 
     vendor_id: String(row.vendor_id),
     user_id: String(row.user_id),
     status: String(row.status) as VendorMembershipStatus,
+    invite_email: (row.invite_email as string | null) ?? null,
+    invite_status: (String(row.invite_status ?? "NOT_SENT") as AdmissionVendorMembership["invite_status"]),
+    invite_requested_at: (row.invite_requested_at as string | null) ?? null,
+    invite_requested_by: (row.invite_requested_by as string | null) ?? null,
+    last_invite_attempt_at: (row.last_invite_attempt_at as string | null) ?? null,
+    last_invite_error: (row.last_invite_error as string | null) ?? null,
+    invite_accepted_at: (row.invite_accepted_at as string | null) ?? null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
 }
+
+const VENDOR_SELECT =
+  "id, institution_id, code, name, contact_email, company_name, website, primary_contact_name, mobile, mobile_canonical, notes, config, status, created_by, created_at, updated_at";
+
+const MEMBERSHIP_SELECT =
+  "id, institution_id, vendor_id, user_id, status, invite_email, invite_status, invite_requested_at, invite_requested_by, last_invite_attempt_at, last_invite_error, invite_accepted_at, created_at, updated_at";
 
 /**
  * Authenticated Vendor Portal user: ACTIVE app user + ACTIVE membership + ACTIVE vendor.
@@ -59,7 +79,7 @@ export async function requireVendorPortalUser(): Promise<VendorPortalContext> {
 
   const { data: membershipRow, error: membershipError } = await service
     .from("admission_vendor_memberships")
-    .select("id, institution_id, vendor_id, user_id, status, created_at, updated_at")
+    .select(MEMBERSHIP_SELECT)
     .eq("institution_id", institutionId)
     .eq("user_id", session.user.id)
     .maybeSingle();
@@ -81,7 +101,7 @@ export async function requireVendorPortalUser(): Promise<VendorPortalContext> {
 
   const { data: vendorRow, error: vendorError } = await service
     .from("admission_vendors")
-    .select("id, institution_id, code, name, contact_email, config, status, created_at, updated_at")
+    .select(VENDOR_SELECT)
     .eq("id", membership.vendor_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -119,7 +139,7 @@ export async function loadVendorPortalAccessState(userId: string, institutionId:
   const service = createServiceRoleClient();
   const { data: membershipRow } = await service
     .from("admission_vendor_memberships")
-    .select("id, institution_id, vendor_id, user_id, status, created_at, updated_at")
+    .select(MEMBERSHIP_SELECT)
     .eq("institution_id", institutionId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -131,7 +151,7 @@ export async function loadVendorPortalAccessState(userId: string, institutionId:
   const membership = mapMembership(membershipRow as Record<string, unknown>);
   const { data: vendorRow } = await service
     .from("admission_vendors")
-    .select("id, institution_id, code, name, contact_email, config, status, created_at, updated_at")
+    .select(VENDOR_SELECT)
     .eq("id", membership.vendor_id)
     .eq("institution_id", institutionId)
     .maybeSingle();

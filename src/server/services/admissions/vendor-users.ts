@@ -12,17 +12,32 @@ import {
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import { logger } from "@/lib/logger/logger";
 import {
   ensureAuthAppUser,
   syncAppUserStatus,
 } from "@/server/services/user-provisioning/provision";
-import type { VendorMembershipStatus } from "@/types/vendor-portal";
+import type { VendorInviteStatus, VendorMembershipStatus } from "@/types/vendor-portal";
 
 const inviteSchema = z.object({
   vendorId: z.string().uuid(),
   fullName: z.string().trim().min(2).max(120),
   email: z.string().trim().email(),
 });
+
+export type VendorInviteResult = {
+  membershipId: string;
+  userId: string;
+  email: string;
+  vendorName: string;
+  accountCreated: boolean;
+  membershipActive: boolean;
+  inviteStatus: VendorInviteStatus;
+  delivery: "INVITE_SENT" | "REUSED" | "FAILED";
+  reused: boolean;
+  message: string;
+  safeFailureReason: string | null;
+};
 
 async function requireVendorAdmin() {
   const ctx = await requireAdmissionsUser();
@@ -37,6 +52,38 @@ async function requireVendorAdmin() {
   return ctx;
 }
 
+function mapInviteStatusFromDelivery(
+  delivery: "INVITE_SENT" | "REUSED",
+  activated: boolean,
+): VendorInviteStatus {
+  if (activated) return "ACCEPTED";
+  if (delivery === "INVITE_SENT") return "SENT";
+  return "NOT_SENT";
+}
+
+async function getAuthActivated(userId: string): Promise<boolean> {
+  try {
+    const service = createServiceRoleClient();
+    const { data } = await service.auth.admin.getUserById(userId);
+    return Boolean(data?.user?.last_sign_in_at);
+  } catch {
+    return false;
+  }
+}
+
+async function patchMembershipInvite(
+  membershipId: string,
+  institutionId: string,
+  patch: Record<string, unknown>,
+) {
+  const service = createServiceRoleClient();
+  await service
+    .from("admission_vendor_memberships")
+    .update(patch)
+    .eq("id", membershipId)
+    .eq("institution_id", institutionId);
+}
+
 export async function listVendorUsers(vendorId: string) {
   const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
@@ -44,7 +91,9 @@ export async function listVendorUsers(vendorId: string) {
 
   const { data, error } = await service
     .from("admission_vendor_memberships")
-    .select("id, institution_id, vendor_id, user_id, status, created_at, updated_at")
+    .select(
+      "id, institution_id, vendor_id, user_id, status, invite_email, invite_status, invite_requested_at, last_invite_attempt_at, last_invite_error, invite_accepted_at, created_at, updated_at",
+    )
     .eq("institution_id", institutionId)
     .eq("vendor_id", vendorId)
     .order("created_at", { ascending: false });
@@ -74,6 +123,12 @@ export async function listVendorUsers(vendorId: string) {
       vendor_id: String(row.vendor_id),
       user_id: String(row.user_id),
       status: String(row.status) as VendorMembershipStatus,
+      invite_email: (row.invite_email as string | null) ?? user?.email ?? null,
+      invite_status: String(row.invite_status ?? "NOT_SENT") as VendorInviteStatus,
+      invite_requested_at: (row.invite_requested_at as string | null) ?? null,
+      last_invite_attempt_at: (row.last_invite_attempt_at as string | null) ?? null,
+      last_invite_error: (row.last_invite_error as string | null) ?? null,
+      invite_accepted_at: (row.invite_accepted_at as string | null) ?? null,
       created_at: String(row.created_at),
       full_name: user?.full_name ?? "",
       email: user?.email ?? "",
@@ -86,8 +141,9 @@ export async function listVendorUsers(vendorId: string) {
  * Invite / link a Vendor Portal user.
  * Creates Auth + public.users + vendor membership.
  * Does NOT assign admissions_staff_memberships or Admissions staff roles.
+ * Invite status is honest: SENT = Auth invite API accepted (not mailbox DELIVERED).
  */
-export async function inviteVendorUser(input: unknown) {
+export async function inviteVendorUser(input: unknown): Promise<VendorInviteResult> {
   const ctx = await requireVendorAdmin();
   if (!isServiceRoleConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Provisioning requires a configured Supabase project.");
@@ -102,10 +158,11 @@ export async function inviteVendorUser(input: unknown) {
 
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const nowIso = new Date().toISOString();
 
   const { data: vendor } = await service
     .from("admission_vendors")
-    .select("id, status, name")
+    .select("id, status, name, contact_email, primary_contact_name")
     .eq("id", parsed.data.vendorId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -114,15 +171,72 @@ export async function inviteVendorUser(input: unknown) {
     throw new AppError("VALIDATION_ERROR", "Activate the vendor before inviting users.");
   }
 
-  // Reuse ensureAuthAppUser with ADMISSIONS redirect module, then override redirect via
-  // a dedicated invite when creating new identities.
-  const identity = await ensureAuthAppUser({
-    email: parsed.data.email,
-    fullName: parsed.data.fullName,
-    institutionId,
-    existingUserId: null,
-    inviteRedirectTo: authVendorInviteRedirectTo(),
-  });
+  let identity: Awaited<ReturnType<typeof ensureAuthAppUser>> | null = null;
+  let inviteFailedReason: string | null = null;
+  let inviteStatus: VendorInviteStatus = "SENDING";
+
+  try {
+    identity = await ensureAuthAppUser({
+      email: parsed.data.email,
+      fullName: parsed.data.fullName,
+      institutionId,
+      existingUserId: null,
+      inviteRedirectTo: authVendorInviteRedirectTo(),
+    });
+    const activated = await getAuthActivated(identity.id);
+    inviteStatus = mapInviteStatusFromDelivery(identity.delivery, activated);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    const failureCode = error.fieldErrors?.failureCode;
+    const orphanMayExist = error.fieldErrors?.orphanAuthMayExist === "true";
+    const resolvedUserId = error.fieldErrors?.resolvedUserId;
+
+    if (
+      failureCode === "INVITE_EMAIL_DELIVERY_FAILED" ||
+      failureCode === "INVITE_PROVISION_FAILED"
+    ) {
+      inviteFailedReason =
+        failureCode === "INVITE_EMAIL_DELIVERY_FAILED"
+          ? "Invite email could not be sent. Verify Supabase Auth SMTP, then retry."
+          : "Account provisioning failed before invite could complete.";
+
+      // Prefer explicit resolved id; otherwise look up by email if Auth orphan may exist.
+      let orphanId = resolvedUserId ?? null;
+      if (!orphanId && orphanMayExist) {
+        const { data: byEmail } = await service
+          .from("users")
+          .select("id")
+          .eq("institution_id", institutionId)
+          .ilike("email", parsed.data.email)
+          .maybeSingle();
+        orphanId = byEmail?.id ? String(byEmail.id) : null;
+      }
+
+      if (!orphanId) {
+        // Nothing durable was created — fail closed with clear UI message.
+        throw new AppError(
+          "INTERNAL_ERROR",
+          "Vendor login was not created because the invite email could not be sent.",
+          { fieldErrors: error.fieldErrors },
+        );
+      }
+
+      identity = {
+        id: orphanId,
+        email: parsed.data.email.trim().toLowerCase(),
+        reused: true,
+        provisioned: false,
+        delivery: "INVITE_SENT",
+      };
+      inviteStatus = "FAILED";
+    } else {
+      throw error;
+    }
+  }
+
+  if (!identity) {
+    throw new AppError("INTERNAL_ERROR", "Unable to provision vendor login.");
+  }
 
   await syncAppUserStatus({
     userId: identity.id,
@@ -146,7 +260,7 @@ export async function inviteVendorUser(input: unknown) {
 
   const { data: existing } = await service
     .from("admission_vendor_memberships")
-    .select("id, status, vendor_id")
+    .select("id, status, vendor_id, invite_status")
     .eq("institution_id", institutionId)
     .eq("user_id", identity.id)
     .maybeSingle();
@@ -158,10 +272,10 @@ export async function inviteVendorUser(input: unknown) {
         "This user already has Vendor Portal access for another vendor at this institution.",
       );
     }
-    throw new AppError("CONFLICT", "This user already has Vendor Portal access for this vendor.");
+    // Treat as resend path for existing membership on same vendor.
+    return resendVendorInvite(String(existing.id));
   }
 
-  // Guard: do not auto-create admissions staff membership.
   const { data: staff } = await service
     .from("admissions_staff_memberships")
     .select("id, role_code")
@@ -175,6 +289,16 @@ export async function inviteVendorUser(input: unknown) {
     );
   }
 
+  const invitePatch = {
+    invite_email: parsed.data.email.trim().toLowerCase(),
+    invite_status: inviteStatus,
+    invite_requested_at: nowIso,
+    invite_requested_by: ctx.session.user.id,
+    last_invite_attempt_at: nowIso,
+    last_invite_error: inviteFailedReason,
+    invite_accepted_at: inviteStatus === "ACCEPTED" ? nowIso : null,
+  };
+
   const { data: membership, error } = await service
     .from("admission_vendor_memberships")
     .insert({
@@ -184,6 +308,7 @@ export async function inviteVendorUser(input: unknown) {
       status: "ACTIVE",
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
+      ...invitePatch,
     })
     .select("*")
     .maybeSingle();
@@ -191,6 +316,17 @@ export async function inviteVendorUser(input: unknown) {
   if (error || !membership) {
     throw new AppError("INTERNAL_ERROR", "Unable to create vendor membership.");
   }
+
+  // Keep vendor master contact in sync when inviting with contact details.
+  await service
+    .from("admission_vendors")
+    .update({
+      contact_email: parsed.data.email.trim().toLowerCase(),
+      primary_contact_name: parsed.data.fullName,
+      updated_by: ctx.session.user.id,
+    })
+    .eq("id", parsed.data.vendorId)
+    .eq("institution_id", institutionId);
 
   await writeAuditLog({
     institutionId,
@@ -202,20 +338,203 @@ export async function inviteVendorUser(input: unknown) {
       vendor_id: parsed.data.vendorId,
       user_id: identity.id,
       email: parsed.data.email,
-      delivery: identity.delivery,
+      delivery: inviteStatus === "FAILED" ? "FAILED" : identity.delivery,
+      invite_status: inviteStatus,
       reused: identity.reused,
+      safe_failure_reason: inviteFailedReason,
     },
   });
+
+  const delivery =
+    inviteStatus === "FAILED"
+      ? ("FAILED" as const)
+      : identity.delivery === "REUSED"
+        ? ("REUSED" as const)
+        : ("INVITE_SENT" as const);
 
   return {
     membershipId: String(membership.id),
     userId: identity.id,
     email: identity.email,
-    delivery: identity.delivery,
+    vendorName: String(vendor.name),
+    accountCreated: true,
+    membershipActive: true,
+    inviteStatus,
+    delivery,
     reused: identity.reused,
-    message: identity.reused
-      ? "Vendor Portal access assigned. Existing account was reused — no duplicate identity created."
-      : "Invite sent. The vendor user sets their own password from the email link.",
+    message:
+      inviteStatus === "FAILED"
+        ? "Vendor account created, but invite email failed."
+        : inviteStatus === "ACCEPTED"
+          ? "Vendor Portal access assigned. Account already activated."
+          : inviteStatus === "SENT"
+            ? "Invite sent. The vendor sets their password from the email link."
+            : "Vendor Portal access assigned. Existing account was reused — no invite email was sent.",
+    safeFailureReason: inviteFailedReason,
+  };
+}
+
+export async function resendVendorInvite(membershipId: string): Promise<VendorInviteResult> {
+  const ctx = await requireVendorAdmin();
+  if (!isServiceRoleConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Provisioning requires a configured Supabase project.");
+  }
+
+  const institutionId = ctx.session.user.institution_id;
+  const service = createServiceRoleClient();
+  const nowIso = new Date().toISOString();
+
+  const { data: membership } = await service
+    .from("admission_vendor_memberships")
+    .select("id, user_id, vendor_id, status, invite_email, invite_status")
+    .eq("id", membershipId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!membership) throw new AppError("NOT_FOUND", "Vendor user not found.");
+  if (membership.status === "INACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Reactivate the login before resending an invite.");
+  }
+
+  const { data: user } = await service
+    .from("users")
+    .select("id, email, full_name")
+    .eq("id", membership.user_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!user?.email) throw new AppError("NOT_FOUND", "User email not found.");
+
+  const { data: vendor } = await service
+    .from("admission_vendors")
+    .select("id, name, status")
+    .eq("id", membership.vendor_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!vendor) throw new AppError("NOT_FOUND", "Vendor not found.");
+
+  const email = String(membership.invite_email ?? user.email).trim().toLowerCase();
+  const fullName = String(user.full_name ?? email);
+
+  await patchMembershipInvite(membershipId, institutionId, {
+    invite_status: "SENDING",
+    last_invite_attempt_at: nowIso,
+    last_invite_error: null,
+    updated_by: ctx.session.user.id,
+  });
+
+  let inviteStatus: VendorInviteStatus = "SENT";
+  let safeFailureReason: string | null = null;
+  let delivery: VendorInviteResult["delivery"] = "INVITE_SENT";
+  let reused = false;
+
+  try {
+    const identity = await ensureAuthAppUser({
+      email,
+      fullName,
+      institutionId,
+      existingUserId: null,
+      inviteRedirectTo: authVendorInviteRedirectTo(),
+    });
+    reused = identity.reused;
+    const activated = await getAuthActivated(identity.id);
+    if (activated) {
+      inviteStatus = "ACCEPTED";
+      delivery = "REUSED";
+      await patchMembershipInvite(membershipId, institutionId, {
+        invite_status: "ACCEPTED",
+        invite_accepted_at: nowIso,
+        last_invite_attempt_at: nowIso,
+        last_invite_error: null,
+        invite_requested_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      });
+    } else if (identity.delivery === "INVITE_SENT") {
+      inviteStatus = "SENT";
+      delivery = "INVITE_SENT";
+      await patchMembershipInvite(membershipId, institutionId, {
+        invite_status: "SENT",
+        last_invite_attempt_at: nowIso,
+        last_invite_error: null,
+        invite_requested_at: nowIso,
+        invite_requested_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      });
+    } else {
+      // REUSED without activation and without a new invite — force recovery email.
+      const { error: resetError } = await service.auth.resetPasswordForEmail(email, {
+        redirectTo: authVendorInviteRedirectTo(),
+      });
+      if (resetError) {
+        inviteStatus = "FAILED";
+        delivery = "FAILED";
+        safeFailureReason =
+          "Invite/reset email could not be sent. Verify Supabase Auth SMTP, then retry.";
+        await patchMembershipInvite(membershipId, institutionId, {
+          invite_status: "FAILED",
+          last_invite_attempt_at: nowIso,
+          last_invite_error: safeFailureReason,
+          updated_by: ctx.session.user.id,
+        });
+      } else {
+        inviteStatus = "SENT";
+        delivery = "INVITE_SENT";
+        await patchMembershipInvite(membershipId, institutionId, {
+          invite_status: "SENT",
+          last_invite_attempt_at: nowIso,
+          last_invite_error: null,
+          invite_requested_at: nowIso,
+          invite_requested_by: ctx.session.user.id,
+          updated_by: ctx.session.user.id,
+        });
+      }
+    }
+  } catch (error) {
+    inviteStatus = "FAILED";
+    delivery = "FAILED";
+    safeFailureReason =
+      error instanceof AppError
+        ? error.safeMessage
+        : "Invite email could not be sent. Verify Supabase Auth SMTP, then retry.";
+    await patchMembershipInvite(membershipId, institutionId, {
+      invite_status: "FAILED",
+      last_invite_attempt_at: nowIso,
+      last_invite_error: safeFailureReason,
+      updated_by: ctx.session.user.id,
+    });
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    action: "VENDOR_USER_INVITED",
+    entityType: "ADMISSION_VENDOR_MEMBERSHIP",
+    entityId: membershipId,
+    after: {
+      vendor_id: membership.vendor_id,
+      user_id: membership.user_id,
+      email,
+      invite_status: inviteStatus,
+      resend: true,
+      safe_failure_reason: safeFailureReason,
+    },
+  });
+
+  return {
+    membershipId,
+    userId: String(membership.user_id),
+    email,
+    vendorName: String(vendor.name),
+    accountCreated: true,
+    membershipActive: membership.status === "ACTIVE",
+    inviteStatus,
+    delivery,
+    reused,
+    message:
+      inviteStatus === "FAILED"
+        ? "Vendor account exists, but invite email failed."
+        : inviteStatus === "ACCEPTED"
+          ? "Account already activated — no invite needed."
+          : "Invite sent. Awaiting vendor activation.",
+    safeFailureReason,
   };
 }
 
@@ -271,11 +590,14 @@ export async function resetVendorUserAccess(membershipId: string) {
 
   const { data: membership } = await service
     .from("admission_vendor_memberships")
-    .select("id, user_id, vendor_id, status")
+    .select("id, user_id, vendor_id, status, invite_email")
     .eq("id", membershipId)
     .eq("institution_id", institutionId)
     .maybeSingle();
   if (!membership) throw new AppError("NOT_FOUND", "Vendor user not found.");
+  if (membership.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Reactivate the login before sending a password reset.");
+  }
 
   const { data: user } = await service
     .from("users")
@@ -283,15 +605,29 @@ export async function resetVendorUserAccess(membershipId: string) {
     .eq("id", membership.user_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  if (!user?.email) throw new AppError("NOT_FOUND", "User email not found.");
+  const email = String(membership.invite_email ?? user?.email ?? "")
+    .trim()
+    .toLowerCase();
+  if (!email) throw new AppError("NOT_FOUND", "User email not found.");
 
-  const { error: linkError } = await service.auth.admin.generateLink({
-    type: "recovery",
-    email: user.email as string,
-    options: { redirectTo: authVendorInviteRedirectTo() },
+  const { error: resetError } = await service.auth.resetPasswordForEmail(email, {
+    redirectTo: authVendorInviteRedirectTo(),
   });
-  if (linkError) {
-    throw new AppError("INTERNAL_ERROR", "Unable to send reset access email.");
+  if (resetError) {
+    logger.error("Vendor password reset email failed", {
+      code: resetError.code ?? "resetPasswordForEmail",
+    });
+    const deliveryBlocked =
+      resetError.status === 429 ||
+      /rate.?limit|smtp|email.*(not|un)configured|error sending|unable to send/i.test(
+        resetError.message ?? "",
+      );
+    throw new AppError(
+      "INTERNAL_ERROR",
+      deliveryBlocked
+        ? "Password reset email could not be delivered. Verify Supabase Auth SMTP, then retry."
+        : "Unable to send password reset email.",
+    );
   }
 
   await writeAuditLog({
@@ -303,5 +639,114 @@ export async function resetVendorUserAccess(membershipId: string) {
     after: { user_id: membership.user_id, vendor_id: membership.vendor_id },
   });
 
-  return { ok: true, message: "Reset access email sent. No password was shown." };
+  return { ok: true, message: "Password reset email sent. No password was shown." };
+}
+
+/**
+ * Delete Vendor Portal login/access for a membership.
+ * Preserves vendor master + lead/intake/audit history.
+ * Deletes Auth identity only when exclusive to this vendor account
+ * (no other staff/module/platform roles).
+ */
+export async function deleteVendorUserAccount(membershipId: string) {
+  const ctx = await requireVendorAdmin();
+  const institutionId = ctx.session.user.institution_id;
+  const service = createServiceRoleClient();
+
+  const { data: membership } = await service
+    .from("admission_vendor_memberships")
+    .select("*")
+    .eq("id", membershipId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!membership) throw new AppError("NOT_FOUND", "Vendor user not found.");
+
+  const userId = String(membership.user_id);
+
+  const [{ data: staff }, { data: moduleRoles }, { data: platformRoles }, { data: otherVendor }] =
+    await Promise.all([
+      service
+        .from("admissions_staff_memberships")
+        .select("id")
+        .eq("user_id", userId)
+        .limit(1),
+      service.from("user_module_roles").select("id").eq("user_id", userId).limit(1),
+      service.from("user_roles").select("id").eq("user_id", userId).limit(1),
+      service
+        .from("admission_vendor_memberships")
+        .select("id")
+        .eq("user_id", userId)
+        .neq("id", membershipId)
+        .limit(1),
+    ]);
+
+  const hasOtherAccess = Boolean(
+    (staff && staff.length > 0) ||
+      (moduleRoles && moduleRoles.length > 0) ||
+      (platformRoles && platformRoles.length > 0) ||
+      (otherVendor && otherVendor.length > 0),
+  );
+
+  const { error: deleteMembershipError } = await service
+    .from("admission_vendor_memberships")
+    .delete()
+    .eq("id", membershipId)
+    .eq("institution_id", institutionId);
+  if (deleteMembershipError) {
+    // Soft-revoke if hard delete blocked by FK/policy.
+    const { error: softError } = await service
+      .from("admission_vendor_memberships")
+      .update({ status: "INACTIVE", updated_by: ctx.session.user.id })
+      .eq("id", membershipId)
+      .eq("institution_id", institutionId);
+    if (softError) {
+      throw new AppError("INTERNAL_ERROR", "Unable to remove vendor portal access.");
+    }
+  }
+
+  let authDeleted = false;
+  if (!hasOtherAccess) {
+    try {
+      const { error: authError } = await service.auth.admin.deleteUser(userId);
+      if (!authError) {
+        authDeleted = true;
+        await service.from("users").update({ status: "INACTIVE" }).eq("id", userId);
+      } else {
+        logger.error("Vendor Auth delete skipped", { code: authError.code ?? "deleteUser" });
+        await service.from("users").update({ status: "INACTIVE" }).eq("id", userId);
+      }
+    } catch (error) {
+      logger.error("Vendor Auth delete failed closed to membership revoke only", {
+        code: error instanceof Error ? error.name : "deleteUser",
+      });
+      await service.from("users").update({ status: "INACTIVE" }).eq("id", userId);
+    }
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    action: "VENDOR_USER_SUSPENDED",
+    entityType: "ADMISSION_VENDOR_MEMBERSHIP",
+    entityId: membershipId,
+    before: membership as Record<string, unknown>,
+    after: {
+      revoked: true,
+      auth_deleted: authDeleted,
+      preserved_identity_due_to_other_roles: hasOtherAccess,
+      vendor_id: membership.vendor_id,
+      user_id: userId,
+    },
+  });
+
+  return {
+    ok: true,
+    authDeleted,
+    preservedIdentityDueToOtherRoles: hasOtherAccess,
+    message: hasOtherAccess
+      ? "Vendor Portal access removed. Global identity retained because other roles exist."
+      : authDeleted
+        ? "Vendor Portal login deleted. Vendor record and lead history were preserved."
+        : "Vendor Portal access revoked. Auth identity was deactivated; vendor history preserved.",
+  };
 }
