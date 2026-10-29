@@ -66,7 +66,7 @@ Granularity: daily (≤14 days), weekly (≤90), monthly (longer). Zero-filled b
 |-------|--------------------|
 | Unassigned open leads | Open status + null assignee |
 | Overdue follow-ups | Open + `next_follow_up_at` < today |
-| Awaiting first contact | `status=NEW` and `created_at` older than 3 days (no invented first-contact timestamp) |
+| NEW leads older than 3 days | `status=NEW` and `created_at` older than 3 days. **Not** proven missed contact — first-contact timestamps are not stored. |
 | Urgent pending admission actions | Applications currently pending in R5 Confirmation process queue |
 
 Archived/deleted leads are excluded via `deleted_at`.
@@ -88,9 +88,19 @@ Do not conflate the two.
 
 Aging clock for an applicant currently pending in a process-queue stage:
 
-> Days since `submitted_at` (else `created_at`)
+> **Application age** — days since `submitted_at` (else `created_at`)
 
-**Not** true stage-entry age — `admission_journey_stage_events` only stores R2–R4 waive/reopen actions. Buckets: 0–2 / 3–7 / 8+ days.
+This is explicitly **application submission age**, not time spent in the current stage. True stage-entry duration requires transition timestamps that are not available today (`admission_journey_stage_events` only stores R2–R4 waive/reopen actions). Buckets: 0–2 / 3–7 / 8+ days. When the eligible application count exceeds the safety sample cap, the UI notes truncation rather than presenting a silent partial total.
+
+### Future data-model requirements (not in this PR)
+
+| Capability | Required data |
+|------------|---------------|
+| True stage-entry aging | Immutable `entered_at` (and preferably `exited_at`) per business round / process-queue stage, written on every transition |
+| First-contact tracking | Durable first outbound/inbound contact timestamp on the lead (or CRM activity with a canonical “first contact” type), distinct from `status` changes |
+| Target achievement | Institution admissions target configuration (programme/cycle period targets) |
+
+Do not invent these timestamps in application code.
 
 ---
 

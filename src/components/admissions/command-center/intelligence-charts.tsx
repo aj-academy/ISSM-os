@@ -95,10 +95,12 @@ export function GrowthTrendChart({
   points,
   granularity,
   dateRangeLabel,
+  complete = true,
 }: {
   points: GrowthTrendPoint[];
   granularity: string;
   dateRangeLabel: string;
+  complete?: boolean;
 }) {
   if (points.length === 0 || points.every((p) => p.newLeads + p.submittedApplications + p.confirmedAdmissions === 0)) {
     return (
@@ -116,6 +118,11 @@ export function GrowthTrendChart({
 
   return (
     <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+      {!complete ? (
+        <p className="m-0 mb-3 rounded-md border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-[12px] text-[var(--issm-ink)]">
+          Growth trend totals may be incomplete for this range — underlying series failed a completeness check.
+        </p>
+      ) : null}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="m-0 text-[12px] text-[var(--issm-muted)]">
           Grouped by {granularity} · event dates (leads created, apps submitted, confirmations confirmed)
@@ -195,7 +202,10 @@ export function StageAgingChart({
                 <span className="text-[13px] font-semibold text-[var(--issm-ink)]">{row.stageLabel}</span>
                 <span className="text-[13px] font-bold tabular-nums">{row.pending}</span>
               </div>
-              <div className="flex h-3 w-full overflow-hidden rounded-full bg-[var(--issm-bg)]">
+              <div
+                className="flex h-3 overflow-hidden rounded-full bg-[var(--issm-bg)]"
+                style={{ width: `${Math.max(12, (row.pending / max) * 100)}%` }}
+              >
                 {AGING_BUCKET_ORDER.map((bucket) => {
                   const value = row.buckets[bucket.key];
                   if (value <= 0) return null;
@@ -203,7 +213,10 @@ export function StageAgingChart({
                     <div
                       key={bucket.key}
                       title={`${bucket.label}: ${value}`}
-                      style={{ width: `${(value / max) * 100}%`, background: colors[bucket.key] }}
+                      style={{
+                        width: `${(value / row.pending) * 100}%`,
+                        background: colors[bucket.key],
+                      }}
                     />
                   );
                 })}

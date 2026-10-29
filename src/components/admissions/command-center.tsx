@@ -691,7 +691,8 @@ export function AdmissionsCommandCenter({
 
   const { kpis, queues, performance, businessJourney, intelligence } = metrics;
   const linkTo = (href: string) => withCommandCenterFilters(href, filters);
-  const period = intelligence?.periodActivity;
+  const intelligenceUnavailable = intelligence?.status === "unavailable";
+  const period = !intelligenceUnavailable ? intelligence?.periodActivity : undefined;
   const refreshedAt = new Date().toLocaleString("en-GB", {
     day: "2-digit",
     month: "short",
@@ -1039,6 +1040,16 @@ export function AdmissionsCommandCenter({
       {filterOptions ? (
         <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
       ) : null}
+      {intelligenceUnavailable ? (
+        <AdmissionsErrorState
+          title="Period intelligence unavailable"
+          description={
+            intelligence?.unavailableReason ??
+            "Period KPIs, growth trend, and risk charts could not be verified. Pipeline inventory below may still be accurate."
+          }
+          className="py-6"
+        />
+      ) : null}
       {filtersActive && (kpis.totalLeads === 0 && (businessOverview?.applications ?? kpis.applications) === 0) ? (
         <AdmissionsEmptyState
           title="No records match these filters"
@@ -1128,7 +1139,7 @@ export function AdmissionsCommandCenter({
         ) : null}
       </DashboardSection>
 
-      {showPipelineOverview && intelligence?.growthTrend ? (
+      {showPipelineOverview && !intelligenceUnavailable && intelligence?.growthTrend ? (
         <DashboardSection
           title="Admissions Growth Trend"
           description={`${intelligence.growthTrend.dateRangeLabel} · separate event dates per series — not cohort conversion.`}
@@ -1137,6 +1148,7 @@ export function AdmissionsCommandCenter({
             points={intelligence.growthTrend.points}
             granularity={intelligence.growthTrend.granularity}
             dateRangeLabel={intelligence.growthTrend.dateRangeLabel}
+            complete={intelligence.growthTrend.complete !== false}
           />
         </DashboardSection>
       ) : null}
@@ -1181,7 +1193,7 @@ export function AdmissionsCommandCenter({
             ))}
           </div>
         )}
-        {showPipelineOverview && intelligence?.leadRisk?.length ? (
+        {showPipelineOverview && !intelligenceUnavailable && intelligence?.leadRisk?.length ? (
           <div className="mt-4">
             <p className="m-0 mb-2 text-[13px] font-semibold text-[var(--issm-ink)]">Operational alerts</p>
             <LeadRiskMonitor items={intelligence.leadRisk} linkTo={linkTo} />
@@ -1200,10 +1212,10 @@ export function AdmissionsCommandCenter({
                 <AdmissionsFunnel funnel={businessFunnel} />
               </div>
             </DashboardSection>
-            {intelligence?.stageAging ? (
+            {!intelligenceUnavailable && intelligence?.stageAging ? (
               <DashboardSection
-                title="Admission Bottleneck & Stage Aging"
-                description="Current process-queue workload by application age."
+                title="Admission Bottleneck & Application Age"
+                description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
               >
                 <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
                   <StageAgingChart rows={intelligence.stageAging.rows} note={intelligence.stageAging.note} />
@@ -1319,7 +1331,7 @@ export function AdmissionsCommandCenter({
         </div>
       ) : null}
 
-      {showPipelineOverview && intelligence?.communicationHealth?.available ? (
+      {showPipelineOverview && !intelligenceUnavailable && intelligence?.communicationHealth?.available ? (
         <CommunicationHealthCard
           pending={intelligence.communicationHealth.emailJobsPending}
           failed={intelligence.communicationHealth.emailJobsFailedRecent}

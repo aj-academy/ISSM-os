@@ -2,6 +2,7 @@ import "server-only";
 
 import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
 import {
+  applicationsHrefForBusinessRound,
   buildBusinessFunnelStages,
   BUSINESS_QUEUE_STAGE_ORDER,
   computeSeatCapacityHealth,
@@ -9,6 +10,9 @@ import {
   countBusinessOverviewFromSnapshots,
   countBusinessQueueFromSnapshots,
   getCurrentBusinessRound,
+  isBusinessQueuePending,
+  type AdmissionsPopulationScope,
+  type BusinessJourneySnapshot,
 } from "@/lib/admissions/business-journey";
 import {
   applyCommandCenterPopulation,
@@ -20,9 +24,17 @@ import {
   type CommandCenterOfferingRef,
 } from "@/lib/admissions/command-center-filters";
 import {
+  buildGrowthTrendSeries,
+  buildStageAgingRows,
+  computePeriodDelta,
+  daysBetweenIso,
+} from "@/lib/admissions/dashboard-intelligence";
+import {
   ADMISSION_DATE_RANGE_PRESET_LABELS,
   resolveDateRangePreset,
 } from "@/lib/admissions/date-range-presets";
+import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
+import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsReportsViewer } from "@/server/authz/admissions";
@@ -30,11 +42,158 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import { getAdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
-import { loadDashboardIntelligence } from "@/server/services/admissions/dashboard-intelligence";
+import type { DashboardIntelligence } from "@/server/services/admissions/dashboard-intelligence";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 
 const PAGE_SIZE = 500;
 const OPEN_LEAD_STATUSES = new Set(["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"]);
+
+/**
+ * Intelligence for an advanced-filter population. Uses only the filtered rows so
+ * charts cannot drift to institution-wide totals while KPIs are narrowed.
+ */
+function buildFilteredIntelligence(input: {
+  dateRangeLabel: string;
+  timeZone: string;
+  datePreset: CommandCenterFilters["datePreset"];
+  customFrom: string | null;
+  customTo: string | null;
+  scope: AdmissionsPopulationScope | null;
+  leads: CommandCenterLeadRow[];
+  applications: CommandCenterApplicationRow[];
+  /** Lookup by application id — never index-align against a filtered snapshot array. */
+  snapshotById: Map<string, BusinessJourneySnapshot>;
+  todayStart: string;
+  queues: {
+    unassigned: number;
+    overdueFollowUps: number;
+    newOlderThan3Days: number;
+    confirmationPending: number;
+  };
+}): DashboardIntelligence {
+  const range = resolveInstitutionDateRange({
+    preset: input.datePreset,
+    customFrom: input.customFrom,
+    customTo: input.customTo,
+    timeZone: input.timeZone,
+  });
+  const fromCivil =
+    range.fromIso != null
+      ? utcIsoToCivilDateTime(range.fromIso, input.timeZone).slice(0, 10)
+      : null;
+  const toCivil =
+    range.toIso != null
+      ? utcIsoToCivilDateTime(range.toIso, input.timeZone).slice(0, 10)
+      : null;
+
+  const leadAts = input.leads.map((lead) => lead.createdAt);
+  // Filter population stores application created_at only; label charts accordingly.
+  const appAts = input.applications.map((app) => app.createdAt);
+  const confAts = input.applications
+    .filter((app) => app.confirmationStatus === "CONFIRMED")
+    .map((app) => app.createdAt);
+
+  const growth =
+    fromCivil && toCivil
+      ? buildGrowthTrendSeries({
+          leadCreatedAts: leadAts,
+          applicationEventAts: appAts,
+          confirmationAts: confAts,
+          fromCivil,
+          toCivil,
+          timeZone: input.timeZone,
+        })
+      : { granularity: "day" as const, points: [] };
+
+  const nowIso = new Date().toISOString();
+  const agesByStage = new Map<string, number[]>();
+  for (const stage of BUSINESS_QUEUE_STAGE_ORDER) agesByStage.set(stage.key, []);
+  for (const app of input.applications) {
+    const snapshot = input.snapshotById.get(app.id);
+    if (!snapshot) continue;
+    for (const stage of BUSINESS_QUEUE_STAGE_ORDER) {
+      if (!isBusinessQueuePending(snapshot, stage.roundId)) continue;
+      agesByStage.get(stage.key)!.push(daysBetweenIso(app.createdAt, nowIso));
+      break;
+    }
+  }
+
+  return {
+    status: "ok",
+    unavailableReason: null,
+    periodActivity: {
+      dateRangeLabel: input.dateRangeLabel,
+      newLeads: input.leads.length,
+      submittedApplications: input.applications.length,
+      confirmedAdmissions: input.applications.filter((app) => app.confirmationStatus === "CONFIRMED")
+        .length,
+      previous: {
+        newLeads: computePeriodDelta(input.leads.length, null),
+        submittedApplications: computePeriodDelta(input.applications.length, null),
+        confirmedAdmissions: computePeriodDelta(
+          input.applications.filter((app) => app.confirmationStatus === "CONFIRMED").length,
+          null,
+        ),
+      },
+    },
+    growthTrend: {
+      ...growth,
+      dateRangeLabel: `${input.dateRangeLabel} · filtered population (application created_at)`,
+      complete: true,
+    },
+    stageAging: {
+      rows: buildStageAgingRows({
+        stages: BUSINESS_QUEUE_STAGE_ORDER.map((stage) => ({
+          stageKey: stage.key,
+          stageLabel: stage.label.replace(/ Pending$/, ""),
+          href: applicationsHrefForBusinessRound(stage.roundId, input.scope),
+          agesDays: agesByStage.get(stage.key) ?? [],
+        })),
+      }),
+      agingBasis: "application_submission_age",
+      note:
+        "Application age while waiting in the current process-queue stage for the filtered population (days since application created_at in this view). Not stage-entry duration.",
+      truncated: false,
+      sampledApplicationCount: input.applications.length,
+      eligibleApplicationCount: input.applications.length,
+    },
+    leadRisk: [
+      {
+        key: "unassigned",
+        label: "Unassigned open leads",
+        count: input.queues.unassigned,
+        severity: input.queues.unassigned > 0 ? "urgent" : "info",
+        hint: "Open leads with no counsellor assignment (filtered population)",
+        href: "/admissions/leads?queue=UNASSIGNED",
+      },
+      {
+        key: "overdue_followups",
+        label: "Overdue follow-ups",
+        count: input.queues.overdueFollowUps,
+        severity: input.queues.overdueFollowUps > 0 ? "urgent" : "info",
+        hint: "next_follow_up_at before today on open leads (filtered population)",
+        href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
+      },
+      {
+        key: "awaiting_first_contact",
+        label: "NEW leads older than 3 days",
+        count: input.queues.newOlderThan3Days,
+        severity: input.queues.newOlderThan3Days > 0 ? "warning" : "info",
+        hint: "status=NEW and created_at > 3 days ago in filtered population — not proven missed contact",
+        href: "/admissions/leads?leadStatus=NEW",
+      },
+      {
+        key: "pending_confirmation",
+        label: "Urgent pending admission actions",
+        count: input.queues.confirmationPending,
+        severity: input.queues.confirmationPending > 0 ? "warning" : "info",
+        hint: "Applications currently pending in R5 Confirmation (filtered population)",
+        href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION", input.scope),
+      },
+    ],
+    communicationHealth: null,
+  };
+}
 
 function nested<T>(value: T | T[] | null | undefined): T | null {
   if (Array.isArray(value)) return value[0] ?? null;
@@ -204,7 +363,8 @@ type FilteredPopulation = {
   todayStart: string;
   todayEnd: string;
   population: { leads: CommandCenterLeadRow[]; applications: CommandCenterApplicationRow[] };
-  populationSnapshots: NonNullable<Awaited<ReturnType<typeof loadBusinessJourneySnapshots>> extends Map<string, infer V> ? V : never>[];
+  populationSnapshots: BusinessJourneySnapshot[];
+  snapshotById: Map<string, BusinessJourneySnapshot>;
   scope: { cycleId?: string; programmeId?: string } | null;
 };
 
@@ -282,9 +442,14 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
     createdRange,
   });
 
-  const populationSnapshots = population.applications
-    .map((app) => snapshots.get(app.id))
-    .filter((snapshot): snapshot is NonNullable<typeof snapshot> => Boolean(snapshot));
+  const snapshotById = new Map<string, BusinessJourneySnapshot>();
+  const populationSnapshots: BusinessJourneySnapshot[] = [];
+  for (const app of population.applications) {
+    const snapshot = snapshots.get(app.id);
+    if (!snapshot) continue;
+    snapshotById.set(app.id, snapshot);
+    populationSnapshots.push(snapshot);
+  }
   const scope =
     filters.cycleIds.length === 1 || filters.programmeIds.length === 1
       ? {
@@ -300,6 +465,7 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
     todayEnd,
     population,
     populationSnapshots,
+    snapshotById,
     scope,
   };
 }
@@ -367,8 +533,15 @@ export async function getCommandCenterMetrics(
     return getAdmissionsCommandCenterMetrics(null);
   }
 
-  const { institutionId, todayStart, todayEnd, population, populationSnapshots, scope } =
-    await selectCommandCenterPopulation(filters);
+  const {
+    institutionId,
+    todayStart,
+    todayEnd,
+    population,
+    populationSnapshots,
+    snapshotById,
+    scope,
+  } = await selectCommandCenterPopulation(filters);
   const funnelCounts = countBusinessFunnelFromSnapshots(populationSnapshots);
   const queueCounts = countBusinessQueueFromSnapshots(populationSnapshots);
   const overview = countBusinessOverviewFromSnapshots(populationSnapshots);
@@ -543,15 +716,30 @@ export async function getCommandCenterMetrics(
 
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const timeZone = (await getInstitutionTimezone(institutionId)) || "UTC";
-  const intelligence = await loadDashboardIntelligence({
-    institutionId,
+  // Filtered dashboards must not mix institution-wide intelligence with a narrowed population.
+  const intelligence = buildFilteredIntelligence({
+    dateRangeLabel,
     timeZone,
     datePreset: filters.datePreset,
     customFrom: filters.from,
     customTo: filters.to,
     scope,
-    includeCommunicationHealth: true,
-  }).catch(() => null);
+    leads: population.leads,
+    applications: population.applications,
+    snapshotById,
+    todayStart,
+    queues: {
+      unassigned: openLeads.filter((lead) => lead.assignedToUserId == null).length,
+      overdueFollowUps: openLeads.filter(
+        (lead) => lead.nextFollowUpAt != null && lead.nextFollowUpAt < todayStart,
+      ).length,
+      newOlderThan3Days: openLeads.filter((lead) => {
+        if (lead.status !== "NEW") return false;
+        return Date.parse(lead.createdAt) < Date.parse(todayStart) - 3 * 86_400_000;
+      }).length,
+      confirmationPending: queueCounts.ROUND_5_CONFIRMATION ?? 0,
+    },
+  });
 
   const selected = populationSnapshots.filter((snapshot) => snapshot.selectionDecision === "SELECTED").length;
   const offersIssued = populationSnapshots.filter((snapshot) => snapshot.offerStatus === "ISSUED").length;
@@ -647,44 +835,6 @@ export async function getCommandCenterMetrics(
           conversionRate: row.assigned > 0 ? Math.round((row.confirmed / row.assigned) * 1000) / 10 : 0,
         })),
     },
-    intelligence: intelligence ?? {
-      periodActivity: {
-        dateRangeLabel,
-        newLeads: population.leads.length,
-        submittedApplications: overview.applications,
-        confirmedAdmissions: overview.confirmed,
-        previous: {
-          newLeads: {
-            current: population.leads.length,
-            previous: null,
-            absoluteChange: null,
-            percentChange: null,
-            available: false,
-          },
-          submittedApplications: {
-            current: overview.applications,
-            previous: null,
-            absoluteChange: null,
-            percentChange: null,
-            available: false,
-          },
-          confirmedAdmissions: {
-            current: overview.confirmed,
-            previous: null,
-            absoluteChange: null,
-            percentChange: null,
-            available: false,
-          },
-        },
-      },
-      growthTrend: { granularity: "day" as const, points: [], dateRangeLabel },
-      stageAging: {
-        rows: [],
-        agingBasis: "application_submission_age" as const,
-        note: "Stage aging unavailable for this filter combination.",
-      },
-      leadRisk: [],
-      communicationHealth: null,
-    },
+    intelligence,
   };
 }

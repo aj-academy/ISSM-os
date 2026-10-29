@@ -30,6 +30,7 @@ import {
 } from "@/server/services/admissions/business-journey-analytics";
 import {
   loadDashboardIntelligence,
+  unavailableDashboardIntelligence,
   type DashboardIntelligence,
 } from "@/server/services/admissions/dashboard-intelligence";
 
@@ -982,34 +983,47 @@ export async function getProgrammePerformanceReport(
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
-  let leadsQuery = supabase
-    .from("admission_leads")
-    .select("id, programme_id, converted_application_id, programmes ( code, name )")
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .gte("created_at", dateRange.fromIso)
-    .lte("created_at", dateRange.toIso)
-    .not("programme_id", "is", null)
-    .limit(MAX_REPORT_ROWS);
-  if (filters.programmeId) leadsQuery = leadsQuery.eq("programme_id", filters.programmeId);
-  if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
-  if (filters.offeringId) {
-    leadsQuery = leadsQuery.eq("admission_program_offering_id", filters.offeringId);
-  }
+  type ProgrammeLeadRow = {
+    id: string;
+    programme_id: string | null;
+    converted_application_id: string | null;
+    programmes: { code: string; name: string } | { code: string; name: string }[] | null;
+  };
+  const pageSize = 1000;
+  const leadData: ProgrammeLeadRow[] = [];
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
     filters.cycleId,
   );
-  if (cycleOfferingIds && !filters.offeringId) {
-    leadsQuery =
-      cycleOfferingIds.length === 0
-        ? leadsQuery.eq("id", "00000000-0000-0000-0000-000000000000")
-        : leadsQuery.in("admission_program_offering_id", cycleOfferingIds);
+  for (let from = 0; ; from += pageSize) {
+    let leadsQuery = supabase
+      .from("admission_leads")
+      .select("id, programme_id, converted_application_id, programmes ( code, name )")
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .gte("created_at", dateRange.fromIso)
+      .lte("created_at", dateRange.toIso)
+      .not("programme_id", "is", null)
+      .order("created_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (filters.programmeId) leadsQuery = leadsQuery.eq("programme_id", filters.programmeId);
+    if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
+    if (filters.offeringId) {
+      leadsQuery = leadsQuery.eq("admission_program_offering_id", filters.offeringId);
+    }
+    if (cycleOfferingIds && !filters.offeringId) {
+      leadsQuery =
+        cycleOfferingIds.length === 0
+          ? leadsQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+          : leadsQuery.in("admission_program_offering_id", cycleOfferingIds);
+    }
+    const { data, error: leadError } = await leadsQuery;
+    if (leadError) throw new AppError("INTERNAL_ERROR");
+    const page = (data ?? []) as ProgrammeLeadRow[];
+    leadData.push(...page);
+    if (page.length < pageSize) break;
   }
-
-  const { data: leadData, error: leadError } = await leadsQuery;
-  if (leadError) throw new AppError("INTERNAL_ERROR");
 
   type ProgrammeBucket = {
     programmeId: string;
@@ -1018,7 +1032,7 @@ export async function getProgrammePerformanceReport(
     applicationIds: string[];
   };
   const byProgramme = new Map<string, ProgrammeBucket>();
-  for (const row of leadData ?? []) {
+  for (const row of leadData) {
     const programme = one(
       row.programmes as { code: string; name: string } | { code: string; name: string }[] | null,
     );
@@ -1136,7 +1150,8 @@ export async function getProgrammePerformanceReport(
       { label: "Confirmed", value: rows.reduce((sum, r) => sum + (r.confirmed as number), 0) },
     ],
     appliedFilters: filters,
-    truncated: (leadData ?? []).length >= MAX_REPORT_ROWS,
+    // Aggregates page through all matching leads (deleted excluded).
+    truncated: false,
   };
 }
 
@@ -2277,38 +2292,10 @@ export async function getDashboardAnalytics(
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
 
-  const emptyPeriodComparison = {
-    current: 0,
-    previous: null,
-    absoluteChange: null,
-    percentChange: null,
-    available: false,
-  } as const;
-  const fallbackIntelligence: DashboardIntelligence = {
-    periodActivity: {
-      dateRangeLabel: performanceDateRange.label,
-      newLeads: 0,
-      submittedApplications: 0,
-      confirmedAdmissions: 0,
-      previous: {
-        newLeads: { ...emptyPeriodComparison, current: 0 },
-        submittedApplications: { ...emptyPeriodComparison, current: 0 },
-        confirmedAdmissions: { ...emptyPeriodComparison, current: 0 },
-      },
-    },
-    growthTrend: {
-      granularity: "day",
-      points: [],
-      dateRangeLabel: performanceDateRange.label,
-    },
-    stageAging: {
-      rows: [],
-      agingBasis: "application_submission_age",
-      note: "Stage aging unavailable.",
-    },
-    leadRisk: [],
-    communicationHealth: null,
-  };
+  const fallbackIntelligence: DashboardIntelligence = unavailableDashboardIntelligence(
+    performanceDateRange.label,
+    "Period intelligence failed to load. Values below are not verified zeros.",
+  );
 
   // KPI counts, performance reports, and intelligence load independently — run in one wave.
   const [

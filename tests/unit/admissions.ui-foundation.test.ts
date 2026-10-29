@@ -269,7 +269,8 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("Today's priorities");
     expect(commandCenter).toContain("Today's Action Center");
     expect(commandCenter).toContain("Admissions Growth Trend");
-    expect(commandCenter).toContain("Admission Bottleneck & Stage Aging");
+    expect(commandCenter).toContain("Admission Bottleneck & Application Age");
+    expect(commandCenter).toContain("not stage-entry duration");
     expect(commandCenter).toContain("Process queue");
     expect(commandCenter).toContain("businessJourney");
     expect(commandCenter).toContain("applicationsHrefForBusinessRound");
