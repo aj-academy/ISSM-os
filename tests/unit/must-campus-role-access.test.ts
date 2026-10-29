@@ -418,13 +418,31 @@ describe("MUST campus role access", () => {
     expect(resolver).not.toContain("awarding_university");
     expect(resolver).not.toContain("'ALU'");
 
+    // Historical campus-scope migration gated Admissions parents on operational campus.
+    // PR #301 replaces Admissions parent policies with admissions_operational_row_visible.
+    expect(slicePolicy(scope, "admission_applications_select_reader")).toContain(
+      "operational_row_campus_visible(",
+    );
     for (const policyName of [
-      "admission_applications_select_reader",
       "student_profiles_select_coordinator_scoped",
       "student_profiles_select_faculty_mapped",
     ]) {
       expect(slicePolicy(scope, policyName)).toContain("operational_row_campus_visible(");
     }
+    const admissionsWide = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261101140000_admissions_institution_wide_operational_visibility.sql",
+      ),
+      "utf8",
+    );
+    expect(admissionsWide).toContain("admissions_operational_row_visible");
+    expect(admissionsWide).toMatch(
+      /admission_applications_select_reader[\s\S]*admissions_operational_row_visible\(campus_id\)/,
+    );
+    expect(admissionsWide).not.toContain(
+      "create or replace function public.operational_row_campus_visible",
+    );
   });
 
   it("reads a student campus badge from current_campus_id", () => {

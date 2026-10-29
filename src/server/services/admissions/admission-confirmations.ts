@@ -44,7 +44,6 @@ import type {
   AdmissionStudentHandoverStatus,
 } from "@/types/admissions";
 import { getStudentHandoverReadinessForApplication } from "@/server/services/admissions/student-handover";
-import { resolveActorCampusId } from "@/server/services/campuses/access";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -440,36 +439,40 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
   const supabase = await createAuthenticatedServerClient();
   const { data: application, error: applicationError } = await supabase
     .from("admission_applications")
-    .select("id, campus_id")
+    .select("id, campus_id, awarding_university_id, admission_program_offering_id")
     .eq("id", data.applicationId)
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
   if (applicationError) throw new AppError("INTERNAL_ERROR");
   if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
 
-  // Intake may leave campus unset; academics handover still needs a campus stamp.
-  // Prefer the application value, else stamp the actor's operational campus once.
+  // Destination university must be explicitly assigned before confirmation.
+  // Never infer university or campus from the staff actor's operating campus.
+  if (!application.awarding_university_id) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select and confirm the awarding university before confirming admission.",
+    );
+  }
+
   let campusId = application.campus_id ? String(application.campus_id) : null;
   if (!campusId) {
-    try {
-      campusId = await resolveActorCampusId();
-    } catch (error) {
-      if (error instanceof AppError) {
-        throw new AppError("VALIDATION_ERROR", "CAMPUS_REQUIRED");
-      }
-      throw error;
+    const { data: resolvedCampusId, error: resolveError } = await supabase.rpc(
+      "admissions_resolve_destination_campus",
+      {
+        p_institution_id: ctx.session.user.institution_id,
+        p_offering_id: application.admission_program_offering_id,
+        p_awarding_university_id: application.awarding_university_id,
+      },
+    );
+    if (resolveError) mapWriteError(resolveError);
+    campusId = typeof resolvedCampusId === "string" ? resolvedCampusId : null;
+    if (!campusId) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Configure a unique academic campus mapping for this programme offering and destination university before confirming admission.",
+      );
     }
-    const { error: stampError } = await supabase
-      .from("admission_applications")
-      .update({
-        campus_id: campusId,
-        updated_by: ctx.session.user.id,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", data.applicationId)
-      .eq("institution_id", ctx.session.user.institution_id)
-      .is("campus_id", null);
-    if (stampError) mapWriteError(stampError);
   }
 
   const { data: row, error } = await supabase.rpc("confirm_admission", {
@@ -489,11 +492,13 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
     after: {
       status: confirmation.status,
       application_id: confirmation.application_id ?? data.applicationId,
-      campus_id: campusId,
+      campus_id: confirmation.campus_id ?? campusId,
+      awarding_university_id: application.awarding_university_id,
     },
     metadata: {
       module: "ADMISSIONS",
-      campus_id: campusId,
+      campus_id: confirmation.campus_id ?? campusId,
+      awarding_university_id: application.awarding_university_id,
       application_id: confirmation.application_id ?? data.applicationId,
     },
   });

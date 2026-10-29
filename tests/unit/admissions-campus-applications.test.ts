@@ -269,15 +269,19 @@ describe("admissions campus application scope", () => {
 });
 
 describe("admissions campus confirmation and mapping", () => {
-  it("refuses confirmation when the application has no campus and none can be stamped", async () => {
+  it("refuses confirmation when destination university is missing", async () => {
     const { confirmAdmission } = await import(
       "@/server/services/admissions/admission-confirmations"
     );
-    h.failCampus = "validation";
     h.client = {
       from(table: string) {
         if (table === "admission_applications") {
-          return queryBuilder({ id: APP_NULL, campus_id: null });
+          return queryBuilder({
+            id: APP_NULL,
+            campus_id: null,
+            awarding_university_id: null,
+            admission_program_offering_id: OFFERING,
+          });
         }
         return queryBuilder(null);
       },
@@ -290,63 +294,44 @@ describe("admissions campus confirmation and mapping", () => {
       confirmAdmission({ applicationId: APP_NULL, remarks: null }, INST),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      safeMessage: "CAMPUS_REQUIRED",
+      safeMessage:
+        "Select and confirm the awarding university before confirming admission.",
     });
     expect(h.rpcNames).not.toContain("confirm_admission");
+    expect(h.rpcNames).not.toContain("admissions_resolve_destination_campus");
   });
 
-  it("stamps actor campus at confirmation when intake left campus unset", async () => {
+  it("resolves destination campus from academic mapping, never actor campus", async () => {
     const { confirmAdmission } = await import(
       "@/server/services/admissions/admission-confirmations"
     );
-    const updates: Array<Record<string, unknown>> = [];
-    h.failCampus = null;
+    h.failCampus = "validation";
     h.campusId = ALU;
     h.client = {
       from(table: string) {
         if (table === "admission_applications") {
-          return {
-            select() {
-              return {
-                eq() {
-                  return {
-                    eq() {
-                      return {
-                        maybeSingle: async () => ({
-                          data: { id: APP_NULL, campus_id: null },
-                          error: null,
-                        }),
-                      };
-                    },
-                  };
-                },
-              };
-            },
-            update(payload: Record<string, unknown>) {
-              updates.push(payload);
-              return {
-                eq() {
-                  return {
-                    eq() {
-                      return {
-                        is: async () => ({ data: null, error: null }),
-                      };
-                    },
-                  };
-                },
-              };
-            },
-          };
+          return queryBuilder({
+            id: APP_NULL,
+            campus_id: null,
+            awarding_university_id: UNIVERSITY,
+            admission_program_offering_id: OFFERING,
+          });
         }
         return queryBuilder(null);
       },
-      rpc: async (name: string) => {
+      rpc: async (name: string, args?: Record<string, unknown>) => {
         h.rpcNames.push(name);
+        if (name === "admissions_resolve_destination_campus") {
+          expect(args?.p_awarding_university_id).toBe(UNIVERSITY);
+          expect(args?.p_offering_id).toBe(OFFERING);
+          return { data: MUST, error: null };
+        }
         return {
           data: {
             id: "99999999-9999-4999-8999-999999999999",
             status: "CONFIRMED",
             application_id: APP_NULL,
+            campus_id: MUST,
           },
           error: null,
         };
@@ -356,9 +341,10 @@ describe("admissions campus confirmation and mapping", () => {
       { applicationId: APP_NULL, remarks: null },
       INST,
     );
-    expect(updates[0]?.campus_id).toBe(ALU);
+    expect(h.rpcNames).toContain("admissions_resolve_destination_campus");
     expect(h.rpcNames).toContain("confirm_admission");
     expect(confirmation.status).toBe("CONFIRMED");
+    expect(confirmation.campus_id).toBe(MUST);
   });
 
   it("denies a section whose campus does not match the mapping campus", async () => {

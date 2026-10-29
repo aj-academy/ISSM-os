@@ -14,6 +14,9 @@ describe("admissions institution-wide university branding", () => {
     expect(existsSync(path.resolve(process.cwd(), migration))).toBe(true);
     const sql = read(migration);
     expect(sql).toContain("update_confirmed_student_awarding_university");
+    expect(
+      read("supabase/migrations/20261101140000_admissions_institution_wide_operational_visibility.sql"),
+    ).toContain("admissions_operational_row_visible");
     expect(sql).toContain("is_academic_admin()");
     expect(sql).toContain("reason must be at least 10 characters");
     expect(sql).toContain("student_academic_enrolments");

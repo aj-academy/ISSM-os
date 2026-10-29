@@ -806,7 +806,10 @@ export async function createApplication(input: unknown, clientInstitutionId: str
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
-  const campusId = await preferOperationalCampusForWrite(input);
+  // Intake is institution-wide: do not stamp the staff actor's operating campus.
+  // Destination campus is resolved at confirmation from university academic mapping.
+  await preferOperationalCampusForWrite(input); // rejects client campus overrides only
+  const campusId = null;
   const data = parseOrThrow(admissionApplicationCreateSchema, omitClientCampus(input));
   const supabase = await createAuthenticatedServerClient();
 
