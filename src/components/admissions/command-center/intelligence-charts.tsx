@@ -164,15 +164,29 @@ export function GrowthTrendChart({
 export function StageAgingChart({
   rows,
   note,
+  truncated,
+  sampledApplicationCount,
+  eligibleApplicationCount,
 }: {
   rows: StageAgingRow[];
   note: string;
+  truncated: boolean;
+  sampledApplicationCount: number;
+  eligibleApplicationCount: number | null;
 }) {
   const active = rows.filter((row) => row.pending > 0);
   if (active.length === 0) {
     return (
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-        No applicants currently waiting in process-queue stages.
+      <div className="space-y-3">
+        {truncated ? (
+          <p className="m-0 rounded-md border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-[12px] text-[var(--issm-ink)]">
+            Stage aging is based on a safety sample of {sampledApplicationCount} of{" "}
+            {eligibleApplicationCount ?? "an unknown number of"} eligible applications; totals may be incomplete.
+          </p>
+        ) : null}
+        <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
+          No applicants currently waiting in process-queue stages.
+        </div>
       </div>
     );
   }
@@ -185,6 +199,12 @@ export function StageAgingChart({
 
   return (
     <div className="space-y-3">
+      {truncated ? (
+        <p className="m-0 rounded-md border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-[12px] text-[var(--issm-ink)]">
+          Stage aging is based on a safety sample of {sampledApplicationCount} of{" "}
+          {eligibleApplicationCount ?? "an unknown number of"} eligible applications; totals may be incomplete.
+        </p>
+      ) : null}
       <p className="m-0 text-[12px] text-[var(--issm-muted)]">{note}</p>
       <ul className="m-0 flex flex-wrap gap-3 p-0">
         {AGING_BUCKET_ORDER.map((bucket) => (

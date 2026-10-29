@@ -1077,7 +1077,7 @@ export function AdmissionsCommandCenter({
             <ExecutiveKpiCard
               label="Submitted applications"
               value={period.submittedApplications}
-              hint="Applications by submitted_at (else created_at)"
+              hint="Applications with submitted_at in range"
               href={linkTo(applicationsHrefForBusinessRound("ALL"))}
               delta={period.previous.submittedApplications}
               kind="period"
@@ -1218,7 +1218,13 @@ export function AdmissionsCommandCenter({
                 description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
               >
                 <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
-                  <StageAgingChart rows={intelligence.stageAging.rows} note={intelligence.stageAging.note} />
+                  <StageAgingChart
+                    rows={intelligence.stageAging.rows}
+                    note={intelligence.stageAging.note}
+                    truncated={intelligence.stageAging.truncated}
+                    sampledApplicationCount={intelligence.stageAging.sampledApplicationCount}
+                    eligibleApplicationCount={intelligence.stageAging.eligibleApplicationCount}
+                  />
                 </div>
               </DashboardSection>
             ) : null}

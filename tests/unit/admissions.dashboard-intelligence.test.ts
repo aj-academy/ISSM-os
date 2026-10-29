@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applicationConfirmationEventAt,
+  applicationSubmissionEventAt,
+  type CommandCenterApplicationRow,
+} from "@/lib/admissions/command-center-filters";
+import {
   agingBucketForDays,
   buildGrowthTrendSeries,
   buildStageAgingRows,
@@ -52,6 +57,41 @@ describe("dashboard intelligence pure helpers", () => {
     expect(points.map((p) => p.newLeads)).toEqual([0, 1, 0]);
     expect(points.map((p) => p.submittedApplications)).toEqual([0, 0, 1]);
     expect(points.map((p) => p.confirmedAdmissions)).toEqual([0, 0, 1]);
+  });
+
+  it("does not substitute created_at for missing submission or confirmation events", () => {
+    const base: CommandCenterApplicationRow = {
+      id: "app-1",
+      status: "SUBMITTED",
+      programmeId: null,
+      cycleId: null,
+      createdAt: "2026-10-02T10:00:00.000Z",
+      submittedAt: null,
+      confirmedAt: null,
+      currentRound: null,
+      confirmationStatus: "CONFIRMED",
+    };
+    const applications = [
+      base,
+      {
+        ...base,
+        id: "app-2",
+        submittedAt: "2026-10-03T10:00:00.000Z",
+        confirmedAt: "2026-10-04T10:00:00.000Z",
+      },
+    ];
+    const compact = (values: Array<string | null>) =>
+      values.filter((value): value is string => value !== null);
+    const { points } = buildGrowthTrendSeries({
+      leadCreatedAts: [],
+      applicationEventAts: compact(applications.map(applicationSubmissionEventAt)),
+      confirmationAts: compact(applications.map(applicationConfirmationEventAt)),
+      fromCivil: "2026-10-02",
+      toCivil: "2026-10-04",
+      timeZone: "UTC",
+    });
+    expect(points.map((point) => point.submittedApplications)).toEqual([0, 1, 0]);
+    expect(points.map((point) => point.confirmedAdmissions)).toEqual([0, 0, 1]);
   });
 
   it("builds stage aging rows without inventing counts", () => {

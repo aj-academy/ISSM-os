@@ -15,6 +15,9 @@ import {
   type BusinessJourneySnapshot,
 } from "@/lib/admissions/business-journey";
 import {
+  applicationAgeClockAt,
+  applicationConfirmationEventAt,
+  applicationSubmissionEventAt,
   applyCommandCenterPopulation,
   isCommandCenterFilterEmpty,
   parseCommandCenterFilters,
@@ -47,6 +50,16 @@ import type { AdmissionApplicationStatus } from "@/types/admissions";
 
 const PAGE_SIZE = 500;
 const OPEN_LEAD_STATUSES = new Set(["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"]);
+
+function inIsoRange(
+  value: string | null,
+  range: { fromIso: string | null; toIso: string | null },
+): value is string {
+  if (value == null) return false;
+  if (range.fromIso != null && value < range.fromIso) return false;
+  if (range.toIso != null && value > range.toIso) return false;
+  return true;
+}
 
 /**
  * Intelligence for an advanced-filter population. Uses only the filtered rows so
@@ -86,12 +99,15 @@ function buildFilteredIntelligence(input: {
       ? utcIsoToCivilDateTime(range.toIso, input.timeZone).slice(0, 10)
       : null;
 
-  const leadAts = input.leads.map((lead) => lead.createdAt);
-  // Filter population stores application created_at only; label charts accordingly.
-  const appAts = input.applications.map((app) => app.createdAt);
+  const leadAts = input.leads
+    .map((lead) => lead.createdAt)
+    .filter((eventAt) => inIsoRange(eventAt, range));
+  const appAts = input.applications
+    .map(applicationSubmissionEventAt)
+    .filter((eventAt) => inIsoRange(eventAt, range));
   const confAts = input.applications
-    .filter((app) => app.confirmationStatus === "CONFIRMED")
-    .map((app) => app.createdAt);
+    .map(applicationConfirmationEventAt)
+    .filter((eventAt) => inIsoRange(eventAt, range));
 
   const growth =
     fromCivil && toCivil
@@ -113,7 +129,7 @@ function buildFilteredIntelligence(input: {
     if (!snapshot) continue;
     for (const stage of BUSINESS_QUEUE_STAGE_ORDER) {
       if (!isBusinessQueuePending(snapshot, stage.roundId)) continue;
-      agesByStage.get(stage.key)!.push(daysBetweenIso(app.createdAt, nowIso));
+      agesByStage.get(stage.key)!.push(daysBetweenIso(applicationAgeClockAt(app), nowIso));
       break;
     }
   }
@@ -123,22 +139,18 @@ function buildFilteredIntelligence(input: {
     unavailableReason: null,
     periodActivity: {
       dateRangeLabel: input.dateRangeLabel,
-      newLeads: input.leads.length,
-      submittedApplications: input.applications.length,
-      confirmedAdmissions: input.applications.filter((app) => app.confirmationStatus === "CONFIRMED")
-        .length,
+      newLeads: leadAts.length,
+      submittedApplications: appAts.length,
+      confirmedAdmissions: confAts.length,
       previous: {
-        newLeads: computePeriodDelta(input.leads.length, null),
-        submittedApplications: computePeriodDelta(input.applications.length, null),
-        confirmedAdmissions: computePeriodDelta(
-          input.applications.filter((app) => app.confirmationStatus === "CONFIRMED").length,
-          null,
-        ),
+        newLeads: computePeriodDelta(leadAts.length, null),
+        submittedApplications: computePeriodDelta(appAts.length, null),
+        confirmedAdmissions: computePeriodDelta(confAts.length, null),
       },
     },
     growthTrend: {
       ...growth,
-      dateRangeLabel: `${input.dateRangeLabel} · filtered population (application created_at)`,
+      dateRangeLabel: `${input.dateRangeLabel} · filtered population`,
       complete: true,
     },
     stageAging: {
@@ -152,7 +164,7 @@ function buildFilteredIntelligence(input: {
       }),
       agingBasis: "application_submission_age",
       note:
-        "Application age while waiting in the current process-queue stage for the filtered population (days since application created_at in this view). Not stage-entry duration.",
+        "Application age while waiting in the current process-queue stage for the filtered population: days since submitted_at (else created_at). Not stage-entry duration.",
       truncated: false,
       sampledApplicationCount: input.applications.length,
       eligibleApplicationCount: input.applications.length,
@@ -277,6 +289,7 @@ async function loadApplications(institutionId: string): Promise<
     id,
     status,
     created_at,
+    submitted_at,
     admission_program_offering_id,
     admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
       programme_id,
@@ -323,6 +336,8 @@ async function loadApplications(institutionId: string): Promise<
               programmeId: offering?.programme_id ?? null,
               cycleId: intake?.admission_cycle_id ?? null,
               createdAt: String(row.created_at),
+              submittedAt: (row.submitted_at as string | null) ?? null,
+              confirmedAt: null,
               currentRound: null,
               confirmationStatus: null,
               offeringId: String(row.admission_program_offering_id),
@@ -335,6 +350,56 @@ async function loadApplications(institutionId: string): Promise<
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
       logger.error("Command Center application filter fetch failed", { code: error.causeError?.code });
+      throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+    }
+    throw error;
+  }
+}
+
+type ConfirmationEvent = {
+  status: string;
+  confirmedAt: string | null;
+};
+
+async function loadConfirmationEvents(institutionId: string): Promise<Map<string, ConfirmationEvent>> {
+  const supabase = await createAuthenticatedServerClient();
+  try {
+    const rows = await collectBoundedPages(
+      async (from, to) => {
+        const { data, error } = await supabase
+          .from("admission_confirmations")
+          .select("id, application_id, status, confirmed_at")
+          .eq("institution_id", institutionId)
+          .order("confirmed_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        if (error) return { rows: [], error: { code: error.code, message: error.message } };
+        return {
+          rows: (data ?? []) as Array<{
+            id: string;
+            application_id: string;
+            status: string;
+            confirmed_at: string | null;
+          }>,
+        };
+      },
+      { pageSize: PAGE_SIZE },
+    );
+    const events = new Map<string, ConfirmationEvent>();
+    for (const row of rows) {
+      const applicationId = String(row.application_id);
+      if (events.has(applicationId)) continue;
+      events.set(applicationId, {
+        status: String(row.status),
+        confirmedAt: row.confirmed_at ?? null,
+      });
+    }
+    return events;
+  } catch (error) {
+    if (error instanceof BoundedPageFetchError) {
+      logger.error("Command Center confirmation event fetch failed", {
+        code: error.causeError?.code,
+      });
       throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
     }
     throw error;
@@ -383,10 +448,11 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
       ? null
       : resolveDateRangePreset(filters.datePreset, filters.from, filters.to, new Date(), timeZone);
 
-  const [leadRows, offeringMap, applicationRows] = await Promise.all([
+  const [leadRows, offeringMap, applicationRows, confirmationEvents] = await Promise.all([
     loadInstitutionLeads(institutionId),
     loadOfferings(institutionId),
     loadApplications(institutionId),
+    loadConfirmationEvents(institutionId),
   ]);
 
   const vendorCodes = new Set<string>();
@@ -426,10 +492,12 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
 
   const withJourney: CommandCenterApplicationRow[] = columnFiltered.applications.map((app) => {
     const snapshot = snapshots.get(app.id);
+    const confirmation = confirmationEvents.get(app.id);
     return {
       ...app,
       currentRound: snapshot ? getCurrentBusinessRound(snapshot) : null,
-      confirmationStatus: snapshot?.confirmationStatus ?? null,
+      confirmationStatus: confirmation?.status ?? snapshot?.confirmationStatus ?? null,
+      confirmedAt: confirmation?.confirmedAt ?? null,
     };
   });
 

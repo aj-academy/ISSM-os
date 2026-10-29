@@ -19,7 +19,7 @@ Default date preset: `LAST_30_DAYS` (institution timezone). Advanced filters can
 | Metric | Source | Date field | Notes |
 |--------|--------|------------|-------|
 | New leads | `admission_leads` | `created_at` | Excludes deleted. Prior-period delta uses the previous equal-length window. |
-| Submitted applications | `admission_applications` | `submitted_at` else `created_at` | Same coalescing as MIS reports. |
+| Submitted applications | `admission_applications` | `submitted_at` | Rows without `submitted_at` are not counted as submission activity; `created_at` is never substituted for this business event. |
 | Confirmed admissions | `admission_confirmations` where `status=CONFIRMED` | `confirmed_at` | Period activity, not all-time inventory. |
 | Target achievement | — | — | **Unavailable** until an admissions target config exists. Seat capacity remains the capacity signal. |
 
@@ -43,10 +43,12 @@ Drill-down: leads list / applications / confirmed list with active Command Cente
 Three independent series:
 
 1. New leads — `admission_leads.created_at`
-2. Submitted applications — `submitted_at ?? created_at`
+2. Submitted applications — `submitted_at` only (rows without a submission event are omitted)
 3. Confirmed admissions — `confirmed_at`
 
 Granularity: daily (≤14 days), weekly (≤90), monthly (longer). Zero-filled buckets. **Not** a cohort conversion chart — do not divide series into each other as a true conversion rate.
+
+Confirmation activity additionally requires `admission_confirmations.status=CONFIRMED`; a snapshot status without a matching `confirmed_at` is not period-attributed. Advanced-filter population membership uses `submitted_at ?? created_at` for the application date window so draft/unsubmitted records remain filterable, but that fallback does not turn creation into submission activity.
 
 ---
 

@@ -14,6 +14,9 @@ import {
   type BusinessJourneySnapshot,
 } from "@/lib/admissions/business-journey";
 import {
+  applicationAgeClockAt,
+  applicationConfirmationEventAt,
+  applicationSubmissionEventAt,
   applyCommandCenterPopulation,
   COMMAND_CENTER_DEFAULT_DATE_PRESET,
   commandCenterFilterChips,
@@ -74,6 +77,8 @@ function application(overrides: Partial<CommandCenterApplicationRow> = {}): Comm
     programmeId: PROGRAMME_A,
     cycleId: null,
     createdAt: "2026-10-02T00:00:00.000Z",
+    submittedAt: "2026-10-03T00:00:00.000Z",
+    confirmedAt: null,
     currentRound: "ROUND_2_INTERVIEW",
     confirmationStatus: null,
     ...overrides,
@@ -220,6 +225,56 @@ describe("command center filters", () => {
     });
     expect(result.leads.map((row) => row.id)).toEqual(["lead"]);
     expect(result.applications.map((row) => row.id)).toEqual(["app-1"]);
+  });
+
+  it("uses submission time for the application date window, falling back only for population filtering", () => {
+    const result = applyCommandCenterPopulation({
+      leads: [],
+      applications: [
+        application({
+          id: "submitted-outside",
+          createdAt: "2026-10-10T00:00:00.000Z",
+          submittedAt: "2026-09-30T23:59:59.999Z",
+        }),
+        application({
+          id: "unsubmitted-created-inside",
+          createdAt: "2026-10-10T00:00:00.000Z",
+          submittedAt: null,
+        }),
+      ],
+      filters: parseCommandCenterFilters({ datePreset: "CUSTOM", from: "2026-10-01", to: "2026-10-31" }),
+      offerings: new Map(),
+      vendorCodes: new Set(),
+      createdRange: {
+        fromIso: "2026-10-01T00:00:00.000Z",
+        toIso: "2026-10-31T23:59:59.999Z",
+      },
+    });
+    expect(result.applications.map((row) => row.id)).toEqual(["unsubmitted-created-inside"]);
+  });
+
+  it("keeps business-event dates distinct from the application aging clock", () => {
+    const unsubmitted = application({
+      createdAt: "2026-10-02T00:00:00.000Z",
+      submittedAt: null,
+      confirmationStatus: "CONFIRMED",
+      confirmedAt: null,
+    });
+    expect(applicationSubmissionEventAt(unsubmitted)).toBeNull();
+    expect(applicationConfirmationEventAt(unsubmitted)).toBeNull();
+    expect(applicationAgeClockAt(unsubmitted)).toBe(unsubmitted.createdAt);
+
+    const confirmed = application({
+      submittedAt: "2026-10-03T00:00:00.000Z",
+      confirmationStatus: "CONFIRMED",
+      confirmedAt: "2026-10-20T00:00:00.000Z",
+    });
+    expect(applicationSubmissionEventAt(confirmed)).toBe(confirmed.submittedAt);
+    expect(applicationConfirmationEventAt(confirmed)).toBe(confirmed.confirmedAt);
+    expect(applicationAgeClockAt(confirmed)).toBe(confirmed.submittedAt);
+    expect(
+      applicationConfirmationEventAt({ ...confirmed, confirmationStatus: "CANCELLED" }),
+    ).toBeNull();
   });
 
   it("preserves filters on prospect drill-down links", () => {

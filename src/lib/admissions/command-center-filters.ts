@@ -381,9 +381,30 @@ export type CommandCenterApplicationRow = {
   programmeId: string | null;
   cycleId: string | null;
   createdAt: string;
+  submittedAt: string | null;
+  confirmedAt: string | null;
   currentRound: string | null;
   confirmationStatus: string | null;
 };
+
+/** Submission activity has a business-event date only when submitted_at is present. */
+export function applicationSubmissionEventAt(
+  application: CommandCenterApplicationRow,
+): string | null {
+  return application.submittedAt;
+}
+
+/** Confirmation activity requires both a confirmed outcome and its business-event date. */
+export function applicationConfirmationEventAt(
+  application: CommandCenterApplicationRow,
+): string | null {
+  return application.confirmationStatus === "CONFIRMED" ? application.confirmedAt : null;
+}
+
+/** Aging may fall back to record creation because it needs a clock for every application. */
+export function applicationAgeClockAt(application: CommandCenterApplicationRow): string {
+  return application.submittedAt ?? application.createdAt;
+}
 
 export type CommandCenterOfferingRef = {
   programmeId: string | null;
@@ -462,7 +483,7 @@ export function applyCommandCenterPopulation(input: {
     ) {
       return false;
     }
-    if (!inRange(app.createdAt)) return false;
+    if (!inRange(app.submittedAt ?? app.createdAt)) return false;
     return true;
   };
 

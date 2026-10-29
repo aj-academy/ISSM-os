@@ -1,0 +1,97 @@
+﻿{
+    "base":  "http://127.0.0.1:3010",
+    "qaTarget":  "wfjfqrhrvfxhtehipnwv",
+    "productionRefused":  true,
+    "widths":  {
+                   "360":  {
+                               "screenshot":  "docs/audits/pr292-visual-qa/dashboard-360.png",
+                               "overflowX":  false,
+                               "hasGrowth":  true,
+                               "hasAging":  true
+                           },
+                   "390":  {
+                               "screenshot":  "docs/audits/pr292-visual-qa/dashboard-390.png",
+                               "overflowX":  false,
+                               "hasGrowth":  true,
+                               "hasAging":  true
+                           },
+                   "768":  {
+                               "screenshot":  "docs/audits/pr292-visual-qa/dashboard-768.png",
+                               "overflowX":  false,
+                               "hasGrowth":  true,
+                               "hasAging":  true
+                           },
+                   "1280":  {
+                                "screenshot":  "docs/audits/pr292-visual-qa/dashboard-1280.png",
+                                "overflowX":  false,
+                                "hasGrowth":  true,
+                                "hasAging":  true
+                            },
+                   "1440":  {
+                                "screenshot":  "docs/audits/pr292-visual-qa/dashboard-1440.png",
+                                "overflowX":  false,
+                                "hasGrowth":  true,
+                                "hasAging":  true
+                            },
+                   "1920":  {
+                                "screenshot":  "docs/audits/pr292-visual-qa/dashboard-1920.png",
+                                "overflowX":  false,
+                                "hasGrowth":  true,
+                                "hasAging":  true
+                            }
+               },
+    "filters":  {
+                    "7d":  {
+                               "ms":  9776,
+                               "ok":  true,
+                               "hasIntel":  true,
+                               "url":  "http://127.0.0.1:3010/admissions/dashboard?datePreset=LAST_7_DAYS"
+                           },
+                    "30d":  {
+                                "ms":  12150,
+                                "ok":  true,
+                                "hasIntel":  true,
+                                "url":  "http://127.0.0.1:3010/admissions/dashboard?datePreset=LAST_30_DAYS"
+                            },
+                    "90d":  {
+                                "ms":  14416,
+                                "ok":  true,
+                                "hasIntel":  true,
+                                "url":  "http://127.0.0.1:3010/admissions/dashboard?datePreset=LAST_90_DAYS"
+                            },
+                    "custom":  {
+                                   "ms":  10450,
+                                   "ok":  true,
+                                   "url":  "http://127.0.0.1:3010/admissions/dashboard?datePreset=CUSTOM\u0026from=2026-01-01\u0026to=2026-12-31"
+                               },
+                    "zeroFuture":  {
+                                       "ms":  6883,
+                                       "emptyOrZero":  true
+                                   },
+                    "drillLinkCount":  0
+                },
+    "performance":  {
+                        "dashboardNetworkIdleMs":  15661,
+                        "loginToReadyMs":  35659
+                    },
+    "defects":  [
+
+                ],
+    "pass":  true,
+    "intelligenceDefault":  {
+                                "executiveKpis":  true,
+                                "growthTrend":  true,
+                                "applicationAge":  true,
+                                "unavailable":  false
+                            },
+    "intelligence":  {
+                         "executiveKpis":  true,
+                         "growthTrend":  true,
+                         "applicationAge":  true,
+                         "unavailable":  false
+                     },
+    "supabaseHosts":  [
+
+                      ],
+    "supabaseQaOnly":  false
+}
