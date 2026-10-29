@@ -30,6 +30,7 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import { getAdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
+import { loadDashboardIntelligence } from "@/server/services/admissions/dashboard-intelligence";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 
 const PAGE_SIZE = 500;
@@ -540,6 +541,18 @@ export async function getCommandCenterMetrics(
       ? `${filters.from ?? "…"} – ${filters.to ?? "…"}`
       : ADMISSION_DATE_RANGE_PRESET_LABELS[filters.datePreset];
 
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const timeZone = (await getInstitutionTimezone(institutionId)) || "UTC";
+  const intelligence = await loadDashboardIntelligence({
+    institutionId,
+    timeZone,
+    datePreset: filters.datePreset,
+    customFrom: filters.from,
+    customTo: filters.to,
+    scope,
+    includeCommunicationHealth: true,
+  }).catch(() => null);
+
   const selected = populationSnapshots.filter((snapshot) => snapshot.selectionDecision === "SELECTED").length;
   const offersIssued = populationSnapshots.filter((snapshot) => snapshot.offerStatus === "ISSUED").length;
   const pendingEligibility = populationSnapshots.filter((snapshot) =>
@@ -633,6 +646,45 @@ export async function getCommandCenterMetrics(
           confirmedAdmissions: row.confirmed,
           conversionRate: row.assigned > 0 ? Math.round((row.confirmed / row.assigned) * 1000) / 10 : 0,
         })),
+    },
+    intelligence: intelligence ?? {
+      periodActivity: {
+        dateRangeLabel,
+        newLeads: population.leads.length,
+        submittedApplications: overview.applications,
+        confirmedAdmissions: overview.confirmed,
+        previous: {
+          newLeads: {
+            current: population.leads.length,
+            previous: null,
+            absoluteChange: null,
+            percentChange: null,
+            available: false,
+          },
+          submittedApplications: {
+            current: overview.applications,
+            previous: null,
+            absoluteChange: null,
+            percentChange: null,
+            available: false,
+          },
+          confirmedAdmissions: {
+            current: overview.confirmed,
+            previous: null,
+            absoluteChange: null,
+            percentChange: null,
+            available: false,
+          },
+        },
+      },
+      growthTrend: { granularity: "day" as const, points: [], dateRangeLabel },
+      stageAging: {
+        rows: [],
+        agingBasis: "application_submission_age" as const,
+        note: "Stage aging unavailable for this filter combination.",
+      },
+      leadRisk: [],
+      communicationHealth: null,
     },
   };
 }

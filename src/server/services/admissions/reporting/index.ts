@@ -28,6 +28,10 @@ import {
   getBusinessJourneyDashboardAnalytics,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
+import {
+  loadDashboardIntelligence,
+  type DashboardIntelligence,
+} from "@/server/services/admissions/dashboard-intelligence";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -509,6 +513,7 @@ export async function getCounsellorPerformanceReport(
     .from("admission_leads")
     .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .in("assigned_to_user_id", counsellorIds)
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso)
@@ -580,6 +585,7 @@ export async function getCounsellorPerformanceReport(
       .from("admission_leads")
       .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .in("id", allLeadIds);
     if (filters.programmeId) detailQuery = detailQuery.eq("programme_id", filters.programmeId);
     if (filters.source) detailQuery = detailQuery.eq("source", filters.source);
@@ -726,6 +732,7 @@ export async function getSourcePerformanceReport(
         "id, source, primary_source_id, closing_source_id, status, converted_application_id, programme_id",
       )
       .eq("institution_id", institutionId)
+      .is("deleted_at", null)
       .gte("created_at", dateRange.fromIso)
       .lte("created_at", dateRange.toIso)
       .order("created_at", { ascending: true })
@@ -979,6 +986,7 @@ export async function getProgrammePerformanceReport(
     .from("admission_leads")
     .select("id, programme_id, converted_application_id, programmes ( code, name )")
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso)
     .not("programme_id", "is", null)
@@ -2234,13 +2242,15 @@ export type AdmissionsDashboardAnalytics = {
   /** College-facing five-round funnel + process queue (shared business-journey helper). */
   businessJourney: BusinessJourneyDashboardAnalytics;
   performance: AdmissionsDashboardPerformance;
+  intelligence: DashboardIntelligence;
 };
 
 /**
- * Powers the Admissions Command Center. KPIs and operational queues are
- * all-time / today-scoped (institution timezone when configured), while the
- * Performance section reuses the same report functions as the Reports
- * workspace (last 30 days by default) so both surfaces always agree.
+ * Powers the Admissions Command Center. KPI cards and operational queues are
+ * stock / today-scoped (institution timezone when configured). Performance
+ * rankings and `intelligence` follow the reporting date preset (last 30 days
+ * by default). The Performance section reuses the same report functions as the
+ * Reports workspace so both surfaces always agree.
  */
 export async function getDashboardAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
@@ -2250,11 +2260,13 @@ export async function getDashboardAnalytics(
   const ctx = await requireAdmissionsReportsViewer();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const parsedFilters = parseReportingFilters(toRawFilterRecord(rawFilters));
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const { resolveInstitutionDateRange } = await import(
     "@/lib/admissions/institution-date-range"
   );
-  const timeZone = await getInstitutionTimezone(institutionId);
+  const timeZone = (await getInstitutionTimezone(institutionId)) || "UTC";
+  const performanceDateRange = resolveReportingDateRange(parsedFilters, new Date(), timeZone);
   const todayRange = resolveInstitutionDateRange({
     preset: "TODAY",
     timeZone,
@@ -2265,7 +2277,40 @@ export async function getDashboardAnalytics(
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
 
-  // KPI counts and performance reports are independent — run in one wave.
+  const emptyPeriodComparison = {
+    current: 0,
+    previous: null,
+    absoluteChange: null,
+    percentChange: null,
+    available: false,
+  } as const;
+  const fallbackIntelligence: DashboardIntelligence = {
+    periodActivity: {
+      dateRangeLabel: performanceDateRange.label,
+      newLeads: 0,
+      submittedApplications: 0,
+      confirmedAdmissions: 0,
+      previous: {
+        newLeads: { ...emptyPeriodComparison, current: 0 },
+        submittedApplications: { ...emptyPeriodComparison, current: 0 },
+        confirmedAdmissions: { ...emptyPeriodComparison, current: 0 },
+      },
+    },
+    growthTrend: {
+      granularity: "day",
+      points: [],
+      dateRangeLabel: performanceDateRange.label,
+    },
+    stageAging: {
+      rows: [],
+      agingBasis: "application_submission_age",
+      note: "Stage aging unavailable.",
+    },
+    leadRisk: [],
+    communicationHealth: null,
+  };
+
+  // KPI counts, performance reports, and intelligence load independently — run in one wave.
   const [
     { count: totalLeads },
     { count: newLeads },
@@ -2291,6 +2336,7 @@ export async function getDashboardAnalytics(
     programmeReport,
     sourceReport,
     counsellorReport,
+    intelligence,
   ] = await Promise.all([
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null),
     supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).eq("status", "NEW"),
@@ -2321,6 +2367,20 @@ export async function getDashboardAnalytics(
     getProgrammePerformanceReport(rawFilters),
     getSourcePerformanceReport(rawFilters),
     getCounsellorPerformanceReport(rawFilters),
+    loadDashboardIntelligence({
+      institutionId,
+      timeZone,
+      datePreset: parsedFilters.datePreset,
+      customFrom: parsedFilters.from ?? null,
+      customTo: parsedFilters.to ?? null,
+      scope,
+      includeCommunicationHealth: true,
+    }).catch((error: unknown) => {
+      logger.error("Admissions dashboard intelligence load failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
   ]);
 
   const businessJourney = await getBusinessJourneyDashboardAnalytics({
@@ -2377,6 +2437,7 @@ export async function getDashboardAnalytics(
       topSources: sourceReport.rows.slice(0, 5),
       topCounsellors: counsellorReport.rows.slice(0, 5),
     },
+    intelligence: intelligence ?? fallbackIntelligence,
   };
 }
 

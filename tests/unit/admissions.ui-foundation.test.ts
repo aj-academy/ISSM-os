@@ -267,6 +267,9 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("Admissions Command Center");
     expect(commandCenter).toContain("Five-round admissions funnel");
     expect(commandCenter).toContain("Today's priorities");
+    expect(commandCenter).toContain("Today's Action Center");
+    expect(commandCenter).toContain("Admissions Growth Trend");
+    expect(commandCenter).toContain("Admission Bottleneck & Stage Aging");
     expect(commandCenter).toContain("Process queue");
     expect(commandCenter).toContain("businessJourney");
     expect(commandCenter).toContain("applicationsHrefForBusinessRound");
@@ -278,6 +281,9 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("performance.topProgrammes");
     expect(commandCenter).toContain("performance.topSources");
     expect(commandCenter).toContain("performance.topCounsellors");
+    expect(commandCenter).toContain("intelligence");
+    expect(reportingService).toContain("loadDashboardIntelligence");
+    expect(reportingService).toContain("deleted_at");
     expect(commandCenter).toContain('"/admissions/queues/documents"');
     expect(commandCenter).toContain('"/admissions/queues/eligibility"');
     expect(commandCenter).toContain("AdmissionsBackButton");
