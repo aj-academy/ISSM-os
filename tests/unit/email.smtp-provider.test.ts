@@ -254,7 +254,7 @@ describe("email provider factory + SMTP", () => {
     let capturedHtml = "";
     const ok = await sendCommunicationEmail(
       {
-        to: "a@example.com",
+        to: "admission@issm.in",
         template,
         vars: { lead_name: "Ada", institution_name: "ISSM Business School" },
         idempotencyKey: "k1",
@@ -275,9 +275,28 @@ describe("email provider factory + SMTP", () => {
     expect(capturedHtml).toMatch(/cid:issm-institution-logo|\/email\/issm-logo\.png/);
     expect(capturedHtml).toContain("Hi Ada");
 
+    const synthetic = await sendCommunicationEmail(
+      {
+        to: "admissions-officer-ui@issm.test",
+        template,
+        vars: { lead_name: "Ada" },
+        idempotencyKey: "k-synthetic",
+      },
+      {
+        send: async () => {
+          throw new Error("provider must not be called for synthetic recipients");
+        },
+      },
+    );
+    expect(synthetic.ok).toBe(false);
+    if (!synthetic.ok) {
+      expect(synthetic.category).toBe("INVALID_DATA");
+      expect(synthetic.message).toMatch(/non-deliverable/i);
+    }
+
     const failed = await sendCommunicationEmail(
       {
-        to: "a@example.com",
+        to: "admission@issm.in",
         template,
         vars: { lead_name: "Ada" },
         idempotencyKey: "k2",

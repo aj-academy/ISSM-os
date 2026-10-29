@@ -1,6 +1,7 @@
 import "server-only";
 
 import { plainTextBodyToEmailHtml } from "@/lib/email/institution-email-layout";
+import { filterDeliverableOutboundRecipients } from "@/lib/email/outbound-recipient-policy";
 import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -53,7 +54,15 @@ async function resolveOpsRecipients(institutionId: string): Promise<string[]> {
       .toLowerCase();
     if (email.includes("@")) emails.push(email);
   }
-  return [...new Set(emails)].slice(0, 10);
+  const { allowed, skipped } = filterDeliverableOutboundRecipients(emails);
+  if (skipped.length > 0) {
+    logger.warn("Staff ops alert skipped non-deliverable synthetic recipients", {
+      skippedCount: skipped.length,
+      // Domains only — never log full mailboxes in aggregate beyond count.
+      sampleDomains: [...new Set(skipped.map((e) => e.split("@")[1] ?? ""))].slice(0, 5),
+    });
+  }
+  return allowed.slice(0, 10);
 }
 
 /**

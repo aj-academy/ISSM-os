@@ -7,6 +7,7 @@ import {
   renderTemplateHtml,
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
+import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-policy";
 import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider } from "@/server/services/email/provider";
@@ -43,6 +44,14 @@ export async function sendCommunicationEmail(
   });
   if (!input.to.trim()) {
     return { ok: false, retryable: false, category: "INVALID_DATA", message: "Missing recipient email." };
+  }
+  if (isNonDeliverableOutboundEmail(input.to)) {
+    return {
+      ok: false,
+      retryable: false,
+      category: "INVALID_DATA",
+      message: "Recipient address uses a non-deliverable or synthetic domain.",
+    };
   }
 
   const result = await provider.send({

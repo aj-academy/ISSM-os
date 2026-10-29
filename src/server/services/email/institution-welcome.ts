@@ -2,6 +2,7 @@ import "server-only";
 
 import { ISSM_INSTITUTION_DISPLAY_NAME } from "@/lib/email/institution-branding";
 import { resolveInstitutionLoginUrl } from "@/lib/email/institution-branding-url";
+import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-policy";
 import { renderUserWelcomeEmail } from "@/lib/email/institution-welcome-templates";
 import { isOutboundEmailConfigured } from "@/lib/env/server";
 import { logger } from "@/lib/logger/logger";
@@ -42,6 +43,9 @@ export async function maybeSendInstitutionStaffWelcomeEmail(
   const to = input.to.trim().toLowerCase();
   if (!to.includes("@")) {
     return { sent: false, skippedReason: "INVALID_RECIPIENT" };
+  }
+  if (isNonDeliverableOutboundEmail(to)) {
+    return { sent: false, skippedReason: "NON_DELIVERABLE_RECIPIENT" };
   }
 
   const loginUrl = resolveInstitutionLoginUrl(MODULE_LOGIN[input.module]);
