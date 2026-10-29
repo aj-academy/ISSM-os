@@ -99,6 +99,8 @@ export function getAdmissionsNavLinks(
     profile === "admin" || profile === "manager" || profile === "coordinator";
   // Integrations / Automation pages serve lead-ops managers (Admin + Manager).
   const showIntegrations = profile === "admin" || profile === "manager";
+  // Vendor master + portal login: Admissions Head / Admin only (not Manager).
+  const showVendorsAdmin = profile === "admin" || canManageTeam;
   const showAutomation = profile === "admin" || profile === "manager";
   // Counsellors do not use Operations. Reports is the only remaining item in
   // that group for them, so omitting it hides the section entirely.
@@ -375,7 +377,7 @@ export function getAdmissionsNavLinks(
       icon: "Building2",
       group: "Operations",
     },
-    showIntegrations,
+    showVendorsAdmin,
   );
   push(
     links,

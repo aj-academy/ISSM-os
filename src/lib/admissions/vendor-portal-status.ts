@@ -1,5 +1,9 @@
 import { mapIntakeResultToPublicStatus } from "@/lib/admissions/integration-hub-catalog";
-import type { VendorPortalSafeStatus, VendorSubmitOutcome } from "@/types/vendor-portal";
+import type {
+  VendorFacingMilestone,
+  VendorPortalSafeStatus,
+  VendorSubmitOutcome,
+} from "@/types/vendor-portal";
 
 /**
  * Map intake receipt result → vendor-facing submission outcome (no ownership PII).
@@ -23,6 +27,38 @@ export function mapIntakeResultToVendorSubmitOutcome(result: string): VendorSubm
     default:
       return "SUBMITTED";
   }
+}
+
+/** Collapse internal funnel statuses to the two milestones Vendors may see on My Leads. */
+export function toVendorFacingMilestone(status: VendorPortalSafeStatus): VendorFacingMilestone {
+  if (status === "DUPLICATE") return "DUPLICATE";
+  if (status === "ADMITTED") return "ADMISSION_CONFIRMED";
+  return "LEAD_SUBMITTED";
+}
+
+export function vendorFacingMilestoneLabel(milestone: VendorFacingMilestone): string {
+  switch (milestone) {
+    case "ADMISSION_CONFIRMED":
+      return "Admission Confirmed";
+    case "DUPLICATE":
+      return "Duplicate";
+    default:
+      return "Lead Submitted";
+  }
+}
+
+/** Safe duplicate reason for Vendor UI — never exposes matched owner/counsellor. */
+export function vendorDuplicateReasonLabel(input: {
+  errorCategory?: string | null;
+  errorSummary?: string | null;
+}): string {
+  const raw = `${input.errorCategory ?? ""} ${input.errorSummary ?? ""}`.toUpperCase();
+  if (raw.includes("EMAIL")) return "Existing email";
+  if (raw.includes("EXTERNAL") || raw.includes("REFERENCE") || raw.includes("IDEMPOTEN")) {
+    return "Existing reference";
+  }
+  if (raw.includes("MOBILE") || raw.includes("PHONE")) return "Existing mobile";
+  return "Existing mobile / email / reference";
 }
 
 type MilestoneInput = {

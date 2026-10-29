@@ -4,6 +4,9 @@ import {
   mapIntakeResultToVendorSubmitOutcome,
   maskMobile,
   pct,
+  toVendorFacingMilestone,
+  vendorDuplicateReasonLabel,
+  vendorFacingMilestoneLabel,
 } from "@/lib/admissions/vendor-portal-status";
 
 describe("vendor portal status mapping", () => {
@@ -37,6 +40,24 @@ describe("vendor portal status mapping", () => {
         intakeResult: "DUPLICATE",
       }),
     ).toBe("DUPLICATE");
+  });
+
+  it("collapses statuses to vendor-facing milestones", () => {
+    expect(toVendorFacingMilestone("ADMITTED")).toBe("ADMISSION_CONFIRMED");
+    expect(toVendorFacingMilestone("ACCEPTED")).toBe("LEAD_SUBMITTED");
+    expect(toVendorFacingMilestone("DUPLICATE")).toBe("DUPLICATE");
+    expect(vendorFacingMilestoneLabel("ADMISSION_CONFIRMED")).toBe("Admission Confirmed");
+    expect(vendorFacingMilestoneLabel("LEAD_SUBMITTED")).toBe("Lead Submitted");
+  });
+
+  it("labels duplicate reasons without ownership PII", () => {
+    expect(vendorDuplicateReasonLabel({ errorCategory: "DUPLICATE_MOBILE" })).toBe(
+      "Existing mobile",
+    );
+    expect(vendorDuplicateReasonLabel({ errorSummary: "email already exists" })).toBe(
+      "Existing email",
+    );
+    expect(vendorDuplicateReasonLabel({})).toBe("Existing mobile / email / reference");
   });
 
   it("masks mobile and computes percentages safely", () => {

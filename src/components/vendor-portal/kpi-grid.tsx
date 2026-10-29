@@ -1,21 +1,15 @@
 import type { VendorPortalKpis } from "@/types/vendor-portal";
 
 const CARDS: Array<{ key: keyof VendorPortalKpis; label: string; suffix?: string }> = [
-  { key: "totalLeads", label: "Total Leads" },
-  { key: "accepted", label: "Accepted" },
+  { key: "totalLeads", label: "Total Leads Submitted" },
   { key: "duplicates", label: "Duplicates" },
-  { key: "needsReview", label: "Needs Review" },
-  { key: "contacted", label: "Contacted" },
-  { key: "qualified", label: "Qualified" },
-  { key: "applications", label: "Applications" },
-  { key: "admissions", label: "Admissions" },
-  { key: "leadToApplicationPct", label: "Lead → Application", suffix: "%" },
-  { key: "leadToAdmissionPct", label: "Lead → Admission", suffix: "%" },
+  { key: "admissionsConfirmed", label: "Admission Confirmed" },
+  { key: "leadsThisMonth", label: "Leads This Month" },
 ];
 
 export function VendorKpiGrid({ kpis }: { kpis: VendorPortalKpis }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {CARDS.map((card) => (
         <div
           key={card.key}

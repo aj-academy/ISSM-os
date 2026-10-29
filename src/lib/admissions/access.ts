@@ -469,6 +469,33 @@ export function assertCanManageAdmissionsLeadOps(canManageLeadOps: boolean) {
 }
 
 /**
+ * Vendor master + login provisioning.
+ * Admissions Head in product terms = Admissions MODULE_ADMIN (and GSA).
+ * Also allow staff ADMISSIONS_ADMIN. Do not allow ADMISSIONS_MANAGER / officers / counsellors.
+ */
+export function canManageAdmissionVendors(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return staffRole === "ADMISSIONS_ADMIN";
+}
+
+export function assertCanManageAdmissionVendors(canManage: boolean) {
+  if (!canManage) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Global Super Admin or Admissions Head (Admissions Admin) can manage vendors and vendor logins.",
+    );
+  }
+}
+
+/**
  * CRM Operations (follow-ups, calls, tasks) reuses the leads writer capability:
  * anyone who can work leads can log calls, schedule/complete follow-ups, and
  * create tasks. Viewing another counsellor's work queue ("Team Work") requires

@@ -40,40 +40,21 @@ export function VendorSubmitLeadForm() {
       </div>
       <div>
         <label className="text-xs font-semibold" htmlFor="programmeCode">
-          Programme / Offering code
+          Programme code
         </label>
         <Input id="programmeCode" name="programmeCode" />
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="text-xs font-semibold" htmlFor="city">
-            City
-          </label>
-          <Input id="city" name="city" />
-        </div>
-        <div>
-          <label className="text-xs font-semibold" htmlFor="state">
-            State
-          </label>
-          <Input id="state" name="state" />
-        </div>
+      <div>
+        <label className="text-xs font-semibold" htmlFor="city">
+          City
+        </label>
+        <Input id="city" name="city" />
       </div>
       <div>
-        <label className="text-xs font-semibold" htmlFor="vendorReference">
-          Vendor reference
+        <label className="text-xs font-semibold" htmlFor="externalReference">
+          External Reference
         </label>
-        <Input id="vendorReference" name="vendorReference" />
-      </div>
-      <div>
-        <label className="text-xs font-semibold" htmlFor="notes">
-          Notes
-        </label>
-        <textarea
-          id="notes"
-          name="notes"
-          rows={3}
-          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-        />
+        <Input id="externalReference" name="externalReference" maxLength={120} />
       </div>
       {state ? (
         <p className={`text-sm ${state.ok ? "text-emerald-700" : "text-destructive"}`} role="status">

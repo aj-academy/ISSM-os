@@ -90,6 +90,7 @@ export type AdmissionsAccessContext = {
 export {
   assertCanEvaluateAdmissionsAssessments,
   assertCanEvaluateAssignedAdmissionsInterviews,
+  assertCanManageAdmissionVendors,
   assertCanManageAdmissionsApplications,
   assertCanManageAdmissionsConfirmations,
   assertCanManageAdmissionsCrmOperations,
@@ -110,6 +111,7 @@ export {
   canAssignAdmissionsCrmTask,
   canEvaluateAdmissionsAssessments,
   canEvaluateAssignedAdmissionsInterviews,
+  canManageAdmissionVendors,
   canManageAdmissionsApplications,
   canManageAdmissionsConfirmations,
   canManageAdmissionsCrmOperations,

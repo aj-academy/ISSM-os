@@ -159,7 +159,7 @@ describe("vendor portal submit P0", () => {
     const result = await submitVendorLeadAction(fd);
 
     expect(result.ok).toBe(true);
-    expect(String(result.message)).toMatch(/Lead accepted/i);
+    expect(String(result.message)).toMatch(/Lead submitted successfully/i);
     expect(h.intake).toHaveBeenCalledTimes(1);
     expect(h.intake.mock.calls[0]![0]).toMatchObject({
       provider: "VENDOR_PORTAL",

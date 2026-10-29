@@ -81,10 +81,21 @@ export type AdmissionVendorMembership = {
   updated_at: string;
 };
 
+/** Vendor UI milestone — intentionally tiny (no funnel stages). */
+export const VENDOR_FACING_MILESTONES = [
+  "LEAD_SUBMITTED",
+  "ADMISSION_CONFIRMED",
+  "DUPLICATE",
+] as const;
+export type VendorFacingMilestone = (typeof VENDOR_FACING_MILESTONES)[number];
+
 export type VendorPortalKpis = {
   totalLeads: number;
-  accepted: number;
   duplicates: number;
+  admissionsConfirmed: number;
+  leadsThisMonth: number;
+  /** @deprecated kept for internal reports compatibility */
+  accepted: number;
   needsReview: number;
   contacted: number;
   qualified: number;
@@ -105,6 +116,10 @@ export type VendorPortalLeadListItem = {
   applicationStatus: string | null;
   admissionStatus: string | null;
   updatedAt: string;
+  maskedMobile?: string | null;
+  errorCategory?: string | null;
+  errorSummary?: string | null;
+  submissionMethod?: "SINGLE" | "BULK";
 };
 
 export type VendorPortalLeadDetail = VendorPortalLeadListItem & {

@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { VendorDateFilter } from "@/components/vendor-portal/date-filter";
 import { VendorKpiGrid } from "@/components/vendor-portal/kpi-grid";
-import { VENDOR_PORTAL_SAFE_STATUS_LABELS } from "@/types/vendor-portal";
+import {
+  toVendorFacingMilestone,
+  vendorFacingMilestoneLabel,
+} from "@/lib/admissions/vendor-portal-status";
 import { getVendorPortalDashboard } from "@/server/services/admissions/vendor-portal/dashboard";
 
 export default async function VendorDashboardPage({
@@ -21,61 +24,49 @@ export default async function VendorDashboardPage({
         <div>
           <h1 className="m-0 text-2xl font-bold">Dashboard</h1>
           <p className="m-0 mt-1 text-sm text-[var(--issm-muted)]">
-            Your admissions lead performance for {data.vendor.name}.
+            Lead submissions and admissions confirmed for {data.vendor.name}.
           </p>
         </div>
-        <Link
-          href="/vendor/leads/new"
-          className="inline-flex h-11 items-center rounded-md bg-[var(--issm-navy)] px-4 text-sm font-semibold text-white no-underline"
-        >
-          Submit Lead
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/vendor/leads/new"
+            className="inline-flex h-11 items-center rounded-md bg-[var(--issm-navy)] px-4 text-sm font-semibold text-white no-underline"
+          >
+            Add Lead
+          </Link>
+          <Link
+            href="/vendor/import"
+            className="inline-flex h-11 items-center rounded-md border border-[#d7e0ea] bg-white px-4 text-sm font-semibold text-[var(--issm-navy)] no-underline"
+          >
+            Bulk Upload
+          </Link>
+        </div>
       </div>
 
       <VendorDateFilter action="/vendor/dashboard" preset={preset} from={from} to={to} />
       <VendorKpiGrid kpis={data.kpis} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-[#d7e0ea] bg-white p-4">
-          <h2 className="m-0 text-sm font-bold uppercase tracking-[0.08em] text-[var(--issm-muted)]">
-            Recent submissions
-          </h2>
-          {data.recentSubmissions.length === 0 ? (
-            <p className="mt-4 text-sm text-[var(--issm-muted)]">No submissions in this period.</p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {data.recentSubmissions.map((row) => (
-                <li key={row.id} className="flex min-w-0 items-center justify-between gap-2 text-sm">
-                  <Link href={`/vendor/leads/${row.id}`} className="min-w-0 truncate font-semibold no-underline">
-                    {row.candidateName}
-                  </Link>
-                  <span className="text-xs text-[var(--issm-muted)]">
-                    {VENDOR_PORTAL_SAFE_STATUS_LABELS[row.vendorStatus]}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="rounded-xl border border-[#d7e0ea] bg-white p-4">
-          <h2 className="m-0 text-sm font-bold uppercase tracking-[0.08em] text-[var(--issm-muted)]">
-            Programme breakdown
-          </h2>
-          {data.programmeBreakdown.length === 0 ? (
-            <p className="mt-4 text-sm text-[var(--issm-muted)]">No programme data yet.</p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {data.programmeBreakdown.map((row) => (
-                <li key={row.programme} className="flex min-w-0 justify-between gap-2 text-sm">
-                  <span className="min-w-0 truncate">{row.programme}</span>
-                  <span className="font-semibold">{row.count}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      <section className="rounded-xl border border-[#d7e0ea] bg-white p-4">
+        <h2 className="m-0 text-sm font-bold uppercase tracking-[0.08em] text-[var(--issm-muted)]">
+          Recent submissions
+        </h2>
+        {data.recentSubmissions.length === 0 ? (
+          <p className="mt-4 text-sm text-[var(--issm-muted)]">No submissions in this period.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {data.recentSubmissions.map((row) => (
+              <li key={row.id} className="flex min-w-0 items-center justify-between gap-2 text-sm">
+                <Link href={`/vendor/leads/${row.id}`} className="min-w-0 truncate font-semibold no-underline">
+                  {row.candidateName}
+                </Link>
+                <span className="shrink-0 text-xs text-[var(--issm-muted)]">
+                  {vendorFacingMilestoneLabel(toVendorFacingMilestone(row.vendorStatus))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

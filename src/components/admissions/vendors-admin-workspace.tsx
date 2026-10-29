@@ -179,6 +179,7 @@ export function VendorsAdminWorkspace({
 
               <section className="rounded-xl border border-[#d7e0ea] bg-white p-4 space-y-3">
                 <h2 className="m-0 text-base font-bold">Vendor users</h2>
+                <h3 className="m-0 text-sm font-semibold text-[var(--issm-muted)]">Create login</h3>
                 <form action={inviteAction} className="grid gap-2 sm:grid-cols-3">
                   <input type="hidden" name="vendorId" value={selected.id} />
                   <input
@@ -199,7 +200,7 @@ export function VendorsAdminWorkspace({
                     disabled={inviting}
                     className="h-9 rounded-md bg-[var(--issm-navy)] px-3 text-xs font-semibold text-white"
                   >
-                    {inviting ? "Inviting..." : "Invite user"}
+                    {inviting ? "Creating login..." : "Create login"}
                   </button>
                 </form>
                 {inviteState ? (

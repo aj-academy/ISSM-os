@@ -5,10 +5,10 @@ import { vendorLogoutAction } from "@/server/auth/vendor-actions";
 
 const NAV = [
   { href: "/vendor/dashboard", label: "Dashboard" },
+  { href: "/vendor/leads/new", label: "Add Lead" },
+  { href: "/vendor/import", label: "Bulk Upload" },
   { href: "/vendor/leads", label: "My Leads" },
-  { href: "/vendor/leads/new", label: "Submit Lead" },
-  { href: "/vendor/import", label: "Import" },
-  { href: "/vendor/reports", label: "Reports" },
+  { href: "/vendor/duplicates", label: "Duplicates" },
   { href: "/vendor/profile", label: "Profile" },
 ] as const;
 
