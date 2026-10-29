@@ -299,7 +299,7 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     invite_accepted_at: inviteStatus === "ACCEPTED" ? nowIso : null,
   };
 
-  const { data: membership, error } = await service
+  let { data: membership, error } = await service
     .from("admission_vendor_memberships")
     .insert({
       institution_id: institutionId,
@@ -313,12 +313,33 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     .select("*")
     .maybeSingle();
 
+  // Pre-migration environments: create membership without invite audit columns.
+  if (
+    error &&
+    (/invite_|does not exist|could not find|schema cache|PGRST204|42703/i.test(
+      `${error.code ?? ""} ${error.message ?? ""}`,
+    ))
+  ) {
+    ({ data: membership, error } = await service
+      .from("admission_vendor_memberships")
+      .insert({
+        institution_id: institutionId,
+        vendor_id: parsed.data.vendorId,
+        user_id: identity.id,
+        status: "ACTIVE",
+        created_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      })
+      .select("*")
+      .maybeSingle());
+  }
+
   if (error || !membership) {
     throw new AppError("INTERNAL_ERROR", "Unable to create vendor membership.");
   }
 
   // Keep vendor master contact in sync when inviting with contact details.
-  await service
+  const contactUpdate = await service
     .from("admission_vendors")
     .update({
       contact_email: parsed.data.email.trim().toLowerCase(),
@@ -327,6 +348,21 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     })
     .eq("id", parsed.data.vendorId)
     .eq("institution_id", institutionId);
+  if (
+    contactUpdate.error &&
+    /primary_contact_name|does not exist|could not find|schema cache|PGRST204|42703/i.test(
+      `${contactUpdate.error.code ?? ""} ${contactUpdate.error.message ?? ""}`,
+    )
+  ) {
+    await service
+      .from("admission_vendors")
+      .update({
+        contact_email: parsed.data.email.trim().toLowerCase(),
+        updated_by: ctx.session.user.id,
+      })
+      .eq("id", parsed.data.vendorId)
+      .eq("institution_id", institutionId);
+  }
 
   await writeAuditLog({
     institutionId,

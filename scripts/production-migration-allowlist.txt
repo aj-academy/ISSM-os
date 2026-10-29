@@ -19,4 +19,5 @@
 #   20261030180000_admissions_intake_service_role_grants.sql
 #     → docs/PRODUCTION_MIGRATION_EQUIVALENCE_20261030.md
 #
-# PR #261 Phase 3 production apply-one complete. Allowlist empty.
+# PR #299 follow-up: Vendor Directory contact + invite audit columns (additive).
+20261101120000_admissions_vendor_directory_fields.sql
