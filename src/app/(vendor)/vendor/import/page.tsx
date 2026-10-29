@@ -6,7 +6,7 @@ export default function VendorImportPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="m-0 text-2xl font-bold">Bulk Import</h1>
+        <h1 className="m-0 text-2xl font-bold">Bulk Upload</h1>
         <p className="m-0 mt-1 text-sm text-[var(--issm-muted)]">
           Upload many leads at once. Source and ownership are set from your vendor account.
         </p>

@@ -4,10 +4,8 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors/app-error";
 import { zodFieldErrors } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
-import {
-  assertCanManageAdmissionsLeadOps,
-  requireAdmissionsUser,
-} from "@/server/authz/admissions";
+import { canManageAdmissionVendors, assertCanManageAdmissionVendors } from "@/lib/admissions/access";
+import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { AdmissionVendor, VendorMasterStatus } from "@/types/vendor-portal";
 
@@ -44,14 +42,21 @@ function mapVendor(row: Record<string, unknown>): AdmissionVendor {
   };
 }
 
-async function requireLeadOps() {
+async function requireVendorAdmin() {
   const ctx = await requireAdmissionsUser();
-  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
+  assertCanManageAdmissionVendors(
+    canManageAdmissionVendors(
+      ctx.session.roles,
+      true,
+      ctx.session.moduleRoles,
+      ctx.membership?.role_code ?? null,
+    ),
+  );
   return ctx;
 }
 
 export async function listAdmissionVendors() {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_vendors")
@@ -63,7 +68,7 @@ export async function listAdmissionVendors() {
 }
 
 export async function upsertAdmissionVendor(input: unknown) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const parsed = vendorUpsertSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check vendor details.", {
@@ -143,7 +148,7 @@ export async function upsertAdmissionVendor(input: unknown) {
 }
 
 export async function setAdmissionVendorStatus(vendorId: string, status: VendorMasterStatus) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
   const { data: before } = await service
@@ -184,7 +189,7 @@ export async function setAdmissionVendorStatus(vendorId: string, status: VendorM
 }
 
 export async function getAdmissionVendorVolume(vendorId: string) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
   const institutionId = ctx.session.user.institution_id;
 

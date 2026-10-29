@@ -173,14 +173,27 @@ export async function processVendorBulkImport(input: {
 }
 
 export function vendorBulkErrorsCsv(results: VendorBulkRowResult[]): string {
+  return vendorBulkResultsCsv(results);
+}
+
+/** Full row result CSV: ADDED / DUPLICATE / INVALID (and other outcomes). */
+export function vendorBulkResultsCsv(results: VendorBulkRowResult[]): string {
   const lines = ["Row,Name,Mobile,Outcome,Message,Receipt"];
-  for (const row of results.filter((r) => r.outcome === "INVALID" || r.outcome === "REJECTED")) {
+  for (const row of results) {
+    const outcome =
+      row.outcome === "ACCEPTED"
+        ? "ADDED"
+        : row.outcome === "DUPLICATE"
+          ? "DUPLICATE"
+          : row.outcome === "INVALID" || row.outcome === "REJECTED"
+            ? "INVALID"
+            : row.outcome;
     lines.push(
       [
         row.rowNumber,
         csv(row.studentName),
         csv(row.mobile),
-        row.outcome,
+        outcome,
         csv(row.message),
         csv(row.receiptCode),
       ].join(","),

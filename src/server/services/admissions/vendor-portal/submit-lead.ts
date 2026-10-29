@@ -4,7 +4,10 @@ import { randomUUID } from "crypto";
 import { z } from "zod";
 import { AppError } from "@/lib/errors/app-error";
 import { zodFieldErrors } from "@/lib/validation/admissions";
-import { mapIntakeResultToVendorSubmitOutcome } from "@/lib/admissions/vendor-portal-status";
+import {
+  mapIntakeResultToVendorSubmitOutcome,
+  vendorDuplicateReasonLabel,
+} from "@/lib/admissions/vendor-portal-status";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
   requireVendorPortalUser,
@@ -98,13 +101,22 @@ export type VendorSubmitLeadResult = {
   message: string;
 };
 
-function outcomeMessage(outcome: VendorSubmitOutcome, receiptCode: string | null): string {
+function outcomeMessage(
+  outcome: VendorSubmitOutcome,
+  receiptCode: string | null,
+  duplicateReason?: { errorCategory?: string | null; errorSummary?: string | null },
+): string {
   const receipt = receiptCode ? ` Receipt ${receiptCode}.` : "";
   switch (outcome) {
     case "ACCEPTED":
-      return `Lead accepted.${receipt}`;
-    case "DUPLICATE":
-      return `Submission matched an existing enquiry. Your attribution was recorded.${receipt}`;
+      return `Lead submitted successfully.${receipt}`;
+    case "DUPLICATE": {
+      const reason = vendorDuplicateReasonLabel({
+        errorCategory: duplicateReason?.errorCategory,
+        errorSummary: duplicateReason?.errorSummary,
+      });
+      return `Duplicate Lead. Reason: ${reason}.${receipt}`;
+    }
     case "NEEDS_REVIEW":
       return `Submission received and needs review.${receipt}`;
     case "REJECTED":
@@ -192,6 +204,9 @@ export async function submitVendorPortalLead(
     outcome,
     receiptCode,
     intakeEventId: intake.intakeEventId,
-    message: outcomeMessage(outcome, receiptCode),
+    message: outcomeMessage(outcome, receiptCode, {
+      errorCategory: intake.errorCategory ?? null,
+      errorSummary: intake.reason ?? null,
+    }),
   };
 }

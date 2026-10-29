@@ -6,9 +6,10 @@ import { zodFieldErrors } from "@/lib/validation/admissions";
 import { authVendorInviteRedirectTo } from "@/lib/env/app-url";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
-  assertCanManageAdmissionsLeadOps,
-  requireAdmissionsUser,
-} from "@/server/authz/admissions";
+  canManageAdmissionVendors,
+  assertCanManageAdmissionVendors,
+} from "@/lib/admissions/access";
+import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 import {
@@ -23,14 +24,21 @@ const inviteSchema = z.object({
   email: z.string().trim().email(),
 });
 
-async function requireLeadOps() {
+async function requireVendorAdmin() {
   const ctx = await requireAdmissionsUser();
-  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
+  assertCanManageAdmissionVendors(
+    canManageAdmissionVendors(
+      ctx.session.roles,
+      true,
+      ctx.session.moduleRoles,
+      ctx.membership?.role_code ?? null,
+    ),
+  );
   return ctx;
 }
 
 export async function listVendorUsers(vendorId: string) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
 
@@ -80,7 +88,7 @@ export async function listVendorUsers(vendorId: string) {
  * Does NOT assign admissions_staff_memberships or Admissions staff roles.
  */
 export async function inviteVendorUser(input: unknown) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   if (!isServiceRoleConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Provisioning requires a configured Supabase project.");
   }
@@ -215,7 +223,7 @@ export async function setVendorUserStatus(
   membershipId: string,
   status: VendorMembershipStatus,
 ) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
 
@@ -257,7 +265,7 @@ export async function setVendorUserStatus(
 }
 
 export async function resetVendorUserAccess(membershipId: string) {
-  const ctx = await requireLeadOps();
+  const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
 
