@@ -2,6 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { requireAuthenticatedUser, type SessionUser } from "@/server/authz/require-user";
 import type {
@@ -19,19 +20,24 @@ export type VendorPortalContext = {
 };
 
 function mapVendor(row: Record<string, unknown>): AdmissionVendor {
+  const config = (row.config as Record<string, unknown>) ?? {};
+  const fromConfig = (key: string) =>
+    (row[key] as string | null | undefined) ??
+    (typeof config[key] === "string" ? (config[key] as string) : null) ??
+    null;
   return {
     id: String(row.id),
     institution_id: String(row.institution_id),
     code: String(row.code),
     name: String(row.name),
     contact_email: (row.contact_email as string | null) ?? null,
-    company_name: (row.company_name as string | null) ?? null,
-    website: (row.website as string | null) ?? null,
-    primary_contact_name: (row.primary_contact_name as string | null) ?? null,
-    mobile: (row.mobile as string | null) ?? null,
-    mobile_canonical: (row.mobile_canonical as string | null) ?? null,
-    notes: (row.notes as string | null) ?? null,
-    config: (row.config as Record<string, unknown>) ?? {},
+    company_name: fromConfig("company_name"),
+    website: fromConfig("website"),
+    primary_contact_name: fromConfig("primary_contact_name"),
+    mobile: fromConfig("mobile"),
+    mobile_canonical: fromConfig("mobile_canonical"),
+    notes: fromConfig("notes"),
+    config,
     status: String(row.status) as VendorMasterStatus,
     created_by: (row.created_by as string | null) ?? null,
     created_at: String(row.created_at),
@@ -60,9 +66,32 @@ function mapMembership(row: Record<string, unknown>): AdmissionVendorMembership 
 
 const VENDOR_SELECT =
   "id, institution_id, code, name, contact_email, company_name, website, primary_contact_name, mobile, mobile_canonical, notes, config, status, created_by, created_at, updated_at";
+const VENDOR_SELECT_LEGACY =
+  "id, institution_id, code, name, contact_email, config, status, created_by, created_at, updated_at";
 
 const MEMBERSHIP_SELECT =
   "id, institution_id, vendor_id, user_id, status, invite_email, invite_status, invite_requested_at, invite_requested_by, last_invite_attempt_at, last_invite_error, invite_accepted_at, created_at, updated_at";
+const MEMBERSHIP_SELECT_LEGACY =
+  "id, institution_id, vendor_id, user_id, status, created_at, updated_at";
+
+function isMissingColumnError(error: { message?: string; code?: string } | null | undefined) {
+  const message = String(error?.message ?? "").toLowerCase();
+  const code = String(error?.code ?? "");
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("does not exist") ||
+    message.includes("could not find") ||
+    message.includes("schema cache")
+  );
+}
+
+function warnVendorSchemaLagFallback(operation: string, code?: string | null) {
+  logger.warn("Vendor directory schema-lag fallback activated", {
+    operation,
+    errorCode: code ?? "unknown",
+  });
+}
 
 /**
  * Authenticated Vendor Portal user: ACTIVE app user + ACTIVE membership + ACTIVE vendor.
@@ -77,21 +106,34 @@ export async function requireVendorPortalUser(): Promise<VendorPortalContext> {
   const institutionId = session.user.institution_id;
   const service = createServiceRoleClient();
 
-  const { data: membershipRow, error: membershipError } = await service
+  const membershipFull = await service
     .from("admission_vendor_memberships")
     .select(MEMBERSHIP_SELECT)
     .eq("institution_id", institutionId)
     .eq("user_id", session.user.id)
     .maybeSingle();
+  let membershipResolved = membershipFull;
+  if (membershipFull.error && isMissingColumnError(membershipFull.error)) {
+    warnVendorSchemaLagFallback(
+      "requireVendorPortalUser.membershipSelect",
+      membershipFull.error.code,
+    );
+    membershipResolved = await service
+      .from("admission_vendor_memberships")
+      .select(MEMBERSHIP_SELECT_LEGACY)
+      .eq("institution_id", institutionId)
+      .eq("user_id", session.user.id)
+      .maybeSingle();
+  }
 
-  if (membershipError) {
+  if (membershipResolved.error) {
     throw new AppError("INTERNAL_ERROR", "Unable to verify vendor access.");
   }
-  if (!membershipRow) {
+  if (!membershipResolved.data) {
     throw new AppError("FORBIDDEN", "You do not have Vendor Portal access.");
   }
 
-  const membership = mapMembership(membershipRow as Record<string, unknown>);
+  const membership = mapMembership(membershipResolved.data as Record<string, unknown>);
   if (membership.status === "SUSPENDED") {
     throw new AppError("FORBIDDEN", "Your vendor access has been suspended.");
   }
@@ -99,16 +141,30 @@ export async function requireVendorPortalUser(): Promise<VendorPortalContext> {
     throw new AppError("FORBIDDEN", "Your vendor access is not active.");
   }
 
-  const { data: vendorRow, error: vendorError } = await service
+  const vendorFull = await service
     .from("admission_vendors")
     .select(VENDOR_SELECT)
     .eq("id", membership.vendor_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
+  let vendorResolved = vendorFull;
+  if (vendorFull.error && isMissingColumnError(vendorFull.error)) {
+    warnVendorSchemaLagFallback(
+      "requireVendorPortalUser.vendorSelect",
+      vendorFull.error.code,
+    );
+    vendorResolved = await service
+      .from("admission_vendors")
+      .select(VENDOR_SELECT_LEGACY)
+      .eq("id", membership.vendor_id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+  }
 
-  if (vendorError || !vendorRow) {
+  if (vendorResolved.error || !vendorResolved.data) {
     throw new AppError("FORBIDDEN", "Vendor account was not found.");
   }
+  const vendorRow = vendorResolved.data;
 
   const vendor = mapVendor(vendorRow as Record<string, unknown>);
   if (vendor.status === "SUSPENDED") {
@@ -137,24 +193,52 @@ export async function guardVendorPortalRoute(): Promise<VendorPortalContext> {
 /** Load membership+vendor for login gate without requiring ACTIVE (to show suspend messages). */
 export async function loadVendorPortalAccessState(userId: string, institutionId: string) {
   const service = createServiceRoleClient();
-  const { data: membershipRow } = await service
+  const membershipFull = await service
     .from("admission_vendor_memberships")
     .select(MEMBERSHIP_SELECT)
     .eq("institution_id", institutionId)
     .eq("user_id", userId)
     .maybeSingle();
+  let membershipResolved = membershipFull;
+  if (membershipFull.error && isMissingColumnError(membershipFull.error)) {
+    warnVendorSchemaLagFallback(
+      "loadVendorPortalAccessState.membershipSelect",
+      membershipFull.error.code,
+    );
+    membershipResolved = await service
+      .from("admission_vendor_memberships")
+      .select(MEMBERSHIP_SELECT_LEGACY)
+      .eq("institution_id", institutionId)
+      .eq("user_id", userId)
+      .maybeSingle();
+  }
+  const membershipRow = membershipResolved.data;
 
   if (!membershipRow) {
     return { kind: "NONE" as const };
   }
 
   const membership = mapMembership(membershipRow as Record<string, unknown>);
-  const { data: vendorRow } = await service
+  const vendorFull = await service
     .from("admission_vendors")
     .select(VENDOR_SELECT)
     .eq("id", membership.vendor_id)
     .eq("institution_id", institutionId)
     .maybeSingle();
+  let vendorResolved = vendorFull;
+  if (vendorFull.error && isMissingColumnError(vendorFull.error)) {
+    warnVendorSchemaLagFallback(
+      "loadVendorPortalAccessState.vendorSelect",
+      vendorFull.error.code,
+    );
+    vendorResolved = await service
+      .from("admission_vendors")
+      .select(VENDOR_SELECT_LEGACY)
+      .eq("id", membership.vendor_id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+  }
+  const vendorRow = vendorResolved.data;
 
   if (!vendorRow) {
     return { kind: "NONE" as const };

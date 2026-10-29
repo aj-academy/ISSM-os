@@ -28,6 +28,24 @@ Browser
 
 Creating a migration file and applying it to Supabase are **separate** actions. Merging to `main` does not automatically run `supabase db push`.
 
+## Schema-dependent releases (required order)
+
+Do **not** deploy application code that hard-requires new database columns before those columns exist in the target Supabase project.
+
+Preferred order for additive, schema-dependent features:
+
+1. Land and apply the **additive backward-compatible migration** on the target database
+2. **Verify** the new columns/constraints exist (read-only schema check)
+3. Deploy / merge the **application code** that selects or writes those columns
+
+Acceptable alternative:
+
+1. Deploy **backward-compatible** application code first (legacy select/write path still works)
+2. Apply the additive migration
+3. Enable or rely on the new-column path
+
+Incident lesson (Vendor Directory / PR #299): shipping code that selected `company_name` / invite-audit columns before production migration caused `/admissions/integrations/vendors` to 500 until the migration was applied.
+
 ## Environments
 
 | Environment | App URL | Supabase |

@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { zodFieldErrors } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { canManageAdmissionVendors, assertCanManageAdmissionVendors } from "@/lib/admissions/access";
@@ -21,6 +22,79 @@ export { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
 
 const VENDOR_SELECT =
   "id, institution_id, code, name, contact_email, company_name, website, primary_contact_name, mobile, mobile_canonical, notes, config, status, created_by, created_at, updated_at";
+
+/** Pre-migration projection — keeps Vendor Directory loadable if additive columns are not yet applied. */
+const VENDOR_SELECT_LEGACY =
+  "id, institution_id, code, name, contact_email, config, status, created_by, created_at, updated_at";
+
+const MEMBERSHIP_SELECT =
+  "id, vendor_id, status, invite_status, last_invite_attempt_at, last_invite_error, invite_email, created_at";
+
+const MEMBERSHIP_SELECT_LEGACY = "id, vendor_id, status, created_at";
+
+function isMissingColumnError(error: { message?: string; code?: string } | null | undefined) {
+  const message = String(error?.message ?? "").toLowerCase();
+  const code = String(error?.code ?? "");
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("does not exist") ||
+    message.includes("could not find") ||
+    message.includes("schema cache")
+  );
+}
+
+function warnVendorSchemaLagFallback(operation: string, code?: string | null) {
+  logger.warn("Vendor directory schema-lag fallback activated", {
+    operation,
+    errorCode: code ?? "unknown",
+  });
+}
+
+async function selectAdmissionVendors(
+  service: ReturnType<typeof createServiceRoleClient>,
+  institutionId: string,
+) {
+  const full = await service
+    .from("admission_vendors")
+    .select(VENDOR_SELECT)
+    .eq("institution_id", institutionId)
+    .order("created_at", { ascending: false });
+  if (!full.error) return full;
+
+  if (!isMissingColumnError(full.error)) return full;
+
+  warnVendorSchemaLagFallback("listAdmissionVendors.select", full.error.code);
+  return service
+    .from("admission_vendors")
+    .select(VENDOR_SELECT_LEGACY)
+    .eq("institution_id", institutionId)
+    .order("created_at", { ascending: false });
+}
+
+async function selectVendorMemberships(
+  service: ReturnType<typeof createServiceRoleClient>,
+  institutionId: string,
+  vendorIds: string[],
+) {
+  const full = await service
+    .from("admission_vendor_memberships")
+    .select(MEMBERSHIP_SELECT)
+    .eq("institution_id", institutionId)
+    .in("vendor_id", vendorIds)
+    .order("created_at", { ascending: false });
+  if (!full.error) return full;
+
+  if (!isMissingColumnError(full.error)) return full;
+
+  warnVendorSchemaLagFallback("listAdmissionVendorDirectory.membershipSelect", full.error.code);
+  return service
+    .from("admission_vendor_memberships")
+    .select(MEMBERSHIP_SELECT_LEGACY)
+    .eq("institution_id", institutionId)
+    .in("vendor_id", vendorIds)
+    .order("created_at", { ascending: false });
+}
 
 const vendorCodeSchema = z
   .string()
@@ -122,19 +196,24 @@ async function allocateAdmissionVendorCode(
 }
 
 function mapVendor(row: Record<string, unknown>): AdmissionVendor {
+  const config = (row.config as Record<string, unknown>) ?? {};
+  const fromConfig = (key: string) =>
+    (row[key] as string | null | undefined) ??
+    (typeof config[key] === "string" ? (config[key] as string) : null) ??
+    null;
   return {
     id: String(row.id),
     institution_id: String(row.institution_id),
     code: String(row.code),
     name: String(row.name),
     contact_email: (row.contact_email as string | null) ?? null,
-    company_name: (row.company_name as string | null) ?? null,
-    website: (row.website as string | null) ?? null,
-    primary_contact_name: (row.primary_contact_name as string | null) ?? null,
-    mobile: (row.mobile as string | null) ?? null,
-    mobile_canonical: (row.mobile_canonical as string | null) ?? null,
-    notes: (row.notes as string | null) ?? null,
-    config: (row.config as Record<string, unknown>) ?? {},
+    company_name: fromConfig("company_name"),
+    website: fromConfig("website"),
+    primary_contact_name: fromConfig("primary_contact_name"),
+    mobile: fromConfig("mobile"),
+    mobile_canonical: fromConfig("mobile_canonical"),
+    notes: fromConfig("notes"),
+    config,
     status: String(row.status) as VendorMasterStatus,
     created_by: (row.created_by as string | null) ?? null,
     created_at: String(row.created_at),
@@ -158,24 +237,34 @@ async function requireVendorAdmin() {
 export async function listAdmissionVendors() {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
-  const { data, error } = await service
-    .from("admission_vendors")
-    .select(VENDOR_SELECT)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("name", { ascending: true });
+  const { data, error } = await selectAdmissionVendors(
+    service,
+    ctx.session.user.institution_id,
+  );
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendors.");
-  return (data ?? []).map((row) => mapVendor(row as Record<string, unknown>));
+  return (data ?? [])
+    .map((row) => mapVendor(row as Record<string, unknown>))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function getAdmissionVendor(vendorId: string) {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
-  const { data, error } = await service
+  let { data, error } = await service
     .from("admission_vendors")
     .select(VENDOR_SELECT)
     .eq("id", vendorId)
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
+  if (error && isMissingColumnError(error)) {
+    warnVendorSchemaLagFallback("getAdmissionVendor.select", error.code);
+    ({ data, error } = await service
+      .from("admission_vendors")
+      .select(VENDOR_SELECT_LEGACY)
+      .eq("id", vendorId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .maybeSingle());
+  }
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendor.");
   if (!data) throw new AppError("NOT_FOUND", "Vendor not found.");
   return mapVendor(data as Record<string, unknown>);
@@ -191,11 +280,7 @@ export async function listAdmissionVendorDirectory(
   const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
   const q = (filters.q ?? "").trim().toLowerCase();
 
-  const { data: vendors, error } = await service
-    .from("admission_vendors")
-    .select(VENDOR_SELECT)
-    .eq("institution_id", institutionId)
-    .order("created_at", { ascending: false });
+  const { data: vendors, error } = await selectAdmissionVendors(service, institutionId);
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendors.");
 
   const vendorRows = (vendors ?? []).map((row) => mapVendor(row as Record<string, unknown>));
@@ -214,14 +299,14 @@ export async function listAdmissionVendorDirectory(
   >();
 
   if (vendorIds.length > 0) {
-    const { data: memberships } = await service
-      .from("admission_vendor_memberships")
-      .select(
-        "id, vendor_id, status, invite_status, last_invite_attempt_at, last_invite_error, invite_email, created_at",
-      )
-      .eq("institution_id", institutionId)
-      .in("vendor_id", vendorIds)
-      .order("created_at", { ascending: false });
+    const { data: memberships, error: membershipError } = await selectVendorMemberships(
+      service,
+      institutionId,
+      vendorIds,
+    );
+    if (membershipError) {
+      throw new AppError("INTERNAL_ERROR", "Unable to load vendor portal logins.");
+    }
 
     for (const m of memberships ?? []) {
       const vendorId = String(m.vendor_id);
@@ -229,15 +314,28 @@ export async function listAdmissionVendorDirectory(
       membershipsByVendor.set(vendorId, {
         id: String(m.id),
         status: String(m.status),
-        invite_status: String(m.invite_status ?? "NOT_SENT"),
-        last_invite_attempt_at: (m.last_invite_attempt_at as string | null) ?? null,
-        last_invite_error: (m.last_invite_error as string | null) ?? null,
-        invite_email: (m.invite_email as string | null) ?? null,
+        invite_status: String(
+          (m as { invite_status?: string | null }).invite_status ?? "NOT_SENT",
+        ),
+        last_invite_attempt_at:
+          ((m as { last_invite_attempt_at?: string | null }).last_invite_attempt_at as
+            | string
+            | null) ?? null,
+        last_invite_error:
+          ((m as { last_invite_error?: string | null }).last_invite_error as string | null) ??
+          null,
+        invite_email:
+          ((m as { invite_email?: string | null }).invite_email as string | null) ?? null,
       });
     }
   }
 
-  const volumes = await getAdmissionVendorVolumesBatch(vendorIds);
+  let volumes: Record<string, { total: number; duplicates: number; confirmed: number }> = {};
+  try {
+    volumes = await getAdmissionVendorVolumesBatch(vendorIds);
+  } catch {
+    for (const id of vendorIds) volumes[id] = { total: 0, duplicates: 0, confirmed: 0 };
+  }
 
   let filtered: VendorDirectoryRow[] = vendorRows.map((vendor) => {
     const membership = membershipsByVendor.get(vendor.id) ?? null;
@@ -325,7 +423,7 @@ export async function upsertAdmissionVendor(input: unknown) {
   }
   const website = normalizeOptionalWebsite(parsed.data.website ?? "");
 
-  const patch = {
+  const patchExtended = {
     name: parsed.data.name,
     company_name: parsed.data.companyName,
     website,
@@ -337,6 +435,40 @@ export async function upsertAdmissionVendor(input: unknown) {
     status: parsed.data.status ?? "ACTIVE",
     updated_by: ctx.session.user.id,
   };
+  const patchLegacy = {
+    name: parsed.data.name,
+    contact_email: parsed.data.contactEmail,
+    status: parsed.data.status ?? "ACTIVE",
+    updated_by: ctx.session.user.id,
+    // Preserve contact in config until additive columns exist in this environment.
+    config: {
+      primary_contact_name: parsed.data.primaryContactName,
+      mobile: mobileDisplay,
+      mobile_canonical: mobileCanonical,
+      company_name: parsed.data.companyName,
+      website,
+      notes: parsed.data.notes,
+    },
+  };
+
+  async function selectAfterWrite(id: string) {
+    let result = await service
+      .from("admission_vendors")
+      .select(VENDOR_SELECT)
+      .eq("id", id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (result.error && isMissingColumnError(result.error)) {
+      warnVendorSchemaLagFallback("upsertAdmissionVendor.selectAfterWrite", result.error.code);
+      result = await service
+        .from("admission_vendors")
+        .select(VENDOR_SELECT_LEGACY)
+        .eq("id", id)
+        .eq("institution_id", institutionId)
+        .maybeSingle();
+    }
+    return result;
+  }
 
   if (parsed.data.id) {
     const { data: before } = await service
@@ -348,19 +480,42 @@ export async function upsertAdmissionVendor(input: unknown) {
     if (!before) throw new AppError("NOT_FOUND", "Vendor not found.");
 
     const code = String(before.code).toUpperCase();
-
-    const { data, error } = await service
+    let { data, error } = await service
       .from("admission_vendors")
       .update({
         code,
-        ...patch,
+        ...patchExtended,
         status: parsed.data.status ?? before.status,
       })
       .eq("id", parsed.data.id)
       .eq("institution_id", institutionId)
-      .select(VENDOR_SELECT)
+      .select("id")
       .maybeSingle();
+
+    if (error && isMissingColumnError(error)) {
+      warnVendorSchemaLagFallback("upsertAdmissionVendor.update", error.code);
+      ({ data, error } = await service
+        .from("admission_vendors")
+        .update({
+          code,
+          ...patchLegacy,
+          status: parsed.data.status ?? before.status,
+          config: {
+            ...((before.config as Record<string, unknown>) ?? {}),
+            ...patchLegacy.config,
+          },
+        })
+        .eq("id", parsed.data.id)
+        .eq("institution_id", institutionId)
+        .select("id")
+        .maybeSingle());
+    }
     if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to update vendor.");
+
+    const loaded = await selectAfterWrite(String(data.id));
+    if (loaded.error || !loaded.data) {
+      throw new AppError("INTERNAL_ERROR", "Unable to update vendor.");
+    }
 
     await writeAuditLog({
       institutionId,
@@ -369,9 +524,9 @@ export async function upsertAdmissionVendor(input: unknown) {
       entityType: "ADMISSION_VENDOR",
       entityId: parsed.data.id,
       before: before as Record<string, unknown>,
-      after: data as Record<string, unknown>,
+      after: loaded.data as Record<string, unknown>,
     });
-    return mapVendor(data as Record<string, unknown>);
+    return mapVendor(loaded.data as Record<string, unknown>);
   }
 
   const code =
@@ -379,22 +534,44 @@ export async function upsertAdmissionVendor(input: unknown) {
       ? parsed.data.code.toUpperCase()
       : await allocateAdmissionVendorCode(service, institutionId);
 
-  const { data, error } = await service
+  let { data, error } = await service
     .from("admission_vendors")
     .insert({
       institution_id: institutionId,
       code,
-      ...patch,
+      ...patchExtended,
       status: parsed.data.status ?? "ACTIVE",
       created_by: ctx.session.user.id,
     })
-    .select(VENDOR_SELECT)
+    .select("id")
     .maybeSingle();
+
+  if (error && isMissingColumnError(error)) {
+    warnVendorSchemaLagFallback("upsertAdmissionVendor.insert", error.code);
+    ({ data, error } = await service
+      .from("admission_vendors")
+      .insert({
+        institution_id: institutionId,
+        code,
+        ...patchLegacy,
+        status: parsed.data.status ?? "ACTIVE",
+        created_by: ctx.session.user.id,
+      })
+      .select("id")
+      .maybeSingle());
+  }
 
   if (error?.code === "23505") {
     throw new AppError("CONFLICT", "A vendor with this code already exists. Retry create.");
   }
   if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to create vendor.");
+
+  const loaded = await selectAfterWrite(String(data.id));
+  if (loaded.error || !loaded.data) {
+    throw new AppError("INTERNAL_ERROR", "Unable to create vendor.");
+  }
+  data = loaded.data;
+  error = loaded.error;
 
   await writeAuditLog({
     institutionId,
@@ -420,13 +597,23 @@ export async function setAdmissionVendorStatus(vendorId: string, status: VendorM
     .maybeSingle();
   if (!before) throw new AppError("NOT_FOUND", "Vendor not found.");
 
-  const { data, error } = await service
+  let { data, error } = await service
     .from("admission_vendors")
     .update({ status, updated_by: ctx.session.user.id })
     .eq("id", vendorId)
     .eq("institution_id", institutionId)
     .select(VENDOR_SELECT)
     .maybeSingle();
+  if (error && isMissingColumnError(error)) {
+    warnVendorSchemaLagFallback("setAdmissionVendorStatus.select", error.code);
+    ({ data, error } = await service
+      .from("admission_vendors")
+      .update({ status, updated_by: ctx.session.user.id })
+      .eq("id", vendorId)
+      .eq("institution_id", institutionId)
+      .select(VENDOR_SELECT_LEGACY)
+      .maybeSingle());
+  }
   if (error || !data) throw new AppError("INTERNAL_ERROR", "Unable to update vendor status.");
 
   const action =
