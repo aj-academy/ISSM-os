@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { logoutAction } from "@/server/auth/actions";
+import { clearPwaStateAfterSignOut } from "@/components/pwa/clear-pwa-state";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,11 @@ export function SignOutButton({
   function signOut() {
     startTransition(async () => {
       await logoutAction();
-      router.replace("/");
+      try {
+        await clearPwaStateAfterSignOut();
+      } finally {
+        router.replace("/");
+      }
     });
   }
 
