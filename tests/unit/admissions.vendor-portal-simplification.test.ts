@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { canManageAdmissionVendors } from "@/lib/admissions/access";
 import { toVendorFacingMilestone, vendorFacingMilestoneLabel } from "@/lib/admissions/vendor-portal-status";
+import { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
 import type { AdmissionsStaffMembership } from "@/types/admissions";
 import type { ModuleRoleAssignment, RoleCode } from "@/types/roles";
 
 describe("vendor portal simplification", () => {
+  describe("nextAdmissionVendorCode", () => {
+    it("starts at VP-000001 when no vendors exist", () => {
+      expect(nextAdmissionVendorCode([])).toBe("VP-000001");
+    });
+
+    it("increments from the highest VP-###### code", () => {
+      expect(nextAdmissionVendorCode(["VP-UAT-SMOKE", "VP-000003", "VP-000001"])).toBe(
+        "VP-000004",
+      );
+    });
+  });
+
   describe("toVendorFacingMilestone", () => {
     it("maps internal statuses to the three vendor milestones", () => {
       expect(toVendorFacingMilestone("SUBMITTED")).toBe("LEAD_SUBMITTED");
