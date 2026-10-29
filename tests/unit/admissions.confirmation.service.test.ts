@@ -43,6 +43,12 @@ describe("admissions confirmation service contracts", () => {
     expect(service).toMatch(/Delegates to Phase 9|student-handover/);
   });
 
+  it("lists confirmations institution-wide without campus filters", () => {
+    expect(service).not.toMatch(/listAdmissionConfirmations[\s\S]{0,500}\.eq\("campus_id"/);
+    expect(service).not.toMatch(/getAdmissionConfirmation[\s\S]{0,300}\.eq\("campus_id"/);
+    expect(service).not.toMatch(/listApplicationConfirmations[\s\S]{0,300}\.eq\("campus_id"/);
+  });
+
   it("filters confirmations by authoritative awarding university including NONE", () => {
     expect(service).toContain('.is("awarding_university_id", null)');
     expect(service).toContain('.eq("awarding_university_id", data.awardingUniversityId)');

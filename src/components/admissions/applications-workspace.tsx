@@ -945,7 +945,7 @@ export function AdmissionsApplicationsWorkspace({
                     )}
                   </select>
                 </AdmissionsField>
-                <AdmissionsField id="awardingUniversityId" label="Awarding University" required>
+                <AdmissionsField id="awardingUniversityId" label="Awarding University">
                   {createOfferingId && createUniversityOptions.length === 0 ? (
                     <p className="m-0 text-sm text-amber-800">
                       No ACTIVE awarding universities are mapped to this offering. Configure them
@@ -955,7 +955,6 @@ export function AdmissionsApplicationsWorkspace({
                     <select
                       id="awardingUniversityId"
                       name="awardingUniversityId"
-                      required={createUniversityOptions.length !== 1}
                       className={admissionsControlClassName}
                       defaultValue={
                         createUniversityOptions.length === 1
@@ -965,8 +964,8 @@ export function AdmissionsApplicationsWorkspace({
                       key={`${createOfferingId}:${createUniversityOptions.length}`}
                     >
                       {createUniversityOptions.length !== 1 ? (
-                        <option value="" disabled>
-                          Select awarding university
+                        <option value="">
+                          Optional — assign at confirmation
                         </option>
                       ) : null}
                       {createUniversityOptions.map((row) => (

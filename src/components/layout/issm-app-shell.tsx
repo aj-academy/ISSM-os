@@ -17,7 +17,7 @@ import { SignOutButton } from "@/components/layout/sign-out-button";
 import { CampusSelector, CampusViewingBadge } from "@/components/layout/campus-selector";
 import { prominentCampusName } from "@/lib/campus/view-context";
 import type { CampusView } from "@/lib/campus/view-context";
-import { MODULE_LABEL, type OsModule } from "@/lib/modules/catalog";
+import type { OsModule } from "@/lib/modules/catalog";
 import type { NavLink } from "@/lib/navigation/types";
 
 export type IssmBreadcrumb = {
@@ -309,7 +309,6 @@ export function IssmAppShell({
 
 function IssmAppShellInner({
   module,
-  productLabel,
   pageTitle,
   pageSubtitle,
   userName,
@@ -327,6 +326,7 @@ function IssmAppShellInner({
   children,
 }: {
   module: OsModule;
+  /** Accepted for API compatibility; module title is shown in page chrome only. */
   productLabel?: string;
   pageTitle: string;
   pageSubtitle?: string;
@@ -354,7 +354,6 @@ function IssmAppShellInner({
       ? pageChrome.institutionShortName
       : institutionShortName;
 
-  const moduleName = productLabel ?? MODULE_LABEL[module];
   const academicAdminChrome = chrome === "academic-admin";
   const showTitleBlock = !suppressPageTitle;
   const selectorView = campusView?.interaction === "selector" ? campusView : null;
@@ -362,9 +361,15 @@ function IssmAppShellInner({
     campusView?.interaction === "indicator"
       ? prominentCampusName(campusView.selected)
       : null;
-  /** Placements is institution-wide; do not show a single-campus "Viewing" caption. */
-  const showCampusViewingBadge = Boolean(indicatorName) && module !== "PLACEMENTS";
+  /**
+   * Campus Viewing is an Academics/ops campus boundary, not an Admissions
+   * university destination filter. Admissions and Placements are institution-wide.
+   */
+  const showCampusViewingBadge =
+    Boolean(indicatorName) && module !== "PLACEMENTS" && module !== "ADMISSIONS";
   const admissionsShell = module === "ADMISSIONS";
+  /** Admissions uses logo-only sidebar branding (module name lives in the topbar). */
+  const logoOnlyBrand = academicAdminChrome || admissionsShell;
 
   const academicsShell = module === "ACADEMICS";
   const placementsShell = module === "PLACEMENTS" && academicAdminChrome;
@@ -445,19 +450,15 @@ function IssmAppShellInner({
   const brandBlock = (
     <div
       className={
-        academicAdminChrome
+        logoOnlyBrand
           ? "issm-brand issm-brand-logo-only"
           : "issm-brand issm-brand-admissions"
       }
     >
       <div className="issm-brand-main min-w-0">
-        <IssmLogo variant="sidebar" className="issm-brand-logo" />
-        {academicAdminChrome || (admissionsShell && effectiveCollapsed && !navOpen) ? null : (
-          <div className="min-w-0">
-            <b className="block truncate text-[13px] text-[var(--issm-navy)]">{moduleName}</b>
-            <small className="block text-[10px] text-[var(--issm-muted)]">ISSM College OS</small>
-          </div>
-        )}
+        <span className="issm-brand-logo-frame">
+          <IssmLogo variant="sidebar" className="issm-brand-logo" />
+        </span>
       </div>
       <button
         type="button"
@@ -504,7 +505,7 @@ function IssmAppShellInner({
             )}
           </button>
         ) : null}
-        {selectorView ? (
+        {selectorView && !admissionsShell ? (
           <Suspense fallback={null}>
             <CampusSelector view={selectorView} />
           </Suspense>

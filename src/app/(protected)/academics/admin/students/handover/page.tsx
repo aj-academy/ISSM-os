@@ -3,7 +3,10 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { listAcademicsAdmissionsHandovers } from "@/server/services/academic-mapping/admissions-handover";
+import {
+  listAcademicsAdmissionsHandovers,
+  listActiveAwardingUniversitiesForAcademics,
+} from "@/server/services/academic-mapping/admissions-handover";
 import type { AcademicsHandoverWorkspaceStatus } from "@/types/academics-admission-handover";
 
 export const dynamic = "force-dynamic";
@@ -38,9 +41,17 @@ export default async function AcademicsAdmissionsHandoverPage({
   let items: Awaited<ReturnType<typeof listAcademicsAdmissionsHandovers>>["items"] = [];
   let total = 0;
   let loadError: string | undefined;
+  let awardingUniversityOptions: Awaited<
+    ReturnType<typeof listActiveAwardingUniversitiesForAcademics>
+  > = [];
 
   if (configured) {
     try {
+      try {
+        awardingUniversityOptions = await listActiveAwardingUniversitiesForAcademics();
+      } catch {
+        awardingUniversityOptions = [];
+      }
       const list = await listAcademicsAdmissionsHandovers({
         workspaceStatus,
         search: query.search,
@@ -67,6 +78,7 @@ export default async function AcademicsAdmissionsHandoverPage({
       search={query.search}
       workspaceStatus={workspaceStatus}
       loadError={loadError}
+      awardingUniversityOptions={awardingUniversityOptions}
     />
   );
 }

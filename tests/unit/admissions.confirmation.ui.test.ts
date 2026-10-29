@@ -33,6 +33,8 @@ describe("admissions confirmation UI contracts", () => {
     expect(panel).toContain(
       "I confirm that the programme and awarding university are correct.",
     );
+    expect(panel).toContain("Assign awarding university");
+    expect(panel).toContain("setApplicationAwardingUniversityAction");
   });
 
   it("lists confirmed admissions and exposes letter pages", () => {

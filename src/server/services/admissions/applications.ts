@@ -137,45 +137,42 @@ function omitClientCampus(input: unknown): unknown {
   return raw;
 }
 
-async function requireOperationalCampusId(): Promise<string> {
+async function preferActorCampusId(): Promise<string | null> {
   try {
     return await resolveActorCampusId();
-  } catch (error) {
-    if (error instanceof AppError && error.code === "VALIDATION_ERROR") {
-      throw new AppError("VALIDATION_ERROR", "Select a campus before continuing.");
-    }
-    if (error instanceof AppError && error.code === "FORBIDDEN") {
-      throw new AppError("FORBIDDEN", "Your campus assignment is required.");
-    }
-    throw error;
+  } catch {
+    return null;
   }
 }
 
-async function assertOperationalCampus(input: unknown): Promise<string> {
-  const campusId = await requireOperationalCampusId();
+/** Campus for write paths when the actor has one; never accepts a client campus override. */
+async function preferOperationalCampusForWrite(input: unknown): Promise<string | null> {
+  const campusId = await preferActorCampusId();
   const supplied = clientCampusId(input);
-  if (supplied && supplied !== campusId) {
+  if (supplied && campusId && supplied !== campusId) {
     throw new AppError("FORBIDDEN", "You cannot choose another campus.");
   }
-  return campusId;
+  if (supplied && !campusId) {
+    throw new AppError("FORBIDDEN", "You cannot choose another campus.");
+  }
+  return campusId ?? supplied ?? null;
 }
 
-function rowsForCampus(rows: unknown[] | null | undefined, campusId: string) {
-  return ((rows ?? []) as Record<string, unknown>[]).filter((row) => row.campus_id === campusId);
-}
-
-/** Live campus for the actor. Global Super Admin must already have a validated selection. */
-export async function getOperationalCampus(): Promise<{ id: string; code: string; name: string }> {
-  const campusId = await requireOperationalCampusId();
+/** Optional campus label for Admissions UI (institution-wide reads do not require a selection). */
+export async function getOperationalCampus(): Promise<{
+  id: string;
+  code: string;
+  name: string;
+} | null> {
+  const campusId = await preferActorCampusId();
+  if (!campusId) return null;
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("campuses")
     .select("id, code, name")
     .eq("id", campusId)
     .maybeSingle();
-  if (error || !data) {
-    throw new AppError("VALIDATION_ERROR", "Select a campus before continuing.");
-  }
+  if (error || !data) return null;
   const code = String(data.code ?? "");
   const name = String(data.name ?? "").trim() || code || "Campus";
   return { id: String(data.id), code, name };
@@ -335,7 +332,6 @@ export async function listApplications(
 ) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
-  const campusId = await requireOperationalCampusId();
   const query = parseOrThrow(admissionsApplicationsListQuerySchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -346,7 +342,7 @@ export async function listApplications(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   function applyCommonFilters(request: any): any {
-    let next = request.eq("campus_id", campusId);
+    let next = request;
     if (drillDown && drillDown.applicationIds.length > 0) {
       next = next.in("id", [...new Set(drillDown.applicationIds)]);
     }
@@ -518,7 +514,7 @@ export async function listApplications(
     const data = query.search
       ? await fetchSearchMatches()
       : await fetchBoundedApplications((request) => request);
-    const mapped = rowsForCampus(data as unknown[] | null, campusId).map((row) =>
+    const mapped = ((data ?? []) as Record<string, unknown>[]).map((row) =>
       mapApplicationRow(row),
     );
     const snapshots = await loadBusinessJourneySnapshots({
@@ -577,7 +573,7 @@ export async function listApplications(
   }
 
   if (query.search) {
-    const matched = rowsForCampus(await fetchSearchMatches(), campusId);
+    const matched = await fetchSearchMatches();
     const pageRows = matched.slice(from, from + query.pageSize);
     const mapped = pageRows.map((row) => mapApplicationRow(row));
     const snapshots = await loadBusinessJourneySnapshots({
@@ -626,7 +622,7 @@ export async function listApplications(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const mapped = rowsForCampus(data as unknown[] | null, campusId).map((row) =>
+  const mapped = ((data ?? []) as Record<string, unknown>[]).map((row) =>
     mapApplicationRow(row),
   );
   const snapshots = await loadBusinessJourneySnapshots({
@@ -668,7 +664,6 @@ export async function listApplications(
 export async function getApplication(applicationId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
-  const campusId = await requireOperationalCampusId();
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       applicationId,
@@ -699,10 +694,9 @@ export async function getApplication(applicationId: string) {
     `)
     .eq("id", applicationId)
     .eq("institution_id", ctx.session.user.institution_id)
-    .eq("campus_id", campusId)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
-  if (!data || data.campus_id !== campusId) {
+  if (!data) {
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
 
@@ -744,17 +738,15 @@ export async function getApplication(applicationId: string) {
 export async function listApplicationsForApplicant(applicantId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
-  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("admission_applications")
     .select(APPLICATION_LIST_SELECT)
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("applicant_id", applicantId)
-    .eq("campus_id", campusId)
     .order("created_at", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR");
-  return rowsForCampus(data, campusId).map((row) => mapApplicationRow(row));
+  return ((data ?? []) as Record<string, unknown>[]).map((row) => mapApplicationRow(row));
 }
 
 async function assertOfferingUsable(
@@ -814,7 +806,7 @@ export async function createApplication(input: unknown, clientInstitutionId: str
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
-  const campusId = await assertOperationalCampus(input);
+  const campusId = await preferOperationalCampusForWrite(input);
   const data = parseOrThrow(admissionApplicationCreateSchema, omitClientCampus(input));
   const supabase = await createAuthenticatedServerClient();
 
@@ -856,28 +848,32 @@ export async function createApplication(input: unknown, clientInstitutionId: str
   if (error) mapRpcError(error);
   const created = row as AdmissionApplication;
   if (!created?.id) {
-    throw new AppError("VALIDATION_ERROR", "CAMPUS_REQUIRED");
+    throw new AppError("INTERNAL_ERROR");
   }
   // Staff CRM create is an intake channel (does not overwrite lead acquisition source).
-  // Campus is the actor's campus. A client campus id is never written.
-  const { data: stamped, error: stampError } = await supabase
-    .from("admission_applications")
-    .update({
-      campus_id: campusId,
-      application_channel: "STAFF_ASSISTED",
-      started_at: new Date().toISOString(),
-      updated_by: ctx.session.user.id,
-    })
-    .eq("id", created.id)
-    .eq("institution_id", institutionId)
-    .is("application_channel", null)
-    .select("id, campus_id")
-    .maybeSingle();
-  if (stampError) mapWriteError(stampError, "An active application already exists for this programme offering.");
-  if (!stamped || stamped.campus_id !== campusId) {
-    throw new AppError("VALIDATION_ERROR", "CAMPUS_REQUIRED");
+  // Campus is stamped from the actor when available. A client campus id is never written.
+  let createdWithCampus = { ...created, campus_id: campusId ?? created.campus_id ?? null };
+  if (campusId) {
+    const { data: stamped, error: stampError } = await supabase
+      .from("admission_applications")
+      .update({
+        campus_id: campusId,
+        application_channel: "STAFF_ASSISTED",
+        started_at: new Date().toISOString(),
+        updated_by: ctx.session.user.id,
+      })
+      .eq("id", created.id)
+      .eq("institution_id", institutionId)
+      .is("application_channel", null)
+      .select("id, campus_id")
+      .maybeSingle();
+    if (stampError) {
+      mapWriteError(stampError, "An active application already exists for this programme offering.");
+    }
+    if (stamped?.campus_id) {
+      createdWithCampus = { ...createdWithCampus, campus_id: stamped.campus_id as string };
+    }
   }
-  const createdWithCampus = { ...created, campus_id: campusId };
   await audit(
     ctx.session,
     "APPLICATION_CREATED",
@@ -896,7 +892,7 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
-  const campusId = await assertOperationalCampus(input);
+  const campusId = await preferOperationalCampusForWrite(input);
   const data = parseOrThrow(admissionApplicationDraftUpdateSchema, omitClientCampus(input));
   const supabase = await createAuthenticatedServerClient();
 
@@ -905,10 +901,9 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
     .select("*")
     .eq("id", data.id)
     .eq("institution_id", institutionId)
-    .eq("campus_id", campusId)
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
-  if (!before || before.campus_id !== campusId) {
+  if (!before) {
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
   if (before.status !== "DRAFT") {
@@ -965,19 +960,13 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
         "Awarding university is not allowed for this programme offering.",
       );
     }
-  } else {
+  } else if (nextUniversityId == null) {
     const { count } = await supabase
       .from("admission_program_offering_universities")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .eq("admission_program_offering_id", data.admissionProgramOfferingId)
       .eq("status", "ACTIVE");
-    if ((count ?? 0) > 1) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "Select an awarding university for this programme offering.",
-      );
-    }
     if ((count ?? 0) === 1) {
       const { data: only } = await supabase
         .from("admission_program_offering_universities")
@@ -990,16 +979,20 @@ export async function updateDraftApplication(input: unknown, clientInstitutionId
     }
   }
 
+  const updatePayload: Record<string, unknown> = {
+    admission_program_offering_id: data.admissionProgramOfferingId,
+    awarding_university_id: nextUniversityId,
+    updated_by: ctx.session.user.id,
+  };
+  if (campusId && before.campus_id == null) {
+    updatePayload.campus_id = campusId;
+  }
+
   const { data: row, error } = await supabase
     .from("admission_applications")
-    .update({
-      admission_program_offering_id: data.admissionProgramOfferingId,
-      awarding_university_id: nextUniversityId,
-      updated_by: ctx.session.user.id,
-    })
+    .update(updatePayload)
     .eq("id", data.id)
     .eq("institution_id", institutionId)
-    .eq("campus_id", campusId)
     .select("*")
     .single();
   if (error) {
@@ -1019,7 +1012,7 @@ export async function submitApplication(input: unknown, clientInstitutionId: str
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
-  const campusId = await requireOperationalCampusId();
+  const campusId = await preferActorCampusId();
   const data = parseOrThrow(admissionApplicationIdSchema, input);
   const supabase = await createAuthenticatedServerClient();
 
@@ -1028,10 +1021,9 @@ export async function submitApplication(input: unknown, clientInstitutionId: str
     .select("*")
     .eq("id", data.id)
     .eq("institution_id", ctx.session.user.institution_id)
-    .eq("campus_id", campusId)
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
-  if (!before || before.campus_id !== campusId) {
+  if (!before) {
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
   assertTransition(before.status as AdmissionApplicationStatus, "SUBMITTED");
@@ -1041,17 +1033,19 @@ export async function submitApplication(input: unknown, clientInstitutionId: str
   });
   if (error) mapRpcError(error);
   const submitted = row as AdmissionApplication;
+  const auditCampus =
+    campusId ?? (before.campus_id as string | null | undefined) ?? null;
   await audit(
     ctx.session,
     "APPLICATION_SUBMITTED",
     data.id,
     {
       ...admissionApplicationAuditSnapshot(before as AdmissionApplication),
-      campus_id: campusId,
+      campus_id: auditCampus,
     },
     {
       ...admissionApplicationAuditSnapshot(submitted),
-      campus_id: campusId,
+      campus_id: auditCampus,
       module: "ADMISSIONS",
     },
   );
@@ -1062,7 +1056,7 @@ export async function cancelApplication(input: unknown, clientInstitutionId: str
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
-  const campusId = await requireOperationalCampusId();
+  const campusId = await preferActorCampusId();
   const data = parseOrThrow(admissionApplicationIdSchema, input);
   const supabase = await createAuthenticatedServerClient();
 
@@ -1071,10 +1065,9 @@ export async function cancelApplication(input: unknown, clientInstitutionId: str
     .select("*")
     .eq("id", data.id)
     .eq("institution_id", ctx.session.user.institution_id)
-    .eq("campus_id", campusId)
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
-  if (!before || before.campus_id !== campusId) {
+  if (!before) {
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
   assertTransition(before.status as AdmissionApplicationStatus, "CANCELLED");
@@ -1084,17 +1077,19 @@ export async function cancelApplication(input: unknown, clientInstitutionId: str
   });
   if (error) mapRpcError(error);
   const cancelled = row as AdmissionApplication;
+  const auditCampus =
+    campusId ?? (before.campus_id as string | null | undefined) ?? null;
   await audit(
     ctx.session,
     "APPLICATION_CANCELLED",
     data.id,
     {
       ...admissionApplicationAuditSnapshot(before as AdmissionApplication),
-      campus_id: campusId,
+      campus_id: auditCampus,
     },
     {
       ...admissionApplicationAuditSnapshot(cancelled),
-      campus_id: campusId,
+      campus_id: auditCampus,
       module: "ADMISSIONS",
     },
   );
@@ -1104,26 +1099,22 @@ export async function cancelApplication(input: unknown, clientInstitutionId: str
 export async function getApplicationStatusCounts() {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
-  const campusId = await requireOperationalCampusId();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const [{ count: total }, { count: draft }, { count: submitted }] = await Promise.all([
     supabase
       .from("admission_applications")
       .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("campus_id", campusId),
+      .eq("institution_id", institutionId),
     supabase
       .from("admission_applications")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
-      .eq("campus_id", campusId)
       .eq("status", "DRAFT"),
     supabase
       .from("admission_applications")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
-      .eq("campus_id", campusId)
       .eq("status", "SUBMITTED"),
   ]);
   return {

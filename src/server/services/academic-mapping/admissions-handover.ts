@@ -11,6 +11,10 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import {
+  academicsEditConfirmedAwardingUniversitySchema,
+  zodFieldErrors,
+} from "@/lib/validation/admissions";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
@@ -832,4 +836,56 @@ export async function activateAdmissionsStudentForAcademics(
     handoverId: String(row.id),
     alreadyCompleted: false,
   };
+}
+
+function parseAcademicsHandoverInput<T>(
+  schema: {
+    safeParse: (
+      input: unknown,
+    ) => { success: true; data: T } | { success: false; error: import("zod").ZodError };
+  },
+  input: unknown,
+): T {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  return parsed.data;
+}
+
+export async function listActiveAwardingUniversitiesForAcademics(): Promise<
+  Array<{ id: string; name: string; code: string }>
+> {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_awarding_universities")
+    .select("id, name, code")
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .order("name");
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    name: String(row.name ?? ""),
+    code: String(row.code ?? ""),
+  }));
+}
+
+export async function updateConfirmedStudentAwardingUniversity(input: unknown) {
+  requireConfigured();
+  await requireAcademicAdmin();
+  const data = parseAcademicsHandoverInput(academicsEditConfirmedAwardingUniversitySchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: row, error } = await supabase.rpc("update_confirmed_student_awarding_university", {
+    p_confirmation_id: data.confirmationId,
+    p_university_id: data.awardingUniversityId,
+    p_reason: data.reason,
+    p_client_request_id: data.clientRequestId ?? null,
+  });
+  if (error) mapRpcError(error);
+  return row;
 }
