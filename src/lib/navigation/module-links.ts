@@ -369,6 +369,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/integrations/vendors",
+      label: "Vendors",
+      key: "vendors",
+      icon: "Building2",
+      group: "Operations",
+    },
+    showIntegrations,
+  );
+  push(
+    links,
+    {
       href: "/admissions/imports",
       label: "Imports",
       key: "imports",

@@ -55,6 +55,8 @@ async function sendAuthInviteEmail(input: {
   email: string;
   fullName: string;
   inviteRedirectModule?: OsModule;
+  /** Absolute redirect override (e.g. Vendor Portal invite). */
+  inviteRedirectTo?: string;
 }): Promise<{
   data: { user: { id: string } | null } | null;
   error: AuthInviteAdminError;
@@ -62,7 +64,9 @@ async function sendAuthInviteEmail(input: {
   const supabase = createServiceRoleClient();
   const invite = await supabase.auth.admin.inviteUserByEmail(input.email, {
     data: { full_name: input.fullName },
-    redirectTo: authInviteRedirectTo(input.inviteRedirectModule ?? "ACADEMICS"),
+    redirectTo:
+      input.inviteRedirectTo?.trim() ||
+      authInviteRedirectTo(input.inviteRedirectModule ?? "ACADEMICS"),
   });
   return {
     data: invite.data,
@@ -108,6 +112,7 @@ async function reuseActivatedOrResendInvite(input: {
   email: string;
   fullName: string;
   inviteRedirectModule?: OsModule;
+  inviteRedirectTo?: string;
   phase: string;
 }): Promise<ProvisionedAuthIdentity> {
   await waitForAppUser(input.authUserId, {
@@ -129,6 +134,7 @@ async function reuseActivatedOrResendInvite(input: {
     email: input.email,
     fullName: input.fullName,
     inviteRedirectModule: input.inviteRedirectModule,
+    inviteRedirectTo: input.inviteRedirectTo,
   });
   if (resend.error) {
     throwInviteDeliveryOrProvisionFailure(resend.error, {
@@ -208,6 +214,8 @@ export async function ensureAuthAppUser(input: {
    * Defaults to ACADEMICS for academic People provisioning.
    */
   inviteRedirectModule?: OsModule;
+  /** Absolute redirect override (Vendor Portal invites). */
+  inviteRedirectTo?: string;
 }): Promise<ProvisionedAuthIdentity> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -261,6 +269,7 @@ export async function ensureAuthAppUser(input: {
       email,
       fullName: input.fullName,
       inviteRedirectModule: input.inviteRedirectModule,
+      inviteRedirectTo: input.inviteRedirectTo,
       phase: "resend_never_activated",
     });
   }
@@ -269,6 +278,7 @@ export async function ensureAuthAppUser(input: {
     email,
     fullName: input.fullName,
     inviteRedirectModule: input.inviteRedirectModule,
+    inviteRedirectTo: input.inviteRedirectTo,
   });
   const data = invite.data;
   const error = invite.error;
@@ -301,6 +311,7 @@ export async function ensureAuthAppUser(input: {
         email,
         fullName: input.fullName,
         inviteRedirectModule: input.inviteRedirectModule,
+        inviteRedirectTo: input.inviteRedirectTo,
         phase: "already_exists_activation_gate",
       });
     }

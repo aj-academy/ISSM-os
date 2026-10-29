@@ -35,3 +35,8 @@ export function resolveAppUrl(): string {
 export function authInviteRedirectTo(moduleCode: OsModule = "ACADEMICS") {
   return `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${moduleCode}`)}`;
 }
+
+/** Vendor Portal invite / recovery — lands on reset then Vendor login. */
+export function authVendorInviteRedirectTo() {
+  return `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
+}

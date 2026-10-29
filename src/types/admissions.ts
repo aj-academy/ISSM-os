@@ -2878,6 +2878,7 @@ export const ADMISSION_PORTAL_PROVIDERS = [
   "COLLEGEDEKHO",
   "GETMYUNI",
   "OTHER_LEAD_SOURCE",
+  "VENDOR_PORTAL",
 ] as const;
 export type AdmissionPortalProvider = (typeof ADMISSION_PORTAL_PROVIDERS)[number];
 
@@ -2899,6 +2900,7 @@ export const ADMISSION_PORTAL_PROVIDER_LABELS: Record<AdmissionPortalProvider, s
   COLLEGEDEKHO: "CollegeDekho",
   GETMYUNI: "GetMyUni",
   OTHER_LEAD_SOURCE: "Other Lead Source",
+  VENDOR_PORTAL: "Vendor Portal",
 };
 
 export const ADMISSION_INTEGRATION_STATUSES = [
@@ -2973,6 +2975,8 @@ export type AdmissionLeadIntakePayload = {
   formOrCampaign?: string | null;
   /** Optional vendor batch membership — suppresses individual vendor emails. */
   batchId?: string | null;
+  /** When set, intake receipt is attributed to this admission_vendors row (Vendor Portal). */
+  vendorId?: string | null;
   source: string;
   firstName: string;
   middleName?: string | null;

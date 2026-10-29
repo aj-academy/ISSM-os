@@ -69,6 +69,9 @@ export function AdmissionsIntegrationHubWorkspace({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button asChild size="sm" variant="outline">
+          <Link href="/admissions/integrations/vendors">Vendors</Link>
+        </Button>
+        <Button asChild size="sm" variant="outline">
           <Link href="/admissions/integrations/history">Intake history</Link>
         </Button>
       </div>
