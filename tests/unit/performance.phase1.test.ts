@@ -94,9 +94,12 @@ describe("Performance Phase 1 — query shape regressions", () => {
     expect(secondary).toContain("getSourcePerformanceReport(rawFilters)");
     expect(secondary).toContain("getCounsellorPerformanceReport(rawFilters)");
     const primaryStart = src.indexOf("export async function getDashboardPrimaryAnalytics");
-    const primary = src.slice(primaryStart, primaryStart + 8000);
+    const primaryEnd = src.indexOf("export async function getDashboardSecondaryAnalytics");
+    const primary = src.slice(primaryStart, primaryEnd > primaryStart ? primaryEnd : primaryStart + 8000);
     expect(primary).not.toContain("getProgrammePerformanceReport(rawFilters)");
-    expect(primary).toContain("getBusinessJourneyDashboardAnalytics");
+    expect(primary).not.toContain("getBusinessJourneyDashboardAnalytics");
+    expect(primary).toContain("emptyDeferredBusinessJourney");
+    expect(secondary).toContain("getBusinessJourneyDashboardAnalytics");
   });
 
   it("placement report facts load companies and drives in parallel", () => {

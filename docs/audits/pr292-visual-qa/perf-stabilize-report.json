@@ -16,111 +16,113 @@
       {
         "label": "warm-30d-1",
         "status": 200,
-        "ttfbMs": 5670,
-        "dclMs": 10347,
-        "kpiVisibleMs": null,
-        "interactiveMs": 10481,
-        "secondaryVisibleMs": 10506,
-        "networkIdleMs": 10825,
+        "ttfbMs": 4899,
+        "dclMs": 6578,
+        "kpiVisibleMs": 6666,
+        "interactiveMs": 6676,
+        "secondaryVisibleMs": 6695,
+        "networkIdleMs": 7892,
         "supabaseRequestCount": 0
       },
       {
         "label": "warm-30d-2",
         "status": 200,
-        "ttfbMs": 5942,
-        "dclMs": 12848,
-        "kpiVisibleMs": null,
-        "interactiveMs": 12937,
-        "secondaryVisibleMs": 13006,
-        "networkIdleMs": 13333,
+        "ttfbMs": 5945,
+        "dclMs": 8255,
+        "kpiVisibleMs": 8380,
+        "interactiveMs": 8403,
+        "secondaryVisibleMs": 8419,
+        "networkIdleMs": 9391,
         "supabaseRequestCount": 0
       },
       {
         "label": "warm-30d-3",
         "status": 200,
-        "ttfbMs": 5509,
-        "dclMs": 10194,
-        "kpiVisibleMs": null,
-        "interactiveMs": 10293,
-        "secondaryVisibleMs": 10355,
-        "networkIdleMs": 10665,
+        "ttfbMs": 3618,
+        "dclMs": 5835,
+        "kpiVisibleMs": 5982,
+        "interactiveMs": 6004,
+        "secondaryVisibleMs": 6024,
+        "networkIdleMs": 6867,
         "supabaseRequestCount": 0
       }
     ],
     "median": {
-      "ttfbMs": 5670,
-      "kpiVisibleMs": null,
-      "interactiveMs": 10481,
-      "secondaryVisibleMs": 10506,
-      "networkIdleMs": 10825
+      "ttfbMs": 4899,
+      "kpiVisibleMs": 6666,
+      "interactiveMs": 6676,
+      "secondaryVisibleMs": 6695,
+      "networkIdleMs": 7892
     },
-    "slowestNetworkIdleMs": 13333
+    "slowestNetworkIdleMs": 9391
   },
   "dateFilters": {
     "7d": {
       "label": "filter-7d",
       "status": 200,
-      "ttfbMs": 5895,
-      "dclMs": 13929,
-      "kpiVisibleMs": null,
-      "interactiveMs": 14051,
-      "secondaryVisibleMs": 14074,
-      "networkIdleMs": 14425,
+      "ttfbMs": 3297,
+      "dclMs": 5620,
+      "kpiVisibleMs": 5749,
+      "interactiveMs": 5764,
+      "secondaryVisibleMs": 5786,
+      "networkIdleMs": 7358,
       "supabaseRequestCount": 0
     },
     "30d": {
       "label": "filter-30d",
       "status": 200,
-      "ttfbMs": 4710,
-      "dclMs": 9556,
-      "kpiVisibleMs": null,
-      "interactiveMs": 9694,
-      "secondaryVisibleMs": 9754,
-      "networkIdleMs": 9983,
+      "ttfbMs": 3824,
+      "dclMs": 7122,
+      "kpiVisibleMs": 10647,
+      "interactiveMs": 10674,
+      "secondaryVisibleMs": 10697,
+      "networkIdleMs": 11571,
       "supabaseRequestCount": 0
     },
     "90d": {
       "label": "filter-90d",
       "status": 200,
-      "ttfbMs": 3903,
-      "dclMs": 8840,
-      "kpiVisibleMs": null,
-      "interactiveMs": 8964,
-      "secondaryVisibleMs": 8998,
-      "networkIdleMs": 9249,
+      "ttfbMs": 4694,
+      "dclMs": 8340,
+      "kpiVisibleMs": 8457,
+      "interactiveMs": 8497,
+      "secondaryVisibleMs": 8571,
+      "networkIdleMs": 10696,
       "supabaseRequestCount": 0
     }
   },
   "advancedFilters": {
     "programme": {
-      "ms": 8551,
-      "kpiVisibleMs": null,
+      "ms": 5078,
+      "kpiVisibleMs": 5078,
       "url": "http://127.0.0.1:3010/admissions/dashboard?programmeId=ebe735b2-1fcb-4874-8d18-450485246c74"
     },
     "counsellor": {
-      "ms": 6397,
-      "kpiVisibleMs": null,
+      "ms": 5717,
+      "kpiVisibleMs": 5717,
       "url": "http://127.0.0.1:3010/admissions/dashboard?counsellorId=323a4a40-f5d1-45cb-ac29-ec08474dd403"
     },
     "source": {
-      "ms": 6828,
-      "kpiVisibleMs": null,
+      "ms": 11706,
+      "kpiVisibleMs": 11706,
       "url": "http://127.0.0.1:3010/admissions/dashboard?source=OTHER"
     }
   },
   "drills": {
     "kpi": {
-      "ms": 2321,
+      "ms": 67,
       "landed": "http://127.0.0.1:3010/admissions/leads"
     },
     "funnel": {
-      "ms": 3643,
+      "ms": 63,
       "landed": "http://127.0.0.1:3010/admissions/applications"
     }
   },
   "notes": [
-    "Primary KPIs stream before secondary charts (Suspense).",
-    "networkIdle still includes webpack/dev residual sockets; prefer kpiVisibleMs / TTFB.",
-    "listLeads count is id-only head query to reduce 57014 under concurrent load."
+    "Primary KPIs stream before Business Journey + secondary charts (Suspense).",
+    "Business Journey full application paging is deferred off the primary await.",
+    "Prefer kpiVisibleMs / TTFB over networkIdle; idle includes residual sockets and secondary completion.",
+    "listLeads count is id-only head query to reduce 57014 under concurrent load.",
+    "Measured against next build + next start (production-like)."
   ]
 }

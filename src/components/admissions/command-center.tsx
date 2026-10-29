@@ -97,7 +97,7 @@ function formatPct(value: number | null | undefined) {
   return value === null || value === undefined ? "—" : `${value}%`;
 }
 
-function AdmissionsFunnel({
+export function AdmissionsFunnel({
   funnel,
 }: {
   funnel: BusinessFunnelStage[];
@@ -242,7 +242,7 @@ function AttentionCard({ item }: { item: AttentionItem }) {
   );
 }
 
-function MetricCard({ item }: { item: KpiItem }) {
+export function MetricCard({ item }: { item: KpiItem }) {
   const share = item.shareOf && item.shareOf > 0 ? pct(item.value, item.shareOf) : null;
   return (
     <ClickableSurface
@@ -286,7 +286,7 @@ function MetricCard({ item }: { item: KpiItem }) {
   );
 }
 
-function ProcessQueueRow({ item }: { item: QueueItem }) {
+export function ProcessQueueRow({ item }: { item: QueueItem }) {
   const active = item.value > 0;
   return (
     <li className="list-none">
@@ -951,23 +951,27 @@ export function AdmissionsCommandCenter({
             shareOf: businessOverview?.totalLeads ?? kpis.totalLeads,
             icon: <Briefcase className="h-4 w-4" />,
           },
-          {
-            label: "Active in journey",
-            value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
-            href: "/admissions/applications?status=SUBMITTED",
-            hint: "Not confirmed / stopped",
-            shareOf: businessOverview?.applications ?? kpis.applications,
-            icon: <Layers className="h-4 w-4" />,
-          },
-          {
-            label: "Ready to confirm",
-            value: businessOverview?.readyToConfirm ?? 0,
-            href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION"),
-            hint: "R5 confirmation pending",
-            tone: "warning",
-            shareOf: businessOverview?.applications ?? kpis.applications,
-            icon: <FileCheck2 className="h-4 w-4" />,
-          },
+          ...(deferSecondaryCharts
+            ? []
+            : [
+                {
+                  label: "Active in journey",
+                  value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
+                  href: "/admissions/applications?status=SUBMITTED",
+                  hint: "Not confirmed / stopped",
+                  shareOf: businessOverview?.applications ?? kpis.applications,
+                  icon: <Layers className="h-4 w-4" />,
+                },
+                {
+                  label: "Ready to confirm",
+                  value: businessOverview?.readyToConfirm ?? 0,
+                  href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION"),
+                  hint: "R5 confirmation pending",
+                  tone: "warning" as const,
+                  shareOf: businessOverview?.applications ?? kpis.applications,
+                  icon: <FileCheck2 className="h-4 w-4" />,
+                },
+              ]),
           {
             label: "Confirmed",
             value: businessOverview?.confirmed ?? kpis.confirmedAdmissions,
@@ -981,7 +985,7 @@ export function AdmissionsCommandCenter({
                         businessOverview?.applications ?? kpis.applications,
                       ),
                   )} app→confirmed · Seat capacity is institution-wide and not filter-scoped`
-                : businessJourney?.seatHealth?.seatCapacity != null
+                : !deferSecondaryCharts && businessJourney?.seatHealth?.seatCapacity != null
                 ? `${businessJourney.seatHealth.remaining ?? 0} seats remaining · ${formatPct(
                     businessOverview?.conversionPercent ??
                       pct(
@@ -1215,7 +1219,7 @@ export function AdmissionsCommandCenter({
         ) : null}
       </DashboardSection>
 
-      {showPipelineOverview ? (
+      {showPipelineOverview && !deferSecondaryCharts ? (
         <div className="grid gap-4 xl:grid-cols-12">
           <div className="space-y-4 xl:col-span-8">
             <DashboardSection
@@ -1226,7 +1230,7 @@ export function AdmissionsCommandCenter({
                 <AdmissionsFunnel funnel={businessFunnel} />
               </div>
             </DashboardSection>
-            {!deferSecondaryCharts && !intelligenceUnavailable && intelligence?.stageAging?.rows?.length ? (
+            {!intelligenceUnavailable && intelligence?.stageAging?.rows?.length ? (
               <DashboardSection
                 title="Admission Bottleneck & Application Age"
                 description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
@@ -1265,6 +1269,8 @@ export function AdmissionsCommandCenter({
           </div>
         </div>
       ) : null}
+
+      {deferSecondaryCharts && secondarySlot ? secondarySlot : null}
 
       {showPipelineOverview ? (
         <DashboardSection
@@ -1358,8 +1364,6 @@ export function AdmissionsCommandCenter({
           href={intelligence.communicationHealth.href}
         />
       ) : null}
-
-      {deferSecondaryCharts && secondarySlot ? secondarySlot : null}
 
       {/* Keep string anchors used by foundation tests */}
       <span className="sr-only">Today&apos;s priorities</span>

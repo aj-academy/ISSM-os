@@ -19,9 +19,11 @@ function SecondaryChartsFallback() {
       aria-busy="true"
       aria-label="Loading secondary analytics"
     >
-      <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Loading charts and rankings…</p>
+      <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">
+        Loading Business Journey and charts…
+      </p>
       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-        Growth trend, application age, and performance rankings load after pipeline KPIs.
+        Funnel, process queue, growth trend, and rankings load after executive and pipeline KPIs.
       </p>
     </div>
   );
