@@ -129,8 +129,11 @@ describe("Academics section performance — query shape regressions", () => {
     const end = src.indexOf("export async function ", start + 1);
     const fn = src.slice(start, end);
     expect(fn).toContain('.upsert(payload, { onConflict: "attendance_session_id,student_profile_id" })');
-    expect(fn).toContain('.in("id", enrolmentIds)');
+    expect(fn).toContain("assertStudentsEligibleForSession(");
     expect(fn).not.toContain("markAttendanceEntry(");
+    const entries = read("src/server/services/attendance/entries.ts");
+    expect(entries).toContain("loadSessionRoster(input.sessionId)");
+    expect(entries).not.toContain('.in("id", enrolmentIds)');
   });
 
   it("parallelizes faculty period-class loaders and narrows session selects", () => {

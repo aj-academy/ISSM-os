@@ -9,16 +9,21 @@ const civilDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD civil date.");
 
-export const createTwiceDailySessionSchema = z.object({
-  attendanceDate: civilDate,
-  dailySlot: z.enum(ATTENDANCE_DAILY_SLOTS),
-  programmeId: z.string().uuid(),
-  batchId: z.string().uuid(),
-  semesterId: z.string().uuid(),
-  sectionId: z.string().uuid(),
-  facultyAssignmentId: z.string().uuid().optional().nullable(),
-  subjectId: z.string().uuid().optional().nullable(),
-});
+export const createTwiceDailySessionSchema = z
+  .object({
+    attendanceDate: civilDate,
+    dailySlot: z.enum(ATTENDANCE_DAILY_SLOTS),
+    programmeId: z.string().uuid(),
+    batchId: z.string().uuid(),
+    semesterId: z.string().uuid(),
+    sectionId: z.string().uuid(),
+    facultyAssignmentId: z.string().uuid().optional().nullable(),
+    classTeacherAssignmentId: z.string().uuid().optional().nullable(),
+    subjectId: z.string().uuid().optional().nullable(),
+  })
+  .refine((value) => !(value.facultyAssignmentId && value.classTeacherAssignmentId), {
+    message: "Choose one attendance authorization.",
+  });
 
 export const createPeriodWiseSessionSchema = z.object({
   attendanceDate: civilDate,
@@ -33,11 +38,16 @@ export const markAttendanceEntrySchema = z.object({
   status: z.enum(ATTENDANCE_STATUSES),
 });
 
-export const openTwiceDailySessionSchema = z.object({
-  attendanceDate: civilDate,
-  dailySlot: z.enum(ATTENDANCE_DAILY_SLOTS),
-  facultyAssignmentId: z.string().uuid(),
-});
+export const openTwiceDailySessionSchema = z
+  .object({
+    attendanceDate: civilDate,
+    dailySlot: z.enum(ATTENDANCE_DAILY_SLOTS),
+    facultyAssignmentId: z.string().uuid().optional(),
+    classTeacherAssignmentId: z.string().uuid().optional(),
+  })
+  .refine((value) => Boolean(value.facultyAssignmentId) !== Boolean(value.classTeacherAssignmentId), {
+    message: "Choose one attendance authorization.",
+  });
 
 export const openPeriodWiseSessionSchema = z.object({
   attendanceDate: civilDate,

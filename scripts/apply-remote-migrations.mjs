@@ -65,12 +65,38 @@ try {
   process.exit(1);
 }
 
+const remoteRows = Array.isArray(remote) ? remote : [];
 const remoteNames = new Set(
-  (Array.isArray(remote) ? remote : []).map((row) => String(row.version ?? row.name ?? row)),
+  remoteRows.map((row) => String(row.version ?? row.name ?? row)),
 );
+const remoteVersions = new Set(
+  remoteRows.map((row) => String(row.version ?? "")).filter(Boolean),
+);
+const remoteMigrationNames = new Set(
+  remoteRows.map((row) => String(row.name ?? "")).filter(Boolean),
+);
+
+/** True when ledger already has this file by version or Management API name alias. */
+function isRemoteMigrationPresent(fileBase) {
+  const versionPrefix = /^(\d{14})/.exec(fileBase)?.[1] || "";
+  if (versionPrefix && remoteVersions.has(versionPrefix)) return true;
+  if (remoteMigrationNames.has(fileBase)) return true;
+  if (remoteNames.has(fileBase) || remoteNames.has(`${fileBase}.sql`)) return true;
+  // Management API stamps version as apply-time while keeping filename in `name`.
+  if (
+    versionPrefix &&
+    [...remoteMigrationNames].some(
+      (name) => name === versionPrefix || name.startsWith(`${versionPrefix}_`),
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 console.log(`remote_count=${remoteNames.size}`);
 if (remoteNames.size) {
-  console.log(`remote_versions=${[...remoteNames].join(",")}`);
+  console.log(`remote_versions=${[...remoteVersions].join(",")}`);
 }
 
 const dir = path.resolve("supabase/migrations");
@@ -297,6 +323,10 @@ if (mode === "apply-one") {
     process.exit(1);
   }
   const version = file.replace(/\.sql$/, "");
+  if (isRemoteMigrationPresent(version)) {
+    console.log(`skip_already_applied=${file}`);
+    process.exit(0);
+  }
   const query = readFileSync(path.join(dir, file), "utf8");
   const applyRes = await fetch(API, {
     method: "POST",
@@ -388,11 +418,7 @@ if (mode !== "apply") {
 
 for (const file of files) {
   const version = file.replace(/\.sql$/, "");
-  const already =
-    remoteNames.has(version) ||
-    remoteNames.has(file) ||
-    [...remoteNames].some((name) => name.includes(version.slice(0, 14)));
-  if (already) {
+  if (isRemoteMigrationPresent(version)) {
     console.log(`skip=${file}`);
     continue;
   }

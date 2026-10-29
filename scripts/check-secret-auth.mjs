@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 const file = path.resolve(".env.local");
 const map = {};
@@ -34,6 +38,13 @@ if (!url.startsWith("https://")) {
   console.log("url=MISSING");
   process.exit(1);
 }
+
+assertIsolatedDevDatabaseWrite({
+  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+  targets: [url, `https://${PROJECT_REF}.supabase.co`, map.SUPABASE_DB_URL].filter(
+    (value) => typeof value === "string" && value.trim() !== "",
+  ),
+});
 
 await ping("publishable_health_both", `${url}/auth/v1/health`, {
   apikey: publishable,

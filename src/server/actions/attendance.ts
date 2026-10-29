@@ -142,7 +142,9 @@ export async function openTwiceDailyAttendanceAction(input: {
 
   dailySlot: "MORNING" | "AFTERNOON";
 
-  facultyAssignmentId: string;
+  facultyAssignmentId?: string;
+
+  classTeacherAssignmentId?: string;
 
 }): Promise<AttendanceActionResult> {
 

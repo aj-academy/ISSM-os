@@ -19,6 +19,42 @@ function requireConfigured() {
   }
 }
 
+const SESSION_ROSTER_INELIGIBLE = "Student was not enrolled in this section on the attendance date.";
+
+type SessionRosterRow = {
+  enrolment_id: string;
+  student_profile_id: string;
+  enrolment_status: string;
+  register_number: string | null;
+  full_name: string | null;
+  profile_status: string | null;
+};
+
+async function loadSessionRoster(sessionId: string) {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("list_academic_attendance_session_roster", {
+    p_session_id: sessionId,
+  });
+  if (error) {
+    logger.error("Attendance session roster failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []) as SessionRosterRow[];
+}
+
+export async function assertStudentsEligibleForSession(input: {
+  sessionId: string;
+  students: Array<{ studentEnrolmentId: string; studentProfileId: string }>;
+}) {
+  const roster = await loadSessionRoster(input.sessionId);
+  const eligible = new Set(roster.map((row) => `${row.enrolment_id}:${row.student_profile_id}`));
+  for (const student of input.students) {
+    if (!eligible.has(`${student.studentEnrolmentId}:${student.studentProfileId}`)) {
+      throw new AppError("VALIDATION_ERROR", SESSION_ROSTER_INELIGIBLE);
+    }
+  }
+}
+
 async function loadDraftSession(sessionId: string) {
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -57,35 +93,23 @@ export async function markAttendanceEntry(input: z.infer<typeof markAttendanceEn
     batchId: attendanceSession.batch_id,
     semesterId: attendanceSession.semester_id,
     sectionId: attendanceSession.section_id,
+    attendanceDate: attendanceSession.attendance_date,
+    mode: attendanceSession.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
     facultyAssignmentId: attendanceSession.faculty_assignment_id,
+    classTeacherAssignmentId: attendanceSession.class_teacher_assignment_id,
+  });
+
+  await assertStudentsEligibleForSession({
+    sessionId: parsed.data.sessionId,
+    students: [
+      {
+        studentEnrolmentId: parsed.data.studentEnrolmentId,
+        studentProfileId: parsed.data.studentProfileId,
+      },
+    ],
   });
 
   const supabase = await createAuthenticatedServerClient();
-  const { data: enrolment, error: enrolmentError } = await supabase
-    .from("student_academic_enrolments")
-    .select("id, student_profile_id, programme_id, batch_id, semester_id, section_id, status")
-    .eq("id", parsed.data.studentEnrolmentId)
-    .eq("institution_id", actor.user.institution_id)
-    .maybeSingle();
-
-  if (enrolmentError) {
-    throw new AppError("INTERNAL_ERROR");
-  }
-  if (!enrolment || enrolment.status !== "ACTIVE") {
-    throw new AppError("VALIDATION_ERROR", "Student enrolment is not active.");
-  }
-  if (enrolment.student_profile_id !== parsed.data.studentProfileId) {
-    throw new AppError("VALIDATION_ERROR", "Enrolment does not match the student.");
-  }
-  if (
-    enrolment.programme_id !== attendanceSession.programme_id ||
-    enrolment.batch_id !== attendanceSession.batch_id ||
-    enrolment.semester_id !== attendanceSession.semester_id ||
-    enrolment.section_id !== attendanceSession.section_id
-  ) {
-    throw new AppError("VALIDATION_ERROR", "Student is not enrolled in this attendance section.");
-  }
-
   const { data: existing } = await supabase
     .from("academic_attendance_entries")
     .select("*")
@@ -174,26 +198,16 @@ export async function listSectionRosterForAttendance(sessionId: string) {
     throw new AppError("NOT_FOUND", "Attendance session was not found.");
   }
 
-  const { data: enrolments, error: enrolError } = await supabase
-    .from("student_academic_enrolments")
-    .select(
-      "id, student_profile_id, status, student_profiles(id, register_number, full_name, status)",
-    )
-    .eq("institution_id", attendanceSession.institution_id)
-    .eq("programme_id", attendanceSession.programme_id)
-    .eq("batch_id", attendanceSession.batch_id)
-    .eq("semester_id", attendanceSession.semester_id)
-    .eq("section_id", attendanceSession.section_id)
-    .eq("status", "ACTIVE");
-
-  if (enrolError) {
-    throw new AppError("INTERNAL_ERROR");
-  }
-
-  return (enrolments ?? []).filter((row) => {
-    const profile = Array.isArray(row.student_profiles)
-      ? row.student_profiles[0]
-      : row.student_profiles;
-    return profile && (profile as { status?: string }).status === "ACTIVE";
-  });
+  const enrolments = await loadSessionRoster(sessionId);
+  return enrolments.map((row) => ({
+    id: row.enrolment_id,
+    student_profile_id: row.student_profile_id,
+    status: row.enrolment_status,
+    student_profiles: {
+      id: row.student_profile_id,
+      register_number: row.register_number,
+      full_name: row.full_name,
+      status: row.profile_status,
+    },
+  }));
 }

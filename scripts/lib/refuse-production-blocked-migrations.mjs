@@ -9,11 +9,25 @@ export const PRODUCTION_PROJECT_REF = "ulfpefapjpglqrqbmgxp";
 
 /** Versions that must never run against production (historical equivalence). */
 export const PRODUCTION_BLOCKED_MIGRATION_VERSIONS = Object.freeze([
+  "20261026120000",
   "20261030170000",
   "20261030180000",
+  "20261031120000",
 ]);
 
 export const PRODUCTION_BLOCKED_MIGRATION_EQUIVALENCE = Object.freeze({
+  "20261026120000": {
+    name: "academic_attendance_class_teacher_twice_daily",
+    priorLedgerVersion: "20261029052832",
+    priorEffect:
+      "PR #261 Phase 3 applied this reviewed SQL via Management API. Production ledger records version 20261029052832 with name 20261026120000_academic_attendance_class_teacher_twice_daily. Unwrapped statements LF-SHA-256 matches the repository file (77f83b2d2aa53a37ef943f1565d404b03ddd6c67608e33875dd1ab43d3c440ce). Schema effects (class_teacher_assignment_id, protect_identity, twice_daily index) are present. Do not re-execute and do not rewrite the ledger version.",
+  },
+  "20261031120000": {
+    name: "academic_attendance_class_teacher_select_scope",
+    priorLedgerVersion: "20261029054456",
+    priorEffect:
+      "PR #261 Phase 3 applied this reviewed SQL via Management API. Production ledger records version 20261029054456 with name 20261031120000_academic_attendance_class_teacher_select_scope. Unwrapped statements LF-SHA-256 matches the repository file (f1969c749cb3a7f99ada26b9df889072cbf9e37c543939275bdb950707ceeb60). Schema effects (class_teacher_section_in_coordinator_scope, section_class_teacher_assignments_select) are present. Do not re-execute and do not rewrite the ledger version.",
+  },
   "20261030170000": {
     name: "placement_opportunity_list_read_only",
     priorLedgerVersion: null,

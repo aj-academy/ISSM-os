@@ -4,6 +4,10 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
+import {
+  ISOLATED_DEV_PROJECT_REF,
+  assertIsolatedDevDatabaseWrite,
+} from "./lib/isolated-dev-write-target.mjs";
 
 function loadEnvFile(file) {
   const map = {};
@@ -21,6 +25,10 @@ function loadEnvFile(file) {
 const env = { ...loadEnvFile(".env.local"), ...loadEnvFile(".env.identities.local") };
 const url = env.NEXT_PUBLIC_SUPABASE_URL;
 const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+assertIsolatedDevDatabaseWrite({
+  verifiedProjectRef: ISOLATED_DEV_PROJECT_REF,
+  targets: [url, env.SUPABASE_DB_URL].filter((value) => typeof value === "string" && value.trim() !== ""),
+});
 const roles = [
   ["ADMIN", env.DEV_ACADEMICS_ADMIN_EMAIL, env.DEV_ACADEMICS_ADMIN_PASSWORD],
   ["COORDINATOR", env.DEV_ACADEMICS_COORDINATOR_EMAIL, env.DEV_ACADEMICS_COORDINATOR_PASSWORD],
