@@ -24,6 +24,7 @@ import {
   ADMISSIONS_STATUS_KINDS,
   admissionsControlClassName,
 } from "@/components/admissions/ui";
+import { AdmissionsNavigationPreview } from "@/components/admissions/nav";
 import { ADMISSIONS_ICONS, ISSM_PREMIUM_PALETTE } from "@/lib/admissions/design-system";
 
 const SWATCHES: Array<{ name: string; value: string; note: string }> = [
@@ -219,6 +220,8 @@ export function AdmissionsDesignSystemShowcase() {
       <AdmissionsSectionCard title="Loading skeletons">
         <AdmissionsSkeletonStatRow count={4} />
       </AdmissionsSectionCard>
+
+      <AdmissionsNavigationPreview />
 
       <AdmissionsSectionCard title="Icons" description="Canonical Lucide map for Admissions actions.">
         <div className="flex flex-wrap gap-3">
