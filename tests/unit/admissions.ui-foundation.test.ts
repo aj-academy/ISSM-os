@@ -178,9 +178,17 @@ describe("admissions UI foundation — navigation", () => {
     expect(shell).not.toContain("Close menu");
     expect(shell).not.toContain("Search coming soon");
     expect(shell).toContain("Breadcrumb");
+    // Wave 0 responsive baseline: compact mobile search + truncated chrome text.
+    expect(shell).toContain("issm-adm-search-toggle");
+    expect(shell).toContain("Open search");
+    expect(shell).toContain('block truncate text-[10px] text-[var(--issm-muted)]');
+    expect(shell).toContain("issm-topbar-institution");
+    expect(shell).toContain("flex-nowrap");
     expect(css).toContain(".issm-shell-admissions");
     expect(css).toContain("issm-nav-toggle");
     expect(css).toContain("min(300px, 82vw)");
+    expect(css).toContain(".issm-topbar-institution");
+    expect(css).toContain("issm-adm-sticky-actions");
     expect(css).toContain("--brand-primary");
     expect(css).toContain("#e81848");
     expect(css).toContain("#283068");

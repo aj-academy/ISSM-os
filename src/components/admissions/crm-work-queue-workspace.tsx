@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsErrorState,
   AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsModal,
@@ -111,6 +112,8 @@ export function AdmissionsCrmWorkQueueWorkspace({
   canManageLeadOps,
   configured,
   loadError,
+  accessDenied,
+  secondaryError,
   roleLabel,
 }: {
   items: AdmissionWorkQueueItem[];
@@ -126,6 +129,9 @@ export function AdmissionsCrmWorkQueueWorkspace({
   canManageLeadOps: boolean;
   configured: boolean;
   loadError?: string;
+  accessDenied?: string;
+  /** Non-fatal panel/filter enrichment failure — queue data may still be valid. */
+  secondaryError?: string;
   roleLabel: string;
 }) {
   const router = useRouter();
@@ -308,15 +314,16 @@ export function AdmissionsCrmWorkQueueWorkspace({
     : bucketEmptyCopy[filters.bucket];
 
   const showTeamCounsellor = canManageLeadOps && filters.scope === "TEAM";
+  const blockQueueBody = !configured || Boolean(loadError) || Boolean(accessDenied);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-xs text-[var(--issm-muted)]">
+        <p className="m-0 min-w-0 text-xs text-[var(--issm-muted)]">
           Daily workspace · {roleLabel} · {filters.scope === "MY" ? "My Work" : "Team Work"}
         </p>
         {canManageLeadOps ? (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant={filters.scope === "MY" ? "default" : "outline"}>
               <Link href={hrefFor({ scope: "MY", counsellorId: "" })}>My Work</Link>
             </Button>
@@ -328,15 +335,33 @@ export function AdmissionsCrmWorkQueueWorkspace({
       </div>
 
       {!configured ? (
-        <AdmissionsEmptyState
+        <AdmissionsErrorState
           title="Database is not configured"
           description="Connect Supabase before using the work queue."
         />
       ) : null}
+      {accessDenied ? (
+        <AdmissionsErrorState title="Access denied" description={accessDenied} />
+      ) : null}
       {loadError ? (
-        <AdmissionsEmptyState title="Unable to load work queue" description={loadError} />
+        <AdmissionsErrorState
+          title="Unable to load work queue"
+          description={loadError}
+          onRetry={() => router.refresh()}
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!blockQueueBody && secondaryError ? (
+        <AdmissionsErrorState
+          title="Some work queue panels could not load"
+          description={secondaryError}
+          onRetry={() => router.refresh()}
+          retryLabel="Retry"
+        />
       ) : null}
 
+      {blockQueueBody ? null : (
+      <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         <Link
           href="/admissions/leads?status=NEW"
@@ -671,6 +696,8 @@ export function AdmissionsCrmWorkQueueWorkspace({
           ) : null}
         </div>
       </AdmissionsModal>
+      </>
+      )}
     </div>
   );
 }

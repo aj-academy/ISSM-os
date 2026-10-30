@@ -557,6 +557,31 @@ body:has(.issm-shell-admissions) {
   height: auto;
   min-height: 52px;
   padding: 8px 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  /* Keep title/actions from crushing each other into single-word columns. */
+  row-gap: 6px;
+}
+
+.issm-shell-admissions .issm-topbar-primary,
+.issm-shell-admissions .issm-topbar-actions {
+  min-width: 0;
+}
+
+.issm-shell-admissions .issm-topbar-primary {
+  flex: 1 1 12rem;
+}
+
+.issm-shell-admissions .issm-topbar-actions {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.issm-shell-admissions .issm-topbar-institution {
+  display: none;
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .issm-brand-admissions {
@@ -1131,7 +1156,37 @@ body:has(.issm-shell-admissions) {
     padding: 8px 12px;
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
+    padding-top: max(8px, env(safe-area-inset-top));
     gap: 8px;
+  }
+
+  /* Compact Admissions chrome: title row + institution context; search as icon/expand. */
+  .issm-shell-admissions .issm-topbar {
+    align-items: flex-start;
+  }
+
+  .issm-shell-admissions .issm-topbar-primary {
+    flex: 1 1 calc(100% - 3.5rem);
+    max-width: 100%;
+  }
+
+  .issm-shell-admissions .issm-topbar-actions {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+
+  .issm-shell-admissions .issm-topbar-institution {
+    display: block;
+  }
+
+  .issm-shell-admissions .issm-adm-search {
+    max-width: 100%;
+  }
+
+  /* Expanded mobile search claims a full topbar row instead of crushing the title. */
+  .issm-shell-admissions .issm-topbar-actions:has(#issm-admissions-search-panel:not(.hidden)) {
+    flex: 1 0 100%;
   }
 
   .issm-mobile-topbar {
@@ -1352,6 +1407,11 @@ body:has(.issm-shell-admissions) {
   .academic-table-wrap,
   .issm-table-scroll {
     max-width: 100%;
+  }
+
+  /* Sticky action footers (drawers/modals) keep clear of the home indicator. */
+  .issm-adm-sticky-actions {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
 

@@ -483,8 +483,12 @@ export async function listCrmTasksForWorkQueue(input: unknown, leadIds?: string[
 
   const { data, error } = await request;
   if (error) {
-    logger.error("Admissions CRM task work-queue list failed", { code: error.code ?? "UNKNOWN" });
-    throw new AppError("INTERNAL_ERROR");
+    logger.error("Admissions CRM task work-queue list failed", {
+      code: error.code ?? "UNKNOWN",
+      message: error.message,
+      details: error.details,
+    });
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
   return (data ?? []).map((row) => mapTaskRow(row as Record<string, unknown>));
 }
@@ -546,8 +550,12 @@ export async function countCrmTasksForWorkQueue(input: unknown, leadIds?: string
 
   const { count, error } = await request;
   if (error) {
-    logger.error("Admissions CRM task work-queue count failed", { code: error.code ?? "UNKNOWN" });
-    throw new AppError("INTERNAL_ERROR");
+    logger.error("Admissions CRM task work-queue count failed", {
+      code: error.code ?? "UNKNOWN",
+      message: error.message,
+      details: error.details,
+    });
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
   return count ?? 0;
 }
