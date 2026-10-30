@@ -81,6 +81,9 @@ const TARGET_MIGRATIONS = [
   "20261017120000_data_protection_deletion_request_batches.sql",
   "20261101130000_academics_edit_assigned_awarding_university.sql",
   "20261101140000_admissions_institution_wide_operational_visibility.sql",
+  "20261101150000_fix_deleted_lead_date_group_cte_scope.sql",
+  "20261101160000_enable_admission_confirmation_campus_trigger.sql",
+  "20261101170000_fix_update_confirmed_univ_enrolment_cols.sql",
 ];
 
 const mode = process.argv[2] || "inspect";
@@ -253,6 +256,12 @@ try {
         Boolean(effectsNow.academics_edit_univ),
       "20261101140000_admissions_institution_wide_operational_visibility.sql":
         Boolean(effectsNow.admissions_visible) && Boolean(effectsNow.resolve_campus),
+      // Forward fix must always re-apply CREATE OR REPLACE body; never skip as "present".
+      "20261101150000_fix_deleted_lead_date_group_cte_scope.sql": false,
+      // Always re-enable; disabled triggers are a silent campus/handover defect.
+      "20261101160000_enable_admission_confirmation_campus_trigger.sql": false,
+      // Always re-apply CREATE OR REPLACE body for enrolment column fix.
+      "20261101170000_fix_update_confirmed_univ_enrolment_cols.sql": false,
     };
 
     if (objectsPresentFor[file]) {
@@ -266,8 +275,18 @@ try {
     const stmts = splitSql(sql);
     console.log(`APPLYING=${file} bytes=${sql.length} statements=${stmts.length}`);
     try {
-      for (let i = 0; i < stmts.length; i++) {
-        await client.query(stmts[i]);
+      try {
+        for (let i = 0; i < stmts.length; i++) {
+          await client.query(stmts[i]);
+        }
+      } catch (splitError) {
+        // Whole-file fallback for migrations whose escapes confuse the splitter.
+        console.log(
+          `SPLIT_APPLY_RETRY_WHOLE_FILE=${file} reason=${String(
+            splitError instanceof Error ? splitError.message : splitError,
+          ).slice(0, 120)}`,
+        );
+        await client.query(sql);
       }
       const recorded = await recordLedger(ver, file);
       console.log(`APPLIED=${file} ledger=${recorded}`);

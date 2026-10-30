@@ -239,9 +239,9 @@ begin
     and institution_id = v_inst;
 
   if v_enrolment_id is not null then
+    -- student_academic_enrolments has updated_at/created_by/closed_by, not updated_by.
     update public.student_academic_enrolments
     set awarding_university_id = p_university_id,
-        updated_by = v_actor,
         updated_at = now()
     where id = v_enrolment_id
       and institution_id = v_inst

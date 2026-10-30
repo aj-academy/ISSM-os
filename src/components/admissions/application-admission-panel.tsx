@@ -71,9 +71,12 @@ export function ApplicationAdmissionPanel({
   const activeConfirmed = confirmation?.status === "CONFIRMED";
   const confirmedUniversity =
     confirmation?.snapshot_awarding_university_name ?? awardingUniversityName ?? null;
-  const resolvedUniversityId = awardingUniversityId ?? (selectedUniversityId || null);
+  // Gate assign/confirm on the persisted application university only. Using the
+  // in-progress select value here unmounted the Save form as soon as an option
+  // was chosen, so the selection never reached the server.
+  const persistedUniversityId = awardingUniversityId || null;
   const needsUniversityBeforeConfirm =
-    canManage && panel.canConfirm && !activeConfirmed && !resolvedUniversityId;
+    canManage && panel.canConfirm && !activeConfirmed && !persistedUniversityId;
 
   const refreshOnOk = async (
     action: (formData: FormData) => Promise<AdmissionsConfirmationActionResult>,
@@ -325,7 +328,7 @@ export function ApplicationAdmissionPanel({
           </form>
         ) : null}
 
-        {canManage && panel.canConfirm && resolvedUniversityId ? (
+        {canManage && panel.canConfirm && persistedUniversityId ? (
           <form action={confirmAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />

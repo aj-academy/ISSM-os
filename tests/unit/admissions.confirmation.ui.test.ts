@@ -35,6 +35,15 @@ describe("admissions confirmation UI contracts", () => {
     );
     expect(panel).toContain("Assign awarding university");
     expect(panel).toContain("setApplicationAwardingUniversityAction");
+    // Assign/confirm gates must use the persisted application university id, not
+    // the in-progress select value (which previously unmounted Save on change).
+    expect(panel).toContain("persistedUniversityId");
+    expect(panel).toMatch(
+      /needsUniversityBeforeConfirm[\s\S]*!persistedUniversityId/,
+    );
+    expect(panel).toMatch(
+      /canManage && panel\.canConfirm && persistedUniversityId/,
+    );
   });
 
   it("lists confirmed admissions and exposes letter pages", () => {
