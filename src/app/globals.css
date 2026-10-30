@@ -1,27 +1,38 @@
 @import "tailwindcss";
 
 /*
- * ISSM brand tokens — sampled from public/issm-logo.png
- * Primary (logo red): #e81848 · Secondary (logo navy): #283068
+ * ISSM premium brand tokens (Prompt 02 foundation).
+ * Action accent is reserved for primary CTAs / active emphasis — not decorative chrome.
+ * Contrast-checked pairings live in src/lib/admissions/design-system/tokens.ts.
  */
 :root {
-  --issm-brand: #e81848;
-  --issm-brand-dark: #c4123c;
-  --issm-brand-soft: #fff0f4;
-  --issm-navy: #283068;
+  --issm-brand: #d91d52;
+  --issm-brand-dark: #b81745;
+  --issm-brand-soft: #fdf0f4;
+  --issm-navy: #18265b;
   --issm-ink: #172033;
-  --issm-muted: #687386;
-  --issm-line: #e7eaf0;
+  --issm-muted: #667085;
+  --issm-line: #e4e8f0;
   --issm-border: var(--issm-line);
-  --issm-bg: #f6f8fb;
+  --issm-bg: #f6f8fc;
   --issm-surface: #ffffff;
-  --issm-green: #118347;
-  --issm-amber: #a95d00;
+  --issm-green: #15805d;
+  --issm-amber: #9a6410;
+  --issm-amber-border: #c68827;
   --issm-blue: #2557a7;
-  --issm-danger: #b42318;
+  --issm-danger: #c43d4b;
   --issm-info: #2557a7;
-  --issm-shadow: 0 8px 24px rgba(40, 48, 104, 0.07);
+  --issm-shadow: 0 8px 24px rgba(24, 38, 91, 0.07);
   --issm-radius: 10px;
+  --issm-radius-control: 8px;
+  --issm-radius-pill: 999px;
+  --issm-focus-ring: rgba(217, 29, 82, 0.28);
+  --issm-disabled-fg: #98a2b3;
+  --issm-disabled-bg: #f2f4f7;
+  --issm-success-soft: #e8f6f0;
+  --issm-warning-soft: #fff6e8;
+  --issm-danger-soft: #fcecee;
+  --issm-info-soft: #eaf1fb;
 
   /* Canonical aliases used across Admissions CRM */
   --brand-primary: var(--issm-brand);
@@ -40,19 +51,21 @@
   /* Compatibility aliases used by some Admissions workspaces */
   --issm-primary: var(--issm-brand);
   --issm-fg: var(--issm-ink);
-  --issm-surface-muted: #f1f3f6;
+  --issm-surface-muted: #eef1f7;
 
   /*
-   * Admissions premium UI foundation tokens (Group A).
+   * Admissions premium UI foundation tokens (Group A + Prompt 02).
    * Minimal semantic additions — do not fork a second design system.
    */
   --issm-shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.04);
   --issm-adm-title: 22px;
-  --issm-adm-title-compact: 16px;
+  --issm-adm-title-compact: 18px;
   --issm-adm-section: 16px;
-  --issm-adm-body: 13px;
-  --issm-adm-meta: 12px;
-  --issm-adm-micro: 11px;
+  --issm-adm-kpi: 28px;
+  --issm-adm-body: 14px;
+  --issm-adm-meta: 13px;
+  --issm-adm-micro: 12px;
+  --issm-adm-label: 12px;
   --issm-adm-space-1: 4px;
   --issm-adm-space-2: 8px;
   --issm-adm-space-3: 12px;
@@ -60,7 +73,17 @@
   --issm-adm-space-5: 20px;
   --issm-adm-space-6: 24px;
   --issm-adm-space-7: 32px;
-  --issm-adm-control-h: 36px;
+  --issm-adm-space-8: 48px;
+  --issm-adm-control-h: 40px;
+  --issm-adm-control-h-lg: 44px;
+  --issm-adm-touch: 44px;
+  --issm-adm-sidebar-w: 232px;
+  --issm-adm-drawer-w: 36rem;
+  --issm-adm-drawer-w-wide: 42rem;
+  --issm-adm-modal-sm: 28rem;
+  --issm-adm-modal-md: 36rem;
+  --issm-adm-modal-lg: 42rem;
+  --issm-adm-content-max: 72rem;
   --issm-adm-skeleton: #e8ecf2;
   --issm-adm-skeleton-soft: #f1f3f7;
 
@@ -69,7 +92,7 @@
   --card-foreground: var(--issm-ink);
   --primary: var(--issm-brand);
   --primary-foreground: #ffffff;
-  --secondary: #f1f3f6;
+  --secondary: #eef1f7;
   --secondary-foreground: var(--issm-ink);
   --muted: #eceef2;
   --muted-foreground: var(--issm-muted);
@@ -108,7 +131,78 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--issm-adm-body);
+  line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Prompt 02 — reusable layout primitives (additive; Wave 0 shell CSS merges separately). */
+.issm-adm-kpi-grid {
+  display: grid;
+  gap: var(--issm-adm-space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 768px) {
+  .issm-adm-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--issm-adm-space-4);
+  }
+}
+
+@media (min-width: 1024px) {
+  .issm-adm-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1440px) {
+  .issm-adm-kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.issm-adm-form-grid {
+  display: grid;
+  gap: var(--issm-adm-space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 768px) {
+  .issm-adm-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--issm-adm-space-4);
+  }
+}
+
+.issm-adm-content-frame {
+  width: 100%;
+  max-width: min(100%, var(--issm-adm-content-max));
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.issm-adm-truncate-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issm-adm-wrap-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .scrollbar-hidden {

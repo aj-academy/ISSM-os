@@ -182,8 +182,8 @@ describe("admissions UI foundation — navigation", () => {
     expect(css).toContain("issm-nav-toggle");
     expect(css).toContain("min(300px, 82vw)");
     expect(css).toContain("--brand-primary");
-    expect(css).toContain("#e81848");
-    expect(css).toContain("#283068");
+    expect(css).toContain("#d91d52");
+    expect(css).toContain("#18265b");
   });
 });
 
@@ -192,10 +192,12 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     const css = read("src/app/globals.css");
     expect(css).toContain("--issm-adm-title: 22px");
     expect(css).toContain("--issm-adm-section: 16px");
+    expect(css).toContain("--issm-adm-body: 14px");
     expect(css).toContain("--issm-shadow-soft");
     expect(css).toContain(".issm-adm-skeleton");
     expect(css).toContain(".issm-adm-table-sticky");
-    expect(css).toContain("--issm-brand: #e81848");
+    expect(css).toContain("--issm-brand: #d91d52");
+    expect(css).toContain("issm-adm-kpi-grid");
   });
 
   it("strengthens PageHeader hierarchy and keeps compact option", () => {
@@ -248,7 +250,9 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     const button = read("src/components/ui/button.tsx");
     expect(hierarchy).toContain("primary");
     expect(hierarchy).toContain('destructive: "destructive"');
+    expect(hierarchy).toContain('secondary: "navy"');
     expect(button).toContain("destructive:");
+    expect(button).toContain("navy:");
   });
 });
 

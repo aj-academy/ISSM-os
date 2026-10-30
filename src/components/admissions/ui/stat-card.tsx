@@ -37,10 +37,12 @@ export function AdmissionsStatCard({
         className,
       )}
     >
-      <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+      <p className="m-0 text-[length:var(--issm-adm-label)] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
         {label}
       </p>
-      <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">{value}</p>
+      <p className="m-0 mt-1 text-[length:var(--issm-adm-kpi)] font-bold tabular-nums leading-none text-[var(--issm-ink)]">
+        {value}
+      </p>
       {hint ? (
         <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
           {hint}
