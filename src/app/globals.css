@@ -1555,3 +1555,37 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="b
 textarea:not(:disabled) {
   cursor: text;
 }
+
+
+/* Prompt 03 - Admissions mobile bottom navigation (additive; Wave 0 topbar CSS untouched). */
+.issm-adm-mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-content {
+    padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 4.75rem));
+  }
+
+  .issm-adm-mobile-bottom-nav {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    border-top: 1px solid var(--issm-line);
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(8px);
+    padding: 6px 8px;
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (min-width: 1025px) {
+  .issm-adm-mobile-bottom-nav {
+    display: none !important;
+  }
+}
