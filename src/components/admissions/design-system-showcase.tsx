@@ -9,7 +9,14 @@ import {
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsField,
+  AdmissionsFilterChips,
+  AdmissionsFilterDateRange,
+  AdmissionsFilterMultiSelect,
   AdmissionsFilterPanel,
+  AdmissionsFilterSearch,
+  AdmissionsFilterSection,
+  AdmissionsFilterSelect,
+  AdmissionsFilterTrigger,
   AdmissionsFormGrid,
   AdmissionsKpiGrid,
   AdmissionsLoadingButton,
@@ -45,6 +52,13 @@ const SWATCHES: Array<{ name: string; value: string; note: string }> = [
 export function AdmissionsDesignSystemShowcase() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const [searchDemo, setSearchDemo] = useState("");
+  const [employeeDemo, setEmployeeDemo] = useState<string[]>([]);
+  const [dateDemo, setDateDemo] = useState({
+    preset: "LAST_30_DAYS",
+    from: "",
+    to: "",
+  });
 
   return (
     <div className="issm-adm-content-frame space-y-8 pb-10">
@@ -237,28 +251,95 @@ export function AdmissionsDesignSystemShowcase() {
         </div>
       </AdmissionsSectionCard>
 
+      <AdmissionsSectionCard
+        title="Premium filters"
+        description="Reusable Prompt 04 filter primitives (synthetic demo only)."
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <AdmissionsFilterSearch
+            value={searchDemo}
+            onChange={setSearchDemo}
+            placeholder="Search sample…"
+            aria-label="Design system search sample"
+          />
+          <AdmissionsFilterTrigger
+            count={employeeDemo.length + (dateDemo.preset !== "LAST_30_DAYS" ? 1 : 0)}
+            open={filtersOpen}
+            onClick={() => setFiltersOpen(true)}
+          />
+        </div>
+        <AdmissionsFilterChips
+          className="mt-3"
+          countLabel="Filters"
+          chips={[
+            ...(employeeDemo.length
+              ? [{ id: "emp", label: `${employeeDemo.length} Employees`, onRemove: () => setEmployeeDemo([]) }]
+              : []),
+            ...(dateDemo.preset !== "LAST_30_DAYS"
+              ? [
+                  {
+                    id: "date",
+                    label: `Date: ${dateDemo.preset}`,
+                    onRemove: () => setDateDemo({ preset: "LAST_30_DAYS", from: "", to: "" }),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </AdmissionsSectionCard>
+
       <AdmissionsFilterPanel
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         title="Filter sample"
-        description="Prompt 04 foundation — no live query wiring."
-        onReset={() => setFiltersOpen(false)}
+        description="Prompt 04 filter ecosystem — no live query wiring."
+        desktopVariant="drawer"
+        onReset={() => {
+          setEmployeeDemo([]);
+          setDateDemo({ preset: "LAST_30_DAYS", from: "", to: "" });
+        }}
         onApply={() => setFiltersOpen(false)}
       >
-        <AdmissionsFormGrid>
-          <AdmissionsField id="ds-filter-status" label="Status">
-            <select id="ds-filter-status" className={admissionsControlClassName} defaultValue="ALL">
-              <option value="ALL">All</option>
-              <option value="NEW">New</option>
-            </select>
-          </AdmissionsField>
-          <AdmissionsField id="ds-filter-owner" label="Counsellor">
-            <select id="ds-filter-owner" className={admissionsControlClassName} defaultValue="">
-              <option value="">All</option>
-              <option value="1">Priya N.</option>
-            </select>
-          </AdmissionsField>
-        </AdmissionsFormGrid>
+        <AdmissionsFilterSection title="Criteria">
+          <AdmissionsFilterSelect
+            id="ds-filter-status"
+            label="Status"
+            value="ALL"
+            onChange={() => undefined}
+            options={[
+              { value: "NEW", label: "New" },
+              { value: "QUALIFIED", label: "Qualified" },
+            ]}
+            emptyValue="ALL"
+            placeholder="All"
+          />
+          <AdmissionsFilterMultiSelect
+            id="ds-filter-employees"
+            label="Employees"
+            values={employeeDemo}
+            onChange={setEmployeeDemo}
+            options={[
+              { value: "1", label: "Priya N." },
+              { value: "2", label: "Arjun K." },
+              { value: "3", label: "Meera S." },
+            ]}
+            searchPlaceholder="Search employees…"
+          />
+          <AdmissionsFilterDateRange
+            id="ds-filter-date"
+            label="Date range"
+            value={dateDemo}
+            onChange={setDateDemo}
+            presets={["TODAY", "LAST_7_DAYS", "LAST_30_DAYS", "THIS_MONTH", "CUSTOM"]}
+            presetLabels={{
+              TODAY: "Today",
+              LAST_7_DAYS: "Last 7 Days",
+              LAST_30_DAYS: "Last 30 Days",
+              THIS_MONTH: "This Month",
+              CUSTOM: "Custom Range",
+            }}
+          />
+        </AdmissionsFilterSection>
       </AdmissionsFilterPanel>
     </div>
   );

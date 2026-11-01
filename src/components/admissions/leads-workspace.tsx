@@ -1,41 +1,44 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ComponentProps } from "react";
+import { useEffect, useMemo, useState, useTransition, type ComponentProps } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
   Clock3,
-  Filter,
   Inbox,
   Mail,
   MessageCircle,
   PanelRightOpen,
   Phone,
-  Search,
   UserRound,
   Users,
 } from "lucide-react";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   AdmissionsBackButton,
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
-  AdmissionsField,
+  AdmissionsFilterChips,
+  AdmissionsFilterSearch,
+  AdmissionsFilterTrigger,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
-  admissionsControlClassName,
   toneForLeadStatus,
 } from "@/components/admissions/ui";
 import {
   AdmissionsLeadWorkspaceDrawer,
   type LeadWorkspaceDeskData,
 } from "@/components/admissions/lead-workspace-drawer";
+import {
+  AdmissionsLeadsFilterPanel,
+  leadDeskDraftFromFilters,
+  type LeadDeskFilterDraft,
+} from "@/components/admissions/leads-filter-panel";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   LeadAssignDialog,
@@ -44,10 +47,7 @@ import {
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import { bulkDeleteLeadsAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
-import {
-  ADMISSION_DATE_RANGE_PRESETS,
-  ADMISSION_DATE_RANGE_PRESET_LABELS,
-} from "@/lib/admissions/date-range-presets";
+import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
@@ -256,6 +256,12 @@ export function AdmissionsLeadsWorkspace({
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState(filters.search);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setSearchDraft(filters.search), 0);
+    return () => window.clearTimeout(id);
+  }, [filters.search]);
   const [assignTarget, setAssignTarget] = useState<LeadAssignTarget | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
   const [dupPending, startDup] = useTransition();
@@ -669,42 +675,30 @@ export function AdmissionsLeadsWorkspace({
           className="flex flex-col gap-2 sm:flex-row sm:items-center"
           onSubmit={(event) => {
             event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                search: String(formData.get("search") ?? ""),
-                page: 1,
-              }),
-            );
+            router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
           }}
         >
-          <div className="relative min-w-0 flex-1">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
-              aria-hidden
-            />
-            <Input
-              id="search"
-              name="search"
-              defaultValue={filters.search}
-              placeholder="Search name, mobile, lead ID…"
-              className="pl-9"
-            />
-          </div>
+          <AdmissionsFilterSearch
+            id="search"
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onClear={() => {
+              setSearchDraft("");
+              router.push(hrefFor({ search: "", page: 1 }));
+            }}
+            placeholder="Search name, mobile, lead ID…"
+            aria-label="Search leads"
+            className="flex-1"
+          />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm">
               Search
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={filtersOpen ? "default" : "outline"}
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Filters
-              {activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
-            </Button>
+            <AdmissionsFilterTrigger
+              count={activeFilterChips.length}
+              open={filtersOpen}
+              onClick={() => setFiltersOpen(true)}
+            />
           </div>
         </form>
 
@@ -721,244 +715,58 @@ export function AdmissionsLeadsWorkspace({
           ))}
         </div>
 
-        {activeFilterChips.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {activeFilterChips.map((chip) => (
-              <Link
-                key={chip.key}
-                href={hrefFor({ ...chip.clear, page: 1 })}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 text-[11px] font-semibold text-[var(--issm-ink)] no-underline"
-              >
-                {chip.label}
-                <span aria-hidden>×</span>
-              </Link>
-            ))}
-            <Button asChild size="sm" variant="ghost">
-              <Link href={BASE}>Clear all</Link>
-            </Button>
-          </div>
-        ) : null}
-
-        {filtersOpen ? (
-          <form
-            className="grid gap-3 border-t border-[var(--issm-line)] pt-3 md:grid-cols-2 lg:grid-cols-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const formData = new FormData(event.currentTarget);
-              setFiltersOpen(false);
-              router.push(
-                hrefFor({
-                  status: String(formData.get("status") ?? "ALL"),
-                  source: String(formData.get("source") ?? "ALL"),
-                  closingSource: String(formData.get("closingSource") ?? "ALL"),
-                  assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
-                  programmeId: String(formData.get("programmeId") ?? ""),
-                  followUpDue: String(formData.get("followUpDue") ?? "ALL"),
-                  journey: String(formData.get("journey") ?? "ALL"),
-                  campaign: String(formData.get("campaign") ?? ""),
-                  createdPreset: String(formData.get("createdPreset") ?? "ALL"),
-                  createdFrom: String(formData.get("createdFrom") ?? ""),
-                  createdTo: String(formData.get("createdTo") ?? ""),
-                  activityPreset: String(formData.get("activityPreset") ?? "ALL"),
-                  activityFrom: String(formData.get("activityFrom") ?? ""),
-                  activityTo: String(formData.get("activityTo") ?? ""),
-                  followUpPreset: String(formData.get("followUpPreset") ?? "ALL"),
-                  followUpFrom: String(formData.get("followUpFrom") ?? ""),
-                  followUpTo: String(formData.get("followUpTo") ?? ""),
-                  page: 1,
-                }),
-              );
-            }}
-          >
-            <AdmissionsField id="status" label="Status">
-              <select
-                id="status"
-                name="status"
-                defaultValue={filters.status}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                {ADMISSION_LEAD_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {ADMISSION_LEAD_STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="source" label="Primary Source">
-              <select
-                id="source"
-                name="source"
-                defaultValue={filters.source}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                {(activeSources.length > 0
-                  ? activeSources.map((source) => ({
-                      code: source.code,
-                      name: source.name,
-                    }))
-                  : ADMISSION_LEAD_SOURCES.map((code) => ({
-                      code,
-                      name: ADMISSION_LEAD_SOURCE_LABELS[code],
-                    }))
-                ).map((source) => (
-                  <option key={source.code} value={source.code}>
-                    {source.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="closingSource" label="Closing Source">
-              <select
-                id="closingSource"
-                name="closingSource"
-                defaultValue={filters.closingSource}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                {activeSources.map((source) => (
-                  <option key={source.id} value={source.code}>
-                    {source.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="journey" label="Journey">
-              <select
-                id="journey"
-                name="journey"
-                defaultValue={filters.journey}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                <option value="NOT_APPLIED">Not Applied</option>
-                <option value="HAS_APPLICATION">Has Application</option>
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="createdPreset" label="Created Date">
-              <select
-                id="createdPreset"
-                name="createdPreset"
-                defaultValue={filters.createdPreset}
-                className={admissionsControlClassName}
-              >
-                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="createdFrom" label="Created From">
-              <Input
-                id="createdFrom"
-                name="createdFrom"
-                type="date"
-                defaultValue={filters.createdFrom}
-                className={admissionsControlClassName}
-              />
-            </AdmissionsField>
-            <AdmissionsField id="createdTo" label="Created To">
-              <Input
-                id="createdTo"
-                name="createdTo"
-                type="date"
-                defaultValue={filters.createdTo}
-                className={admissionsControlClassName}
-              />
-            </AdmissionsField>
-            <AdmissionsField id="activityPreset" label="Last Activity Date">
-              <select
-                id="activityPreset"
-                name="activityPreset"
-                defaultValue={filters.activityPreset}
-                className={admissionsControlClassName}
-              >
-                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="followUpPreset" label="Next Follow-up Date">
-              <select
-                id="followUpPreset"
-                name="followUpPreset"
-                defaultValue={filters.followUpPreset}
-                className={admissionsControlClassName}
-              >
-                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="campaign" label="Campaign / Form">
-              <Input
-                id="campaign"
-                name="campaign"
-                defaultValue={filters.campaign}
-                placeholder="Campaign or form reference"
-                className={admissionsControlClassName}
-              />
-            </AdmissionsField>
-            <AdmissionsField id="assignedToUserId" label="Assigned Staff">
-              <select
-                id="assignedToUserId"
-                name="assignedToUserId"
-                defaultValue={filters.assignedToUserId}
-                className={admissionsControlClassName}
-              >
-                <option value="">All</option>
-                {staffOptions.map((staff) => (
-                  <option key={staff.id} value={staff.id}>
-                    {staff.full_name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="programmeId" label="Programme">
-              <select
-                id="programmeId"
-                name="programmeId"
-                defaultValue={filters.programmeId}
-                className={admissionsControlClassName}
-              >
-                <option value="">All</option>
-                {programmes.map((programme) => (
-                  <option key={programme.id} value={programme.id}>
-                    {programme.code} — {programme.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="followUpDue" label="Follow-up Due">
-              <select
-                id="followUpDue"
-                name="followUpDue"
-                defaultValue={filters.followUpDue}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                <option value="OVERDUE">Overdue</option>
-                <option value="TODAY">Today</option>
-                <option value="UPCOMING">Upcoming</option>
-              </select>
-            </AdmissionsField>
-            <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-              <Button type="submit" size="sm">
-                Apply filters
-              </Button>
-              <Button asChild type="button" size="sm" variant="outline">
-                <Link href={BASE}>Reset</Link>
-              </Button>
-            </div>
-          </form>
-        ) : null}
+        <AdmissionsFilterChips
+          countLabel={
+            activeFilterChips.length > 0 ? `Filters (${activeFilterChips.length})` : undefined
+          }
+          chips={activeFilterChips.map((chip) => ({
+            id: chip.key,
+            label: chip.label,
+            onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
+          }))}
+          onReset={activeFilterChips.length > 0 ? () => router.push(BASE) : undefined}
+        />
       </div>
+
+      <AdmissionsLeadsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        applied={leadDeskDraftFromFilters({
+          status: filters.status,
+          source: filters.source,
+          closingSource: filters.closingSource,
+          assignedToUserId: filters.assignedToUserId,
+          programmeId: filters.programmeId,
+          followUpDue: filters.followUpDue,
+          journey: filters.journey,
+          campaign: filters.campaign,
+          createdPreset: filters.createdPreset,
+          createdFrom: filters.createdFrom,
+          createdTo: filters.createdTo,
+          activityPreset: filters.activityPreset,
+          activityFrom: filters.activityFrom,
+          activityTo: filters.activityTo,
+          followUpPreset: filters.followUpPreset,
+          followUpFrom: filters.followUpFrom,
+          followUpTo: filters.followUpTo,
+        })}
+        activeSources={activeSources}
+        staffOptions={staffOptions}
+        programmes={programmes}
+        onReset={() => {
+          setFiltersOpen(false);
+          router.push(BASE);
+        }}
+        onApply={(draft: LeadDeskFilterDraft) => {
+          setFiltersOpen(false);
+          router.push(
+            hrefFor({
+              ...draft,
+              page: 1,
+            }),
+          );
+        }}
+      />
 
       {canSelectLeads && selectedLeadIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
