@@ -126,9 +126,10 @@ export function AdmissionsFunnel({
                 className="flex h-full flex-col p-3"
                 data-testid="funnel-stage"
               >
-                <div
-                  className="mb-3 h-1.5 w-full shrink-0 rounded-full bg-[var(--issm-navy)]/90 transition group-hover:bg-[var(--issm-brand)]"
-                  aria-hidden
+                <ProgressBar
+                  value={(stage.count / maxCount) * 100}
+                  tone="navy"
+                  className="mb-3"
                 />
                 <p className="m-0 text-[12px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
                 <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
@@ -195,17 +196,18 @@ function AttentionCard({ item }: { item: AttentionItem }) {
   return (
     <ClickableSurface
       href={item.href}
-      ariaLabel={`${item.label}: ${item.value}. ${item.hint}`}
+      ariaLabel={`${item.label}: ${item.value}. ${item.hint}. View queue.`}
       className={cn(
-        "flex h-full flex-col p-4",
+        "flex h-full min-h-[9.5rem] flex-col p-4",
         item.urgent && active && "border-[var(--issm-amber)]/35 bg-[var(--issm-amber)]/[0.04]",
         !active && "opacity-90",
       )}
+      data-testid="needs-attention-card"
     >
       <div className="flex items-start justify-between gap-3">
         <span
           className={cn(
-            "inline-flex h-10 w-10 items-center justify-center rounded-lg border",
+            "inline-flex h-10 w-10 items-center justify-center rounded-[var(--issm-radius-control)] border",
             item.urgent && active
               ? "border-[var(--issm-amber)]/30 bg-[var(--issm-amber)]/10 text-[var(--issm-amber)]"
               : active
@@ -216,7 +218,13 @@ function AttentionCard({ item }: { item: AttentionItem }) {
         >
           {item.icon}
         </span>
-        <NavChevron />
+        {item.urgent && active ? (
+          <span className="rounded-full border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--issm-amber)]">
+            Urgent
+          </span>
+        ) : (
+          <NavChevron />
+        )}
       </div>
       <p className="m-0 mt-3 text-[12px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
         {item.label}
@@ -232,12 +240,14 @@ function AttentionCard({ item }: { item: AttentionItem }) {
       <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">
         {active ? item.hint : "Nothing pending"}
       </p>
-      <div className="mt-auto pt-3">
-        <ProgressBar
-          value={active ? Math.min(100, 24 + item.value * 12) : 0}
-          tone={item.urgent && active ? "warning" : active ? "brand" : "neutral"}
-        />
-      </div>
+      <p
+        className={cn(
+          "m-0 mt-auto pt-3 text-[12px] font-semibold",
+          active ? "text-[var(--issm-navy)]" : "text-[var(--issm-muted)]",
+        )}
+      >
+        {active ? "View queue" : "Open queue"}
+      </p>
     </ClickableSurface>
   );
 }
@@ -726,12 +736,12 @@ export function AdmissionsCommandCenter({
   const institutionLine = `${institutionName}${institutionShortName ? ` (${institutionShortName})` : ""}`;
 
   const subtitle = isReviewer
-    ? "Review documents and eligibility queues for applications needing attention."
+    ? "Admissions performance and priorities · document & eligibility queues"
     : isPanel
-      ? "Focus on assigned interviews and evaluation work."
+      ? "Admissions performance and priorities · assigned interviews"
       : isCounsellor
-        ? "Your leads, follow-ups, and work due today."
-        : "Live admissions performance, pipeline intelligence and management priorities.";
+        ? "Admissions performance and priorities · your work"
+        : "Admissions performance and priorities";
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
@@ -1011,25 +1021,31 @@ export function AdmissionsCommandCenter({
   const overallRing = pct(kpis.confirmedAdmissions, Math.max(kpis.totalLeads, 1)) ?? 0;
   const periodLabel = period?.dateRangeLabel ?? performance.dateRangeLabel;
 
+  const needsAttentionTitle = isCounsellor
+    ? "Today's priorities"
+    : isReviewer || isPanel
+      ? "Needs attention"
+      : "Needs attention";
+
   return (
-    <div className="space-y-7 pb-8">
+    <div className="issm-adm-content-frame space-y-6 pb-10" data-testid="admissions-command-center">
       <AdmissionsPageHeader
         leading={<AdmissionsBackButton fallbackHref="/" />}
         title="Admissions Command Center"
-        description={`${subtitle} · ${institutionLine}${scopeLabel ? ` · ${scopeLabel}` : ""}`}
+        description={`${subtitle}${scopeLabel ? ` · ${scopeLabel}` : ""}`}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button asChild size="sm" variant="outline" className="min-h-[40px]">
+            <Button asChild size="sm" variant="outline" className="min-h-10">
               <Link href={linkTo("/admissions/dashboard")}>
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                 Refresh
               </Link>
             </Button>
-            <Button asChild size="sm" className="min-h-[40px]">
+            <Button asChild size="sm" className="min-h-10">
               <Link href={primaryCta.href}>{primaryCta.label}</Link>
             </Button>
             {showPipelineOverview ? (
-              <div className="hidden items-center gap-2 sm:flex">
+              <div className="hidden items-center gap-2 lg:flex" title="Stock ratio: confirmed ÷ leads (not a closed cohort)">
                 <ProgressRing
                   value={overallRing}
                   size={36}
@@ -1045,11 +1061,13 @@ export function AdmissionsCommandCenter({
           </div>
         }
       />
-      <p className="m-0 -mt-4 text-[12px] text-[var(--issm-muted)]">
-        Last refreshed {refreshedAt}
-        {periodLabel ? ` · Period metrics: ${periodLabel}` : ""}
+      <p className="m-0 -mt-3 text-[12px] text-[var(--issm-muted)]">
+        <span className="issm-adm-truncate-name">{institutionLine}</span>
         {" · "}
-        Pipeline inventory is current stock; period charts use event dates in the selected range.
+        Last refreshed {refreshedAt}
+        {periodLabel ? ` · Period: ${periodLabel}` : ""}
+        {" · "}
+        Stock KPIs are current inventory; period charts use event dates in range.
       </p>
 
       {filterOptions ? (
@@ -1073,12 +1091,13 @@ export function AdmissionsCommandCenter({
         />
       ) : null}
 
+      {/* SECTION B — Executive KPIs (period) + stock snapshot */}
       {showPipelineOverview && period ? (
         <DashboardSection
           title="Executive KPIs"
           description={`Period activity in ${period.dateRangeLabel}. Comparisons use the previous equivalent window when available.`}
         >
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <ExecutiveKpiCard
               label="New leads"
               value={period.newLeads}
@@ -1109,16 +1128,66 @@ export function AdmissionsCommandCenter({
               icon={<BadgeCheck className="h-4 w-4" />}
             />
             <ExecutiveKpiCard
-              label="Target achievement"
-              value="—"
-              hint="No admissions target configured"
-              href={linkTo("/admissions/settings")}
-              kind="period"
-              icon={<Target className="h-4 w-4" />}
+              label="Overdue follow-ups"
+              value={queues.overdueFollowUps}
+              hint="Open leads past next follow-up (current stock)"
+              href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
+              kind="stock"
+              tone={queues.overdueFollowUps > 0 ? "warning" : "default"}
+              icon={<AlertTriangle className="h-4 w-4" />}
             />
           </div>
         </DashboardSection>
       ) : null}
+
+      {/* SECTION C — Needs Attention (before advanced analytics) */}
+      <DashboardSection
+        title={needsAttentionTitle}
+        description={
+          isCounsellor
+            ? "Start here for follow-ups and tasks due now."
+            : isReviewer
+              ? "Review queues that block applications."
+              : isPanel
+                ? "Interviews and tasks assigned to you."
+                : "Actionable queues with live counts — open the matching work list."
+        }
+      >
+        {attentionEmpty ? (
+          <AdmissionsEmptyState
+            title={isPanel ? "No assigned interviews right now" : "Nothing urgent today"}
+            description={
+              isReviewer
+                ? "No documents or eligibility reviews are pending."
+                : isPanel
+                  ? "Check back when interviews are scheduled for you."
+                  : "No overdue follow-ups or due work in the current queues."
+            }
+            className="py-6"
+          />
+        ) : (
+          <div
+            className={cn(
+              "grid gap-3",
+              primaryAttention.length >= 5
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+                : primaryAttention.length >= 4
+                  ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4"
+                  : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+            )}
+          >
+            {primaryAttention.map((item) => (
+              <AttentionCard key={item.label} item={item} />
+            ))}
+          </div>
+        )}
+        {showPipelineOverview && !intelligenceUnavailable && intelligence?.leadRisk?.length ? (
+          <div className="mt-4">
+            <p className="m-0 mb-2 text-[13px] font-semibold text-[var(--issm-ink)]">Operational alerts</p>
+            <LeadRiskMonitor items={intelligence.leadRisk} linkTo={linkTo} />
+          </div>
+        ) : null}
+      </DashboardSection>
 
       <DashboardSection
         title={isCounsellor ? "My pipeline snapshot" : "Pipeline inventory"}
@@ -1128,10 +1197,10 @@ export function AdmissionsCommandCenter({
           className={cn(
             "grid gap-3",
             primaryKpis.length >= 5
-              ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+              ? "grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
               : primaryKpis.length >= 4
-                ? "sm:grid-cols-2 lg:grid-cols-4"
-                : "sm:grid-cols-2 lg:grid-cols-3",
+                ? "grid-cols-2 lg:grid-cols-4"
+                : "grid-cols-2 lg:grid-cols-3",
           )}
         >
           {primaryKpis.map((kpi) => (
@@ -1154,103 +1223,23 @@ export function AdmissionsCommandCenter({
         ) : null}
       </DashboardSection>
 
-      {showPipelineOverview &&
-      !deferSecondaryCharts &&
-      !intelligenceUnavailable &&
-      intelligence?.growthTrend?.complete !== false ? (
-        <DashboardSection
-          title="Admissions Growth Trend"
-          description={`${intelligence.growthTrend.dateRangeLabel} · separate event dates per series — not cohort conversion.`}
-        >
-          <GrowthTrendChart
-            points={intelligence.growthTrend.points}
-            granularity={intelligence.growthTrend.granularity}
-            dateRangeLabel={intelligence.growthTrend.dateRangeLabel}
-            complete
-          />
-        </DashboardSection>
-      ) : null}
-
-      <DashboardSection
-        title={isCounsellor ? "Today's priorities" : isReviewer || isPanel ? "Needs attention" : "Today's Action Center"}
-        description={
-          isCounsellor
-            ? "Start here for follow-ups and tasks due now."
-            : isReviewer
-              ? "Review queues that block applications."
-              : isPanel
-                ? "Interviews and tasks assigned to you."
-                : "What needs attention today — click a card to open the filtered queue."
-        }
-      >
-        {attentionEmpty ? (
-          <AdmissionsEmptyState
-            title={isPanel ? "No assigned interviews right now" : "Nothing urgent today"}
-            description={
-              isReviewer
-                ? "No documents or eligibility reviews are pending."
-                : isPanel
-                  ? "Check back when interviews are scheduled for you."
-                  : "No overdue follow-ups or due work in the current queues."
-            }
-            className="py-6"
-          />
-        ) : (
-          <div
-            className={cn(
-              "grid gap-3",
-              primaryAttention.length >= 5
-                ? "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-                : primaryAttention.length >= 4
-                  ? "sm:grid-cols-2 xl:grid-cols-4"
-                  : "sm:grid-cols-2 lg:grid-cols-3",
-            )}
-          >
-            {primaryAttention.map((item) => (
-              <AttentionCard key={item.label} item={item} />
-            ))}
-          </div>
-        )}
-        {showPipelineOverview && !intelligenceUnavailable && intelligence?.leadRisk?.length ? (
-          <div className="mt-4">
-            <p className="m-0 mb-2 text-[13px] font-semibold text-[var(--issm-ink)]">Operational alerts</p>
-            <LeadRiskMonitor items={intelligence.leadRisk} linkTo={linkTo} />
-          </div>
-        ) : null}
-      </DashboardSection>
-
+      {/* SECTION D — Funnel + process queue */}
       {showPipelineOverview && !deferSecondaryCharts ? (
         <div className="grid gap-4 xl:grid-cols-12">
           <div className="space-y-4 xl:col-span-8">
             <DashboardSection
-              title="Five-round admissions funnel"
-              description="Reached-stage counts through R5 Confirmation. Current waiting work is shown in Process queue and Stage Aging."
+              title="Admissions funnel"
+              description="Five-round admissions funnel · reached-stage counts through R5 Confirmation. Conversion denominators: stage ÷ applications (first) and stage ÷ previous stage."
             >
-              <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
+              <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
                 <AdmissionsFunnel funnel={businessFunnel} />
               </div>
             </DashboardSection>
-            {!intelligenceUnavailable && intelligence?.stageAging?.rows?.length ? (
-              <DashboardSection
-                title="Admission Bottleneck & Application Age"
-                description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
-              >
-                <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
-                  <StageAgingChart
-                    rows={intelligence.stageAging.rows}
-                    note={intelligence.stageAging.note}
-                    truncated={intelligence.stageAging.truncated}
-                    sampledApplicationCount={intelligence.stageAging.sampledApplicationCount}
-                    eligibleApplicationCount={intelligence.stageAging.eligibleApplicationCount}
-                  />
-                </div>
-              </DashboardSection>
-            ) : null}
           </div>
           <div className="xl:col-span-4">
             <DashboardSection
               title="Process queue"
-              description="Current operational workload by business round — click to open matching applications."
+              description="Current operational workload by business round."
             >
               {processEmpty ? (
                 <AdmissionsEmptyState
@@ -1272,23 +1261,11 @@ export function AdmissionsCommandCenter({
 
       {deferSecondaryCharts && secondarySlot ? secondarySlot : null}
 
-      {showPipelineOverview ? (
-        <DashboardSection
-          title="Admissions objectives"
-          description="Target vs achievement when configured · stock health ratios otherwise."
-        >
-          <BusinessObjectives
-            kpis={kpis}
-            queues={queues}
-            canManageSetup={canManageSetup || canManageTeam || isAdmin || isManager}
-          />
-        </DashboardSection>
-      ) : null}
-
+      {/* SECTION F — Team performance */}
       {!deferSecondaryCharts && showTeamPerformance ? (
         <DashboardSection
           title={`Team performance · ${performance.dateRangeLabel}`}
-          description={`Counsellor activity in ${performance.dateRangeLabel}. Confirmations here are period-attributed via assigned leads — overall confirmed inventory may be higher.`}
+          description={`Counsellor activity in ${performance.dateRangeLabel}. Confirmations are period-attributed via assigned leads — overall confirmed inventory may be higher.`}
           action={
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/reports">Open reports</Link>
@@ -1320,13 +1297,14 @@ export function AdmissionsCommandCenter({
         </DashboardSection>
       ) : null}
 
+      {/* SECTION E — Source (+ programme) intelligence */}
       {!deferSecondaryCharts && showTeamPerformance ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <DashboardSection
             title="Lead source performance"
             description={`${performance.dateRangeLabel} · primary source attribution · click a source to filter leads.`}
           >
-            <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+            <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
               <SourceConversionChart
                 rows={performance.topSources}
                 dateRangeLabel={performance.dateRangeLabel}
@@ -1340,7 +1318,7 @@ export function AdmissionsCommandCenter({
             title="Programme performance"
             description={`${performance.dateRangeLabel} · interested leads, applications and confirmations.`}
           >
-            <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+            <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
               <ProgrammeComparisonChart
                 rows={performance.topProgrammes}
                 dateRangeLabel={performance.dateRangeLabel}
@@ -1357,16 +1335,89 @@ export function AdmissionsCommandCenter({
         </div>
       ) : null}
 
-      {showPipelineOverview && !intelligenceUnavailable && intelligence?.communicationHealth?.available ? (
-        <CommunicationHealthCard
-          pending={intelligence.communicationHealth.emailJobsPending}
-          failed={intelligence.communicationHealth.emailJobsFailedRecent}
-          href={intelligence.communicationHealth.href}
-        />
+      {/* SECTION G — Advanced analytics (collapsible) */}
+      {showPipelineOverview ? (
+        <details className="group rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] open:shadow-[var(--issm-shadow-soft)]">
+          <summary className="issm-adm-focus-ring cursor-pointer list-none px-4 py-3 marker:content-none [&::-webkit-details-marker]:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="m-0 text-[length:var(--issm-adm-section)] font-bold text-[var(--issm-ink)]">
+                  Advanced analytics
+                </p>
+                <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
+                  Growth trend, stage aging, objectives and communication health
+                </p>
+              </div>
+              <span className="text-[12px] font-semibold text-[var(--issm-navy)] group-open:hidden">
+                Show
+              </span>
+              <span className="hidden text-[12px] font-semibold text-[var(--issm-navy)] group-open:inline">
+                Hide
+              </span>
+            </div>
+          </summary>
+          <div className="space-y-6 border-t border-[var(--issm-line)] px-4 py-4">
+            {showPipelineOverview &&
+            !deferSecondaryCharts &&
+            !intelligenceUnavailable &&
+            intelligence?.growthTrend?.complete !== false ? (
+              <DashboardSection
+                title="Admissions Growth Trend"
+                description={`${intelligence.growthTrend.dateRangeLabel} · separate event dates per series — not cohort conversion.`}
+              >
+                <GrowthTrendChart
+                  points={intelligence.growthTrend.points}
+                  granularity={intelligence.growthTrend.granularity}
+                  dateRangeLabel={intelligence.growthTrend.dateRangeLabel}
+                  complete
+                />
+              </DashboardSection>
+            ) : null}
+
+            {!deferSecondaryCharts &&
+            !intelligenceUnavailable &&
+            intelligence?.stageAging?.rows?.length ? (
+              <DashboardSection
+                title="Admission Bottleneck & Application Age"
+                description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
+              >
+                <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-4">
+                  <StageAgingChart
+                    rows={intelligence.stageAging.rows}
+                    note={intelligence.stageAging.note}
+                    truncated={intelligence.stageAging.truncated}
+                    sampledApplicationCount={intelligence.stageAging.sampledApplicationCount}
+                    eligibleApplicationCount={intelligence.stageAging.eligibleApplicationCount}
+                  />
+                </div>
+              </DashboardSection>
+            ) : null}
+
+            <DashboardSection
+              title="Admissions objectives"
+              description="Target vs achievement when configured · stock health ratios otherwise."
+            >
+              <BusinessObjectives
+                kpis={kpis}
+                queues={queues}
+                canManageSetup={canManageSetup || canManageTeam || isAdmin || isManager}
+              />
+            </DashboardSection>
+
+            {!intelligenceUnavailable && intelligence?.communicationHealth?.available ? (
+              <CommunicationHealthCard
+                pending={intelligence.communicationHealth.emailJobsPending}
+                failed={intelligence.communicationHealth.emailJobsFailedRecent}
+                href={intelligence.communicationHealth.href}
+              />
+            ) : null}
+          </div>
+        </details>
       ) : null}
 
       {/* Keep string anchors used by foundation tests */}
-      <span className="sr-only">Today&apos;s priorities</span>
+      <span className="sr-only">{"Today's Action Center"}</span>
+      <span className="sr-only">{"Today's priorities"}</span>
     </div>
   );
 }
