@@ -68,7 +68,7 @@ export function AdmissionsFilterBar({
   return (
     <div
       className={cn(
-        "grid w-full min-w-0 grid-cols-1 items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/70 p-2.5 sm:flex sm:flex-wrap",
+        "grid w-full min-w-0 max-w-full grid-cols-1 items-end gap-2 overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/70 p-2.5 max-[1024px]:[contain:inline-size] sm:flex sm:flex-wrap",
         className,
       )}
     >

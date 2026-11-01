@@ -28,6 +28,10 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+function toLoadFailureMessage(error: unknown, fallback: string) {
+  return isAppError(error) ? error.safeMessage : fallback;
+}
+
 export default async function AdmissionsWorkQueuePage({
   searchParams,
 }: {
@@ -36,6 +40,8 @@ export default async function AdmissionsWorkQueuePage({
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
+
+  // Schema soft-coerces unknown filter values to safe defaults (never throws on bad URLs).
   const query = admissionWorkQueueQuerySchema.parse({
     scope: first(params.scope),
     bucket: first(params.bucket),
@@ -45,6 +51,7 @@ export default async function AdmissionsWorkQueuePage({
     status: first(params.status),
     date: first(params.date),
   });
+
   const followUpType = (first(params.followUpType) ?? "").trim().toUpperCase();
   const commandFilters = parseCommandCenterFilters(params);
   const suppressions = commandCenterListSuppressions(commandFilters);
@@ -52,6 +59,8 @@ export default async function AdmissionsWorkQueuePage({
   const effectiveQuery = { ...query, scope };
 
   let loadError: string | undefined;
+  let accessDenied: string | undefined;
+  let secondaryError: string | undefined;
   let items: Awaited<ReturnType<typeof getWorkQueue>> = [];
   let counts: Awaited<ReturnType<typeof getWorkQueueCounts>> = {
     TODAY: 0,
@@ -75,8 +84,9 @@ export default async function AdmissionsWorkQueuePage({
       const programmeId = drill && suppressions.leadProgramme ? "" : query.programmeId;
       const counsellorId = drill && suppressions.leadAssignee ? "" : query.counsellorId;
       const scopedQuery = { ...effectiveQuery, programmeId, counsellorId };
-      const supabase = await createAuthenticatedServerClient();
-      const [rows, bucketCounts, staff, awaiting, programmeRows] = await Promise.all([
+
+      // Core queue must succeed or fail as a unit — never substitute empty rows for a failure.
+      const [rows, bucketCounts] = await Promise.all([
         getWorkQueue(scopedQuery, leadIds),
         getWorkQueueCounts(
           scope,
@@ -88,6 +98,13 @@ export default async function AdmissionsWorkQueuePage({
           },
           leadIds,
         ),
+      ]);
+      items = rows;
+      counts = bucketCounts;
+
+      // Secondary panels: surface their own failure without wiping a successful queue.
+      const supabase = await createAuthenticatedServerClient();
+      const secondaryResults = await Promise.allSettled([
         ctx.canManageLeadOps ? listAssignableLeadStaff() : Promise.resolve([]),
         listLeadsAwaitingFirstContact(scope),
         supabase
@@ -97,16 +114,53 @@ export default async function AdmissionsWorkQueuePage({
           .eq("status", "ACTIVE")
           .order("code"),
       ]);
-      items = rows;
-      counts = bucketCounts;
-      staffOptions = staff;
-      awaitingFirstContact = {
-        ...awaiting,
-        items: retainAllowedIds(awaiting.items, (item) => item.id, leadIds),
-      };
-      programmes = (programmeRows.data ?? []) as typeof programmes;
+
+      const [staffResult, awaitingResult, programmeResult] = secondaryResults;
+
+      if (staffResult.status === "fulfilled") {
+        staffOptions = staffResult.value;
+      } else {
+        secondaryError = toLoadFailureMessage(
+          staffResult.reason,
+          "Team filter options could not be loaded.",
+        );
+      }
+
+      if (awaitingResult.status === "fulfilled") {
+        awaitingFirstContact = {
+          ...awaitingResult.value,
+          items: retainAllowedIds(awaitingResult.value.items, (item) => item.id, leadIds),
+        };
+      } else {
+        secondaryError =
+          secondaryError ??
+          toLoadFailureMessage(
+            awaitingResult.reason,
+            "Awaiting first-contact leads could not be loaded.",
+          );
+      }
+
+      if (programmeResult.status === "fulfilled") {
+        if (programmeResult.value.error) {
+          secondaryError =
+            secondaryError ?? "Programme filter options could not be loaded.";
+        } else {
+          programmes = (programmeResult.value.data ?? []) as typeof programmes;
+        }
+      } else {
+        secondaryError =
+          secondaryError ??
+          toLoadFailureMessage(
+            programmeResult.reason,
+            "Programme filter options could not be loaded.",
+          );
+      }
     } catch (error) {
-      loadError = isAppError(error) ? error.safeMessage : "Work queue could not be loaded.";
+      if (isAppError(error) && error.code === "FORBIDDEN") {
+        accessDenied = error.safeMessage;
+      } else {
+        loadError = toLoadFailureMessage(error, "Work queue could not be loaded.");
+      }
     }
   }
 
@@ -143,6 +197,8 @@ export default async function AdmissionsWorkQueuePage({
         canManageLeadOps={ctx.canManageLeadOps}
         configured={configured}
         loadError={loadError}
+        accessDenied={accessDenied}
+        secondaryError={secondaryError}
         roleLabel={roleLabel}
       />
     </>
