@@ -51,7 +51,8 @@ describe("admissions lead CRM workspace UI contract", () => {
 
   it("provides header quick actions, channel logging and a mobile sticky bar", () => {
     expect(workspace).toContain("logLeadChannelInitiationAction");
-    expect(workspace).toContain("https://wa.me/");
+    expect(workspace).toContain("whatsappHref");
+    expect(workspace).toContain("telHref");
     expect(workspace).toContain("mailto:");
     expect(workspace).toContain("Open Email");
     expect(workspace).toContain("Open WhatsApp");
@@ -60,6 +61,8 @@ describe("admissions lead CRM workspace UI contract", () => {
     expect(workspace).toContain("Not Applied");
     expect(workspace).toContain("Admission Outcome");
     expect(workspace).toContain("Not Confirmed");
+    expect(workspace).toContain("LeadAdmissionJourneyPreview");
+    expect(workspace).toContain("LeadCommunicationComposerShell");
   });
 
   it("reuses the merged timeline aggregation with filters and load-more paging", () => {
