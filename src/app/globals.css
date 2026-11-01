@@ -567,10 +567,16 @@ body:has(.issm-shell-admissions) {
 
 .issm-shell-admissions {
   width: 100%;
-  max-width: 100%;
+  max-width: 100vw;
   overflow-x: clip;
   grid-template-columns: 232px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
+}
+
+.issm-shell-admissions .issm-main {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] {
@@ -583,6 +589,13 @@ body:has(.issm-shell-admissions) {
   padding: 12px 14px;
   font-size: var(--issm-adm-body);
   line-height: 1.45;
+  overflow-x: clip;
+}
+
+.issm-shell-admissions .issm-table-wrap {
+  max-width: 100%;
+  min-width: 0;
+  contain: inline-size;
 }
 
 /* Sidebar is viewport-fixed. Sections open one at a time, so the nav does not scroll. */
@@ -1559,6 +1572,11 @@ textarea:not(:disabled) {
 
 /* Prompt 03 + integration QA — Admissions mobile bottom navigation.
    Single mobile nav system: hide shell hamburger/drawer while bottom nav is active. */
+.issm-adm-frame-with-mobile-nav {
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
 .issm-adm-mobile-bottom-nav {
   display: none;
 }

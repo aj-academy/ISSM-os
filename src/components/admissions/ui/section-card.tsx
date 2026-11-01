@@ -103,7 +103,7 @@ export function AdmissionsDataTable({
       ) : null}
       <div
         className={cn(
-          "issm-table-wrap min-w-0 max-w-full overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)] max-[1024px]:[contain:inline-size]",
+          "issm-table-wrap min-w-0 max-w-full overflow-x-auto rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)] [contain:inline-size]",
           cards && "hidden min-[1025px]:block",
           stickyHeader && "issm-adm-table-sticky max-h-[min(70vh,40rem)] overflow-y-auto",
           className,
@@ -111,7 +111,7 @@ export function AdmissionsDataTable({
       >
       <table
         className={cn(
-          "w-full min-w-[640px] border-collapse text-left text-[12px] leading-snug",
+          "w-full min-w-[640px] max-w-none border-collapse text-left text-[12px] leading-snug",
           "[&_th]:whitespace-nowrap [&_th]:px-2.5 [&_th]:py-2 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-[var(--issm-muted)]",
           "[&_td]:px-2.5 [&_td]:py-2 [&_td]:align-middle [&_td]:text-[var(--issm-ink)]",
           "[&_tbody_tr]:border-t [&_tbody_tr]:border-[var(--issm-line)]",

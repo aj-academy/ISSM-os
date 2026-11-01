@@ -50,9 +50,11 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(appShell).toContain("issm-side-user");
     expect(appShell).toContain("{userName}");
     expect(appShell).toContain("{roleLabel}");
-    expect(appShell).toContain("academicAdminChrome || admissionsShell");
     expect(appShell).toContain("placementsCollapsed");
     expect(appShell).toContain("<SignOutButton");
+    // Admissions sign-out lives in embedded AdmissionsSidebar footer; ops chrome keeps side-user SignOut.
+    expect(appShell).toContain("academicAdminChrome ? (");
+    expect(appShell).toContain("AdmissionsSidebar");
     // Topbar Sign out is suppressed for Admissions (sidebar-only).
     expect(appShell).toContain("{!admissionsShell ? (");
   });

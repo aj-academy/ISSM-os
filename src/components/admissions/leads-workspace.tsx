@@ -821,8 +821,8 @@ export function AdmissionsLeadsWorkspace({
           />
         ) : (
           <>
-            {/* Desktop / tablet table */}
-            <div className="hidden md:block">
+            {/* Desktop table — keep tablet/phone on premium cards to avoid page-level overflow */}
+            <div className="hidden min-[1025px]:block">
               <AdmissionsDataTable stickyHeader>
                 <thead>
                   <tr>
@@ -1066,8 +1066,8 @@ export function AdmissionsLeadsWorkspace({
               </AdmissionsDataTable>
             </div>
 
-            {/* Mobile cards — dedicated CRM cards, not a compressed table */}
-            <div className="space-y-3 md:hidden">
+            {/* Mobile / tablet cards — dedicated CRM cards, not a compressed table */}
+            <div className="space-y-3 min-[1025px]:hidden">
               {leads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);

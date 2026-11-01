@@ -9,6 +9,10 @@ export type ModuleLoginRole =
   | "FACULTY"
   | "STUDENT"
   | "ADMISSIONS_ADMIN"
+  | "ADMISSIONS_MANAGER"
+  | "COUNSELLOR"
+  | "APPLICATION_REVIEWER"
+  | "PANEL_MEMBER"
   | "PLACEMENT_COORDINATOR";
 
 /**

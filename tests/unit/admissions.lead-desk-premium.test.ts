@@ -41,7 +41,7 @@ describe("admissions premium Lead Desk", () => {
   it("ships dedicated mobile cards with View and Call priority", () => {
     expect(workspace).toContain('layout="mobile-priority"');
     expect(workspace).toContain("Open Profile");
-    expect(workspace).toContain("md:hidden");
+    expect(workspace).toContain("min-[1025px]:hidden");
     expect(workspace).toContain("Next follow-up:");
   });
 
