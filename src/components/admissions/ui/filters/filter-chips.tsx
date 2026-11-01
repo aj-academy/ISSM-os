@@ -16,12 +16,14 @@ export function AdmissionsFilterChips({
   chips,
   countLabel,
   onReset,
+  resetLabel = "Reset",
   className,
   maxVisible = 6,
 }: {
   chips: AdmissionsFilterChip[];
   countLabel?: string;
   onReset?: () => void;
+  resetLabel?: string;
   className?: string;
   maxVisible?: number;
 }) {
@@ -63,7 +65,7 @@ export function AdmissionsFilterChips({
           className="issm-adm-focus-ring text-[12px] font-semibold text-[var(--issm-navy)] underline"
           onClick={onReset}
         >
-          Reset
+          {resetLabel}
         </button>
       ) : null}
     </div>

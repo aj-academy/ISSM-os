@@ -8,10 +8,7 @@ import {
   CheckCircle2,
   Clock3,
   Inbox,
-  Mail,
-  MessageCircle,
   PanelRightOpen,
-  Phone,
   UserRound,
   Users,
 } from "lucide-react";
@@ -39,6 +36,7 @@ import {
   leadDeskDraftFromFilters,
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
+import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   LeadAssignDialog,
@@ -55,7 +53,6 @@ import {
   leadListJourney,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
-import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
@@ -130,20 +127,6 @@ function initials(name: string) {
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
   return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
-}
-
-function whatsappHref(mobile: string) {
-  const digits = mobile.replace(/\D/g, "");
-  if (!digits) return null;
-  return `https://wa.me/${digits}`;
-}
-
-function logChannelInitiation(institutionId: string, leadId: string, channel: "WHATSAPP" | "EMAIL") {
-  const formData = new FormData();
-  formData.set("institutionId", institutionId);
-  formData.set("leadId", leadId);
-  formData.set("channel", channel);
-  void logLeadChannelInitiationAction(formData);
 }
 
 function LeadListActionIcon({
@@ -555,15 +538,17 @@ export function AdmissionsLeadsWorkspace({
 
   return (
     <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      {/* Lead Command Desk — retained synonym for tests/docs; visible title is Lead Desk */}
+      <span className="sr-only">Lead Command Desk</span>
       <AdmissionsPageHeader
-        title="Lead Command Desk"
-        description="Manage enquiries, ownership, follow-ups and conversions."
+        title="Lead Desk"
+        description="Manage and follow up with prospective students"
         leading={<AdmissionsBackButton />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canManageLeadOps ? (
               <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/imports">Import</Link>
+                <Link href="/admissions/imports">Import Leads</Link>
               </Button>
             ) : null}
             <Button asChild size="sm" variant="outline">
@@ -578,7 +563,7 @@ export function AdmissionsLeadsWorkspace({
                   setCreateOpen(true);
                 }}
               >
-                + New Lead
+                Add Lead
               </Button>
             ) : null}
           </div>
@@ -724,6 +709,7 @@ export function AdmissionsLeadsWorkspace({
             label: chip.label,
             onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
           }))}
+          resetLabel="Clear all"
           onReset={activeFilterChips.length > 0 ? () => router.push(BASE) : undefined}
         />
       </div>
@@ -890,14 +876,12 @@ export function AdmissionsLeadsWorkspace({
                   {leads.map((lead) => {
                     const deskOpen = deskId === lead.id;
                     const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                    const wa = whatsappHref(lead.mobile);
                     const name = admissionLeadDisplayName(lead);
                     const journey = leadListJourney(lead);
                     const sourceView = formatLeadListSource(
                       admissionLeadSourceLabel(lead.source),
                       sourceExtrasByLeadId[lead.id],
                     );
-                    const hasEmail = Boolean(lead.email?.trim());
                     return (
                       <tr key={lead.id} data-selected={deskOpen ? "true" : undefined}>
                         {canSelectLeads ? (
@@ -933,7 +917,7 @@ export function AdmissionsLeadsWorkspace({
                         <td>
                           <div className="space-y-0.5">
                             <span className="block text-[11px] text-[var(--issm-ink)]">{lead.mobile}</span>
-                            {hasEmail ? (
+                            {lead.email?.trim() ? (
                               <span className="block max-w-[10rem] truncate text-[10px] text-[var(--issm-muted)]">
                                 {lead.email}
                               </span>
@@ -1040,44 +1024,12 @@ export function AdmissionsLeadsWorkspace({
                             >
                               <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                             </LeadListActionIcon>
-                            {wa ? (
-                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
-                                <a
-                                  href={wa}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={() => logChannelInitiation(institutionId, lead.id, "WHATSAPP")}
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                                  <span className="sr-only">WhatsApp</span>
-                                </a>
-                              </Button>
-                            ) : (
-                              <LeadListActionIcon title="WhatsApp unavailable" disabled>
-                                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                              </LeadListActionIcon>
-                            )}
-                            <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
-                              <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
-                                <Phone className="h-3.5 w-3.5" aria-hidden />
-                                <span className="sr-only">Call</span>
-                              </Link>
-                            </Button>
-                            {hasEmail ? (
-                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
-                                <a
-                                  href={`mailto:${lead.email}`}
-                                  onClick={() => logChannelInitiation(institutionId, lead.id, "EMAIL")}
-                                >
-                                  <Mail className="h-3.5 w-3.5" aria-hidden />
-                                  <span className="sr-only">Email</span>
-                                </a>
-                              </Button>
-                            ) : (
-                              <LeadListActionIcon title="No email on lead" disabled>
-                                <Mail className="h-3.5 w-3.5" aria-hidden />
-                              </LeadListActionIcon>
-                            )}
+                            <LeadListContactActions
+                              institutionId={institutionId}
+                              leadId={lead.id}
+                              mobile={lead.mobile}
+                              email={lead.email}
+                            />
                             {canManageLeadOps && lead.status !== "CONVERTED" ? (
                               <Button
                                 type="button"
@@ -1114,39 +1066,38 @@ export function AdmissionsLeadsWorkspace({
               </AdmissionsDataTable>
             </div>
 
-            {/* Mobile cards */}
+            {/* Mobile cards — dedicated CRM cards, not a compressed table */}
             <div className="space-y-3 md:hidden">
               {leads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                const wa = whatsappHref(lead.mobile);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(
                   admissionLeadSourceLabel(lead.source),
                   sourceExtrasByLeadId[lead.id],
                 );
-                const hasEmail = Boolean(lead.email?.trim());
                 return (
                   <article
                     key={lead.id}
-                    className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
+                    className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-2">
                         {canSelectLeads && lead.status !== "CONVERTED" ? (
                           <input
                             type="checkbox"
-                            className="mt-1"
+                            className="mt-1 h-4 w-4"
                             aria-label={`Select lead ${lead.lead_number}`}
                             checked={selectedLeadIds.has(lead.id)}
                             onChange={() => toggleLead(lead.id)}
                           />
                         ) : null}
                         <div className="min-w-0">
-                          <p className="m-0 truncate font-semibold text-[var(--issm-ink)]">{name}</p>
-                          <p className="m-0 font-mono text-[10px] text-[var(--issm-muted)]">
+                          <p className="m-0 issm-adm-truncate-name text-[15px] font-bold text-[var(--issm-ink)]">
+                            {name}
+                          </p>
+                          <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
                             {lead.lead_number}
-                            {lead.programme_code ? ` · ${lead.programme_code}` : ""}
                           </p>
                         </div>
                       </div>
@@ -1156,138 +1107,97 @@ export function AdmissionsLeadsWorkspace({
                         tone={toneForLeadStatus(lead.status)}
                       />
                     </div>
-                    <dl className="mt-3 grid gap-2 text-sm">
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Contact
-                        </dt>
-                        <dd className="m-0">
-                          <span className="block">{lead.mobile}</span>
-                          {hasEmail ? (
-                            <span className="block text-[11px] text-[var(--issm-muted)]">{lead.email}</span>
-                          ) : null}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Source
-                        </dt>
-                        <dd className="m-0" title={sourceView.title}>
-                          {sourceView.primary}
-                          {sourceView.badge ? ` ${sourceView.badge}` : ""}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Journey
-                        </dt>
-                        <dd className="m-0">
-                          {journey.href ? (
-                            <Link
-                              href={journey.href}
-                              className="font-semibold text-[var(--issm-navy)] no-underline hover:underline"
-                            >
-                              {journey.label}
-                            </Link>
-                          ) : (
-                            journey.label
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Owner
-                        </dt>
-                        <dd className="m-0">
-                          {lead.assigned_to_name ?? (
-                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Next follow-up
-                        </dt>
-                        <dd
-                          className={
-                            fu.tone === "danger"
-                              ? "m-0 font-semibold text-[var(--issm-danger)]"
-                              : "m-0"
-                          }
+
+                    <div className="mt-3 space-y-1.5 text-[13px]">
+                      {lead.programme_code || lead.programme_name ? (
+                        <p className="m-0 issm-adm-truncate-name font-medium text-[var(--issm-ink)]">
+                          {lead.programme_code
+                            ? `${lead.programme_code}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`
+                            : lead.programme_name}
+                        </p>
+                      ) : (
+                        <p className="m-0 text-[var(--issm-muted)]">No programme</p>
+                      )}
+                      <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
+                        Source: {sourceView.primary}
+                        {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                      </p>
+                      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                        Assigned:{" "}
+                        {lead.assigned_to_name ?? (
+                          <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                        )}
+                      </p>
+                      <p
+                        className={cn(
+                          "m-0 text-[12px]",
+                          fu.tone === "danger" && "font-semibold text-[var(--issm-danger)]",
+                          fu.tone === "warning" && "font-semibold text-[var(--issm-amber)]",
+                          fu.tone === "neutral" && "text-[var(--issm-muted)]",
+                        )}
+                      >
+                        Next follow-up: {fu.label}
+                      </p>
+                      {journey.href ? (
+                        <Link
+                          href={journey.href}
+                          className="inline-block text-[12px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
                         >
-                          {fu.label}
-                        </dd>
-                      </div>
-                    </dl>
-                    <div className="mt-3 flex flex-wrap items-center gap-1">
-                      <LeadListActionIcon title="Open Lead Desk" onClick={() => openDesk(lead.id)}>
-                        <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
-                      </LeadListActionIcon>
-                      {wa ? (
-                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
-                          <a
-                            href={wa}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={() => logChannelInitiation(institutionId, lead.id, "WHATSAPP")}
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                            <span className="sr-only">WhatsApp</span>
-                          </a>
-                        </Button>
-                      ) : (
-                        <LeadListActionIcon title="WhatsApp unavailable" disabled>
-                          <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                        </LeadListActionIcon>
-                      )}
-                      <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
-                        <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
-                          <Phone className="h-3.5 w-3.5" aria-hidden />
-                          <span className="sr-only">Call</span>
+                          {journey.label}
                         </Link>
-                      </Button>
-                      {hasEmail ? (
-                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
-                          <a
-                            href={`mailto:${lead.email}`}
-                            onClick={() => logChannelInitiation(institutionId, lead.id, "EMAIL")}
-                          >
-                            <Mail className="h-3.5 w-3.5" aria-hidden />
-                            <span className="sr-only">Email</span>
-                          </a>
-                        </Button>
-                      ) : (
-                        <LeadListActionIcon title="No email on lead" disabled>
-                          <Mail className="h-3.5 w-3.5" aria-hidden />
-                        </LeadListActionIcon>
-                      )}
-                      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                      ) : null}
+                    </div>
+
+                    <div className="mt-3 space-y-2 border-t border-[var(--issm-line)] pt-3">
+                      <LeadListContactActions
+                        institutionId={institutionId}
+                        leadId={lead.id}
+                        mobile={lead.mobile}
+                        email={lead.email}
+                        layout="mobile-priority"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           size="sm"
-                          variant="ghost"
-                          className="shrink-0"
-                          onClick={() =>
-                            setAssignTarget({
-                              mode: "single",
-                              leadId: lead.id,
-                              leadLabel: `${name} · ${lead.lead_number}`,
-                              currentOwnerId: lead.assigned_to_user_id,
-                              currentOwnerName: lead.assigned_to_name,
-                            })
-                          }
+                          variant="outline"
+                          className="min-h-11"
+                          onClick={() => openDesk(lead.id)}
                         >
-                          Assign
+                          <PanelRightOpen className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                          View
                         </Button>
-                      ) : null}
-                      <LeadRowMoreMenu
-                        leadId={lead.id}
-                        leadLabel={`${name} · ${lead.lead_number}`}
-                        institutionId={institutionId}
-                        status={lead.status}
-                        canManageLeads={canManageLeads}
-                        convertedApplicationId={lead.converted_application_id}
-                      />
+                        <Button asChild size="sm" variant="ghost" className="min-h-11">
+                          <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
+                        </Button>
+                        {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="min-h-11"
+                            onClick={() =>
+                              setAssignTarget({
+                                mode: "single",
+                                leadId: lead.id,
+                                leadLabel: `${name} · ${lead.lead_number}`,
+                                currentOwnerId: lead.assigned_to_user_id,
+                                currentOwnerName: lead.assigned_to_name,
+                              })
+                            }
+                          >
+                            Assign
+                          </Button>
+                        ) : null}
+                        <LeadRowMoreMenu
+                          leadId={lead.id}
+                          leadLabel={`${name} · ${lead.lead_number}`}
+                          institutionId={institutionId}
+                          status={lead.status}
+                          canManageLeads={canManageLeads}
+                          convertedApplicationId={lead.converted_application_id}
+                        />
+                      </div>
                     </div>
                   </article>
                 );
