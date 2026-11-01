@@ -1,8 +1,18 @@
 export { AdmissionsStatusBadge, toneForLeadStatus, toneForApplicationStatus, toneForOfferStatus, toneForInterviewStatus, toneForConfirmationStatus, toneForHandoverStatus } from "./status-badge";
 export type { AdmissionsStatusTone } from "./status-badge";
+export {
+  ADMISSIONS_STATUS_KINDS,
+  AdmissionsStatusKindBadge,
+  labelForStatusKind,
+  toneForStatusKind,
+} from "./status-kind";
+export type { AdmissionsStatusKind } from "./status-kind";
 export { AdmissionsPageHeader } from "./page-header";
 export { AdmissionsBackButton } from "./back-button";
 export { AdmissionsStatCard, AdmissionsMetricCard } from "./stat-card";
+export { AdmissionsSummaryCard } from "./summary-card";
+export { AdmissionsActionCard } from "./action-card";
+export { AdmissionsKpiGrid, AdmissionsFormGrid } from "./kpi-grid";
 export { AdmissionsEmptyState, AdmissionsErrorState, AdmissionsLoadingState } from "./empty-state";
 export {
   AdmissionsSkeleton,
@@ -17,6 +27,9 @@ export {
 export { AdmissionsSectionCard, AdmissionsFilterBar, AdmissionsDataTable } from "./section-card";
 export { AdmissionsTabs } from "./tabs";
 export type { AdmissionsTabItem } from "./tabs";
+export { AdmissionsBreadcrumbs } from "./breadcrumbs";
+export type { AdmissionsBreadcrumbItem } from "./breadcrumbs";
+export { AdmissionsFilterPanel } from "./filter-panel";
 export { AdmissionsLifecycleStepper } from "./lifecycle-stepper";
 export type { LifecycleStage, LifecycleStageState } from "./lifecycle-stepper";
 export { AdmissionsApplicationProgress } from "./application-progress";
@@ -30,4 +43,6 @@ export {
 } from "./field";
 export { AdmissionsDialogHeader, AdmissionsDialogActions } from "./dialog-chrome";
 export { AdmissionsModal } from "./modal";
+export { AdmissionsConfirmDialog } from "./confirm-dialog";
+export { AdmissionsLoadingButton } from "./loading-button";
 export { ADMISSIONS_BUTTON_HIERARCHY } from "./button-hierarchy";

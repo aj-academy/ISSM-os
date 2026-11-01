@@ -224,7 +224,7 @@ describe("PWA manifest", () => {
     expect(value.display).toBe("standalone");
     expect(value.start_url).toBe("/");
     expect(value.scope).toBe("/");
-    expect(value.theme_color).toBe("#283068");
+    expect(value.theme_color).toBe("#18265B");
     expect(value.background_color).toBe("#ffffff");
     expect(value.start_url?.startsWith(value.scope ?? "/")).toBe(true);
     expect(value.icons?.map((icon) => icon.src)).toEqual([
