@@ -58,6 +58,8 @@ describe("admissions premium design system — primitives", () => {
     expect(index).toContain("AdmissionsKpiGrid");
     expect(index).toContain("AdmissionsFormGrid");
     expect(index).toContain("AdmissionsFilterPanel");
+    expect(index).toContain("AdmissionsFilterTrigger");
+    expect(index).toContain("AdmissionsFilterDateRange");
     expect(index).toContain("AdmissionsBreadcrumbs");
     expect(index).toContain("AdmissionsConfirmDialog");
     expect(index).toContain("AdmissionsStatusKindBadge");

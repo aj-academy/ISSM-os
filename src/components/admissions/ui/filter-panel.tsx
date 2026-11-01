@@ -18,8 +18,12 @@ export function AdmissionsFilterPanel({
   children,
   onReset,
   onApply,
+  onCancel,
   resetLabel = "Reset",
-  applyLabel = "Apply",
+  applyLabel = "Apply filters",
+  cancelLabel = "Cancel",
+  /** Desktop: popover (default) or right-side drawer for complex filter sets. */
+  desktopVariant = "popover",
   className,
 }: {
   open: boolean;
@@ -29,14 +33,24 @@ export function AdmissionsFilterPanel({
   children: ReactNode;
   onReset?: () => void;
   onApply?: () => void;
+  /** Discard draft and close without applying. Defaults to onClose. */
+  onCancel?: () => void;
   resetLabel?: string;
   applyLabel?: string;
+  cancelLabel?: string;
+  desktopVariant?: "popover" | "drawer";
   className?: string;
 }) {
+  const handleCancel = onCancel ?? onClose;
   const titleId = useId();
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
+  const cancelRef = useRef(handleCancel);
+
+  useEffect(() => {
+    cancelRef.current = handleCancel;
+  }, [handleCancel]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +66,7 @@ export function AdmissionsFilterPanel({
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        cancelRef.current();
       }
     }
     window.addEventListener("keydown", onKey);
@@ -61,7 +75,7 @@ export function AdmissionsFilterPanel({
       window.removeEventListener("keydown", onKey);
       previouslyFocused.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -81,7 +95,9 @@ export function AdmissionsFilterPanel({
         aria-describedby={description ? descId : undefined}
         className={cn(
           "issm-adm-filter-panel absolute inset-x-0 bottom-0 flex max-h-[min(92dvh,40rem)] w-full flex-col rounded-t-[16px] border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow)]",
-          "sm:inset-auto sm:right-4 sm:top-20 sm:bottom-auto sm:max-h-[min(80vh,36rem)] sm:w-[min(100%,24rem)] sm:rounded-[var(--issm-radius)]",
+          desktopVariant === "drawer"
+            ? "sm:inset-y-0 sm:right-0 sm:left-auto sm:max-h-none sm:w-[min(100%,22rem)] sm:rounded-none sm:border-y-0 sm:border-r-0"
+            : "sm:inset-auto sm:right-4 sm:top-20 sm:bottom-auto sm:max-h-[min(80vh,36rem)] sm:w-[min(100%,24rem)] sm:rounded-[var(--issm-radius)]",
           className,
         )}
       >
@@ -101,7 +117,7 @@ export function AdmissionsFilterPanel({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancel}
             aria-label="Close"
             className="issm-adm-focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] text-[var(--issm-navy)]"
           >
@@ -113,8 +129,11 @@ export function AdmissionsFilterPanel({
           className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3"
           style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
         >
+          <Button type="button" variant="ghost" size="sm" onClick={handleCancel}>
+            {cancelLabel}
+          </Button>
           {onReset ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onReset}>
+            <Button type="button" variant="outline" size="sm" onClick={onReset}>
               {resetLabel}
             </Button>
           ) : null}

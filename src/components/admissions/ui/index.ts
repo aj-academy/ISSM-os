@@ -30,6 +30,22 @@ export type { AdmissionsTabItem } from "./tabs";
 export { AdmissionsBreadcrumbs } from "./breadcrumbs";
 export type { AdmissionsBreadcrumbItem } from "./breadcrumbs";
 export { AdmissionsFilterPanel } from "./filter-panel";
+export {
+  AdmissionsFilterTrigger,
+  AdmissionsFilterSection,
+  AdmissionsFilterSelect,
+  AdmissionsFilterSearchableSelect,
+  AdmissionsFilterMultiSelect,
+  AdmissionsFilterDateRange,
+  AdmissionsFilterChips,
+  AdmissionsFilterSearch,
+  useFilterDraft,
+} from "./filters";
+export type {
+  AdmissionsFilterOption,
+  AdmissionsFilterDateRangeValue,
+  AdmissionsFilterChip,
+} from "./filters";
 export { AdmissionsLifecycleStepper } from "./lifecycle-stepper";
 export type { LifecycleStage, LifecycleStageState } from "./lifecycle-stepper";
 export { AdmissionsApplicationProgress } from "./application-progress";
