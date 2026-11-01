@@ -70,10 +70,10 @@ describe("admissions premium Lead Profile", () => {
     expect(workspace).toContain("Overdue");
   });
 
-  it("preserves timeline paging and Source Intelligence wiring", () => {
+  it("preserves timeline paging and lifts sticky contact actions above bottom nav", () => {
     expect(workspace).toContain("Load more");
     expect(workspace).toContain("ACTIVITY_PAGE_SIZE = 30");
     expect(workspace).toContain("SourceIntelligenceCard");
-    expect(workspace).toContain("safe-area-inset-bottom");
+    expect(workspace).toContain("issm-adm-lead-sticky-actions");
   });
 });

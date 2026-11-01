@@ -76,7 +76,7 @@ describe("admissions premium navigation model", () => {
 });
 
 describe("admissions premium navigation components", () => {
-  it("exports reusable nav primitives and soft-wires mobile chrome without editing issm-app-shell", () => {
+  it("wires premium desktop sidebar in shell and mobile nav only through AdmissionsAppFrame", () => {
     const index = read("src/components/admissions/nav/index.ts");
     const chrome = read("src/components/layout/admissions-chrome.tsx");
     const shell = read("src/components/layout/issm-app-shell.tsx");
@@ -86,8 +86,9 @@ describe("admissions premium navigation components", () => {
     expect(index).toContain("AdmissionsInstitutionContext");
     expect(chrome).toContain("AdmissionsMobileNavigation");
     expect(chrome).toContain("issm-adm-frame-with-mobile-nav");
+    expect(shell).toContain("AdmissionsSidebar");
+    expect(shell).toContain("embedded");
     expect(shell).not.toContain("AdmissionsMobileBottomNav");
-    expect(shell).not.toContain("issm-adm-premium-sidebar");
   });
 
   it("marks active destinations accessibly and restores focus on drawer close", () => {
@@ -108,11 +109,14 @@ describe("admissions premium navigation components", () => {
     expect(institution).not.toContain("institution_id");
   });
 
-  it("adds safe-area aware bottom navigation CSS without rewriting Wave 0 topbar selectors", () => {
+  it("adds safe-area bottom nav CSS and suppresses duplicate shell mobile drawer", () => {
     const css = read("src/app/globals.css");
     expect(css).toContain(".issm-adm-mobile-bottom-nav");
     expect(css).toContain("safe-area-inset-bottom");
-    expect(css).not.toContain("issm-topbar-institution");
+    expect(css).toContain(".issm-adm-lead-sticky-actions");
+    expect(css).toContain(
+      '.issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-nav-toggle',
+    );
   });
 
   it("surfaces navigation preview inside the gated design-system showcase", () => {

@@ -1557,7 +1557,8 @@ textarea:not(:disabled) {
 }
 
 
-/* Prompt 03 - Admissions mobile bottom navigation (additive; Wave 0 topbar CSS untouched). */
+/* Prompt 03 + integration QA — Admissions mobile bottom navigation.
+   Single mobile nav system: hide shell hamburger/drawer while bottom nav is active. */
 .issm-adm-mobile-bottom-nav {
   display: none;
 }
@@ -1567,13 +1568,23 @@ textarea:not(:disabled) {
     padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 4.75rem));
   }
 
+  /* One mobile navigation: bottom nav + More drawer only (no shell hamburger). */
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-nav-toggle {
+    display: none !important;
+  }
+
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions[data-nav-open="true"] .issm-sidebar,
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions[data-nav-open="true"] .issm-nav-backdrop {
+    display: none !important;
+  }
+
   .issm-adm-mobile-bottom-nav {
     display: block;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 40;
+    z-index: 50;
     border-top: 1px solid var(--issm-line);
     background: rgba(255, 255, 255, 0.97);
     backdrop-filter: blur(8px);
@@ -1582,10 +1593,25 @@ textarea:not(:disabled) {
     padding-right: max(8px, env(safe-area-inset-right));
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
+
+  /* Lead Profile contact sheet sits above bottom navigation, not on top of it. */
+  .issm-adm-lead-sticky-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: max(4.75rem, calc(env(safe-area-inset-bottom) + 3.75rem));
+    z-index: 40;
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+  }
 }
 
 @media (min-width: 1025px) {
   .issm-adm-mobile-bottom-nav {
+    display: none !important;
+  }
+
+  .issm-adm-lead-sticky-actions {
     display: none !important;
   }
 }

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
+import { AdmissionsSidebar } from "@/components/admissions/nav/admissions-sidebar";
 import { AcademicsSidebarScrollRegion } from "@/components/layout/academics-sidebar-scroll";
 import { ModuleSwitcher } from "@/components/layout/module-switcher";
 import {
@@ -529,7 +530,7 @@ function IssmAppShellInner({
         {admissionsShell ? (
           <button
             type="button"
-            className="issm-sidebar-collapse"
+            className="issm-sidebar-collapse issm-adm-shell-collapse"
             onClick={toggleSidebarCollapsed}
             aria-pressed={effectiveCollapsed}
             aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -585,50 +586,58 @@ function IssmAppShellInner({
               />
             </Suspense>
           </AcademicsSidebarScrollRegion>
+        ) : admissionsShell ? (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <Suspense fallback={null}>
+              <AdmissionsSidebar
+                embedded
+                links={sidebarLinks}
+                current={sidebarCurrent}
+                userName={userName}
+                roleLabel={roleLabel}
+                institutionLabel={resolvedInstitutionLabel}
+                institutionShortName={resolvedInstitutionShortName}
+                previewCollapsed={effectiveCollapsed && !drawerExpanded}
+                onNavigate={closeNav}
+                footer={
+                  <div className="mt-2">
+                    <SignOutButton compact={effectiveCollapsed && !drawerExpanded} />
+                  </div>
+                }
+              />
+            </Suspense>
+          </div>
         ) : (
-          <div
-            className={
-              admissionsShell
-                ? "min-h-0 flex-1 overflow-hidden"
-                : "min-h-0 flex-1 overflow-auto scrollbar-hidden"
-            }
-          >
+          <div className="min-h-0 flex-1 overflow-auto scrollbar-hidden">
             <Suspense fallback={null}>
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={placementsNavCollapsed || (effectiveCollapsed && !drawerExpanded)}
-                accordionGroups={admissionsShell || placementsShell}
-                exclusiveGroups={admissionsShell}
+                collapsed={placementsNavCollapsed}
+                accordionGroups={placementsShell}
                 onNavigate={closeNav}
               />
             </Suspense>
           </div>
         )}
-        <div className="issm-side-user">
-          {!drawerExpanded && (placementsCollapsed || academicsCollapsed) ? null : effectiveCollapsed &&
-            !drawerExpanded ? (
-            <b className="text-[10px]" title={`${userName} · ${roleLabel}`}>
-              {userName.slice(0, 1).toUpperCase()}
-            </b>
-          ) : (
-            <>
-              <b className="block truncate text-[11px]">{userName}</b>
-              <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
-              {institutionText ? (
-                <small className="mb-2 block truncate text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
-              ) : null}
-            </>
-          )}
-          {academicAdminChrome || admissionsShell ? (
-            <SignOutButton
-              compact={
-                (!drawerExpanded && (placementsCollapsed || academicsCollapsed)) ||
-                (admissionsShell && effectiveCollapsed && !drawerExpanded)
-              }
-            />
-          ) : null}
-        </div>
+        {admissionsShell ? null : (
+          <div className="issm-side-user">
+            {!drawerExpanded && (placementsCollapsed || academicsCollapsed) ? null : (
+              <>
+                <b className="block truncate text-[11px]">{userName}</b>
+                <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
+                {institutionText ? (
+                  <small className="mb-2 block truncate text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
+                ) : null}
+              </>
+            )}
+            {academicAdminChrome ? (
+              <SignOutButton
+                compact={!drawerExpanded && (placementsCollapsed || academicsCollapsed)}
+              />
+            ) : null}
+          </div>
+        )}
       </aside>
       <div className="issm-main min-w-0">
         {academicAdminChrome && showCampusViewingBadge && indicatorName ? (

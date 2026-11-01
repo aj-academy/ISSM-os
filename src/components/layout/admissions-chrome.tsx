@@ -123,9 +123,9 @@ export function AdmissionsAppFrame({
           {children}
         </IssmAppShell>
         {/*
-          Prompt 03 soft integration: role-aware mobile bottom nav + More drawer.
-          Does not replace IssmAppShell / Wave 0 topbar (PR #302). Desktop sidebar
-          remains IssmSidebarNav until a dedicated shell cutover after Wave 0 merges.
+          Integration cutover: mobile bottom nav + More drawer is the only Admissions
+          mobile navigation. Shell hamburger/drawer is suppressed via CSS under this frame.
+          Desktop AdmissionsSidebar is embedded inside IssmAppShell.
         */}
         <Suspense fallback={null}>
           <AdmissionsMobileNavigation

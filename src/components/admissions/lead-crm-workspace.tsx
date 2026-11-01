@@ -1584,6 +1584,13 @@ export function LeadCrmWorkspace({
   const nextActionOverdue = nextActionAt ? new Date(nextActionAt).getTime() < nowMs : false;
 
   const moreItems: Array<{ key: string; label: string; onSelect?: () => void; href?: string }> = [];
+  if (canLogCall) {
+    moreItems.push({
+      key: "log-call",
+      label: "Log Call outcome",
+      onSelect: () => setModal({ kind: "call" }),
+    });
+  }
   if (canCreateTask) {
     moreItems.push({ key: "task", label: "Create Task", onSelect: () => setModal({ kind: "task" }) });
   }
@@ -1634,7 +1641,7 @@ export function LeadCrmWorkspace({
     "flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold no-underline";
 
   return (
-    <div className="space-y-4 pb-24 lg:pb-0">
+    <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-0">
       {/* ------------------------------------------------------------------ */}
       {/* Compact header                                                     */}
       {/* ------------------------------------------------------------------ */}
@@ -2491,7 +2498,7 @@ export function LeadCrmWorkspace({
       {/* ------------------------------------------------------------------ */}
       <nav
         aria-label="Quick actions"
-        className="fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-1 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.08)] lg:hidden"
+        className="issm-adm-lead-sticky-actions flex items-stretch gap-1 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] p-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] lg:hidden"
       >
         {callHref ? (
           <a
@@ -2563,17 +2570,6 @@ export function LeadCrmWorkspace({
           >
             <CalendarPlus className="h-5 w-5" aria-hidden />
             Follow-up
-          </button>
-        ) : null}
-        {canLogCall ? (
-          <button
-            type="button"
-            className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
-            onClick={() => setModal({ kind: "call" })}
-            title="Log call outcome after dialling"
-          >
-            <Phone className="h-5 w-5" aria-hidden />
-            Log Call
           </button>
         ) : null}
       </nav>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
@@ -31,6 +31,8 @@ export function AdmissionsSidebar({
   onNavigate,
   className,
   previewCollapsed,
+  embedded = false,
+  footer,
 }: {
   links: NavLink[];
   current: string;
@@ -40,8 +42,11 @@ export function AdmissionsSidebar({
   institutionShortName?: string | null;
   onNavigate?: () => void;
   className?: string;
-  /** Controlled collapse for showcase / tests. */
+  /** Controlled collapse for showcase / tests / shell sync. */
   previewCollapsed?: boolean;
+  /** Render as a panel inside IssmAppShell aside (no nested aside element). */
+  embedded?: boolean;
+  footer?: ReactNode;
 }) {
   const pathname = usePathname() || "/admissions/dashboard";
   const searchParams = useSearchParams();
@@ -91,41 +96,61 @@ export function AdmissionsSidebar({
     });
   }
 
+  const Root = embedded ? "div" : "aside";
+
   return (
-    <aside
+    <Root
       className={cn(
-        "issm-adm-premium-sidebar flex h-full flex-col border-r border-[var(--issm-line)] bg-[var(--issm-surface)]",
-        collapsed ? "w-[72px]" : "w-[256px]",
+        "issm-adm-premium-sidebar flex h-full min-h-0 flex-col bg-[var(--issm-surface)]",
+        embedded
+          ? "w-full border-0"
+          : cn(
+              "border-r border-[var(--issm-line)]",
+              collapsed ? "w-[72px]" : "w-[256px]",
+            ),
         className,
       )}
       data-collapsed={collapsed ? "true" : "false"}
       aria-label="Admissions navigation"
     >
-      <div className={cn("flex items-center gap-2 border-b border-[var(--issm-line)] p-3", collapsed && "justify-center")}>
-        <IssmLogo variant="sidebar" className="h-8 w-auto max-w-[120px] shrink-0" />
-        {!collapsed ? (
-          <div className="min-w-0">
-            <p className="m-0 truncate text-[13px] font-bold text-[var(--issm-navy)]">Admissions</p>
-            <p className="m-0 truncate text-[10px] text-[var(--issm-muted)]">ISSM College OS</p>
+      {!embedded ? (
+        <>
+          <div
+            className={cn(
+              "flex items-center gap-2 border-b border-[var(--issm-line)] p-3",
+              collapsed && "justify-center",
+            )}
+          >
+            <IssmLogo variant="sidebar" className="h-8 w-auto max-w-[120px] shrink-0" />
+            {!collapsed ? (
+              <div className="min-w-0">
+                <p className="m-0 truncate text-[13px] font-bold text-[var(--issm-navy)]">Admissions</p>
+                <p className="m-0 truncate text-[10px] text-[var(--issm-muted)]">ISSM College OS</p>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-
-      <div className={cn("flex items-center border-b border-[var(--issm-line)] px-2 py-1.5", collapsed ? "justify-center" : "justify-end")}>
-        <button
-          type="button"
-          className="issm-adm-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] text-[var(--issm-muted)] hover:border-[var(--issm-brand)] hover:text-[var(--issm-navy)]"
-          aria-pressed={collapsed}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          onClick={toggleCollapsed}
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="h-4 w-4" aria-hidden />
-          ) : (
-            <PanelLeftClose className="h-4 w-4" aria-hidden />
-          )}
-        </button>
-      </div>
+          <div
+            className={cn(
+              "flex items-center border-b border-[var(--issm-line)] px-2 py-1.5",
+              collapsed ? "justify-center" : "justify-end",
+            )}
+          >
+            <button
+              type="button"
+              className="issm-adm-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] text-[var(--issm-muted)] hover:border-[var(--issm-brand)] hover:text-[var(--issm-navy)]"
+              aria-pressed={collapsed}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={toggleCollapsed}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="h-4 w-4" aria-hidden />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" aria-hidden />
+              )}
+            </button>
+          </div>
+        </>
+      ) : null}
 
       <nav className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2 scrollbar-hidden">
         {groups.map((group) => (
@@ -170,7 +195,8 @@ export function AdmissionsSidebar({
           institutionShortName={institutionShortName}
           compact={collapsed}
         />
+        {footer}
       </div>
-    </aside>
+    </Root>
   );
 }
