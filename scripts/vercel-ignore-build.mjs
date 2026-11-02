@@ -4,9 +4,10 @@
  * Exit 0 = skip deployment; exit 1 = build.
  *
  * Policy: keep production `main` builds, and allow preview builds only for the
- * active Admissions UI reconstruction branch (and its PR commits) plus the
- * Mobile + PWA integration branch while VERCEL_ENV is preview. All other
- * branches remain ignored so we do not broadly re-enable every feature preview.
+ * active Admissions UI reconstruction branch (and its PR commits), the
+ * Mobile + PWA integration branch, and the Next.js security hotfix branch
+ * while VERCEL_ENV is preview. All other branches remain ignored so we do
+ * not broadly re-enable every feature preview.
  *
  * See docs/VERCEL_ENVIRONMENTS.md (previews historically disabled).
  */
@@ -22,4 +23,7 @@ const approvedBranch =
 const integrationPreview =
   vercelEnv === "preview" && ref === "integration/pre-handover-mobile-pwa";
 
-process.exit(approvedBranch || integrationPreview ? 1 : 0);
+const securityPreview =
+  vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
+
+process.exit(approvedBranch || integrationPreview || securityPreview ? 1 : 0);
