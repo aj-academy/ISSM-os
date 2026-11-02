@@ -16,12 +16,12 @@ QA project: `wfjfqrhrvfxhtehipnwv` (Production `ulfpefapjpglqrqbmgxp` refused)
 | Installed Next.js | **16.4.3** (lockfile + `node_modules`) |
 | Conflicts | None material; premium tokens/nav/filters/desk/profile preserved |
 
-## PR #310 CI (pre-push state)
+## PR #310 CI
 
-- Remote head at report start: `4d9ab2a3`
-- Required `quality` job **FAILED** on `admissions.leads.ui.test.ts` expecting `md:hidden` after cutover to `min-[1025px]:hidden`
-- Local fix applied; unit contracts green (42 tests in CI-critical set)
-- Push of security merge + CI fix required before reporting CI PASS
+- Previous failing head: `4d9ab2a3` (`md:hidden` unit contract)
+- Current head: `36ea5a65` (includes main #305 merge `e6d7a9b7` + Gate 2 CI/diagnostics)
+- Required `quality` job: **PASS** (run `41496626949`, ~7m58s) — lint, typecheck, unit tests, SQL guards, build, secret scan
+- Vercel preview: ignored/canceled by project ignore step (expected)
 
 ## QA authentication
 
