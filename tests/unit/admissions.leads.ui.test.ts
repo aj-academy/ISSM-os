@@ -60,7 +60,7 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("formatLeadListSource");
     expect(workspace).toContain("stickyHeader");
     expect(workspace).toContain("No leads match these filters");
-    expect(workspace).toContain("md:hidden");
+    expect(workspace).toContain("min-[1025px]:hidden");
     expect(contactActions).toContain("WhatsApp");
     expect(workspace).not.toMatch(/title="Call"\s*>\s*Call\s*</);
     expect(workspace).not.toMatch(/title="WhatsApp"\s*>\s*WhatsApp\s*</);
