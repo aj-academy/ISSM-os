@@ -457,6 +457,8 @@ export type AdmissionApplication = {
   applicant_id: string;
   admission_program_offering_id: string;
   awarding_university_id: string | null;
+  /** Operational campus stamp for academics handover; optional at intake. */
+  campus_id?: string | null;
   application_number: string;
   status: AdmissionApplicationStatus;
   application_channel?: AdmissionApplicationChannel | null;
@@ -1874,6 +1876,8 @@ export type AdmissionConfirmation = {
   applicant_id: string;
   admission_program_offering_id: string;
   awarding_university_id: string | null;
+  /** Academic destination campus stamp for handover; not a staff permission boundary. */
+  campus_id?: string | null;
   selection_decision_id: string;
   accepted_offer_id: string;
   admission_number: string;

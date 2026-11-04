@@ -31,11 +31,23 @@ describe("assessment campus visibility migration", () => {
   });
 
   it("keeps null-campus and institution checks on the shared helper", () => {
+    // Historical assessment migration used operational campus visibility.
     expect(migration).toContain("public.operational_row_campus_visible(application.campus_id)");
     expect(migration).toContain(
       "application.institution_id = public.current_app_user_institution_id()",
     );
     expect(migration).toContain("public.is_admissions_applications_reader()");
+    // PR #301 retargets the helper to institution-wide Admissions visibility.
+    const followOn = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261101140000_admissions_institution_wide_operational_visibility.sql",
+      ),
+      "utf8",
+    );
+    expect(followOn).toMatch(
+      /admissions_application_visible_to_current_user[\s\S]*admissions_operational_row_visible\(application\.campus_id\)/,
+    );
   });
 
   it("does not grant the helper to anon or public", () => {

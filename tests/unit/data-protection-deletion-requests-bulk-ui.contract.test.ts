@@ -7,6 +7,7 @@ function read(file: string) {
 }
 
 const staffUi = read("src/components/admissions/deletion-requests-workspace.tsx");
+const staffPage = read("src/app/(protected)/admissions/deletion-requests/page.tsx");
 const gsaUi = read("src/components/super-admin/data-protection-requests-workspace.tsx");
 
 describe("bulk deletion review UI contracts", () => {
@@ -23,6 +24,14 @@ describe("bulk deletion review UI contracts", () => {
     expect(staffUi).toContain("createDeletionRequestBatchAction");
     expect(staffUi).toContain("createDeletionRequestAction");
     expect(staffUi).toContain("disabled={!selectable}");
+  });
+
+  it("falls back to flat Phase-2 lead list when date groups RPC is missing", () => {
+    expect(staffPage).toContain("flatLeads");
+    expect(staffUi).toContain("useFlatLeadList");
+    expect(staffUi).toContain("DeletedLeadRowsTable");
+    expect(staffUi).toContain("leadsSectionUnavailable");
+    expect(staffUi).toMatch(/leadsSectionUnavailable[\s\S]*No soft-deleted leads/);
   });
 
   it("exposes Super Admin batch list and mixed decision controls", () => {

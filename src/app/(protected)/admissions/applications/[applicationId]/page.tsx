@@ -211,12 +211,7 @@ export default async function AdmissionsApplicationDetailPage({
     throw error;
   }
 
-  let campusLabel = "";
-  try {
-    campusLabel = (await getOperationalCampus()).name;
-  } catch {
-    campusLabel = "";
-  }
+  const campusLabel = (await getOperationalCampus())?.name ?? "";
 
   try {
     const linkedLead = await getLeadByConvertedApplicationId(applicationId);

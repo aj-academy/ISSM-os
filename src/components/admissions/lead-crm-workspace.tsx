@@ -1010,7 +1010,6 @@ function ConvertModal({
     openOfferings.length === 0 ||
     !offeringId ||
     Boolean(universityConfigError) ||
-    !resolvedUniversityId ||
     emailMissing ||
     (mode === "EXISTING" && matchingApplicants.length === 0);
   const convertBlockReason =
@@ -1020,9 +1019,7 @@ function ConvertModal({
         ? "Select a programme offering to continue."
         : universityConfigError
           ? universityConfigError
-          : !resolvedUniversityId
-            ? "Select an awarding university to continue."
-            : emailMissing
+          : emailMissing
               ? "Email is required to create a new applicant."
               : mode === "EXISTING" && matchingApplicants.length === 0
                 ? "No matching applicant found. Switch to Create new applicant."
@@ -1092,7 +1089,6 @@ function ConvertModal({
         <AdmissionsField
           id="crm-convert-university"
           label="Awarding University"
-          required
           className="sm:col-span-2"
         >
           {universityConfigError ? (
@@ -1121,13 +1117,12 @@ function ConvertModal({
             <select
               id="crm-convert-university"
               name="awardingUniversityId"
-              required
               value={resolvedUniversityId}
               onChange={(event) => setAwardingUniversityId(event.target.value)}
               className={admissionsControlClassName}
             >
-              <option value="" disabled>
-                Select awarding university
+              <option value="">
+                Optional — assign at confirmation
               </option>
               {universityOptions.map((university) => (
                 <option

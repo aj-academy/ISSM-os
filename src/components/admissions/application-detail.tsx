@@ -1026,6 +1026,11 @@ export function AdmissionsApplicationDetail({
                 panel={confirmationPanel}
                 canManage={canManageConfirmations}
                 awardingUniversityName={application.awarding_university_name}
+                awardingUniversityId={application.awarding_university_id}
+                offeringUniversities={offeringUniversities}
+                canSetAwardingUniversity={
+                  canChangeAwardingUniversity || canManageConfirmations
+                }
                 programmeName={application.programme_name}
                 intakeName={application.intake_name}
                 offerNumber={

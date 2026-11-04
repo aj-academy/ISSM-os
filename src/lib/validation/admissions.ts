@@ -497,6 +497,18 @@ export const admissionApplicationAwardingUniversitySchema = z
   })
   .strict();
 
+export const academicsEditConfirmedAwardingUniversitySchema = z
+  .object({
+    confirmationId: z.string().uuid("Select a valid confirmation."),
+    awardingUniversityId: z.string().uuid("Select a valid awarding university."),
+    reason: z
+      .string()
+      .trim()
+      .min(10, "Provide at least 10 characters explaining this change."),
+    clientRequestId: z.string().trim().max(80).optional().nullable(),
+  })
+  .strict();
+
 export const admissionApplicationIdSchema = z
   .object({
     id: z.string().uuid("Select a valid application."),
@@ -729,13 +741,6 @@ export const admissionLeadConvertSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (!value.awardingUniversityId) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["awardingUniversityId"],
-        message: "Select an awarding university for this programme offering.",
-      });
-    }
     if (value.mode === "EXISTING" && !value.applicantId) {
       ctx.addIssue({
         code: "custom",

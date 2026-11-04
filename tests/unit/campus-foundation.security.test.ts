@@ -273,6 +273,7 @@ describe("campus foundation security", () => {
     expect(shell).toContain("CampusViewingBadge");
     expect(shell).toContain('data-testid="campus-indicator"');
     expect(shell).toContain('module !== "PLACEMENTS"');
+    expect(shell).toContain('module !== "ADMISSIONS"');
     expect(selector).toContain("Viewing:");
     expect(selector).toContain("Select a campus");
     expect(functionBody(selector, "export function CampusViewingBadge")).not.toContain(
@@ -281,8 +282,10 @@ describe("campus foundation security", () => {
     expect(read("src/server/actions/campus-view.ts")).toContain("requireGlobalSuperAdmin");
     const admissionsLayout = read("src/app/(protected)/admissions/layout.tsx");
     const admissionsFrame = read("src/components/layout/admissions-chrome.tsx");
-    expect(admissionsLayout).toContain("loadDashboardCampusView");
-    expect(admissionsFrame).toContain("campusView={campusView}");
+    // Admissions is institution-wide: do not load campus Viewing chrome.
+    expect(admissionsLayout).not.toContain("loadDashboardCampusView");
+    expect(admissionsLayout).not.toContain("campusView=");
+    expect(admissionsFrame).toContain("campusView = null");
     expect(adminLayout).not.toContain("CampusSelector");
     expect(academicsUi).toContain("Campus is assigned automatically from your campus.");
     // Admissions Add Staff copy also covers Auth SMTP fail-closed messaging.

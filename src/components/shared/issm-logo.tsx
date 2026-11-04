@@ -15,12 +15,13 @@ export function IssmLogo({
   variant?: "sidebar" | "login";
 }) {
   // Horizontal lockup: keep intrinsic proportions (never stretch/crop).
-  const width = variant === "login" ? 220 : 120;
+  // Sidebar width matches CSS `.issm-brand-logo` so Next serves an adequate bitmap.
+  const width = variant === "login" ? 220 : 132;
   const height = Math.round(width * ASPECT);
   return (
     <Image
       src={ISSM_LOGO_PUBLIC_PATH}
-      alt="ISSM Business School"
+      alt="ISSM College OS"
       width={width}
       height={height}
       className={cn("h-auto w-auto max-w-full object-contain", className)}

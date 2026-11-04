@@ -8,7 +8,6 @@ import {
   admissionsRoleLabel,
   getAdmissionsDashboardContext,
 } from "@/server/services/admissions/memberships";
-import { loadDashboardCampusView } from "@/server/services/campuses/access";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +18,8 @@ export const dynamic = "force-dynamic";
  * - Route pages override topbar metadata via `<ShellPageChrome />` (from main).
  * - `AdmissionsAppFrame` keeps pathname-derived sidebar highlighting and
  *   shell-less print/letter surfaces (from the command-center redesign).
+ * - Campus Viewing is intentionally not loaded: Admissions is institution-wide;
+ *   awarding university is a destination attribute selected at confirmation.
  */
 export default async function AdmissionsLayout({ children }: { children: ReactNode }) {
   const fallback = await guardAdmissionsStaffRoute();
@@ -40,7 +41,6 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   }
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
-  const campusView = await loadDashboardCampusView(roleLabel).catch(() => null);
 
   return (
     <AdmissionsAppFrame
@@ -50,7 +50,6 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
       modules={modules}
       institutionLabel={institutionLabel}
       institutionShortName={institutionShortName}
-      campusView={campusView}
     >
       {children}
     </AdmissionsAppFrame>

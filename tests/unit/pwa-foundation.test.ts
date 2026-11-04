@@ -586,7 +586,8 @@ describe("production build compatibility", () => {
     expect(worker).not.toMatch(/^import /m);
     const layout = readSource("src/app/layout.tsx");
     expect(layout).toContain("<PwaRegister />");
-    expect(layout).toContain('url: "/issm-logo.png"');
+    expect(layout).toContain('url: "/icons/icon-192.png"');
+    expect(layout).toContain('themeColor: "#283068"');
     expect(layout).toContain("antialiased");
   });
 });

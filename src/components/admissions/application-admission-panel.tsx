@@ -11,6 +11,10 @@ import {
   type AdmissionsConfirmationActionResult,
 } from "@/server/actions/admissions-confirmations";
 import {
+  setApplicationAwardingUniversityAction,
+  type AdmissionsAwardingUniversityActionResult,
+} from "@/server/actions/admissions-awarding-universities";
+import {
   ADMISSION_CONFIRMATION_STATUS_LABELS,
   ADMISSION_ELIGIBILITY_REVIEW_STATUS_LABELS,
   ADMISSION_OFFER_STATUS_LABELS,
@@ -37,6 +41,9 @@ export function ApplicationAdmissionPanel({
   panel,
   canManage,
   awardingUniversityName,
+  awardingUniversityId,
+  offeringUniversities = [],
+  canSetAwardingUniversity = false,
   programmeName,
   intakeName,
   offerNumber,
@@ -46,6 +53,9 @@ export function ApplicationAdmissionPanel({
   panel: AdmissionApplicationConfirmationPanel;
   canManage: boolean;
   awardingUniversityName?: string | null;
+  awardingUniversityId?: string | null;
+  offeringUniversities?: Array<{ id: string; name: string; code: string }>;
+  canSetAwardingUniversity?: boolean;
   programmeName?: string | null;
   intakeName?: string | null;
   offerNumber?: string | null;
@@ -54,10 +64,19 @@ export function ApplicationAdmissionPanel({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ackUniversity, setAckUniversity] = useState(false);
+  const [selectedUniversityId, setSelectedUniversityId] = useState(
+    awardingUniversityId ?? "",
+  );
   const { readiness, confirmation, events, cancellationContext } = panel;
   const activeConfirmed = confirmation?.status === "CONFIRMED";
   const confirmedUniversity =
     confirmation?.snapshot_awarding_university_name ?? awardingUniversityName ?? null;
+  // Gate assign/confirm on the persisted application university only. Using the
+  // in-progress select value here unmounted the Save form as soon as an option
+  // was chosen, so the selection never reached the server.
+  const persistedUniversityId = awardingUniversityId || null;
+  const needsUniversityBeforeConfirm =
+    canManage && panel.canConfirm && !activeConfirmed && !persistedUniversityId;
 
   const refreshOnOk = async (
     action: (formData: FormData) => Promise<AdmissionsConfirmationActionResult>,
@@ -78,6 +97,25 @@ export function ApplicationAdmissionPanel({
   const [confirmResult, confirmAction, confirmPending] = useActionState(
     async (_prev: AdmissionsConfirmationActionResult | null, formData: FormData) =>
       refreshOnOk(confirmAdmissionAction, formData),
+    null,
+  );
+
+  const [univResult, univAction, univPending] = useActionState(
+    async (
+      _prev: AdmissionsAwardingUniversityActionResult | null,
+      formData: FormData,
+    ) => {
+      const result = await setApplicationAwardingUniversityAction(formData);
+      if (result.ok) {
+        setError(null);
+        setMessage(result.message);
+        router.refresh();
+      } else {
+        setMessage(null);
+        setError(result.message);
+      }
+      return result;
+    },
     null,
   );
 
@@ -242,7 +280,55 @@ export function ApplicationAdmissionPanel({
           </div>
         ) : null}
 
-        {canManage && panel.canConfirm ? (
+        {needsUniversityBeforeConfirm ? (
+          <form action={univAction} className="space-y-3 rounded border border-amber-200 bg-amber-50/40 p-3">
+            <input type="hidden" name="institutionId" value={institutionId} />
+            <input type="hidden" name="applicationId" value={applicationId} />
+            <p className="text-sm font-semibold text-amber-900">Assign awarding university</p>
+            <p className="m-0 text-xs text-amber-900/80">
+              Confirmation requires an authorized awarding university for this programme offering.
+            </p>
+            {offeringUniversities.length === 0 ? (
+              <p className="m-0 text-sm text-amber-900">
+                No ACTIVE awarding universities are mapped to this offering. Configure them in
+                Admissions Setup first.
+              </p>
+            ) : (
+              <label className="block text-xs font-semibold uppercase">
+                Awarding University
+                <select
+                  name="awardingUniversityId"
+                  required
+                  value={selectedUniversityId}
+                  onChange={(event) => setSelectedUniversityId(event.target.value)}
+                  className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
+                >
+                  <option value="" disabled>
+                    Select awarding university
+                  </option>
+                  {offeringUniversities.map((university) => (
+                    <option key={university.id} value={university.id}>
+                      {university.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {univResult && !univResult.ok ? (
+              <p className="text-sm text-red-700" role="alert">
+                {univResult.message}
+              </p>
+            ) : null}
+            <Button
+              type="submit"
+              disabled={univPending || offeringUniversities.length === 0 || !canSetAwardingUniversity}
+            >
+              {univPending ? "Saving…" : "Save awarding university"}
+            </Button>
+          </form>
+        ) : null}
+
+        {canManage && panel.canConfirm && persistedUniversityId ? (
           <form action={confirmAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />

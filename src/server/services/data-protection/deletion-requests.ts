@@ -297,6 +297,53 @@ export async function cancelDeletionRequest(input: {
   mapMutationFailure(parsed);
 }
 
+export type StaffAdmissionsDeletionRequestsWorkspaceLoad = {
+  dateGroups: DeletedLeadDateGroupList;
+  myRequests: DeletionRequestList;
+  /** Phase-2 flat list when date-group RPC is missing but request history still works. */
+  flatLeads: StaffDeletedLeadList | null;
+};
+
+export async function loadStaffAdmissionsDeletionRequestsWorkspace(query: {
+  search?: string;
+  groupsLimit: number;
+  groupsOffset: number;
+  requestsLimit: number;
+  requestsOffset: number;
+}): Promise<StaffAdmissionsDeletionRequestsWorkspaceLoad> {
+  const [dateGroups, myRequests] = await Promise.all([
+    listDeletedLeadDateGroups({
+      search: query.search,
+      limit: query.groupsLimit,
+      offset: query.groupsOffset,
+    }),
+    listDeletionRequestsForDataProtection(
+      {
+        search: query.search,
+        limit: query.requestsLimit,
+        offset: query.requestsOffset,
+        sort: "requested_desc",
+      },
+      "staff",
+    ),
+  ]);
+
+  let flatLeads: StaffDeletedLeadList | null = null;
+  if (
+    dateGroups.code === "UNAVAILABLE" &&
+    myRequests.code !== "UNAVAILABLE" &&
+    myRequests.code !== "NOT_AUTHORIZED"
+  ) {
+    flatLeads = await listStaffDeletedLeadsForDeletionRequest({
+      search: query.search,
+      limit: query.groupsLimit,
+      offset: query.groupsOffset,
+    });
+  }
+
+  return { dateGroups, myRequests, flatLeads };
+}
+
 export async function listStaffDeletedLeadsForDeletionRequest(query: {
   search?: string;
   limit?: number;

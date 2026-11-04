@@ -202,53 +202,41 @@ beforeEach(() => {
 });
 
 describe("admissions campus application scope", () => {
-  it("does not return another campus or a null campus application to campus staff", async () => {
+  it("lists and loads applications institution-wide without campus filters", async () => {
     const { getApplication, listApplications } = await import(
       "@/server/services/admissions/applications"
     );
+    const apps = read("src/server/services/admissions/applications.ts");
+    expect(apps).not.toContain("rowsForCampus");
+    expect(apps).not.toMatch(/listApplications[\s\S]*?\.eq\("campus_id"/);
 
     h.client = {
       from() {
         return queryBuilder(applicationRow(APP_MUST, MUST));
       },
-      rpc: async (name: string) => {
-        h.rpcNames.push(name);
-        return { data: null, error: null };
-      },
-    };
-    await expect(getApplication(APP_MUST)).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-
-    h.client = {
-      from() {
-        return queryBuilder(applicationRow(APP_NULL, null));
-      },
       rpc: async () => ({ data: null, error: null }),
     };
-    await expect(getApplication(APP_NULL)).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
+    const mustApp = await getApplication(APP_MUST);
+    expect(mustApp.id).toBe(APP_MUST);
 
-    h.campusId = MUST;
+    h.failCampus = "validation";
     h.client = {
       from() {
         return queryBuilder(applicationRow(APP_ALU, ALU));
       },
       rpc: async () => ({ data: null, error: null }),
     };
-    await expect(getApplication(APP_ALU)).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
+    const aluApp = await getApplication(APP_ALU);
+    expect(aluApp.id).toBe(APP_ALU);
 
-    h.campusId = ALU;
+    h.failCampus = null;
     h.client = listClient([
       applicationRow(APP_ALU, ALU),
       applicationRow(APP_MUST, MUST),
       applicationRow(APP_NULL, null),
     ]);
     const listed = await listApplications({});
-    expect(listed.rows.map((row) => row.id)).toEqual([APP_ALU]);
+    expect(listed.rows.map((row) => row.id)).toEqual([APP_ALU, APP_MUST, APP_NULL]);
   });
 
   it("denies a client-supplied campus that is not the actor campus", async () => {
@@ -267,25 +255,33 @@ describe("admissions campus application scope", () => {
     expect(h.rpcNames).toEqual([]);
   });
 
-  it("fails closed when a global super admin has no selected campus", async () => {
+  it("does not require a selected campus for institution-wide application reads", async () => {
     const { getApplication } = await import("@/server/services/admissions/applications");
     h.failCampus = "validation";
-    await expect(getApplication(APP_ALU)).rejects.toMatchObject({
-      code: "VALIDATION_ERROR",
-      safeMessage: "Select a campus before continuing.",
-    });
+    h.client = {
+      from() {
+        return queryBuilder(applicationRow(APP_ALU, ALU));
+      },
+      rpc: async () => ({ data: null, error: null }),
+    };
+    await expect(getApplication(APP_ALU)).resolves.toMatchObject({ id: APP_ALU });
   });
 });
 
 describe("admissions campus confirmation and mapping", () => {
-  it("refuses confirmation when the application has no campus", async () => {
+  it("refuses confirmation when destination university is missing", async () => {
     const { confirmAdmission } = await import(
       "@/server/services/admissions/admission-confirmations"
     );
     h.client = {
       from(table: string) {
         if (table === "admission_applications") {
-          return queryBuilder({ id: APP_NULL, campus_id: null });
+          return queryBuilder({
+            id: APP_NULL,
+            campus_id: null,
+            awarding_university_id: null,
+            admission_program_offering_id: OFFERING,
+          });
         }
         return queryBuilder(null);
       },
@@ -298,9 +294,57 @@ describe("admissions campus confirmation and mapping", () => {
       confirmAdmission({ applicationId: APP_NULL, remarks: null }, INST),
     ).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      safeMessage: "CAMPUS_REQUIRED",
+      safeMessage:
+        "Select and confirm the awarding university before confirming admission.",
     });
     expect(h.rpcNames).not.toContain("confirm_admission");
+    expect(h.rpcNames).not.toContain("admissions_resolve_destination_campus");
+  });
+
+  it("resolves destination campus from academic mapping, never actor campus", async () => {
+    const { confirmAdmission } = await import(
+      "@/server/services/admissions/admission-confirmations"
+    );
+    h.failCampus = "validation";
+    h.campusId = ALU;
+    h.client = {
+      from(table: string) {
+        if (table === "admission_applications") {
+          return queryBuilder({
+            id: APP_NULL,
+            campus_id: null,
+            awarding_university_id: UNIVERSITY,
+            admission_program_offering_id: OFFERING,
+          });
+        }
+        return queryBuilder(null);
+      },
+      rpc: async (name: string, args?: Record<string, unknown>) => {
+        h.rpcNames.push(name);
+        if (name === "admissions_resolve_destination_campus") {
+          expect(args?.p_awarding_university_id).toBe(UNIVERSITY);
+          expect(args?.p_offering_id).toBe(OFFERING);
+          return { data: MUST, error: null };
+        }
+        return {
+          data: {
+            id: "99999999-9999-4999-8999-999999999999",
+            status: "CONFIRMED",
+            application_id: APP_NULL,
+            campus_id: MUST,
+          },
+          error: null,
+        };
+      },
+    };
+    const confirmation = await confirmAdmission(
+      { applicationId: APP_NULL, remarks: null },
+      INST,
+    );
+    expect(h.rpcNames).toContain("admissions_resolve_destination_campus");
+    expect(h.rpcNames).toContain("confirm_admission");
+    expect(confirmation.status).toBe("CONFIRMED");
+    expect(confirmation.campus_id).toBe(MUST);
   });
 
   it("denies a section whose campus does not match the mapping campus", async () => {
