@@ -37,6 +37,23 @@ describe("admissions CRM task contracts", () => {
     expect(service).toContain("canManageLeadOps");
   });
 
+  it("embeds leads via the composite admission_crm_tasks_lead_fkey for work-queue queries", () => {
+    // PostgREST relationship hint must match the migration constraint name
+    // (composite FK on lead_id, institution_id) — lead_id_fkey does not exist.
+    expect(migration).toContain("constraint admission_crm_tasks_lead_fkey");
+    expect(service).toContain("admission_leads!admission_crm_tasks_lead_fkey");
+    expect(service).toContain("listCrmTasksForWorkQueue");
+    expect(service).toContain("countCrmTasksForWorkQueue");
+    expect(service).not.toContain("admission_crm_tasks_lead_id_fkey");
+  });
+
+  it("counts work-queue tasks without the invalid mixed local/embedded or() filter", () => {
+    expect(service).not.toMatch(/\.or\(\s*["']lead_id\.is\.null,admission_leads\.deleted_at\.is\.null["']\s*\)/);
+    expect(service).toContain("isWorkQueueTaskLeadVisible");
+    expect(service).toContain('"orphan"');
+    expect(service).toContain('"active_lead"');
+  });
+
   it("wires create/update/status/reassign/complete/cancel server actions", () => {
     expect(actions).toContain("createCrmTaskAction");
     expect(actions).toContain("updateCrmTaskAction");

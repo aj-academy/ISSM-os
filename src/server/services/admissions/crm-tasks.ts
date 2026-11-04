@@ -114,8 +114,21 @@ const TASK_SELECT = `
 const TASK_WORK_QUEUE_SELECT = `
   *,
   users!admission_crm_tasks_assigned_to_user_id_fkey ( full_name, email ),
-  admission_leads!admission_crm_tasks_lead_id_fkey ( lead_number, first_name, middle_name, last_name, deleted_at )
+  admission_leads!admission_crm_tasks_lead_fkey ( lead_number, first_name, middle_name, last_name, deleted_at )
 `;
+
+/**
+ * PostgREST rejects mixing local + embedded columns in a single `.or(...)`
+ * (HTTP 400). Keep lead-less tasks and active-lead tasks via separate queries /
+ * in-memory filtering instead of a mixed local/embedded or-filter.
+ */
+function isWorkQueueTaskLeadVisible(row: Record<string, unknown>): boolean {
+  if (row.lead_id == null) return true;
+  const lead = one(
+    row.admission_leads as { deleted_at?: string | null } | { deleted_at?: string | null }[] | null,
+  );
+  return !lead?.deleted_at;
+}
 
 function mapTaskRow(row: Record<string, unknown>): AdmissionCrmTask {
   const assignee = one(
@@ -439,8 +452,7 @@ export async function listCrmTasksForWorkQueue(input: unknown, leadIds?: string[
   let request = supabase
     .from("admission_crm_tasks")
     .select(TASK_WORK_QUEUE_SELECT)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .or("lead_id.is.null,admission_leads.deleted_at.is.null");
+    .eq("institution_id", ctx.session.user.institution_id);
   if (leadIds && leadIds.length > 0) request = request.in("lead_id", [...new Set(leadIds)]);
 
   if (query.scope === "MY") {
@@ -490,7 +502,9 @@ export async function listCrmTasksForWorkQueue(input: unknown, leadIds?: string[
     });
     throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
-  return (data ?? []).map((row) => mapTaskRow(row as Record<string, unknown>));
+  return (data ?? [])
+    .filter((row) => isWorkQueueTaskLeadVisible(row as Record<string, unknown>))
+    .map((row) => mapTaskRow(row as Record<string, unknown>));
 }
 
 export async function countCrmTasksForWorkQueue(input: unknown, leadIds?: string[] | null): Promise<number> {
@@ -503,22 +517,6 @@ export async function countCrmTasksForWorkQueue(input: unknown, leadIds?: string
   if (leadIds && leadIds.length === 0) return 0;
   const supabase = await createAuthenticatedServerClient();
 
-  let request = supabase
-    .from("admission_crm_tasks")
-    .select("id, admission_leads!admission_crm_tasks_lead_id_fkey ( deleted_at )", {
-      count: "exact",
-      head: true,
-    })
-    .eq("institution_id", ctx.session.user.institution_id)
-    .or("lead_id.is.null,admission_leads.deleted_at.is.null");
-  if (leadIds && leadIds.length > 0) request = request.in("lead_id", [...new Set(leadIds)]);
-
-  if (query.scope === "MY") {
-    request = request.eq("assigned_to_user_id", ctx.session.user.id);
-  } else if (query.counsellorId) {
-    request = request.eq("assigned_to_user_id", query.counsellorId);
-  }
-
   const now = new Date();
   const startOfDay = (date: Date) =>
     new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -528,34 +526,66 @@ export async function countCrmTasksForWorkQueue(input: unknown, leadIds?: string
   const todayStart = startOfDay(targetDay).toISOString();
   const todayEnd = endOfDay(targetDay).toISOString();
 
-  if (query.bucket === "COMPLETED") {
-    request = request.eq("status", "COMPLETED");
-  } else if (query.bucket === "OVERDUE") {
-    request = request
-      .in("status", ["OPEN", "IN_PROGRESS"])
-      .not("due_at", "is", null)
-      .lt("due_at", now.toISOString());
-  } else if (query.bucket === "UPCOMING") {
-    request = request
-      .in("status", ["OPEN", "IN_PROGRESS"])
-      .not("due_at", "is", null)
-      .gt("due_at", todayEnd);
-  } else {
-    request = request
-      .in("status", ["OPEN", "IN_PROGRESS"])
-      .not("due_at", "is", null)
-      .gte("due_at", todayStart)
-      .lte("due_at", todayEnd);
+  type TaskCountBuilder = ReturnType<
+    Awaited<ReturnType<typeof createAuthenticatedServerClient>>["from"]
+  >;
+
+  function applyScopeAndBucket(request: TaskCountBuilder, mode: "orphan" | "active_lead") {
+    let next =
+      mode === "orphan"
+        ? request.select("id", { count: "exact", head: true }).is("lead_id", null)
+        : request
+            .select("id, admission_leads!admission_crm_tasks_lead_fkey!inner ( deleted_at )", {
+              count: "exact",
+              head: true,
+            })
+            .not("lead_id", "is", null)
+            .is("admission_leads.deleted_at", null);
+
+    next = next.eq("institution_id", ctx.session.user.institution_id);
+    if (leadIds && leadIds.length > 0) next = next.in("lead_id", [...new Set(leadIds)]);
+    if (query.scope === "MY") {
+      next = next.eq("assigned_to_user_id", ctx.session.user.id);
+    } else if (query.counsellorId) {
+      next = next.eq("assigned_to_user_id", query.counsellorId);
+    }
+
+    if (query.bucket === "COMPLETED") {
+      next = next.eq("status", "COMPLETED");
+    } else if (query.bucket === "OVERDUE") {
+      next = next
+        .in("status", ["OPEN", "IN_PROGRESS"])
+        .not("due_at", "is", null)
+        .lt("due_at", now.toISOString());
+    } else if (query.bucket === "UPCOMING") {
+      next = next
+        .in("status", ["OPEN", "IN_PROGRESS"])
+        .not("due_at", "is", null)
+        .gt("due_at", todayEnd);
+    } else {
+      next = next
+        .in("status", ["OPEN", "IN_PROGRESS"])
+        .not("due_at", "is", null)
+        .gte("due_at", todayStart)
+        .lte("due_at", todayEnd);
+    }
+    return next;
   }
 
-  const { count, error } = await request;
-  if (error) {
+  const [orphanRes, activeLeadRes] = await Promise.all([
+    applyScopeAndBucket(supabase.from("admission_crm_tasks"), "orphan"),
+    applyScopeAndBucket(supabase.from("admission_crm_tasks"), "active_lead"),
+  ]);
+
+  if (orphanRes.error || activeLeadRes.error) {
+    const error = orphanRes.error ?? activeLeadRes.error;
     logger.error("Admissions CRM task work-queue count failed", {
-      code: error.code ?? "UNKNOWN",
-      message: error.message,
-      details: error.details,
+      code: error?.code ?? "UNKNOWN",
+      message: error?.message,
+      details: error?.details,
+      status: orphanRes.error ? orphanRes.status : activeLeadRes.status,
     });
     throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
-  return count ?? 0;
+  return (orphanRes.count ?? 0) + (activeLeadRes.count ?? 0);
 }
