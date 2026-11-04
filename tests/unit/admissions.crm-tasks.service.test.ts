@@ -54,6 +54,19 @@ describe("admissions CRM task contracts", () => {
     expect(service).toContain('"active_lead"');
   });
 
+  it("documents Gate5 archive-exclusion dual-path contracts for non-empty queues", () => {
+    // List path: fetch then filter archived leads in memory (orphan lead_id null kept).
+    expect(service).toContain("isWorkQueueTaskLeadVisible");
+    expect(service).toContain(".filter((row) => isWorkQueueTaskLeadVisible");
+    // Count path: orphan head-count + active-lead !inner deleted_at IS NULL.
+    expect(service).toContain('.is("lead_id", null)');
+    expect(service).toContain("admission_crm_tasks_lead_fkey!inner");
+    expect(service).toContain('.is("admission_leads.deleted_at", null)');
+    // Regression risk if a future LIMIT/pagination is added before in-memory filter:
+    // page underfill. Current list query has no page limit in this service.
+    expect(service).not.toMatch(/listCrmTasksForWorkQueue[\s\S]{0,800}\.range\(/);
+  });
+
   it("wires create/update/status/reassign/complete/cancel server actions", () => {
     expect(actions).toContain("createCrmTaskAction");
     expect(actions).toContain("updateCrmTaskAction");
