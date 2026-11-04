@@ -4,10 +4,13 @@ Date: 2026-11-04
 Worktree: `D:\ISSM ADMISSION\ISSM-os-premium-integration-qa`  
 Branch: `integration/admissions-premium-ui-qa`  
 PR: https://github.com/aj-academy/ISSM-os/pull/310  
+STARTING_SHA: `03527340997c7d69c15fe1283a8a0be7e445b697`  
+FINAL_SHA: `0ad3b3763b4ff8349bae297a0cb6718045d09798`  
+LATEST_MAIN_SHA: `603674c93728719a4681e0b4fabf2eb6c00e2ed6`
 
 **QA_GATE_7_STATUS: PARTIAL**
 
-Committed Gate 5–7 QA tooling/docs/tests to PR #310. No QA DB mutations. No Vercel/Production changes. Merge still blocked pending Option A deploy isolation. Cross-institution tests planned, not executed.
+Committed Gate 5–7 QA tooling/docs/tests to PR #310 (`0ad3b376`). No QA DB mutations. No Vercel/Production changes. Merge still blocked pending Option A deploy isolation. Cross-institution tests planned, not executed.
 
 ## Officer fixture
 
