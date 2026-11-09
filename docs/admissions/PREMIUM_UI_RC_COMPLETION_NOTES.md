@@ -45,3 +45,13 @@ Environment for QA: `wfjfqrhrvfxhtehipnwv` only. Production `ulfpefapjpglqrqbmgx
 ## Performance notes
 
 Command Center already overlaps primary + secondary metric fetches (`dashboard-metrics.tsx`). Lead Profile now parallelizes timezone + WhatsApp capability with CRM satellite queries. Further P1 work needs measured traces on warm QA — not speculative rewrites.
+
+## Live test targeting (acceptance)
+
+| Suite family | Opt-in env | Notes |
+|--------------|------------|--------|
+| `*.live.test.ts` using `SECURITY_E2E_*` | `ISSM_LIVE_SECURITY_LAB=1` | Those users are **not** on admissions QA (`wfjfqrhrvfxhtehipnwv`); leftovers in `.env.identities.local` must not auto-run. |
+| Admissions attribution / R3–R4 live | `ISSM_LIVE_ADMISSIONS_DATA_LAB=1` | Needs a true service-role key with `institutions` grants; current QA secret returns `42501`. |
+
+Working authenticated QA logins (no password reset this cycle): `QA_GSA`, `QA_ADMISSIONS_MANAGER`, `QA_ADMISSIONS_OFFICER`.  
+**Blocked (invalid_credentials, user exists):** `QA_ADMISSIONS_ADMIN`, `QA_ACADEMICS_ADMIN` — owner-approved password repair required.
