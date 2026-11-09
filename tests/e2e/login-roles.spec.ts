@@ -39,17 +39,22 @@ test.describe("SMART LOGIN live authorization", () => {
   test.describe.configure({ mode: "serial" });
   test.setTimeout(120_000);
 
+  // Prefer DEV_* UI identities (known QA Auth winners) over SECURITY_E2E_* packs.
   const student = envCred(
-    ["SECURITY_E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_EMAIL"],
-    ["SECURITY_E2E_STUDENT_A_PASSWORD", "E2E_STUDENT_A_PASSWORD"],
+    ["DEV_ACADEMICS_STUDENT_EMAIL", "SECURITY_E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_EMAIL"],
+    ["DEV_ACADEMICS_STUDENT_PASSWORD", "SECURITY_E2E_STUDENT_A_PASSWORD", "E2E_STUDENT_A_PASSWORD"],
   );
   const faculty = envCred(
-    ["SECURITY_E2E_FACULTY_A_EMAIL", "E2E_FACULTY_A_EMAIL"],
-    ["SECURITY_E2E_FACULTY_A_PASSWORD", "E2E_FACULTY_A_PASSWORD"],
+    ["DEV_ACADEMICS_FACULTY_EMAIL", "SECURITY_E2E_FACULTY_A_EMAIL", "E2E_FACULTY_A_EMAIL"],
+    ["DEV_ACADEMICS_FACULTY_PASSWORD", "SECURITY_E2E_FACULTY_A_PASSWORD", "E2E_FACULTY_A_PASSWORD"],
   );
   const coordinator = envCred(
-    ["SECURITY_E2E_COORDINATOR_A_EMAIL", "E2E_COORDINATOR_A_EMAIL"],
-    ["SECURITY_E2E_COORDINATOR_A_PASSWORD", "E2E_COORDINATOR_A_PASSWORD"],
+    ["DEV_ACADEMICS_COORDINATOR_EMAIL", "SECURITY_E2E_COORDINATOR_A_EMAIL", "E2E_COORDINATOR_A_EMAIL"],
+    [
+      "DEV_ACADEMICS_COORDINATOR_PASSWORD",
+      "SECURITY_E2E_COORDINATOR_A_PASSWORD",
+      "E2E_COORDINATOR_A_PASSWORD",
+    ],
   );
   const inactive = envCred(
     ["SECURITY_E2E_INACTIVE_STUDENT_EMAIL", "E2E_INACTIVE_STUDENT_EMAIL"],
@@ -59,21 +64,13 @@ test.describe("SMART LOGIN live authorization", () => {
     ["DEV_ACADEMICS_ADMIN_EMAIL"],
     ["DEV_ACADEMICS_ADMIN_PASSWORD"],
   );
-  const academicsCoordinator = envCred(
-    ["DEV_ACADEMICS_COORDINATOR_EMAIL"],
-    ["DEV_ACADEMICS_COORDINATOR_PASSWORD"],
-  );
-  const academicsFaculty = envCred(
-    ["DEV_ACADEMICS_FACULTY_EMAIL"],
-    ["DEV_ACADEMICS_FACULTY_PASSWORD"],
-  );
-  const academicsStudent = envCred(
-    ["DEV_ACADEMICS_STUDENT_EMAIL"],
-    ["DEV_ACADEMICS_STUDENT_PASSWORD"],
-  );
   const admissionsAdmin = envCred(
     ["DEV_ADMISSIONS_ADMIN_EMAIL"],
     ["DEV_ADMISSIONS_ADMIN_PASSWORD"],
+  );
+  const admissionsOfficer = envCred(
+    ["DEV_ADMISSIONS_OFFICER_EMAIL"],
+    ["DEV_ADMISSIONS_OFFICER_PASSWORD"],
   );
   const placementsAdmin = envCred(
     ["DEV_PLACEMENTS_HEAD_EMAIL", "DEV_PLACEMENTS_ADMIN_EMAIL"],
@@ -84,30 +81,11 @@ test.describe("SMART LOGIN live authorization", () => {
     ["DEV_GSA_PASSWORD", "SECURITY_E2E_GSA_PASSWORD"],
   );
 
-  const configured = Boolean(
-    student.email &&
-      student.password &&
-      faculty.email &&
-      faculty.password &&
-      coordinator.email &&
-      coordinator.password &&
-      inactive.email &&
-      inactive.password &&
-      academicsAdmin.email &&
-      academicsAdmin.password &&
-      admissionsAdmin.email &&
-      admissionsAdmin.password &&
-      placementsAdmin.email &&
-      placementsAdmin.password,
-  );
-
-  test.skip(!configured, "DEV_* / SECURITY_E2E_* identities are not configured");
+  const hasCred = (c: { email: string; password: string }) => Boolean(c.email && c.password);
 
   test("SMART-03 student auto-lands on student workspace (no elevation)", async ({ page }) => {
-    await smartLogin(page, {
-      email: academicsStudent.email || student.email,
-      password: academicsStudent.password || student.password,
-    });
+    test.skip(!hasCred(student), "Student identity not configured");
+    await smartLogin(page, { email: student.email, password: student.password });
     await expect(page).toHaveURL(/\/academics\/student/, { timeout: 30_000 });
     await page.goto("/academics/admin");
     await expect(page).not.toHaveURL(/\/academics\/admin(?:\/|$)/);
@@ -115,24 +93,21 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-04 faculty auto-lands on faculty workspace", async ({ page }) => {
-    await smartLogin(page, {
-      email: academicsFaculty.email || faculty.email,
-      password: academicsFaculty.password || faculty.password,
-    });
+    test.skip(!hasCred(faculty), "Faculty identity not configured");
+    await smartLogin(page, { email: faculty.email, password: faculty.password });
     await expect(page).toHaveURL(/\/academics\/faculty/, { timeout: 30_000 });
     await logoutToGateway(page);
   });
 
   test("SMART-05 coordinator auto-lands on coordinator workspace", async ({ page }) => {
-    await smartLogin(page, {
-      email: academicsCoordinator.email || coordinator.email,
-      password: academicsCoordinator.password || coordinator.password,
-    });
+    test.skip(!hasCred(coordinator), "Coordinator identity not configured");
+    await smartLogin(page, { email: coordinator.email, password: coordinator.password });
     await expect(page).toHaveURL(/\/academics\/coordinator/, { timeout: 30_000 });
     await logoutToGateway(page);
   });
 
   test("SMART-06 Academic Admin auto-lands on admin workspace", async ({ page }) => {
+    test.skip(!hasCred(academicsAdmin), "Academics Admin identity not configured");
     await smartLogin(page, {
       email: academicsAdmin.email,
       password: academicsAdmin.password,
@@ -142,6 +117,7 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-07 Admissions Admin auto-lands on admissions admin", async ({ page }) => {
+    test.skip(!hasCred(admissionsAdmin), "Admissions Admin identity not configured");
     await smartLogin(page, {
       email: admissionsAdmin.email,
       password: admissionsAdmin.password,
@@ -150,7 +126,19 @@ test.describe("SMART LOGIN live authorization", () => {
     await logoutToGateway(page);
   });
 
+  test("SMART-07b Admissions Officer auto-lands on admissions workspace", async ({ page }) => {
+    test.skip(!hasCred(admissionsOfficer), "Admissions Officer identity not configured");
+    await smartLogin(page, {
+      email: admissionsOfficer.email,
+      password: admissionsOfficer.password,
+    });
+    await expect(page).toHaveURL(/\/admissions\//, { timeout: 30_000 });
+    await expect(page).not.toHaveURL(/\/login/);
+    await logoutToGateway(page);
+  });
+
   test("SMART-08 Placement Head auto-lands on placements workspace", async ({ page }) => {
+    test.skip(!hasCred(placementsAdmin), "Placements identity not configured");
     await smartLogin(page, {
       email: placementsAdmin.email,
       password: placementsAdmin.password,
@@ -160,6 +148,7 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-09 cross-module login page denies unauthorized module", async ({ page }) => {
+    test.skip(!hasCred(academicsAdmin), "Academics Admin identity not configured");
     await moduleLogin(page, {
       path: "/admissions/login",
       email: academicsAdmin.email,
@@ -172,6 +161,7 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-10 inactive user denied", async ({ page }) => {
+    test.skip(!hasCred(inactive), "Inactive student identity not configured");
     await smartLogin(page, {
       email: inactive.email,
       password: inactive.password,
@@ -182,9 +172,10 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-11 forged requestedRole hidden field cannot elevate", async ({ page }) => {
+    test.skip(!hasCred(student), "Student identity not configured");
     await page.goto("/login");
-    await page.getByLabel("Official email").fill(academicsStudent.email || student.email);
-    await page.getByLabel("Password").fill(academicsStudent.password || student.password);
+    await page.getByLabel("Official email").fill(student.email);
+    await page.getByLabel("Password").fill(student.password);
     await page.evaluate(() => {
       const form = document.querySelector("form");
       if (!form) return;
@@ -209,6 +200,7 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-13 malicious next is ignored (open redirect blocked)", async ({ page }) => {
+    test.skip(!hasCred(academicsAdmin), "Academics Admin identity not configured");
     await page.goto("/login?next=https://evil.example");
     await page.getByLabel("Official email").fill(academicsAdmin.email);
     await page.getByLabel("Password").fill(academicsAdmin.password);
@@ -219,7 +211,7 @@ test.describe("SMART LOGIN live authorization", () => {
   });
 
   test("SMART-14 GSA lands on super-admin dashboard", async ({ page }) => {
-    test.skip(!gsa.email || !gsa.password, "GSA identity not configured");
+    test.skip(!hasCred(gsa), "GSA identity not configured");
     await globalSuperAdminLogin(page, gsa.email, gsa.password);
     await expect(page).toHaveURL(/\/super-admin\/dashboard/, { timeout: 45_000 });
     await logoutToGateway(page);
