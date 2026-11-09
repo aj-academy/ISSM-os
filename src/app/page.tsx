@@ -25,8 +25,24 @@ export default async function ModuleGatewayPage() {
     }
   }
 
+  if (!signedIn) {
+    return (
+      <main className="issm-login issm-login--public">
+        <div className="issm-login-hero">
+          <IssmLogo variant="login" />
+          <h1 className="m-0 text-2xl font-bold text-[var(--issm-navy)] sm:text-3xl">
+            ISSM College OS
+          </h1>
+          <Button asChild size="lg">
+            <Link href="/login">Sign in</Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main className="issm-login scrollbar-hidden">
+    <main className="issm-login">
       <div className="w-full max-w-5xl px-2 py-4 sm:px-4 sm:py-8">
         <div className="mb-8 flex flex-col items-center text-center sm:mb-10">
           <IssmLogo variant="login" />
@@ -34,25 +50,14 @@ export default async function ModuleGatewayPage() {
             ISSM College OS
           </h1>
           <p className="mt-3 max-w-xl text-sm text-[var(--issm-muted)]">
-            {signedIn
-              ? "Choose an authorized module to continue."
-              : "Sign in with your college email. Your workspace opens from your authorized roles — no role selection required."}
+            Choose an authorized module to continue.
           </p>
-          {!signedIn ? (
-            <div className="mt-6">
-              <Button asChild size="lg">
-                <Link href="/login">Sign in</Link>
-              </Button>
-            </div>
-          ) : null}
         </div>
         <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
           {OS_MODULES.map((moduleCode) => {
-            const href = signedIn && authorized.has(moduleCode)
+            const href = authorized.has(moduleCode)
               ? MODULE_DASHBOARD[moduleCode]
-              : signedIn
-                ? `/modules/denied?module=${moduleCode}`
-                : "/login";
+              : `/modules/denied?module=${moduleCode}`;
             return (
               <Card key={moduleCode}>
                 <CardHeader>
@@ -60,10 +65,8 @@ export default async function ModuleGatewayPage() {
                   <CardDescription>{MODULE_DESCRIPTION[moduleCode]}</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <Button asChild className="w-full" variant={signedIn ? "default" : "outline"}>
-                    <Link href={href}>
-                      {signedIn ? MODULE_CTA[moduleCode] : `Sign in · ${MODULE_LABEL[moduleCode]}`}
-                    </Link>
+                  <Button asChild className="w-full">
+                    <Link href={href}>{MODULE_CTA[moduleCode]}</Link>
                   </Button>
                 </CardContent>
               </Card>

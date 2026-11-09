@@ -34,7 +34,7 @@ export function ModuleLoginPage({
         <p className="m-0 text-xs text-[var(--issm-muted)]">ISSM College OS</p>
         <h1 className="m-0 mt-2 text-[22px] font-bold text-[var(--issm-navy)]">{heading}</h1>
         <h2 className="sr-only">Sign in</h2>
-        <p className="issm-login-sub mb-6 mt-2 text-xs text-[var(--issm-muted)]">{subcopy}</p>
+        <p className="issm-login-sub mt-2 text-xs text-[var(--issm-muted)]">{subcopy}</p>
         <Suspense>
           <LoginForm module={module} />
         </Suspense>
