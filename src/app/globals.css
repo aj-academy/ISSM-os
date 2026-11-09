@@ -223,7 +223,7 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   padding: 12px 10px;
   /* Positioning context for the edge collapse toggle (scroll lives in the nav region). */
   position: sticky;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .issm-academics-sidebar-toggle-row {
@@ -356,14 +356,26 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 
 .issm-sidebar {
   height: 100dvh;
+  max-height: 100dvh;
   position: sticky;
   top: 0;
-  overflow: auto;
+  align-self: stretch;
+  /* Shell stays fixed; only the nav flex child scrolls. */
+  overflow: hidden;
   background: #fff;
   border-right: 1px solid var(--issm-line);
   padding: 15px 12px;
   display: flex;
   flex-direction: column;
+}
+
+.issm-sidebar > .min-h-0 {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .issm-brand {
@@ -505,7 +517,10 @@ body:has(.issm-shell-admissions) {
 .issm-shell-admissions .issm-sidebar > .min-h-0 {
   min-height: 0;
   flex: 1 1 auto;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-sidebar > .min-h-0 {
@@ -732,7 +747,7 @@ body:has(.issm-shell-admissions) {
     justify-content: center;
     position: absolute;
     top: 0;
-    right: -12px;
+    right: 2px;
     width: 28px;
     height: 28px;
     padding: 0;
@@ -1027,8 +1042,17 @@ body:has(.issm-shell-admissions) {
   color: #475467;
 }
 
+/*
+ * Bounded data-table viewport: long lists scroll inside the wrap so page
+ * chrome (title/filters/actions) stays reachable. Sticky thead already set below.
+ * Opt out with .issm-table-wrap--unbounded for short/embedded tables.
+ */
 .issm-table-wrap {
   overflow: auto;
+  max-height: min(70vh, calc(100dvh - 12rem));
+  min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--issm-line);
   border-radius: 10px;
   background: #fff;
@@ -1081,9 +1105,18 @@ body:has(.issm-shell-admissions) {
 
 .academic-table-wrap {
   overflow: auto;
+  max-height: min(70vh, calc(100dvh - 12rem));
+  min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--issm-line);
   border-radius: 10px;
   background: #fff;
+}
+
+.issm-table-wrap.issm-table-wrap--unbounded,
+.academic-table-wrap.issm-table-wrap--unbounded {
+  max-height: none;
 }
 
 .notice {
