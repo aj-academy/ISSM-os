@@ -1,0 +1,145 @@
+import type { OsModule } from "@/lib/modules/catalog";
+import {
+  loginRolesForModule,
+  workspaceForModuleRole,
+  type LoginRoleCode,
+} from "@/lib/auth/login-roles";
+import {
+  isGlobalSuperAdminPath,
+  moduleFromPathname,
+  safeAppPath,
+} from "@/lib/modules/paths";
+
+export type LandingDestination = {
+  module: OsModule;
+  role: LoginRoleCode;
+  path: string;
+};
+
+export type PostLoginLandingDecision =
+  | { kind: "redirect"; path: string; reason: string }
+  | { kind: "deny"; message: string; reason: string };
+
+export type PostLoginLandingFacts = {
+  isGlobalSuperAdmin: boolean;
+  /** Active OS modules the user may enter (already authorized server-side). */
+  authorizedModules: OsModule[];
+  /** Highest-priority role workspace per authorized module. */
+  destinations: LandingDestination[];
+  /** Optional deep-link candidate (already passed through safeAppPath). */
+  nextPath: string | null;
+  /**
+   * Login page hint only — never an authorization grant.
+   * SMART = unified login; GLOBAL = GSA login page; OS module = module login page.
+   */
+  entryModule: OsModule | "GLOBAL" | "SMART" | null;
+};
+
+/**
+ * Deterministic post-login redirect policy (pure).
+ * Authorization facts must already be verified by the caller.
+ */
+export function decidePostLoginLanding(
+  facts: PostLoginLandingFacts,
+): PostLoginLandingDecision {
+  const next = facts.nextPath ? safeAppPath(facts.nextPath, "") : "";
+  const nextPath = next || null;
+
+  if (facts.isGlobalSuperAdmin) {
+    if (nextPath && isAuthorizedNextForGsa(nextPath)) {
+      return { kind: "redirect", path: nextPath, reason: "gsa-deep-link" };
+    }
+    return {
+      kind: "redirect",
+      path: "/super-admin/dashboard",
+      reason: "gsa-dashboard",
+    };
+  }
+
+  if (facts.entryModule === "GLOBAL") {
+    return {
+      kind: "deny",
+      message: "Invalid credentials or you do not have access to this module.",
+      reason: "gsa-login-without-gsa",
+    };
+  }
+
+  if (nextPath && isAuthorizedNextForModules(nextPath, facts.authorizedModules)) {
+    return { kind: "redirect", path: nextPath, reason: "authorized-deep-link" };
+  }
+
+  if (facts.entryModule && facts.entryModule !== "SMART") {
+    const entry = facts.entryModule;
+    const match = facts.destinations.find((row) => row.module === entry);
+    if (!match) {
+      return {
+        kind: "deny",
+        message: "Invalid credentials or you do not have access to this module.",
+        reason: "module-login-unauthorized",
+      };
+    }
+    return {
+      kind: "redirect",
+      path: match.path,
+      reason: "module-login-preference",
+    };
+  }
+
+  if (facts.destinations.length === 1) {
+    return {
+      kind: "redirect",
+      path: facts.destinations[0]!.path,
+      reason: "single-module",
+    };
+  }
+
+  if (facts.destinations.length > 1) {
+    // Stable chooser — never pick by DB row order.
+    return { kind: "redirect", path: "/", reason: "multi-module-chooser" };
+  }
+
+  return {
+    kind: "redirect",
+    path: "/access-pending",
+    reason: "no-assignments",
+  };
+}
+
+export function pickBestLoginRole(
+  module: OsModule,
+  heldRoles: ReadonlySet<string>,
+): LoginRoleCode | null {
+  for (const option of loginRolesForModule(module)) {
+    if (heldRoles.has(option.code)) {
+      return option.code;
+    }
+  }
+  return null;
+}
+
+export function destinationForModuleRole(
+  module: OsModule,
+  role: LoginRoleCode,
+): LandingDestination {
+  return {
+    module,
+    role,
+    path: workspaceForModuleRole(module, role),
+  };
+}
+
+function isAuthorizedNextForGsa(nextPath: string): boolean {
+  const pathname = nextPath.split("?")[0] ?? nextPath;
+  if (isGlobalSuperAdminPath(pathname)) return true;
+  return moduleFromPathname(pathname) != null;
+}
+
+function isAuthorizedNextForModules(
+  nextPath: string,
+  authorizedModules: OsModule[],
+): boolean {
+  const pathname = nextPath.split("?")[0] ?? nextPath;
+  if (isGlobalSuperAdminPath(pathname)) return false;
+  const moduleCode = moduleFromPathname(pathname);
+  return Boolean(moduleCode && authorizedModules.includes(moduleCode));
+}
