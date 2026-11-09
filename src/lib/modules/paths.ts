@@ -85,16 +85,19 @@ export function moduleFromPathname(pathname: string): OsModule | null {
 }
 
 export function loginPathForNext(nextPath: string | null | undefined) {
-  if (!nextPath) return MODULE_LOGIN.ACADEMICS;
+  if (!nextPath) return "/login";
   const pathname = nextPath.split("?")[0] ?? nextPath;
   if (isGlobalSuperAdminPath(pathname)) return "/super-admin/login";
   const moduleCode = moduleFromPathname(pathname);
-  return moduleCode ? MODULE_LOGIN[moduleCode] : MODULE_LOGIN.ACADEMICS;
+  // Deep links keep module login URLs for return-to-module familiarity;
+  // those pages use the same smart login (email/password only).
+  return moduleCode ? MODULE_LOGIN[moduleCode] : "/login";
 }
 
 export function isModuleLoginPath(pathname: string) {
   return (
     pathname === "/login" ||
+    pathname === "/access-pending" ||
     pathname === "/academics/login" ||
     pathname === "/admissions/login" ||
     pathname === "/placements/login" ||

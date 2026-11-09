@@ -1,30 +1,29 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OsModule } from "@/lib/modules/catalog";
-import { loginRolesForModule, type LoginRoleOption } from "@/lib/auth/login-roles";
 
 const initialState: ActionResult | null = null;
 
-export type LoginModule = OsModule | "GLOBAL";
+export type LoginModule = OsModule | "GLOBAL" | "SMART";
 
 export function LoginForm({ module }: { module: LoginModule }) {
   const searchParams = useSearchParams();
+  const [showPassword, setShowPassword] = useState(false);
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) => loginAction(formData),
     initialState,
   );
 
   const forgotHref =
-    module === "GLOBAL" ? "/forgot-password?module=ACADEMICS" : `/forgot-password?module=${module}`;
-
-  const roleOptions: LoginRoleOption[] =
-    module === "GLOBAL" ? [] : loginRolesForModule(module as OsModule);
+    module === "GLOBAL" || module === "SMART"
+      ? "/forgot-password?module=ACADEMICS"
+      : `/forgot-password?module=${module}`;
 
   return (
     <form action={formAction} className="text-left">
@@ -43,32 +42,25 @@ export function LoginForm({ module }: { module: LoginModule }) {
       </div>
       <div className="issm-field">
         <label htmlFor="password">Password</label>
-        <Input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-      </div>
-      {roleOptions.length > 0 ? (
-        <div className="issm-field">
-          <label htmlFor="requestedRole">Sign in as</label>
-          <select
-            id="requestedRole"
-            name="requestedRole"
+        <div className="relative">
+          <Input
+            id="password"
+            name="password"
+            type={showPassword ? "text" : "password"}
+            autoComplete="current-password"
             required
-            defaultValue={roleOptions[0]?.code}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="pr-16"
+          />
+          <button
+            type="button"
+            className="absolute inset-y-0 right-2 my-auto h-8 rounded px-2 text-[11px] font-semibold text-[var(--issm-brand-dark)] hover:underline"
+            onClick={() => setShowPassword((value) => !value)}
+            aria-pressed={showPassword}
           >
-            {roleOptions.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            {showPassword ? "Hide" : "Show"}
+          </button>
         </div>
-      ) : null}
+      </div>
       <div className="forgot mb-3 text-right">
         <Link
           href={forgotHref}

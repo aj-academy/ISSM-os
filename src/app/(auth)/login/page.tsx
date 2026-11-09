@@ -1,11 +1,5 @@
-import { redirect } from "next/navigation";
-import { loginPathForNext } from "@/lib/modules/paths";
+import { ModuleLoginPage } from "@/components/auth/module-login-page";
 
-export default async function LoginAliasPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ next?: string }>;
-}) {
-  const { next } = await searchParams;
-  redirect(loginPathForNext(next ?? null));
+export default function UnifiedLoginPage() {
+  return <ModuleLoginPage module="SMART" label="Sign in to ISSM OS" />;
 }

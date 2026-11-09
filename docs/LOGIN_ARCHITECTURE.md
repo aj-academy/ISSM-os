@@ -4,72 +4,75 @@ ISSM College OS uses **one** central authentication system: **Supabase Auth**.
 
 There are no separate Auth databases for Academics, Admissions, Placements, or a future Student Portal.
 
-## Public module gateway
+## Unified smart login
 
-`/` links only to:
+Primary entry: **`/login`** — email + password only.
+
+After successful authentication the server resolves the landing destination from live grants
+(`resolvePostLoginLanding`). Users do **not** select Global Super Admin, module, or role in the form.
+
+Module login URLs remain for bookmarks and deep-link return:
 
 - `/academics/login`
 - `/admissions/login`
 - `/placements/login`
+- `/super-admin/login`
 
-Global Super Admin login (`/super-admin/login`) is **not** linked from the public gateway.
+Those pages use the same email/password form. The module value is an **entry preference** only
+(module page → that module when authorized; otherwise deny). It is never an authorization grant.
 
-## Module login + role dropdown
+Global Super Admin login is **not** linked from the public gateway.
 
-Each module login collects:
+See also:
 
-- Email
-- Password
-- **Sign in as** (requested role)
+- [`docs/auth/smart-login-current-state.md`](auth/smart-login-current-state.md)
+- [`docs/auth/smart-login-routing-matrix.md`](auth/smart-login-routing-matrix.md)
 
-The dropdown is UX only. The browser submits a **requested** role code. The server must verify that the authenticated user actually holds that role for the selected module before redirecting.
+## Role workspaces (server-resolved)
 
 ### Academics
 
-| Label | Code | Workspace |
-|---|---|---|
-| Admin | `MODULE_ADMIN` | `/academics/admin` |
-| Faculty Coordinator | `FACULTY_COORDINATOR` | `/academics/coordinator` |
-| Faculty | `FACULTY` | `/academics/faculty` |
-| Student | `STUDENT` | `/academics/student` |
+| Held role (priority) | Workspace |
+|---|---|
+| `MODULE_ADMIN` | `/academics/admin` |
+| `FACULTY_COORDINATOR` | `/academics/coordinator` |
+| `FACULTY` | `/academics/faculty` |
+| `STUDENT` | `/academics/student` |
 
 ### Admissions
 
-| Label | Code | Workspace |
-|---|---|---|
-| Admin | `MODULE_ADMIN` | `/admissions/admin` |
-| Admissions Officer | `ADMISSIONS_ADMIN` | `/admissions/dashboard` |
-
-`ADMISSIONS_ADMIN` remains the existing Admissions staff membership role.
-The UI label **Admissions Officer** clarifies it is not Module Admin.
+| Held role | Workspace |
+|---|---|
+| `MODULE_ADMIN` | `/admissions/admin` |
+| Admissions staff roles | `/admissions/dashboard` |
 
 ### Placements
 
-| Label | Code | Workspace |
-|---|---|---|
-| Placement Head | `MODULE_ADMIN` | `/placements/admin` |
-| Placement Coordinator | `PLACEMENT_COORDINATOR` | `/placements/coordinator` |
-| Student | `STUDENT` | `/placements/my-drives` |
-
-**Placement Head** is a display label only. Authorization role is still `MODULE_ADMIN`
-for the PLACEMENTS module. Do not invent `PLACEMENT_HEAD` / `PLACEMENT_ADMIN`.
-
-**Placement Coordinator** is a real MODULE-scoped role (`PLACEMENT_COORDINATOR`) with
-operational Placement permissions. It is not Module Admin and not Global Super Admin.
+| Held role | Workspace |
+|---|---|
+| `MODULE_ADMIN` (Placement Head label) | `/placements/dashboard` |
+| `PLACEMENT_COORDINATOR` | `/placements/dashboard` |
+| `STUDENT` | `/placements/my-drives` |
 
 ### Global Super Admin
 
-`/super-admin/login` — email + password only. No role dropdown. Server requires `GLOBAL_SUPER_ADMIN`.
+`GLOBAL_SUPER_ADMIN` → `/super-admin/dashboard` (module access retained for switching).
+
+## Public module gateway
+
+`/` when signed out offers **Sign in** → `/login`.
+
+When signed in with multiple authorized modules, `/` is the module chooser.
 
 ## Server sequence
 
-1. Zod-validate input
+1. Zod-validate email + password
 2. Supabase `signInWithPassword`
 3. Load application user (`auth.uid()`)
 4. Verify ACTIVE status
-5. Verify module access (or Global Super Admin)
-6. Verify requested role against `user_module_roles` / `user_roles` / Admissions memberships
+5. Resolve authorized modules + best held role per module (server-side)
+6. Apply deterministic landing policy (GSA / single / multi / pending / deep link)
 7. Audit `AUTH_LOGIN`
-8. Redirect to the authorized workspace for that role
+8. Redirect
 
-Never trust browser-supplied user ids, permission lists, or scopes.
+Never trust browser-supplied user ids, permission lists, scopes, or `requestedRole`.

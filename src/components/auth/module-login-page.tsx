@@ -14,7 +14,16 @@ export function ModuleLoginPage({
 }) {
   const heading =
     label ??
-    (module === "GLOBAL" ? "Global Super Admin" : MODULE_LABEL[module as OsModule]);
+    (module === "GLOBAL"
+      ? "Global Super Admin"
+      : module === "SMART"
+        ? "Sign in"
+        : MODULE_LABEL[module as OsModule]);
+
+  const subcopy =
+    module === "SMART"
+      ? "Sign in with your college email and password. Your workspace opens automatically from your authorized roles."
+      : "Sign in with your college account. Accounts are created by administrators only.";
 
   return (
     <main className="issm-login">
@@ -25,15 +34,16 @@ export function ModuleLoginPage({
         <p className="m-0 text-xs text-[var(--issm-muted)]">ISSM College OS</p>
         <h1 className="m-0 mt-2 text-[22px] font-bold text-[var(--issm-navy)]">{heading}</h1>
         <h2 className="sr-only">Sign in</h2>
-        <p className="issm-login-sub mb-6 mt-2 text-xs text-[var(--issm-muted)]">
-          Sign in with your college account. Accounts are created by administrators only.
-        </p>
+        <p className="issm-login-sub mb-6 mt-2 text-xs text-[var(--issm-muted)]">{subcopy}</p>
         <Suspense>
           <LoginForm module={module} />
         </Suspense>
         <p className="issm-login-credit mt-5 text-[10px] text-[#98a2b3]">
-          <Link href="/" className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline">
-            Back to Module Selection
+          <Link
+            href="/"
+            className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline"
+          >
+            {module === "SMART" ? "Back to home" : "Back to Module Selection"}
           </Link>
         </p>
       </div>

@@ -25,6 +25,7 @@ describe("admissions login scroll", () => {
     const form = read("src/components/auth/login-form.tsx");
     expect(form).toContain('type="submit"');
     expect(form).toContain("Official email");
-    expect(form).toContain("requestedRole");
+    expect(form).not.toContain("requestedRole");
+    expect(form).toContain("Show");
   });
 });
