@@ -37,4 +37,11 @@ describe("live security lab opt-in", () => {
     process.env.ISSM_LIVE_SECURITY_LAB = "yes";
     expect(liveSecurityLabOptIn()).toBe(true);
   });
+
+  it("gsa.live fails closed instead of soft-passing missing identities", () => {
+    const source = readFileSync(path.join(ROOT, "tests/integration/gsa.live.test.ts"), "utf8");
+    expect(source).toContain("liveSecurityLabOptIn");
+    expect(source).toContain("ctx.skip");
+    expect(source).not.toMatch(/expect\(true\)\.toBe\(true\)/);
+  });
 });
