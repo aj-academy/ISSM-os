@@ -143,13 +143,12 @@ test.describe("premium UI QA gate 4 — auth recovery + roles", () => {
     );
     const { context, page } = await freshPage(browser);
     await page.setViewportSize({ width: 1280, height: 800 });
-    // QA fixture currently stores this identity with staff role_code ADMISSIONS_ADMIN
-    // (login option label "Admissions Officer"). Do not invent COUNSELLOR membership.
+    // QA Officer identity is COUNSELLOR on admissions_staff_memberships (preserved; not Admin).
     await moduleLogin(page, {
       path: "/admissions/login",
       email,
       password,
-      role: "ADMISSIONS_ADMIN",
+      role: "COUNSELLOR",
     });
     await expect(page).not.toHaveURL(/\/admissions\/login(?:\?|$)/, { timeout: 60_000 });
     await page.goto("/admissions/leads", { waitUntil: "domcontentloaded" });
@@ -163,8 +162,8 @@ test.describe("premium UI QA gate 4 — auth recovery + roles", () => {
       MANIFEST,
       JSON.stringify({
         check: "officer_fixture_note",
-        staff_role_code: "ADMISSIONS_ADMIN",
-        note: "Officer vs Admin permission differentiation blocked by QA membership fixture",
+        staff_role_code: "COUNSELLOR",
+        note: "Officer authenticates as COUNSELLOR; team-admin UX remains denied (see Gate 6).",
       }) + "\n",
     );
     await context.close();
