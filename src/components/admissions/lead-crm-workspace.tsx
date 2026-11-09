@@ -136,6 +136,11 @@ export type LeadCrmWorkspaceProps = {
   roleLabel: string;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
+  /**
+   * True when Automation WhatsApp channel is enabled with secrets.
+   * Does not unlock free-text send — composer stays honest.
+   */
+  whatsAppProviderConfigured?: boolean;
 };
 
 type CrmTab = "activity" | "followups" | "calls" | "tasks" | "application";
@@ -1435,6 +1440,7 @@ export function LeadCrmWorkspace({
   canViewCommunicationHistory = false,
   roleLabel,
   timeZone = null,
+  whatsAppProviderConfigured = false,
 }: LeadCrmWorkspaceProps) {
   const router = useRouter();
   const [tab, setTab] = useState<CrmTab>("activity");
@@ -2588,7 +2594,7 @@ export function LeadCrmWorkspace({
         onClose={() => setWhatsAppComposerOpen(false)}
         studentName={admissionLeadDisplayName(lead) || lead.lead_number}
         channelLabel="WhatsApp"
-        providerConfigured={false}
+        providerConfigured={whatsAppProviderConfigured}
       />
 
       {/* ------------------------------------------------------------------ */}

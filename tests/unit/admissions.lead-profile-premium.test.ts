@@ -39,9 +39,10 @@ describe("admissions premium Lead Profile", () => {
 
   it("gates in-app WhatsApp composer without simulated send success", () => {
     expect(workspace).toContain("LeadCommunicationComposerShell");
-    expect(workspace).toContain("providerConfigured={false}");
+    expect(workspace).toContain("providerConfigured={whatsAppProviderConfigured}");
     expect(composer).toContain("Send unavailable");
-    expect(composer).toContain("not configured");
+    expect(composer).toContain("will not simulate delivery");
+    expect(composer).toContain("Draft only");
     expect(composer).not.toMatch(/Message sent|Delivery confirmed|Send successful/i);
   });
 
