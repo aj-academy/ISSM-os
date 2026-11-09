@@ -28,7 +28,8 @@ describe("Academics final client-review UI polish", () => {
 
     const css = read("src/app/globals.css");
     expect(css).toContain(".issm-shell-academics .issm-academics-sidebar-toggle");
-    expect(css).toContain("right: -12px");
+    // Keep the toggle inside the sidebar shell (overflow:hidden) so it stays clickable.
+    expect(css).toContain("right: 2px");
     expect(css).toContain(".issm-shell-academics .issm-academics-sidebar-toggle-row");
     expect(css).toMatch(/issm-academics-sidebar-toggle-row[\s\S]*?position:\s*absolute/);
     expect(css).toMatch(/issm-academics-sidebar-toggle-row[\s\S]*?top:\s*14px/);
