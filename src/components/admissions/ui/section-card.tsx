@@ -84,7 +84,7 @@ export function AdmissionsFilterBar({
 export function AdmissionsDataTable({
   children,
   className,
-  stickyHeader = false,
+  stickyHeader = true,
   cards,
 }: {
   children: ReactNode;

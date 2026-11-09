@@ -43,8 +43,12 @@ describe("track C mobile operations contract", () => {
     expect(drives).toContain("hidden min-w-0 min-[1025px]:block");
     expect(drives).toContain("PlacementTable");
     const table = read("src/components/placement/placement-table.tsx");
-    expect(table).toContain("min-[1025px]:overflow-visible");
-    expect(table).toContain("max-[1024px]:overflow-x-auto");
+    // Bounded table-owned scroll (desktop + mobile): no page-owned overflow-visible.
+    expect(table).toContain("overflow-x-auto");
+    expect(table).toContain("overflow-y-auto");
+    expect(table).not.toContain("overflow-y-visible");
+    expect(table).not.toContain("min-[1025px]:overflow-visible");
+    expect(table).toContain('data-issm-table-scroll="placement"');
   });
 
   it("shows super-admin user and audit rows as cards below 1025px", () => {

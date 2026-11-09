@@ -244,10 +244,11 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(dashboardLoading).not.toContain("bg-zinc-200");
   });
 
-  it("refines DataTable hover/selected and optional sticky header without forcing it on", () => {
+  it("refines DataTable hover/selected and defaults sticky bounded headers", () => {
     const table = read("src/components/admissions/ui/section-card.tsx");
-    expect(table).toContain("stickyHeader = false");
+    expect(table).toContain("stickyHeader = true");
     expect(table).toContain("issm-adm-table-sticky");
+    expect(table).toContain("overflow-y-auto");
     expect(table).toContain("aria-selected");
     expect(table).toContain("data-selected");
     expect(table).toContain("hover]:bg-[var(--issm-brand-soft)]/40");

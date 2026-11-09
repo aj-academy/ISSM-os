@@ -161,8 +161,9 @@ describe("placement Academics shell alignment (post Phase 9)", () => {
     expect(appShell).toContain("issm-mobile-topbar");
     expect(appShell).toContain("issm-nav-toggle");
     expect(appShell).toMatch(
-      /min-h-0 flex-1 overflow-auto scrollbar-hidden[\s\S]*className="issm-side-user"/,
+      /min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-hidden[\s\S]*className="issm-side-user"/,
     );
+    expect(appShell).toContain('data-issm-sidebar-scroll="module"');
   });
 
   it("hides the Placement document scrollbar without clipping page scroll", () => {
