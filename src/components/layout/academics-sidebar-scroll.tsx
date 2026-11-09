@@ -73,7 +73,11 @@ export function AcademicsSidebarScrollRegion({ children }: { children: ReactNode
   }, []);
 
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-auto scrollbar-hidden">
+    <div
+      ref={ref}
+      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-hidden"
+      data-issm-sidebar-scroll="academics"
+    >
       {children}
     </div>
   );

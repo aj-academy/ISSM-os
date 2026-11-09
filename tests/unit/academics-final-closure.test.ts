@@ -23,7 +23,8 @@ describe("Academics final closure contracts", () => {
 
   it("pins Academics sidebar toggle to the top-right edge on desktop", () => {
     const css = read("src/app/globals.css");
-    expect(css).toContain("right: -12px");
+    // Keep the toggle inside the sidebar shell (overflow:hidden) so it stays clickable.
+    expect(css).toContain("right: 2px");
     expect(css).toMatch(/issm-academics-sidebar-toggle-row[\s\S]*?top:\s*14px/);
     expect(css).toContain(".issm-academics-sidebar-toggle");
   });

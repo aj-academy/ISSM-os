@@ -26,30 +26,33 @@ export const PLACEMENT_ROW_ACTION = "h-8 px-2.5 text-xs font-semibold";
 /** Action cell wrapper: consistent 6px gaps, vertical centering, clean wrap. */
 export const PLACEMENT_ROW_ACTIONS_CELL = "flex flex-wrap items-center justify-end gap-1.5";
 
-/** Reports stay in a controlled horizontal wrap. Operational lists expand with the page. */
+/** Wide operational/report tables keep an explicit min-width for horizontal scroll. */
 const PLACEMENT_TABLE_SCROLL_MIN = 1100;
 
 export function PlacementTable({
   children,
   minWidth,
   className,
+  unbounded = false,
 }: {
   children: ReactNode;
-  /** Only widths at or above 1100px keep an inner horizontal scrollbar (reports). */
+  /** Widths at or above 1100px keep an inner horizontal scrollbar. */
   minWidth?: number;
   className?: string;
+  /** Skip viewport-bounded vertical scroll (rare short/embedded tables). */
+  unbounded?: boolean;
 }) {
   const wide = typeof minWidth === "number" && minWidth >= PLACEMENT_TABLE_SCROLL_MIN;
   return (
     <div
       className={cn(
         PLACEMENT_TABLE_WRAP,
-        "min-w-0 max-w-full",
-        wide
-          ? "overflow-x-auto overflow-y-visible"
-          : "max-[1024px]:overflow-x-auto max-[1024px]:[contain:inline-size] min-[1025px]:overflow-visible min-[1025px]:[&_table]:!min-w-0",
+        "min-w-0 max-w-full overflow-x-auto overflow-y-auto",
+        unbounded && "issm-table-wrap--unbounded",
+        !wide && "[&_table]:min-w-0",
         className,
       )}
+      data-issm-table-scroll="placement"
     >
       <table className="w-full" style={wide ? { minWidth } : undefined}>
         {children}
