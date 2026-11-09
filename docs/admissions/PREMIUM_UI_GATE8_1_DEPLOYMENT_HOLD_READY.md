@@ -1,7 +1,9 @@
 # Gate 8.1 — Production hold: execution-ready procedure (NOT activated)
 
-**GATE_8_1_STATUS: READY_FOR_OWNER_APPROVAL (live Vercel unverified)**  
+**GATE_8_1_STATUS: REPO_PREP_APPLIED — AWAITING_OWNER_DASHBOARD_HOLD**  
 **PRODUCTION_CHANGES: NONE** — this document does not authorize merge of #310 or Production release of premium UI.
+
+Repo-side Option A allowlist for `release/production-hold` is on PR #310. Live Vercel Production Branch switch is **not** applied and still needs explicit owner approval after recording the current Production deployment SHA.
 
 ---
 

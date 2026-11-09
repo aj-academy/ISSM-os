@@ -1,6 +1,6 @@
-# Gate 8 — Option A deployment isolation (approval-ready; NOT applied)
+# Gate 8 — Option A deployment isolation (approval-ready; repo prep on #310)
 
-**Status:** Review only. No Vercel settings changed. No merges. No deploys.
+**Status:** Ignore-script allowlist for `release/production-hold` prepared on PR #310. **No Vercel dashboard settings changed.** No merges. No deploys.
 
 ## Verified evidence (this worktree)
 
@@ -34,19 +34,9 @@ Only if using hold-branch Production:
 
 `scripts/vercel-ignore-build.mjs` — allow Production hold ref to build.
 
-### B. Proposed diff (NOT applied)
+### B. Repo diff (applied on PR #310; dashboard still pending)
 
-```diff
---- a/scripts/vercel-ignore-build.mjs
-+++ b/scripts/vercel-ignore-build.mjs
-@@
- const approvedBranch =
-   ref === "main" ||
-+  ref === "release/production-hold" ||
-   ref === "feature/issm-institutional-branding" ||
-   ref === "cursor/admissions-ui-ux-reconstruction-4ffe" ||
-   ref.startsWith("cursor/admissions-ui-ux-reconstruction-");
-```
+`scripts/vercel-ignore-build.mjs` now allowlists `release/production-hold` (exit 1 = BUILD). Unit tests cover the hold ref and keep `#310` integration Preview skipped until separately approved.
 
 Optional Preview for #310 QA (separate approval — opens a Preview build using **Preview** env vars only):
 
