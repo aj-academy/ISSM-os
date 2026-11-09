@@ -191,13 +191,7 @@ export default async function AdmissionsApplicationsPage({
         name: row.name,
         code: row.code,
       }));
-      try {
-        campusLabel = (await getOperationalCampus()).name;
-      } catch (error) {
-        loadError = isAppError(error)
-          ? error.safeMessage
-          : "Select a campus before continuing.";
-      }
+      campusLabel = (await getOperationalCampus())?.name ?? "";
       if (cycleRows.error || intakeRows.error || programmeRows.error) {
         loadError = "Some filter options could not be loaded.";
       }

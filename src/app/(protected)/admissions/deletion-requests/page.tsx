@@ -7,10 +7,7 @@ import {
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import {
-  listDeletedLeadDateGroups,
-  listDeletionRequestsForDataProtection,
-} from "@/server/services/data-protection/deletion-requests";
+import { loadStaffAdmissionsDeletionRequestsWorkspace } from "@/server/services/data-protection/deletion-requests";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +55,9 @@ export default async function AdmissionsDeletionRequestsPage({
 
   let dateGroups = EMPTY_GROUPS;
   let myRequests = EMPTY_REQUESTS;
+  let flatLeads = null as Awaited<
+    ReturnType<typeof loadStaffAdmissionsDeletionRequestsWorkspace>
+  >["flatLeads"];
   let loadError: string | undefined;
 
   if (!configured) {
@@ -66,24 +66,16 @@ export default async function AdmissionsDeletionRequestsPage({
     loadError = "Deletion review requests are available to Admissions leads writers only.";
   } else {
     try {
-      const [groups, requests] = await Promise.all([
-        listDeletedLeadDateGroups({
-          search,
-          limit: groupsPageSize,
-          offset: (groupsPage - 1) * groupsPageSize,
-        }),
-        listDeletionRequestsForDataProtection(
-          {
-            search,
-            limit: requestsPageSize,
-            offset: (requestsPage - 1) * requestsPageSize,
-            sort: "requested_desc",
-          },
-          "staff",
-        ),
-      ]);
-      dateGroups = groups;
-      myRequests = requests;
+      const loaded = await loadStaffAdmissionsDeletionRequestsWorkspace({
+        search,
+        groupsLimit: groupsPageSize,
+        groupsOffset: (groupsPage - 1) * groupsPageSize,
+        requestsLimit: requestsPageSize,
+        requestsOffset: (requestsPage - 1) * requestsPageSize,
+      });
+      dateGroups = loaded.dateGroups;
+      myRequests = loaded.myRequests;
+      flatLeads = loaded.flatLeads;
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -99,6 +91,7 @@ export default async function AdmissionsDeletionRequestsPage({
       />
       <AdmissionsDeletionRequestsWorkspace
         dateGroups={dateGroups}
+        flatLeads={flatLeads}
         myRequests={myRequests}
         loadError={loadError}
         groupsPage={groupsPage}

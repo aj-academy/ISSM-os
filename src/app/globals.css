@@ -706,18 +706,45 @@ body:has(.issm-shell-admissions) {
   min-width: 0;
 }
 
+.issm-brand-logo-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .issm-brand-logo {
   /* Horizontal institutional lockup — preserve aspect; never stretch. */
   width: 132px !important;
   height: auto !important;
   max-width: min(132px, 100%);
   object-fit: contain;
+  object-position: left center;
   flex-shrink: 0;
 }
 
 .issm-brand-logo-only .issm-brand-logo {
   width: 148px !important;
   max-width: min(148px, 100%);
+}
+
+/* Admissions collapsed rail: clip from the left so the crest stays in the 48px rail. */
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+  width: 48px;
+  max-width: 48px;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo {
+  width: 148px !important;
+  max-width: none;
+  height: auto !important;
+  object-position: left center;
+  margin-left: 0;
+  margin-right: auto;
 }
 
 .issm-drawer-close {
@@ -779,11 +806,6 @@ body:has(.issm-shell-admissions) {
   width: 100%;
 }
 
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo {
-  width: 40px !important;
-  max-width: 40px;
-  height: auto !important;
-}
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-nav-btn {
   justify-content: center;
@@ -895,10 +917,16 @@ body:has(.issm-shell-admissions) {
     padding-right: 4px;
   }
 
+  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+    width: 48px;
+    max-width: 48px;
+  }
+
   .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo {
-    width: 40px !important;
-    max-width: 40px;
+    width: 148px !important;
+    max-width: none;
     height: auto !important;
   }
 

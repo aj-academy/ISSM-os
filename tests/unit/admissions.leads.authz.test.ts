@@ -87,7 +87,16 @@ describe("admissions leads validation and authz", () => {
         email: "riya@example.com",
         mobile: "9876543210",
       }).success,
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      admissionLeadConvertSchema.safeParse({
+        leadId: UUID,
+        admissionProgramOfferingId: UUID,
+        awardingUniversityId: null,
+        mode: "EXISTING",
+        applicantId: UUID,
+      }).success,
+    ).toBe(true);
     expect(
       admissionLeadConvertSchema.safeParse({
         leadId: UUID,

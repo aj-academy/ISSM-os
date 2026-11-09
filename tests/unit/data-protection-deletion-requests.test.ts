@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  parseDeletedLeadDateGroupList,
   parseDeletionRequestList,
   parseDeletionRequestMutation,
   parseDeletionRequestPreview,
@@ -178,5 +179,52 @@ describe("deletion request payload parsing", () => {
     expect(list.items).toEqual([]);
     const preview = parseDeletionRequestPreview({ code: "UNAVAILABLE" });
     expect(preview.code).toBe("UNAVAILABLE");
+    const dateGroups = parseDeletedLeadDateGroupList({ code: "UNAVAILABLE" });
+    expect(dateGroups.code).toBe("UNAVAILABLE");
+    expect(dateGroups.items).toEqual([]);
+  });
+
+  it("parses request summary counts including cancelled", () => {
+    const list = parseDeletionRequestList({
+      code: "OK",
+      summary: { pending: 2, approved: 1, rejected: 0, cancelled: 3, total: 6 },
+      total: 6,
+      limit: 25,
+      offset: 0,
+      items: [],
+      institutions: [],
+      requesters: [],
+      viewerIsGlobalSuperAdmin: false,
+    });
+    expect(list.summary).toEqual({
+      pending: 2,
+      approved: 1,
+      rejected: 0,
+      cancelled: 3,
+      total: 6,
+    });
+  });
+
+  it("supports split availability: date groups down, request history ok", () => {
+    expect(service).toContain("loadStaffAdmissionsDeletionRequestsWorkspace");
+    expect(service).toContain("listStaffDeletedLeadsForDeletionRequest");
+    expect(staffPage).toContain("loadStaffAdmissionsDeletionRequestsWorkspace");
+    expect(staffPage).toContain("flatLeads");
+    expect(staffUi).toContain("flatLeads");
+    expect(staffUi).toContain("Date grouping is unavailable until the batch migration is applied");
+    expect(staffUi).toContain("workflowFullyUnavailable");
+    expect(staffUi).toContain("soft-deleted Admissions leads with archive records");
+    expect(staffUi).not.toMatch(
+      /dateGroups\.code === "UNAVAILABLE" \|\| myRequests\.code === "UNAVAILABLE"/,
+    );
+  });
+
+  it("keeps duplicate pending and permission contracts in staff UI", () => {
+    expect(staffUi).toContain("DUPLICATE_PENDING");
+    expect(staffPage).toContain(
+      "Deletion review requests are available to Admissions leads writers only.",
+    );
+    expect(staffPage).toContain("guardAdmissionsStaffRoute");
+    expect(staffPage).toContain("canManageLeads");
   });
 });

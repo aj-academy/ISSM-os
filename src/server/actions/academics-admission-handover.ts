@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   activateAdmissionsStudentForAcademics,
   getAcademicsAdmissionsHandover,
+  updateConfirmedStudentAwardingUniversity,
 } from "@/server/services/academic-mapping/admissions-handover";
 import type { AcademicsAdmissionHandoverActivateInput } from "@/types/academics-admission-handover";
 
@@ -49,6 +50,23 @@ export async function activateAdmissionsStudentForAcademicsAction(
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Academics admissions handover activation failed");
     }
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function updateConfirmedStudentAwardingUniversityAction(input: {
+  confirmationId: string;
+  awardingUniversityId: string;
+  reason: string;
+  clientRequestId?: string | null;
+}): Promise<AcademicsAdmissionHandoverActionResult> {
+  try {
+    await updateConfirmedStudentAwardingUniversity(input);
+    revalidatePath("/academics/admin/students/handover");
+    revalidatePath("/academics/admin/students");
+    return { ok: true, message: "Awarding university updated." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
     return { ok: false, message: safe.message };
   }
 }

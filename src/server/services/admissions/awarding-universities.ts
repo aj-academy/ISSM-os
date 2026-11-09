@@ -310,7 +310,10 @@ export async function setApplicationAwardingUniversity(
   clientInstitutionId: string,
 ) {
   requireConfigured();
-  const ctx = await requireAdmissionsSetupManager();
+  const ctx = await requireAdmissionsUser();
+  if (!ctx.canManageSetup && !ctx.canManageConfirmations) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionApplicationAwardingUniversitySchema, input);
   const supabase = await createAuthenticatedServerClient();

@@ -22,6 +22,7 @@ import {
   type DeletionRequestList,
   type DeletionRequestListItem,
   type StaffDeletedLeadForRequest,
+  type StaffDeletedLeadList,
 } from "@/lib/data-protection/deletion-requests";
 import {
   cancelDeletionRequestAction,
@@ -56,8 +57,98 @@ function ineligibleReason(row: StaffDeletedLeadForRequest) {
   return "Not eligible";
 }
 
+function DeletedLeadRowsTable({
+  rows,
+  selectedSet,
+  onToggleLead,
+  onOpenRequestForm,
+}: {
+  rows: StaffDeletedLeadForRequest[];
+  selectedSet: Set<string>;
+  onToggleLead: (leadId: string, selectable: boolean) => void;
+  onOpenRequestForm: (lead: StaffDeletedLeadForRequest) => void;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[820px] text-left text-sm">
+        <thead>
+          <tr className="border-b border-[var(--issm-line)] text-xs uppercase tracking-wide text-muted-foreground">
+            <th className="px-2 py-2 font-semibold">Select</th>
+            <th className="px-2 py-2 font-semibold">Lead</th>
+            <th className="px-2 py-2 font-semibold">Archived</th>
+            <th className="px-2 py-2 font-semibold">By</th>
+            <th className="px-2 py-2 font-semibold">Reason</th>
+            <th className="px-2 py-2 font-semibold">Status</th>
+            <th className="px-2 py-2 font-semibold">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const selectable = row.selectable === true;
+            return (
+              <tr
+                key={row.leadId}
+                className="border-b border-[var(--issm-line)]/70 last:border-b-0"
+              >
+                <td className="px-2 py-2.5">
+                  <input
+                    type="checkbox"
+                    checked={selectedSet.has(row.leadId)}
+                    disabled={!selectable}
+                    title={selectable ? "Select lead" : ineligibleReason(row)}
+                    aria-label={`Select ${row.displayName}`}
+                    onChange={() => onToggleLead(row.leadId, selectable)}
+                  />
+                </td>
+                <td className="px-2 py-2.5">
+                  <div className="font-semibold">{row.displayName}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{row.leadNumber}</div>
+                </td>
+                <td className="whitespace-nowrap px-2 py-2.5">
+                  {formatAdmissionDateTime(row.deletedAt)}
+                </td>
+                <td className="px-2 py-2.5 text-xs">{row.deletedByName ?? "—"}</td>
+                <td className="max-w-[12rem] truncate px-2 py-2.5 text-xs">
+                  {row.deletionReason ?? "—"}
+                </td>
+                <td className="px-2 py-2.5 text-xs">
+                  {row.pendingRequestReference
+                    ? `Pending ${row.pendingRequestReference}`
+                    : row.reviewStatus
+                      ? deletionRequestStatusLabel(row.reviewStatus)
+                      : "Not requested"}
+                  {row.batchReference ? (
+                    <div className="font-mono text-[10px] text-muted-foreground">
+                      {row.batchReference}
+                    </div>
+                  ) : null}
+                </td>
+                <td className="px-2 py-2.5">
+                  {selectable ? (
+                    <Button
+                      type="button"
+                      size="compact"
+                      variant="outline"
+                      onClick={() => onOpenRequestForm(row)}
+                    >
+                      Request review
+                    </Button>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">{ineligibleReason(row)}</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function AdmissionsDeletionRequestsWorkspace({
   dateGroups,
+  flatLeads = null,
   myRequests,
   loadError,
   groupsPage,
@@ -66,6 +157,7 @@ export function AdmissionsDeletionRequestsWorkspace({
   requestsPageSize,
 }: {
   dateGroups: DeletedLeadDateGroupList;
+  flatLeads?: StaffDeletedLeadList | null;
   myRequests: DeletionRequestList;
   loadError?: string;
   groupsPage: number;
@@ -90,10 +182,20 @@ export function AdmissionsDeletionRequestsWorkspace({
   const [acting, setActing] = useState(false);
 
   const q = searchParams.get("q") ?? "";
-  const groupsTotalPages = Math.max(1, Math.ceil(dateGroups.total / groupsPageSize));
+  const flatLeadFallbackOk = flatLeads?.code === "OK";
+  const useFlatLeadList = dateGroups.code === "UNAVAILABLE" && flatLeadFallbackOk;
+  const leadsListTotal = useFlatLeadList ? (flatLeads?.total ?? 0) : dateGroups.total;
+  const groupsTotalPages = Math.max(1, Math.ceil(leadsListTotal / groupsPageSize));
   const requestTotalPages = Math.max(1, Math.ceil(myRequests.total / requestsPageSize));
-  const unavailable =
-    dateGroups.code === "UNAVAILABLE" || myRequests.code === "UNAVAILABLE";
+  const dateGroupsOnlyUnavailable =
+    dateGroups.code === "UNAVAILABLE" &&
+    myRequests.code !== "UNAVAILABLE" &&
+    flatLeadFallbackOk;
+  const workflowFullyUnavailable =
+    myRequests.code === "UNAVAILABLE" ||
+    (dateGroups.code === "UNAVAILABLE" && !flatLeadFallbackOk);
+  const leadsSectionUnavailable =
+    dateGroups.code === "UNAVAILABLE" && !flatLeadFallbackOk;
 
   const selectedSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
   const selectedCount = selectedLeadIds.length;
@@ -243,12 +345,17 @@ export function AdmissionsDeletionRequestsWorkspace({
     startTransition(() => router.refresh());
   }
 
+  const flatLeadRows = useMemo(
+    () => (useFlatLeadList ? (flatLeads?.items ?? []) : []),
+    [flatLeads?.items, useFlatLeadList],
+  );
+
   const previewNames = useMemo(() => {
-    const allRows = Object.values(groupRows).flat();
+    const allRows = useFlatLeadList ? flatLeadRows : Object.values(groupRows).flat();
     return selectedLeadIds
       .map((id) => allRows.find((row) => row.leadId === id))
       .filter((row): row is StaffDeletedLeadForRequest => Boolean(row));
-  }, [groupRows, selectedLeadIds]);
+  }, [flatLeadRows, groupRows, selectedLeadIds, useFlatLeadList]);
 
   return (
     <div className="space-y-6 pb-24">
@@ -267,9 +374,15 @@ export function AdmissionsDeletionRequestsWorkspace({
           {message}
         </p>
       ) : null}
-      {unavailable ? (
+      {workflowFullyUnavailable ? (
         <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
           Deletion request workflow is not available until the database migration is applied.
+        </p>
+      ) : null}
+      {dateGroupsOnlyUnavailable ? (
+        <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          Date grouping is unavailable until the batch migration is applied. You can still submit
+          and cancel requests from the list below.
         </p>
       ) : null}
 
@@ -286,11 +399,12 @@ export function AdmissionsDeletionRequestsWorkspace({
       <section className="space-y-3">
         <div>
           <h2 className="m-0 text-base font-semibold text-[var(--issm-ink)]">
-            Archived leads by date
+            {useFlatLeadList ? "Soft-deleted leads" : "Archived leads by date"}
           </h2>
           <p className="m-0 mt-1 text-sm text-muted-foreground">
-            Expand a date, select eligible leads, and submit one common review request. This does not
-            permanently delete leads.
+            {useFlatLeadList
+              ? "These are soft-deleted Admissions leads with archive records. Select eligible leads and submit review requests. This does not permanently delete leads."
+              : "Expand a date, select eligible soft-deleted leads, and submit one common review request. This does not permanently delete leads."}
           </p>
         </div>
 
@@ -318,7 +432,43 @@ export function AdmissionsDeletionRequestsWorkspace({
           </DataProtectionField>
         </DataProtectionToolbar>
 
-        {dateGroups.items.length === 0 ? (
+        {leadsSectionUnavailable ? (
+          <p className="text-sm text-muted-foreground">
+            Soft-deleted lead selection is unavailable until the database migration is applied.
+          </p>
+        ) : useFlatLeadList ? (
+          flatLeadRows.length === 0 ? (
+            <DataProtectionEmptyState
+              icon={<Inbox className="h-8 w-8" strokeWidth={1.5} />}
+              title="No soft-deleted leads"
+              description="When a lead is archived from Lead Command Desk, authorized staff can request a deletion review here."
+            />
+          ) : (
+            <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white px-3 py-3">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  disabled={flatLeadRows.filter((row) => row.selectable).length === 0}
+                  onClick={() => selectAllEligibleInGroup(flatLeadRows)}
+                >
+                  {flatLeadRows.filter((row) => row.selectable && selectedSet.has(row.leadId))
+                    .length === flatLeadRows.filter((row) => row.selectable).length &&
+                  flatLeadRows.some((row) => row.selectable)
+                    ? "Clear selection"
+                    : "Select all eligible"}
+                </Button>
+              </div>
+              <DeletedLeadRowsTable
+                rows={flatLeadRows}
+                selectedSet={selectedSet}
+                onToggleLead={toggleLead}
+                onOpenRequestForm={openRequestForm}
+              />
+            </div>
+          )
+        ) : dateGroups.items.length === 0 ? (
           <DataProtectionEmptyState
             icon={<Inbox className="h-8 w-8" strokeWidth={1.5} />}
             title="No soft-deleted leads"
@@ -386,86 +536,12 @@ export function AdmissionsDeletionRequestsWorkspace({
                       ) : rows.length === 0 ? (
                         <p className="text-sm text-muted-foreground">No leads in this date group.</p>
                       ) : (
-                        <div className="overflow-x-auto">
-                          <table className="w-full min-w-[820px] text-left text-sm">
-                            <thead>
-                              <tr className="border-b border-[var(--issm-line)] text-xs uppercase tracking-wide text-muted-foreground">
-                                <th className="px-2 py-2 font-semibold">Select</th>
-                                <th className="px-2 py-2 font-semibold">Lead</th>
-                                <th className="px-2 py-2 font-semibold">Archived</th>
-                                <th className="px-2 py-2 font-semibold">By</th>
-                                <th className="px-2 py-2 font-semibold">Reason</th>
-                                <th className="px-2 py-2 font-semibold">Status</th>
-                                <th className="px-2 py-2 font-semibold">Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {rows.map((row) => {
-                                const selectable = row.selectable === true;
-                                return (
-                                  <tr
-                                    key={row.leadId}
-                                    className="border-b border-[var(--issm-line)]/70 last:border-b-0"
-                                  >
-                                    <td className="px-2 py-2.5">
-                                      <input
-                                        type="checkbox"
-                                        checked={selectedSet.has(row.leadId)}
-                                        disabled={!selectable}
-                                        title={selectable ? "Select lead" : ineligibleReason(row)}
-                                        aria-label={`Select ${row.displayName}`}
-                                        onChange={() => toggleLead(row.leadId, selectable)}
-                                      />
-                                    </td>
-                                    <td className="px-2 py-2.5">
-                                      <div className="font-semibold">{row.displayName}</div>
-                                      <div className="font-mono text-xs text-muted-foreground">
-                                        {row.leadNumber}
-                                      </div>
-                                    </td>
-                                    <td className="whitespace-nowrap px-2 py-2.5">
-                                      {formatAdmissionDateTime(row.deletedAt)}
-                                    </td>
-                                    <td className="px-2 py-2.5 text-xs">
-                                      {row.deletedByName ?? "—"}
-                                    </td>
-                                    <td className="max-w-[12rem] truncate px-2 py-2.5 text-xs">
-                                      {row.deletionReason ?? "—"}
-                                    </td>
-                                    <td className="px-2 py-2.5 text-xs">
-                                      {row.pendingRequestReference
-                                        ? `Pending ${row.pendingRequestReference}`
-                                        : row.reviewStatus
-                                          ? deletionRequestStatusLabel(row.reviewStatus)
-                                          : "Not requested"}
-                                      {row.batchReference ? (
-                                        <div className="font-mono text-[10px] text-muted-foreground">
-                                          {row.batchReference}
-                                        </div>
-                                      ) : null}
-                                    </td>
-                                    <td className="px-2 py-2.5">
-                                      {selectable ? (
-                                        <Button
-                                          type="button"
-                                          size="compact"
-                                          variant="outline"
-                                          onClick={() => openRequestForm(row)}
-                                        >
-                                          Request review
-                                        </Button>
-                                      ) : (
-                                        <span className="text-xs text-muted-foreground">
-                                          {ineligibleReason(row)}
-                                        </span>
-                                      )}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
+                        <DeletedLeadRowsTable
+                          rows={rows}
+                          selectedSet={selectedSet}
+                          onToggleLead={toggleLead}
+                          onOpenRequestForm={openRequestForm}
+                        />
                       )}
                     </div>
                   ) : null}
@@ -475,14 +551,16 @@ export function AdmissionsDeletionRequestsWorkspace({
           </div>
         )}
 
-        <DataTablePagination
-          page={groupsPage}
-          totalPages={groupsTotalPages}
-          total={dateGroups.total}
-          pageSize={groupsPageSize}
-          pending={pending}
-          onPageChange={(nextPage) => updateParams({ gpage: String(nextPage) })}
-        />
+        {!leadsSectionUnavailable ? (
+          <DataTablePagination
+            page={groupsPage}
+            totalPages={groupsTotalPages}
+            total={leadsListTotal}
+            pageSize={groupsPageSize}
+            pending={pending}
+            onPageChange={(nextPage) => updateParams({ gpage: String(nextPage) })}
+          />
+        ) : null}
       </section>
 
       <section className="space-y-3">
@@ -494,7 +572,7 @@ export function AdmissionsDeletionRequestsWorkspace({
           </p>
         </div>
 
-        {myRequests.items.length === 0 ? (
+        {myRequests.code === "UNAVAILABLE" ? null : myRequests.items.length === 0 ? (
           <DataProtectionEmptyState
             title="No requests yet"
             description="Submitted deletion review requests will appear here with their current status."

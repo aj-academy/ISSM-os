@@ -22,6 +22,7 @@ import {
 import {
   activateAdmissionsStudentForAcademicsAction,
   getAcademicsAdmissionsHandoverAction,
+  updateConfirmedStudentAwardingUniversityAction,
 } from "@/server/actions/academics-admission-handover";
 import type {
   AcademicsAdmissionHandoverDetail,
@@ -83,6 +84,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
   search,
   workspaceStatus,
   loadError,
+  awardingUniversityOptions = [],
 }: {
   items: AcademicsAdmissionHandoverListItem[];
   total: number;
@@ -91,6 +93,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
   search: string;
   workspaceStatus: AcademicsHandoverWorkspaceStatus;
   loadError?: string;
+  awardingUniversityOptions?: Array<{ id: string; name: string; code: string }>;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
@@ -102,6 +105,9 @@ export function AcademicsAdmissionsHandoverWorkspace({
   const [batchId, setBatchId] = useState("");
   const [semesterId, setSemesterId] = useState("");
   const [sectionId, setSectionId] = useState("");
+  const [editUniversityId, setEditUniversityId] = useState("");
+  const [editUniversityReason, setEditUniversityReason] = useState("");
+  const [editUniversityPending, setEditUniversityPending] = useState(false);
 
   const emptyCopy = useMemo(
     () => TABS.find((tab) => tab.key === workspaceStatus)?.empty ?? "No records found.",
@@ -367,6 +373,82 @@ export function AcademicsAdmissionsHandoverWorkspace({
                   <ReadOnlyField label="Campus" value={detail.campusName || "—"} />
                   <ReadOnlyField label="Programme" value={detail.programmeName || "—"} />
                   <ReadOnlyField label="Awarding university" value={universityLabel} />
+                  {awardingUniversityOptions.length > 0 ? (
+                    <div className="sm:col-span-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
+                      <p className="text-[11px] font-semibold uppercase text-[var(--issm-muted)]">
+                        Correct assigned university
+                      </p>
+                      <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
+                        Academics Head only. Updates the confirmed record and active enrolment in
+                        place.
+                      </p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        <label className="block text-[12px] sm:col-span-2">
+                          New awarding university
+                          <select
+                            className="mt-1 w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px]"
+                            value={editUniversityId}
+                            onChange={(event) => setEditUniversityId(event.target.value)}
+                          >
+                            <option value="">Select university</option>
+                            {awardingUniversityOptions.map((university) => (
+                              <option key={university.id} value={university.id}>
+                                {university.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block text-[12px] sm:col-span-2">
+                          Reason (required)
+                          <textarea
+                            rows={2}
+                            className="mt-1 w-full rounded-md border border-[var(--issm-line)] bg-white px-2 py-1.5 text-[13px]"
+                            value={editUniversityReason}
+                            onChange={(event) => setEditUniversityReason(event.target.value)}
+                            placeholder="Explain why the assigned university is changing."
+                          />
+                        </label>
+                        <div className="sm:col-span-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={
+                              editUniversityPending ||
+                              !editUniversityId ||
+                              editUniversityReason.trim().length < 10
+                            }
+                            onClick={() => {
+                              if (!detail) return;
+                              setEditUniversityPending(true);
+                              void updateConfirmedStudentAwardingUniversityAction({
+                                confirmationId: detail.confirmationId,
+                                awardingUniversityId: editUniversityId,
+                                reason: editUniversityReason.trim(),
+                                clientRequestId: `handover-${detail.confirmationId}-${Date.now()}`,
+                              }).then((result) => {
+                                setEditUniversityPending(false);
+                                if (result.ok) {
+                                  toast.success(result.message);
+                                  setEditUniversityReason("");
+                                  router.refresh();
+                                  void getAcademicsAdmissionsHandoverAction({
+                                    confirmationId: detail.confirmationId,
+                                    campusId: detail.campusId,
+                                  }).then((refreshed) => {
+                                    if (refreshed.ok) setDetail(refreshed.detail);
+                                  });
+                                } else {
+                                  toast.error(result.message);
+                                }
+                              });
+                            }}
+                          >
+                            {editUniversityPending ? "Saving…" : "Save university correction"}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
                   <ReadOnlyField label="Confirmation" value={detail.confirmationId} />
                   <ReadOnlyField label="Admission date" value={detail.admissionDate || "—"} />
                   <ReadOnlyField label="Email" value={detail.email || "—"} />
