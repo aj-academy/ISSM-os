@@ -14,6 +14,8 @@ describe("application-wide table overflow containment", () => {
     expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?grid-template-rows:\s*minmax\(0,\s*1fr\)/);
     expect(css).toMatch(/@supports \(height:\s*100dvh\)[\s\S]*?\.issm-shell\s*\{[\s\S]*?height:\s*100dvh/);
     expect(css).toMatch(/html:has\(\.issm-shell\),\s*body:has\(\.issm-shell\)\s*\{[\s\S]*?overflow:\s*hidden/);
+    expect(css).toMatch(/html:has\(\.issm-shell\),\s*body:has\(\.issm-shell\)\s*\{[\s\S]*?overflow:\s*clip/);
+    expect(css).toMatch(/body:has\(\.issm-shell\)\s*\{[\s\S]*?position:\s*fixed/);
     expect(css).toMatch(
       /\.issm-shell-academics\s*\{[\s\S]*?grid-template-columns:\s*222px minmax\(0,\s*1fr\)/,
     );

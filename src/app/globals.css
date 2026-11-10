@@ -133,7 +133,16 @@ body:has(.issm-shell) {
   max-width: 100%;
   height: 100%;
   max-height: 100%;
+  /* clip: no root scroll container / no document scroll range (hidden still scrolls in Chromium). */
   overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
+body:has(.issm-shell) {
+  /* Lock the layout viewport so table overflow cannot expand document scroll range. */
+  position: fixed;
+  inset: 0;
 }
 
 .issm-shell {
@@ -150,6 +159,7 @@ body:has(.issm-shell) {
   background: var(--issm-bg);
   color: var(--issm-ink);
   overflow: hidden;
+  overflow: clip;
 }
 
 @supports (height: 100dvh) {
@@ -189,7 +199,7 @@ body:has(.issm-shell) {
   transition: grid-template-columns 160ms ease;
 }
 
-/* Placement pages scroll on the document. Hide that scrollbar only; do not clip overflow. */
+/* Placement chrome: hide decorative scrollbars; document stays locked by shell ownership. */
 html:has(.issm-shell-placements),
 body:has(.issm-shell-placements),
 .issm-shell-placements,
@@ -517,18 +527,29 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   padding: 3px 8px;
 }
 
-/* Prevent wide sticky table headers from creating page-level horizontal scroll. */
+/*
+ * Admissions wide tables must not reopen a document X scrollport.
+ * Do not set overflow-x:hidden here — it overrides the shell overflow:clip lock
+ * and still allows body.scrollLeft in Chromium.
+ */
 html:has(.issm-shell-admissions),
 body:has(.issm-shell-admissions) {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .issm-shell-admissions {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   overflow-x: clip;
   grid-template-columns: 232px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
+}
+
+.issm-shell-admissions .issm-main {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] {
