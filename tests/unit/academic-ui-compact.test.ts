@@ -84,10 +84,16 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-10 No tinted table body backgrounds", () => {
-    expect(css).toMatch(
+    const academicsShellStart = css.indexOf(".issm-shell-academics");
+    const nextUnrelated = css.indexOf("/* Shared IssmDataTable", academicsShellStart);
+    const academicsCss =
+      nextUnrelated > academicsShellStart
+        ? css.slice(academicsShellStart, nextUnrelated)
+        : css.slice(academicsShellStart, academicsShellStart + 8000);
+    expect(academicsCss).toMatch(
       /\.issm-shell-academics[\s\S]*\.issm-table-wrap th,\s*\.issm-shell-academics \.issm-table-wrap td[\s\S]*background:\s*transparent/,
     );
-    expect(css).not.toMatch(/\.issm-shell-academics[\s\S]*tbody td[\s\S]*background:\s*#f/);
+    expect(academicsCss).not.toMatch(/tbody td[\s\S]*background:\s*#f/);
   });
 
   it("ACADEMIC-COMPACT-11 Admin operational pages consistent", () => {

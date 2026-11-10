@@ -42,7 +42,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
   });
 
   it("user directory renders searchable filters and action icons", () => {
-    expect(usersUi).toContain("Search people");
+    expect(usersUi).toContain("IssmDataTable");
     expect(usersUi).toContain("Status");
     expect(usersUi).toContain("Module");
     expect(usersUi).toContain("Role");
@@ -50,7 +50,7 @@ describe("Super Admin Phase 1 — platform access administration", () => {
     expect(usersUi).toContain('data-action="MANAGE_ACCESS"');
     expect(usersUi).toContain('data-action="DEACTIVATE"');
     expect(usersUi).toContain("AcademicsLargeModal");
-    expect(usersUi).toContain(">Module access</h3>");
+    expect(usersUi).toContain("Module access");
   });
 
   it("module access grant/revoke live in Users and keep confirm revoke", () => {

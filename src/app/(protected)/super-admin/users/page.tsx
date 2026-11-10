@@ -2,15 +2,8 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { SuperAdminUsersWorkspace } from "@/components/super-admin/users-workspace";
 import { isAppError } from "@/lib/errors/app-error";
-import { parseUserDirectoryCategory } from "@/lib/super-admin/user-categories";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-import {
-  countOperationalUsersByCategory,
-  listModuleAdmins,
-  listOperationalPlatformUsers,
-  listPlatformUsers,
-  type UserDirectoryCategoryCount,
-} from "@/server/services/global-admin/platform-access";
+import { listOperationalPlatformUsers } from "@/server/services/global-admin/platform-access";
 import { listActiveCampuses } from "@/server/services/campuses/access";
 
 export const dynamic = "force-dynamic";
@@ -22,17 +15,37 @@ function first(value: string | string[] | undefined) {
   return value;
 }
 
-const EMPTY_COUNTS: UserDirectoryCategoryCount = {
-  all: 0,
-  gsa: 0,
-  "module-admins": 0,
-  admissions: 0,
-  academics: 0,
-  placement: 0,
-  faculty: 0,
-  students: 0,
-  other: 0,
-};
+async function listAllOperationalPlatformUsers(input: {
+  status?: string;
+  module?: string;
+  role?: string;
+}) {
+  // Server helper clamps pageSize to 50; load pages sequentially for the client DataTable.
+  const pageSize = 50;
+  const maxPages = 20; // hard cap: 1,000 rows for the Users / Access client table
+  const firstPage = await listOperationalPlatformUsers({
+    page: 1,
+    pageSize,
+    status: input.status,
+    module: input.module,
+    role: input.role,
+  });
+
+  const items = [...firstPage.items];
+  const totalPages = Math.min(firstPage.totalPages, maxPages);
+  for (let page = 2; page <= totalPages; page += 1) {
+    const next = await listOperationalPlatformUsers({
+      page,
+      pageSize,
+      status: input.status,
+      module: input.module,
+      role: input.role,
+    });
+    items.push(...next.items);
+    if (next.items.length === 0) break;
+  }
+  return items;
+}
 
 export default async function GlobalSuperAdminUsersPage({
   searchParams,
@@ -41,52 +54,18 @@ export default async function GlobalSuperAdminUsersPage({
 }) {
   const session = await guardGlobalSuperAdminRoute();
   const params = await searchParams;
-  const category = parseUserDirectoryCategory(first(params.category));
-  const page = Math.max(1, Number(first(params.page) ?? "1") || 1);
-
-  let directory: Awaited<ReturnType<typeof listOperationalPlatformUsers>> = {
-    items: [],
-    page: 1,
-    pageSize: 25,
-    total: 0,
-    totalPages: 1,
-  };
-  let categoryCounts: UserDirectoryCategoryCount = EMPTY_COUNTS;
+  let users: Awaited<ReturnType<typeof listAllOperationalPlatformUsers>> = [];
   let campuses: Awaited<ReturnType<typeof listActiveCampuses>> = [];
-  let moduleAdmins: Awaited<ReturnType<typeof listModuleAdmins>> = [];
-  let assignUsers: Awaited<ReturnType<typeof listPlatformUsers>> = [];
   let loadError: string | undefined;
-
   try {
-    if (category === "module-admins") {
-      const [counts, campusRows, admins, users] = await Promise.all([
-        countOperationalUsersByCategory(),
-        listActiveCampuses(),
-        listModuleAdmins(),
-        listPlatformUsers(),
-      ]);
-      categoryCounts = counts;
-      campuses = campusRows;
-      moduleAdmins = admins;
-      assignUsers = users;
-    } else {
-      const [dir, counts, campusRows] = await Promise.all([
-        listOperationalPlatformUsers({
-          page,
-          q: first(params.q),
-          status: first(params.status),
-          module: first(params.module),
-          role: first(params.role),
-          category,
-          campusFilter: first(params.campus),
-        }),
-        countOperationalUsersByCategory(),
-        listActiveCampuses(),
-      ]);
-      directory = dir;
-      categoryCounts = counts;
-      campuses = campusRows;
-    }
+    [users, campuses] = await Promise.all([
+      listAllOperationalPlatformUsers({
+        status: first(params.status),
+        module: first(params.module),
+        role: first(params.role),
+      }),
+      listActiveCampuses(),
+    ]);
   } catch (error) {
     loadError = isAppError(error) ? error.safeMessage : "Users could not be loaded.";
   }
@@ -94,21 +73,13 @@ export default async function GlobalSuperAdminUsersPage({
   return (
     <GlobalSuperAdminPageShell
       session={session}
-      title="Users"
+      title="Users / Access"
       sidebarCurrent="users"
-      description="People management: roles, campus, module access, and Module Admin assignments for the selected operational campus."
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading users…</p>}>
         <SuperAdminUsersWorkspace
-          category={category}
-          categoryCounts={categoryCounts}
-          initialUsers={directory.items}
-          page={directory.page}
-          pageCount={directory.totalPages}
-          total={directory.total}
+          initialUsers={users}
           campuses={campuses}
-          moduleAdmins={moduleAdmins}
-          assignUsers={assignUsers}
           loadError={loadError}
         />
       </Suspense>

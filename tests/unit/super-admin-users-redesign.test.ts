@@ -82,16 +82,18 @@ describe("Super Admin Phase A — user management redesign", () => {
     expect(userBelongsToCategory(row, "faculty")).toBe(true);
   });
 
-  it("users workspace wires categories, header filters, URL state, and module access actions", () => {
-    expect(usersPage).toContain("countOperationalUsersByCategory");
-    expect(usersPage).toContain("parseUserDirectoryCategory");
-    expect(usersPage).toContain("listModuleAdmins");
-    expect(usersUi).toContain("TableHeaderFilter");
+  it("users workspace wires IssmDataTable, URL filters, and module access actions", () => {
+    expect(usersPage).toContain("listOperationalPlatformUsers");
+    expect(usersPage).toContain("guardGlobalSuperAdminRoute");
+    expect(usersPage).not.toContain("countOperationalUsersByCategory");
+    expect(usersUi).toContain("IssmDataTable");
+    expect(usersUi).toContain("users-access-table");
     expect(usersUi).toContain('data-action="VIEW"');
     expect(usersUi).toContain('data-action="MANAGE_ACCESS"');
     expect(usersUi).toContain("grantModuleAccessAction");
-    expect(usersUi).toContain("category=module-admins");
-    expect(usersUi).toContain("last_login_at");
+    expect(usersUi).toContain('statusFilter');
+    expect(usersUi).toContain('moduleFilter');
+    expect(usersUi).toContain('roleFilter');
     expect(headerFilter).toContain('role="listbox"');
     expect(headerFilter).toContain("Clear filter");
   });
@@ -124,7 +126,8 @@ describe("Super Admin Phase A — user management redesign", () => {
   it("third-campus readiness uses campus master ids rather than ALU/MUST literals in Users UI", () => {
     expect(usersUi).not.toContain('"ALU"');
     expect(usersUi).not.toContain('"MUST"');
-    expect(usersUi).toContain("campuses.map((campus)");
+    expect(usersUi).toContain("campuses={campuses}");
     expect(inviteUi).toContain("campuses.map((campus)");
   });
 });
+

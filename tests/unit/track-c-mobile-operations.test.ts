@@ -51,12 +51,13 @@ describe("track C mobile operations contract", () => {
     expect(table).toContain('data-issm-table-scroll="placement"');
   });
 
-  it("shows super-admin user and audit rows as cards below 1025px", () => {
+  it("keeps super-admin users DataTable and audit mobile card split", () => {
     const users = read("src/components/super-admin/users-workspace.tsx");
     const audit = read("src/components/super-admin/audit-workspace.tsx");
-    expect(users).toContain("min-[1025px]:hidden");
-    expect(users).toContain("Deactivate");
+    expect(users).toContain("IssmDataTable");
+    expect(users).toContain("Deactivate user");
     expect(audit).toContain("min-[1025px]:block");
     expect(audit).toContain("min-[1025px]:hidden");
   });
 });
+
