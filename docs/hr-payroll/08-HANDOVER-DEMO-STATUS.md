@@ -31,6 +31,14 @@
 - Approved access: read-only exports
 - Fingerprint templates/images: must not be stored
 
+## Authorization notes (demo foundation)
+
+- **GSA institution-scoped HR access is intentional** for this phase: RLS requires `is_super_admin()` (alias of `is_global_super_admin()`) **and** `institution_id = current_app_user_institution_id()`.
+- **Campus isolation is not implemented** in RLS yet; `primary_campus_id` / device `campus_id` are data fields for display/filter only.
+- Table privileges follow ISSM `REVOKE`/`GRANT` least privilege; raw attendance events are append-only (`SELECT`/`INSERT` only for `authenticated`).
+- Application path uses `requireGlobalSuperAdmin` + authenticated Supabase client (RLS enforced). No payroll/salary tables exist yet, so none are broadly readable.
+- Module catalogue row `HR` remains **INACTIVE** (not Production-activated).
+
 ## Safety
 
 - Desktop dirty tree untouched

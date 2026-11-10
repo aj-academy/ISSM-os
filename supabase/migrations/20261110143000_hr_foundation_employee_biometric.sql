@@ -164,6 +164,33 @@ create table if not exists public.hr_audit_events (
 );
 
 -- ---------------------------------------------------------------------------
+-- Privileges — ISSM least-privilege pattern (revoke broadly, grant narrowly)
+-- Campus-scoped RLS is NOT implemented yet; isolation is institution_id only.
+-- GSA access is intentional via is_super_admin() (= is_global_super_admin()) and
+-- current_app_user_institution_id(); non-GSA authenticated clients get zero rows.
+-- No payroll / salary / bank / tax tables exist in this migration.
+-- ---------------------------------------------------------------------------
+
+revoke all on table public.hr_departments from public, anon, authenticated;
+revoke all on table public.hr_designations from public, anon, authenticated;
+revoke all on table public.hr_employees from public, anon, authenticated;
+revoke all on table public.hr_biometric_devices from public, anon, authenticated;
+revoke all on table public.hr_employee_biometric_maps from public, anon, authenticated;
+revoke all on table public.hr_attendance_import_batches from public, anon, authenticated;
+revoke all on table public.hr_attendance_raw_events from public, anon, authenticated;
+revoke all on table public.hr_audit_events from public, anon, authenticated;
+
+grant select, insert, update on table public.hr_departments to authenticated;
+grant select, insert, update on table public.hr_designations to authenticated;
+grant select, insert, update on table public.hr_employees to authenticated;
+grant select, insert, update on table public.hr_biometric_devices to authenticated;
+grant select, insert, update on table public.hr_employee_biometric_maps to authenticated;
+grant select, insert, update on table public.hr_attendance_import_batches to authenticated;
+-- Append-only punches: no UPDATE/DELETE table privilege for authenticated clients.
+grant select, insert on table public.hr_attendance_raw_events to authenticated;
+grant select, insert on table public.hr_audit_events to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- RLS — institution isolation; GSA/super-admin write patterns align with people tables
 -- ---------------------------------------------------------------------------
 
