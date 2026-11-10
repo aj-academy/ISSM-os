@@ -3,11 +3,16 @@
  *
  * Exit 0 = skip deployment; exit 1 = build.
  *
- * Policy: keep production `main` builds, and allow preview builds only for the
+ * Policy: keep production `main` builds, allow the Option A Production hold
+ * ref (`release/production-hold`) so live Production can stay pinned while
+ * `main` continues to receive merges, and allow preview builds only for the
  * active Admissions UI reconstruction branch (and its PR commits), the
  * Mobile + PWA integration branch, and the Next.js security hotfix branch
  * while VERCEL_ENV is preview. All other branches remain ignored so we do
  * not broadly re-enable every feature preview.
+ *
+ * Option A activation still requires an owner-approved Vercel dashboard
+ * change: Production Branch → `release/production-hold`.
  *
  * See docs/VERCEL_ENVIRONMENTS.md (previews historically disabled).
  */
@@ -16,6 +21,7 @@ const vercelEnv = process.env.VERCEL_ENV || "";
 
 const approvedBranch =
   ref === "main" ||
+  ref === "release/production-hold" ||
   ref === "feature/issm-institutional-branding" ||
   ref === "cursor/admissions-ui-ux-reconstruction-4ffe" ||
   ref.startsWith("cursor/admissions-ui-ux-reconstruction-");

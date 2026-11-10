@@ -42,6 +42,23 @@ test("production main still builds", () => {
   );
 });
 
+test("option A production hold ref builds", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "release/production-hold",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "release/production-hold",
+    }),
+    1,
+  );
+});
+
 test("main still builds when the environment is unset", () => {
   assert.equal(exitCode({ VERCEL_ENV: "", VERCEL_GIT_COMMIT_REF: "main" }), 1);
 });
