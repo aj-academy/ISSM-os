@@ -98,7 +98,31 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
   it("removes Modules from primary navigation while keeping Roles & Permissions", () => {
     expect(globalSuperAdminNavLinks.some((link) => link.key === "modules")).toBe(false);
     expect(globalSuperAdminNavLinks.some((link) => link.key === "roles")).toBe(true);
-    expect(globalSuperAdminNavLinks).toHaveLength(15);
+    expect(globalSuperAdminNavLinks.some((link) => link.key === "permissions")).toBe(false);
+    const hr = globalSuperAdminNavLinks.find((link) => link.key === "hr");
+    expect(hr).toMatchObject({
+      href: "/super-admin/hr",
+      label: "HR / Biometric",
+      group: "HR (Demo)",
+    });
+    expect(globalSuperAdminNavLinks.map((link) => link.key)).toEqual([
+      "dashboard",
+      "users",
+      "data",
+      "data-admissions",
+      "data-academics",
+      "data-placements",
+      "roles",
+      "audit",
+      "organization",
+      "hr",
+      "storage",
+      "data-protection-trash",
+      "data-protection-requests",
+      "data-protection-documents",
+      "data-protection-retention",
+      "data-protection-disaster-recovery",
+    ]);
     expect(globalSuperAdminNavLinks.map((link) => link.group)).not.toContain("System");
   });
 
