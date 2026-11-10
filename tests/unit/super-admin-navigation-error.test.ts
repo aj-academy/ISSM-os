@@ -60,6 +60,7 @@ const sidebarRoutes: Record<string, string> = {
   "/super-admin/storage": "storage",
   "/super-admin/roles": "roles",
   "/super-admin/audit": "audit",
+  "/super-admin/hr": "hr",
   "/super-admin/data-protection/trash": "data-protection-trash",
   "/super-admin/data-protection/requests": "data-protection-requests",
   "/super-admin/data-protection/documents": "data-protection-documents",
@@ -120,6 +121,11 @@ describe("Super Admin navigation and error resilience", () => {
     expect(read("src/app/(protected)/super-admin/permissions/page.tsx")).toContain(
       'redirect("/super-admin/roles?tab=permissions")',
     );
+    const hrPage = read("src/app/(protected)/super-admin/hr/page.tsx");
+    expect(hrPage).toContain("guardGlobalSuperAdminRoute");
+    expect(hrPage).toContain("listHrEmployees");
+    expect(resolveSidebarLinks("Faculty", "ACADEMICS").some((link) => link.key === "hr")).toBe(false);
+    expect(resolveSidebarLinks("Student", "ACADEMICS").some((link) => link.key === "hr")).toBe(false);
     const orphan = destinations.filter((file) => {
       const href = `/${file
         .replace("src/app/(protected)/", "")
@@ -129,6 +135,7 @@ describe("Super Admin navigation and error resilience", () => {
     });
     expect(orphan).toEqual([]);
     expect(destinations).toHaveLength(Object.keys(sidebarRoutes).length);
+    expect(Object.keys(sidebarRoutes)).toContain("/super-admin/hr");
   });
 
   it("sends unauthenticated callers to login and other callers to unauthorized", () => {
