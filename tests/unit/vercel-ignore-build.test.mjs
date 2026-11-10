@@ -59,13 +59,13 @@ test("option A production hold ref builds", () => {
   );
 });
 
-test("premium UI integration branch remains skipped until preview allowlisted", () => {
+test("premium UI integration branch builds on preview only", () => {
   assert.equal(
     exitCode({
       VERCEL_ENV: "preview",
       VERCEL_GIT_COMMIT_REF: "integration/admissions-premium-ui-qa",
     }),
-    0,
+    1,
   );
   assert.equal(
     exitCode({

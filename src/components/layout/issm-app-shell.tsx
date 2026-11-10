@@ -522,7 +522,7 @@ function IssmAppShellInner({
         <button
           type="button"
           className="issm-nav-backdrop"
-          aria-label="Close navigation"
+          aria-label="Dismiss navigation overlay"
           onClick={closeNav}
         />
       ) : null}

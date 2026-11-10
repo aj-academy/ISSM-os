@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { AdmissionsSidebarNavItem } from "@/components/admissions/nav/sidebar-nav-item";
 import { AdmissionsInstitutionContext } from "@/components/admissions/nav/institution-context";
+import { SignOutButton } from "@/components/layout/sign-out-button";
 import { groupAdmissionsNavLinks } from "@/lib/navigation/admissions-nav-model";
 import { resolveActiveKey } from "@/lib/navigation/resolve-active-key";
 import type { NavLink } from "@/lib/navigation/types";
@@ -74,7 +75,7 @@ export function AdmissionsMobileNavDrawer({
       <button
         type="button"
         className="absolute inset-0 bg-[var(--issm-ink)]/40"
-        aria-label="Close navigation"
+        aria-label="Dismiss navigation overlay"
         onClick={onClose}
       />
       <div
@@ -137,6 +138,10 @@ export function AdmissionsMobileNavDrawer({
               institutionLabel={institutionLabel}
               institutionShortName={institutionShortName}
             />
+          </div>
+          {/* Shell hamburger is suppressed on Admissions mobile; sign-out must live in More. */}
+          <div className="mt-3">
+            <SignOutButton />
           </div>
         </footer>
       </div>

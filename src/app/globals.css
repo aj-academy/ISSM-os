@@ -1382,14 +1382,44 @@ body:has(.issm-shell-admissions) {
   }
 
   .issm-drawer-close {
-    display: inline-flex;
+    display: inline-flex !important;
+    position: absolute;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 60;
+    margin: 0;
   }
 
   .issm-brand,
   .issm-brand-logo-only {
-    justify-content: space-between;
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
     align-items: center;
     gap: 8px;
+    overflow: visible;
+    padding-right: 48px;
+  }
+
+  .issm-brand-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: calc(100% - 8px);
+  }
+
+  /* Keep the drawer close control on-screen even when desktop collapse state is sticky. */
+  .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+    max-width: min(148px, calc(100% - 48px));
+  }
+
+  .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo {
+    width: min(120px, calc(100% - 48px)) !important;
+    max-width: min(120px, calc(100% - 48px));
   }
 
   .issm-sidebar,
@@ -1469,8 +1499,6 @@ body:has(.issm-shell-admissions) {
   .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo {
-    width: 132px !important;
-    max-width: min(132px, 100%);
     height: auto !important;
   }
 
@@ -1648,7 +1676,8 @@ textarea:not(:disabled) {
   }
 
   /* One mobile navigation: bottom nav + More drawer only (no shell hamburger). */
-  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-nav-toggle {
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-nav-toggle,
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-drawer-close {
     display: none !important;
   }
 

@@ -28,7 +28,9 @@ const approvedBranch =
   ref.startsWith("cursor/admissions-ui-ux-reconstruction-");
 
 const integrationPreview =
-  vercelEnv === "preview" && ref === "integration/pre-handover-mobile-pwa";
+  vercelEnv === "preview" &&
+  (ref === "integration/pre-handover-mobile-pwa" ||
+    ref === "integration/admissions-premium-ui-qa");
 
 const securityPreview =
   vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
