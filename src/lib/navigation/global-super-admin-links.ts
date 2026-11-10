@@ -66,6 +66,13 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "Platform",
   },
   {
+    href: "/super-admin/hr",
+    label: "HR / Biometric",
+    key: "hr",
+    icon: "BadgeCheck",
+    group: "HR (Demo)",
+  },
+  {
     href: "/super-admin/storage",
     label: "Storage",
     key: "storage",
