@@ -3,6 +3,7 @@ import "server-only";
 import { AppError } from "@/lib/errors/app-error";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { isHrRelationMissing } from "@/server/services/hr/schema";
 
 export type HrEmployeeListItem = {
   id: string;
@@ -18,20 +19,6 @@ export type HrEmployeeListItem = {
 };
 
 export type HrSchemaStatus = "READY" | "SCHEMA_NOT_APPLIED" | "ERROR";
-
-function isMissingRelation(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  const code =
-    typeof error === "object" && error && "code" in error
-      ? String((error as { code?: string }).code ?? "")
-      : "";
-  return (
-    code === "42P01" ||
-    code === "PGRST205" ||
-    /relation .* does not exist/i.test(message) ||
-    /Could not find the table/i.test(message)
-  );
-}
 
 type EmployeeRow = {
   id: string;
@@ -77,7 +64,7 @@ export async function listHrEmployees(opts?: {
 
   const { data, error } = await query;
   if (error) {
-    if (isMissingRelation(error)) {
+    if (isHrRelationMissing(error)) {
       return {
         status: "SCHEMA_NOT_APPLIED",
         employees: [],
@@ -157,7 +144,7 @@ export async function listBiometricCodeMap(): Promise<Map<string, string>> {
     .eq("status", "ACTIVE");
 
   if (error) {
-    if (isMissingRelation(error)) return map;
+    if (isHrRelationMissing(error)) return map;
     throw new AppError("INTERNAL_ERROR", "Unable to load biometric mappings.");
   }
 

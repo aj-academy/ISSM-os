@@ -44,8 +44,7 @@ export function getEsslProviderConfig(
       portalUrl: "https://esslcloud.com/ISSM/Default.aspx",
       apiBaseUrl: null,
       hasCredentials: false,
-      message:
-        "Official eSSL API URL and authorized credentials are not configured. Use CSV/Excel import. Live sync is NOT CONNECTED.",
+      message: "eSSL Cloud API not connected — CSV import available.",
     };
   }
   return {
@@ -56,7 +55,7 @@ export function getEsslProviderConfig(
     apiBaseUrl,
     hasCredentials: true,
     message:
-      "API settings exist but the adapter remains DISABLED until vendor schema verification and owner enablement.",
+      "eSSL Cloud API not connected — CSV import available. Adapter remains DISABLED until vendor schema verification.",
   };
 }
 

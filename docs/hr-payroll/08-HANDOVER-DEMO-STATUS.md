@@ -12,7 +12,8 @@
 | GSA HR navigation (`/super-admin/hr`) | IMPLEMENTED (DEMO ONLY) |
 | Employee directory UI | IMPLEMENTED (DEMO ONLY; empty until schema applied + seed) |
 | CSV attendance import preview / validation / dedupe | IMPLEMENTED |
-| CSV import commit to database | NOT CONNECTED (disabled pending QA migration approval) |
+| CSV import commit to database | IMPLEMENTED (GSA confirm; requires applied HR schema; no Production writes) |
+| Attendance records dashboard | IMPLEMENTED (DEMO ONLY; punches only — no present/absent/late) |
 | Official eSSL API adapter | NOT CONNECTED / BLOCKED BY VENDOR (interface present, disabled) |
 | Live eSSL MB20 sync | NOT CONNECTED |
 | Attendance policy / missing-punch classification | NOT IMPLEMENTED |

@@ -3,10 +3,16 @@
 import { useMemo, useState, useTransition } from "react";
 import type { HrEmployeeListItem, HrSchemaStatus } from "@/server/services/hr/employees";
 import type { EsslProviderConfig } from "@/lib/hr/essl-provider";
+import type { HrAttendanceImportPreview, HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
+import type { HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
+import type { HrPunchHistoryItem } from "@/server/services/hr/attendance";
 import {
-  previewAttendanceImport,
-  type HrAttendanceImportPreview,
-} from "@/lib/hr/attendance-import";
+  commitHrAttendanceCsvAction,
+  exportHrAttendanceDashboardCsvAction,
+  listHrAttendanceDashboardAction,
+  listHrEmployeePunchHistoryAction,
+  previewHrAttendanceCsvAction,
+} from "@/server/actions/hr-attendance";
 
 const STATUS_BADGE: Record<string, string> = {
   IMPLEMENTED: "bg-emerald-50 text-emerald-800 border-emerald-200",
@@ -28,22 +34,60 @@ function StatusChip({ label }: { label: keyof typeof STATUS_BADGE | string }) {
   );
 }
 
+function downloadTextFile(filename: string, contents: string) {
+  const blob = new Blob([contents], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export function SuperAdminHrWorkspace({
   schemaStatus,
   schemaMessage,
   employees,
   essl,
+  initialAttendance,
 }: {
   schemaStatus: HrSchemaStatus;
   schemaMessage?: string;
   employees: HrEmployeeListItem[];
   essl: EsslProviderConfig;
+  initialAttendance: {
+    status: string;
+    rows: HrAttendanceDayRow[];
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+    departments: string[];
+    message?: string;
+  };
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ALL");
   const [preview, setPreview] = useState<HrAttendanceImportPreview | null>(null);
+  const [summary, setSummary] = useState<HrAttendanceImportSummary | null>(null);
+  const [pendingCsvText, setPendingCsvText] = useState<string | null>(null);
+  const [pendingFilename, setPendingFilename] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  const [attQ, setAttQ] = useState("");
+  const [attDepartment, setAttDepartment] = useState("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [attPage, setAttPage] = useState(initialAttendance.page);
+  const [attRows, setAttRows] = useState(initialAttendance.rows);
+  const [attTotal, setAttTotal] = useState(initialAttendance.total);
+  const [attTotalPages, setAttTotalPages] = useState(initialAttendance.totalPages);
+  const [attDepartments, setAttDepartments] = useState(initialAttendance.departments);
+  const [attNote, setAttNote] = useState(initialAttendance.message ?? null);
+  const [historyEmployeeId, setHistoryEmployeeId] = useState<string | null>(null);
+  const [historyItems, setHistoryItems] = useState<HrPunchHistoryItem[]>([]);
+  const [historyTitle, setHistoryTitle] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -59,35 +103,125 @@ export function SuperAdminHrWorkspace({
     });
   }, [employees, q, status]);
 
+  const canCommit =
+    schemaStatus === "READY" &&
+    Boolean(pendingCsvText) &&
+    Boolean(summary && summary.importableRecords > 0);
+
+  function refreshAttendance(nextPage = 1) {
+    startTransition(async () => {
+      const result = await listHrAttendanceDashboardAction({
+        q: attQ,
+        department: attDepartment,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        page: nextPage,
+        pageSize: 20,
+      });
+      if (!result.ok) {
+        setAttNote(result.message);
+        return;
+      }
+      setAttRows(result.rows ?? []);
+      setAttPage(result.page ?? 1);
+      setAttTotal(result.total ?? 0);
+      setAttTotalPages(result.totalPages ?? 1);
+      setAttDepartments(result.departments ?? []);
+      setAttNote(result.message ?? null);
+    });
+  }
+
   function onFileSelected(file: File | null) {
     setImportNote(null);
     setPreview(null);
+    setSummary(null);
+    setPendingCsvText(null);
+    setPendingFilename(null);
     if (!file) return;
     if (file.size > 2_000_000) {
-      setImportNote("File too large (max 2MB for preview).");
+      setImportNote("File too large (max 2MB).");
       return;
     }
     const lower = file.name.toLowerCase();
     if (!lower.endsWith(".csv") && !lower.endsWith(".txt")) {
-      setImportNote("Only CSV/TXT preview is enabled. Excel support is prepared but not claimed verified.");
+      setImportNote("Only CSV/TXT import is enabled. Excel is not claimed verified.");
       return;
     }
     startTransition(async () => {
       const text = await file.text();
-      const codeMap = new Map(
-        employees
-          .filter((row) => row.vendorEmployeeCode)
-          .map((row) => [row.vendorEmployeeCode!.toLowerCase(), row.id]),
-      );
-      const next = previewAttendanceImport({
-        sourceSystem: "SYNTHETIC_TEST",
+      const result = await previewHrAttendanceCsvAction({
         csvText: text,
-        employeeCodeToId: codeMap,
+        filename: file.name,
       });
-      setPreview(next);
+      if (!result.ok) {
+        setImportNote(result.message);
+        return;
+      }
+      setPendingCsvText(text);
+      setPendingFilename(file.name);
+      setPreview(result.preview ?? null);
+      setSummary(result.summary ?? null);
       setImportNote(
-        "Preview only — commit to QA requires approved schema migration and explicit confirmation. No Production writes.",
+        result.schemaStatus === "SCHEMA_NOT_APPLIED"
+          ? result.message
+          : "Preview ready. Confirm import only for authorized synthetic/test data. No Production writes.",
       );
+    });
+  }
+
+  function onConfirmImport() {
+    if (!pendingCsvText || !canCommit) return;
+    startTransition(async () => {
+      const result = await commitHrAttendanceCsvAction({
+        csvText: pendingCsvText,
+        filename: pendingFilename,
+        confirm: true,
+      });
+      setImportNote(result.message);
+      if (result.ok && result.schemaStatus === "COMMITTED") {
+        setPreview(null);
+        setSummary(null);
+        setPendingCsvText(null);
+        setPendingFilename(null);
+        refreshAttendance(1);
+      }
+    });
+  }
+
+  function onExportCsv() {
+    startTransition(async () => {
+      const result = await exportHrAttendanceDashboardCsvAction({
+        q: attQ,
+        department: attDepartment,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+      });
+      if (!result.ok || !result.csv) {
+        setAttNote(result.message);
+        return;
+      }
+      downloadTextFile(`hr-attendance-${new Date().toISOString().slice(0, 10)}.csv`, result.csv);
+    });
+  }
+
+  function onOpenHistory(row: HrAttendanceDayRow) {
+    if (!row.employeeId) {
+      setAttNote("Punch history requires a mapped employee record.");
+      return;
+    }
+    startTransition(async () => {
+      const result = await listHrEmployeePunchHistoryAction({
+        employeeId: row.employeeId!,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+      });
+      if (!result.ok) {
+        setAttNote(result.message);
+        return;
+      }
+      setHistoryEmployeeId(row.employeeId);
+      setHistoryTitle(`${row.employeeName} (${row.employeeCode})`);
+      setHistoryItems(result.history ?? []);
     });
   }
 
@@ -97,11 +231,14 @@ export function SuperAdminHrWorkspace({
         <div className="flex flex-wrap items-center gap-2">
           <StatusChip label="DEMO ONLY" />
           <StatusChip label="NOT PRODUCTION READY" />
-          <StatusChip label={essl.status === "NOT_CONFIGURED" ? "NOT CONNECTED" : "BLOCKED BY VENDOR"} />
+          <StatusChip label="NOT CONNECTED" />
         </div>
+        <p className="mt-3 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
+          eSSL Cloud API not connected — CSV import available.
+        </p>
         <p className="mt-3 text-sm text-[var(--issm-muted)]">
-          HR foundation for employee directory and biometric CSV preview. Academic student attendance is
-          out of scope. Live eSSL sync is not connected. Statutory payroll calculations are not implemented.
+          HR biometric attendance uses authorized CSV import only. Academic student attendance is out of
+          scope. No present/absent/late classification is computed. Payroll is not implemented.
         </p>
         {schemaMessage ? (
           <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
@@ -125,7 +262,7 @@ export function SuperAdminHrWorkspace({
           <div>
             <h2 className="text-base font-semibold text-[var(--issm-ink)]">Employee directory</h2>
             <p className="text-sm text-[var(--issm-muted)]">
-              Institution-scoped employment records (not faculty directory reuse).
+              Institution-scoped employment records with biometric code mapping.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -192,10 +329,10 @@ export function SuperAdminHrWorkspace({
       </section>
 
       <section className="rounded border border-[var(--issm-line)] bg-white p-4">
-        <h2 className="text-base font-semibold text-[var(--issm-ink)]">Attendance CSV import preview</h2>
+        <h2 className="text-base font-semibold text-[var(--issm-ink)]">Attendance CSV import</h2>
         <p className="mt-1 text-sm text-[var(--issm-muted)]">
-          Read-only preview with validation, dedupe, and unmatched-code reporting. Commit is disabled until QA
-          migration approval. Do not upload Production salary or real personal exports into fixtures.
+          Secure server-side validation, preview, and confirmed import into append-only punch storage.
+          Do not import Production salary files or unverified personal exports.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <input
@@ -204,15 +341,37 @@ export function SuperAdminHrWorkspace({
             onChange={(event) => onFileSelected(event.target.files?.[0] ?? null)}
             aria-label="Attendance CSV file"
           />
-          {pending ? <span className="text-sm text-[var(--issm-muted)]">Parsing…</span> : null}
+          {pending ? <span className="text-sm text-[var(--issm-muted)]">Working…</span> : null}
         </div>
         {importNote ? <p className="mt-2 text-sm text-amber-900">{importNote}</p> : null}
+        {summary ? (
+          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+              <dt className="text-[var(--issm-muted)]">Total records</dt>
+              <dd className="font-semibold">{summary.totalRecords}</dd>
+            </div>
+            <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+              <dt className="text-[var(--issm-muted)]">Valid / importable</dt>
+              <dd className="font-semibold">
+                {summary.validRecords} / {summary.importableRecords}
+              </dd>
+            </div>
+            <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+              <dt className="text-[var(--issm-muted)]">Duplicates</dt>
+              <dd className="font-semibold">{summary.duplicateRecords}</dd>
+            </div>
+            <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+              <dt className="text-[var(--issm-muted)]">Unmatched employee codes</dt>
+              <dd className="font-semibold">{summary.unmatchedEmployeeCodes}</dd>
+            </div>
+            <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+              <dt className="text-[var(--issm-muted)]">Invalid timestamps / rows</dt>
+              <dd className="font-semibold">{summary.invalidTimestamps}</dd>
+            </div>
+          </dl>
+        ) : null}
         {preview ? (
           <div className="mt-3 space-y-2 text-sm">
-            <p>
-              Accepted {preview.acceptedCount} · Duplicates {preview.duplicateCount} · Unmatched{" "}
-              {preview.unmatchedCount} · Invalid {preview.invalidCount}
-            </p>
             <div className="issm-table-wrap min-w-0 max-w-full">
               <table className="w-full min-w-[720px] text-sm">
                 <thead>
@@ -239,11 +398,207 @@ export function SuperAdminHrWorkspace({
             </div>
             <button
               type="button"
-              disabled
-              className="h-9 cursor-not-allowed rounded border border-[var(--issm-line)] bg-slate-100 px-3 text-sm text-slate-500"
+              disabled={!canCommit || pending}
+              onClick={onConfirmImport}
+              className="h-9 rounded border border-[var(--issm-line)] bg-[var(--issm-ink)] px-3 text-sm text-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
             >
-              Commit import (disabled — awaiting QA migration approval)
+              Confirm import ({summary?.importableRecords ?? 0} record
+              {(summary?.importableRecords ?? 0) === 1 ? "" : "s"})
             </button>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="rounded border border-[var(--issm-line)] bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--issm-ink)]">Attendance records</h2>
+            <p className="text-sm text-[var(--issm-muted)]">
+              Punch history by employee and date. Status classification is not applied.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={attQ}
+              onChange={(event) => setAttQ(event.target.value)}
+              placeholder="Search name / code"
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              aria-label="Search attendance"
+            />
+            <select
+              value={attDepartment}
+              onChange={(event) => setAttDepartment(event.target.value)}
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              aria-label="Department filter"
+            >
+              <option value="ALL">All departments</option>
+              {attDepartments.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(event) => setDateFrom(event.target.value)}
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              aria-label="Date from"
+            />
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(event) => setDateTo(event.target.value)}
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              aria-label="Date to"
+            />
+            <button
+              type="button"
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              onClick={() => refreshAttendance(1)}
+              disabled={pending}
+            >
+              Apply filters
+            </button>
+            <button
+              type="button"
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              onClick={onExportCsv}
+              disabled={pending}
+            >
+              Export CSV
+            </button>
+          </div>
+        </div>
+        {attNote ? <p className="mb-2 text-sm text-[var(--issm-muted)]">{attNote}</p> : null}
+        <div className="issm-table-wrap min-w-0 max-w-full">
+          <table className="w-full min-w-[1100px] text-sm">
+            <thead>
+              <tr>
+                <th className="px-3 py-2 text-left">Employee</th>
+                <th className="px-3 py-2 text-left">Code</th>
+                <th className="px-3 py-2 text-left">Department</th>
+                <th className="px-3 py-2 text-left">Campus</th>
+                <th className="px-3 py-2 text-left">Date</th>
+                <th className="px-3 py-2 text-left">Punches</th>
+                <th className="px-3 py-2 text-left">Total</th>
+                <th className="px-3 py-2 text-left">Source</th>
+                <th className="px-3 py-2 text-left">Last imported</th>
+                <th className="px-3 py-2 text-left">History</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attRows.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="px-3 py-8 text-center text-[var(--issm-muted)]">
+                    {schemaStatus === "SCHEMA_NOT_APPLIED"
+                      ? "Attendance dashboard unavailable until HR schema is applied."
+                      : "No attendance records match the current filters."}
+                  </td>
+                </tr>
+              ) : (
+                attRows.map((row) => (
+                  <tr key={row.key} className="border-t border-[var(--issm-line)]">
+                    <td className="px-3 py-2 font-medium">{row.employeeName}</td>
+                    <td className="px-3 py-2">{row.employeeCode}</td>
+                    <td className="px-3 py-2">{row.departmentName ?? "—"}</td>
+                    <td className="px-3 py-2">{row.campusName ?? "Campus Not Assigned"}</td>
+                    <td className="px-3 py-2">{row.attendanceDate}</td>
+                    <td className="px-3 py-2">{row.punchTimestamps.join(", ")}</td>
+                    <td className="px-3 py-2">{row.totalPunches}</td>
+                    <td className="px-3 py-2">{row.importSources.join(", ")}</td>
+                    <td className="px-3 py-2">{row.lastImportedAt}</td>
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        className="text-sm underline disabled:no-underline disabled:text-slate-400"
+                        disabled={!row.employeeId || pending}
+                        onClick={() => onOpenHistory(row)}
+                      >
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>
+            Page {attPage} of {attTotalPages} · {attTotal} day-row
+            {attTotal === 1 ? "" : "s"}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="h-9 rounded border border-[var(--issm-line)] px-3 disabled:opacity-50"
+              disabled={attPage <= 1 || pending}
+              onClick={() => refreshAttendance(attPage - 1)}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="h-9 rounded border border-[var(--issm-line)] px-3 disabled:opacity-50"
+              disabled={attPage >= attTotalPages || pending}
+              onClick={() => refreshAttendance(attPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+
+        {historyEmployeeId && historyTitle ? (
+          <div className="mt-4 rounded border border-[var(--issm-line)] p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Punch history — {historyTitle}</h3>
+              <button
+                type="button"
+                className="text-sm underline"
+                onClick={() => {
+                  setHistoryEmployeeId(null);
+                  setHistoryTitle(null);
+                  setHistoryItems([]);
+                }}
+              >
+                Close
+              </button>
+            </div>
+            <div className="issm-table-wrap min-w-0 max-w-full">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead>
+                  <tr>
+                    <th className="px-3 py-2 text-left">Punch (Asia/Kolkata)</th>
+                    <th className="px-3 py-2 text-left">Raw</th>
+                    <th className="px-3 py-2 text-left">Direction</th>
+                    <th className="px-3 py-2 text-left">Device</th>
+                    <th className="px-3 py-2 text-left">Source</th>
+                    <th className="px-3 py-2 text-left">Imported</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-[var(--issm-muted)]">
+                        No punches found for this employee in the selected range.
+                      </td>
+                    </tr>
+                  ) : (
+                    historyItems.map((item) => (
+                      <tr key={item.id} className="border-t border-[var(--issm-line)]">
+                        <td className="px-3 py-2">{item.punchLabel}</td>
+                        <td className="px-3 py-2">{item.punchedAtRaw}</td>
+                        <td className="px-3 py-2">{item.punchDirection ?? "—"}</td>
+                        <td className="px-3 py-2">{item.deviceCode ?? "—"}</td>
+                        <td className="px-3 py-2">{item.sourceSystem}</td>
+                        <td className="px-3 py-2">{item.ingestedAt}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : null}
       </section>
@@ -252,14 +607,11 @@ export function SuperAdminHrWorkspace({
         <h2 className="text-base font-semibold">Capability board</h2>
         <ul className="mt-2 grid gap-2 text-sm md:grid-cols-2">
           <li>Employee master — <StatusChip label="IMPLEMENTED" /> UI / <StatusChip label="DEMO ONLY" /></li>
-          <li>Department / designation schema — <StatusChip label="IMPLEMENTED" /> migration prepared</li>
-          <li>Biometric device registry — <StatusChip label="IMPLEMENTED" /> migration prepared</li>
-          <li>Employee↔eSSL mapping — <StatusChip label="IMPLEMENTED" /> schema + directory column</li>
-          <li>CSV import preview — <StatusChip label="IMPLEMENTED" /></li>
+          <li>CSV import preview + confirm — <StatusChip label="IMPLEMENTED" /></li>
+          <li>Attendance dashboard — <StatusChip label="IMPLEMENTED" /></li>
           <li>Live eSSL sync — <StatusChip label="NOT CONNECTED" /></li>
           <li>Attendance policy / leave — <StatusChip label="NOT IMPLEMENTED" /></li>
-          <li>Payroll engine UI — <StatusChip label="NOT IMPLEMENTED" /> (contracts + tests only)</li>
-          <li>PF/ESI/PT/TDS — <StatusChip label="NOT IMPLEMENTED" /></li>
+          <li>Payroll engine UI — <StatusChip label="NOT IMPLEMENTED" /></li>
         </ul>
       </section>
     </div>

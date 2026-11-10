@@ -3,6 +3,7 @@ import { SuperAdminHrWorkspace } from "@/components/super-admin/hr-workspace";
 import { getEsslProviderConfig } from "@/lib/hr/essl-provider";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
+import { listHrAttendanceDashboard } from "@/server/services/hr/attendance";
 import { listHrEmployees } from "@/server/services/hr/employees";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,16 @@ export default async function GlobalSuperAdminHrPage() {
   let employees: Awaited<ReturnType<typeof listHrEmployees>>["employees"] = [];
   let schemaMessage =
     "HR schema migration is prepared but not applied. DEMO ONLY / NOT PRODUCTION READY.";
+  let initialAttendance: Awaited<ReturnType<typeof listHrAttendanceDashboard>> = {
+    status: "SCHEMA_NOT_APPLIED",
+    rows: [],
+    page: 1,
+    pageSize: 20,
+    total: 0,
+    totalPages: 1,
+    departments: [],
+    message: schemaMessage,
+  };
 
   try {
     const listed = await listHrEmployees();
@@ -26,18 +37,36 @@ export default async function GlobalSuperAdminHrPage() {
       : "HR employee directory could not be loaded.";
   }
 
+  try {
+    initialAttendance = await listHrAttendanceDashboard({ page: 1, pageSize: 20 });
+  } catch (error) {
+    initialAttendance = {
+      status: "ERROR",
+      rows: [],
+      page: 1,
+      pageSize: 20,
+      total: 0,
+      totalPages: 1,
+      departments: [],
+      message: isAppError(error)
+        ? error.safeMessage
+        : "HR attendance dashboard could not be loaded.",
+    };
+  }
+
   return (
     <GlobalSuperAdminPageShell
       session={session}
       title="HR / Biometric"
       sidebarCurrent="hr"
-      description="Employee master and biometric attendance import foundation. Not Production ready. Live eSSL sync is not connected."
+      description="Employee master and biometric CSV attendance import. eSSL Cloud API not connected — CSV import available."
     >
       <SuperAdminHrWorkspace
         schemaStatus={schemaStatus}
         schemaMessage={schemaMessage}
         employees={employees}
         essl={getEsslProviderConfig()}
+        initialAttendance={initialAttendance}
       />
     </GlobalSuperAdminPageShell>
   );

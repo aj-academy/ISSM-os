@@ -31,6 +31,86 @@ export type HrAttendanceImportPreview = {
   invalidCount: number;
 };
 
+export type HrAttendanceImportSummary = {
+  totalRecords: number;
+  validRecords: number;
+  duplicateRecords: number;
+  unmatchedEmployeeCodes: number;
+  invalidTimestamps: number;
+  importableRecords: number;
+};
+
+export function summarizeAttendanceImportPreview(
+  preview: HrAttendanceImportPreview,
+): HrAttendanceImportSummary {
+  const invalidTimestamps = preview.rows.filter(
+    (row) =>
+      row.validationState === "INVALID" &&
+      (row.validationMessage?.toLowerCase().includes("timestamp") ||
+        row.validationMessage?.toLowerCase().includes("unparseable") ||
+        (!row.punchedAt && Boolean(row.vendorEmployeeCode))),
+  ).length;
+  return {
+    totalRecords: preview.rows.length,
+    validRecords: preview.acceptedCount,
+    duplicateRecords: preview.duplicateCount,
+    unmatchedEmployeeCodes: preview.unmatchedCount,
+    invalidTimestamps:
+      invalidTimestamps > 0 ? invalidTimestamps : preview.invalidCount,
+    importableRecords: preview.acceptedCount,
+  };
+}
+
+/** Reclassify ACCEPTED rows whose content hash already exists in storage. */
+export function applyExistingHashDuplicates(
+  preview: HrAttendanceImportPreview,
+  existingHashes: Set<string>,
+): HrAttendanceImportPreview {
+  if (existingHashes.size === 0) return preview;
+  const rows = preview.rows.map((row) => {
+    if (row.validationState !== "ACCEPTED" || !row.contentHash) return row;
+    if (!existingHashes.has(row.contentHash)) return row;
+    return {
+      ...row,
+      validationState: "DUPLICATE" as const,
+      validationMessage: "Duplicate of an existing stored punch",
+      hrEmployeeId: row.hrEmployeeId,
+    };
+  });
+  return {
+    sourceSystem: preview.sourceSystem,
+    rows,
+    acceptedCount: rows.filter((row) => row.validationState === "ACCEPTED").length,
+    duplicateCount: rows.filter((row) => row.validationState === "DUPLICATE").length,
+    unmatchedCount: rows.filter((row) => row.validationState === "UNMATCHED").length,
+    invalidCount: rows.filter((row) => row.validationState === "INVALID").length,
+  };
+}
+
+export function buildAttendanceRawEventInserts(opts: {
+  institutionId: string;
+  importBatchId: string;
+  sourceSystem: HrAttendanceSourceSystem;
+  rows: HrAttendanceImportRow[];
+}) {
+  return opts.rows
+    .filter((row) => row.validationState === "ACCEPTED" && row.punchedAt && row.contentHash)
+    .map((row) => ({
+      institution_id: opts.institutionId,
+      import_batch_id: opts.importBatchId,
+      source_system: opts.sourceSystem,
+      device_code: row.deviceCode,
+      vendor_employee_code: row.vendorEmployeeCode,
+      hr_employee_id: row.hrEmployeeId,
+      punched_at_raw: row.punchedAtRaw,
+      punched_at: row.punchedAt!.toISOString(),
+      punch_direction: row.punchDirection,
+      source_record_id: row.sourceRecordId,
+      content_hash: row.contentHash,
+      validation_state: "ACCEPTED" as const,
+    }));
+}
+
 const HEADER_ALIASES: Record<string, string[]> = {
   vendorEmployeeCode: [
     "employee code",
