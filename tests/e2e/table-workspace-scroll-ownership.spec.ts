@@ -112,6 +112,7 @@ test.describe("table workspace scroll ownership (auth-free)", () => {
           bodyOverflowY: body.scrollHeight > body.clientHeight + 1,
           shellHeight: shell ? Math.round(shell.getBoundingClientRect().height) : 0,
           contentOverflowY: content ? getComputedStyle(content).overflowY : "",
+          tableClientHeight: scroll ? Math.round(scroll.clientHeight) : 0,
           tableCanScrollX: scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : false,
           tableCanScrollY: scroll ? scroll.scrollHeight > scroll.clientHeight + 1 : false,
           tableOverflow: scroll ? getComputedStyle(scroll).overflow : "",
@@ -128,6 +129,7 @@ test.describe("table workspace scroll ownership (auth-free)", () => {
       expect(Math.abs(metrics.shellHeight - metrics.viewportH)).toBeLessThanOrEqual(2);
       expect(["hidden", "clip"]).toContain(metrics.contentOverflowY);
       expect(["auto", "scroll", "overlay"]).toContain(metrics.tableOverflow);
+      expect(metrics.tableClientHeight).toBeGreaterThan(120);
       expect(metrics.tableCanScrollX).toBe(true);
       expect(metrics.tableCanScrollY).toBe(true);
       expect(metrics.logoWidth).toBeGreaterThanOrEqual(48);
