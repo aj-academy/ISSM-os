@@ -1,0 +1,48 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(rel: string) {
+  return readFileSync(path.join(process.cwd(), rel), "utf8");
+}
+
+describe("application-wide table overflow containment", () => {
+  it("shell main tracks shrink with minmax(0, 1fr) and clip page-level X overflow", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?grid-template-columns:\s*258px minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-x:\s*clip/);
+    expect(css).toMatch(
+      /\.issm-shell-academics\s*\{[\s\S]*?grid-template-columns:\s*222px minmax\(0,\s*1fr\)/,
+    );
+    expect(css).toMatch(
+      /\.issm-shell-academics\[data-sidebar-collapsed="true"\]\s*\{[\s\S]*?72px minmax\(0,\s*1fr\)/,
+    );
+    expect(css).toMatch(
+      /\.issm-shell-placements\s*\{[\s\S]*?grid-template-columns:\s*222px minmax\(0,\s*1fr\)/,
+    );
+    expect(css).toMatch(
+      /\.issm-shell-placements\[data-sidebar-collapsed="true"\]\s*\{[\s\S]*?72px minmax\(0,\s*1fr\)/,
+    );
+    expect(css).toMatch(/\.issm-shell-admissions\s*\{[\s\S]*?minmax\(0,\s*1fr\)/);
+  });
+
+  it("content and shared table wraps refuse to expand ancestors", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.issm-content\s*\{[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.issm-main\s*\{[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.issm-table-wrap\s*\{[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.academic-table-wrap\s*\{[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.issm-datatable\s*\{[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.issm-datatable__scroll\s*\{[\s\S]*?min-width:\s*0/);
+  });
+
+  it("keeps table-local horizontal scroll ownership (not body-only concealment)", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.issm-datatable__scroll\s*\{[\s\S]*?overflow:\s*auto/);
+    expect(css).toMatch(/\.issm-table-wrap\s*\{[\s\S]*?overflow:\s*auto/);
+    expect(css).toMatch(/\.issm-table-scroll\s*\{[\s\S]*?overflow-x:\s*auto/);
+    // Do not globally hide body overflow as the sole fix.
+    expect(css).not.toMatch(/^html\s*\{\s*overflow-x:\s*hidden/m);
+    expect(css).not.toMatch(/^body\s*\{\s*overflow-x:\s*hidden/m);
+  });
+});

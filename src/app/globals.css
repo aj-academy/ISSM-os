@@ -123,9 +123,13 @@ body {
 .issm-shell {
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 258px 1fr;
+  /* minmax(0, 1fr) lets the main column shrink so wide tables scroll inside wraps, not the page. */
+  grid-template-columns: 258px minmax(0, 1fr);
   background: var(--issm-bg);
   color: var(--issm-ink);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* Academics-only shell density — does not affect Admissions/Placements table compaction. */
@@ -138,12 +142,12 @@ body {
   --academic-meta-size: 12px;
   --academic-title-size: 20px;
   --academic-section-size: 16px;
-  grid-template-columns: 222px 1fr;
+  grid-template-columns: 222px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
 .issm-shell-academics[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-academics-sidebar-toggle {
@@ -152,7 +156,7 @@ body {
 
 /* Placement outer shell: match Academics sidebar/content frame without compacting Placement tables. */
 .issm-shell-placements {
-  grid-template-columns: 222px 1fr;
+  grid-template-columns: 222px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
@@ -179,7 +183,7 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 }
 
 .issm-shell-placements[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-placements-sidebar-toggle {
@@ -951,6 +955,7 @@ body:has(.issm-shell-admissions) {
 
 .issm-main {
   min-width: 0;
+  max-width: 100%;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -974,6 +979,8 @@ body:has(.issm-shell-admissions) {
 
 .issm-content {
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   overflow: auto;
   padding: 20px;
 }
@@ -1098,6 +1105,8 @@ body:has(.issm-shell-admissions) {
 .issm-table-wrap {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 12rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1154,6 +1163,8 @@ body:has(.issm-shell-admissions) {
 .academic-table-wrap {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 12rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1520,9 +1531,12 @@ textarea:not(:disabled) {
 .issm-datatable {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   border: 1px solid #e2e5eb;
   border-radius: 0;
   background: #fff;
+  /* Own horizontal/vertical scroll on __scroll; do not expand ancestors. */
+  overflow: hidden;
 }
 
 .issm-datatable__toolbar {
@@ -1568,6 +1582,8 @@ textarea:not(:disabled) {
 .issm-datatable__scroll {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 16rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
