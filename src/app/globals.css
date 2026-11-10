@@ -123,9 +123,13 @@ body {
 .issm-shell {
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 258px 1fr;
+  /* minmax(0, 1fr) lets the main column shrink so wide tables scroll inside wraps, not the page. */
+  grid-template-columns: 258px minmax(0, 1fr);
   background: var(--issm-bg);
   color: var(--issm-ink);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* Academics-only shell density — does not affect Admissions/Placements table compaction. */
@@ -138,12 +142,12 @@ body {
   --academic-meta-size: 12px;
   --academic-title-size: 20px;
   --academic-section-size: 16px;
-  grid-template-columns: 222px 1fr;
+  grid-template-columns: 222px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
 .issm-shell-academics[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-academics-sidebar-toggle {
@@ -152,7 +156,7 @@ body {
 
 /* Placement outer shell: match Academics sidebar/content frame without compacting Placement tables. */
 .issm-shell-placements {
-  grid-template-columns: 222px 1fr;
+  grid-template-columns: 222px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
@@ -179,7 +183,7 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 }
 
 .issm-shell-placements[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-placements-sidebar-toggle {
@@ -612,19 +616,30 @@ body:has(.issm-shell-admissions) {
   max-width: min(148px, 100%);
 }
 
-/* Admissions collapsed rail: clip from the left so the crest stays in the 48px rail. */
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
-  width: 48px;
-  max-width: 48px;
+/*
+ * Collapsed desktop rail (all shells): keep the institutional crest visible as a
+ * compact icon. Same lockup asset as expanded — left-align inside a fixed frame so
+ * the crest stays in view without stretching or center-cropping the mark.
+ */
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+  width: 40px;
+  max-width: 40px;
   justify-content: flex-start;
   overflow: hidden;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo {
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo {
   width: 148px !important;
   max-width: none;
   height: auto !important;
+  object-fit: contain;
   object-position: left center;
   margin-left: 0;
   margin-right: auto;
@@ -678,13 +693,18 @@ body:has(.issm-shell-admissions) {
   display: none;
 }
 
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-admissions {
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-admissions,
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-only,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand {
   justify-content: center;
   align-items: center;
-  padding: 10px 4px 12px;
+  padding: 10px 4px 14px;
 }
 
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main {
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-main,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-main {
   justify-content: center;
   width: 100%;
 }
@@ -793,26 +813,7 @@ body:has(.issm-shell-admissions) {
     outline-offset: 2px;
   }
 
-  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand,
-  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand {
-    justify-content: center;
-    padding-left: 4px;
-    padding-right: 4px;
-  }
-
-  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
-  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
-    width: 48px;
-    max-width: 48px;
-  }
-
-  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo,
-  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo {
-    width: 148px !important;
-    max-width: none;
-    height: auto !important;
-  }
-
+  /* Brand crest clip is shared above; keep nav icons centered in the collapsed rail. */
   .issm-shell-placements[data-sidebar-collapsed="true"] .issm-nav-btn,
   .issm-shell-academics[data-sidebar-collapsed="true"] .issm-nav-btn {
     justify-content: center;
@@ -951,6 +952,7 @@ body:has(.issm-shell-admissions) {
 
 .issm-main {
   min-width: 0;
+  max-width: 100%;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -974,6 +976,8 @@ body:has(.issm-shell-admissions) {
 
 .issm-content {
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   overflow: auto;
   padding: 20px;
 }
@@ -1098,6 +1102,8 @@ body:has(.issm-shell-admissions) {
 .issm-table-wrap {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 12rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1154,6 +1160,8 @@ body:has(.issm-shell-admissions) {
 .academic-table-wrap {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 12rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1351,13 +1359,27 @@ body:has(.issm-shell-admissions) {
     box-shadow: none;
   }
 
+  .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+    width: auto;
+    max-width: 100%;
+    justify-content: flex-start;
+    overflow: hidden;
+  }
+
   .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
-  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo {
-    width: 132px !important;
-    max-width: min(132px, 100%);
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+  .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo {
+    width: 148px !important;
+    max-width: min(148px, 100%);
     height: auto !important;
+    object-position: left center;
   }
 
   .issm-nav-backdrop {
@@ -1520,9 +1542,12 @@ textarea:not(:disabled) {
 .issm-datatable {
   width: 100%;
   max-width: 100%;
+  min-width: 0;
   border: 1px solid #e2e5eb;
   border-radius: 0;
   background: #fff;
+  /* Own horizontal/vertical scroll on __scroll; do not expand ancestors. */
+  overflow: hidden;
 }
 
 .issm-datatable__toolbar {
@@ -1568,6 +1593,8 @@ textarea:not(:disabled) {
 .issm-datatable__scroll {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 16rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;

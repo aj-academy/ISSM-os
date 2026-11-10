@@ -72,6 +72,8 @@ describe("IssmDataTable UI contracts", () => {
     const scroll = css.slice(css.indexOf(".issm-datatable__scroll {"));
     expect(scroll).toContain("overflow: auto");
     expect(scroll).toContain("max-height: min(70vh, calc(100dvh - 16rem))");
+    expect(scroll).toContain("min-width: 0");
+    expect(css).toMatch(/\.issm-datatable\s*\{[\s\S]*?min-width:\s*0/);
     expect(css).toMatch(
       /\.issm-datatable__table thead th\s*\{[\s\S]*?position:\s*sticky/,
     );

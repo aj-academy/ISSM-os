@@ -454,6 +454,7 @@ function IssmAppShellInner({
           ? "issm-brand issm-brand-logo-only"
           : "issm-brand issm-brand-admissions"
       }
+      data-issm-brand="institution"
     >
       <div className="issm-brand-main min-w-0">
         <span className="issm-brand-logo-frame">
