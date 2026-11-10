@@ -1,9 +1,14 @@
 /**
  * Shared DataTable configuration and client-side row windowing.
  * Initialize with a stable table id so each list can opt in independently.
+ *
+ * Page-size options align with Admissions DataTablePagination / lib/pagination
+ * (default 25, max 100) and include 10/20 for denser operational desks.
  */
 
-export const ISSM_DATA_TABLE_PAGE_SIZES = [10, 50, 100, 200, 500] as const;
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
+
+export const ISSM_DATA_TABLE_PAGE_SIZES = [10, 20, 25, 50, 100] as const;
 
 export type IssmDataTablePageSize = (typeof ISSM_DATA_TABLE_PAGE_SIZES)[number];
 
@@ -32,7 +37,16 @@ export type IssmDataTableColumn<T> = {
 
 const REGISTRY = new Map<string, IssmDataTableConfig>();
 
-function resolvePageSize(value: number | undefined, fallback: IssmDataTablePageSize): IssmDataTablePageSize {
+const DEFAULT_ISSM_PAGE_SIZE = (
+  (ISSM_DATA_TABLE_PAGE_SIZES as readonly number[]).includes(DEFAULT_PAGE_SIZE)
+    ? DEFAULT_PAGE_SIZE
+    : 25
+) as IssmDataTablePageSize;
+
+function resolvePageSize(
+  value: number | undefined,
+  fallback: IssmDataTablePageSize,
+): IssmDataTablePageSize {
   if (value != null && (ISSM_DATA_TABLE_PAGE_SIZES as readonly number[]).includes(value)) {
     return value as IssmDataTablePageSize;
   }
@@ -47,7 +61,7 @@ type IssmDataTableInitOverrides = {
 
 /**
  * Register / return DataTable defaults for a table id.
- * Default page size is 100 with options 10, 50, 100, 200, 500.
+ * Default page size matches Admissions (25) with options 10, 20, 25, 50, 100.
  */
 export function initializeIssmDataTable(
   tableId: string,
@@ -60,15 +74,17 @@ export function initializeIssmDataTable(
 
   const pageSizeOptions = (
     overrides?.pageSizeOptions?.length
-      ? overrides.pageSizeOptions.filter((size) =>
-          (ISSM_DATA_TABLE_PAGE_SIZES as readonly number[]).includes(size),
+      ? overrides.pageSizeOptions.filter(
+          (size) =>
+            (ISSM_DATA_TABLE_PAGE_SIZES as readonly number[]).includes(size) &&
+            size <= MAX_PAGE_SIZE,
         )
       : ISSM_DATA_TABLE_PAGE_SIZES
   ) as readonly IssmDataTablePageSize[];
 
   const config: IssmDataTableConfig = {
     tableId: id,
-    pageSize: resolvePageSize(overrides?.pageSize, 100),
+    pageSize: resolvePageSize(overrides?.pageSize, DEFAULT_ISSM_PAGE_SIZE),
     pageSizeOptions: pageSizeOptions.length ? pageSizeOptions : ISSM_DATA_TABLE_PAGE_SIZES,
     searchPlaceholder: overrides?.searchPlaceholder?.trim() || "Search…",
   };
@@ -116,7 +132,9 @@ export function filterAndSortIssmDataTableRows<T>(
         next.sort((a, b) => {
           const left = column.getValue(a);
           const right = column.getValue(b);
-          return left.localeCompare(right, undefined, { sensitivity: "base", numeric: true }) * direction;
+          return (
+            left.localeCompare(right, undefined, { sensitivity: "base", numeric: true }) * direction
+          );
         });
       }
     }
@@ -138,7 +156,7 @@ export function paginateIssmDataTableRows<T>(
   to: number;
   items: T[];
 } {
-  const safeSize = Math.max(1, Math.floor(pageSize) || 1);
+  const safeSize = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(pageSize) || 1));
   const total = rows.length;
   const totalPages = Math.max(1, Math.ceil(total / safeSize) || 1);
   const safePage = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);

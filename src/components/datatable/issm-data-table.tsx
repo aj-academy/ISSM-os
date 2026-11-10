@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import {
   filterAndSortIssmDataTableRows,
@@ -25,13 +26,14 @@ type IssmDataTableProps<T> = {
   className?: string;
   tableClassName?: string;
   emptyMessage?: string;
+  /** Defaults to Admissions-aligned DEFAULT_PAGE_SIZE (25). */
   defaultPageSize?: number;
 };
 
 /**
- * Common client DataTable shell.
- * initializeIssmDataTable(tableId) + striped boxed table, red headers,
- * page-size + search (no visible labels), SNo, entries + pagination.
+ * Common client DataTable shell aligned with Admissions list desks:
+ * page-size windowing (not label-only), footer outside the scrollport,
+ * sticky headers, and scrollTop reset on page / filter / sort changes.
  */
 export function IssmDataTable<T>({
   tableId,
@@ -42,7 +44,7 @@ export function IssmDataTable<T>({
   className,
   tableClassName,
   emptyMessage = "No records match the current search.",
-  defaultPageSize = 100,
+  defaultPageSize = DEFAULT_PAGE_SIZE,
 }: IssmDataTableProps<T>) {
   const config = useMemo(
     () => initializeIssmDataTable(tableId, { pageSize: defaultPageSize }),
@@ -53,6 +55,7 @@ export function IssmDataTable<T>({
   const [pageSize, setPageSize] = useState<IssmDataTablePageSize>(config.pageSize);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<IssmDataTableSortState>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const prepared = useMemo(
     () => filterAndSortIssmDataTableRows(rows, columns, search, sort),
@@ -64,8 +67,16 @@ export function IssmDataTable<T>({
     [prepared, page, pageSize],
   );
 
-  // Clamp displayed page when filters/page-size shrink the result set.
+  // paginateIssmDataTableRows clamps out-of-range page values; use that as the source of truth.
   const safePage = windowed.page;
+
+  // Reset table scroll when the visible page window changes.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  }, [safePage, pageSize, search, sort, prepared.length]);
 
   function onSearchChange(value: string) {
     setSearch(value);
@@ -88,10 +99,15 @@ export function IssmDataTable<T>({
     <div
       className={cn("issm-datatable bg-[var(--issm-surface)]", className)}
       data-issm-datatable={config.tableId}
+      data-page={safePage}
+      data-page-size={pageSize}
+      data-page-row-count={windowed.items.length}
+      data-total={windowed.total}
     >
       <div className="issm-datatable__toolbar">
         <select
           aria-label="Rows per page"
+          data-testid="issm-datatable-page-size"
           value={pageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
           className="issm-datatable__control"
@@ -110,12 +126,17 @@ export function IssmDataTable<T>({
           autoComplete="off"
           aria-label="Search"
           aria-controls={config.tableId}
+          data-testid="issm-datatable-search"
           className="issm-datatable__control issm-datatable__search"
           onChange={(event) => onSearchChange(event.target.value)}
         />
       </div>
 
-      <div className="issm-datatable__scroll">
+      <div
+        ref={scrollRef}
+        className="issm-datatable__scroll"
+        data-testid="issm-datatable-scroll"
+      >
         <table
           id={config.tableId}
           className={cn("issm-datatable__table", tableClassName)}
@@ -200,7 +221,7 @@ export function IssmDataTable<T>({
               })}
             </tr>
           </thead>
-          <tbody>
+          <tbody data-testid="issm-datatable-body">
             {windowed.items.length === 0 ? (
               <tr>
                 <td colSpan={colSpan} className="issm-datatable__empty">
@@ -212,6 +233,7 @@ export function IssmDataTable<T>({
                 <tr
                   key={getRowKey(row)}
                   className={index % 2 === 0 ? "is-odd" : "is-even"}
+                  data-testid="issm-datatable-row"
                 >
                   <td className="issm-datatable__sno">{windowed.from + index}</td>
                   {renderRow(row)}
@@ -222,8 +244,8 @@ export function IssmDataTable<T>({
         </table>
       </div>
 
-      <div className="issm-datatable__footer">
-        <p>
+      <div className="issm-datatable__footer" data-testid="issm-datatable-footer">
+        <p data-testid="issm-datatable-entries">
           {windowed.total === 0
             ? "Showing 0 entries"
             : `Showing ${windowed.from} to ${windowed.to} of ${windowed.total} entries`}
@@ -236,11 +258,12 @@ export function IssmDataTable<T>({
             className="h-8 w-8 rounded-[2px] bg-white"
             disabled={safePage <= 1}
             aria-label="Previous page"
-            onClick={() => setPage((current) => Math.max(1, Math.min(current, windowed.totalPages) - 1))}
+            data-testid="issm-datatable-prev"
+            onClick={() => setPage(Math.max(1, safePage - 1))}
           >
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </Button>
-          <span className="issm-datatable__page">
+          <span className="issm-datatable__page" data-testid="issm-datatable-page-label">
             Page {safePage} of {windowed.totalPages}
           </span>
           <Button
@@ -250,9 +273,8 @@ export function IssmDataTable<T>({
             className="h-8 w-8 rounded-[2px] bg-white"
             disabled={safePage >= windowed.totalPages}
             aria-label="Next page"
-            onClick={() =>
-              setPage((current) => Math.min(windowed.totalPages, Math.min(current, windowed.totalPages) + 1))
-            }
+            data-testid="issm-datatable-next"
+            onClick={() => setPage(Math.min(windowed.totalPages, safePage + 1))}
           >
             <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>
