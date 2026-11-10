@@ -225,7 +225,7 @@ export function SuperAdminUsersWorkspace({
   }
 
   return (
-    <div className="issm-table-workspace" data-issm-table-workspace="users">
+    <div className="issm-users-directory" data-issm-users-directory="users">
       {loadError ? <p className="shrink-0 text-sm text-destructive">{loadError}</p> : null}
 
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">

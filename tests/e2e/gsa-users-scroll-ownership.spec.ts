@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Real-shell structure for GSA Users / Access:
+ * Fixture regression for optional nested table-workspace H+V mode:
  * .issm-content > .issm-page-stack > .issm-table-workspace > .issm-datatable
  *
- * This nesting is what broke #316 (direct-child workspace selectors).
+ * Live GSA Users / Access now uses `.issm-users-directory` (content Y + table X).
+ * This fixture keeps the nested CSS path from regressing for other consumers.
  */
 const DESKTOP = [
   { name: "1920x1080", width: 1920, height: 1080 },
