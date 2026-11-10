@@ -14,7 +14,9 @@ async function shellMetrics(page: Page) {
     const sidebar = document.querySelector(".issm-sidebar");
     const topbar = document.querySelector(".issm-topbar");
     const content = document.querySelector(".issm-content");
-    const logo = document.querySelector('.issm-brand img, img[alt="ISSM College"]') as HTMLImageElement | null;
+    const logo = document.querySelector(
+      '.issm-brand img, img[alt="ISSM Business School logo"], img[alt="ISSM College"], img[alt="ISSM College OS"]',
+    ) as HTMLImageElement | null;
     const root = getComputedStyle(document.documentElement);
     const body = getComputedStyle(document.body);
     const sidebarStyle = sidebar ? getComputedStyle(sidebar) : null;
