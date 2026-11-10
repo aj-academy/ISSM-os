@@ -30,7 +30,9 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { maybeSendPlacementTransactionalEmail } from "@/server/services/placement/placement-email-notify";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
+import type { PlacementEmailEventKey } from "@/lib/placement/placement-email-feature";
 import type {
   PlacementInterviewAppointment,
   PlacementInterviewAppointmentStatus,
@@ -539,7 +541,9 @@ export async function schedulePlacementInterviewAppointment(input: unknown) {
   if (error) {
     mapInterviewRpcError(error);
   }
-  return mapAppointment((data ?? {}) as Record<string, unknown>);
+  const appointment = mapAppointment((data ?? {}) as Record<string, unknown>);
+  void maybeNotifyPlacementInterview("PLACEMENT_INTERVIEW_SCHEDULED", appointment.id, session.user.institution_id);
+  return appointment;
 }
 
 export async function bulkSchedulePlacementInterviewAppointments(sessionId: string) {
@@ -583,11 +587,17 @@ export async function reschedulePlacementInterviewAppointment(input: unknown) {
   if (error) {
     mapInterviewRpcError(error);
   }
-  return mapAppointment((data ?? {}) as Record<string, unknown>);
+  const appointment = mapAppointment((data ?? {}) as Record<string, unknown>);
+  void maybeNotifyPlacementInterview(
+    "PLACEMENT_INTERVIEW_RESCHEDULED",
+    appointment.id,
+    session.user.institution_id,
+  );
+  return appointment;
 }
 
 export async function cancelPlacementInterviewAppointment(input: unknown) {
-  await requireInterviewManager();
+  const session = await requireInterviewManager();
   const parsed = interviewAppointmentCancelSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
@@ -602,7 +612,31 @@ export async function cancelPlacementInterviewAppointment(input: unknown) {
   if (error) {
     mapInterviewRpcError(error);
   }
-  return mapAppointment((data ?? {}) as Record<string, unknown>);
+  const appointment = mapAppointment((data ?? {}) as Record<string, unknown>);
+  void maybeNotifyPlacementInterview(
+    "PLACEMENT_INTERVIEW_CANCELLED",
+    appointment.id,
+    session.user.institution_id,
+  );
+  return appointment;
+}
+
+async function maybeNotifyPlacementInterview(
+  eventKey: PlacementEmailEventKey,
+  appointmentId: string,
+  institutionId: string | null | undefined,
+) {
+  // Recipient email resolution is intentionally deferred until product approves
+  // student mailbox access for Placements transactional mail. Flag defaults OFF.
+  void institutionId;
+  await maybeSendPlacementTransactionalEmail({
+    eventKey,
+    toEmail: null,
+    recipientName: "Student",
+    summaryLine: "Your placement interview schedule was updated. Open Placements for details.",
+    idempotencyKey: `placement:${eventKey}:${appointmentId}`,
+    ctaPath: "/placements",
+  });
 }
 
 export async function markPlacementInterviewAttendance(input: unknown) {

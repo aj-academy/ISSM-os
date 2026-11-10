@@ -1,7 +1,10 @@
 /**
  * Inbound email replies — feature gate (pure).
  * Default OFF. Requires explicit ISSM_EMAIL_INBOUND_ENABLED=true plus provider DNS/webhook setup.
+ * Designed for Resend inbound webhooks; SMTP-only transports typically lack inbound webhooks.
  */
+
+import { normalizeMessageId, parseReferencesHeader } from "@/lib/email/inbound-association";
 
 export function isEmailInboundEnabled(raw: string | undefined | null = process.env.ISSM_EMAIL_INBOUND_ENABLED): boolean {
   const normalized = String(raw ?? "")
@@ -17,8 +20,12 @@ export type ParsedInboundEmailIdentity = {
   toEmail: string | null;
   subject: string | null;
   inReplyTo: string | null;
+  references: string[];
   /** Never include raw body in logs or CRM remarks. */
   hasAttachments: boolean;
+  attachmentCount: number;
+  /** Best-effort size sum from provider metadata when present. */
+  attachmentBytesTotal: number;
 };
 
 /**
@@ -43,18 +50,34 @@ export function parseResendInboundIdentity(payload: unknown): ParsedInboundEmail
   const subject = typeof data.subject === "string" ? data.subject.trim().slice(0, 200) : null;
   const headers = data.headers;
   let inReplyTo: string | null = null;
+  let references: string[] = [];
   if (Array.isArray(headers)) {
     for (const header of headers) {
       if (!header || typeof header !== "object") continue;
       const h = header as { name?: unknown; value?: unknown };
-      if (String(h.name ?? "").toLowerCase() === "in-reply-to" && typeof h.value === "string") {
-        inReplyTo = h.value.trim().slice(0, 300) || null;
-        break;
+      const name = String(h.name ?? "").toLowerCase();
+      if (name === "in-reply-to" && typeof h.value === "string") {
+        inReplyTo = normalizeMessageId(h.value);
+      }
+      if (name === "references") {
+        references = parseReferencesHeader(h.value);
       }
     }
   }
   const attachments = data.attachments;
-  const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
+  let attachmentCount = 0;
+  let attachmentBytesTotal = 0;
+  if (Array.isArray(attachments)) {
+    attachmentCount = attachments.length;
+    for (const item of attachments) {
+      if (!item || typeof item !== "object") continue;
+      const size = (item as { size?: unknown; content_length?: unknown }).size
+        ?? (item as { content_length?: unknown }).content_length;
+      if (typeof size === "number" && Number.isFinite(size) && size > 0) {
+        attachmentBytesTotal += size;
+      }
+    }
+  }
 
   return {
     providerMessageId,
@@ -62,7 +85,10 @@ export function parseResendInboundIdentity(payload: unknown): ParsedInboundEmail
     toEmail,
     subject,
     inReplyTo,
-    hasAttachments,
+    references,
+    hasAttachments: attachmentCount > 0,
+    attachmentCount,
+    attachmentBytesTotal,
   };
 }
 

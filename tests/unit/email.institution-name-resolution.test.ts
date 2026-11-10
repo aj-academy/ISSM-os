@@ -73,8 +73,9 @@ describe("inbound email feature gate", () => {
         fromEmail: "student@example.com",
         toEmail: "admissions@issm.in",
         subject: "Re: Offer",
-        inReplyTo: "<prev@resend>",
+        inReplyTo: "prev@resend",
         hasAttachments: true,
+        attachmentCount: 1,
       }),
     );
     const remark = inboundCrmRemark(identity!);

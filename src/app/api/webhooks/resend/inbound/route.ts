@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  inboundCrmRemark,
-  isEmailInboundEnabled,
-  parseResendInboundIdentity,
-} from "@/lib/email/inbound-feature";
-import { logger } from "@/lib/logger/logger";
+import { isEmailInboundEnabled, parseResendInboundIdentity } from "@/lib/email/inbound-feature";
+import { processInboundEmailIdentity } from "@/server/services/email/inbound-processor";
 import { verifyResendWebhook } from "@/server/services/email/webhook";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +13,9 @@ export const dynamic = "force-dynamic";
  * 1. ISSM_EMAIL_INBOUND_ENABLED=true
  * 2. RESEND_WEBHOOK_SECRET configured
  * 3. Resend inbound domain + DNS MX approved by ops
- * 4. Product mapping of inbound address → institution/lead (still BLOCKED without that contract)
+ * 4. ISSM_EMAIL_INBOUND_ROUTING_JSON mailbox → institution map
+ * 5. Migration 20261110190000_email_inbound_events applied in target env
+ * 6. Product-approved lead/student lookup before CRM write (persistence still gated)
  *
  * This route never stores message bodies or attachment bytes.
  */
@@ -46,21 +44,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, reason: "UNRECOGNIZED_PAYLOAD" }, { status: 400 });
   }
 
-  // Persistence into CRM is intentionally not activated here: lead/institution
-  // routing requires approved inbound address → institution mapping (see EMAIL-COMPLETION reports).
-  logger.info("Inbound email webhook accepted but CRM association is not activated", {
-    providerMessageId: identity.providerMessageId,
-    hasFrom: Boolean(identity.fromEmail),
-    hasTo: Boolean(identity.toEmail),
-    hasInReplyTo: Boolean(identity.inReplyTo),
-    hasAttachments: identity.hasAttachments,
-    remarkLength: inboundCrmRemark(identity).length,
-  });
+  const { decision, routedInstitutionId } = processInboundEmailIdentity({ identity });
 
+  // CRM / email_inbound_events persistence is intentionally not activated until
+  // migration + routing + recipient lookup are approved for the target environment.
   return NextResponse.json({
     ok: true,
     accepted: true,
     crmAssociated: false,
-    reason: "INBOUND_ROUTING_NOT_CONFIGURED",
+    decision: decision.outcome,
+    quarantineReason: decision.outcome === "QUARANTINED" ? decision.reason : null,
+    routedInstitutionPresent: Boolean(routedInstitutionId),
+    reason: "INBOUND_PERSISTENCE_NOT_ACTIVATED",
   });
 }

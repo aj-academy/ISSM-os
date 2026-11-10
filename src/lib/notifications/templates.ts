@@ -84,6 +84,51 @@ export function renderTimetableEmail(eventKey: NotificationEventKey, context: Ti
   };
 }
 
+export type AcademicGenericEmailContext = {
+  institutionName: string;
+  title: string;
+  bodyText: string;
+  ctaUrl: string;
+  ctaLabel?: string;
+};
+
+/** Shared renderer for assessment / announcement / generic Academics queue rows. */
+export function renderAcademicGenericEmail(
+  eventKey: NotificationEventKey,
+  context: AcademicGenericEmailContext,
+) {
+  const title = String(context.title ?? "").trim() || "Academic update";
+  const body = String(context.bodyText ?? "").trim() || "You have a new academic notification.";
+  const ctaUrl = absoluteCtaUrl(sanitizeCtaUrl(context.ctaUrl));
+  const ctaLabel = context.ctaLabel?.trim() || defaultCtaLabel(eventKey);
+  const bodyHtml = [
+    `<p style="margin:0 0 16px 0;">${escapeHtml(body)}</p>`,
+    emailActionButtonHtml(ctaLabel, ctaUrl),
+  ].join("");
+  const prepared = prepareInstitutionEmail({
+    bodyHtml,
+    institutionName: context.institutionName,
+    previewText: title,
+  });
+  return {
+    templateKey: templateKeyForEvent(eventKey),
+    subject: `${context.institutionName}: ${title}`,
+    text: `${body}\n\n${ctaLabel}: ${ctaUrl}`,
+    html: prepared.html,
+    attachments: prepared.logoAttachment ? [prepared.logoAttachment] : [],
+  };
+}
+
+export function isTimetableEmailEvent(eventKey: NotificationEventKey | string) {
+  return eventKey in TIMETABLE_TEMPLATE_KEYS;
+}
+
+function defaultCtaLabel(eventKey: NotificationEventKey | string) {
+  if (eventKey === "ASSESSMENT_CREATED" || eventKey === "ASSESSMENT_UPDATED") return "Open Assessments";
+  if (eventKey === "ANNOUNCEMENT_PUBLISHED") return "Open Announcements";
+  return "Open Academics";
+}
+
 export function templateContainsForbiddenContent(content: string) {
   return /marks|document request|whatsapp|password|service.role|api[_-]?key/i.test(content);
 }
