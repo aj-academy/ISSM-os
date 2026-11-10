@@ -9,8 +9,11 @@
 | Sidebar `.issm-sidebar` | Hidden | Inner `.min-h-0` nav region | PR #311 |
 | `.issm-content` | Contained (`min-width: 0`) | Page scroll owner for non-table pages | `overflow: auto` inside locked shell |
 | `html`/`body:has(.issm-shell)` | Hidden | Hidden | Document is never the scroll owner under app chrome |
-| `.issm-page-stack` (GSA page chrome) | Contained | Flex host for nested workspace | Required because Users nests workspace under SectionHeader stack |
-| `.issm-table-workspace` + IssmDataTable | Table `__scroll` only | Table `__scroll` only (desktop/tablet) | Filters/toolbar/footer outside `__scroll` |
+| `.issm-shell` | `overflow: hidden`; tracks `minmax(0,1fr)` | `height: 100dvh` | Grid row `minmax(0,1fr)` |
+| `.issm-main` / `.issm-content` | `min-width: 0` | Content `flex:1 1 0%`; `overflow:auto` unless table workspace | Page scroll owner for non-table pages |
+| `.issm-page-stack` (GSA page chrome) | Contained | Flex host `flex:1 1 0%` + `min-height:0` | Users nests workspace under SectionHeader stack |
+| `.issm-table-workspace` + IssmDataTable | Table `__scroll` only | `__scroll` `flex:1 1 0%` + `overflow:auto` | Filters/toolbar/footer outside `__scroll` |
+| `.issm-table-wrap` / `.academic-table-wrap` / PlacementTable | Wrap | Bounded `max-height` inside content | Module list pages without workspace class |
 | IssmDataTable `__scroll` | Table H scroll | Fills remaining workspace height | Sticky thead inside `__scroll` |
 | `.issm-table-wrap` / PlacementTable | Wrap | Bounded wrap (`--unbounded` opt-out) | Sticky `th` |
 | `.academic-table-wrap` | Wrap | Bounded wrap | Sticky `th` |
