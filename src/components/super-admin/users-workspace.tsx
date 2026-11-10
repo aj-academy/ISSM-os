@@ -224,10 +224,10 @@ export function SuperAdminUsersWorkspace({
   }
 
   return (
-    <div className="space-y-4">
-      {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+    <div className="issm-table-workspace" data-issm-table-workspace="users">
+      {loadError ? <p className="shrink-0 text-sm text-destructive">{loadError}</p> : null}
 
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
         <Button
           type="button"
           size="compact"
@@ -239,7 +239,7 @@ export function SuperAdminUsersWorkspace({
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-12">
+      <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-12">
         <label className="text-sm md:col-span-3">
           <span className="mb-1 block text-muted-foreground">Status</span>
           <select

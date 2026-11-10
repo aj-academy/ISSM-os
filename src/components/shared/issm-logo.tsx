@@ -17,7 +17,7 @@ export function IssmLogo({
 }) {
   // Horizontal lockup: keep intrinsic proportions (never stretch/crop).
   // Sidebar width matches CSS `.issm-brand-logo` so Next serves an adequate bitmap.
-  // Collapsed sidebars use a left-aligned CSS frame over this same asset (crest icon).
+  // Collapsed sidebars scale this same official asset with object-contain (no crest crop).
   const width = variant === "login" ? 220 : 132;
   const height = Math.round(width * ASPECT);
   return (
