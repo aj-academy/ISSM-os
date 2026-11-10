@@ -32,6 +32,7 @@ export const ADMISSION_DEFAULT_TEMPLATE_CODES = [
   "ADMISSION_CONFIRMATION_PENDING",
   "ADMISSION_CONFIRMED",
   "STUDENT_ONBOARDING",
+  "LEAD_ASSIGNED_COUNSELLOR",
 ] as const;
 export type AdmissionDefaultTemplateCode = (typeof ADMISSION_DEFAULT_TEMPLATE_CODES)[number];
 
@@ -239,6 +240,14 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     subject: "Welcome to {{institution_name}} — Student Onboarding",
     bodyText:
       "Dear {{applicant_name}},\n\nWelcome to {{institution_name}}.\n\nYour student onboarding for {{programme_name}} (Awarding University: {{awarding_university_name}}) is ready to continue.\n\nAdmission Number: {{admission_number}}\nApplication Number: {{application_number}}\n\nPlease use the secure student portal / activation link shared by the college to complete setup. Account credentials are never sent by email. Contact Admissions if you need help." +
+      SIGN_OFF,
+  },
+  {
+    code: "LEAD_ASSIGNED_COUNSELLOR",
+    name: "Lead Assigned — Counsellor Notice",
+    subject: "New enquiry assigned — {{lead_name}}",
+    bodyText:
+      "Dear {{counsellor_name}},\n\nA new admissions enquiry has been assigned to you at {{institution_name}}.\n\nLead: {{lead_name}}\nProgramme interest: {{programme_name}}\n\nPlease review the lead in Admissions and complete the next follow-up." +
       SIGN_OFF,
   },
 ] as const;

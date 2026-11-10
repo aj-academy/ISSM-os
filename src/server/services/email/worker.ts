@@ -4,6 +4,7 @@ import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-po
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { getEmailWorkerBatchSize, isOutboundEmailConfigured, isServiceRoleConfigured } from "@/lib/env/server";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { resolveInstitutionEmailName } from "@/lib/notifications/resolve-institution-email-name";
 import { nextAttemptAt, sanitizeProviderError, shouldGiveUp } from "@/lib/notifications/retry";
 import { emailActionForUserStatus } from "@/lib/notifications/user-status";
 import { renderTimetableEmail, templateKeyForEvent } from "@/lib/notifications/templates";
@@ -21,6 +22,7 @@ export type ClaimedDelivery = {
   attempt_count: number;
   max_attempts: number;
   idempotency_key: string;
+  institution_id?: string | null;
 };
 
 export type WorkerRunResult = {
@@ -111,6 +113,7 @@ export async function processClaimedDelivery(
     .maybeSingle();
 
   const metadata = (event?.metadata ?? {}) as {
+    institutionName?: string;
     subjectName?: string;
     sectionName?: string;
     date?: string | null;
@@ -118,9 +121,38 @@ export async function processClaimedDelivery(
     endTime?: string | null;
     room?: string | null;
   };
+
+  let lookedUpInstitutionName: string | null = null;
+  const institutionId = row.institution_id;
+  if (institutionId) {
+    const { data: institution } = await deps.supabase
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .maybeSingle();
+    lookedUpInstitutionName = institution?.name ?? null;
+  } else {
+    const { data: delivery } = await deps.supabase
+      .from("email_deliveries")
+      .select("institution_id")
+      .eq("id", row.id)
+      .maybeSingle();
+    if (delivery?.institution_id) {
+      const { data: institution } = await deps.supabase
+        .from("institutions")
+        .select("name")
+        .eq("id", delivery.institution_id)
+        .maybeSingle();
+      lookedUpInstitutionName = institution?.name ?? null;
+    }
+  }
+
   const appUrl = resolveAppUrl();
   const rendered = renderTimetableEmail((event?.event_key ?? "TIMETABLE_UPDATED") as NotificationEventKey, {
-    institutionName: "Your college",
+    institutionName: resolveInstitutionEmailName({
+      metadataInstitutionName: metadata.institutionName,
+      lookedUpInstitutionName,
+    }),
     subjectName: metadata.subjectName ?? "Class",
     sectionName: metadata.sectionName ?? "Section",
     date: metadata.date,

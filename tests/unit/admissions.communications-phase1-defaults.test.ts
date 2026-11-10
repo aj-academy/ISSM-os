@@ -92,6 +92,7 @@ describe("phase-1 default communications catalog", () => {
     const keys = ADMISSION_DEFAULT_AUTOMATION_RULES.map((r) => r.key);
     expect(keys).toEqual(
       expect.arrayContaining([
+        "LEAD_ASSIGNED:EMAIL:ASSIGNED_COUNSELLOR",
         "APPLICATION_SUBMITTED:EMAIL:APPLICANT",
         "APPLICATION_DOCUMENTS_REQUIRED:EMAIL:APPLICANT",
         "DOCUMENT_REJECTED:EMAIL:APPLICANT",
