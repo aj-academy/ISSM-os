@@ -1515,3 +1515,180 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="b
 textarea:not(:disabled) {
   cursor: text;
 }
+
+/* Shared IssmDataTable - mild outline, red headers, striped rows, bounded scroll (PR #311 pattern) */
+.issm-datatable {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid #e2e5eb;
+  border-radius: 0;
+  background: #fff;
+}
+
+.issm-datatable__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid #e2e5eb;
+  background: #fff;
+}
+
+.issm-datatable__control {
+  height: 2.25rem;
+  min-width: 5.5rem;
+  border: 1px solid #d0d5dd;
+  border-radius: 2px;
+  background: #fff;
+  padding: 0 0.65rem;
+  font-size: 0.875rem;
+  color: var(--issm-ink);
+  outline: none;
+}
+
+.issm-datatable__footer .issm-datatable__pager button,
+.issm-datatable__toolbar button {
+  border-radius: 2px !important;
+}
+
+.issm-datatable__control:focus-visible {
+  border-color: var(--issm-brand);
+  box-shadow: 0 0 0 2px rgba(232, 24, 72, 0.14);
+}
+
+.issm-datatable__search {
+  width: 8.5rem;
+  max-width: 8.5rem;
+  margin-left: auto;
+  border-radius: 0 !important;
+}
+
+.issm-datatable__scroll {
+  overflow: auto;
+  max-height: min(70vh, calc(100dvh - 16rem));
+  min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.issm-datatable__table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.issm-datatable__table thead th,
+.issm-datatable__table thead th * {
+  color: #e81848 !important;
+}
+
+.issm-datatable__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.75rem 0.75rem;
+  border-bottom: 1px solid #e2e5eb;
+  border-right: none;
+  background: #e8eaee;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.issm-datatable__sno-head {
+  width: 3.5rem;
+}
+
+.issm-datatable__sort {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e81848 !important;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.issm-datatable__sort:hover,
+.issm-datatable__sort.is-active {
+  color: #c4123c !important;
+}
+
+.issm-datatable__table tbody td {
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid #eceef2;
+  border-right: none;
+  vertical-align: middle;
+  color: var(--issm-ink);
+  background: transparent;
+}
+
+.issm-datatable__table tbody tr.is-odd td,
+.issm-datatable__table tbody tr.is-odd:hover td {
+  background: #ffffff !important;
+}
+
+.issm-datatable__table tbody tr.is-even td,
+.issm-datatable__table tbody tr.is-even:hover td {
+  background: #f5f6f8 !important;
+}
+
+.issm-datatable__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.issm-datatable__sno {
+  width: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--issm-muted);
+}
+
+.issm-datatable__empty {
+  padding: 2rem 0.75rem;
+  text-align: center;
+  color: var(--issm-muted);
+}
+
+.issm-datatable__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-top: 1px solid #e2e5eb;
+  background: #fff;
+  font-size: 0.875rem;
+  color: var(--issm-muted);
+}
+
+.issm-datatable__pager {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.issm-datatable__page {
+  min-width: 5.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--issm-ink);
+}
+
+@media (max-width: 767px) {
+  .issm-datatable__scroll {
+    max-height: none;
+  }
+}

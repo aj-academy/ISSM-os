@@ -155,9 +155,9 @@ describe("Super Admin Data workspace redesign — Phase B", () => {
   });
 
   it("does not regress Phase A Users workspace", () => {
-    expect(usersWorkspace).toContain("USER_DIRECTORY_CATEGORIES");
-    expect(usersWorkspace).toContain("TableHeaderFilter");
-    expect(usersWorkspace).toContain("module-admins");
+    expect(usersWorkspace).toContain("IssmDataTable");
+    expect(usersWorkspace).toContain("users-access-table");
+    expect(usersWorkspace).toContain("grantModuleAccessAction");
     expect(read("src/app/(protected)/super-admin/users/page.tsx")).toContain("UsersWorkspace");
   });
 

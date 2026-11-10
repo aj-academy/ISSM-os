@@ -120,9 +120,10 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
   });
 
   it("does not regress Phase A Users / invite or Phase B Data routes", () => {
-    expect(read("src/components/super-admin/users-workspace.tsx")).toContain("USER_DIRECTORY_CATEGORIES");
+    expect(read("src/components/super-admin/users-workspace.tsx")).toContain("IssmDataTable");
     expect(read("src/components/super-admin/invite-user-wizard.tsx")).toContain("Invite");
     expect(read("src/app/(protected)/super-admin/data/admissions/page.tsx")).toContain("handovers");
     expect(read("src/components/data-table/data-table-search.tsx")).toContain("DataTableSearch");
   });
 });
+

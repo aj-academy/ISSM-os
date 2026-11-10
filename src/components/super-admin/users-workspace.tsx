@@ -1,26 +1,18 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import Link from "next/link";
+import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
   SuperAdminIconAction,
   SuperAdminIconActions,
 } from "@/components/super-admin/super-admin-icon-action";
 import { InviteUserWizard } from "@/components/super-admin/invite-user-wizard";
-import { SuperAdminModuleAdminsWorkspace } from "@/components/super-admin/module-admins-workspace";
-import { TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
-import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
-import {
-  USER_DIRECTORY_CATEGORIES,
-  USER_DIRECTORY_CATEGORY_LABELS,
-  type UserDirectoryCategory,
-} from "@/lib/super-admin/user-categories";
 import {
   moduleAccessLabel,
   moduleAdminDisplayLabel,
@@ -35,76 +27,52 @@ import {
   revokeModuleAccessAction,
   setPlatformUserStatusAction,
 } from "@/server/actions/super-admin-platform";
-import type {
-  ModuleAdminRow,
-  PlatformUserDetail,
-  PlatformUserDirectoryRow,
-  UserDirectoryCategoryCount,
-} from "@/server/services/global-admin/platform-access";
+import type { PlatformUserDetail, PlatformUserDirectoryRow } from "@/server/services/global-admin/platform-access";
 import type { CampusOption } from "@/lib/campus/view-context";
-import { cn } from "@/lib/utils";
+
+const USERS_ACCESS_TABLE_ID = "users-access-table";
 
 type Panel = "view" | "access" | "status" | null;
 
-function roleBadges(row: PlatformUserDirectoryRow): string[] {
-  const badges: string[] = [];
-  for (const code of row.platform_roles) {
-    const label = platformRoleLabel(code);
-    if (!badges.includes(label)) badges.push(label);
-  }
-  for (const item of row.module_roles) {
-    const label =
-      item.role === "MODULE_ADMIN"
-        ? moduleAdminDisplayLabel(item.module)
-        : moduleRoleLabel(item.role);
-    if (!badges.includes(label)) badges.push(label);
-  }
-  for (const code of row.admissions_roles) {
-    // Exact stored code for catalogue gaps such as FINANCE_OFFICER.
-    const label = moduleRoleLabel(code);
-    if (!badges.includes(label)) badges.push(label);
-  }
-  return badges.slice(0, 3);
+function platformRolesSummary(roles: string[]) {
+  if (roles.length === 0) return "";
+  return roles.map(platformRoleLabel).join(", ");
 }
 
 function moduleAccessSummary(modules: OsModule[]) {
-  if (modules.length === 0) return "None";
+  if (modules.length === 0) return "";
   return modules.map(moduleAccessLabel).join(", ");
+}
+
+function moduleRolesSummary(row: PlatformUserDirectoryRow) {
+  const parts: string[] = [];
+  for (const item of row.module_roles) {
+    const roleLabel =
+      item.role === "MODULE_ADMIN"
+        ? moduleAdminDisplayLabel(item.module)
+        : moduleRoleLabel(item.role);
+    parts.push(`${moduleAccessLabel(item.module)}: ${roleLabel}`);
+  }
+  for (const role of row.admissions_roles) {
+    parts.push(`Admissions: ${moduleRoleLabel(role)}`);
+  }
+  return parts.length ? parts.join(" · ") : "";
 }
 
 function campusSummary(row: PlatformUserDirectoryRow) {
   if (row.platform_roles.includes("GLOBAL_SUPER_ADMIN") || row.platform_roles.includes("SUPER_ADMIN")) {
     return "All campuses";
   }
-  return row.campus_name ?? "Campus Not Assigned";
-}
-
-function formatCreated(value: string | null) {
-  if (!value) return "—";
-  return formatInstantInTimeZone(value, null);
+  return row.campus_name?.trim() || "Campus Not Assigned";
 }
 
 export function SuperAdminUsersWorkspace({
-  category,
-  categoryCounts,
   initialUsers,
-  page,
-  pageCount,
-  total,
   campuses,
-  moduleAdmins,
-  assignUsers,
   loadError,
 }: {
-  category: UserDirectoryCategory;
-  categoryCounts: UserDirectoryCategoryCount;
   initialUsers: PlatformUserDirectoryRow[];
-  page: number;
-  pageCount: number;
-  total: number;
   campuses: CampusOption[];
-  moduleAdmins: ModuleAdminRow[];
-  assignUsers: PlatformUserDirectoryRow[];
   loadError?: string;
 }) {
   const router = useRouter();
@@ -119,34 +87,70 @@ export function SuperAdminUsersWorkspace({
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
 
-  const query = searchParams.get("q") ?? "";
   const statusFilter = searchParams.get("status") ?? "ALL";
   const moduleFilter = searchParams.get("module") ?? "ALL";
   const roleFilter = searchParams.get("role") ?? "ALL";
-  const campusFilter = searchParams.get("campus") ?? "ALL";
   const selected = initialUsers.find((row) => row.id === selectedId) ?? null;
+
+  const columns = useMemo<IssmDataTableColumn<PlatformUserDirectoryRow>[]>(
+    () => [
+      {
+        key: "full_name",
+        label: "Name",
+        getValue: (row) => row.full_name,
+      },
+      {
+        key: "email",
+        label: "Email",
+        getValue: (row) => row.email,
+      },
+      {
+        key: "status",
+        label: "Status",
+        getValue: (row) => userStatusLabel(row.status),
+      },
+      {
+        key: "platform_roles",
+        label: "Platform Role",
+        getValue: (row) => platformRolesSummary(row.platform_roles),
+      },
+      {
+        key: "module_access",
+        label: "Module Access",
+        getValue: (row) => moduleAccessSummary(row.module_access),
+      },
+      {
+        key: "module_roles",
+        label: "Module Roles",
+        getValue: (row) => moduleRolesSummary(row),
+      },
+      {
+        key: "campus",
+        label: "Campus",
+        getValue: (row) => campusSummary(row),
+      },
+      {
+        key: "actions",
+        label: "Actions",
+        sortable: false,
+        getValue: () => "",
+      },
+    ],
+    [],
+  );
 
   function updateParams(patch: Record<string, string>) {
     const next = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(patch)) {
-      if (!value || value === "ALL" || (key === "category" && value === "all")) next.delete(key);
+      if (!value || value === "ALL") next.delete(key);
       else next.set(key, value);
     }
-    if (!("page" in patch)) next.delete("page");
+    next.delete("page");
+    next.delete("q");
     const qs = next.toString();
-    const href = qs ? `${pathname}?${qs}` : pathname;
     startTransition(() => {
-      // push keeps back/forward predictable for category and filter changes
-      router.push(href);
+      router.replace(qs ? `${pathname}?${qs}` : pathname);
     });
-  }
-
-  function pageHref(target: number) {
-    const next = new URLSearchParams(searchParams.toString());
-    if (target <= 1) next.delete("page");
-    else next.set("page", String(target));
-    const qs = next.toString();
-    return qs ? `${pathname}?${qs}` : pathname;
   }
 
   function openPanel(next: Panel, userId: string) {
@@ -223,257 +227,123 @@ export function SuperAdminUsersWorkspace({
     <div className="space-y-4">
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 w-full flex-1 sm:min-w-[16rem]">
-          <label className="block text-sm">
-            <span className="mb-1 block text-muted-foreground">Search people</span>
-            <input
-              key={query}
-              defaultValue={query}
-              placeholder="Name, email, or mobile"
-              aria-label="Search people"
-              className="h-10 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm shadow-sm"
-              onBlur={(event) => updateParams({ q: event.target.value.trim() })}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  updateParams({ q: (event.target as HTMLInputElement).value.trim() });
-                }
-              }}
-            />
-          </label>
-        </div>
-        <Button type="button" size="compact" data-action="INVITE_USER" onClick={() => setInviteOpen(true)}>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <Button
+          type="button"
+          size="compact"
+          data-action="INVITE_USER"
+          className="rounded-[2px]"
+          onClick={() => setInviteOpen(true)}
+        >
           Invite user
         </Button>
       </div>
 
-      <div
-        className="flex min-w-0 max-w-full gap-1 overflow-x-auto pb-1 max-[1024px]:[contain:inline-size]"
-        role="tablist"
-        aria-label="User categories"
-      >
-        {USER_DIRECTORY_CATEGORIES.map((key) => {
-          const active = category === key;
-          const count = categoryCounts[key] ?? 0;
-          const next = new URLSearchParams(searchParams.toString());
-          if (key === "all") next.delete("category");
-          else next.set("category", key);
-          next.delete("page");
-          const qs = next.toString();
-          const href = qs ? `${pathname}?${qs}` : pathname;
-          return (
-            <Link
-              key={key}
-              href={href}
-              scroll={false}
-              role="tab"
-              aria-selected={active}
-              className={cn(
-                "shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
-                active
-                  ? "border-[var(--issm-brand-dark)] bg-[var(--issm-brand-dark)] text-white"
-                  : "border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-secondary/40",
-              )}
-            >
-              {USER_DIRECTORY_CATEGORY_LABELS[key]}
-              <span className={cn("ml-1.5 tabular-nums", active ? "text-white/80" : "text-muted-foreground")}>
-                {count}
-              </span>
-            </Link>
-          );
-        })}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-12">
+        <label className="text-sm md:col-span-3">
+          <span className="mb-1 block text-muted-foreground">Status</span>
+          <select
+            value={statusFilter}
+            onChange={(event) => updateParams({ status: event.target.value })}
+            className="h-9 w-full rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-sm"
+          >
+            <option value="ALL">All</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+            <option value="SUSPENDED">Suspended</option>
+          </select>
+        </label>
+        <label className="text-sm md:col-span-3">
+          <span className="mb-1 block text-muted-foreground">Module</span>
+          <select
+            value={moduleFilter}
+            onChange={(event) => updateParams({ module: event.target.value })}
+            className="h-9 w-full rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-sm"
+          >
+            <option value="ALL">All</option>
+            {OS_MODULES.map((module) => (
+              <option key={module} value={module}>
+                {moduleAccessLabel(module)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm md:col-span-3">
+          <span className="mb-1 block text-muted-foreground">Role</span>
+          <select
+            value={roleFilter}
+            onChange={(event) => updateParams({ role: event.target.value })}
+            className="h-9 w-full rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-sm"
+          >
+            <option value="ALL">All</option>
+            {DIRECTORY_ROLE_FILTERS.map((code) => (
+              <option key={code} value={code}>
+                {moduleRoleLabel(code)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
-      {category === "module-admins" ? (
-        <SuperAdminModuleAdminsWorkspace
-          admins={moduleAdmins}
-          users={assignUsers}
-          campuses={campuses}
-          loadError={loadError}
+      {!loadError && initialUsers.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No users match the current filters.</p>
+      ) : null}
+
+      {initialUsers.length > 0 ? (
+        <IssmDataTable
+          tableId={USERS_ACCESS_TABLE_ID}
+          rows={initialUsers}
+          columns={columns}
+          getRowKey={(row) => row.id}
+          emptyMessage="No users match the current search."
+          renderRow={(row) => (
+            <>
+              <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">{row.full_name}</td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">{row.email}</td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">{userStatusLabel(row.status)}</td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">
+                {platformRolesSummary(row.platform_roles)}
+              </td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">
+                {moduleAccessSummary(row.module_access)}
+              </td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">{moduleRolesSummary(row)}</td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">{campusSummary(row)}</td>
+              <td className="px-3 py-2.5">
+                <SuperAdminIconActions>
+                  <SuperAdminIconAction
+                    label="View user"
+                    icon="view"
+                    data-action="VIEW"
+                    onClick={() => openPanel("view", row.id)}
+                  />
+                  <SuperAdminIconAction
+                    label="Manage access"
+                    icon="access"
+                    data-action="MANAGE_ACCESS"
+                    onClick={() => openPanel("access", row.id)}
+                  />
+                  {row.status === "ACTIVE" ? (
+                    <SuperAdminIconAction
+                      label="Deactivate user"
+                      icon="deactivate"
+                      data-action="DEACTIVATE"
+                      onClick={() => openPanel("status", row.id)}
+                    />
+                  ) : (
+                    <SuperAdminIconAction
+                      label="Activate user"
+                      icon="activate"
+                      data-action="ACTIVATE"
+                      onClick={() => openPanel("status", row.id)}
+                    />
+                  )}
+                </SuperAdminIconActions>
+              </td>
+            </>
+          )}
         />
-      ) : (
-        <>
-          {!loadError && initialUsers.length === 0 ? (
-            <p className="rounded-md border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-sm text-muted-foreground">
-              No users match the current filters.
-            </p>
-          ) : null}
-
-          {initialUsers.length > 0 ? (
-            <div className="hidden min-w-0 max-w-full overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white min-[1025px]:block">
-              <table className="w-full min-w-[960px] text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-white/95 backdrop-blur">
-                  <tr className="border-b border-[var(--issm-line)]">
-                    <th className="px-3 py-2.5 font-medium text-muted-foreground">Name</th>
-                    <th className="px-3 py-2.5 font-medium text-muted-foreground">Email</th>
-                    <th className="px-3 py-2.5 font-medium text-muted-foreground">Mobile</th>
-                    <th className="px-3 py-2.5 font-medium">
-                      <TableHeaderFilter
-                        label="Role"
-                        value={roleFilter}
-                        options={DIRECTORY_ROLE_FILTERS.map((code) => ({
-                          value: code,
-                          label: moduleRoleLabel(code),
-                        }))}
-                        onChange={(value) => updateParams({ role: value })}
-                      />
-                    </th>
-                    <th className="px-3 py-2.5 font-medium">
-                      <TableHeaderFilter
-                        label="Module"
-                        value={moduleFilter}
-                        options={OS_MODULES.map((module) => ({
-                          value: module,
-                          label: moduleAccessLabel(module),
-                        }))}
-                        onChange={(value) => updateParams({ module: value })}
-                      />
-                    </th>
-                    <th className="px-3 py-2.5 font-medium">
-                      <TableHeaderFilter
-                        label="Campus"
-                        value={campusFilter}
-                        options={campuses.map((campus) => ({
-                          value: campus.id,
-                          label: campus.name,
-                        }))}
-                        onChange={(value) => updateParams({ campus: value })}
-                      />
-                    </th>
-                    <th className="px-3 py-2.5 font-medium">
-                      <TableHeaderFilter
-                        label="Status"
-                        value={statusFilter}
-                        options={[
-                          { value: "ACTIVE", label: "Active" },
-                          { value: "INACTIVE", label: "Inactive" },
-                          { value: "SUSPENDED", label: "Suspended" },
-                        ]}
-                        onChange={(value) => updateParams({ status: value })}
-                      />
-                    </th>
-                    <th className="px-3 py-2.5 font-medium text-muted-foreground">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {initialUsers.map((row) => {
-                    const badges = roleBadges(row);
-                    return (
-                      <tr key={row.id} className="border-b border-[var(--issm-line)]/70 align-top last:border-0">
-                        <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">{row.full_name}</td>
-                        <td className="px-3 py-2.5 text-muted-foreground">{row.email}</td>
-                        <td className="px-3 py-2.5">{row.phone?.trim() || "—"}</td>
-                        <td className="px-3 py-2.5">
-                          {badges.length === 0 ? (
-                            "—"
-                          ) : (
-                            <div className="flex flex-wrap gap-1">
-                              {badges.map((badge) => (
-                                <span
-                                  key={badge}
-                                  className="inline-flex rounded-md bg-secondary/70 px-1.5 py-0.5 text-[11px] font-medium"
-                                >
-                                  {badge}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5">{moduleAccessSummary(row.module_access)}</td>
-                        <td className="px-3 py-2.5">{campusSummary(row)}</td>
-                        <td className="px-3 py-2.5">
-                          <span
-                            className={cn(
-                              "inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                              row.status === "ACTIVE"
-                                ? "bg-emerald-50 text-emerald-800"
-                                : row.status === "SUSPENDED"
-                                  ? "bg-amber-50 text-amber-900"
-                                  : "bg-slate-100 text-slate-700",
-                            )}
-                          >
-                            {userStatusLabel(row.status)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <SuperAdminIconActions>
-                            <SuperAdminIconAction
-                              label="View user"
-                              icon="view"
-                              data-action="VIEW"
-                              onClick={() => openPanel("view", row.id)}
-                            />
-                            <SuperAdminIconAction
-                              label="Manage access"
-                              icon="access"
-                              data-action="MANAGE_ACCESS"
-                              onClick={() => openPanel("access", row.id)}
-                            />
-                            {row.status === "ACTIVE" ? (
-                              <SuperAdminIconAction
-                                label="Deactivate user"
-                                icon="deactivate"
-                                data-action="DEACTIVATE"
-                                onClick={() => openPanel("status", row.id)}
-                              />
-                            ) : (
-                              <SuperAdminIconAction
-                                label="Activate user"
-                                icon="activate"
-                                data-action="ACTIVATE"
-                                onClick={() => openPanel("status", row.id)}
-                              />
-                            )}
-                          </SuperAdminIconActions>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          {/* Mobile cards when the table is horizontally constrained */}
-          {initialUsers.length > 0 ? (
-            <ul className="min-w-0 space-y-3 min-[1025px]:hidden">
-              {initialUsers.map((row) => (
-                <li key={`m-${row.id}`} className="rounded-md border border-[var(--issm-line)] bg-white p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold">{row.full_name}</p>
-                      <p className="text-sm text-muted-foreground">{row.email}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {moduleAccessSummary(row.module_access)} · {campusSummary(row)}
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold">{userStatusLabel(row.status)}</span>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button type="button" size="compact" variant="outline" className="h-11" onClick={() => openPanel("view", row.id)}>
-                      View
-                    </Button>
-                    <Button type="button" size="compact" variant="outline" className="h-11" onClick={() => openPanel("access", row.id)}>
-                      Access
-                    </Button>
-                    <Button type="button" size="compact" variant="outline" className="h-11" onClick={() => openPanel("status", row.id)}>
-                      {row.status === "ACTIVE" ? "Deactivate" : "Activate"}
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          <AcademicPagination
-            total={total}
-            page={page}
-            pageCount={pageCount}
-            previousHref={pageHref(page - 1)}
-            nextHref={pageHref(page + 1)}
-          />
-        </>
-      )}
+      ) : null}
 
       {panel && selected ? (
         <AcademicsLargeModal
@@ -523,7 +393,7 @@ export function SuperAdminUsersWorkspace({
           {detail ? (
             <div className="space-y-6 text-sm">
               <section className="space-y-3">
-                <h3 className="font-semibold">Identity</h3>
+                <h3 className="font-semibold">Profile</h3>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <p>
                     <span className="text-muted-foreground">Name</span>
@@ -536,52 +406,29 @@ export function SuperAdminUsersWorkspace({
                     {detail.email}
                   </p>
                   <p>
-                    <span className="text-muted-foreground">Mobile</span>
-                    <br />
-                    {detail.phone?.trim() || "—"}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Account status</span>
+                    <span className="text-muted-foreground">Status</span>
                     <br />
                     {userStatusLabel(detail.status)}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Institution</span>
+                    <br />
+                    {detail.institution_name ?? "—"}
                   </p>
                 </div>
               </section>
 
               <section className="space-y-2">
-                <h3 className="font-semibold">Role</h3>
+                <h3 className="font-semibold">Platform</h3>
                 <p>
-                  <span className="text-muted-foreground">Platform</span>
+                  <span className="text-muted-foreground">Platform role</span>
                   <br />
-                  {detail.platform_roles.length
-                    ? detail.platform_roles.map(platformRoleLabel).join(", ")
-                    : "—"}
-                </p>
-                <p>
-                  <span className="text-muted-foreground">Module / admissions memberships</span>
-                  <br />
-                  {roleBadges(detail).join(" · ") || "—"}
-                </p>
-              </section>
-
-              <section className="space-y-2">
-                <h3 className="font-semibold">Campus</h3>
-                <p>{campusSummary(detail)}</p>
-                <p className="text-xs text-muted-foreground">
-                  Operational campus follows the selector and campus access grants. Global Super Admin
-                  is institution-wide.
+                  {platformRolesSummary(detail.platform_roles)}
                 </p>
               </section>
 
               <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold">Module access</h3>
-                  {panel === "view" ? (
-                    <Button type="button" size="compact" variant="outline" onClick={() => setPanel("access")}>
-                      Manage access
-                    </Button>
-                  ) : null}
-                </div>
+                <h3 className="font-semibold">Module access</h3>
                 {detail.modules.map((item) => (
                   <div key={item.module} className="rounded-md border border-[var(--issm-line)] px-3 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -595,9 +442,14 @@ export function SuperAdminUsersWorkspace({
                             <span className="inline-flex rounded-md bg-[var(--issm-brand-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-brand-dark)]">
                               {moduleAdminDisplayLabel(item.module as OsModule)}
                             </span>
-                            <span className="ml-2 text-xs text-muted-foreground">Campus-bound admin</span>
                           </p>
                         ) : null}
+                        <p className="text-muted-foreground">
+                          Module admin assignments:{" "}
+                          {item.roles.includes("MODULE_ADMIN")
+                            ? moduleAdminDisplayLabel(item.module as OsModule)
+                            : "—"}
+                        </p>
                         <p className="text-muted-foreground">
                           Other roles:{" "}
                           {[
@@ -611,6 +463,9 @@ export function SuperAdminUsersWorkspace({
                                 .map(moduleRoleLabel)
                                 .join(", ")
                             : "—"}
+                          {item.module === "ADMISSIONS" && item.admissionsRoles.length > 0
+                            ? " (Admissions staff — managed in Admissions)"
+                            : ""}
                         </p>
                       </div>
                       {panel === "access" ? (
@@ -642,7 +497,7 @@ export function SuperAdminUsersWorkspace({
 
               {panel === "view" ? (
                 <section className="space-y-2">
-                  <h3 className="font-semibold">Activity</h3>
+                  <h3 className="font-semibold">Recent access changes</h3>
                   {detail.recentAccessActivity.length === 0 ? (
                     <p className="text-muted-foreground">No recent access changes for this user.</p>
                   ) : (
@@ -650,26 +505,13 @@ export function SuperAdminUsersWorkspace({
                       {detail.recentAccessActivity.map((item) => (
                         <li key={item.id} className="rounded-md border border-[var(--issm-line)] px-3 py-2">
                           <p>{item.summary}</p>
-                          <p className="text-xs text-muted-foreground">{formatCreated(item.at)}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(item.at).toLocaleString()}
+                          </p>
                         </li>
                       ))}
                     </ul>
                   )}
-                </section>
-              ) : null}
-
-              {panel === "view" ? (
-                <section className="space-y-2">
-                  <h3 className="font-semibold">System</h3>
-                  <p>
-                    <span className="text-muted-foreground">Created</span>
-                    <br />
-                    {formatCreated(detail.created_at)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Last activity is omitted — <code>users.last_login_at</code> is not reliably written by
-                    the current auth audit path.
-                  </p>
                 </section>
               ) : null}
 
@@ -678,18 +520,6 @@ export function SuperAdminUsersWorkspace({
                   {selected.status === "ACTIVE"
                     ? "Deactivating blocks protected module access for this account. Module grants and roles are retained and can be restored on reactivation."
                     : "Activating restores sign-in. Existing module grants and roles remain as currently assigned."}
-                </p>
-              ) : null}
-
-              {panel === "view" ? (
-                <p className="text-xs text-muted-foreground">
-                  Need Module Admin tools?{" "}
-                  <Link
-                    href="/super-admin/users?category=module-admins"
-                    className="font-medium text-[var(--issm-brand-dark)] hover:underline"
-                  >
-                    Open Module Admins
-                  </Link>
                 </p>
               ) : null}
             </div>
