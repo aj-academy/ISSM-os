@@ -71,8 +71,8 @@ describe("collapsed sidebar institution logo", () => {
   });
 
   it("preserves table overflow containment alongside the logo fix", () => {
-    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-x:\s*clip/);
-    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-y:\s*hidden/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow:\s*hidden/);
+    expect(css).toMatch(/html:has\(\.issm-shell\),\s*body:has\(\.issm-shell\)/);
     expect(css).toMatch(/\.issm-datatable__scroll\s*\{[\s\S]*?min-width:\s*0/);
     expect(css).toMatch(
       /\.issm-shell-academics\[data-sidebar-collapsed="true"\]\s*\{[\s\S]*?72px minmax\(0,\s*1fr\)/,

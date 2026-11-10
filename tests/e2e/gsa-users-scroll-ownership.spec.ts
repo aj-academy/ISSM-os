@@ -118,10 +118,15 @@ test.describe("GSA Users real-shell scroll ownership", () => {
             docScrollLeft: doc.scrollLeft || body.scrollLeft,
             docScrollTop: doc.scrollTop || body.scrollTop,
             sidebarLeft: sidebar ? Math.round(sidebar.getBoundingClientRect().left) : -1,
+            tableClientHeight: scroll ? Math.round(scroll.clientHeight) : 0,
+            tableScrollHeight: scroll ? Math.round(scroll.scrollHeight) : 0,
+            tableClientWidth: scroll ? Math.round(scroll.clientWidth) : 0,
+            tableScrollWidth: scroll ? Math.round(scroll.scrollWidth) : 0,
             tableCanScrollX: scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : false,
             tableCanScrollY: scroll ? scroll.scrollHeight > scroll.clientHeight + 1 : false,
-            stackOverflow: stack ? getComputedStyle(stack).overflow : "",
+            tableOverflow: scroll ? getComputedStyle(scroll).overflow : "",
             contentOverflow: getComputedStyle(document.querySelector(".issm-content")!).overflow,
+            stackMinHeight: stack ? getComputedStyle(stack).minHeight : "",
           };
         });
 
@@ -131,8 +136,13 @@ test.describe("GSA Users real-shell scroll ownership", () => {
         expect(before.bodyOverflowY).toBe(false);
         expect(before.docScrollLeft).toBe(0);
         expect(before.sidebarLeft).toBeGreaterThanOrEqual(0);
+        // Scrollport must receive a real flex height — not collapse to ~0.
+        expect(before.tableClientHeight, `scrollport height @ ${vp.name}`).toBeGreaterThan(120);
+        expect(before.tableScrollHeight).toBeGreaterThan(before.tableClientHeight + 20);
+        expect(before.tableScrollWidth).toBeGreaterThan(before.tableClientWidth + 20);
         expect(before.tableCanScrollX).toBe(true);
         expect(before.tableCanScrollY).toBe(true);
+        expect(["auto", "scroll", "overlay"]).toContain(before.tableOverflow);
         expect(["hidden", "clip"]).toContain(before.contentOverflow);
 
         const scroll = page.locator(".issm-datatable__scroll");

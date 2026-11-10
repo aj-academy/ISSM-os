@@ -121,40 +121,40 @@ body {
 }
 
 /*
- * When an authenticated shell is mounted, the document is not a scroll owner.
- * Page scroll lives on `.issm-content`; table workspaces use `.issm-datatable__scroll`.
+ * SCROLL OWNERSHIP (authenticated app chrome)
+ * - Document (html/body): never scrolls while `.issm-shell` is mounted.
+ * - `.issm-content`: vertical page scroll for non-table workspaces.
+ * - `.issm-datatable__scroll` / `.issm-table-wrap` / `.academic-table-wrap`:
+ *   intentional table H+V scroll owners.
  */
 html:has(.issm-shell),
 body:has(.issm-shell) {
-  height: 100%;
+  width: 100%;
   max-width: 100%;
+  height: 100%;
+  max-height: 100%;
   overflow: hidden;
 }
 
 .issm-shell {
-  /* Viewport-locked shell: document must not grow with wide/tall tables. */
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
   height: 100%;
   max-height: 100%;
   min-height: 0;
   min-width: 0;
   display: grid;
-  /* minmax(0, 1fr) lets the main column shrink so wide tables scroll inside wraps, not the page. */
   grid-template-columns: 258px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: var(--issm-bg);
   color: var(--issm-ink);
-  width: 100%;
-  max-width: 100%;
-  overflow-x: clip;
-  overflow-y: hidden;
+  overflow: hidden;
 }
 
 @supports (height: 100dvh) {
   html:has(.issm-shell),
-  body:has(.issm-shell) {
-    height: 100dvh;
-    max-height: 100dvh;
-  }
-
+  body:has(.issm-shell),
   .issm-shell {
     height: 100dvh;
     max-height: 100dvh;
@@ -388,10 +388,10 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 }
 
 .issm-sidebar {
-  height: 100dvh;
-  max-height: 100dvh;
-  position: sticky;
-  top: 0;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
   align-self: stretch;
   /* Shell stays fixed; only the nav flex child scrolls. */
   overflow: hidden;
@@ -400,6 +400,13 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   padding: 15px 12px;
   display: flex;
   flex-direction: column;
+}
+
+@supports (height: 100dvh) {
+  .issm-shell > .issm-sidebar {
+    height: 100%;
+    max-height: 100%;
+  }
 }
 
 .issm-sidebar > .min-h-0 {
@@ -536,12 +543,11 @@ body:has(.issm-shell-admissions) {
   line-height: 1.45;
 }
 
-/* Sidebar is viewport-fixed. Sections open one at a time, so the nav does not scroll. */
+/* Sidebar fills the locked shell track; only the nav flex child scrolls. */
 .issm-shell-admissions .issm-sidebar {
-  height: 100dvh;
-  max-height: 100dvh;
-  position: sticky;
-  top: 0;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -981,8 +987,10 @@ body:has(.issm-shell-admissions) {
 }
 
 .issm-main {
+  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
+  width: 100%;
   height: 100%;
   max-height: 100%;
   min-height: 0;
@@ -1008,7 +1016,8 @@ body:has(.issm-shell-admissions) {
 }
 
 .issm-content {
-  flex: 1;
+  /* 0% basis: remaining viewport height is definite; avoids content-sized flex blowouts. */
+  flex: 1 1 0%;
   min-width: 0;
   min-height: 0;
   max-width: 100%;
@@ -1019,12 +1028,12 @@ body:has(.issm-shell-admissions) {
 }
 
 /*
- * Table workspace: filters/title stay outside the table viewport; only
+ * Table workspace (GSA Users and future list pages):
+ * filters/title/pagination stay outside the scrollport; only
  * `.issm-datatable__scroll` owns H+V scrolling on desktop/tablet.
  *
- * GSA Users nests the workspace under `.issm-page-stack` (GlobalSuperAdminPageShell),
- * so flex constraints must apply through that intermediate wrapper — not only
- * direct `.issm-content > .issm-table-workspace` children.
+ * Nesting: `.issm-content > .issm-page-stack > .issm-table-workspace > .issm-datatable`
+ * (GlobalSuperAdminPageShell). Every ancestor must use flex:1 1 0% + min-height:0.
  */
 .issm-page-stack,
 .issm-table-workspace {
@@ -1032,6 +1041,7 @@ body:has(.issm-shell-admissions) {
   flex-direction: column;
   gap: 1rem;
   min-width: 0;
+  min-height: 0;
   max-width: 100%;
 }
 
@@ -1047,26 +1057,27 @@ body:has(.issm-shell-admissions) {
   }
 
   .issm-content:has(.issm-table-workspace) > .issm-page-head,
-  .issm-page-stack > :not(.issm-table-workspace) {
+  .issm-page-stack > :not(.issm-table-workspace),
+  .issm-table-workspace > :not(.issm-datatable) {
     flex-shrink: 0;
   }
 
   .issm-content:has(.issm-table-workspace) > .issm-table-workspace,
   .issm-content:has(.issm-table-workspace) > .issm-page-stack,
-  .issm-page-stack > .issm-table-workspace {
-    flex: 1 1 auto;
+  .issm-page-stack > .issm-table-workspace,
+  .issm-table-workspace > .issm-datatable {
+    flex: 1 1 0%;
     min-height: 0;
     min-width: 0;
   }
 
-  .issm-content:has(.issm-table-workspace) > .issm-page-stack {
+  .issm-content:has(.issm-table-workspace) > .issm-page-stack,
+  .issm-page-stack > .issm-table-workspace,
+  .issm-table-workspace > .issm-datatable {
     overflow: hidden;
   }
 
   .issm-table-workspace > .issm-datatable {
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
     display: flex;
     flex-direction: column;
   }
@@ -1077,8 +1088,10 @@ body:has(.issm-shell-admissions) {
   }
 
   .issm-table-workspace .issm-datatable__scroll {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
+    min-height: 0;
     min-width: 0;
+    overflow: auto;
     max-height: none;
   }
 }

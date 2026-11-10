@@ -10,9 +10,10 @@ describe("application-wide table overflow containment", () => {
   it("shell main tracks shrink with minmax(0, 1fr) and clip page-level X overflow", () => {
     const css = read("src/app/globals.css");
     expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?grid-template-columns:\s*258px minmax\(0,\s*1fr\)/);
-    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-x:\s*clip/);
-    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?height:\s*100dvh/);
-    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-y:\s*hidden/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow:\s*hidden/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/@supports \(height:\s*100dvh\)[\s\S]*?\.issm-shell\s*\{[\s\S]*?height:\s*100dvh/);
+    expect(css).toMatch(/html:has\(\.issm-shell\),\s*body:has\(\.issm-shell\)\s*\{[\s\S]*?overflow:\s*hidden/);
     expect(css).toMatch(
       /\.issm-shell-academics\s*\{[\s\S]*?grid-template-columns:\s*222px minmax\(0,\s*1fr\)/,
     );
@@ -58,14 +59,20 @@ describe("application-wide table overflow containment", () => {
     expect(css).toContain(".issm-table-workspace");
     expect(css).toContain(".issm-page-stack");
     expect(css).toMatch(/html:has\(\.issm-shell\),\s*body:has\(\.issm-shell\)/);
+    expect(css).toMatch(/overflow:\s*hidden/);
     expect(css).toMatch(
       /\.issm-content:has\(\.issm-table-workspace\)\s*\{[\s\S]*?overflow:\s*hidden/,
     );
     expect(css).toMatch(
       /\.issm-content:has\(\.issm-table-workspace\) > \.issm-page-stack/,
     );
+    expect(css).toMatch(/\.issm-page-stack > \.issm-table-workspace/);
+    // 0% flex basis allocates remaining viewport height to the scrollport.
     expect(css).toMatch(
-      /\.issm-page-stack > \.issm-table-workspace/,
+      /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?flex:\s*1 1 0%/,
+    );
+    expect(css).toMatch(
+      /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?overflow:\s*auto/,
     );
     expect(css).toMatch(
       /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?max-height:\s*none/,
