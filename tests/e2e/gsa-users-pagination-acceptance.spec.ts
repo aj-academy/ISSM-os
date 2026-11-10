@@ -137,15 +137,17 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
       .poll(async () => (await probe(page)).total, { timeout: 10_000 })
       .toBe(fullTotal);
 
-    // Status filter (URL) reloads server directory; total may change but client still windows.
+    // Status filter (URL) reloads server directory; client page-size state is retained.
     await page.locator("label", { hasText: "Status" }).locator("select").selectOption("ACTIVE");
     await expect(page.getByTestId("issm-datatable-scroll")).toBeVisible({ timeout: 60_000 });
     const filtered = await probe(page);
     expect(filtered.docX).toBe(0);
     expect(filtered.docY).toBe(0);
-    expect(filtered.pageSize).toBe(25);
+    expect(filtered.pageSize).toBe(10);
+    expect(filtered.page).toBe(1);
     expect(filtered.renderedRows).toBe(filtered.pageRowCount);
-    if (filtered.total >= 25) expect(filtered.pageRowCount).toBe(25);
+    if (filtered.total >= 10) expect(filtered.pageRowCount).toBe(10);
+    else expect(filtered.pageRowCount).toBe(filtered.total);
 
     // Sort by Name keeps windowing.
     await page.getByRole("button", { name: /Name/i }).first().click();
