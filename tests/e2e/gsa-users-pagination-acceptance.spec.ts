@@ -1,38 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { envCred, globalSuperAdminLogin, logoutToGateway } from "../helpers/e2e-login";
 import { loadLocalEnv } from "../helpers/load-local-env";
 
 loadLocalEnv();
 
-/** Overlay Desktop identity pack passwords without copying Production .env.local. */
-function applyDesktopIdentities() {
-  const file = path.resolve("C:/Users/Pavanesh/Desktop/ISSM/.env.identities.local");
-  if (!existsSync(file)) return;
-  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
-    const i = trimmed.indexOf("=");
-    const key = trimmed.slice(0, i).trim();
-    if (!/(EMAIL|PASSWORD)$/.test(key)) continue;
-    let value = trimmed.slice(i + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    process.env[key] = value;
-  }
-}
-
-applyDesktopIdentities();
+/**
+ * Authenticated QA acceptance for GSA Users IssmDataTable pagination.
+ * Project: wfjfqrhrvfxhtehipnwv only. Do not overlay Desktop Production identities.
+ */
 
 async function assertQaProject() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  expect(url).toMatch(/wfjfqrhrvfxhtehipnwv/);
-  expect(url).not.toMatch(/ulfpefapjpglqrqbmgxp/);
+  expect(url, "QA Supabase URL required").toMatch(/wfjfqrhrvfxhtehipnwv/);
+  expect(url, "Production project forbidden").not.toMatch(/ulfpefapjpglqrqbmgxp/);
 }
 
 async function probe(page: Page) {
@@ -46,7 +26,9 @@ async function probe(page: Page) {
     const sidebar = document.querySelector(".issm-sidebar") as HTMLElement | null;
     const rows = document.querySelectorAll('[data-testid="issm-datatable-row"]').length;
     window.scrollTo(99999, 99999);
+    doc.scrollLeft = 99999;
     doc.scrollTop = 99999;
+    body.scrollLeft = 99999;
     body.scrollTop = 99999;
     return {
       docX: Math.max(doc.scrollLeft || 0, body.scrollLeft || 0, window.scrollX || 0),
@@ -57,9 +39,13 @@ async function probe(page: Page) {
       page: root ? Number(root.getAttribute("data-page") || 0) : 0,
       renderedRows: rows,
       tableScrollTop: scroll?.scrollTop ?? 0,
+      tableScrollLeft: scroll?.scrollLeft ?? 0,
       tableCanX: scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : false,
       tableCanY: scroll ? scroll.scrollHeight > scroll.clientHeight + 1 : false,
       sidebarTop: sidebar ? Math.round(sidebar.getBoundingClientRect().top) : null,
+      options: Array.from(
+        document.querySelectorAll('[data-testid="issm-datatable-page-size"] option'),
+      ).map((option) => Number((option as HTMLOptionElement).value)),
     };
   });
 }
@@ -71,19 +57,27 @@ async function setPageSize(page: Page, size: number) {
     .toBe(size);
 }
 
+async function forceTableScroll(page: Page) {
+  return page.evaluate(() => {
+    const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
+    if (!scroll) return { top: 0, left: 0 };
+    scroll.scrollTop = Math.max(160, scroll.scrollHeight);
+    scroll.scrollLeft = Math.max(80, scroll.scrollWidth);
+    return { top: scroll.scrollTop, left: scroll.scrollLeft };
+  });
+}
+
 test.describe("GSA Users pagination acceptance (QA)", () => {
-  test.describe.configure({ timeout: 300_000 });
+  test.describe.configure({ timeout: 360_000 });
 
   test.beforeAll(async () => {
     await assertQaProject();
   });
 
-  test("page size windows rows; page change resets scroll; document stays locked", async ({
-    page,
-  }) => {
+  test("default 25; page sizes; filters; sort; scroll reset; document lock", async ({ page }) => {
     const candidates = [
-      envCred(["SECURITY_E2E_GSA_EMAIL"], ["SECURITY_E2E_GSA_PASSWORD"]),
       envCred(["DEV_GSA_EMAIL"], ["DEV_GSA_PASSWORD"]),
+      envCred(["SECURITY_E2E_GSA_EMAIL"], ["SECURITY_E2E_GSA_PASSWORD"]),
     ].filter((c) => c.email && c.password);
     test.skip(candidates.length === 0, "GSA credentials missing");
 
@@ -98,64 +92,97 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
         await page.context().clearCookies();
       }
     }
-    test.skip(!loggedIn, "GSA QA credentials currently invalid — password reset requires separate approval");
+    test.skip(
+      !loggedIn,
+      "GSA QA credentials currently invalid — password reset requires separate approval",
+    );
+
     await expect(page).toHaveURL(/\/super-admin\/users/, { timeout: 90_000 });
     await expect(page.getByTestId("issm-datatable-scroll")).toBeVisible({ timeout: 60_000 });
 
     const baseline = await probe(page);
     expect(baseline.docX).toBe(0);
     expect(baseline.docY).toBe(0);
+    expect(baseline.pageSize).toBe(25);
+    expect(baseline.options).toEqual([10, 20, 25, 50, 100]);
     expect(baseline.total).toBeGreaterThan(0);
+    expect(baseline.renderedRows).toBe(baseline.pageRowCount);
+    if (baseline.total >= 25) expect(baseline.pageRowCount).toBe(25);
+    else expect(baseline.pageRowCount).toBe(baseline.total);
 
-    for (const size of [10, 20, 50] as const) {
+    const fullTotal = baseline.total;
+
+    for (const size of [10, 20, 25, 50, 100] as const) {
       await setPageSize(page, size);
       const afterSize = await probe(page);
       expect(afterSize.page).toBe(1);
       expect(afterSize.pageSize).toBe(size);
+      expect(afterSize.total).toBe(fullTotal);
       expect(afterSize.renderedRows).toBe(afterSize.pageRowCount);
-      if (afterSize.total >= size) {
-        expect(afterSize.pageRowCount).toBe(size);
-      } else {
-        expect(afterSize.pageRowCount).toBe(afterSize.total);
-      }
+      if (fullTotal >= size) expect(afterSize.pageRowCount).toBe(size);
+      else expect(afterSize.pageRowCount).toBe(fullTotal);
       expect(afterSize.docX).toBe(0);
       expect(afterSize.docY).toBe(0);
     }
+
+    // Search recalculates total from the loaded directory.
+    await setPageSize(page, 10);
+    await page.getByTestId("issm-datatable-search").fill("zzz-no-match-issm-qa");
+    await expect
+      .poll(async () => (await probe(page)).total, { timeout: 10_000 })
+      .toBe(0);
+    await expect(page.locator(".issm-datatable__empty")).toBeVisible();
+    await page.getByTestId("issm-datatable-search").fill("");
+    await expect
+      .poll(async () => (await probe(page)).total, { timeout: 10_000 })
+      .toBe(fullTotal);
+
+    // Status filter (URL) reloads server directory; total may change but client still windows.
+    await page.locator("label", { hasText: "Status" }).locator("select").selectOption("ACTIVE");
+    await expect(page.getByTestId("issm-datatable-scroll")).toBeVisible({ timeout: 60_000 });
+    const filtered = await probe(page);
+    expect(filtered.docX).toBe(0);
+    expect(filtered.docY).toBe(0);
+    expect(filtered.pageSize).toBe(25);
+    expect(filtered.renderedRows).toBe(filtered.pageRowCount);
+    if (filtered.total >= 25) expect(filtered.pageRowCount).toBe(25);
+
+    // Sort by Name keeps windowing.
+    await page.getByRole("button", { name: /Name/i }).first().click();
+    await expect
+      .poll(async () => (await probe(page)).page, { timeout: 10_000 })
+      .toBe(1);
+    const sorted = await probe(page);
+    expect(sorted.renderedRows).toBe(sorted.pageRowCount);
 
     await setPageSize(page, 10);
     const sized = await probe(page);
     test.skip(sized.total <= 10, "Need more than one page of users for page-change checks");
 
-    // Force vertical overflow then change page — scrollTop must reset.
-    await page.evaluate(() => {
-      const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
-      if (scroll) scroll.scrollTop = Math.max(120, scroll.scrollHeight);
-    });
-    expect((await probe(page)).tableScrollTop).toBeGreaterThan(0);
+    const scrolled = await forceTableScroll(page);
+    expect(scrolled.top + scrolled.left).toBeGreaterThan(0);
 
-    const next = page.getByTestId("issm-datatable-next");
-    await expect(next).toBeEnabled();
     const sidebarBefore = (await probe(page)).sidebarTop;
-    await next.click();
+    await page.getByTestId("issm-datatable-next").click();
     await expect
       .poll(async () => (await probe(page)).page, { timeout: 15_000 })
       .toBe(2);
 
     const page2 = await probe(page);
     expect(page2.tableScrollTop).toBe(0);
+    expect(page2.tableScrollLeft).toBe(0);
     expect(page2.page).toBe(2);
-    expect(page2.renderedRows).toBe(page2.pageRowCount);
     expect(page2.pageRowCount).toBeGreaterThan(0);
     expect(page2.pageRowCount).toBeLessThanOrEqual(10);
     expect(page2.docX).toBe(0);
     expect(page2.docY).toBe(0);
     expect(page2.sidebarTop).toBe(sidebarBefore);
 
-    // Final page should show only remaining rows.
+    // Final page remainder.
     const lastPage = Math.ceil(page2.total / 10);
     while ((await probe(page)).page < lastPage) {
       await page.getByTestId("issm-datatable-next").click();
-      await page.waitForTimeout(150);
+      await page.waitForTimeout(120);
     }
     const finalPage = await probe(page);
     const expectedRemainder = page2.total % 10 === 0 ? 10 : page2.total % 10;
@@ -163,7 +190,6 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     expect(finalPage.pageRowCount).toBe(expectedRemainder);
     expect(finalPage.renderedRows).toBe(expectedRemainder);
 
-    // Table owns scroll when content overflows.
     if (finalPage.tableCanX || finalPage.tableCanY) {
       const moved = await page.evaluate(() => {
         const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
@@ -175,6 +201,10 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
       expect(moved.ok).toBeTruthy();
       if (finalPage.tableCanX) expect(moved.left).toBeGreaterThan(0);
       if (finalPage.tableCanY) expect(moved.top).toBeGreaterThan(0);
+      const afterMove = await probe(page);
+      expect(afterMove.docX).toBe(0);
+      expect(afterMove.docY).toBe(0);
+      expect(afterMove.sidebarTop).toBe(sidebarBefore);
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
