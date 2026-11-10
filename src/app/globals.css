@@ -120,11 +120,23 @@ body {
   display: none;
 }
 
+/*
+ * When an authenticated shell is mounted, the document is not a scroll owner.
+ * Page scroll lives on `.issm-content`; table workspaces use `.issm-datatable__scroll`.
+ */
+html:has(.issm-shell),
+body:has(.issm-shell) {
+  height: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .issm-shell {
   /* Viewport-locked shell: document must not grow with wide/tall tables. */
-  height: 100dvh;
-  max-height: 100dvh;
+  height: 100%;
+  max-height: 100%;
   min-height: 0;
+  min-width: 0;
   display: grid;
   /* minmax(0, 1fr) lets the main column shrink so wide tables scroll inside wraps, not the page. */
   grid-template-columns: 258px minmax(0, 1fr);
@@ -134,6 +146,19 @@ body {
   max-width: 100%;
   overflow-x: clip;
   overflow-y: hidden;
+}
+
+@supports (height: 100dvh) {
+  html:has(.issm-shell),
+  body:has(.issm-shell) {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .issm-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
 }
 
 /* Academics-only shell density — does not affect Admissions/Placements table compaction. */
@@ -996,13 +1021,22 @@ body:has(.issm-shell-admissions) {
 /*
  * Table workspace: filters/title stay outside the table viewport; only
  * `.issm-datatable__scroll` owns H+V scrolling on desktop/tablet.
+ *
+ * GSA Users nests the workspace under `.issm-page-stack` (GlobalSuperAdminPageShell),
+ * so flex constraints must apply through that intermediate wrapper — not only
+ * direct `.issm-content > .issm-table-workspace` children.
  */
+.issm-page-stack,
 .issm-table-workspace {
   display: flex;
   flex-direction: column;
   gap: 1rem;
   min-width: 0;
   max-width: 100%;
+}
+
+.issm-page-stack {
+  gap: 1.25rem;
 }
 
 @media (min-width: 768px) {
@@ -1012,18 +1046,27 @@ body:has(.issm-shell-admissions) {
     overflow: hidden;
   }
 
-  .issm-content:has(.issm-table-workspace) > .issm-page-head {
+  .issm-content:has(.issm-table-workspace) > .issm-page-head,
+  .issm-page-stack > :not(.issm-table-workspace) {
     flex-shrink: 0;
   }
 
-  .issm-content:has(.issm-table-workspace) > .issm-table-workspace {
+  .issm-content:has(.issm-table-workspace) > .issm-table-workspace,
+  .issm-content:has(.issm-table-workspace) > .issm-page-stack,
+  .issm-page-stack > .issm-table-workspace {
     flex: 1 1 auto;
     min-height: 0;
+    min-width: 0;
+  }
+
+  .issm-content:has(.issm-table-workspace) > .issm-page-stack {
+    overflow: hidden;
   }
 
   .issm-table-workspace > .issm-datatable {
     flex: 1 1 auto;
     min-height: 0;
+    min-width: 0;
     display: flex;
     flex-direction: column;
   }
@@ -1035,6 +1078,7 @@ body:has(.issm-shell-admissions) {
 
   .issm-table-workspace .issm-datatable__scroll {
     flex: 1 1 auto;
+    min-width: 0;
     max-height: none;
   }
 }

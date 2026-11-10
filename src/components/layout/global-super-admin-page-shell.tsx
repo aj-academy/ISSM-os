@@ -20,7 +20,7 @@ export function GlobalSuperAdminPageShell({
   children?: ReactNode;
 }) {
   return (
-    <div className="space-y-5">
+    <div className="issm-page-stack">
       <ShellPageChrome pageTitle={title} pageSubtitle={description} />
       <SectionHeader title={title} description={description} />
       {children}

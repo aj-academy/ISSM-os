@@ -8,6 +8,8 @@
 | `.issm-shell` (+ module variants) | Clipped (`overflow-x: clip`) | Hidden (`height/max-height: 100dvh`) | Main track `minmax(0, 1fr)` |
 | Sidebar `.issm-sidebar` | Hidden | Inner `.min-h-0` nav region | PR #311 |
 | `.issm-content` | Contained (`min-width: 0`) | Page scroll owner for non-table pages | `overflow: auto` inside locked shell |
+| `html`/`body:has(.issm-shell)` | Hidden | Hidden | Document is never the scroll owner under app chrome |
+| `.issm-page-stack` (GSA page chrome) | Contained | Flex host for nested workspace | Required because Users nests workspace under SectionHeader stack |
 | `.issm-table-workspace` + IssmDataTable | Table `__scroll` only | Table `__scroll` only (desktop/tablet) | Filters/toolbar/footer outside `__scroll` |
 | IssmDataTable `__scroll` | Table H scroll | Fills remaining workspace height | Sticky thead inside `__scroll` |
 | `.issm-table-wrap` / PlacementTable | Wrap | Bounded wrap (`--unbounded` opt-out) | Sticky `th` |

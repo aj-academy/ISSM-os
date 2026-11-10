@@ -52,10 +52,20 @@ describe("application-wide table overflow containment", () => {
   it("table workspace gives IssmDataTable the only H+V scrollport on desktop", () => {
     const css = read("src/app/globals.css");
     const workspace = read("src/components/super-admin/users-workspace.tsx");
+    const gsaShell = read("src/components/layout/global-super-admin-page-shell.tsx");
     expect(workspace).toContain('className="issm-table-workspace"');
+    expect(gsaShell).toContain("issm-page-stack");
     expect(css).toContain(".issm-table-workspace");
+    expect(css).toContain(".issm-page-stack");
+    expect(css).toMatch(/html:has\(\.issm-shell\),\s*body:has\(\.issm-shell\)/);
     expect(css).toMatch(
       /\.issm-content:has\(\.issm-table-workspace\)\s*\{[\s\S]*?overflow:\s*hidden/,
+    );
+    expect(css).toMatch(
+      /\.issm-content:has\(\.issm-table-workspace\) > \.issm-page-stack/,
+    );
+    expect(css).toMatch(
+      /\.issm-page-stack > \.issm-table-workspace/,
     );
     expect(css).toMatch(
       /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?max-height:\s*none/,
