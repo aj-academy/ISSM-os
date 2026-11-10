@@ -85,6 +85,8 @@ describe("IssmDataTable UI contracts", () => {
     const ui = read("src/components/datatable/issm-data-table.tsx");
     expect(ui).toContain("scrollRef");
     expect(ui).toContain("el.scrollTop = 0");
+    expect(ui).toContain('closest(".issm-users-directory")');
+    expect(ui).toContain("content.scrollTop = 0");
     expect(ui).toContain("data-page-row-count");
     expect(ui).toContain("issm-datatable__footer");
     expect(ui.indexOf("issm-datatable__scroll")).toBeLessThan(ui.indexOf("issm-datatable__footer"));

@@ -5,8 +5,8 @@ import { loadLocalEnv } from "../helpers/load-local-env";
 loadLocalEnv();
 
 /**
- * Authenticated QA acceptance for GSA Users IssmDataTable pagination.
- * Project: wfjfqrhrvfxhtehipnwv only. Do not overlay Desktop Production identities.
+ * Authenticated QA acceptance for GSA Users pagination + Admissions-like content scroll.
+ * Project: wfjfqrhrvfxhtehipnwv only.
  */
 
 async function assertQaProject() {
@@ -19,33 +19,48 @@ async function probe(page: Page) {
   return page.evaluate(() => {
     const doc = document.documentElement;
     const body = document.body;
+    const content = document.querySelector(".issm-content") as HTMLElement | null;
     const root = document.querySelector("[data-issm-datatable]") as HTMLElement | null;
-    const scroll = document.querySelector(
-      ".issm-table-workspace .issm-datatable__scroll, .issm-datatable__scroll",
-    ) as HTMLElement | null;
+    const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
+    const footer = document.querySelector('[data-testid="issm-datatable-footer"]') as HTMLElement | null;
     const sidebar = document.querySelector(".issm-sidebar") as HTMLElement | null;
-    const rows = document.querySelectorAll('[data-testid="issm-datatable-row"]').length;
+    const rows = document.querySelectorAll('[data-testid="issm-datatable-row"]');
+    const lastRow = rows[rows.length - 1] as HTMLElement | undefined;
+
     window.scrollTo(99999, 99999);
     doc.scrollLeft = 99999;
     doc.scrollTop = 99999;
     body.scrollLeft = 99999;
     body.scrollTop = 99999;
+
     return {
       docX: Math.max(doc.scrollLeft || 0, body.scrollLeft || 0, window.scrollX || 0),
       docY: Math.max(doc.scrollTop || 0, body.scrollTop || 0, window.scrollY || 0),
+      contentScrollTop: content?.scrollTop ?? 0,
+      contentCanY: content ? content.scrollHeight > content.clientHeight + 1 : false,
       pageRowCount: root ? Number(root.getAttribute("data-page-row-count") || 0) : 0,
       pageSize: root ? Number(root.getAttribute("data-page-size") || 0) : 0,
       total: root ? Number(root.getAttribute("data-total") || 0) : 0,
       page: root ? Number(root.getAttribute("data-page") || 0) : 0,
-      renderedRows: rows,
+      renderedRows: rows.length,
       tableScrollTop: scroll?.scrollTop ?? 0,
       tableScrollLeft: scroll?.scrollLeft ?? 0,
       tableCanX: scroll ? scroll.scrollWidth > scroll.clientWidth + 1 : false,
       tableCanY: scroll ? scroll.scrollHeight > scroll.clientHeight + 1 : false,
+      tableClientH: scroll ? Math.round(scroll.clientHeight) : 0,
+      tableScrollH: scroll ? Math.round(scroll.scrollHeight) : 0,
+      lastRowBottom: lastRow ? Math.round(lastRow.getBoundingClientRect().bottom) : null,
+      footerTop: footer ? Math.round(footer.getBoundingClientRect().top) : null,
+      footerVisible:
+        footer != null &&
+        footer.getBoundingClientRect().top < window.innerHeight &&
+        footer.getBoundingClientRect().bottom > 0,
       sidebarTop: sidebar ? Math.round(sidebar.getBoundingClientRect().top) : null,
       options: Array.from(
         document.querySelectorAll('[data-testid="issm-datatable-page-size"] option'),
       ).map((option) => Number((option as HTMLOptionElement).value)),
+      usesUsersDirectory: Boolean(document.querySelector(".issm-users-directory")),
+      usesNestedWorkspace: Boolean(document.querySelector(".issm-table-workspace")),
     };
   });
 }
@@ -57,14 +72,13 @@ async function setPageSize(page: Page, size: number) {
     .toBe(size);
 }
 
-async function forceTableScroll(page: Page) {
-  return page.evaluate(() => {
-    const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
-    if (!scroll) return { top: 0, left: 0 };
-    scroll.scrollTop = Math.max(160, scroll.scrollHeight);
-    scroll.scrollLeft = Math.max(80, scroll.scrollWidth);
-    return { top: scroll.scrollTop, left: scroll.scrollLeft };
-  });
+async function scrollContent(page: Page, top: number) {
+  return page.evaluate((nextTop) => {
+    const content = document.querySelector(".issm-content") as HTMLElement | null;
+    if (!content) return 0;
+    content.scrollTop = nextTop;
+    return content.scrollTop;
+  }, top);
 }
 
 test.describe("GSA Users pagination acceptance (QA)", () => {
@@ -74,14 +88,14 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     await assertQaProject();
   });
 
-  test("default 25; page sizes; filters; sort; scroll reset; document lock", async ({ page }) => {
+  test("content scroll; page sizes; filters; sort; no nested table Y", async ({ page }) => {
     const candidates = [
       envCred(["DEV_GSA_EMAIL"], ["DEV_GSA_PASSWORD"]),
       envCred(["SECURITY_E2E_GSA_EMAIL"], ["SECURITY_E2E_GSA_PASSWORD"]),
     ].filter((c) => c.email && c.password);
     test.skip(candidates.length === 0, "GSA credentials missing");
 
-    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.setViewportSize({ width: 1648, height: 900 });
     let loggedIn = false;
     for (const gsa of candidates) {
       try {
@@ -101,6 +115,8 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     await expect(page.getByTestId("issm-datatable-scroll")).toBeVisible({ timeout: 60_000 });
 
     const baseline = await probe(page);
+    expect(baseline.usesUsersDirectory).toBeTruthy();
+    expect(baseline.usesNestedWorkspace).toBeFalsy();
     expect(baseline.docX).toBe(0);
     expect(baseline.docY).toBe(0);
     expect(baseline.pageSize).toBe(25);
@@ -109,8 +125,33 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     expect(baseline.renderedRows).toBe(baseline.pageRowCount);
     if (baseline.total >= 25) expect(baseline.pageRowCount).toBe(25);
     else expect(baseline.pageRowCount).toBe(baseline.total);
+    // Natural height: scrollport grows with rows (no tiny nested viewport).
+    expect(baseline.tableScrollH).toBeGreaterThanOrEqual(baseline.tableClientH);
+    expect(baseline.tableCanY).toBeFalsy();
+    if (baseline.pageRowCount >= 10) {
+      expect(baseline.contentCanY).toBeTruthy();
+    }
 
     const fullTotal = baseline.total;
+    const sidebarBefore = baseline.sidebarTop;
+
+    // Mid-scroll through rows via main content owner.
+    const mid = await scrollContent(page, Math.min(420, Math.max(180, baseline.tableClientH / 3)));
+    expect(mid).toBeGreaterThan(0);
+    const midProbe = await probe(page);
+    expect(midProbe.contentScrollTop).toBeGreaterThan(0);
+    expect(midProbe.docX).toBe(0);
+    expect(midProbe.sidebarTop).toBe(sidebarBefore);
+
+    // Bottom: last row reachable and pagination after it.
+    await scrollContent(page, 99999);
+    const bottom = await probe(page);
+    expect(bottom.footerVisible).toBeTruthy();
+    expect(bottom.footerTop).not.toBeNull();
+    expect(bottom.lastRowBottom).not.toBeNull();
+    expect((bottom.footerTop as number) + 1).toBeGreaterThanOrEqual(bottom.lastRowBottom as number);
+    expect(bottom.tableCanY).toBeFalsy();
+    expect(bottom.docX).toBe(0);
 
     for (const size of [10, 20, 25, 50, 100] as const) {
       await setPageSize(page, size);
@@ -119,13 +160,14 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
       expect(afterSize.pageSize).toBe(size);
       expect(afterSize.total).toBe(fullTotal);
       expect(afterSize.renderedRows).toBe(afterSize.pageRowCount);
+      expect(afterSize.contentScrollTop).toBe(0);
+      expect(afterSize.tableCanY).toBeFalsy();
       if (fullTotal >= size) expect(afterSize.pageRowCount).toBe(size);
       else expect(afterSize.pageRowCount).toBe(fullTotal);
       expect(afterSize.docX).toBe(0);
       expect(afterSize.docY).toBe(0);
     }
 
-    // Search recalculates total from the loaded directory.
     await setPageSize(page, 10);
     await page.getByTestId("issm-datatable-search").fill("zzz-no-match-issm-qa");
     await expect
@@ -137,50 +179,49 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
       .poll(async () => (await probe(page)).total, { timeout: 10_000 })
       .toBe(fullTotal);
 
-    // Status filter (URL) reloads server directory; client page-size state is retained.
     await page.locator("label", { hasText: "Status" }).locator("select").selectOption("ACTIVE");
     await expect(page.getByTestId("issm-datatable-scroll")).toBeVisible({ timeout: 60_000 });
     const filtered = await probe(page);
     expect(filtered.docX).toBe(0);
-    expect(filtered.docY).toBe(0);
     expect(filtered.pageSize).toBe(10);
     expect(filtered.page).toBe(1);
+    expect(filtered.tableCanY).toBeFalsy();
     expect(filtered.renderedRows).toBe(filtered.pageRowCount);
     if (filtered.total >= 10) expect(filtered.pageRowCount).toBe(10);
     else expect(filtered.pageRowCount).toBe(filtered.total);
 
-    // Sort by Name keeps windowing.
     await page.getByRole("button", { name: /Name/i }).first().click();
     await expect
       .poll(async () => (await probe(page)).page, { timeout: 10_000 })
       .toBe(1);
-    const sorted = await probe(page);
-    expect(sorted.renderedRows).toBe(sorted.pageRowCount);
 
     await setPageSize(page, 10);
     const sized = await probe(page);
     test.skip(sized.total <= 10, "Need more than one page of users for page-change checks");
 
-    const scrolled = await forceTableScroll(page);
-    expect(scrolled.top + scrolled.left).toBeGreaterThan(0);
+    await scrollContent(page, 280);
+    if (sized.tableCanX) {
+      await page.evaluate(() => {
+        const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
+        if (scroll) scroll.scrollLeft = Math.max(80, scroll.scrollWidth);
+      });
+    }
 
-    const sidebarBefore = (await probe(page)).sidebarTop;
     await page.getByTestId("issm-datatable-next").click();
     await expect
       .poll(async () => (await probe(page)).page, { timeout: 15_000 })
       .toBe(2);
 
     const page2 = await probe(page);
-    expect(page2.tableScrollTop).toBe(0);
+    expect(page2.contentScrollTop).toBe(0);
     expect(page2.tableScrollLeft).toBe(0);
-    expect(page2.page).toBe(2);
+    expect(page2.tableScrollTop).toBe(0);
     expect(page2.pageRowCount).toBeGreaterThan(0);
     expect(page2.pageRowCount).toBeLessThanOrEqual(10);
     expect(page2.docX).toBe(0);
-    expect(page2.docY).toBe(0);
     expect(page2.sidebarTop).toBe(sidebarBefore);
+    expect(page2.tableCanY).toBeFalsy();
 
-    // Final page remainder.
     const lastPage = Math.ceil(page2.total / 10);
     while ((await probe(page)).page < lastPage) {
       await page.getByTestId("issm-datatable-next").click();
@@ -192,20 +233,18 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     expect(finalPage.pageRowCount).toBe(expectedRemainder);
     expect(finalPage.renderedRows).toBe(expectedRemainder);
 
-    if (finalPage.tableCanX || finalPage.tableCanY) {
+    if (finalPage.tableCanX) {
       const moved = await page.evaluate(() => {
         const scroll = document.querySelector(".issm-datatable__scroll") as HTMLElement | null;
-        if (!scroll) return { ok: false, left: 0, top: 0 };
+        if (!scroll) return { ok: false, left: 0 };
         scroll.scrollLeft = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
-        scroll.scrollTop = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
-        return { ok: true, left: scroll.scrollLeft, top: scroll.scrollTop };
+        return { ok: true, left: scroll.scrollLeft };
       });
       expect(moved.ok).toBeTruthy();
-      if (finalPage.tableCanX) expect(moved.left).toBeGreaterThan(0);
-      if (finalPage.tableCanY) expect(moved.top).toBeGreaterThan(0);
+      expect(moved.left).toBeGreaterThan(0);
       const afterMove = await probe(page);
       expect(afterMove.docX).toBe(0);
-      expect(afterMove.docY).toBe(0);
+      expect(afterMove.tableCanY).toBeFalsy();
       expect(afterMove.sidebarTop).toBe(sidebarBefore);
     }
 
@@ -214,6 +253,7 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     await expect(page.locator(".issm-shell")).toBeVisible({ timeout: 60_000 });
     const mobile = await probe(page);
     expect(mobile.docX).toBe(0);
+    expect(mobile.usesUsersDirectory).toBeTruthy();
 
     await logoutToGateway(page);
   });

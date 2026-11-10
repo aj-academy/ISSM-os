@@ -70,12 +70,17 @@ export function IssmDataTable<T>({
   // paginateIssmDataTableRows clamps out-of-range page values; use that as the source of truth.
   const safePage = windowed.page;
 
-  // Reset table scroll when the visible page window changes.
+  // Reset table (and Users content) scroll when the visible page window changes.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = 0;
     el.scrollLeft = 0;
+    // Users / Access: vertical owner is `.issm-content` (Admissions Data UX).
+    if (el.closest(".issm-users-directory")) {
+      const content = el.closest(".issm-content") as HTMLElement | null;
+      if (content) content.scrollTop = 0;
+    }
   }, [safePage, pageSize, search, sort, prepared.length]);
 
   function onSearchChange(value: string) {
