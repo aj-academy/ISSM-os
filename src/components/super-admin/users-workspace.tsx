@@ -12,6 +12,7 @@ import {
 import { InviteUserWizard } from "@/components/super-admin/invite-user-wizard";
 import { Button } from "@/components/ui/button";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
   moduleAccessLabel,
@@ -295,6 +296,7 @@ export function SuperAdminUsersWorkspace({
           rows={initialUsers}
           columns={columns}
           getRowKey={(row) => row.id}
+          defaultPageSize={DEFAULT_PAGE_SIZE}
           emptyMessage="No users match the current search."
           renderRow={(row) => (
             <>
