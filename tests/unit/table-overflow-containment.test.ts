@@ -11,6 +11,8 @@ describe("application-wide table overflow containment", () => {
     const css = read("src/app/globals.css");
     expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?grid-template-columns:\s*258px minmax\(0,\s*1fr\)/);
     expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-x:\s*clip/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?height:\s*100dvh/);
+    expect(css).toMatch(/\.issm-shell\s*\{[\s\S]*?overflow-y:\s*hidden/);
     expect(css).toMatch(
       /\.issm-shell-academics\s*\{[\s\S]*?grid-template-columns:\s*222px minmax\(0,\s*1fr\)/,
     );
@@ -30,6 +32,7 @@ describe("application-wide table overflow containment", () => {
     const css = read("src/app/globals.css");
     expect(css).toMatch(/\.issm-content\s*\{[\s\S]*?min-width:\s*0/);
     expect(css).toMatch(/\.issm-main\s*\{[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.issm-main\s*\{[\s\S]*?overflow:\s*hidden/);
     expect(css).toMatch(/\.issm-table-wrap\s*\{[\s\S]*?min-width:\s*0/);
     expect(css).toMatch(/\.academic-table-wrap\s*\{[\s\S]*?min-width:\s*0/);
     expect(css).toMatch(/\.issm-datatable\s*\{[\s\S]*?min-width:\s*0/);
@@ -44,5 +47,18 @@ describe("application-wide table overflow containment", () => {
     // Do not globally hide body overflow as the sole fix.
     expect(css).not.toMatch(/^html\s*\{\s*overflow-x:\s*hidden/m);
     expect(css).not.toMatch(/^body\s*\{\s*overflow-x:\s*hidden/m);
+  });
+
+  it("table workspace gives IssmDataTable the only H+V scrollport on desktop", () => {
+    const css = read("src/app/globals.css");
+    const workspace = read("src/components/super-admin/users-workspace.tsx");
+    expect(workspace).toContain('className="issm-table-workspace"');
+    expect(css).toContain(".issm-table-workspace");
+    expect(css).toMatch(
+      /\.issm-content:has\(\.issm-table-workspace\)\s*\{[\s\S]*?overflow:\s*hidden/,
+    );
+    expect(css).toMatch(
+      /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?max-height:\s*none/,
+    );
   });
 });

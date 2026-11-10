@@ -4,11 +4,12 @@
 
 | Surface | Horizontal owner | Vertical owner | Notes |
 |---------|------------------|----------------|-------|
-| Document (`html`/`body`) | **None** at normal widths | None (module shells manage) | Do not use body `overflow-x: hidden` as sole fix |
-| `.issm-shell` (+ module variants) | Clipped (`overflow-x: clip` on base shell) | N/A | Main track `minmax(0, 1fr)` |
+| Document (`html`/`body`) | **None** | **None** (shell is viewport-locked) | Do not use body `overflow-x: hidden` as sole fix |
+| `.issm-shell` (+ module variants) | Clipped (`overflow-x: clip`) | Hidden (`height/max-height: 100dvh`) | Main track `minmax(0, 1fr)` |
 | Sidebar `.issm-sidebar` | Hidden | Inner `.min-h-0` nav region | PR #311 |
-| `.issm-content` | Contained (`min-width: 0`) | Page chrome / short lists | May scroll when table unbounded |
-| IssmDataTable `__scroll` | Table H scroll | Bounded table V scroll | Sticky thead inside `__scroll` |
+| `.issm-content` | Contained (`min-width: 0`) | Page scroll owner for non-table pages | `overflow: auto` inside locked shell |
+| `.issm-table-workspace` + IssmDataTable | Table `__scroll` only | Table `__scroll` only (desktop/tablet) | Filters/toolbar/footer outside `__scroll` |
+| IssmDataTable `__scroll` | Table H scroll | Fills remaining workspace height | Sticky thead inside `__scroll` |
 | `.issm-table-wrap` / PlacementTable | Wrap | Bounded wrap (`--unbounded` opt-out) | Sticky `th` |
 | `.academic-table-wrap` | Wrap | Bounded wrap | Sticky `th` |
 | AdmissionsDataTable | Wrap (+ `contain: inline-size` ≤1024) | Bounded when sticky | Cards on small screens |
@@ -19,9 +20,10 @@
 
 1. **Never** let table `min-width` expand the document — shell + content must shrink.
 2. Prefer **one** H scrollport per table (the wrap / `__scroll`), not document + wrap.
-3. Bounded V scroll + page V scroll is allowed when chrome sits outside the table wrap (PR #311).
-4. Opt out of bounded V with `.issm-table-wrap--unbounded` for short/embedded tables.
-5. Modals / dialogs must remain outside clipped scroll owners (portal / top-layer); shell `overflow-x: clip` must not trap focus UI.
+3. For `.issm-table-workspace` on desktop/tablet: **one** V scrollport (table `__scroll`); content must not also scroll.
+4. Non-table pages may use `.issm-content` as the page V scroll owner inside the locked shell.
+5. Opt out of bounded V with `.issm-table-wrap--unbounded` for short/embedded tables.
+6. Modals / dialogs must remain outside clipped scroll owners (portal / top-layer); shell `overflow-x: clip` must not trap focus UI.
 
 ## Desktop / tablet / mobile
 

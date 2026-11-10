@@ -95,7 +95,7 @@ async function openFixture(
 test.describe("collapsed sidebar institution logo (auth-free)", () => {
   for (const vp of DESKTOP_VIEWPORTS) {
     for (const shell of SHELLS) {
-      test(`${shell} collapsed crest visible @ ${vp.name}`, async ({ page }) => {
+      test(`${shell} collapsed logo proportional @ ${vp.name}`, async ({ page }) => {
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await openFixture(page, shell, true, false);
 
@@ -108,13 +108,13 @@ test.describe("collapsed sidebar institution logo (auth-free)", () => {
           const logoRect = logo?.getBoundingClientRect();
           const brandRect = brand?.getBoundingClientRect();
           const navRect = nav?.getBoundingClientRect();
-          const frameStyle = frame ? getComputedStyle(frame) : null;
           const logoStyle = logo ? getComputedStyle(logo) : null;
           return {
             frameWidth: frameRect ? Math.round(frameRect.width) : 0,
-            frameOverflow: frameStyle?.overflow ?? "",
+            logoWidth: logoRect ? Math.round(logoRect.width) : 0,
+            logoHeight: logoRect ? Math.round(logoRect.height) : 0,
+            objectFit: logoStyle?.objectFit ?? "",
             logoObjectPosition: logoStyle?.objectPosition ?? "",
-            logoVisibleWidth: logoRect ? Math.round(Math.min(logoRect.width, frameRect?.width ?? 0)) : 0,
             brandCentered:
               Boolean(brandRect && frameRect) &&
               Math.abs(brandRect!.left + brandRect!.width / 2 - (frameRect!.left + frameRect!.width / 2)) < 8,
@@ -126,15 +126,17 @@ test.describe("collapsed sidebar institution logo (auth-free)", () => {
           };
         });
 
-        expect(metrics.frameWidth).toBeGreaterThanOrEqual(36);
-        expect(metrics.frameWidth).toBeLessThanOrEqual(48);
-        expect(metrics.frameOverflow).toBe("hidden");
-        // Browsers serialize `left center` as `0% 50%`.
+        expect(metrics.frameWidth).toBeGreaterThanOrEqual(48);
+        expect(metrics.frameWidth).toBeLessThanOrEqual(56);
+        expect(metrics.logoWidth).toBeGreaterThanOrEqual(48);
+        expect(metrics.logoWidth).toBeLessThanOrEqual(56);
+        // Official lockup aspect ~800x500 → height ≈ width * 0.625
+        expect(metrics.logoHeight).toBeGreaterThanOrEqual(28);
+        expect(metrics.objectFit).toBe("contain");
         expect(
-          metrics.logoObjectPosition.includes("left") ||
-            metrics.logoObjectPosition.startsWith("0%"),
+          metrics.logoObjectPosition.includes("center") ||
+            metrics.logoObjectPosition === "50% 50%",
         ).toBe(true);
-        expect(metrics.logoVisibleWidth).toBeGreaterThan(0);
         expect(metrics.brandCentered).toBe(true);
         expect(metrics.gapBelowLogo).toBeGreaterThanOrEqual(0);
         expect(metrics.pageOverflowX).toBe(false);
