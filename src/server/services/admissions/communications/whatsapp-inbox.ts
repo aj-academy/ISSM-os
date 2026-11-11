@@ -927,6 +927,13 @@ export async function queueWhatsAppSessionReply(input: {
   if (!mobile || !isValidWhatsAppE164(mobile)) {
     throw new AppError("VALIDATION_ERROR", "Conversation mobile is not a valid E.164 number.");
   }
+  const leadId = (conversation.lead_id as string | null) ?? null;
+  if (!leadId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Link this conversation to a lead before sending a reply.",
+    );
+  }
 
   const { secrets, config, enabled } = await loadCommunicationChannelSecrets(
     institutionId,
@@ -939,7 +946,7 @@ export async function queueWhatsAppSessionReply(input: {
     security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
   const consentStatus = await loadWhatsAppConsentStatus({
     institutionId,
-    leadId: (conversation.lead_id as string | null) ?? null,
+    leadId,
   });
   const gate = evaluateWhatsAppSendGate({
     channelEnabled: enabled,
@@ -972,9 +979,9 @@ export async function queueWhatsAppSessionReply(input: {
       channel: "WHATSAPP",
       status: "PENDING",
       recipient_type: "LEAD",
-      recipient_key: (conversation.lead_id as string | null) ?? `wa:${mobile}`,
+      recipient_key: `lead:${leadId}:mobile`,
       recipient_address_redacted: `***${mobile.slice(-4)}`,
-      lead_id: (conversation.lead_id as string | null) ?? null,
+      lead_id: leadId,
       application_id: null,
       idempotency_key: idempotencyKey,
       scheduled_for: new Date().toISOString(),
@@ -984,7 +991,7 @@ export async function queueWhatsAppSessionReply(input: {
         [WHATSAPP_CONVERSATION_ID_KEY]: input.conversationId,
       },
       created_by_user_id: ctx.session.user.id,
-      manual_stage: "WHATSAPP_SESSION",
+      manual_stage: null,
     })
     .select("*")
     .single();
@@ -1068,6 +1075,13 @@ export async function queueWhatsAppSessionMediaReply(input: {
 
   const mobile = normalizeWhatsAppE164(conversation.mobile_e164 as string);
   if (!mobile) throw new AppError("VALIDATION_ERROR", "Invalid conversation mobile.");
+  const leadId = (conversation.lead_id as string | null) ?? null;
+  if (!leadId) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Link this conversation to a lead before sending media.",
+    );
+  }
 
   const { secrets, config, enabled } = await loadCommunicationChannelSecrets(
     institutionId,
@@ -1080,7 +1094,7 @@ export async function queueWhatsAppSessionMediaReply(input: {
     security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
   const consentStatus = await loadWhatsAppConsentStatus({
     institutionId,
-    leadId: (conversation.lead_id as string | null) ?? null,
+    leadId,
   });
   const gate = evaluateWhatsAppSendGate({
     channelEnabled: enabled,
@@ -1110,9 +1124,9 @@ export async function queueWhatsAppSessionMediaReply(input: {
       channel: "WHATSAPP",
       status: "PENDING",
       recipient_type: "LEAD",
-      recipient_key: (conversation.lead_id as string | null) ?? `wa:${mobile}`,
+      recipient_key: `lead:${leadId}:mobile`,
       recipient_address_redacted: `***${mobile.slice(-4)}`,
-      lead_id: (conversation.lead_id as string | null) ?? null,
+      lead_id: leadId,
       idempotency_key: idempotencyKey,
       scheduled_for: new Date().toISOString(),
       trigger_source: "MANUAL",
@@ -1123,7 +1137,7 @@ export async function queueWhatsAppSessionMediaReply(input: {
         [WHATSAPP_CONVERSATION_ID_KEY]: input.conversationId,
       },
       created_by_user_id: ctx.session.user.id,
-      manual_stage: "WHATSAPP_SESSION_MEDIA",
+      manual_stage: null,
     })
     .select("*")
     .single();
