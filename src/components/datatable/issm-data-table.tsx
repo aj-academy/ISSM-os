@@ -1,6 +1,13 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
@@ -82,6 +89,31 @@ export function IssmDataTable<T>({
       if (content) content.scrollTop = 0;
     }
   }, [safePage, pageSize, search, sort, prepared.length]);
+
+  // Users directory: forward vertical wheel to `.issm-content` so the pointer over the
+  // table never traps scrolling in a non-Y (or empty-Y) nested scrollport.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !el.closest(".issm-users-directory")) return;
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return; // allow pinch-zoom
+      if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return; // keep native H scroll
+      const content = el.closest(".issm-content") as HTMLElement | null;
+      if (!content) return;
+      const tableCanY = el.scrollHeight > el.clientHeight + 1;
+      if (tableCanY) return;
+      const maxTop = content.scrollHeight - content.clientHeight;
+      if (maxTop <= 0) return;
+      const next = Math.min(maxTop, Math.max(0, content.scrollTop + event.deltaY));
+      if (next === content.scrollTop) return;
+      content.scrollTop = next;
+      event.preventDefault();
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   function onSearchChange(value: string) {
     setSearch(value);

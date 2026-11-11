@@ -85,10 +85,17 @@ describe("application-wide table overflow containment", () => {
     expect(css).toMatch(
       /\.issm-users-directory \.issm-datatable__scroll\s*\{[\s\S]*?max-height:\s*none/,
     );
-    expect(css).toMatch(
-      /\.issm-users-directory \.issm-datatable__scroll\s*\{[\s\S]*?overflow-x:\s*auto/,
-    );
+    const usersScrollRule = css.match(
+      /\.issm-users-directory \.issm-datatable__scroll\s*\{[^}]*\}/,
+    )?.[0];
+    expect(usersScrollRule).toBeTruthy();
+    const usersScrollDecls = usersScrollRule!.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(usersScrollDecls).toMatch(/overflow-x:\s*auto/);
+    // Must not pair overflow-x:auto with overflow-y:visible (computes to auto and traps wheel).
+    expect(usersScrollDecls).toMatch(/overflow-y:\s*clip/);
+    expect(usersScrollDecls).not.toMatch(/overflow-y:\s*visible/);
     expect(table).toContain('closest(".issm-users-directory")');
     expect(table).toContain("content.scrollTop = 0");
+    expect(table).toContain('addEventListener("wheel"');
   });
 });

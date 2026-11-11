@@ -1087,9 +1087,14 @@ body:has(.issm-shell-admissions) {
   max-height: none;
   min-height: 0;
   min-width: 0;
-  /* Height grows with page rows so computed overflow-y:auto still has no nested Y bar. */
+  /*
+   * Horizontal-only scrollport. Do NOT pair overflow-x:auto with overflow-y:visible —
+   * CSS forces the visible axis to compute as auto, creating a nested Y scroll container
+   * that swallows wheel events when the pointer is over the table (Users regression).
+   * clip avoids a Y scrollport so wheel chaining reaches `.issm-content`.
+   */
   overflow-x: auto;
-  overflow-y: visible;
+  overflow-y: clip;
   overscroll-behavior-x: contain;
 }
 
