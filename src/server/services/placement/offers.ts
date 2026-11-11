@@ -382,7 +382,22 @@ export async function transitionPlacementOffer(input: unknown) {
     p_reason: parsed.data.reason ?? null,
   });
   if (error) mapOfferRpcError(error);
-  return mapOffer((data ?? {}) as Record<string, unknown>);
+  const offer = mapOffer((data ?? {}) as Record<string, unknown>);
+  if (parsed.data.nextStatus === "PUBLISHED") {
+    const { maybeSendPlacementTransactionalEmail } = await import(
+      "@/server/services/placement/placement-email-notify"
+    );
+    // Student recipient resolution deferred; master + event flags default OFF.
+    void maybeSendPlacementTransactionalEmail({
+      eventKey: "PLACEMENT_OFFER_PUBLISHED",
+      toEmail: null,
+      recipientName: "Student",
+      summaryLine: "A placement offer is available for review in Placements.",
+      idempotencyKey: `placement:PLACEMENT_OFFER_PUBLISHED:${offer.id}`,
+      ctaPath: "/placements",
+    });
+  }
+  return offer;
 }
 
 export async function correctPlacementOffer(input: unknown) {

@@ -4,9 +4,15 @@ import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-po
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { getEmailWorkerBatchSize, isOutboundEmailConfigured, isServiceRoleConfigured } from "@/lib/env/server";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { resolveInstitutionEmailName } from "@/lib/notifications/resolve-institution-email-name";
 import { nextAttemptAt, sanitizeProviderError, shouldGiveUp } from "@/lib/notifications/retry";
 import { emailActionForUserStatus } from "@/lib/notifications/user-status";
-import { renderTimetableEmail, templateKeyForEvent } from "@/lib/notifications/templates";
+import {
+  isTimetableEmailEvent,
+  renderAcademicGenericEmail,
+  renderTimetableEmail,
+  templateKeyForEvent,
+} from "@/lib/notifications/templates";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
 import type { EmailProvider, ProviderResult } from "@/server/services/email/provider";
@@ -21,6 +27,7 @@ export type ClaimedDelivery = {
   attempt_count: number;
   max_attempts: number;
   idempotency_key: string;
+  institution_id?: string | null;
 };
 
 export type WorkerRunResult = {
@@ -111,6 +118,7 @@ export async function processClaimedDelivery(
     .maybeSingle();
 
   const metadata = (event?.metadata ?? {}) as {
+    institutionName?: string;
     subjectName?: string;
     sectionName?: string;
     date?: string | null;
@@ -118,17 +126,55 @@ export async function processClaimedDelivery(
     endTime?: string | null;
     room?: string | null;
   };
+
+  let lookedUpInstitutionName: string | null = null;
+  const institutionId = row.institution_id;
+  if (institutionId) {
+    const { data: institution } = await deps.supabase
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .maybeSingle();
+    lookedUpInstitutionName = institution?.name ?? null;
+  } else {
+    const { data: delivery } = await deps.supabase
+      .from("email_deliveries")
+      .select("institution_id")
+      .eq("id", row.id)
+      .maybeSingle();
+    if (delivery?.institution_id) {
+      const { data: institution } = await deps.supabase
+        .from("institutions")
+        .select("name")
+        .eq("id", delivery.institution_id)
+        .maybeSingle();
+      lookedUpInstitutionName = institution?.name ?? null;
+    }
+  }
+
   const appUrl = resolveAppUrl();
-  const rendered = renderTimetableEmail((event?.event_key ?? "TIMETABLE_UPDATED") as NotificationEventKey, {
-    institutionName: "Your college",
-    subjectName: metadata.subjectName ?? "Class",
-    sectionName: metadata.sectionName ?? "Section",
-    date: metadata.date,
-    startTime: metadata.startTime,
-    endTime: metadata.endTime,
-    room: metadata.room,
-    ctaUrl: `${appUrl}/academics/student/timetable`,
+  const eventKey = (event?.event_key ?? "TIMETABLE_UPDATED") as NotificationEventKey;
+  const institutionName = resolveInstitutionEmailName({
+    metadataInstitutionName: metadata.institutionName,
+    lookedUpInstitutionName,
   });
+  const rendered = isTimetableEmailEvent(eventKey)
+    ? renderTimetableEmail(eventKey, {
+        institutionName,
+        subjectName: metadata.subjectName ?? "Class",
+        sectionName: metadata.sectionName ?? "Section",
+        date: metadata.date,
+        startTime: metadata.startTime,
+        endTime: metadata.endTime,
+        room: metadata.room,
+        ctaUrl: `${appUrl}/academics/student/timetable`,
+      })
+    : renderAcademicGenericEmail(eventKey, {
+        institutionName,
+        title: event?.title ?? "Academic update",
+        bodyText: event?.body_text ?? "",
+        ctaUrl: academicCtaForEvent(eventKey, appUrl),
+      });
 
   if (isNonDeliverableOutboundEmail(row.to_email)) {
     await deps.supabase
@@ -186,4 +232,15 @@ export async function processClaimedDelivery(
 
 export function claimedTemplateKey(eventKey: NotificationEventKey) {
   return templateKeyForEvent(eventKey);
+}
+
+function academicCtaForEvent(eventKey: NotificationEventKey, appUrl: string) {
+  const base = appUrl.replace(/\/$/, "");
+  if (eventKey === "ASSESSMENT_CREATED" || eventKey === "ASSESSMENT_UPDATED") {
+    return `${base}/academics/student/assessments`;
+  }
+  if (eventKey === "ANNOUNCEMENT_PUBLISHED") {
+    return `${base}/student/announcements`;
+  }
+  return `${base}/student`;
 }

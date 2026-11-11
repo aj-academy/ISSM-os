@@ -5,6 +5,9 @@ export const DEFAULT_EMAIL_EVENT_POLICY: Record<ActiveEmailEventKey, boolean> = 
   TIMETABLE_UPDATED: false,
   TIMETABLE_CANCELLED: false,
   TIMETABLE_RESCHEDULED: false,
+  ASSESSMENT_CREATED: false,
+  ASSESSMENT_UPDATED: false,
+  ANNOUNCEMENT_PUBLISHED: false,
 };
 
 export function isEmailRequested(
