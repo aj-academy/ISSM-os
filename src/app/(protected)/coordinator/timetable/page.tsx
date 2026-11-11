@@ -57,7 +57,7 @@ export default async function CoordinatorTimetablePage({
       {configured ? (
         <TimetableManagerWorkspace
           key={`${context.programmeId}:${context.academicYearId}:${context.sectionId}:${context.view}:${weekStart}`}
-          basePath="/coordinator/timetable"
+          basePath="/academics/coordinator/timetable"
           items={items}
           assignments={assignments}
           week={week}
@@ -72,6 +72,7 @@ export default async function CoordinatorTimetablePage({
           sections={masters?.sections}
           academicYears={masters?.academicYears}
           specializations={masters?.specializations}
+          description="Schedule classes from existing teaching assignments in your scope. Select Programme, Academic Year, and Section first. Publish when the week is ready — Faculty My Timetable shows published entries only."
         />
       ) : null}
     </>

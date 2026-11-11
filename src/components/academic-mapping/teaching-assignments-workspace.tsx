@@ -124,15 +124,16 @@ export function TeachingAssignmentsWorkspace({
     { value: "SUBJECT", label: "Subject Faculty" },
     { value: "CLASS_TEACHER", label: "Class Teacher" },
   ];
+  const isCoordinator = basePath === "/academics/coordinator/mappings";
+  const pageDescription = canManageClassTeacher
+    ? "Manage Subject Faculty and Class Teacher assignments for your campus. One active class teacher is enforced per section."
+    : "Manage faculty assignments to subjects and classes within your assigned academic scope. Class Teacher assignment is Admin-only.";
 
   return (
     <div className="space-y-4 text-sm">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
         <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Teaching Assignments</h1>
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Manage Subject Faculty and Class Teacher assignments for your campus. One active class
-          teacher is enforced per section.
-        </p>
+        <p className="text-[13px] text-[var(--issm-muted)]">{pageDescription}</p>
       </div>
 
       {!configured ? (
@@ -164,6 +165,7 @@ export function TeachingAssignmentsWorkspace({
           options={options}
           canManageClassTeacher={canManageClassTeacher}
           campusFaculty={campusFaculty}
+          primaryActionLabel={isCoordinator ? "Assign Subject Faculty" : "Add Assignment"}
         />
       </div>
 
@@ -322,7 +324,7 @@ export function TeachingAssignmentsWorkspace({
                         <span className="text-[12px] text-muted-foreground">
                           {canManageClassTeacher
                             ? "Replace via Add Assignment"
-                            : "Admin replaces via Setup / Add"}
+                            : "View only — Class Teacher is managed by Academics Admin"}
                         </span>
                       ) : (
                         <span className="text-[12px] text-muted-foreground">History kept</span>
