@@ -5,9 +5,10 @@
  *
  * Policy: keep production `main` builds, and allow preview builds only for the
  * active Admissions UI reconstruction branch (and its PR commits), the
- * Mobile + PWA integration branch, and the Next.js security hotfix branch
- * while VERCEL_ENV is preview. All other branches remain ignored so we do
- * not broadly re-enable every feature preview.
+ * Mobile + PWA integration branch, the Next.js security hotfix branch, the
+ * email-integration-completion branch, and the website-crm-integration-completion
+ * branch while VERCEL_ENV is preview. All other branches remain ignored so we
+ * do not broadly re-enable every feature preview.
  *
  * See docs/VERCEL_ENVIRONMENTS.md (previews historically disabled).
  */
@@ -26,4 +27,15 @@ const integrationPreview =
 const securityPreview =
   vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
 
-process.exit(approvedBranch || integrationPreview || securityPreview ? 1 : 0);
+const emailPreview =
+  vercelEnv === "preview" && ref === "feature/email-integration-completion";
+
+const websitePreview =
+  vercelEnv === "preview" &&
+  ref === "feature/website-crm-integration-completion";
+
+process.exit(
+  approvedBranch || integrationPreview || securityPreview || emailPreview || websitePreview
+    ? 1
+    : 0,
+);

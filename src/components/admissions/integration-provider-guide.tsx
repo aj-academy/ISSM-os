@@ -173,13 +173,18 @@ export function WebsiteDeveloperReference({
   const example = `curl -X POST "${endpoint}" \\
   -H "Content-Type: application/json" \\
   -H "X-ISSM-Lead-Key: YOUR_API_KEY" \\
+  -H "Idempotency-Key: web-form-1001" \\
   -d '{
     "full_name": "Asha Rao",
     "mobile": "9876543210",
     "email": "asha@example.com",
     "programme_code": "MBA",
     "message": "Interested in the next intake",
-    "request_id": "web-form-1001"
+    "request_id": "web-form-1001",
+    "form_id": "2313",
+    "landing_page": "https://issm.in/",
+    "utm_source": "google",
+    "consent_given": true
   }'`;
 
   const payload = latest?.safe_retry_payload ?? {};
