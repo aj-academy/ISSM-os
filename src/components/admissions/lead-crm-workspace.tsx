@@ -54,6 +54,8 @@ import {
 import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
+import { WhatsAppManualComposer } from "@/components/admissions/whatsapp-manual-composer";
+import type { WhatsAppConsentStatus } from "@/lib/admissions/communications/whatsapp-security";
 import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
 import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
@@ -82,6 +84,7 @@ import {
   admissionLeadSourceLabel,
   type AdmissionApplicant,
   type AdmissionCommunicationJob,
+  type AdmissionCommunicationTemplate,
   type AdmissionCrmTask,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadCall,
@@ -127,6 +130,8 @@ export type LeadCrmWorkspaceProps = {
   activeSources?: AdmissionLeadSourceOption[];
   communicationJobs?: AdmissionCommunicationJob[];
   canViewCommunicationHistory?: boolean;
+  whatsappTemplates?: AdmissionCommunicationTemplate[];
+  whatsappConsentStatus?: WhatsAppConsentStatus | null;
   roleLabel: string;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
@@ -1428,6 +1433,8 @@ export function LeadCrmWorkspace({
   activeSources = [],
   communicationJobs = [],
   canViewCommunicationHistory = false,
+  whatsappTemplates = [],
+  whatsappConsentStatus = null,
   roleLabel,
   timeZone = null,
 }: LeadCrmWorkspaceProps) {
@@ -2214,6 +2221,18 @@ export function LeadCrmWorkspace({
               ) : null}
             </div>
           </section>
+
+          {canManageLeadOps ? (
+            <WhatsAppManualComposer
+              leadId={lead.id}
+              leadName={admissionLeadDisplayName(lead) || lead.lead_number}
+              mobile={lead.mobile}
+              templates={whatsappTemplates}
+              consentStatus={whatsappConsentStatus}
+              recentJobs={communicationJobs}
+              canManage={canManageLeadOps}
+            />
+          ) : null}
 
           {canManageLeadOps || canViewCommunicationHistory ? (
             <CommunicationsHistorySection jobs={communicationJobs} canRetry={canManageLeadOps} />

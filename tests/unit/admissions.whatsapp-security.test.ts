@@ -23,6 +23,7 @@ describe("WhatsApp security policy (W1)", () => {
     expect(config.phoneNumberId).toBe("PN-1");
     expect(config.wabaId).toBeNull();
     expect(config.graphApiVersion).toBe(WHATSAPP_GRAPH_API_VERSION_DEFAULT);
+    expect(config.rateLimitPerHour).toBeGreaterThan(0);
   });
 
   it("parses WABA ID, live flag, and Graph version without accepting secret keys as config", () => {

@@ -12,7 +12,7 @@ import {
   retryCommunicationJobAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
-import { staffEmailDeliveryLabel } from "@/lib/admissions/staff-email-status";
+import { staffCommunicationDeliveryLabel } from "@/lib/admissions/staff-email-status";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 
 function toneForStatus(status: string) {
@@ -73,11 +73,14 @@ function CommunicationJobRow({
     null,
   );
   const failure = sanitizeFailureDetail(job);
-  const delivery = staffEmailDeliveryLabel({
+  const delivery = staffCommunicationDeliveryLabel({
+    channel: job.channel,
     status: job.status,
     providerMessageId: job.provider_message_id,
   });
   const showRetry = canRetry && (job.status === "FAILED" || job.status === "CANCELLED");
+  const showDeliveryTimestamps =
+    delivery === "Sent" || delivery === "Delivered" || delivery === "Read";
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
@@ -89,10 +92,11 @@ function CommunicationJobRow({
           {formatDateTime(job.created_at)} · {job.recipient_address_redacted ?? job.recipient_type}
           {job.attempt_count > 0 ? ` · Attempt ${job.attempt_count}` : null}
         </p>
-        {delivery === "Sent" ? (
+        {showDeliveryTimestamps ? (
           <p className="m-0 text-[11px] text-[var(--issm-muted)]">
-            {job.provider_message_id ? `Provider accepted ${formatDateTime(job.sent_at)}` : "Provider accepted"}
+            {job.sent_at ? `Sent ${formatDateTime(job.sent_at)}` : job.provider_message_id ? "Provider accepted" : null}
             {job.delivered_at ? ` · Delivered ${formatDateTime(job.delivered_at)}` : ""}
+            {job.read_at ? ` · Read ${formatDateTime(job.read_at)}` : ""}
           </p>
         ) : null}
         {failure ? (

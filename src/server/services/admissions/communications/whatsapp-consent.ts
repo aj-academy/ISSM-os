@@ -168,5 +168,27 @@ export async function upsertWhatsAppConsent(input: {
     after: { lead_id: input.leadId, status, source },
   });
 
+  if (status === "OPTED_OUT" || status === "DENIED") {
+    const { cancelPendingWhatsAppJobsForLead } = await import(
+      "@/server/services/admissions/communications/jobs"
+    );
+    const cancelled = await cancelPendingWhatsAppJobsForLead({
+      institutionId,
+      leadId: input.leadId,
+      reason: status === "OPTED_OUT" ? "OPTED_OUT" : "CONSENT_DENIED",
+    });
+    if (cancelled > 0) {
+      await writeAuditLog({
+        institutionId,
+        actorUserId: ctx.session.user.id,
+        actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+        action: "WHATSAPP_PENDING_JOBS_CANCELLED",
+        entityType: "ADMISSION_LEAD",
+        entityId: input.leadId,
+        after: { cancelled_count: cancelled, reason: status },
+      });
+    }
+  }
+
   return data as AdmissionWhatsAppConsent;
 }

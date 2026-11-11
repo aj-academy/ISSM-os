@@ -9,6 +9,7 @@ import {
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
+import { isWhatsAppDiagnosticCommunicationJob } from "@/lib/admissions/communications/whatsapp-diagnostics-policy";
 import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-revalidation";
 import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -624,6 +625,7 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
       });
       return "failed" as const;
     }
+    const diagnostic = isWhatsAppDiagnosticCommunicationJob(job);
     const bodyParams = Object.values(template.variable_map ?? {})
       .map((key) => renderTemplate(`{{${key}}}`, vars))
       .filter(Boolean);
@@ -634,6 +636,8 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
       languageCode: template.whatsapp_language ?? "en",
       bodyParameters: bodyParams,
       leadId: job.lead_id,
+      diagnosticExplicitConsent: diagnostic,
+      consentStatus: diagnostic ? "GRANTED" : undefined,
     });
     if (result.ok) {
       await recordCommunicationAttempt({

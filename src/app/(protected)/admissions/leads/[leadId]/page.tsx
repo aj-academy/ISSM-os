@@ -53,6 +53,13 @@ export default async function AdmissionsLeadDetailPage({
   let crmEvents: Awaited<ReturnType<typeof listCrmEvents>> = [];
   let intakeReceipts: Awaited<ReturnType<typeof listIntakeReceiptsForLead>> = [];
   let communicationJobs: AdmissionCommunicationJob[] = [];
+  let whatsappTemplates: Awaited<
+    ReturnType<
+      typeof import("@/server/services/admissions/communications/templates").listCommunicationTemplates
+    >
+  > = [];
+  let whatsappConsentStatus: import("@/lib/admissions/communications/whatsapp-security").WhatsAppConsentStatus | null =
+    null;
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
   let timeZone: string | null = null;
@@ -117,6 +124,25 @@ export default async function AdmissionsLeadDetailPage({
         communicationJobs = [];
       }
     }
+    if (ctx.canManageLeadOps) {
+      try {
+        const { listCommunicationTemplates } = await import(
+          "@/server/services/admissions/communications/templates"
+        );
+        const { getWhatsAppConsentForLead } = await import(
+          "@/server/services/admissions/communications/whatsapp-consent"
+        );
+        const [templates, consent] = await Promise.all([
+          listCommunicationTemplates({ channel: "WHATSAPP", activeOnly: true }),
+          getWhatsAppConsentForLead(leadId),
+        ]);
+        whatsappTemplates = templates.filter((t) => Boolean(t.whatsapp_template_name));
+        whatsappConsentStatus = consent?.status ?? null;
+      } catch {
+        whatsappTemplates = [];
+        whatsappConsentStatus = null;
+      }
+    }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -168,6 +194,8 @@ export default async function AdmissionsLeadDetailPage({
         sourceAttributions={sourceAttributions}
         activeSources={activeSources}
         communicationJobs={communicationJobs}
+        whatsappTemplates={whatsappTemplates}
+        whatsappConsentStatus={whatsappConsentStatus}
         roleLabel={roleLabel}
         timeZone={timeZone}
       />

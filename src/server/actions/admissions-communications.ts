@@ -8,11 +8,13 @@ import {
   upsertCommunicationChannelSecrets,
 } from "@/server/services/admissions/communications/channels";
 import {
+  cancelPendingWhatsAppJob,
   createManualJob,
   listCommunicationJobs,
   retryCommunicationJob,
 } from "@/server/services/admissions/communications/jobs";
 import { queueEmailDiagnosticJob } from "@/server/services/admissions/communications/email-diagnostics";
+import { queueWhatsAppDiagnosticJob } from "@/server/services/admissions/communications/whatsapp-diagnostics";
 import { ensureDefaultAdmissionsAutomationRules } from "@/server/services/admissions/communications/default-automation-rules";
 import { ensureDefaultAdmissionsReminderRules } from "@/server/services/admissions/communications/default-reminder-rules";
 import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
@@ -279,9 +281,9 @@ export async function saveCommunicationChannelSecretsAction(
 
 export async function createManualCommunicationAction(
   formData: FormData,
-): Promise<AdmissionsCommunicationsActionResult> {
+): Promise<AdmissionsCommunicationsActionResult & { jobId?: string }> {
   try {
-    await createManualJob({
+    const job = await createManualJob({
       templateId: String(formData.get("templateId") ?? ""),
       channel: String(formData.get("channel") ?? "") as AdmissionCommunicationChannel,
       recipientType: String(
@@ -290,9 +292,25 @@ export async function createManualCommunicationAction(
       customEmail: String(formData.get("customEmail") ?? "").trim() || null,
       leadId: String(formData.get("leadId") ?? "") || null,
       applicationId: String(formData.get("applicationId") ?? "") || null,
+      operationKey: String(formData.get("operationKey") ?? "").trim() || null,
     });
     revalidateAutomationPaths();
-    return { ok: true, message: "Message queued." };
+    revalidatePath("/admissions/leads");
+    return { ok: true, message: "Message queued.", jobId: job.id };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function cancelPendingWhatsAppJobAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    await cancelPendingWhatsAppJob(String(formData.get("jobId") ?? ""));
+    revalidateAutomationPaths();
+    revalidatePath("/admissions/leads");
+    return { ok: true, message: "WhatsApp job cancelled." };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
@@ -341,6 +359,46 @@ export async function queueEmailDiagnosticAction(
       message: result.duplicate
         ? "Diagnostic job already queued for this operation key (no duplicate created)."
         : "Diagnostic email queued. The scheduled worker will send at most once.",
+      jobId: result.job.id,
+      created: result.created,
+      duplicate: result.duplicate,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export type QueueWhatsAppDiagnosticActionResult =
+  | {
+      ok: true;
+      message: string;
+      jobId: string;
+      created: boolean;
+      duplicate: boolean;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+
+/**
+ * Queues one DIAGNOSTIC WhatsApp job to an allowlisted staff handset.
+ * Idempotent on operationKey; never retries an existing diagnostic job.
+ */
+export async function queueWhatsAppDiagnosticAction(
+  formData: FormData,
+): Promise<QueueWhatsAppDiagnosticActionResult> {
+  try {
+    const result = await queueWhatsAppDiagnosticJob({
+      operationKey: String(formData.get("operationKey") ?? ""),
+      recipientMobile: String(formData.get("recipientMobile") ?? ""),
+      confirmSend: String(formData.get("confirmSend") ?? "") === "true",
+      confirmTestConsent: String(formData.get("confirmTestConsent") ?? "") === "true",
+    });
+    revalidateAutomationPaths();
+    return {
+      ok: true,
+      message: result.duplicate
+        ? "WhatsApp diagnostic already queued for this operation key (no duplicate created)."
+        : "WhatsApp diagnostic queued. The worker will send only if channel + live switches remain on.",
       jobId: result.job.id,
       created: result.created,
       duplicate: result.duplicate,

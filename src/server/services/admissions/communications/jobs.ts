@@ -16,7 +16,13 @@ import {
 import { defaultTemplateByCode } from "@/lib/admissions/communications/default-templates";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import {
+  isWhatsAppDiagnosticCommunicationJob,
+  isWhatsAppDiagnosticOperationKey,
+  manualWhatsAppJobIdempotencyKey,
+} from "@/lib/admissions/communications/whatsapp-diagnostics-policy";
+import {
   evaluateWhatsAppSendGate,
+  isValidWhatsAppE164,
   parseWhatsAppChannelSecurityConfig,
 } from "@/lib/admissions/communications/whatsapp-security";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -244,6 +250,30 @@ function sanitizeVariableOverrides(
   return out;
 }
 
+async function assertWhatsAppOutboundRateLimit(input: {
+  institutionId: string;
+  rateLimitPerHour: number;
+}) {
+  const service = createServiceRoleClient();
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count, error } = await service
+    .from("admission_communication_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", input.institutionId)
+    .eq("channel", "WHATSAPP")
+    .gte("created_at", since);
+  if (error) {
+    logger.error("WhatsApp rate-limit count failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if ((count ?? 0) >= input.rateLimitPerHour) {
+    throw new AppError(
+      "RATE_LIMITED",
+      `WhatsApp outbound rate limit reached (${input.rateLimitPerHour} per hour).`,
+    );
+  }
+}
+
 export async function createManualJob(input: {
   templateId: string;
   channel: AdmissionCommunicationChannel;
@@ -254,6 +284,11 @@ export async function createManualJob(input: {
   scheduledFor?: string | null;
   /** Stable key for double-submit protection. Omit for one-off workflow sends. */
   idempotencyKey?: string | null;
+  /**
+   * Required for staff WhatsApp manual sends — UUID used for duplicate protection.
+   * Prefer this over a timestamped idempotency key.
+   */
+  operationKey?: string | null;
   /** Set only for student-record emails. Other manual jobs leave this null. */
   manualStage?: string | null;
   /** Allowlisted one-time vars (e.g. assessment_url, meeting_link). */
@@ -292,6 +327,11 @@ export async function createManualJob(input: {
   const recipient = await resolveManualRecipient({ ...input, institutionId });
 
   if (input.channel === "WHATSAPP") {
+    if (!isValidWhatsAppE164(recipient.address)) {
+      throw new AppError("VALIDATION_ERROR", "Lead mobile must be a valid E.164 number.", {
+        fieldErrors: { leadId: "Recipient mobile is not a valid international number." },
+      });
+    }
     const { secrets, config, enabled } = await loadCommunicationChannelSecrets(
       institutionId,
       "WHATSAPP",
@@ -315,11 +355,25 @@ export async function createManualJob(input: {
     if (!gate.allowed) {
       throw new AppError("VALIDATION_ERROR", gate.message);
     }
+    await assertWhatsAppOutboundRateLimit({
+      institutionId,
+      rateLimitPerHour: security.rateLimitPerHour,
+    });
   }
 
-  const idempotencyKey =
-    input.idempotencyKey?.trim() ||
-    `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
+  let idempotencyKey = input.idempotencyKey?.trim() || "";
+  if (!idempotencyKey && input.channel === "WHATSAPP") {
+    const operationKey = String(input.operationKey ?? "").trim();
+    if (!isWhatsAppDiagnosticOperationKey(operationKey)) {
+      throw new AppError("VALIDATION_ERROR", "A valid operation key is required for WhatsApp sends.", {
+        fieldErrors: { operationKey: "Provide a UUID operation key." },
+      });
+    }
+    idempotencyKey = manualWhatsAppJobIdempotencyKey(operationKey);
+  }
+  if (!idempotencyKey) {
+    idempotencyKey = `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
+  }
   const variableOverrides = sanitizeVariableOverrides(input.variableOverrides);
   const { data, error } = await service
     .from("admission_communication_jobs")
@@ -345,7 +399,10 @@ export async function createManualJob(input: {
     .select("*")
     .single();
   if (error) {
-    if (error.code === "23505" && input.idempotencyKey) {
+    const stableKey =
+      Boolean(input.idempotencyKey?.trim()) ||
+      (input.channel === "WHATSAPP" && Boolean(input.operationKey?.trim()));
+    if (error.code === "23505" && stableKey) {
       const { data: existing } = await service
         .from("admission_communication_jobs")
         .select("*")
@@ -440,11 +497,40 @@ export async function retryCommunicationJob(jobId: string): Promise<AdmissionCom
   if (!["FAILED", "CANCELLED"].includes(existing.status)) {
     throw new AppError("CONFLICT", "Only failed or cancelled jobs can be retried.");
   }
-  if (isDiagnosticCommunicationJob(existing as AdmissionCommunicationJob)) {
+  if (
+    isDiagnosticCommunicationJob(existing as AdmissionCommunicationJob) ||
+    isWhatsAppDiagnosticCommunicationJob(existing as AdmissionCommunicationJob)
+  ) {
     throw new AppError(
       "CONFLICT",
       "Diagnostic QA jobs cannot be retried. Create a new diagnostic operation instead.",
     );
+  }
+
+  if (existing.channel === "WHATSAPP") {
+    const { secrets, config, enabled } = await loadCommunicationChannelSecrets(
+      institutionId,
+      "WHATSAPP",
+    );
+    const security = parseWhatsAppChannelSecurityConfig(config);
+    const accessToken =
+      secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
+    const phoneNumberId =
+      security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+    const consentStatus = await loadWhatsAppConsentStatus({
+      institutionId,
+      leadId: existing.lead_id,
+    });
+    const gate = evaluateWhatsAppSendGate({
+      channelEnabled: enabled,
+      liveEnabled: security.liveEnabled,
+      consentStatus,
+      hasAccessToken: Boolean(accessToken),
+      hasPhoneNumberId: Boolean(phoneNumberId),
+    });
+    if (!gate.allowed) {
+      throw new AppError("VALIDATION_ERROR", gate.message);
+    }
   }
 
   const now = new Date().toISOString();
@@ -484,6 +570,94 @@ export async function retryCommunicationJob(jobId: string): Promise<AdmissionCom
     after: { status: "PENDING", retry_attempt_base: existing.attempt_count },
   });
   return data as AdmissionCommunicationJob;
+}
+
+/**
+ * Cancel a single PENDING WhatsApp job (manual or automation) before claim.
+ * CANCELLED jobs are never claimed by admissions_claim_communication_jobs.
+ */
+export async function cancelPendingWhatsAppJob(
+  jobId: string,
+  reason = "CANCELLED_BY_STAFF",
+): Promise<AdmissionCommunicationJob> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const institutionId = ctx.session.user.institution_id;
+  const service = createServiceRoleClient();
+  const { data: existing } = await service
+    .from("admission_communication_jobs")
+    .select("*")
+    .eq("id", jobId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (!existing) throw new AppError("NOT_FOUND", "Job was not found.");
+  if (existing.channel !== "WHATSAPP") {
+    throw new AppError("VALIDATION_ERROR", "Only WhatsApp jobs can be cancelled here.");
+  }
+  if (existing.status !== "PENDING") {
+    throw new AppError("CONFLICT", "Only pending WhatsApp jobs can be cancelled.");
+  }
+  const now = new Date().toISOString();
+  const { data, error } = await service
+    .from("admission_communication_jobs")
+    .update({
+      status: "CANCELLED",
+      claim_token: null,
+      next_attempt_at: null,
+      updated_at: now,
+      last_error_category: reason.slice(0, 120),
+      last_error_message: "WhatsApp job cancelled before send.",
+    })
+    .eq("id", jobId)
+    .eq("institution_id", institutionId)
+    .eq("channel", "WHATSAPP")
+    .eq("status", "PENDING")
+    .select("*")
+    .maybeSingle();
+  if (error || !data) {
+    logger.error("cancelPendingWhatsAppJob failed", { code: error?.code ?? "missing" });
+    throw new AppError("CONFLICT", "The WhatsApp job could not be cancelled (it may already be sending).");
+  }
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "WHATSAPP_JOB_CANCELLED",
+    entityType: "ADMISSION_COMMUNICATION_JOB",
+    entityId: jobId,
+    after: { status: "CANCELLED", reason: reason.slice(0, 120) },
+  });
+  return data as AdmissionCommunicationJob;
+}
+
+/** Cancel PENDING WhatsApp jobs for one lead (opt-out / consent revocation). */
+export async function cancelPendingWhatsAppJobsForLead(input: {
+  institutionId: string;
+  leadId: string;
+  reason: string;
+}): Promise<number> {
+  const service = createServiceRoleClient();
+  const now = new Date().toISOString();
+  const { data, error } = await service
+    .from("admission_communication_jobs")
+    .update({
+      status: "CANCELLED",
+      claim_token: null,
+      next_attempt_at: null,
+      updated_at: now,
+      last_error_category: input.reason.slice(0, 120),
+      last_error_message: "WhatsApp messaging cancelled for recipient.",
+    })
+    .eq("institution_id", input.institutionId)
+    .eq("lead_id", input.leadId)
+    .eq("channel", "WHATSAPP")
+    .eq("status", "PENDING")
+    .select("id");
+  if (error) {
+    logger.error("cancelPendingWhatsAppJobsForLead failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return Array.isArray(data) ? data.length : 0;
 }
 
 export async function insertAutomationJobIdempotent(input: {
