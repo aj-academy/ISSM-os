@@ -172,7 +172,18 @@ async function cancelNoResponseFollowUps(input: {
     logger.error("cancel no-response WhatsApp jobs failed", { code: error.code });
     return 0;
   }
-  return typeof data === "number" ? data : Number(data ?? 0);
+  const legacy = typeof data === "number" ? data : Number(data ?? 0);
+  // Also cancel journey-tagged follow-ups / escalations marked cancel-on-inbound-reply.
+  const { cancelWhatsAppJourneyJobsForLead } = await import(
+    "@/server/services/admissions/communications/whatsapp-journeys"
+  );
+  const journeyCancelled = await cancelWhatsAppJourneyJobsForLead({
+    institutionId: input.institutionId,
+    leadId: input.leadId,
+    reason: "INBOUND_REPLY",
+    replySensitiveOnly: true,
+  });
+  return legacy + journeyCancelled;
 }
 
 async function recordInboundCrmEvent(input: {

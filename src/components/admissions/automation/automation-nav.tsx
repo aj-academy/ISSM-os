@@ -13,6 +13,7 @@ import type { AutomationOverviewStatus } from "@/server/services/admissions/comm
 const TABS = [
   { href: "/admissions/automation", label: "Overview", key: "overview" },
   { href: "/admissions/automation/rules", label: "Rules", key: "rules" },
+  { href: "/admissions/automation/whatsapp-journeys", label: "WhatsApp journeys", key: "whatsapp-journeys" },
   { href: "/admissions/automation/templates", label: "Templates", key: "templates" },
   { href: "/admissions/automation/channels", label: "Channels", key: "channels" },
   { href: "/admissions/automation/operations", label: "Operations", key: "operations" },
@@ -61,6 +62,11 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {[
           { href: "/admissions/automation/rules", title: "Rules", body: "Map domain events to templates." },
+          {
+            href: "/admissions/automation/whatsapp-journeys",
+            title: "WhatsApp journeys",
+            body: "Configurable admissions journeys · default disabled.",
+          },
           { href: "/admissions/automation/templates", title: "Templates", body: "Email and WhatsApp bodies." },
           { href: "/admissions/automation/channels", title: "Channels", body: "Provider config · secrets write-only." },
           { href: "/admissions/automation/operations", title: "Operations", body: "Job history and authorized retries." },
@@ -242,6 +248,11 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
         {(
           [
             { href: "/admissions/automation/rules", title: "Rules", body: "Enable triggers safely." },
+            {
+              href: "/admissions/automation/whatsapp-journeys",
+              title: "WhatsApp journeys",
+              body: "Default disabled · consent + kill switch gated.",
+            },
             { href: "/admissions/automation/templates", title: "Templates", body: "Preview subjects and bodies." },
             { href: "/admissions/automation/channels", title: "Channels", body: "Configure without exposing secrets." },
             {

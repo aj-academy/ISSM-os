@@ -46,6 +46,7 @@ function revalidateAutomationPaths() {
   revalidatePath(`${BASE}/channels`);
   revalidatePath(`${BASE}/operations`);
   revalidatePath(`${BASE}/diagnostics`);
+  revalidatePath(`${BASE}/whatsapp-journeys`);
   revalidatePath("/admissions/imports");
   revalidatePath("/admissions/leads");
   revalidatePath("/admissions/applications");
@@ -522,6 +523,72 @@ export async function cancelStudentRecordEmailAction(
     await cancelQueuedStudentRecordEmail(String(formData.get("jobId") ?? ""));
     revalidateAutomationPaths();
     return { ok: true, message: "Scheduled email cancelled." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function ensureWhatsAppJourneysAction(): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { ensureWhatsAppJourneyCatalogInstalled } = await import(
+      "@/server/services/admissions/communications/whatsapp-journeys"
+    );
+    const result = await ensureWhatsAppJourneyCatalogInstalled();
+    revalidateAutomationPaths();
+    return {
+      ok: true,
+      message:
+        result.installed > 0
+          ? `Installed ${result.installed} WhatsApp journey config(s). All remain disabled until enabled.`
+          : "WhatsApp journey catalog is already installed. Journeys remain disabled until enabled.",
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function saveWhatsAppJourneyAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { updateWhatsAppJourneyConfig } = await import(
+      "@/server/services/admissions/communications/whatsapp-journeys"
+    );
+    await updateWhatsAppJourneyConfig({
+      journeyKey: String(formData.get("journeyKey") ?? ""),
+      enabled: String(formData.get("enabled") ?? "false") === "true",
+      templateId: String(formData.get("templateId") ?? "").trim() || null,
+      delaySeconds: Number(formData.get("delaySeconds") ?? 0),
+      maxFollowUps: Number(formData.get("maxFollowUps") ?? 1),
+      officeHoursOnly: formData.get("officeHoursOnly") === "true",
+      officeHoursStart: Number(formData.get("officeHoursStart") ?? 9),
+      officeHoursEnd: Number(formData.get("officeHoursEnd") ?? 18),
+    });
+    revalidateAutomationPaths();
+    return { ok: true, message: "WhatsApp journey saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function previewWhatsAppJourneyAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult & { preview?: Record<string, unknown> }> {
+  try {
+    const { previewWhatsAppJourney } = await import(
+      "@/server/services/admissions/communications/whatsapp-journeys"
+    );
+    const preview = await previewWhatsAppJourney(String(formData.get("journeyKey") ?? ""));
+    return {
+      ok: true,
+      message: preview.enabled
+        ? "Preview: journey is ENABLED (still subject to live kill switch + consent at send)."
+        : "Preview: journey is DISABLED — no jobs will be enqueued from this journey.",
+      preview,
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
