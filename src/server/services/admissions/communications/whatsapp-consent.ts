@@ -192,3 +192,64 @@ export async function upsertWhatsAppConsent(input: {
 
   return data as AdmissionWhatsAppConsent;
 }
+
+/**
+ * Service-role keyword opt-out from inbound WhatsApp (STOP / UNSUBSCRIBE).
+ * Does not restore consent on later unrelated replies — only OPTED_OUT writes.
+ * Cancels all pending WhatsApp jobs for the lead.
+ */
+export async function recordKeywordWhatsAppOptOut(input: {
+  institutionId: string;
+  leadId: string;
+  evidence?: string | null;
+}): Promise<AdmissionWhatsAppConsent> {
+  const service = createServiceRoleClient();
+  const now = new Date().toISOString();
+  const row = {
+    institution_id: input.institutionId,
+    lead_id: input.leadId,
+    status: "OPTED_OUT" as const,
+    source: "KEYWORD_OPT_OUT" as const,
+    evidence: (input.evidence ?? "STOP").slice(0, 2000),
+    consented_at: null,
+    opted_out_at: now,
+    updated_at: now,
+    created_by: null,
+    updated_by: null,
+  };
+  const { data, error } = await service
+    .from("admission_whatsapp_consent")
+    .upsert(row, { onConflict: "institution_id,lead_id" })
+    .select("*")
+    .single();
+  if (error) {
+    logger.error("recordKeywordWhatsAppOptOut failed", { code: error.code });
+    throw new Error(`WHATSAPP_KEYWORD_OPT_OUT_FAILED:${error.code ?? "UNKNOWN"}`);
+  }
+
+  const { cancelPendingWhatsAppJobsForLead } = await import(
+    "@/server/services/admissions/communications/jobs"
+  );
+  const cancelled = await cancelPendingWhatsAppJobsForLead({
+    institutionId: input.institutionId,
+    leadId: input.leadId,
+    reason: "OPTED_OUT",
+  });
+
+  await writeAuditLog({
+    institutionId: input.institutionId,
+    actorUserId: null,
+    actorRole: null,
+    action: "WHATSAPP_OPT_OUT_RECORDED",
+    entityType: "ADMISSION_WHATSAPP_CONSENT",
+    entityId: (data as AdmissionWhatsAppConsent).id,
+    after: {
+      lead_id: input.leadId,
+      status: "OPTED_OUT",
+      source: "KEYWORD_OPT_OUT",
+      cancelled_pending_jobs: cancelled,
+    },
+  });
+
+  return data as AdmissionWhatsAppConsent;
+}

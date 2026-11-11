@@ -735,22 +735,54 @@ export async function updateJobDeliveryStatus(input: {
   errorMessage?: string | null;
 }) {
   const service = createServiceRoleClient();
+  const { data: existing } = await service
+    .from("admission_communication_jobs")
+    .select("id, status")
+    .eq("institution_id", input.institutionId)
+    .eq("provider_message_id", input.providerMessageId)
+    .maybeSingle();
+  if (!existing) return;
+
+  const current = String(existing.status ?? "");
+  // Out-of-order protection: never downgrade READ → DELIVERED; FAILED stays terminal.
+  if (current === "READ" && input.status === "DELIVERED") return;
+  if (current === "FAILED" && input.status !== "FAILED") return;
+  if (current === input.status) {
+    // Idempotent timestamp refresh for same status is allowed below.
+  } else if (!["SENT", "DELIVERED", "PROCESSING", "READ"].includes(current) && input.status !== "FAILED") {
+    return;
+  }
+
   const patch: Record<string, unknown> = {
     status: input.status,
     updated_at: new Date().toISOString(),
   };
   if (input.status === "DELIVERED") patch.delivered_at = new Date().toISOString();
-  if (input.status === "READ") patch.read_at = new Date().toISOString();
+  if (input.status === "READ") {
+    patch.read_at = new Date().toISOString();
+    if (!existing.status || existing.status === "SENT" || existing.status === "PROCESSING") {
+      patch.delivered_at = new Date().toISOString();
+    }
+  }
   if (input.status === "FAILED") {
     patch.last_error_category = input.errorCategory ?? "PROVIDER_ERROR";
     patch.last_error_message = (input.errorMessage ?? "").slice(0, 500);
   }
+
+  const allowedFrom =
+    input.status === "FAILED"
+      ? ["SENT", "DELIVERED", "PROCESSING", "READ"]
+      : input.status === "READ"
+        ? ["SENT", "DELIVERED", "PROCESSING", "READ"]
+        : ["SENT", "DELIVERED", "PROCESSING"];
+
   await service
     .from("admission_communication_jobs")
     .update(patch)
+    .eq("id", existing.id)
     .eq("institution_id", input.institutionId)
     .eq("provider_message_id", input.providerMessageId)
-    .in("status", ["SENT", "DELIVERED", "PROCESSING"]);
+    .in("status", allowedFrom);
 }
 
 /**
