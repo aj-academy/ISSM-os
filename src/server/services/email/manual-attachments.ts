@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   attachmentMayBeDispatched,
   isAllowedManualAttachment,
+  isManualEmailAttachmentsEnabled,
   MANUAL_EMAIL_ATTACHMENT_MAX_COUNT,
 } from "@/lib/email/manual-composer-policy";
 
@@ -48,6 +49,13 @@ export async function uploadManualEmailAttachment(input: {
   bytes: Uint8Array;
 }) {
   requireConfigured();
+  if (!isManualEmailAttachmentsEnabled()) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Email attachments are disabled until a verified malware scan/quarantine pipeline is activated (ISSM_EMAIL_ATTACHMENTS_ENABLED).",
+      { fieldErrors: { attachments: "Disabled for release safety." } },
+    );
+  }
   const allowed = isAllowedManualAttachment({
     contentType: input.contentType,
     sizeBytes: input.bytes.byteLength,

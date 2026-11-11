@@ -10,7 +10,10 @@ import {
   placementsComposerCapabilities,
 } from "@/lib/email/module-composer-authz";
 import { assertMessageClassAllowed } from "@/lib/email/message-class";
-import { attachmentMayBeDispatched } from "@/lib/email/manual-composer-policy";
+import {
+  attachmentMayBeDispatched,
+  isManualEmailAttachmentsEnabled,
+} from "@/lib/email/manual-composer-policy";
 import {
   ADMISSION_DEFAULT_AUTOMATION_RULES,
 } from "@/lib/admissions/communications/default-automation-rules";
@@ -139,5 +142,9 @@ describe("automation integrity", () => {
     expect(attachmentMayBeDispatched("CLEAN")).toBe(true);
     expect(attachmentMayBeDispatched("PENDING")).toBe(false);
     expect(attachmentMayBeDispatched("QUARANTINED")).toBe(false);
+    expect(isManualEmailAttachmentsEnabled(undefined)).toBe(false);
+    expect(isManualEmailAttachmentsEnabled("")).toBe(false);
+    expect(isManualEmailAttachmentsEnabled("false")).toBe(false);
+    expect(isManualEmailAttachmentsEnabled("true")).toBe(true);
   });
 });

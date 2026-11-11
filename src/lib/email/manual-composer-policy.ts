@@ -137,3 +137,13 @@ export function sanitizeManualEmailHtml(html: string): string {
 export function attachmentMayBeDispatched(scanStatus: string | null | undefined) {
   return (scanStatus ?? "").toUpperCase() === "CLEAN";
 }
+
+/**
+ * Attachments stay disabled until a verified malware scan/quarantine pipeline
+ * is configured. Local allowlist marking is NOT Production-safe.
+ */
+export function isManualEmailAttachmentsEnabled(
+  raw: string | undefined | null = process.env.ISSM_EMAIL_ATTACHMENTS_ENABLED,
+): boolean {
+  return String(raw ?? "").trim().toLowerCase() === "true";
+}

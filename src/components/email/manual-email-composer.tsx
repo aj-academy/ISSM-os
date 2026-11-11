@@ -275,8 +275,9 @@ function ManualEmailComposerSession({
           </AdmissionsField>
         ) : null}
         <p className="text-xs text-[var(--issm-muted)]">
-          Attachments: migration + Storage required before QA upload activation. Sender identity is
-          the institution/provider From address — spoofing is not allowed.
+          Attachments: disabled for release until verified malware scan/quarantine is online
+          (ISSM_EMAIL_ATTACHMENTS_ENABLED). Sender identity is the institution/provider From
+          address — spoofing is not allowed.
           {!canQueueSend
             ? moduleCode === "ADMISSIONS"
               ? " Queueing Send requires a linked Admissions lead or application record."
