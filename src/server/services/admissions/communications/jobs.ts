@@ -15,15 +15,21 @@ import {
 } from "@/lib/admissions/communications/policy";
 import { defaultTemplateByCode } from "@/lib/admissions/communications/default-templates";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
+import {
+  evaluateWhatsAppSendGate,
+  parseWhatsAppChannelSecurityConfig,
+} from "@/lib/admissions/communications/whatsapp-security";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager, type AdmissionsAccessContext } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 import {
   loadInstitutionApplicant,
   loadInstitutionUser,
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
+import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
 import type {
   AdmissionCommunicationJob,
   AdmissionCommunicationJobStatus,
@@ -284,6 +290,33 @@ export async function createManualJob(input: {
   }
 
   const recipient = await resolveManualRecipient({ ...input, institutionId });
+
+  if (input.channel === "WHATSAPP") {
+    const { secrets, config, enabled } = await loadCommunicationChannelSecrets(
+      institutionId,
+      "WHATSAPP",
+    );
+    const security = parseWhatsAppChannelSecurityConfig(config);
+    const accessToken =
+      secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
+    const phoneNumberId =
+      security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+    const consentStatus = await loadWhatsAppConsentStatus({
+      institutionId,
+      leadId: recipient.leadId,
+    });
+    const gate = evaluateWhatsAppSendGate({
+      channelEnabled: enabled,
+      liveEnabled: security.liveEnabled,
+      consentStatus,
+      hasAccessToken: Boolean(accessToken),
+      hasPhoneNumberId: Boolean(phoneNumberId),
+    });
+    if (!gate.allowed) {
+      throw new AppError("VALIDATION_ERROR", gate.message);
+    }
+  }
+
   const idempotencyKey =
     input.idempotencyKey?.trim() ||
     `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;

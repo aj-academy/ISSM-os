@@ -1,0 +1,172 @@
+import "server-only";
+
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  WHATSAPP_CONSENT_SOURCES,
+  WHATSAPP_CONSENT_STATUSES,
+  type WhatsAppConsentSource,
+  type WhatsAppConsentStatus,
+} from "@/lib/admissions/communications/whatsapp-security";
+import { writeAuditLog } from "@/server/audit/write-audit";
+import { requireAdmissionsUser } from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import type { RoleCode } from "@/types/roles";
+
+export type AdmissionWhatsAppConsent = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  status: WhatsAppConsentStatus;
+  source: WhatsAppConsentSource;
+  evidence: string | null;
+  consented_at: string | null;
+  opted_out_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function requireConfigured() {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+}
+
+function normalizeStatus(value: string): WhatsAppConsentStatus {
+  if (WHATSAPP_CONSENT_STATUSES.includes(value as WhatsAppConsentStatus)) {
+    return value as WhatsAppConsentStatus;
+  }
+  throw new AppError("VALIDATION_ERROR", "Invalid WhatsApp consent status.");
+}
+
+function normalizeSource(value: string): WhatsAppConsentSource {
+  if (WHATSAPP_CONSENT_SOURCES.includes(value as WhatsAppConsentSource)) {
+    return value as WhatsAppConsentSource;
+  }
+  throw new AppError("VALIDATION_ERROR", "Invalid WhatsApp consent source.");
+}
+
+/** Service-role read for workers — never expose secrets; returns null when unset. */
+export async function loadWhatsAppConsentStatus(input: {
+  institutionId: string;
+  leadId: string | null | undefined;
+}): Promise<WhatsAppConsentStatus | null> {
+  if (!input.leadId) return null;
+  const service = createServiceRoleClient();
+  const { data, error } = await service
+    .from("admission_whatsapp_consent")
+    .select("status")
+    .eq("institution_id", input.institutionId)
+    .eq("lead_id", input.leadId)
+    .maybeSingle();
+  if (error) {
+    logger.error("loadWhatsAppConsentStatus failed", { code: error.code });
+    throw new Error(`WHATSAPP_CONSENT_LOAD_FAILED:${error.code ?? "UNKNOWN"}`);
+  }
+  const status = data?.status;
+  if (typeof status !== "string") return null;
+  if (!WHATSAPP_CONSENT_STATUSES.includes(status as WhatsAppConsentStatus)) return null;
+  return status as WhatsAppConsentStatus;
+}
+
+export async function getWhatsAppConsentForLead(
+  leadId: string,
+): Promise<AdmissionWhatsAppConsent | null> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (!ctx.canManageLeadOps && !ctx.canManageLeads) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_whatsapp_consent")
+    .select("*")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("lead_id", leadId)
+    .maybeSingle();
+  if (error) {
+    logger.error("getWhatsAppConsentForLead failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data as AdmissionWhatsAppConsent | null) ?? null;
+}
+
+/**
+ * Upsert durable consent/opt-out evidence for a lead in the caller's institution.
+ * OPTED_OUT sets opted_out_at; GRANTED sets consented_at.
+ */
+export async function upsertWhatsAppConsent(input: {
+  leadId: string;
+  status: WhatsAppConsentStatus | string;
+  source: WhatsAppConsentSource | string;
+  evidence?: string | null;
+}): Promise<AdmissionWhatsAppConsent> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (!ctx.canManageLeadOps && !ctx.canManageLeads) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  const institutionId = ctx.session.user.institution_id;
+  const status = normalizeStatus(String(input.status));
+  const source = normalizeSource(String(input.source));
+  const evidence =
+    typeof input.evidence === "string" && input.evidence.trim()
+      ? input.evidence.trim().slice(0, 2000)
+      : null;
+
+  const supabase = await createAuthenticatedServerClient();
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("id")
+    .eq("id", input.leadId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (leadError) {
+    logger.error("upsertWhatsAppConsent lead lookup failed", { code: leadError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+
+  const now = new Date().toISOString();
+  const row = {
+    institution_id: institutionId,
+    lead_id: input.leadId,
+    status,
+    source,
+    evidence,
+    consented_at: status === "GRANTED" ? now : null,
+    opted_out_at: status === "OPTED_OUT" ? now : null,
+    updated_by: ctx.session.user.id,
+    updated_at: now,
+    created_by: ctx.session.user.id,
+  };
+
+  const { data, error } = await supabase
+    .from("admission_whatsapp_consent")
+    .upsert(row, { onConflict: "institution_id,lead_id" })
+    .select("*")
+    .single();
+  if (error) {
+    logger.error("upsertWhatsAppConsent failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action:
+      status === "OPTED_OUT"
+        ? "WHATSAPP_OPT_OUT_RECORDED"
+        : status === "GRANTED"
+          ? "WHATSAPP_CONSENT_GRANTED"
+          : "WHATSAPP_CONSENT_UPDATED",
+    entityType: "ADMISSION_WHATSAPP_CONSENT",
+    entityId: (data as AdmissionWhatsAppConsent).id,
+    after: { lead_id: input.leadId, status, source },
+  });
+
+  return data as AdmissionWhatsAppConsent;
+}

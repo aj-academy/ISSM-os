@@ -633,6 +633,7 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
       templateName: template.whatsapp_template_name,
       languageCode: template.whatsapp_language ?? "en",
       bodyParameters: bodyParams,
+      leadId: job.lead_id,
     });
     if (result.ok) {
       await recordCommunicationAttempt({

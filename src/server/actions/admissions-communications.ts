@@ -214,13 +214,43 @@ export async function saveCommunicationChannelAction(
     const channel = String(formData.get("channel") ?? "") as AdmissionCommunicationChannel;
     const enabled = String(formData.get("enabled") ?? "false") === "true";
     const phoneNumberId = String(formData.get("phoneNumberId") ?? "").trim();
+    const wabaId = String(formData.get("wabaId") ?? "").trim();
+    const graphApiVersion = String(formData.get("graphApiVersion") ?? "").trim();
+    const liveEnabled = String(formData.get("liveEnabled") ?? "false") === "true";
     const fromEmail = String(formData.get("fromEmail") ?? "").trim();
     const config: Record<string, unknown> = {};
-    if (phoneNumberId) config.phone_number_id = phoneNumberId;
+    if (channel === "WHATSAPP") {
+      config.phone_number_id = phoneNumberId;
+      config.waba_id = wabaId;
+      if (graphApiVersion) config.graph_api_version = graphApiVersion;
+      config.live_enabled = liveEnabled;
+    }
     if (fromEmail) config.from_email = fromEmail;
     await upsertCommunicationChannelConfig({ channel, enabled, config });
     revalidateAutomationPaths();
     return { ok: true, message: "Channel updated." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function saveWhatsAppConsentAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { upsertWhatsAppConsent } = await import(
+      "@/server/services/admissions/communications/whatsapp-consent"
+    );
+    await upsertWhatsAppConsent({
+      leadId: String(formData.get("leadId") ?? ""),
+      status: String(formData.get("status") ?? ""),
+      source: String(formData.get("source") ?? "STAFF"),
+      evidence: String(formData.get("evidence") ?? "").trim() || null,
+    });
+    revalidatePath("/admissions/leads");
+    revalidateAutomationPaths();
+    return { ok: true, message: "WhatsApp consent updated." };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

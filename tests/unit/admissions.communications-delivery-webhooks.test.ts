@@ -12,6 +12,7 @@ vi.mock("server-only", () => ({}));
 const state = vi.hoisted(() => ({
   channel: {
     channelId: "channel-1",
+    enabled: true,
     secrets: { app_secret: "meta-app-secret-for-tests" } as Record<string, string>,
     config: { phone_number_id: "PN-1" } as Record<string, unknown>,
   },
@@ -99,6 +100,7 @@ async function postWhatsApp(body: string, signature: string | null) {
 beforeEach(() => {
   state.channel = {
     channelId: "channel-1",
+    enabled: true,
     secrets: { app_secret: "meta-app-secret-for-tests" },
     config: { phone_number_id: "PN-1" },
   };
