@@ -2,6 +2,7 @@ import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 import { AppError } from "@/lib/errors/app-error";
 
 /**
@@ -13,6 +14,8 @@ export const createAuthenticatedServerClient = cache(async () => {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Authentication is not configured.");
   }
+
+  assertSupabaseDeploymentIsolationFromEnv();
 
   const env = getPublicEnv();
   const cookieStore = await cookies();
