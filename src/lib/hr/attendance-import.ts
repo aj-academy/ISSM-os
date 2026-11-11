@@ -49,6 +49,9 @@ export type HrAttendanceImportSummary = {
   uniqueEmployees?: number;
   companyLabels?: string[];
   dateRange?: { from: string; to: string } | null;
+  structurallyValidSummaries?: number;
+  mappingBlocked?: number;
+  seMarkers?: number;
 };
 
 export function summarizeAttendanceImportPreview(

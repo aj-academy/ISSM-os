@@ -65,6 +65,11 @@ describe("eSSL daily-summary CSV import", () => {
         ["syn-1002", "emp-2"],
         ["syn-1003", "emp-3"],
       ]),
+      companyMaps: new Map([
+        ["issm c1", { campusId: "c1", mappingStatus: "APPROVED" }],
+        ["issm- c2", { campusId: "c2", mappingStatus: "APPROVED" }],
+        ["default", { campusId: "c0", mappingStatus: "APPROVED" }],
+      ]),
     });
     const weeklyOff = preview.rows.find(
       (row) => row.vendorStatus === "WeeklyOff" && row.vendorEmployeeCode === "SYN-1001",
@@ -76,6 +81,39 @@ describe("eSSL daily-summary CSV import", () => {
     expect(preview.rows.map((row) => row.vendorStatus)).toEqual(
       expect.arrayContaining(["Present", "WeeklyOff", "Absent", "No OutPunch", "HalfDay"]),
     );
+  });
+
+  it("uses BLOCKED_MAPPING when company maps are unapproved, separate from punch review", () => {
+    const blocked = previewDailySummaryImport({
+      sourceSystem: "SYNTHETIC_TEST",
+      csvText: FIXTURE,
+      employeeCodeToId: new Map([
+        ["syn-1001", "emp-1"],
+        ["syn-1002", "emp-2"],
+        ["syn-1003", "emp-3"],
+      ]),
+    });
+    expect(blocked.blockedMappingCount).toBeGreaterThan(0);
+    expect(blocked.acceptedCount).toBe(0);
+    expect(blocked.rows.every((row) => row.validationState !== "ACCEPTED")).toBe(true);
+
+    const approved = previewDailySummaryImport({
+      sourceSystem: "SYNTHETIC_TEST",
+      csvText: FIXTURE,
+      employeeCodeToId: new Map([
+        ["syn-1001", "emp-1"],
+        ["syn-1002", "emp-2"],
+        ["syn-1003", "emp-3"],
+      ]),
+      companyMaps: new Map([
+        ["issm c1", { campusId: "c1", mappingStatus: "APPROVED" }],
+        ["issm- c2", { campusId: "c2", mappingStatus: "APPROVED" }],
+        ["default", { campusId: "c0", mappingStatus: "APPROVED" }],
+      ]),
+    });
+    expect(approved.blockedMappingCount).toBe(0);
+    expect(approved.extractablePunchCount).toBeGreaterThan(0);
+    expect(approved.acceptedCount + approved.needsReviewCount).toBeGreaterThan(0);
   });
 
   it("extracts only verified IN/OUT punch tokens and flags SE / missing OUT / unmatched", () => {
@@ -97,6 +135,11 @@ describe("eSSL daily-summary CSV import", () => {
         ["syn-1001", "emp-1"],
         ["syn-1002", "emp-2"],
         ["syn-1003", "emp-3"],
+      ]),
+      companyMaps: new Map([
+        ["issm c1", { campusId: "c1", mappingStatus: "APPROVED" }],
+        ["issm- c2", { campusId: "c2", mappingStatus: "APPROVED" }],
+        ["default", { campusId: "c0", mappingStatus: "APPROVED" }],
       ]),
     });
     const summary = summarizeDailySummaryImportPreview(preview);
@@ -126,12 +169,18 @@ describe("eSSL daily-summary CSV import", () => {
     });
     const hashes = new Set(
       first.rows
-        .filter((row) => row.validationState === "ACCEPTED" || row.validationState === "NEEDS_REVIEW")
+        .filter(
+          (row) =>
+            row.validationState === "ACCEPTED" ||
+            row.validationState === "NEEDS_REVIEW" ||
+            row.validationState === "BLOCKED_MAPPING",
+        )
         .map((row) => row.summaryContentHash),
     );
     const second = applyExistingDailySummaryHashDuplicates(first, hashes);
     expect(second.acceptedCount).toBe(0);
     expect(second.needsReviewCount).toBe(0);
+    expect(second.blockedMappingCount).toBe(0);
     expect(second.duplicateCount).toBeGreaterThan(0);
 
     const punchPreview = previewAttendanceImport({

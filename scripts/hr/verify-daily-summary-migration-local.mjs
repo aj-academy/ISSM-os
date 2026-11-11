@@ -18,10 +18,16 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "../..");
-const MIGRATION = path.join(
-  root,
-  "supabase/migrations/20261111114500_hr_attendance_daily_summary_import.sql",
-);
+const MIGRATIONS = [
+  path.join(
+    root,
+    "supabase/migrations/20261111114500_hr_attendance_daily_summary_import.sql",
+  ),
+  path.join(
+    root,
+    "supabase/migrations/20261111143000_hr_attendance_blocked_mapping_state.sql",
+  ),
+];
 
 function refuseSharedTargets(url) {
   const text = String(url ?? "");
@@ -44,7 +50,6 @@ function refuseSharedTargets(url) {
 async function main() {
   const url = process.env.HR_LOCAL_DB_URL ?? "";
   refuseSharedTargets(url);
-  const sql = readFileSync(MIGRATION, "utf8");
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
@@ -113,7 +118,9 @@ async function main() {
       create or replace function public.current_app_user_institution_id() returns uuid
         language sql stable as $$ select id from public.institutions limit 1 $$;
     `);
-    await client.query(sql);
+    for (const file of MIGRATIONS) {
+      await client.query(readFileSync(file, "utf8"));
+    }
 
     const { rows } = await client.query(`
       select table_name

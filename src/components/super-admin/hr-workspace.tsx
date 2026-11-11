@@ -4,14 +4,19 @@ import { useMemo, useState, useTransition } from "react";
 import type { HrEmployeeListItem, HrSchemaStatus } from "@/server/services/hr/employees";
 import type { EsslProviderConfig } from "@/lib/hr/essl-provider";
 import type { HrAttendanceImportPreview, HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
-import type { HrDailySummaryImportPreview } from "@/lib/hr/essl-daily-summary-import";
-import type { HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
-import type { HrPunchHistoryItem } from "@/server/services/hr/attendance";
 import {
+  filterDailySummaryPreviewRows,
+  type HrDailySummaryImportPreview,
+} from "@/lib/hr/essl-daily-summary-import";
+import { paginateRows, type HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
+import type { HrPunchHistoryItem, HrVendorCompanyMapItem } from "@/server/services/hr/attendance";
+import {
+  approveHrVendorCompanyMapAction,
   commitHrAttendanceCsvAction,
   exportHrAttendanceDashboardCsvAction,
   listHrAttendanceDashboardAction,
   listHrEmployeePunchHistoryAction,
+  listHrVendorCompanyMapsAction,
   previewHrAttendanceCsvAction,
 } from "@/server/actions/hr-attendance";
 
@@ -95,6 +100,49 @@ export function SuperAdminHrWorkspace({
   const [historyItems, setHistoryItems] = useState<HrPunchHistoryItem[]>([]);
   const [historyTitle, setHistoryTitle] = useState<string | null>(null);
 
+  const [previewFlag, setPreviewFlag] = useState("ALL");
+  const [previewState, setPreviewState] = useState("ALL");
+  const [previewCompanyStatus, setPreviewCompanyStatus] = useState("ALL");
+  const [previewEmployeeMapped, setPreviewEmployeeMapped] = useState<"ALL" | "MAPPED" | "UNMATCHED">(
+    "ALL",
+  );
+  const [previewDateFrom, setPreviewDateFrom] = useState("");
+  const [previewDateTo, setPreviewDateTo] = useState("");
+  const [previewQ, setPreviewQ] = useState("");
+  const [previewPage, setPreviewPage] = useState(1);
+  const [companyMaps, setCompanyMaps] = useState<HrVendorCompanyMapItem[]>([]);
+  const [campusOptions, setCampusOptions] = useState<{ id: string; name: string }[]>([]);
+  const [mapLabel, setMapLabel] = useState("");
+  const [mapCampusId, setMapCampusId] = useState("");
+  const [mapConfirm, setMapConfirm] = useState(false);
+
+  const filteredDailyRows = useMemo(() => {
+    if (!dailyPreview) return [];
+    return filterDailySummaryPreviewRows(dailyPreview.rows, {
+      flag: previewFlag,
+      validationState: previewState,
+      companyMappingStatus: previewCompanyStatus,
+      employeeMapped: previewEmployeeMapped,
+      dateFrom: previewDateFrom || undefined,
+      dateTo: previewDateTo || undefined,
+      q: previewQ,
+    });
+  }, [
+    dailyPreview,
+    previewFlag,
+    previewState,
+    previewCompanyStatus,
+    previewEmployeeMapped,
+    previewDateFrom,
+    previewDateTo,
+    previewQ,
+  ]);
+
+  const pagedDailyPreview = useMemo(
+    () => paginateRows(filteredDailyRows, previewPage, 50),
+    [filteredDailyRows, previewPage],
+  );
+
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
     return employees.filter((row) => {
@@ -113,6 +161,18 @@ export function SuperAdminHrWorkspace({
     schemaStatus === "READY" &&
     Boolean(pendingCsvText) &&
     Boolean(summary && summary.importableRecords > 0);
+
+  function refreshCompanyMaps() {
+    startTransition(async () => {
+      const result = await listHrVendorCompanyMapsAction();
+      if (!result.ok) {
+        setImportNote(result.message);
+        return;
+      }
+      setCompanyMaps(result.companyMaps ?? []);
+      setCampusOptions(result.campusOptions ?? []);
+    });
+  }
 
   function refreshAttendance(nextPage = 1) {
     startTransition(async () => {
@@ -172,13 +232,53 @@ export function SuperAdminHrWorkspace({
       setPreview(result.preview ?? null);
       setDailyPreview(result.dailyPreview ?? null);
       setSummary(result.summary ?? null);
+      setPreviewPage(1);
+      setPreviewFlag("ALL");
+      setPreviewState("ALL");
+      if (result.summary?.format === "DAILY_SUMMARY") {
+        refreshCompanyMaps();
+        if (result.summary.companyLabels?.length) {
+          setMapLabel(result.summary.companyLabels[0] ?? "");
+        }
+      }
       setImportNote(
         result.schemaStatus === "SCHEMA_NOT_APPLIED"
           ? result.message
           : result.summary?.format === "DAILY_SUMMARY"
-            ? "Daily-summary preview ready. Vendor status is preserved for review only and is not payroll-authoritative. Confirm import only for authorized synthetic/test data."
+            ? "Daily-summary preview ready. Mapping-blocked rows are not importable until company→campus maps are approved. Vendor status is not payroll-authoritative."
             : "Preview ready. Confirm import only for authorized synthetic/test data. No Production writes.",
       );
+    });
+  }
+
+  function onApproveCompanyMap() {
+    if (!mapLabel || !mapCampusId || !mapConfirm) {
+      setImportNote("Select company label, campus, and confirm before saving the mapping.");
+      return;
+    }
+    startTransition(async () => {
+      const result = await approveHrVendorCompanyMapAction({
+        vendorCompanyLabel: mapLabel,
+        campusId: mapCampusId,
+        confirm: true,
+      });
+      setImportNote(result.message);
+      setMapConfirm(false);
+      if (result.ok) {
+        refreshCompanyMaps();
+        if (pendingCsvText) {
+          const previewResult = await previewHrAttendanceCsvAction({
+            csvText: pendingCsvText,
+            filename: pendingFilename,
+          });
+          if (previewResult.ok) {
+            setPreview(previewResult.preview ?? null);
+            setDailyPreview(previewResult.dailyPreview ?? null);
+            setSummary(previewResult.summary ?? null);
+            setPreviewPage(1);
+          }
+        }
+      }
     });
   }
 
@@ -380,8 +480,12 @@ export function SuperAdminHrWorkspace({
             {summary.format === "DAILY_SUMMARY" ? (
               <>
                 <div className="rounded border border-[var(--issm-line)] px-3 py-2">
-                  <dt className="text-[var(--issm-muted)]">Daily summaries</dt>
-                  <dd className="font-semibold">{summary.dailySummaries ?? 0}</dd>
+                  <dt className="text-[var(--issm-muted)]">Structurally valid</dt>
+                  <dd className="font-semibold">{summary.structurallyValidSummaries ?? 0}</dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Mapping blocked</dt>
+                  <dd className="font-semibold">{summary.mappingBlocked ?? 0}</dd>
                 </div>
                 <div className="rounded border border-[var(--issm-line)] px-3 py-2">
                   <dt className="text-[var(--issm-muted)]">Extractable punches</dt>
@@ -392,12 +496,12 @@ export function SuperAdminHrWorkspace({
                   <dd className="font-semibold">{summary.ambiguousEvents ?? 0}</dd>
                 </div>
                 <div className="rounded border border-[var(--issm-line)] px-3 py-2">
-                  <dt className="text-[var(--issm-muted)]">Missing OUT records</dt>
-                  <dd className="font-semibold">{summary.missingOutRecords ?? 0}</dd>
+                  <dt className="text-[var(--issm-muted)]">SE markers</dt>
+                  <dd className="font-semibold">{summary.seMarkers ?? 0}</dd>
                 </div>
                 <div className="rounded border border-[var(--issm-line)] px-3 py-2">
-                  <dt className="text-[var(--issm-muted)]">Invalid statuses</dt>
-                  <dd className="font-semibold">{summary.invalidStatuses ?? 0}</dd>
+                  <dt className="text-[var(--issm-muted)]">Missing OUT records</dt>
+                  <dd className="font-semibold">{summary.missingOutRecords ?? 0}</dd>
                 </div>
                 <div className="rounded border border-[var(--issm-line)] px-3 py-2">
                   <dt className="text-[var(--issm-muted)]">Company labels</dt>
@@ -430,43 +534,248 @@ export function SuperAdminHrWorkspace({
           </dl>
         ) : null}
         {dailyPreview ? (
-          <div className="mt-3 space-y-2 text-sm">
-            <p className="font-medium text-[var(--issm-ink)]">Daily summary rows (first 50)</p>
+          <div className="mt-3 space-y-3 text-sm">
+            <div className="rounded border border-[var(--issm-line)] bg-slate-50 p-3">
+              <p className="font-medium text-[var(--issm-ink)]">Company → campus mapping (GSA only)</p>
+              <p className="mt-1 text-[var(--issm-muted)]">
+                Approve one company label to one campus at a time. Default is not auto-mapped. No bulk
+                attendance approval.
+              </p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <label className="grid gap-1">
+                  <span className="text-[var(--issm-muted)]">Company label</span>
+                  <select
+                    value={mapLabel}
+                    onChange={(event) => setMapLabel(event.target.value)}
+                    className="h-9 rounded border border-[var(--issm-line)] px-3"
+                    aria-label="Vendor company label"
+                  >
+                    <option value="">Select label</option>
+                    {(summary?.companyLabels ?? []).map((label) => (
+                      <option key={label} value={label}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-[var(--issm-muted)]">Campus</span>
+                  <select
+                    value={mapCampusId}
+                    onChange={(event) => setMapCampusId(event.target.value)}
+                    className="h-9 rounded border border-[var(--issm-line)] px-3"
+                    aria-label="Campus for company map"
+                  >
+                    <option value="">Select campus</option>
+                    {campusOptions.map((campus) => (
+                      <option key={campus.id} value={campus.id}>
+                        {campus.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 pb-2">
+                  <input
+                    type="checkbox"
+                    checked={mapConfirm}
+                    onChange={(event) => setMapConfirm(event.target.checked)}
+                  />
+                  Confirm mapping
+                </label>
+                <button
+                  type="button"
+                  className="h-9 rounded border border-[var(--issm-line)] bg-[var(--issm-ink)] px-3 text-white disabled:bg-slate-100 disabled:text-slate-500"
+                  disabled={!mapLabel || !mapCampusId || !mapConfirm || pending}
+                  onClick={onApproveCompanyMap}
+                >
+                  Save approved map
+                </button>
+                <button
+                  type="button"
+                  className="h-9 rounded border border-[var(--issm-line)] px-3"
+                  onClick={refreshCompanyMaps}
+                  disabled={pending}
+                >
+                  Refresh maps
+                </button>
+              </div>
+              {companyMaps.length > 0 ? (
+                <ul className="mt-2 list-disc pl-5 text-[var(--issm-muted)]">
+                  {companyMaps.map((row) => (
+                    <li key={`${row.vendorCompanyLabel}-${row.campusId}`}>
+                      {row.vendorCompanyLabel} → {row.campusName ?? "—"} ({row.mappingStatus})
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+
+            <p className="font-medium text-[var(--issm-ink)]">
+              Daily summary rows ({filteredDailyRows.length} matching / {dailyPreview.rows.length} total)
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={previewState}
+                onChange={(event) => {
+                  setPreviewState(event.target.value);
+                  setPreviewPage(1);
+                }}
+                className="h-9 rounded border border-[var(--issm-line)] px-3"
+                aria-label="Validation state filter"
+              >
+                <option value="ALL">All states</option>
+                <option value="ACCEPTED">Accepted</option>
+                <option value="NEEDS_REVIEW">Needs review</option>
+                <option value="BLOCKED_MAPPING">Blocked mapping</option>
+                <option value="UNMATCHED">Unmatched employee</option>
+                <option value="DUPLICATE">Duplicate</option>
+                <option value="INVALID">Invalid</option>
+              </select>
+              <select
+                value={previewFlag}
+                onChange={(event) => {
+                  setPreviewFlag(event.target.value);
+                  setPreviewPage(1);
+                }}
+                className="h-9 rounded border border-[var(--issm-line)] px-3"
+                aria-label="Review flag filter"
+              >
+                <option value="ALL">All flags</option>
+                <option value="MISSING_OUT">Missing OUT</option>
+                <option value="SE_MARKER">SE marker</option>
+                <option value="AMBIGUOUS_PUNCH_TOKEN">Ambiguous punch</option>
+                <option value="COMPANY_UNMAPPED">Company unmapped</option>
+                <option value="BLOCKED_MAPPING">Blocked mapping</option>
+              </select>
+              <select
+                value={previewCompanyStatus}
+                onChange={(event) => {
+                  setPreviewCompanyStatus(event.target.value);
+                  setPreviewPage(1);
+                }}
+                className="h-9 rounded border border-[var(--issm-line)] px-3"
+                aria-label="Company mapping status filter"
+              >
+                <option value="ALL">All company map statuses</option>
+                <option value="APPROVED">Approved</option>
+                <option value="MISSING">Missing</option>
+                <option value="UNREVIEWED">Unreviewed</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+              <select
+                value={previewEmployeeMapped}
+                onChange={(event) => {
+                  setPreviewEmployeeMapped(event.target.value as "ALL" | "MAPPED" | "UNMATCHED");
+                  setPreviewPage(1);
+                }}
+                className="h-9 rounded border border-[var(--issm-line)] px-3"
+                aria-label="Employee mapping filter"
+              >
+                <option value="ALL">All employee maps</option>
+                <option value="MAPPED">Employee mapped</option>
+                <option value="UNMATCHED">Employee unmatched</option>
+              </select>
+              <input
+                type="date"
+                value={previewDateFrom}
+                onChange={(event) => {
+                  setPreviewDateFrom(event.target.value);
+                  setPreviewPage(1);
+                }}
+                className="h-9 rounded border border-[var(--issm-line)] px-3"
+                aria-label="Preview date from"
+              />
+              <input
+                type="date"
+                value={previewDateTo}
+                onChange={(event) => {
+                  setPreviewDateTo(event.target.value);
+                  setPreviewPage(1);
+                }}
+                className="h-9 rounded border border-[var(--issm-line)] px-3"
+                aria-label="Preview date to"
+              />
+              <input
+                value={previewQ}
+                onChange={(event) => {
+                  setPreviewQ(event.target.value);
+                  setPreviewPage(1);
+                }}
+                placeholder="Search code / company / status"
+                className="h-9 min-w-[220px] rounded border border-[var(--issm-line)] px-3"
+                aria-label="Preview search"
+              />
+            </div>
             <div className="issm-table-wrap min-w-0 max-w-full">
-              <table className="w-full min-w-[960px] text-sm">
+              <table className="w-full min-w-[1100px] text-sm">
                 <thead>
                   <tr>
                     <th className="px-3 py-2 text-left">Line</th>
                     <th className="px-3 py-2 text-left">Code</th>
                     <th className="px-3 py-2 text-left">Date</th>
                     <th className="px-3 py-2 text-left">Vendor status</th>
-                    <th className="px-3 py-2 text-left">Company</th>
+                    <th className="px-3 py-2 text-left">Company map</th>
+                    <th className="px-3 py-2 text-left">Employee map</th>
                     <th className="px-3 py-2 text-left">Punches</th>
                     <th className="px-3 py-2 text-left">State</th>
                     <th className="px-3 py-2 text-left">Flags</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {dailyPreview.rows.slice(0, 50).map((row) => (
-                    <tr
-                      key={`${row.lineNumber}-${row.summaryContentHash}`}
-                      className="border-t border-[var(--issm-line)]"
-                    >
-                      <td className="px-3 py-2">{row.lineNumber}</td>
-                      <td className="px-3 py-2">{row.vendorEmployeeCode || "—"}</td>
-                      <td className="px-3 py-2">{row.attendanceDate ?? row.attendanceDateRaw}</td>
-                      <td className="px-3 py-2">{row.vendorStatus || "—"}</td>
-                      <td className="px-3 py-2">
-                        {row.vendorCompany || "—"}
-                        {row.companyMappingStatus !== "APPROVED" ? " (unmapped)" : ""}
+                  {pagedDailyPreview.rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-3 py-6 text-center text-[var(--issm-muted)]">
+                        No daily-summary rows match the current filters.
                       </td>
-                      <td className="px-3 py-2">{row.extractablePunches.length}</td>
-                      <td className="px-3 py-2">{row.validationState}</td>
-                      <td className="px-3 py-2">{row.reviewFlags.join(", ") || "—"}</td>
                     </tr>
-                  ))}
+                  ) : (
+                    pagedDailyPreview.rows.map((row) => (
+                      <tr
+                        key={`${row.lineNumber}-${row.summaryContentHash}`}
+                        className="border-t border-[var(--issm-line)]"
+                      >
+                        <td className="px-3 py-2">{row.lineNumber}</td>
+                        <td className="px-3 py-2">{row.vendorEmployeeCode || "—"}</td>
+                        <td className="px-3 py-2">{row.attendanceDate ?? row.attendanceDateRaw}</td>
+                        <td className="px-3 py-2">{row.vendorStatus || "—"}</td>
+                        <td className="px-3 py-2">
+                          {(row.vendorCompany || "—") + ` (${row.companyMappingStatus})`}
+                        </td>
+                        <td className="px-3 py-2">{row.hrEmployeeId ? "Mapped" : "Unmatched"}</td>
+                        <td className="px-3 py-2">{row.extractablePunches.length}</td>
+                        <td className="px-3 py-2">{row.validationState}</td>
+                        <td className="px-3 py-2">{row.reviewFlags.join(", ") || "—"}</td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Page {pagedDailyPreview.page} of {pagedDailyPreview.totalPages} ·{" "}
+                {pagedDailyPreview.total} row{pagedDailyPreview.total === 1 ? "" : "s"}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="h-9 rounded border border-[var(--issm-line)] px-3 disabled:opacity-50"
+                  disabled={pagedDailyPreview.page <= 1 || pending}
+                  onClick={() => setPreviewPage((page) => Math.max(1, page - 1))}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="h-9 rounded border border-[var(--issm-line)] px-3 disabled:opacity-50"
+                  disabled={pagedDailyPreview.page >= pagedDailyPreview.totalPages || pending}
+                  onClick={() =>
+                    setPreviewPage((page) => Math.min(pagedDailyPreview.totalPages, page + 1))
+                  }
+                >
+                  Next
+                </button>
+              </div>
             </div>
           </div>
         ) : null}

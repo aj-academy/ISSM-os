@@ -8,12 +8,15 @@ import type { HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
 import type { HrDailySummaryImportPreview } from "@/lib/hr/essl-daily-summary-import";
 import type { HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
 import {
+  approveHrVendorCompanyMap,
   commitHrAttendanceCsv,
   exportHrAttendanceDashboardCsv,
   listHrAttendanceDashboard,
   listHrEmployeePunchHistory,
+  listHrVendorCompanyMaps,
   previewHrAttendanceCsv,
   type HrPunchHistoryItem,
+  type HrVendorCompanyMapItem,
 } from "@/server/services/hr/attendance";
 
 const HR_PATH = "/super-admin/hr";
@@ -35,6 +38,8 @@ export type HrAttendanceActionResult =
       totalPages?: number;
       departments?: string[];
       campuses?: string[];
+      campusOptions?: { id: string; name: string }[];
+      companyMaps?: HrVendorCompanyMapItem[];
       history?: HrPunchHistoryItem[];
       schemaStatus?: string;
     }
@@ -158,5 +163,42 @@ export async function listHrEmployeePunchHistoryAction(input: {
     };
   } catch (error) {
     return safeFail(error, "HR punch history failed");
+  }
+}
+
+export async function listHrVendorCompanyMapsAction(): Promise<HrAttendanceActionResult> {
+  try {
+    const result = await listHrVendorCompanyMaps();
+    return {
+      ok: true,
+      message: result.message ?? "Vendor company maps loaded.",
+      companyMaps: result.items,
+      campusOptions: result.campuses,
+      schemaStatus: result.status,
+    };
+  } catch (error) {
+    return safeFail(error, "HR vendor company maps failed");
+  }
+}
+
+export async function approveHrVendorCompanyMapAction(input: {
+  vendorCompanyLabel: string;
+  campusId: string;
+  confirm: boolean;
+  notes?: string | null;
+}): Promise<HrAttendanceActionResult> {
+  try {
+    const result = await approveHrVendorCompanyMap(input);
+    if (result.status === "SAVED") {
+      revalidatePath(HR_PATH);
+    }
+    return {
+      ok: result.status === "SAVED",
+      message: result.message,
+      companyMaps: result.item ? [result.item] : undefined,
+      schemaStatus: result.status,
+    };
+  } catch (error) {
+    return safeFail(error, "HR vendor company map approve failed");
   }
 }

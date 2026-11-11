@@ -124,6 +124,15 @@ async function loadExistingHashesForPreview(
   return { existing, missing: false as const };
 }
 
+export type HrVendorCompanyMapItem = {
+  id: string | null;
+  vendorCompanyLabel: string;
+  campusId: string | null;
+  campusName: string | null;
+  mappingStatus: "UNREVIEWED" | "APPROVED" | "REJECTED" | "MISSING";
+  notes: string | null;
+};
+
 async function loadVendorCompanyMaps(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
@@ -145,6 +154,147 @@ async function loadVendorCompanyMaps(
     });
   }
   return { maps, missing: false };
+}
+
+export async function listHrVendorCompanyMaps(): Promise<{
+  status: "READY" | "SCHEMA_NOT_APPLIED" | "ERROR";
+  items: HrVendorCompanyMapItem[];
+  campuses: { id: string; name: string }[];
+  message?: string;
+}> {
+  const session = await requireGlobalSuperAdmin();
+  const institutionId = session.user.institution_id;
+  if (!institutionId) {
+    throw new AppError("FORBIDDEN", "Institution context is required for HR.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const [mapsResult, campusesResult] = await Promise.all([
+    supabase
+      .from("hr_attendance_vendor_company_maps")
+      .select("id, vendor_company_label, campus_id, mapping_status, notes")
+      .eq("institution_id", institutionId)
+      .order("vendor_company_label"),
+    supabase
+      .from("campuses")
+      .select("id, name")
+      .eq("institution_id", institutionId)
+      .order("name"),
+  ]);
+  if (mapsResult.error) {
+    if (isHrRelationMissing(mapsResult.error)) {
+      return {
+        status: "SCHEMA_NOT_APPLIED",
+        items: [],
+        campuses: [],
+        message: "HR daily-summary schema is not applied.",
+      };
+    }
+    return { status: "ERROR", items: [], campuses: [], message: mapsResult.error.message };
+  }
+  const campusName = new Map(
+    (campusesResult.data ?? []).map((row) => [row.id, row.name]),
+  );
+  return {
+    status: "READY",
+    campuses: (campusesResult.data ?? []).map((row) => ({ id: row.id, name: row.name })),
+    items: (mapsResult.data ?? []).map((row) => ({
+      id: row.id,
+      vendorCompanyLabel: row.vendor_company_label,
+      campusId: row.campus_id,
+      campusName: row.campus_id ? campusName.get(row.campus_id) ?? null : null,
+      mappingStatus: row.mapping_status,
+      notes: row.notes,
+    })),
+  };
+}
+
+export async function approveHrVendorCompanyMap(input: {
+  vendorCompanyLabel: string;
+  campusId: string;
+  confirm: boolean;
+  notes?: string | null;
+}): Promise<{
+  status: "SAVED" | "SCHEMA_NOT_APPLIED" | "ERROR";
+  message: string;
+  item?: HrVendorCompanyMapItem;
+}> {
+  const session = await requireGlobalSuperAdmin();
+  const institutionId = session.user.institution_id;
+  if (!institutionId) {
+    throw new AppError("FORBIDDEN", "Institution context is required for HR.");
+  }
+  if (!input.confirm) {
+    throw new AppError("VALIDATION_ERROR", "Explicit confirmation is required before saving company maps.");
+  }
+  const label = input.vendorCompanyLabel.trim();
+  const campusId = input.campusId.trim();
+  if (!label || !campusId) {
+    throw new AppError("VALIDATION_ERROR", "Company label and campus are required.");
+  }
+  // Never auto-map Default or fuzzy names — campus must be explicitly chosen.
+  const supabase = await createAuthenticatedServerClient();
+  const campus = await supabase
+    .from("campuses")
+    .select("id, name")
+    .eq("institution_id", institutionId)
+    .eq("id", campusId)
+    .maybeSingle();
+  if (campus.error || !campus.data) {
+    throw new AppError("VALIDATION_ERROR", "Selected campus was not found for this institution.");
+  }
+
+  const { data, error } = await supabase
+    .from("hr_attendance_vendor_company_maps")
+    .upsert(
+      {
+        institution_id: institutionId,
+        vendor_company_label: label,
+        campus_id: campusId,
+        mapping_status: "APPROVED",
+        notes: input.notes?.trim() || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "institution_id,vendor_company_label" },
+    )
+    .select("id, vendor_company_label, campus_id, mapping_status, notes")
+    .single();
+
+  if (error || !data) {
+    if (isHrRelationMissing(error)) {
+      return {
+        status: "SCHEMA_NOT_APPLIED",
+        message: "HR daily-summary schema is not applied.",
+      };
+    }
+    throw new AppError("INTERNAL_ERROR", "Unable to save vendor company map.");
+  }
+
+  await supabase.from("hr_audit_events").insert({
+    institution_id: institutionId,
+    actor_user_id: session.user.id,
+    action: "HR_VENDOR_COMPANY_MAP_APPROVED",
+    entity_type: "hr_attendance_vendor_company_maps",
+    entity_id: data.id,
+    summary: `Approved vendor company map '${label}' → campus '${campus.data.name}'.`,
+    metadata: {
+      vendorCompanyLabel: label,
+      campusId,
+      campusName: campus.data.name,
+    },
+  });
+
+  return {
+    status: "SAVED",
+    message: `Approved mapping for '${label}' to campus '${campus.data.name}'. Re-run CSV preview to refresh import readiness.`,
+    item: {
+      id: data.id,
+      vendorCompanyLabel: data.vendor_company_label,
+      campusId: data.campus_id,
+      campusName: campus.data.name,
+      mappingStatus: data.mapping_status,
+      notes: data.notes,
+    },
+  };
 }
 
 function dailyPreviewAsPunchPreview(

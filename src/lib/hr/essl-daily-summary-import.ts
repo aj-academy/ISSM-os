@@ -62,7 +62,17 @@ export type HrDailySummaryImportRow = {
   extractablePunches: HrVerifiedPunchExtraction[];
   ambiguousTokens: HrAmbiguousPunchToken[];
   reviewFlags: HrDailySummaryReviewFlag[];
-  validationState: "ACCEPTED" | "DUPLICATE" | "UNMATCHED" | "INVALID" | "NEEDS_REVIEW";
+  validationState:
+    | "ACCEPTED"
+    | "DUPLICATE"
+    | "UNMATCHED"
+    | "INVALID"
+    | "NEEDS_REVIEW"
+    | "BLOCKED_MAPPING";
+  /** Structurally valid vendor summary (date+status+code) independent of campus mapping. */
+  structurallyValid: boolean;
+  /** Punch extraction needs human review (SE / ambiguous / missing OUT / conflict). */
+  punchReviewNeeded: boolean;
   validationMessage: string | null;
   hrEmployeeId: string | null;
   proposedCampusId: string | null;
@@ -79,10 +89,13 @@ export type HrDailySummaryImportPreview = {
   unmatchedCount: number;
   invalidCount: number;
   needsReviewCount: number;
+  blockedMappingCount: number;
+  structurallyValidCount: number;
   dailySummaryCount: number;
   extractablePunchCount: number;
   ambiguousEventCount: number;
   missingOutCount: number;
+  seMarkerCount: number;
   uniqueEmployeeCodes: string[];
   companyLabels: string[];
   dateRange: { from: string; to: string } | null;
@@ -100,7 +113,11 @@ export type HrDailySummaryImportSummary = {
   missingOutRecords: number;
   invalidTimestamps: number;
   invalidStatuses: number;
+  /** Rows eligible for commit (ACCEPTED + NEEDS_REVIEW with approved company map). */
   importableRecords: number;
+  structurallyValidSummaries: number;
+  mappingBlocked: number;
+  seMarkers: number;
   uniqueEmployees: number;
   companyLabels: string[];
   dateRange: { from: string; to: string } | null;
@@ -215,11 +232,41 @@ function parseTimeOnDate(attendanceDate: string, timeRaw: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function splitPunchTokens(punchRecordsRaw: string): string[] {
-  return punchRecordsRaw
+/**
+ * Split vendor Punch Records into discrete tokens.
+ * Supports classic ,|; delimiters and the verified eSSL space-separated pattern:
+ *   09:03:in(ISSM C1) 18:00:out(ISSM C1)
+ * Only splits at a closing parenthesis followed by whitespace and a time token.
+ * Does not invent tokens from arbitrary whitespace.
+ */
+export function splitPunchTokens(punchRecordsRaw: string): string[] {
+  const trimmed = punchRecordsRaw.trim();
+  if (!trimmed) return [];
+
+  const primary = trimmed
     .split(/[,|;]+/)
     .map((part) => part.trim())
     .filter(Boolean);
+
+  const tokens: string[] = [];
+  for (const part of primary) {
+    // Boundary: ") " immediately before HH:MM… (vendor multi-punch shape).
+    const spaceSplit = part
+      .split(/(?<=\))\s+(?=\d{1,2}:\d{2})/)
+      .map((piece) => piece.trim())
+      .filter(Boolean);
+    if (spaceSplit.length > 1) {
+      tokens.push(...spaceSplit);
+      continue;
+    }
+    // Boundary without paren: "09:15:in 18:00:out"
+    const bareSplit = part
+      .split(/(?<=\b(?:in|out|i|o)\b)\s+(?=\d{1,2}:\d{2})/i)
+      .map((piece) => piece.trim())
+      .filter(Boolean);
+    tokens.push(...(bareSplit.length > 1 ? bareSplit : [part]));
+  }
+  return tokens;
 }
 
 /**
@@ -318,7 +365,9 @@ function statusImpliesNoPunch(status: string) {
   const normalized = status.trim().toLowerCase().replace(/\s+/g, "");
   return (
     normalized === "absent" ||
+    normalized.startsWith("absent(") ||
     normalized === "weeklyoff" ||
+    normalized.startsWith("weeklyoff") ||
     normalized === "weekoff" ||
     normalized === "wo" ||
     normalized === "holiday" ||
@@ -328,12 +377,26 @@ function statusImpliesNoPunch(status: string) {
 }
 
 function statusImpliesMissingOut(status: string) {
-  const normalized = status.trim().toLowerCase().replace(/\s+/g, "");
+  const normalized = status
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/½/g, "half");
   return (
     normalized.includes("nooutpunch") ||
     normalized.includes("noout") ||
     normalized === "mispunch" ||
-    normalized.includes("halfday")
+    normalized.includes("halfday") ||
+    normalized.includes("halfpresent")
+  );
+}
+
+function punchReviewFlagsOf(flags: HrDailySummaryReviewFlag[]) {
+  return (
+    flags.includes("SE_MARKER") ||
+    flags.includes("MISSING_OUT") ||
+    flags.includes("SUMMARY_PUNCH_CONFLICT") ||
+    flags.includes("AMBIGUOUS_PUNCH_TOKEN")
   );
 }
 
@@ -407,10 +470,13 @@ export function summarizeDailySummaryImportPreview(
     invalidTimestamps,
     invalidStatuses,
     importableRecords: preview.acceptedCount + preview.needsReviewCount,
+    structurallyValidSummaries: preview.structurallyValidCount,
+    mappingBlocked: preview.blockedMappingCount,
+    seMarkers: preview.seMarkerCount,
     uniqueEmployees: preview.uniqueEmployeeCodes.length,
     companyLabels: preview.companyLabels,
     dateRange: preview.dateRange,
-    validRecords: preview.acceptedCount + preview.needsReviewCount,
+    validRecords: preview.structurallyValidCount,
   };
 }
 
@@ -422,7 +488,9 @@ export function applyExistingDailySummaryHashDuplicates(
   if (existingHashes.size === 0) return preview;
   const rows = preview.rows.map((row) => {
     if (
-      (row.validationState !== "ACCEPTED" && row.validationState !== "NEEDS_REVIEW") ||
+      (row.validationState !== "ACCEPTED" &&
+        row.validationState !== "NEEDS_REVIEW" &&
+        row.validationState !== "BLOCKED_MAPPING") ||
       !row.summaryContentHash
     ) {
       return row;
@@ -478,13 +546,17 @@ function recountDailyPreview(
               : ("UNMATCHED" as const)
             : row.validationState === "DUPLICATE"
               ? ("DUPLICATE" as const)
-              : ("INVALID" as const),
+              : row.validationState === "BLOCKED_MAPPING"
+                ? ("INVALID" as const)
+                : ("INVALID" as const),
         validationMessage:
           row.validationState === "ACCEPTED" || row.validationState === "NEEDS_REVIEW"
             ? row.hrEmployeeId
               ? null
               : "No active biometric mapping for employee code"
-            : row.validationMessage,
+            : row.validationState === "BLOCKED_MAPPING"
+              ? "Company/campus mapping not approved — punch not imported"
+              : row.validationMessage,
         hrEmployeeId: row.hrEmployeeId,
       })),
     );
@@ -499,15 +571,27 @@ function recountDailyPreview(
     unmatchedCount: rows.filter((row) => row.validationState === "UNMATCHED").length,
     invalidCount: rows.filter((row) => row.validationState === "INVALID").length,
     needsReviewCount: rows.filter((row) => row.validationState === "NEEDS_REVIEW").length,
+    blockedMappingCount: rows.filter((row) => row.validationState === "BLOCKED_MAPPING").length,
+    structurallyValidCount: rows.filter((row) => row.structurallyValid).length,
     dailySummaryCount: rows.filter(
       (row) =>
         row.validationState === "ACCEPTED" ||
         row.validationState === "NEEDS_REVIEW" ||
+        row.validationState === "BLOCKED_MAPPING" ||
         row.validationState === "UNMATCHED",
     ).length,
-    extractablePunchCount: punchRows.filter((row) => row.validationState === "ACCEPTED").length,
+    // Preview metric: verified punch tokens found (even when company mapping still blocks commit).
+    extractablePunchCount: rows
+      .filter(
+        (row) =>
+          row.structurallyValid &&
+          row.validationState !== "DUPLICATE" &&
+          row.validationState !== "INVALID",
+      )
+      .reduce((sum, row) => sum + row.extractablePunches.length, 0),
     ambiguousEventCount: rows.reduce((sum, row) => sum + row.ambiguousTokens.length, 0),
     missingOutCount: rows.filter((row) => row.reviewFlags.includes("MISSING_OUT")).length,
+    seMarkerCount: rows.filter((row) => row.reviewFlags.includes("SE_MARKER")).length,
     uniqueEmployeeCodes,
     companyLabels,
     dateRange,
@@ -554,6 +638,8 @@ export function previewDailySummaryImport(opts: {
         ambiguousTokens: [],
         reviewFlags: ["INVALID_STATUS_EMPTY"],
         validationState: "INVALID",
+        structurallyValid: false,
+        punchReviewNeeded: false,
         validationMessage: "CSV has no data rows.",
         hrEmployeeId: null,
         proposedCampusId: null,
@@ -594,6 +680,8 @@ export function previewDailySummaryImport(opts: {
         ambiguousTokens: [],
         reviewFlags: ["INVALID_STATUS_EMPTY"],
         validationState: "INVALID",
+        structurallyValid: false,
+        punchReviewNeeded: false,
         validationMessage:
           "Required daily-summary columns not detected. Need Employee Code and Date (DD-MM-YYYY).",
         hrEmployeeId: null,
@@ -631,9 +719,10 @@ export function previewDailySummaryImport(opts: {
     const reviewFlags: HrDailySummaryReviewFlag[] = [];
     const companyKey = (vendorCompany ?? "").trim().toLowerCase();
     const companyMap = companyKey ? opts.companyMaps?.get(companyKey) : undefined;
-    const companyMappingStatus = !vendorCompany
-      ? "MISSING"
-      : companyMap?.mappingStatus ?? "MISSING";
+    const companyMappingStatus: "UNREVIEWED" | "APPROVED" | "REJECTED" | "MISSING" =
+      !vendorCompany
+        ? "MISSING"
+        : companyMap?.mappingStatus ?? "MISSING";
     if (!vendorCompany || companyMappingStatus !== "APPROVED") {
       reviewFlags.push("COMPANY_UNMAPPED");
     }
@@ -721,130 +810,11 @@ export function previewDailySummaryImport(opts: {
         })
       : "";
 
-    if (!vendorEmployeeCode || !attendanceDate || !vendorStatus) {
-      rows.push({
-        lineNumber,
-        vendorEmployeeCode,
-        vendorEmployeeName: cell("vendorEmployeeName") || null,
-        attendanceDateRaw,
-        attendanceDate,
-        vendorDepartment: cell("vendorDepartment") || null,
-        vendorDesignation: cell("vendorDesignation") || null,
-        vendorCompany,
-        vendorShift,
-        vendorStatus,
-        inTimeRaw,
-        outTimeRaw,
-        durationRaw: cell("durationRaw") || null,
-        lateByRaw: cell("lateByRaw") || null,
-        earlyGoingByRaw: cell("earlyGoingByRaw") || null,
-        otRaw: cell("otRaw") || null,
-        punchRecordsRaw,
-        remarkRaw: cell("remarkRaw") || null,
-        deviceRaw,
-        branchRaw: cell("branchRaw") || null,
-        rawPayload,
-        sourceContentHash,
-        summaryContentHash,
-        extractablePunches: [],
-        ambiguousTokens,
-        reviewFlags,
-        validationState: "INVALID",
-        validationMessage: !vendorEmployeeCode
-          ? "Missing employee code"
-          : !attendanceDate
-            ? "Date must be DD-MM-YYYY"
-            : "Missing vendor status",
-        hrEmployeeId: null,
-        proposedCampusId: companyMap?.campusId ?? null,
-        companyMappingStatus,
-      });
-      return;
-    }
+    const structurallyValid = Boolean(vendorEmployeeCode && attendanceDate && vendorStatus);
+    const punchReviewNeeded = punchReviewFlagsOf(reviewFlags);
+    const mappingBlocked = companyMappingStatus !== "APPROVED";
 
-    if (seen.has(summaryContentHash)) {
-      rows.push({
-        lineNumber,
-        vendorEmployeeCode,
-        vendorEmployeeName: cell("vendorEmployeeName") || null,
-        attendanceDateRaw,
-        attendanceDate,
-        vendorDepartment: cell("vendorDepartment") || null,
-        vendorDesignation: cell("vendorDesignation") || null,
-        vendorCompany,
-        vendorShift,
-        vendorStatus,
-        inTimeRaw,
-        outTimeRaw,
-        durationRaw: cell("durationRaw") || null,
-        lateByRaw: cell("lateByRaw") || null,
-        earlyGoingByRaw: cell("earlyGoingByRaw") || null,
-        otRaw: cell("otRaw") || null,
-        punchRecordsRaw,
-        remarkRaw: cell("remarkRaw") || null,
-        deviceRaw,
-        branchRaw: cell("branchRaw") || null,
-        rawPayload,
-        sourceContentHash,
-        summaryContentHash,
-        extractablePunches: [],
-        ambiguousTokens,
-        reviewFlags,
-        validationState: "DUPLICATE",
-        validationMessage: "Duplicate of an existing or earlier daily summary row",
-        hrEmployeeId,
-        proposedCampusId: companyMap?.campusId ?? null,
-        companyMappingStatus,
-      });
-      return;
-    }
-    seen.add(summaryContentHash);
-
-    if (!hrEmployeeId) {
-      rows.push({
-        lineNumber,
-        vendorEmployeeCode,
-        vendorEmployeeName: cell("vendorEmployeeName") || null,
-        attendanceDateRaw,
-        attendanceDate,
-        vendorDepartment: cell("vendorDepartment") || null,
-        vendorDesignation: cell("vendorDesignation") || null,
-        vendorCompany,
-        vendorShift,
-        vendorStatus,
-        inTimeRaw,
-        outTimeRaw,
-        durationRaw: cell("durationRaw") || null,
-        lateByRaw: cell("lateByRaw") || null,
-        earlyGoingByRaw: cell("earlyGoingByRaw") || null,
-        otRaw: cell("otRaw") || null,
-        punchRecordsRaw,
-        remarkRaw: cell("remarkRaw") || null,
-        deviceRaw,
-        branchRaw: cell("branchRaw") || null,
-        rawPayload,
-        sourceContentHash,
-        summaryContentHash,
-        extractablePunches,
-        ambiguousTokens,
-        reviewFlags,
-        validationState: "UNMATCHED",
-        validationMessage: "No active biometric mapping for employee code",
-        hrEmployeeId: null,
-        proposedCampusId: companyMap?.campusId ?? null,
-        companyMappingStatus,
-      });
-      return;
-    }
-
-    const needsReview =
-      reviewFlags.includes("SE_MARKER") ||
-      reviewFlags.includes("MISSING_OUT") ||
-      reviewFlags.includes("SUMMARY_PUNCH_CONFLICT") ||
-      reviewFlags.includes("AMBIGUOUS_PUNCH_TOKEN") ||
-      reviewFlags.includes("COMPANY_UNMAPPED");
-
-    rows.push({
+    const baseRow = {
       lineNumber,
       vendorEmployeeCode,
       vendorEmployeeName: cell("vendorEmployeeName") || null,
@@ -868,16 +838,74 @@ export function previewDailySummaryImport(opts: {
       rawPayload,
       sourceContentHash,
       summaryContentHash,
-      extractablePunches,
       ambiguousTokens,
       reviewFlags,
-      validationState: needsReview ? "NEEDS_REVIEW" : "ACCEPTED",
-      validationMessage: needsReview
-        ? `Review flags: ${[...new Set(reviewFlags)].join(", ")}`
-        : null,
-      hrEmployeeId,
+      structurallyValid,
+      punchReviewNeeded,
       proposedCampusId: companyMap?.campusId ?? null,
       companyMappingStatus,
+    };
+
+    if (!structurallyValid) {
+      rows.push({
+        ...baseRow,
+        extractablePunches: [],
+        validationState: "INVALID",
+        validationMessage: !vendorEmployeeCode
+          ? "Missing employee code"
+          : !attendanceDate
+            ? "Date must be DD-MM-YYYY"
+            : "Missing vendor status",
+        hrEmployeeId: null,
+      });
+      return;
+    }
+
+    if (seen.has(summaryContentHash)) {
+      rows.push({
+        ...baseRow,
+        extractablePunches: [],
+        validationState: "DUPLICATE",
+        validationMessage: "Duplicate of an existing or earlier daily summary row",
+        hrEmployeeId,
+      });
+      return;
+    }
+    seen.add(summaryContentHash);
+
+    if (!hrEmployeeId) {
+      rows.push({
+        ...baseRow,
+        extractablePunches,
+        validationState: "UNMATCHED",
+        validationMessage: "No active biometric mapping for employee code",
+        hrEmployeeId: null,
+      });
+      return;
+    }
+
+    // Mapping readiness is separate from punch validity.
+    if (mappingBlocked) {
+      rows.push({
+        ...baseRow,
+        extractablePunches,
+        validationState: "BLOCKED_MAPPING",
+        validationMessage: punchReviewNeeded
+          ? `Company/campus mapping not approved. Punch review also required: ${[...new Set(reviewFlags.filter((f) => f !== "COMPANY_UNMAPPED"))].join(", ") || "none"}`
+          : "Company/campus mapping not approved — summary is structurally valid but blocked from committed import",
+        hrEmployeeId,
+      });
+      return;
+    }
+
+    rows.push({
+      ...baseRow,
+      extractablePunches,
+      validationState: punchReviewNeeded ? "NEEDS_REVIEW" : "ACCEPTED",
+      validationMessage: punchReviewNeeded
+        ? `Punch review flags: ${[...new Set(reviewFlags.filter((f) => f !== "COMPANY_UNMAPPED" && f !== "NO_PUNCH_EXPECTED"))].join(", ")}`
+        : null,
+      hrEmployeeId,
     });
   });
 
@@ -895,8 +923,7 @@ export function buildDailySummaryInserts(opts: {
     .filter(
       (row) =>
         (row.validationState === "ACCEPTED" ||
-          row.validationState === "NEEDS_REVIEW" ||
-          row.validationState === "UNMATCHED") &&
+          row.validationState === "NEEDS_REVIEW") &&
         row.attendanceDate &&
         row.summaryContentHash,
     )
@@ -947,6 +974,50 @@ export function buildSourceRowInserts(opts: {
       raw_payload: row.rawPayload,
       content_hash: row.sourceContentHash,
     }));
+}
+
+export function filterDailySummaryPreviewRows(
+  rows: HrDailySummaryImportRow[],
+  opts: {
+    flag?: string;
+    validationState?: string;
+    companyMappingStatus?: string;
+    employeeMapped?: "ALL" | "MAPPED" | "UNMATCHED";
+    dateFrom?: string;
+    dateTo?: string;
+    q?: string;
+  },
+) {
+  const flag = opts.flag?.trim().toUpperCase() ?? "";
+  const state = opts.validationState?.trim().toUpperCase() ?? "";
+  const companyStatus = opts.companyMappingStatus?.trim().toUpperCase() ?? "";
+  const q = opts.q?.trim().toLowerCase() ?? "";
+  return rows.filter((row) => {
+    if (opts.dateFrom && (row.attendanceDate ?? "") < opts.dateFrom) return false;
+    if (opts.dateTo && (row.attendanceDate ?? "") > opts.dateTo) return false;
+    if (state && state !== "ALL" && row.validationState !== state) return false;
+    if (companyStatus && companyStatus !== "ALL" && row.companyMappingStatus !== companyStatus) {
+      return false;
+    }
+    if (opts.employeeMapped === "MAPPED" && !row.hrEmployeeId) return false;
+    if (opts.employeeMapped === "UNMATCHED" && row.hrEmployeeId) return false;
+    if (flag && flag !== "ALL") {
+      if (flag === "MISSING_OUT" && !row.reviewFlags.includes("MISSING_OUT")) return false;
+      if (flag === "SE_MARKER" && !row.reviewFlags.includes("SE_MARKER")) return false;
+      if (flag === "AMBIGUOUS_PUNCH_TOKEN" && !row.reviewFlags.includes("AMBIGUOUS_PUNCH_TOKEN")) {
+        return false;
+      }
+      if (flag === "BLOCKED_MAPPING" && row.validationState !== "BLOCKED_MAPPING") return false;
+      if (flag === "COMPANY_UNMAPPED" && !row.reviewFlags.includes("COMPANY_UNMAPPED")) return false;
+    }
+    if (!q) return true;
+    return (
+      row.vendorEmployeeCode.toLowerCase().includes(q) ||
+      (row.vendorCompany ?? "").toLowerCase().includes(q) ||
+      (row.vendorStatus ?? "").toLowerCase().includes(q) ||
+      (row.vendorDepartment ?? "").toLowerCase().includes(q)
+    );
+  });
 }
 
 export function buildExtractedPunchInserts(opts: {
