@@ -4,7 +4,7 @@
  * Refuses Production and shared QA project refs. Stop before shared QA apply.
  *
  * Usage:
- *   HR_LOCAL_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+ *   HR_LOCAL_DB_URL=postgresql://postgres:postgres@127.0.0.1:54329/issm_hr_local \
  *     node scripts/hr/verify-daily-summary-migration-local.mjs
  */
 import { readFileSync } from "node:fs";
@@ -50,7 +50,16 @@ async function main() {
   try {
     // Minimal stubs so FK/RLS helper references do not block local structural apply.
     await client.query(`
+      do $$ begin
+        create role anon nologin;
+      exception when duplicate_object then null;
+      end $$;
+      do $$ begin
+        create role authenticated nologin;
+      exception when duplicate_object then null;
+      end $$;
       create schema if not exists public;
+      create extension if not exists pgcrypto;
       create table if not exists public.institutions (
         id uuid primary key default gen_random_uuid()
       );
@@ -99,12 +108,13 @@ async function main() {
         ingested_at timestamptz not null default timezone('utc', now()),
         unique (institution_id, content_hash)
       );
-      create or replace function public.is_super_admin() returns boolean language sql stable as $$ select true $$;
-      create or replace function public.current_app_user_institution_id() returns uuid language sql stable as $$
-        select id from public.institutions limit 1
-      $$;
+      create or replace function public.is_super_admin() returns boolean
+        language sql stable as $$ select true $$;
+      create or replace function public.current_app_user_institution_id() returns uuid
+        language sql stable as $$ select id from public.institutions limit 1 $$;
     `);
     await client.query(sql);
+
     const { rows } = await client.query(`
       select table_name
       from information_schema.tables
@@ -116,12 +126,94 @@ async function main() {
         )
       order by table_name
     `);
+
+    // Seed institution + batch and verify append-only + content-hash dedupe.
+    const seed = await client.query(`
+      insert into public.institutions default values returning id
+    `);
+    const institutionId = seed.rows[0].id;
+    // UUID comes from our insert; interpolate for CREATE FUNCTION (no bind params).
+    await client.query(`
+      create or replace function public.current_app_user_institution_id() returns uuid
+        language sql stable as $f$ select '${institutionId}'::uuid $f$
+    `);
+    const batch = await client.query(
+      `insert into public.hr_attendance_import_batches (institution_id, source_system, import_format, status)
+       values ($1, 'SYNTHETIC_TEST', 'DAILY_SUMMARY', 'COMMITTED')
+       returning id`,
+      [institutionId],
+    );
+    const batchId = batch.rows[0].id;
+
+    const hash = "local-dedupe-hash-001";
+    await client.query(
+      `insert into public.hr_attendance_daily_summaries (
+         institution_id, import_batch_id, vendor_employee_code, attendance_date,
+         vendor_status, content_hash, validation_state, review_flags
+       ) values ($1,$2,'SYN-1','2026-09-26','Present',$3,'ACCEPTED','[]'::jsonb)`,
+      [institutionId, batchId, hash],
+    );
+
+    let duplicateBlocked = false;
+    try {
+      await client.query(
+        `insert into public.hr_attendance_daily_summaries (
+           institution_id, import_batch_id, vendor_employee_code, attendance_date,
+           vendor_status, content_hash, validation_state, review_flags
+         ) values ($1,$2,'SYN-1','2026-09-26','Present',$3,'ACCEPTED','[]'::jsonb)`,
+        [institutionId, batchId, hash],
+      );
+    } catch (error) {
+      duplicateBlocked = String(error.code) === "23505";
+    }
+
+    let updateBlockedForAuthenticated = false;
+    // Simulate authenticated role lacking UPDATE privilege (append-only).
+    const priv = await client.query(`
+      select has_table_privilege('authenticated', 'public.hr_attendance_daily_summaries', 'update') as can_update,
+             has_table_privilege('authenticated', 'public.hr_attendance_daily_summaries', 'insert') as can_insert,
+             has_table_privilege('authenticated', 'public.hr_attendance_source_rows', 'update') as source_update,
+             has_table_privilege('authenticated', 'public.hr_attendance_source_rows', 'insert') as source_insert
+    `);
+    updateBlockedForAuthenticated = priv.rows[0].can_update === false && priv.rows[0].can_insert === true;
+
+    const rls = await client.query(`
+      select c.relname as table_name, c.relrowsecurity as rls_enabled
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relname in (
+          'hr_attendance_daily_summaries',
+          'hr_attendance_source_rows',
+          'hr_attendance_vendor_company_maps'
+        )
+      order by c.relname
+    `);
+
+    const policies = await client.query(`
+      select schemaname, tablename, policyname, cmd
+      from pg_policies
+      where schemaname = 'public'
+        and tablename in (
+          'hr_attendance_daily_summaries',
+          'hr_attendance_source_rows',
+          'hr_attendance_vendor_company_maps'
+        )
+      order by tablename, policyname
+    `);
+
     console.log(
       JSON.stringify(
         {
           ok: true,
           target: "local-disposable",
           tables: rows.map((row) => row.table_name),
+          rls: rls.rows,
+          policies: policies.rows,
+          privileges: priv.rows[0],
+          appendOnlyAuthenticated:
+            updateBlockedForAuthenticated && priv.rows[0].source_update === false,
+          contentHashDedupe: duplicateBlocked,
           note: "Migration applied on disposable local DB only. Shared QA not touched.",
         },
         null,
