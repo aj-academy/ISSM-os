@@ -210,6 +210,7 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
         channel: "WHATSAPP",
         leadId: recipient.leadId,
         templateId: rule.template_id,
+        ruleId: rule.id,
         conditions: rule.conditions ?? {},
         delaySeconds: rule.delay_seconds,
       });

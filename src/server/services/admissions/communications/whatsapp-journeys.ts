@@ -135,7 +135,9 @@ async function ensureRule(
     enabled: boolean;
   },
 ): Promise<string> {
-  const service = createServiceRoleClient();
+  // Lead Ops managers already have authenticated RLS write on automation rules.
+  // QA/prod often revoke broad service_role DML on this table — match default-rule install.
+  const supabase = await createAuthenticatedServerClient();
   const installKey = journeyRuleInstallKey(journey.key);
   const conditions: Record<string, unknown> = {
     default_rule_key: installKey,
@@ -151,7 +153,7 @@ async function ensureRule(
     conditions.reminder_kind = "FOLLOW_UP";
   }
 
-  const { data: existing } = await service
+  const { data: existing } = await supabase
     .from("admission_automation_rules")
     .select("id")
     .eq("institution_id", institutionId)
@@ -159,7 +161,7 @@ async function ensureRule(
     .maybeSingle();
 
   if (existing?.id) {
-    await service
+    const { error: updateError } = await supabase
       .from("admission_automation_rules")
       .update({
         name: `Journey · ${journey.name}`,
@@ -174,10 +176,14 @@ async function ensureRule(
       })
       .eq("id", existing.id)
       .eq("institution_id", institutionId);
+    if (updateError) {
+      logger.error("ensure journey rule update failed", { code: updateError.code });
+      throw new AppError("INTERNAL_ERROR", "Journey automation rule could not be updated.");
+    }
     return existing.id as string;
   }
 
-  const { data, error } = await service
+  const { data, error } = await supabase
     .from("admission_automation_rules")
     .insert({
       institution_id: institutionId,
@@ -308,7 +314,7 @@ export async function listWhatsAppJourneys(): Promise<WhatsAppJourneyView[]> {
   ];
   const rulesById = new Map<string, { enabled: boolean }>();
   if (ruleIds.length > 0) {
-    const { data: rules } = await service
+    const { data: rules } = await supabase
       .from("admission_automation_rules")
       .select("id, enabled")
       .eq("institution_id", institutionId)
@@ -550,6 +556,7 @@ export async function evaluateWhatsAppAutomationEnqueue(input: {
   channel: "WHATSAPP" | "EMAIL";
   leadId?: string | null;
   templateId: string;
+  ruleId?: string | null;
   conditions: Record<string, unknown>;
   delaySeconds: number;
 }): Promise<{ ok: true; delaySeconds: number } | { ok: false; reason: string }> {
@@ -633,25 +640,18 @@ export async function evaluateWhatsAppAutomationEnqueue(input: {
   }
 
   const maxFollowUps = Number(input.conditions[WHATSAPP_JOURNEY_MAX_FOLLOW_UPS_KEY] ?? 1);
-  if (journeyKey && input.leadId && maxFollowUps >= 0) {
-    const { data: rules } = await service
-      .from("admission_automation_rules")
-      .select("id")
+  // Count by the matched rule id — avoids service_role SELECT on automation_rules.
+  if (journeyKey && input.leadId && input.ruleId && maxFollowUps >= 0) {
+    const { count: journeyCount } = await service
+      .from("admission_communication_jobs")
+      .select("id", { count: "exact", head: true })
       .eq("institution_id", input.institutionId)
-      .contains("conditions", { [WHATSAPP_JOURNEY_CONDITION_KEY]: journeyKey });
-    const ruleIds = (rules ?? []).map((r) => r.id as string);
-    if (ruleIds.length > 0) {
-      const { count: journeyCount } = await service
-        .from("admission_communication_jobs")
-        .select("id", { count: "exact", head: true })
-        .eq("institution_id", input.institutionId)
-        .eq("lead_id", input.leadId)
-        .eq("channel", "WHATSAPP")
-        .in("rule_id", ruleIds)
-        .in("status", ["PENDING", "PROCESSING", "SENT", "DELIVERED", "READ"]);
-      if ((journeyCount ?? 0) >= maxFollowUps) {
-        return { ok: false, reason: "Maximum follow-ups for this WhatsApp journey reached." };
-      }
+      .eq("lead_id", input.leadId)
+      .eq("channel", "WHATSAPP")
+      .eq("rule_id", input.ruleId)
+      .in("status", ["PENDING", "PROCESSING", "SENT", "DELIVERED", "READ"]);
+    if ((journeyCount ?? 0) >= maxFollowUps) {
+      return { ok: false, reason: "Maximum follow-ups for this WhatsApp journey reached." };
     }
   }
 
