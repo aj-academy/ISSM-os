@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import {
   PRODUCTION_SUPABASE_PROJECT_REF,
   QA_SUPABASE_PROJECT_REF,

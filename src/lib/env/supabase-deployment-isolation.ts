@@ -1,3 +1,5 @@
+import "server-only";
+
 /**
  * Fail-closed Supabase project isolation for Vercel deployments.
  *

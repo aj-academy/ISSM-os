@@ -1,3 +1,5 @@
+import "server-only";
+
 /**
  * Server startup isolation check for deployed environments.
  * Does not change Production behaviour when URL already targets Production.
