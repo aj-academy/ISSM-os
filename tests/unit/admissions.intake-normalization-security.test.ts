@@ -131,8 +131,69 @@ describe("Meta webhook references", () => {
       ],
     });
     expect(refs).toEqual([
-      { leadgenId: "123", pageId: "PAGE-1", formId: "F1", adId: null, createdTime: 1 },
+      {
+        leadgenId: "123",
+        pageId: "PAGE-1",
+        formId: "F1",
+        adId: null,
+        adsetId: null,
+        campaignId: null,
+        createdTime: 1,
+      },
     ]);
+  });
+
+  it("preserves webhook adset/campaign ids when Meta includes them without inventing missing ones", () => {
+    const withAttribution = extractMetaLeadgenReferences({
+      entry: [
+        {
+          changes: [
+            {
+              field: "leadgen",
+              value: {
+                leadgen_id: "LG-9",
+                page_id: "P9",
+                form_id: "F9",
+                ad_id: "A9",
+                adset_id: "S9",
+                campaign_id: 7001,
+                created_time: 42,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(withAttribution).toEqual([
+      {
+        leadgenId: "LG-9",
+        pageId: "P9",
+        formId: "F9",
+        adId: "A9",
+        adsetId: "S9",
+        campaignId: "7001",
+        createdTime: 42,
+      },
+    ]);
+
+    const withoutAttribution = extractMetaLeadgenReferences({
+      entry: [
+        {
+          changes: [
+            {
+              field: "leadgen",
+              value: { leadgen_id: "LG-8", page_id: "P8", form_id: "F8", ad_id: "A8", created_time: 7 },
+            },
+          ],
+        },
+      ],
+    });
+    expect(withoutAttribution[0]).toMatchObject({
+      leadgenId: "LG-8",
+      adId: "A8",
+      adsetId: null,
+      campaignId: null,
+    });
   });
 });
 
