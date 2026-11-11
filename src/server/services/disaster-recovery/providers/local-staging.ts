@@ -1,7 +1,27 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { sha256Hex } from "@/lib/disaster-recovery/backup-encryption";
 import type { OffsiteBackupProvider } from "@/server/services/disaster-recovery/providers/types";
+
+async function sha256FileStreaming(filePath: string): Promise<{ hex: string; bytes: number }> {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  await pipeline(
+    createReadStream(filePath, { highWaterMark: 1024 * 1024 }),
+    new Transform({
+      transform(chunk, _enc, cb) {
+        bytes += chunk.byteLength;
+        hash.update(chunk);
+        cb();
+      },
+    }),
+  );
+  return { hex: hash.digest("hex"), bytes };
+}
 
 /**
  * Local encrypted staging for isolated tests / lab only.
@@ -44,6 +64,35 @@ export function createLocalStagingProvider(rootDir: string): OffsiteBackupProvid
         remotePath: remotePath.replace(/\\/g, "/"),
         bytes: input.encryptedBytes.byteLength,
         sha256: actual,
+      };
+    },
+    async uploadEncryptedArtifactFromFile(input) {
+      if (!rootDir.trim()) {
+        return {
+          code: "NOT_CONFIGURED",
+          provider: "LOCAL_STAGING",
+          message: "ISSM_BACKUP_LOCAL_STAGING_DIR is not set.",
+        };
+      }
+      await ensureRoot();
+      const remotePath = path.join(input.jobId, input.artifactName);
+      const absolute = path.join(root, remotePath);
+      await mkdir(path.dirname(absolute), { recursive: true });
+      await copyFile(input.encryptedPath, absolute);
+      const actual = await sha256FileStreaming(absolute);
+      if (actual.hex !== input.sha256) {
+        return {
+          code: "FAILED",
+          provider: "LOCAL_STAGING",
+          message: "Uploaded file SHA256 mismatch.",
+        };
+      }
+      return {
+        code: "OK",
+        provider: "LOCAL_STAGING",
+        remotePath: remotePath.replace(/\\/g, "/"),
+        bytes: actual.bytes,
+        sha256: actual.hex,
       };
     },
     async listArtifacts(prefix) {

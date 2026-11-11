@@ -85,9 +85,53 @@ export async function restoreCustomDumpToLab(input: {
   await writeFile(dumpPath, input.dumpBytes);
 
   try {
+    return await restoreCustomDumpFileToLab({
+      dumpPath,
+      databaseUrl: input.databaseUrl,
+      timeoutMs: input.timeoutMs,
+    });
+  } finally {
+    await unlink(dumpPath).catch(() => undefined);
+  }
+}
+
+/**
+ * Restore from an on-disk custom-format dump (streaming backup decrypt output).
+ * Production host deny-list remains enforced.
+ */
+export async function restoreCustomDumpFileToLab(input: {
+  dumpPath: string;
+  databaseUrl: string;
+  timeoutMs?: number;
+}): Promise<PgRestoreLabResult> {
+  if (isDeniedDatabaseUrl(input.databaseUrl)) {
+    return {
+      ok: false,
+      code: "DENIED_HOST",
+      message: "Refusing restore to denied production host fragment.",
+    };
+  }
+  const restoreBin = envRestorePath();
+  if (!restoreBin) {
+    return {
+      ok: false,
+      code: "FAILED",
+      message: "pg_restore path not configured (ISSM_BACKUP_PG_RESTORE_PATH).",
+    };
+  }
+
+  try {
     const result = await runCommand(
       restoreBin,
-      ["--clean", "--if-exists", "--no-owner", "--no-acl", "--dbname", input.databaseUrl, dumpPath],
+      [
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-acl",
+        "--dbname",
+        input.databaseUrl,
+        input.dumpPath,
+      ],
       { timeoutMs: input.timeoutMs ?? 10 * 60_000 },
     );
     const combined = `${result.stdout}\n${result.stderr}`.toLowerCase();
@@ -102,7 +146,10 @@ export async function restoreCustomDumpToLab(input: {
     }
     return {
       ok: true,
-      notes: ["pg_restore completed into lab database.", "Physical purge not authorized."],
+      notes: [
+        "pg_restore completed into lab database from disk dump.",
+        "Physical purge not authorized.",
+      ],
     };
   } catch (error) {
     return {
@@ -110,7 +157,5 @@ export async function restoreCustomDumpToLab(input: {
       code: "FAILED",
       message: error instanceof Error ? error.message : "pg_restore failed",
     };
-  } finally {
-    await unlink(dumpPath).catch(() => undefined);
   }
 }
