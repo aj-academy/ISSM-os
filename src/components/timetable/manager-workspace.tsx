@@ -65,6 +65,7 @@ export function TimetableManagerWorkspace({
   sections = [],
   academicYears = [],
   specializations = [],
+  description = "Choose Programme, Academic Year, and Section, then view or schedule classes on the calendar.",
 }: {
   basePath?: string;
   items: Array<TimetableEntry & { label?: TimetableClassLabel }>;
@@ -98,6 +99,7 @@ export function TimetableManagerWorkspace({
     programmeId?: string;
   }>;
   academicYears?: Array<{ id: string; label: string }>;
+  description?: string;
   specializations?: Array<{ id: string; label: string; programmeId?: string }>;
 }) {
   const router = useRouter();
@@ -287,9 +289,7 @@ export function TimetableManagerWorkspace({
       <Card>
         <CardHeader>
           <CardTitle>Timetable</CardTitle>
-          <CardDescription>
-            Choose Programme, Academic Year, and Section, then view or schedule classes on the calendar.
-          </CardDescription>
+          <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="issm-stack">

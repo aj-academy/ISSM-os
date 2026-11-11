@@ -56,6 +56,7 @@ const ACADEMICS_ROUTES = [
   "/academics/admin/email",
   "/academics/coordinator",
   "/academics/coordinator/enrolments",
+  "/academics/coordinator/faculty",
   "/academics/coordinator/students/:id",
   "/academics/coordinator/mappings",
   "/academics/coordinator/timetable",
@@ -111,7 +112,10 @@ describe("Academics section performance — coverage gate", () => {
     const discovered = [...new Set([...admin, ...coordinator, ...faculty, ...student])].sort();
     const expected = [...ACADEMICS_ROUTES].sort();
     expect(discovered).toEqual(expected);
-    expect(discovered).toHaveLength(75);
+    // Count stays tied to the inventory so intentional route additions update one source of truth.
+    expect(discovered).toHaveLength(expected.length);
+    expect(discovered.filter((route) => route === "/academics/coordinator/faculty")).toHaveLength(1);
+    expect(new Set(discovered).size).toBe(discovered.length);
   });
 
   it("keeps academics role rewrites for coordinator/faculty/student trees", () => {
