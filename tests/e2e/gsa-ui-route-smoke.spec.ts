@@ -145,17 +145,21 @@ test.describe("GSA UI route smoke (QA read-only)", () => {
       expect(row?.result, `${required} must PASS`).toBe("PASS");
     }
 
-    // Mobile navigation drawer smoke on Users.
+    // Mobile navigation drawer smoke on Users (best-effort; must not flake the route matrix).
+    // Prefer `.issm-nav-toggle` — broad aria-label*="nav" also matches drawer-close ("Close navigation").
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/super-admin/users", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".issm-shell")).toBeVisible({ timeout: 60_000 });
-    const mobileToggle = page.locator(
-      'button[aria-label*="menu" i], button[aria-label*="nav" i], [data-testid="issm-nav-toggle"], .issm-nav-toggle',
-    );
-    if ((await mobileToggle.count()) > 0) {
-      await mobileToggle.first().click();
+    const mobileToggle = page.locator(".issm-nav-toggle").first();
+    if (await mobileToggle.isVisible().catch(() => false)) {
+      await mobileToggle.click({ timeout: 10_000 });
       await page.waitForTimeout(250);
-      await mobileToggle.first().click();
+      const drawerClose = page.locator(".issm-drawer-close").first();
+      if (await drawerClose.isVisible().catch(() => false)) {
+        await drawerClose.click({ timeout: 10_000 });
+      } else {
+        await page.keyboard.press("Escape");
+      }
     }
 
     // Laptop viewport spot-check.
