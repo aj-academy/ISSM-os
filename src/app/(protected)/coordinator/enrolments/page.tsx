@@ -22,7 +22,14 @@ export default async function CoordinatorEnrolmentsPage() {
   }
 
   return (
-    <>
+    <div className="space-y-4 text-sm">
+      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Students</h1>
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Enrolments visible inside your assigned academic scope. Out-of-scope students are not
+          listed.
+        </p>
+      </div>
 
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
@@ -32,11 +39,11 @@ export default async function CoordinatorEnrolmentsPage() {
         ) : null}
         {rows.length > 0 ? (
           <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-            <table className="academic-table min-w-[640px]">
+            <table className="academic-table min-w-[720px]">
               <thead>
                 <tr>
                   <th>Student</th>
-                  <th>Placement</th>
+                  <th>Programme / Batch / Semester / Section</th>
                   <th className="academic-col-actions w-[120px]">Open</th>
                 </tr>
               </thead>
@@ -50,8 +57,9 @@ export default async function CoordinatorEnrolmentsPage() {
                       <td>
                         {student?.register_number} · {student?.full_name}
                       </td>
-                      <td className="max-w-[320px] truncate">
-                        {nameOf(row.programmes)} / {nameOf(row.batches)} / {nameOf(row.sections)}
+                      <td className="max-w-[420px] truncate">
+                        {nameOf(row.programmes)} / {nameOf(row.batches)} / {nameOf(row.semesters)} /{" "}
+                        {nameOf(row.sections)}
                       </td>
                       <td className="academic-col-actions">
                         <Button asChild size="row" variant="outline">
@@ -70,8 +78,7 @@ export default async function CoordinatorEnrolmentsPage() {
           </div>
         ) : null}
       </div>
-    
-    </>
+    </div>
   );
 }
 
