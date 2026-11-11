@@ -333,7 +333,10 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
       session.moduleRoles,
       data.role_code,
     ),
-    studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
+    studentCommunication: resolveStudentCommunicationCapabilities({
+      canManageLeadOps,
+      isAdmissionsCounsellor: data.role_code === "COUNSELLOR",
+    }),
   };
   return withStoredCommunicationOverrides(staff);
 }

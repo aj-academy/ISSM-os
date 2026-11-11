@@ -31,6 +31,8 @@ export class ResendProvider implements EmailProvider {
         body: JSON.stringify({
           from,
           to: [message.to],
+          ...(message.cc?.length ? { cc: message.cc } : {}),
+          ...(message.bcc?.length ? { bcc: message.bcc } : {}),
           subject: message.subject,
           text: message.text,
           html: message.html,

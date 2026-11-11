@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PlacementCompanyEmailButton } from "@/components/placement/placement-company-email-button";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import { PlacementSummaryStats } from "@/components/placement/placement-ui";
 import {
@@ -33,7 +34,14 @@ export function CompanyProfile({
     <div className="space-y-6">
       <section className="grid gap-4 rounded-md border border-[var(--issm-line)] bg-white p-4 sm:grid-cols-2">
         <div>
-          <h2 className="text-xl font-semibold text-[var(--issm-navy)]">{company.company_name}</h2>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h2 className="text-xl font-semibold text-[var(--issm-navy)]">{company.company_name}</h2>
+            <PlacementCompanyEmailButton
+              employerId={company.id}
+              companyName={company.company_name}
+              suggestedTo={company.contact_person_email}
+            />
+          </div>
           <dl className="mt-3 space-y-1 text-sm">
             <div>
               <dt className="text-[var(--issm-muted)]">Industry</dt>

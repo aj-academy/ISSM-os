@@ -20,20 +20,38 @@ export type EmailSendResult =
 export async function sendCommunicationEmail(
   input: {
     to: string;
+    cc?: string[];
+    bcc?: string[];
     template: AdmissionCommunicationTemplate;
     vars: Record<string, string | null | undefined>;
     idempotencyKey: string;
+    /** When set, bypass template subject/body (manual custom composer). */
+    customSubject?: string | null;
+    customBodyText?: string | null;
+    customBodyHtml?: string | null;
   },
   provider: EmailProvider = createEmailProvider(),
 ): Promise<EmailSendResult> {
-  const subject = renderTemplate(input.template.subject ?? "Admissions update", input.vars);
-  const text = renderTemplate(input.template.body_text ?? "", input.vars);
-  const bodyHtml = renderTemplateHtml(
-    input.template.body_html?.trim()
-      ? input.template.body_html
-      : plainTextToHtmlTemplate(input.template.body_text ?? ""),
-    input.vars,
-  );
+  const customSubject = input.customSubject?.trim() || "";
+  const customBodyText = input.customBodyText?.trim() || "";
+  const useCustom = customSubject.length > 0 && customBodyText.length > 0;
+
+  const subject = useCustom
+    ? customSubject
+    : renderTemplate(input.template.subject ?? "Admissions update", input.vars);
+  const text = useCustom
+    ? customBodyText
+    : renderTemplate(input.template.body_text ?? "", input.vars);
+  const bodyHtml = useCustom
+    ? input.customBodyHtml?.trim()
+      ? input.customBodyHtml
+      : plainTextToHtmlTemplate(customBodyText)
+    : renderTemplateHtml(
+        input.template.body_html?.trim()
+          ? input.template.body_html
+          : plainTextToHtmlTemplate(input.template.body_text ?? ""),
+        input.vars,
+      );
   const institutionName = input.vars.institution_name?.trim() || null;
   const supportEmail = input.vars.support_email?.trim() || null;
   const prepared = prepareInstitutionEmail({
@@ -56,6 +74,8 @@ export async function sendCommunicationEmail(
 
   const result = await provider.send({
     to: input.to.trim(),
+    ...(input.cc?.length ? { cc: input.cc } : {}),
+    ...(input.bcc?.length ? { bcc: input.bcc } : {}),
     subject,
     text,
     html: prepared.html,

@@ -132,6 +132,8 @@ export class SmtpProvider implements EmailProvider {
       const info = await transporter.sendMail({
         from,
         to: message.to.trim(),
+        ...(message.cc?.length ? { cc: message.cc.join(", ") } : {}),
+        ...(message.bcc?.length ? { bcc: message.bcc.join(", ") } : {}),
         subject: message.subject,
         text: message.text,
         html: message.html,

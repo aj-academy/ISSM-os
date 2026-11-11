@@ -54,6 +54,7 @@ import {
 import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
+import { ManualEmailComposer } from "@/components/email/manual-email-composer";
 import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
 import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
@@ -119,6 +120,8 @@ export type LeadCrmWorkspaceProps = {
   /** Deny-by-default student-record email (server still enforces). */
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
+  /** Freeform composer (Workflow B). Server still enforces write_custom. */
+  canWriteCustomEmailContent?: boolean;
   canManageLeadSources?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
@@ -1420,6 +1423,7 @@ export function LeadCrmWorkspace({
   canManageLeadOps = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
+  canWriteCustomEmailContent = false,
   canManageLeadSources = false,
   assignmentEvents = [],
   crmEvents = [],
@@ -1436,6 +1440,7 @@ export function LeadCrmWorkspace({
   const [modal, setModal] = useState<ModalState>(null);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
+  const [customEmailOpen, setCustomEmailOpen] = useState(false);
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
   const [nowMs, setNowMs] = useState(0);
 
@@ -1705,12 +1710,24 @@ export function LeadCrmWorkspace({
                     setEmailComposerKey((value) => value + 1);
                     setEmailComposerOpen(true);
                   }}
-                  title="Queue an Admissions email from this lead record"
+                  title="Queue an approved template email from this lead record"
                 >
                   <Mail className="h-4 w-4" aria-hidden />
                   Email
                 </button>
-              ) : hasEmail ? (
+              ) : null}
+              {canWriteCustomEmailContent ? (
+                <button
+                  type="button"
+                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
+                  onClick={() => setCustomEmailOpen(true)}
+                  title="Compose a custom email (explicit Send)"
+                >
+                  <Mail className="h-4 w-4" aria-hidden />
+                  Custom
+                </button>
+              ) : null}
+              {!canSendStudentRecordEmail && hasEmail ? (
                 <a
                   href={`mailto:${lead.email}`}
                   className={cn(quickBtn, quickBtnEnabled)}
@@ -2464,7 +2481,18 @@ export function LeadCrmWorkspace({
             <Mail className="h-5 w-5" aria-hidden />
             Email
           </button>
-        ) : hasEmail ? (
+        ) : null}
+        {canWriteCustomEmailContent ? (
+          <button
+            type="button"
+            className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
+            onClick={() => setCustomEmailOpen(true)}
+          >
+            <Mail className="h-5 w-5" aria-hidden />
+            Custom
+          </button>
+        ) : null}
+        {!canSendStudentRecordEmail && hasEmail ? (
           <a
             href={`mailto:${lead.email}`}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
@@ -2504,6 +2532,16 @@ export function LeadCrmWorkspace({
         leadId={lead.id}
         applicationId={lead.converted_application_id}
         canSchedule={canScheduleStudentRecordEmail}
+      />
+      <ManualEmailComposer
+        open={customEmailOpen}
+        onClose={() => setCustomEmailOpen(false)}
+        moduleCode="ADMISSIONS"
+        recordLabel={admissionLeadDisplayName(lead) || lead.lead_number}
+        suggestedTo={lead.email}
+        leadId={lead.id}
+        applicationId={lead.converted_application_id}
+        canWriteCustom={canWriteCustomEmailContent}
       />
 
       {/* ------------------------------------------------------------------ */}

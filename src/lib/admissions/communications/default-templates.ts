@@ -33,6 +33,8 @@ export const ADMISSION_DEFAULT_TEMPLATE_CODES = [
   "ADMISSION_CONFIRMED",
   "STUDENT_ONBOARDING",
   "LEAD_ASSIGNED_COUNSELLOR",
+  "ENQUIRY_ACKNOWLEDGEMENT",
+  "MANUAL_CUSTOM_EMAIL",
 ] as const;
 export type AdmissionDefaultTemplateCode = (typeof ADMISSION_DEFAULT_TEMPLATE_CODES)[number];
 
@@ -248,6 +250,26 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     subject: "New enquiry assigned — {{lead_name}}",
     bodyText:
       "Dear {{counsellor_name}},\n\nA new admissions enquiry has been assigned to you at {{institution_name}}.\n\nLead: {{lead_name}}\nProgramme interest: {{programme_name}}\n\nPlease review the lead in Admissions and complete the next follow-up." +
+      SIGN_OFF,
+  },
+  {
+    code: "ENQUIRY_ACKNOWLEDGEMENT",
+    name: "Enquiry Acknowledgement",
+    subject: "We received your enquiry — {{institution_name}}",
+    bodyText:
+      "Dear {{lead_name}},\n\nThank you for contacting {{institution_name}}.\n\nWe have received your enquiry and our Admissions team will follow up shortly.\n\nIf you did not submit this enquiry, you can ignore this message." +
+      SIGN_OFF,
+  },
+  {
+    /**
+     * Shell for authorized manual custom sends.
+     * Worker uses job.custom_subject / custom_body_* when set; tokens are safety fallbacks.
+     */
+    code: "MANUAL_CUSTOM_EMAIL",
+    name: "Manual Custom Email",
+    subject: "Message from {{institution_name}}",
+    bodyText:
+      "{{institution_name}} Admissions sent you a message. Please contact the college if details are missing." +
       SIGN_OFF,
   },
 ] as const;
