@@ -105,6 +105,16 @@ Until these are answered, ISSM must not hard-code a device brand or protocol.
 | Available input | Excel / CSV attendance exports | Owner-provided |
 | Official API base URL | **Unknown** | Do not invent |
 | API auth scheme / schema | **Unknown** | Do not invent |
-| Sanitized sample export validated in ISSM | **Not yet** | Use SYNTHETIC_TEST files only |
+| Sanitized sample export validated in ISSM | Synthetic daily-summary + raw-punch fixtures only | Real October CSV must not be committed |
+| October daily-summary CSV shape (owner brief) | 990 rows / 33 employees / 18 cols / Punch Records / Degination | Real file not present on engineer workstation at implementation time |
+
+### Vendor clarifications still required (daily-summary CSV)
+
+1. Exact meaning of **SE** markers inside Punch Records (skip / special entry / soft punch?).
+2. Cross-midnight **NS** shifts: is Out Time on the next calendar day when listed on the same muster date?
+3. Whether **No OutPunch** / half-day statuses should ever yield payroll-ready pairs without HR policy rules.
+4. Canonical company labels (**ISSM C1**, **ISSM- C2**, **Default**) → ISSM campus mapping approval.
+5. Confirm **Degination** spelling is stable in exports (ISSM already accepts it).
 
 ISSM adapter status: **NOT CONNECTED** / **BLOCKED BY VENDOR** until official API docs + authorized test credentials are supplied.
+CSV path: raw-punch import remains supported; daily-summary import stores vendor status for review only and does **not** feed payroll.

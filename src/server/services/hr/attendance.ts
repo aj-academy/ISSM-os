@@ -12,6 +12,17 @@ import {
   type HrAttendanceSourceSystem,
 } from "@/lib/hr/attendance-import";
 import {
+  applyExistingDailySummaryHashDuplicates,
+  buildDailySummaryInserts,
+  buildExtractedPunchInserts,
+  buildSourceRowInserts,
+  detectAttendanceImportFormat,
+  previewDailySummaryImport,
+  summarizeDailySummaryImportPreview,
+  type HrDailySummaryImportPreview,
+  type VendorCompanyMapLookup,
+} from "@/lib/hr/essl-daily-summary-import";
+import {
   buildAttendanceDayRows,
   filterAttendanceDayRows,
   paginateRows,
@@ -32,6 +43,7 @@ export type HrAttendancePreviewResult = {
   message?: string;
   summary: HrAttendanceImportSummary;
   preview: HrAttendanceImportPreview | null;
+  dailyPreview?: HrDailySummaryImportPreview | null;
   filename: string | null;
 };
 
@@ -52,6 +64,7 @@ export type HrAttendanceDashboardResult = {
   total: number;
   totalPages: number;
   departments: string[];
+  campuses: string[];
 };
 
 export type HrPunchHistoryItem = {
@@ -87,6 +100,7 @@ function resolveSourceSystem(filename: string | null): HrAttendanceSourceSystem 
 async function loadExistingHashesForPreview(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
+  table: "hr_attendance_raw_events" | "hr_attendance_daily_summaries",
   institutionId: string,
   hashes: string[],
 ) {
@@ -95,7 +109,7 @@ async function loadExistingHashesForPreview(
   for (let i = 0; i < unique.length; i += 200) {
     const chunk = unique.slice(i, i + 200);
     const { data, error } = await supabase
-      .from("hr_attendance_raw_events")
+      .from(table)
       .select("content_hash")
       .eq("institution_id", institutionId)
       .in("content_hash", chunk);
@@ -108,6 +122,43 @@ async function loadExistingHashesForPreview(
     }
   }
   return { existing, missing: false as const };
+}
+
+async function loadVendorCompanyMaps(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  institutionId: string,
+): Promise<{ maps: VendorCompanyMapLookup; missing: boolean }> {
+  const maps: VendorCompanyMapLookup = new Map();
+  const { data, error } = await supabase
+    .from("hr_attendance_vendor_company_maps")
+    .select("vendor_company_label, campus_id, mapping_status")
+    .eq("institution_id", institutionId);
+  if (error) {
+    if (isHrRelationMissing(error)) return { maps, missing: true };
+    throw new AppError("INTERNAL_ERROR", "Unable to load vendor company maps.");
+  }
+  for (const row of data ?? []) {
+    maps.set(String(row.vendor_company_label).trim().toLowerCase(), {
+      campusId: row.campus_id ? String(row.campus_id) : null,
+      mappingStatus: row.mapping_status as "UNREVIEWED" | "APPROVED" | "REJECTED",
+    });
+  }
+  return { maps, missing: false };
+}
+
+function dailyPreviewAsPunchPreview(
+  daily: HrDailySummaryImportPreview,
+): HrAttendanceImportPreview {
+  return {
+    format: "DAILY_SUMMARY",
+    sourceSystem: daily.sourceSystem,
+    rows: daily.punchRows,
+    acceptedCount: daily.punchRows.filter((row) => row.validationState === "ACCEPTED").length,
+    duplicateCount: daily.punchRows.filter((row) => row.validationState === "DUPLICATE").length,
+    unmatchedCount: daily.punchRows.filter((row) => row.validationState === "UNMATCHED").length,
+    invalidCount: daily.punchRows.filter((row) => row.validationState === "INVALID").length,
+  };
 }
 
 export async function previewHrAttendanceCsv(input: {
@@ -124,6 +175,75 @@ export async function previewHrAttendanceCsv(input: {
   const supabase = await createAuthenticatedServerClient();
   const codeMap = await listBiometricCodeMap();
   const sourceSystem = resolveSourceSystem(input.filename ?? null);
+  const format = detectAttendanceImportFormat(input.csvText);
+
+  if (format === "DAILY_SUMMARY") {
+    const companyLookup = await loadVendorCompanyMaps(supabase, institutionId);
+    let dailyPreview = previewDailySummaryImport({
+      sourceSystem,
+      csvText: input.csvText,
+      employeeCodeToId: codeMap,
+      companyMaps: companyLookup.maps,
+    });
+    const summaryHashes = dailyPreview.rows.map((row) => row.summaryContentHash).filter(Boolean);
+    const punchHashes = dailyPreview.punchRows.map((row) => row.contentHash).filter(Boolean);
+    const summaryHashLookup = await loadExistingHashesForPreview(
+      supabase,
+      "hr_attendance_daily_summaries",
+      institutionId,
+      summaryHashes,
+    );
+    if (summaryHashLookup.missing || companyLookup.missing) {
+      const summary = summarizeDailySummaryImportPreview(dailyPreview);
+      return {
+        status: "SCHEMA_NOT_APPLIED",
+        message:
+          "HR daily-summary schema migration is prepared but not applied. CSV preview ran in memory only; commit is unavailable.",
+        summary,
+        preview: dailyPreviewAsPunchPreview(dailyPreview),
+        dailyPreview,
+        filename: input.filename ?? null,
+      };
+    }
+    dailyPreview = applyExistingDailySummaryHashDuplicates(
+      dailyPreview,
+      summaryHashLookup.existing,
+    );
+    const punchHashLookup = await loadExistingHashesForPreview(
+      supabase,
+      "hr_attendance_raw_events",
+      institutionId,
+      punchHashes,
+    );
+    if (!punchHashLookup.missing && punchHashLookup.existing.size > 0) {
+      dailyPreview = {
+        ...dailyPreview,
+        punchRows: dailyPreview.punchRows.map((row) => {
+          if (row.validationState !== "ACCEPTED" || !row.contentHash) return row;
+          if (!punchHashLookup.existing.has(row.contentHash)) return row;
+          return {
+            ...row,
+            validationState: "DUPLICATE" as const,
+            validationMessage: "Duplicate of an existing stored punch",
+          };
+        }),
+      };
+      dailyPreview = {
+        ...dailyPreview,
+        extractablePunchCount: dailyPreview.punchRows.filter(
+          (row) => row.validationState === "ACCEPTED",
+        ).length,
+      };
+    }
+    return {
+      status: "READY",
+      summary: summarizeDailySummaryImportPreview(dailyPreview),
+      preview: dailyPreviewAsPunchPreview(dailyPreview),
+      dailyPreview,
+      filename: input.filename ?? null,
+    };
+  }
+
   let preview = previewAttendanceImport({
     sourceSystem,
     csvText: input.csvText,
@@ -131,7 +251,12 @@ export async function previewHrAttendanceCsv(input: {
   });
 
   const hashes = preview.rows.map((row) => row.contentHash).filter(Boolean);
-  const hashLookup = await loadExistingHashesForPreview(supabase, institutionId, hashes);
+  const hashLookup = await loadExistingHashesForPreview(
+    supabase,
+    "hr_attendance_raw_events",
+    institutionId,
+    hashes,
+  );
   if (hashLookup.missing) {
     return {
       status: "SCHEMA_NOT_APPLIED",
@@ -139,6 +264,7 @@ export async function previewHrAttendanceCsv(input: {
         "HR schema migration is prepared but not applied. CSV preview ran in memory only; commit is unavailable.",
       summary: summarizeAttendanceImportPreview(preview),
       preview,
+      dailyPreview: null,
       filename: input.filename ?? null,
     };
   }
@@ -147,6 +273,7 @@ export async function previewHrAttendanceCsv(input: {
     status: "READY",
     summary: summarizeAttendanceImportPreview(preview),
     preview,
+    dailyPreview: null,
     filename: input.filename ?? null,
   };
 }
@@ -187,6 +314,7 @@ export async function commitHrAttendanceCsv(input: {
 
   const preview = previewResult.preview;
   const summary = previewResult.summary;
+  const dailyPreview = previewResult.dailyPreview ?? null;
   if (summary.importableRecords < 1) {
     return {
       status: "NOTHING_TO_IMPORT",
@@ -196,19 +324,27 @@ export async function commitHrAttendanceCsv(input: {
   }
 
   const supabase = await createAuthenticatedServerClient();
+  const importFormat = summary.format ?? (dailyPreview ? "DAILY_SUMMARY" : "RAW_PUNCH");
   const { data: batch, error: batchError } = await supabase
     .from("hr_attendance_import_batches")
     .insert({
       institution_id: institutionId,
-      source_system: preview.sourceSystem,
+      source_system: preview?.sourceSystem ?? dailyPreview?.sourceSystem ?? "ESSL_CSV",
+      import_format: importFormat,
       original_filename: input.filename ?? null,
       status: "PREVIEWED",
       row_count: summary.totalRecords,
       accepted_count: summary.importableRecords,
       duplicate_count: summary.duplicateRecords,
       unmatched_count: summary.unmatchedEmployeeCodes,
-      invalid_count: preview.invalidCount,
-      notes: "GSA CSV attendance import",
+      invalid_count: preview?.invalidCount ?? dailyPreview?.invalidCount ?? 0,
+      reporting_period_start: summary.dateRange?.from ?? dailyPreview?.reportingPeriod?.from ?? null,
+      reporting_period_end: summary.dateRange?.to ?? dailyPreview?.reportingPeriod?.to ?? null,
+      preview_metrics: summary,
+      notes:
+        importFormat === "DAILY_SUMMARY"
+          ? "GSA eSSL daily-summary CSV import (vendor status preserved; not payroll-authoritative)"
+          : "GSA CSV attendance import",
     })
     .select("id")
     .single();
@@ -224,14 +360,209 @@ export async function commitHrAttendanceCsv(input: {
     throw new AppError("INTERNAL_ERROR", "Unable to create attendance import batch.");
   }
 
+  let insertedCount = 0;
+
+  if (importFormat === "DAILY_SUMMARY" && dailyPreview) {
+    const sourceInserts = buildSourceRowInserts({
+      institutionId,
+      importBatchId: batch.id,
+      rows: dailyPreview.rows,
+    });
+    const sourceRowIdByHash = new Map<string, string>();
+    for (let i = 0; i < sourceInserts.length; i += 100) {
+      const chunk = sourceInserts.slice(i, i + 100);
+      const { data, error } = await supabase
+        .from("hr_attendance_source_rows")
+        .upsert(chunk, {
+          onConflict: "institution_id,content_hash",
+          ignoreDuplicates: false,
+        })
+        .select("id, content_hash");
+      if (error) {
+        if (isHrRelationMissing(error)) {
+          return {
+            status: "SCHEMA_NOT_APPLIED",
+            message: "HR daily-summary schema is not applied on this database.",
+            summary,
+          };
+        }
+        // Idempotent fallback: select existing hashes then insert missing.
+        for (const row of chunk) {
+          const existing = await supabase
+            .from("hr_attendance_source_rows")
+            .select("id, content_hash")
+            .eq("institution_id", institutionId)
+            .eq("content_hash", row.content_hash)
+            .maybeSingle();
+          if (existing.data?.id) {
+            sourceRowIdByHash.set(String(existing.data.content_hash), String(existing.data.id));
+            continue;
+          }
+          const single = await supabase
+            .from("hr_attendance_source_rows")
+            .insert(row)
+            .select("id, content_hash")
+            .single();
+          if (single.error) {
+            if (String(single.error.code) === "23505") continue;
+            throw new AppError("INTERNAL_ERROR", "Unable to persist attendance source rows.");
+          }
+          sourceRowIdByHash.set(String(single.data.content_hash), String(single.data.id));
+        }
+        continue;
+      }
+      for (const row of data ?? []) {
+        sourceRowIdByHash.set(String(row.content_hash), String(row.id));
+      }
+    }
+
+    const summaryInserts = buildDailySummaryInserts({
+      institutionId,
+      importBatchId: batch.id,
+      rows: dailyPreview.rows,
+      sourceRowIdByHash,
+      reportingPeriod: dailyPreview.reportingPeriod,
+    });
+    const summaryIdByHash = new Map<string, string>();
+    for (let i = 0; i < summaryInserts.length; i += 100) {
+      const chunk = summaryInserts.slice(i, i + 100);
+      const { data, error } = await supabase
+        .from("hr_attendance_daily_summaries")
+        .upsert(chunk, {
+          onConflict: "institution_id,content_hash",
+          ignoreDuplicates: false,
+        })
+        .select("id, content_hash");
+      if (error) {
+        for (const row of chunk) {
+          const existing = await supabase
+            .from("hr_attendance_daily_summaries")
+            .select("id, content_hash")
+            .eq("institution_id", institutionId)
+            .eq("content_hash", row.content_hash)
+            .maybeSingle();
+          if (existing.data?.id) {
+            summaryIdByHash.set(String(existing.data.content_hash), String(existing.data.id));
+            continue;
+          }
+          const single = await supabase
+            .from("hr_attendance_daily_summaries")
+            .insert(row)
+            .select("id, content_hash")
+            .single();
+          if (single.error) {
+            if (String(single.error.code) === "23505") continue;
+            throw new AppError("INTERNAL_ERROR", "Unable to persist daily attendance summaries.");
+          }
+          summaryIdByHash.set(String(single.data.content_hash), String(single.data.id));
+          insertedCount += 1;
+        }
+        continue;
+      }
+      for (const row of data ?? []) {
+        summaryIdByHash.set(String(row.content_hash), String(row.id));
+        insertedCount += 1;
+      }
+    }
+
+    const punchInserts = buildExtractedPunchInserts({
+      institutionId,
+      importBatchId: batch.id,
+      sourceSystem: dailyPreview.sourceSystem,
+      rows: dailyPreview.rows,
+      summaryIdByHash,
+    });
+    let punchInserted = 0;
+    for (let i = 0; i < punchInserts.length; i += 200) {
+      const chunk = punchInserts.slice(i, i + 200);
+      const { data, error } = await supabase
+        .from("hr_attendance_raw_events")
+        .upsert(chunk, {
+          onConflict: "institution_id,content_hash",
+          ignoreDuplicates: true,
+        })
+        .select("id");
+      if (error) {
+        if (String(error.code) === "23505" || /duplicate|unique/i.test(error.message)) {
+          for (const row of chunk) {
+            const single = await supabase.from("hr_attendance_raw_events").insert(row).select("id");
+            if (!single.error) punchInserted += single.data?.length ?? 0;
+            else if (
+              String(single.error.code) !== "23505" &&
+              !/duplicate|unique/i.test(single.error.message)
+            ) {
+              throw new AppError("INTERNAL_ERROR", "Unable to persist extracted punch events.");
+            }
+          }
+          continue;
+        }
+        throw new AppError("INTERNAL_ERROR", "Unable to persist extracted punch events.");
+      }
+      punchInserted += data?.length ?? 0;
+    }
+
+    const committedAt = new Date().toISOString();
+    await supabase
+      .from("hr_attendance_import_batches")
+      .update({
+        status: "COMMITTED",
+        accepted_count: insertedCount,
+        committed_by: session.user.id,
+        committed_at: committedAt,
+        updated_at: committedAt,
+        preview_metrics: {
+          ...summary,
+          insertedDailySummaries: insertedCount,
+          insertedExtractedPunches: punchInserted,
+        },
+      })
+      .eq("id", batch.id)
+      .eq("institution_id", institutionId);
+
+    await supabase.from("hr_audit_events").insert({
+      institution_id: institutionId,
+      actor_user_id: session.user.id,
+      action: "HR_ATTENDANCE_DAILY_SUMMARY_CSV_IMPORT_COMMITTED",
+      entity_type: "hr_attendance_import_batches",
+      entity_id: batch.id,
+      summary: `Committed eSSL daily-summary CSV (${insertedCount} summary row(s), ${punchInserted} verified punch(es)). Vendor status is not payroll-authoritative.`,
+      metadata: {
+        filename: input.filename ?? null,
+        summary,
+        insertedCount,
+        punchInserted,
+        sourceSystem: dailyPreview.sourceSystem,
+        importFormat,
+      },
+    });
+
+    return {
+      status: "COMMITTED",
+      message: `Imported ${insertedCount} daily summary row(s) and ${punchInserted} verified punch(es). Absent/WeeklyOff were not converted to punches. Duplicates skipped. Vendor status is preserved for review only — not used for payroll.`,
+      batchId: batch.id,
+      insertedCount,
+      summary,
+    };
+  }
+
+  if (!preview) {
+    return {
+      status: "ERROR",
+      message: "Attendance preview missing for raw-punch commit.",
+      summary,
+    };
+  }
+
   const inserts = buildAttendanceRawEventInserts({
     institutionId,
     importBatchId: batch.id,
     sourceSystem: preview.sourceSystem,
     rows: preview.rows,
-  });
+  }).map((row) => ({
+    ...row,
+    extraction_method: "VENDOR_RAW_PUNCH" as const,
+  }));
 
-  let insertedCount = 0;
   for (let i = 0; i < inserts.length; i += 200) {
     const chunk = inserts.slice(i, i + 200);
     const { data, error } = await supabase
@@ -283,6 +614,7 @@ export async function commitHrAttendanceCsv(input: {
       summary,
       insertedCount,
       sourceSystem: preview.sourceSystem,
+      importFormat: "RAW_PUNCH",
     },
   });
 
@@ -298,6 +630,8 @@ export async function commitHrAttendanceCsv(input: {
 export async function listHrAttendanceDashboard(input?: {
   q?: string;
   department?: string;
+  campus?: string;
+  employeeId?: string;
   dateFrom?: string;
   dateTo?: string;
   page?: number;
@@ -339,6 +673,7 @@ export async function listHrAttendanceDashboard(input?: {
         total: 0,
         totalPages: 1,
         departments: [],
+        campuses: [],
       };
     }
     return {
@@ -350,6 +685,7 @@ export async function listHrAttendanceDashboard(input?: {
       total: 0,
       totalPages: 1,
       departments: [],
+      campuses: [],
     };
   }
 
@@ -422,12 +758,17 @@ export async function listHrAttendanceDashboard(input?: {
   const filtered = filterAttendanceDayRows(dayRows, {
     q: input?.q,
     department: input?.department,
+    campus: input?.campus,
+    employeeId: input?.employeeId,
     dateFrom: input?.dateFrom,
     dateTo: input?.dateTo,
   });
   const page = paginateRows(filtered, input?.page ?? 1, input?.pageSize ?? 20);
   const departmentOptions = [
     ...new Set(dayRows.map((row) => row.departmentName).filter(Boolean) as string[]),
+  ].sort((a, b) => a.localeCompare(b));
+  const campusOptions = [
+    ...new Set(dayRows.map((row) => row.campusName).filter(Boolean) as string[]),
   ].sort((a, b) => a.localeCompare(b));
 
   return {
@@ -438,6 +779,7 @@ export async function listHrAttendanceDashboard(input?: {
     total: page.total,
     totalPages: page.totalPages,
     departments: departmentOptions,
+    campuses: campusOptions,
   };
 }
 
@@ -496,6 +838,8 @@ export async function listHrEmployeePunchHistory(input: {
 export async function exportHrAttendanceDashboardCsv(input?: {
   q?: string;
   department?: string;
+  campus?: string;
+  employeeId?: string;
   dateFrom?: string;
   dateTo?: string;
 }): Promise<{ status: "READY" | "SCHEMA_NOT_APPLIED" | "ERROR"; csv?: string; message?: string }> {

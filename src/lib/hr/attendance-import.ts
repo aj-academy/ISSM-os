@@ -23,6 +23,7 @@ export type HrAttendanceImportRow = {
 };
 
 export type HrAttendanceImportPreview = {
+  format?: "RAW_PUNCH" | "DAILY_SUMMARY";
   sourceSystem: HrAttendanceSourceSystem;
   rows: HrAttendanceImportRow[];
   acceptedCount: number;
@@ -32,12 +33,22 @@ export type HrAttendanceImportPreview = {
 };
 
 export type HrAttendanceImportSummary = {
+  format?: "RAW_PUNCH" | "DAILY_SUMMARY";
   totalRecords: number;
   validRecords: number;
   duplicateRecords: number;
   unmatchedEmployeeCodes: number;
   invalidTimestamps: number;
   importableRecords: number;
+  /** Daily-summary format preview metrics (absent for raw-punch CSV). */
+  dailySummaries?: number;
+  extractablePunches?: number;
+  ambiguousEvents?: number;
+  missingOutRecords?: number;
+  invalidStatuses?: number;
+  uniqueEmployees?: number;
+  companyLabels?: string[];
+  dateRange?: { from: string; to: string } | null;
 };
 
 export function summarizeAttendanceImportPreview(
@@ -51,6 +62,7 @@ export function summarizeAttendanceImportPreview(
         (!row.punchedAt && Boolean(row.vendorEmployeeCode))),
   ).length;
   return {
+    format: preview.format ?? "RAW_PUNCH",
     totalRecords: preview.rows.length,
     validRecords: preview.acceptedCount,
     duplicateRecords: preview.duplicateCount,
@@ -78,6 +90,7 @@ export function applyExistingHashDuplicates(
     };
   });
   return {
+    format: preview.format ?? "RAW_PUNCH",
     sourceSystem: preview.sourceSystem,
     rows,
     acceptedCount: rows.filter((row) => row.validationState === "ACCEPTED").length,
@@ -229,14 +242,15 @@ export function previewAttendanceImport(opts: {
 }): HrAttendanceImportPreview {
   const table = parseCsvText(opts.csvText);
   if (table.length < 2) {
-    return {
-      sourceSystem: opts.sourceSystem,
-      rows: [],
-      acceptedCount: 0,
-      duplicateCount: 0,
-      unmatchedCount: 0,
-      invalidCount: 1,
-    };
+  return {
+    format: "RAW_PUNCH",
+    sourceSystem: opts.sourceSystem,
+    rows: [],
+    acceptedCount: 0,
+    duplicateCount: 0,
+    unmatchedCount: 0,
+    invalidCount: 1,
+  };
   }
 
   const [headerRow, ...dataRows] = table;
@@ -246,6 +260,7 @@ export function previewAttendanceImport(opts: {
 
   if (columnMap.vendorEmployeeCode == null || columnMap.punchedAtRaw == null) {
     return {
+      format: "RAW_PUNCH",
       sourceSystem: opts.sourceSystem,
       rows: [
         {
@@ -367,6 +382,7 @@ export function previewAttendanceImport(opts: {
   });
 
   return {
+    format: "RAW_PUNCH",
     sourceSystem: opts.sourceSystem,
     rows,
     acceptedCount: rows.filter((row) => row.validationState === "ACCEPTED").length,

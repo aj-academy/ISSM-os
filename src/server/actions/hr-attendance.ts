@@ -5,6 +5,7 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import type { HrAttendanceImportPreview } from "@/lib/hr/attendance-import";
 import type { HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
+import type { HrDailySummaryImportPreview } from "@/lib/hr/essl-daily-summary-import";
 import type { HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
 import {
   commitHrAttendanceCsv,
@@ -23,6 +24,7 @@ export type HrAttendanceActionResult =
       message: string;
       summary?: HrAttendanceImportSummary;
       preview?: HrAttendanceImportPreview | null;
+      dailyPreview?: HrDailySummaryImportPreview | null;
       batchId?: string;
       insertedCount?: number;
       csv?: string;
@@ -32,6 +34,7 @@ export type HrAttendanceActionResult =
       total?: number;
       totalPages?: number;
       departments?: string[];
+      campuses?: string[];
       history?: HrPunchHistoryItem[];
       schemaStatus?: string;
     }
@@ -61,6 +64,7 @@ export async function previewHrAttendanceCsvAction(input: {
           : "Attendance CSV preview ready.",
       summary: result.summary,
       preview: result.preview,
+      dailyPreview: result.dailyPreview ?? null,
       schemaStatus: result.status,
     };
   } catch (error) {
@@ -94,6 +98,8 @@ export async function commitHrAttendanceCsvAction(input: {
 export async function listHrAttendanceDashboardAction(input?: {
   q?: string;
   department?: string;
+  campus?: string;
+  employeeId?: string;
   dateFrom?: string;
   dateTo?: string;
   page?: number;
@@ -110,6 +116,7 @@ export async function listHrAttendanceDashboardAction(input?: {
       total: result.total,
       totalPages: result.totalPages,
       departments: result.departments,
+      campuses: result.campuses,
       schemaStatus: result.status,
     };
   } catch (error) {
@@ -120,6 +127,8 @@ export async function listHrAttendanceDashboardAction(input?: {
 export async function exportHrAttendanceDashboardCsvAction(input?: {
   q?: string;
   department?: string;
+  campus?: string;
+  employeeId?: string;
   dateFrom?: string;
   dateTo?: string;
 }): Promise<HrAttendanceActionResult> {

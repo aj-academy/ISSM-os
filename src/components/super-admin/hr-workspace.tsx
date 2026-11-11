@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import type { HrEmployeeListItem, HrSchemaStatus } from "@/server/services/hr/employees";
 import type { EsslProviderConfig } from "@/lib/hr/essl-provider";
 import type { HrAttendanceImportPreview, HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
+import type { HrDailySummaryImportPreview } from "@/lib/hr/essl-daily-summary-import";
 import type { HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
 import type { HrPunchHistoryItem } from "@/server/services/hr/attendance";
 import {
@@ -63,12 +64,14 @@ export function SuperAdminHrWorkspace({
     total: number;
     totalPages: number;
     departments: string[];
+    campuses?: string[];
     message?: string;
   };
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("ALL");
   const [preview, setPreview] = useState<HrAttendanceImportPreview | null>(null);
+  const [dailyPreview, setDailyPreview] = useState<HrDailySummaryImportPreview | null>(null);
   const [summary, setSummary] = useState<HrAttendanceImportSummary | null>(null);
   const [pendingCsvText, setPendingCsvText] = useState<string | null>(null);
   const [pendingFilename, setPendingFilename] = useState<string | null>(null);
@@ -77,6 +80,8 @@ export function SuperAdminHrWorkspace({
 
   const [attQ, setAttQ] = useState("");
   const [attDepartment, setAttDepartment] = useState("ALL");
+  const [attCampus, setAttCampus] = useState("ALL");
+  const [attEmployeeId, setAttEmployeeId] = useState("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [attPage, setAttPage] = useState(initialAttendance.page);
@@ -84,6 +89,7 @@ export function SuperAdminHrWorkspace({
   const [attTotal, setAttTotal] = useState(initialAttendance.total);
   const [attTotalPages, setAttTotalPages] = useState(initialAttendance.totalPages);
   const [attDepartments, setAttDepartments] = useState(initialAttendance.departments);
+  const [attCampuses, setAttCampuses] = useState(initialAttendance.campuses ?? []);
   const [attNote, setAttNote] = useState(initialAttendance.message ?? null);
   const [historyEmployeeId, setHistoryEmployeeId] = useState<string | null>(null);
   const [historyItems, setHistoryItems] = useState<HrPunchHistoryItem[]>([]);
@@ -113,6 +119,8 @@ export function SuperAdminHrWorkspace({
       const result = await listHrAttendanceDashboardAction({
         q: attQ,
         department: attDepartment,
+        campus: attCampus,
+        employeeId: attEmployeeId !== "ALL" ? attEmployeeId : undefined,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,
         page: nextPage,
@@ -127,6 +135,7 @@ export function SuperAdminHrWorkspace({
       setAttTotal(result.total ?? 0);
       setAttTotalPages(result.totalPages ?? 1);
       setAttDepartments(result.departments ?? []);
+      setAttCampuses(result.campuses ?? []);
       setAttNote(result.message ?? null);
     });
   }
@@ -134,6 +143,7 @@ export function SuperAdminHrWorkspace({
   function onFileSelected(file: File | null) {
     setImportNote(null);
     setPreview(null);
+    setDailyPreview(null);
     setSummary(null);
     setPendingCsvText(null);
     setPendingFilename(null);
@@ -160,11 +170,14 @@ export function SuperAdminHrWorkspace({
       setPendingCsvText(text);
       setPendingFilename(file.name);
       setPreview(result.preview ?? null);
+      setDailyPreview(result.dailyPreview ?? null);
       setSummary(result.summary ?? null);
       setImportNote(
         result.schemaStatus === "SCHEMA_NOT_APPLIED"
           ? result.message
-          : "Preview ready. Confirm import only for authorized synthetic/test data. No Production writes.",
+          : result.summary?.format === "DAILY_SUMMARY"
+            ? "Daily-summary preview ready. Vendor status is preserved for review only and is not payroll-authoritative. Confirm import only for authorized synthetic/test data."
+            : "Preview ready. Confirm import only for authorized synthetic/test data. No Production writes.",
       );
     });
   }
@@ -180,6 +193,7 @@ export function SuperAdminHrWorkspace({
       setImportNote(result.message);
       if (result.ok && result.schemaStatus === "COMMITTED") {
         setPreview(null);
+        setDailyPreview(null);
         setSummary(null);
         setPendingCsvText(null);
         setPendingFilename(null);
@@ -193,6 +207,8 @@ export function SuperAdminHrWorkspace({
       const result = await exportHrAttendanceDashboardCsvAction({
         q: attQ,
         department: attDepartment,
+        campus: attCampus,
+        employeeId: attEmployeeId !== "ALL" ? attEmployeeId : undefined,
         dateFrom: dateFrom || undefined,
         dateTo: dateTo || undefined,
       });
@@ -331,8 +347,9 @@ export function SuperAdminHrWorkspace({
       <section className="rounded border border-[var(--issm-line)] bg-white p-4">
         <h2 className="text-base font-semibold text-[var(--issm-ink)]">Attendance CSV import</h2>
         <p className="mt-1 text-sm text-[var(--issm-muted)]">
-          Secure server-side validation, preview, and confirmed import into append-only punch storage.
-          Do not import Production salary files or unverified personal exports.
+          Secure server-side validation for raw-punch CSV and eSSL daily-summary CSV (Punch Records).
+          Vendor status is preserved for review and is never used directly for payroll. Do not import
+          Production salary files or unverified personal exports.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <input
@@ -347,6 +364,10 @@ export function SuperAdminHrWorkspace({
         {summary ? (
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+              <dt className="text-[var(--issm-muted)]">Format</dt>
+              <dd className="font-semibold">{summary.format ?? "RAW_PUNCH"}</dd>
+            </div>
+            <div className="rounded border border-[var(--issm-line)] px-3 py-2">
               <dt className="text-[var(--issm-muted)]">Total records</dt>
               <dd className="font-semibold">{summary.totalRecords}</dd>
             </div>
@@ -356,6 +377,44 @@ export function SuperAdminHrWorkspace({
                 {summary.validRecords} / {summary.importableRecords}
               </dd>
             </div>
+            {summary.format === "DAILY_SUMMARY" ? (
+              <>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Daily summaries</dt>
+                  <dd className="font-semibold">{summary.dailySummaries ?? 0}</dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Extractable punches</dt>
+                  <dd className="font-semibold">{summary.extractablePunches ?? 0}</dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Ambiguous events</dt>
+                  <dd className="font-semibold">{summary.ambiguousEvents ?? 0}</dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Missing OUT records</dt>
+                  <dd className="font-semibold">{summary.missingOutRecords ?? 0}</dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Invalid statuses</dt>
+                  <dd className="font-semibold">{summary.invalidStatuses ?? 0}</dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Company labels</dt>
+                  <dd className="font-semibold">
+                    {(summary.companyLabels ?? []).join(", ") || "—"}
+                  </dd>
+                </div>
+                <div className="rounded border border-[var(--issm-line)] px-3 py-2">
+                  <dt className="text-[var(--issm-muted)]">Date range</dt>
+                  <dd className="font-semibold">
+                    {summary.dateRange
+                      ? `${summary.dateRange.from} → ${summary.dateRange.to}`
+                      : "—"}
+                  </dd>
+                </div>
+              </>
+            ) : null}
             <div className="rounded border border-[var(--issm-line)] px-3 py-2">
               <dt className="text-[var(--issm-muted)]">Duplicates</dt>
               <dd className="font-semibold">{summary.duplicateRecords}</dd>
@@ -370,8 +429,52 @@ export function SuperAdminHrWorkspace({
             </div>
           </dl>
         ) : null}
+        {dailyPreview ? (
+          <div className="mt-3 space-y-2 text-sm">
+            <p className="font-medium text-[var(--issm-ink)]">Daily summary rows (first 50)</p>
+            <div className="issm-table-wrap min-w-0 max-w-full">
+              <table className="w-full min-w-[960px] text-sm">
+                <thead>
+                  <tr>
+                    <th className="px-3 py-2 text-left">Line</th>
+                    <th className="px-3 py-2 text-left">Code</th>
+                    <th className="px-3 py-2 text-left">Date</th>
+                    <th className="px-3 py-2 text-left">Vendor status</th>
+                    <th className="px-3 py-2 text-left">Company</th>
+                    <th className="px-3 py-2 text-left">Punches</th>
+                    <th className="px-3 py-2 text-left">State</th>
+                    <th className="px-3 py-2 text-left">Flags</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dailyPreview.rows.slice(0, 50).map((row) => (
+                    <tr
+                      key={`${row.lineNumber}-${row.summaryContentHash}`}
+                      className="border-t border-[var(--issm-line)]"
+                    >
+                      <td className="px-3 py-2">{row.lineNumber}</td>
+                      <td className="px-3 py-2">{row.vendorEmployeeCode || "—"}</td>
+                      <td className="px-3 py-2">{row.attendanceDate ?? row.attendanceDateRaw}</td>
+                      <td className="px-3 py-2">{row.vendorStatus || "—"}</td>
+                      <td className="px-3 py-2">
+                        {row.vendorCompany || "—"}
+                        {row.companyMappingStatus !== "APPROVED" ? " (unmapped)" : ""}
+                      </td>
+                      <td className="px-3 py-2">{row.extractablePunches.length}</td>
+                      <td className="px-3 py-2">{row.validationState}</td>
+                      <td className="px-3 py-2">{row.reviewFlags.join(", ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
         {preview ? (
           <div className="mt-3 space-y-2 text-sm">
+            <p className="font-medium text-[var(--issm-ink)]">
+              {dailyPreview ? "Extractable verified punches (first 50)" : "Punch rows (first 50)"}
+            </p>
             <div className="issm-table-wrap min-w-0 max-w-full">
               <table className="w-full min-w-[720px] text-sm">
                 <thead>
@@ -435,6 +538,32 @@ export function SuperAdminHrWorkspace({
               {attDepartments.map((name) => (
                 <option key={name} value={name}>
                   {name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={attCampus}
+              onChange={(event) => setAttCampus(event.target.value)}
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              aria-label="Campus filter"
+            >
+              <option value="ALL">All campuses</option>
+              {attCampuses.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={attEmployeeId}
+              onChange={(event) => setAttEmployeeId(event.target.value)}
+              className="h-9 rounded border border-[var(--issm-line)] px-3 text-sm"
+              aria-label="Employee filter"
+            >
+              <option value="ALL">All employees</option>
+              {employees.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.fullName} ({row.employeeCode})
                 </option>
               ))}
             </select>
