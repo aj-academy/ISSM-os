@@ -1,6 +1,11 @@
 import "server-only";
 
-import { parseGoogleAdsLeadPayload } from "@/lib/admissions/google-ads-payload";
+import {
+  buildGoogleAdsReceiptRef,
+  googleAdsAttributionMetadata,
+  parseGoogleAdsLeadPayload,
+  resolveGoogleAdsFormOrCampaign,
+} from "@/lib/admissions/google-ads-payload";
 import {
   defaultSourceForProvider,
   loadFieldMappingsForIntake,
@@ -72,7 +77,12 @@ export async function processGoogleAdsLeadForm(input: {
     return { accepted: false, status: 400, error: parsed.reason };
   }
 
-  const formOrCampaign = parsed.campaignId ?? parsed.formId ?? parsed.mapped.formOrCampaign ?? null;
+  const receiptRef = buildGoogleAdsReceiptRef(parsed);
+  const formOrCampaign = resolveGoogleAdsFormOrCampaign({
+    campaignId: parsed.campaignId,
+    formId: parsed.formId,
+    mapped: parsed.mapped.formOrCampaign,
+  });
   const result = await processAdmissionLeadIntake({
     institutionId: input.institutionId,
     provider: "GOOGLE_ADS_LEAD_FORMS",
@@ -92,14 +102,8 @@ export async function processGoogleAdsLeadForm(input: {
     enquirySummary: parsed.mapped.enquirySummary,
     receivedAt: parseSubmitTime(parsed.submittedAt) ?? new Date().toISOString(),
     isTest: parsed.isTest,
-    receiptRef: {
-      lead_id: parsed.leadId,
-      form_id: parsed.formId,
-      campaign_id: parsed.campaignId,
-      adgroup_id: parsed.adGroupId,
-      creative_id: parsed.creativeId,
-      gcl_id: parsed.gclId,
-    },
+    receiptRef,
+    metadata: googleAdsAttributionMetadata(receiptRef),
   });
 
   return {
