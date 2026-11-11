@@ -731,11 +731,8 @@ try {
     "WHATSAPP_LIVE_ENABLED=" + (effects.live.whatsapp_live_enabled === 0 ? "FALSE" : "TRUE"),
   );
 
-  const ledgerAfter = await ledgerVersions();
-  const ledgerCount = ledgerAfter
-    ? [...ledgerAfter.versions].filter((v) => v === ver).length
-    : 0;
-  // Set size is unique; also count rows for exact-once
+  await ledgerVersions();
+  // Count rows for exact-once ledger presence
   const exactOnce = await client.query(
     `select count(*)::int as c from supabase_migrations.schema_migrations where version::text = $1`,
     [ver],
