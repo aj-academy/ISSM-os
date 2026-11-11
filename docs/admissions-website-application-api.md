@@ -43,6 +43,19 @@ Exactly one OPEN offering must be resolved. Resolution order:
 editor (Admissions → Integrations → Website API). `offering_id` is always read from the
 payload as-is.
 
+## Application.php field aliases
+
+The public issm.in form `Application.php` posts to `/applicationprocess.php` with:
+
+`firstname`, `admlstname`, `Admemail`, `admMblNumber`, `gender`, `degree`, `col_Univ`, `Admaddress`, `location`, `location2`
+
+Default mappings accept the identity aliases (`firstname` / `admlstname` / `Admemail` / `admMblNumber`).  
+`location2` values (`Malaysia`, `Alagappa`) are **not** auto-mapped to programme/offering codes — configure Hub maps or the PHP application bridge config.
+
+This flow must use the **Application** API. Do not treat it as a generic Website Lead unless product explicitly approves dual-write rules.
+
+Install-ready sample bridge: `integrations/php-issm-application-bridge/` (not installed on the live site).
+
 ## Sample payloads
 
 Preferred (`offering_id`):

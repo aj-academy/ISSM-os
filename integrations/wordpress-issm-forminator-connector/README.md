@@ -4,12 +4,20 @@ Install-ready WordPress plugin that forwards **Forminator** enquiry submissions 
 
 ## Observed issm.in forms (public inspection 2026-11-11)
 
-| Page | Forminator ID | Fields |
-| --- | --- | --- |
-| Home popup / Download Brochure CTA | `2313` | `name-1`, `email-1`, `phone-2`, `select-1` (MBA value `one`), consent `checkbox-1[]` |
-| `/enquiry-form/` | `2255` | `name-1`, `email-1`, `phone-1`, `textarea-1`, reCAPTCHA |
+| Page | Forminator ID | CRM enquiry_type | Fields |
+| --- | --- | --- | --- |
+| Home popup | `2313` | `home_enquiry` (lead) | `name-1`, `email-1`, `phone-2`, `select-1` (MBA value `one`), consent `checkbox-1[]` |
+| `/enquiry-form/` (“Download Admission Brochure”) | `2255` | `brochure_request` (lead) | `name-1`, `email-1`, `phone-1`, `textarea-1`, reCAPTCHA |
 
 No live ISSM API call was present in public page HTML/JS at inspection time.
+
+## Not covered by this Forminator connector
+
+| Source | Why |
+| --- | --- |
+| `Application.php` → `applicationprocess.php` | Custom PHP formal application — use `integrations/php-issm-application-bridge/` + Application API |
+| `registeredapplicantlist.php` / `getintouch_copy.php` / `broucher_entry_list.php` | Login-walled **admin list pages**, not submit endpoints; writers unverified without PHP source |
+| Historical rows already in those PHP lists | Needs authorized one-time import after schema confirmation |
 
 ## Install (WordPress admin required)
 

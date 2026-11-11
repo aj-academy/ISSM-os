@@ -56,6 +56,15 @@ final class ISSM_FC_Mapper
             self::stable_token($form_id, $by_name, $extra)
         );
 
+        // Observed issm.in forms: 2313 = home enquiry; 2255 = brochure download page.
+        // These remain CRM leads — never formal applications.
+        $enquiry_type = 'website_enquiry';
+        if ($form_id === 2255) {
+            $enquiry_type = 'brochure_request';
+        } elseif ($form_id === 2313) {
+            $enquiry_type = 'home_enquiry';
+        }
+
         $payload = [
             'request_id' => $request_id,
             'full_name' => $by_name['name-1'] ?? ($by_name['name'] ?? ''),
@@ -68,7 +77,7 @@ final class ISSM_FC_Mapper
             'landing_page' => $landing,
             'referrer' => $referrer,
             'submitted_at' => gmdate('c'),
-            'enquiry_type' => 'website_enquiry',
+            'enquiry_type' => $enquiry_type,
         ];
 
         if ($consent_given !== null) {
