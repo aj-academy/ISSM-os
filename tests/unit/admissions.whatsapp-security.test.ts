@@ -145,8 +145,25 @@ describe("WhatsApp security policy (W1)", () => {
     expect(migration).toContain("force row level security");
     expect(migration).toContain("admissions_cancel_pending_whatsapp_jobs");
     expect(migration).toContain("grant execute on function public.admissions_cancel_pending_whatsapp_jobs");
+    expect(migration).toContain("grant select, insert, update on table public.admission_whatsapp_consent to service_role");
     expect(migration).toContain("to service_role");
     expect(migration).not.toMatch(/drop table if exists public\.admission_communication_jobs/i);
+    expect(migration).not.toMatch(/grant .+ on table public\.admission_whatsapp_consent to anon/i);
+  });
+
+  it("ships additive service_role channel/secret grants without opening secrets to staff JWT", () => {
+    const migration = read(
+      "supabase/migrations/20261111150000_admissions_communication_channel_service_grants.sql",
+    );
+    expect(migration).toContain("grant select on table public.admission_communication_channels to service_role");
+    expect(migration).toContain(
+      "grant select, insert, update on table public.admission_communication_channel_secrets",
+    );
+    expect(migration).toContain("to service_role");
+    expect(migration).not.toMatch(/\bgrant\b[\s\S]*?\bto\s+anon\b/i);
+    expect(migration).not.toMatch(/\bgrant\b[\s\S]*?\bto\s+authenticated\b/i);
+    expect(migration).not.toMatch(/disable row level security/i);
+    expect(migration).not.toMatch(/drop policy/i);
   });
 
   it("wires adapter and worker gates without placeholder Meta success", () => {

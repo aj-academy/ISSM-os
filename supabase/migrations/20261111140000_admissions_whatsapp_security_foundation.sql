@@ -94,6 +94,9 @@ create policy admission_whatsapp_consent_update
 -- No authenticated DELETE — opt-out is durable; service-role only for purge workflows.
 grant select, insert, update on table public.admission_whatsapp_consent to authenticated;
 
+-- Workers evaluate consent via service-role (bypasses RLS; still needs table GRANTs).
+grant select, insert, update on table public.admission_whatsapp_consent to service_role;
+
 comment on table public.admission_whatsapp_consent is
   'Durable WhatsApp consent/opt-out per lead. GRANTED required before outbound template sends.';
 
