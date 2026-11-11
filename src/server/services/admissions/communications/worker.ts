@@ -25,7 +25,20 @@ import {
   recipientKeyId,
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
-import { sendWhatsAppTemplate } from "@/server/services/admissions/communications/whatsapp";
+import {
+  WHATSAPP_CONVERSATION_ID_KEY,
+  WHATSAPP_SESSION_BODY_KEY,
+  WHATSAPP_SESSION_MEDIA_FILENAME_KEY,
+  WHATSAPP_SESSION_MEDIA_LINK_KEY,
+  WHATSAPP_SESSION_MEDIA_TYPE_KEY,
+} from "@/lib/admissions/communications/whatsapp-inbox-policy";
+import {
+  sendWhatsAppSessionMedia,
+  sendWhatsAppSessionText,
+  sendWhatsAppTemplate,
+} from "@/server/services/admissions/communications/whatsapp";
+import { persistWhatsAppOutboundMessage } from "@/server/services/admissions/communications/whatsapp-outbound-persist";
+import type { WhatsAppSessionMediaType } from "@/lib/admissions/communications/whatsapp-security";
 import {
   formatInterviewSchedule,
   interviewAccessInstruction,
@@ -59,8 +72,9 @@ async function failJob(
 
 async function loadTemplate(
   institutionId: string,
-  templateId: string,
+  templateId: string | null | undefined,
 ): Promise<AdmissionCommunicationTemplate | null> {
+  if (!templateId) return null;
   const service = createServiceRoleClient();
   const { data } = await service
     .from("admission_communication_templates")
@@ -109,6 +123,10 @@ async function resolveDeliveryAddress(
     const email = job.recipient_key.slice("custom:".length).trim();
     return email || null;
   }
+  if (job.recipient_key.startsWith("wa:")) {
+    const mobile = job.recipient_key.slice("wa:".length).trim();
+    return mobile || null;
+  }
   if (job.recipient_key.startsWith("lead:") && job.lead_id) {
     const { data: lead } = await service
       .from("admission_leads")
@@ -118,6 +136,16 @@ async function resolveDeliveryAddress(
       .maybeSingle();
     if (!lead) return null;
     return job.channel === "WHATSAPP" ? lead.mobile : lead.email;
+  }
+  // Inbox session jobs may use bare lead UUID as recipient_key.
+  if (job.channel === "WHATSAPP" && job.lead_id && !job.recipient_key.includes(":")) {
+    const { data: lead } = await service
+      .from("admission_leads")
+      .select("mobile")
+      .eq("id", job.lead_id)
+      .eq("institution_id", job.institution_id)
+      .maybeSingle();
+    return (lead?.mobile as string | null) ?? null;
   }
   const applicantId = recipientKeyId(job.recipient_key, "applicant");
   if (applicantId) {
@@ -131,6 +159,108 @@ async function resolveDeliveryAddress(
     return user?.email ?? null;
   }
   return null;
+}
+
+function isWhatsAppSessionJob(job: AdmissionCommunicationJobClaimed) {
+  const overrides = (job.variable_overrides ?? {}) as Record<string, string>;
+  return Boolean(
+    overrides[WHATSAPP_SESSION_BODY_KEY] || overrides[WHATSAPP_SESSION_MEDIA_LINK_KEY],
+  );
+}
+
+async function processWhatsAppSessionJob(
+  job: AdmissionCommunicationJobClaimed,
+  address: string,
+) {
+  const queue = createAdmissionCommunicationJobQueue();
+  const service = createServiceRoleClient();
+  const overrides = (job.variable_overrides ?? {}) as Record<string, string>;
+  const conversationId = overrides[WHATSAPP_CONVERSATION_ID_KEY] ?? null;
+
+  let windowExpires: string | null = null;
+  if (conversationId) {
+    const { data: conversation } = await service
+      .from("admission_whatsapp_conversations")
+      .select("service_window_expires_at, mobile_e164")
+      .eq("id", conversationId)
+      .eq("institution_id", job.institution_id)
+      .maybeSingle();
+    windowExpires = (conversation?.service_window_expires_at as string | null) ?? null;
+  }
+
+  const sessionBody = overrides[WHATSAPP_SESSION_BODY_KEY];
+  const mediaLink = overrides[WHATSAPP_SESSION_MEDIA_LINK_KEY];
+  let result;
+  if (mediaLink) {
+    const mediaType = (overrides[WHATSAPP_SESSION_MEDIA_TYPE_KEY] ??
+      "document") as WhatsAppSessionMediaType;
+    result = await sendWhatsAppSessionMedia({
+      institutionId: job.institution_id,
+      to: address,
+      mediaType,
+      link: mediaLink,
+      filename: overrides[WHATSAPP_SESSION_MEDIA_FILENAME_KEY] ?? null,
+      leadId: job.lead_id,
+      customerServiceWindowExpiresAt: windowExpires,
+    });
+  } else {
+    result = await sendWhatsAppSessionText({
+      institutionId: job.institution_id,
+      to: address,
+      body: sessionBody ?? "",
+      leadId: job.lead_id,
+      customerServiceWindowExpiresAt: windowExpires,
+    });
+  }
+
+  if (result.ok) {
+    await recordCommunicationAttempt({
+      institutionId: job.institution_id,
+      jobId: job.id,
+      attemptNumber: job.attempt_count,
+      result: "SENT",
+      providerMessageId: result.providerMessageId,
+    });
+    await queue.complete(job, { providerMessageId: result.providerMessageId });
+    if (result.providerMessageId) {
+      await service
+        .from("admission_whatsapp_messages")
+        .update({
+          provider_message_id: result.providerMessageId,
+          delivery_status: "SENT",
+        })
+        .eq("institution_id", job.institution_id)
+        .eq("outbound_job_id", job.id);
+    }
+    return "sent" as const;
+  }
+
+  await recordCommunicationAttempt({
+    institutionId: job.institution_id,
+    jobId: job.id,
+    attemptNumber: job.attempt_count,
+    result: "FAILED",
+    errorCategory: result.category,
+    errorSummary: safeCommunicationErrorMessage(result.message),
+  });
+  const waRetryable =
+    isRetryableCommunicationFailure(result.category) &&
+    !isPermanentCommunicationFailure(result.category);
+  await failJob(queue, job, {
+    retryable: waRetryable,
+    category: result.category,
+    message: safeCommunicationErrorMessage(result.message),
+  });
+  await service
+    .from("admission_whatsapp_messages")
+    .update({ delivery_status: "FAILED" })
+    .eq("institution_id", job.institution_id)
+    .eq("outbound_job_id", job.id);
+  await maybeAlertTerminalCommunicationFailure(job, {
+    retryable: waRetryable,
+    category: result.category,
+  });
+  return "failed" as const;
 }
 
 function personName(row: { first_name?: string | null; last_name?: string | null } | null) {
@@ -587,6 +717,15 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     }
   }
 
+  const address = await resolveDeliveryAddress(service, job);
+  if (!address) {
+    return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
+  }
+
+  if (job.channel === "WHATSAPP" && isWhatsAppSessionJob(job)) {
+    return processWhatsAppSessionJob(job, address);
+  }
+
   const template = await loadTemplate(job.institution_id, job.template_id);
   if (!template || !template.active) {
     await recordCommunicationAttempt({
@@ -599,11 +738,6 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     });
     await queue.complete(job, { skipped: true });
     return "skipped" as const;
-  }
-
-  const address = await resolveDeliveryAddress(service, job);
-  if (!address) {
-    return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
   }
 
   const vars = await buildTemplateVars(service, job, { templateTexts: templateTexts(template) });
@@ -648,6 +782,21 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
         providerMessageId: result.providerMessageId,
       });
       await queue.complete(job, { providerMessageId: result.providerMessageId });
+      await persistWhatsAppOutboundMessage({
+        service,
+        institutionId: job.institution_id,
+        conversationId:
+          ((job.variable_overrides ?? {}) as Record<string, string>)[WHATSAPP_CONVERSATION_ID_KEY] ??
+          null,
+        leadId: job.lead_id,
+        mobileE164: address,
+        bodyText: template.name,
+        messageType: "TEMPLATE",
+        providerMessageId: result.providerMessageId,
+        outboundJobId: job.id,
+        deliveryStatus: "SENT",
+        sentByUserId: job.created_by_user_id ?? null,
+      });
       return "sent" as const;
     }
     await recordCommunicationAttempt({

@@ -250,7 +250,7 @@ function sanitizeVariableOverrides(
   return out;
 }
 
-async function assertWhatsAppOutboundRateLimit(input: {
+export async function assertWhatsAppOutboundRateLimit(input: {
   institutionId: string;
   rateLimitPerHour: number;
 }) {
@@ -293,6 +293,8 @@ export async function createManualJob(input: {
   manualStage?: string | null;
   /** Allowlisted one-time vars (e.g. assessment_url, meeting_link). */
   variableOverrides?: Record<string, string> | null;
+  /** Optional WhatsApp inbox conversation to attach outbound thread rows. */
+  whatsappConversationId?: string | null;
   /**
    * Already-authorized Admissions actor. Student-record email passes the
    * session from requireAdmissionsUser after capability checks. Other callers
@@ -303,6 +305,17 @@ export async function createManualJob(input: {
   requireConfigured();
   const ctx = input.authorized ?? (await requireAdmissionsLeadOpsManager());
   if (input.authorized && input.authorized.session.user.institution_id !== ctx.session.user.institution_id) {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  // WhatsApp inbox replies may be queued by counsellors (leads writer) when
+  // the caller passes an already-authorized context. Channel/template admin
+  // remains Lead Ops only.
+  if (
+    input.authorized &&
+    input.channel === "WHATSAPP" &&
+    !input.authorized.canManageLeadOps &&
+    !input.authorized.canManageLeads
+  ) {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
   const institutionId = ctx.session.user.institution_id;
@@ -375,6 +388,10 @@ export async function createManualJob(input: {
     idempotencyKey = `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
   }
   const variableOverrides = sanitizeVariableOverrides(input.variableOverrides);
+  const conversationId = String(input.whatsappConversationId ?? "").trim();
+  if (conversationId && input.channel === "WHATSAPP") {
+    variableOverrides.__wa_conversation_id__ = conversationId;
+  }
   const { data, error } = await service
     .from("admission_communication_jobs")
     .insert({

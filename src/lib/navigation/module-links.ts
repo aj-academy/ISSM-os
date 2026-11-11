@@ -232,6 +232,17 @@ export function getAdmissionsNavLinks(
     },
     showMyWork,
   );
+  push(
+    links,
+    {
+      href: "/admissions/whatsapp",
+      label: "WhatsApp",
+      key: "whatsapp",
+      icon: "MessagesSquare",
+      group: "CRM",
+    },
+    showMyWork,
+  );
 
   // —— Admissions Process ——
   push(

@@ -60,6 +60,11 @@ export default async function AdmissionsLeadDetailPage({
   > = [];
   let whatsappConsentStatus: import("@/lib/admissions/communications/whatsapp-security").WhatsAppConsentStatus | null =
     null;
+  let whatsappInboxSummary: Awaited<
+    ReturnType<
+      typeof import("@/server/services/admissions/communications/whatsapp-inbox").getWhatsAppLeadInboxSummary
+    >
+  > = null;
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
   let timeZone: string | null = null;
@@ -143,6 +148,16 @@ export default async function AdmissionsLeadDetailPage({
         whatsappConsentStatus = null;
       }
     }
+    if (ctx.canManageLeads || ctx.canManageLeadOps) {
+      try {
+        const { getWhatsAppLeadInboxSummary } = await import(
+          "@/server/services/admissions/communications/whatsapp-inbox"
+        );
+        whatsappInboxSummary = await getWhatsAppLeadInboxSummary(leadId);
+      } catch {
+        whatsappInboxSummary = null;
+      }
+    }
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -196,6 +211,7 @@ export default async function AdmissionsLeadDetailPage({
         communicationJobs={communicationJobs}
         whatsappTemplates={whatsappTemplates}
         whatsappConsentStatus={whatsappConsentStatus}
+        whatsappInboxSummary={whatsappInboxSummary}
         roleLabel={roleLabel}
         timeZone={timeZone}
       />

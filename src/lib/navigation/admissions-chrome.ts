@@ -34,6 +34,14 @@ const ROUTE_CHROME: Array<{
     chrome: { pageTitle: "Calls", pageSubtitle: "Call activity", sidebarCurrent: "calls" },
   },
   {
+    match: /^\/admissions\/whatsapp(\/|$)/,
+    chrome: {
+      pageTitle: "WhatsApp",
+      pageSubtitle: "Native counsellor inbox",
+      sidebarCurrent: "whatsapp",
+    },
+  },
+  {
     match: /^\/admissions\/applications(\/|$)/,
     chrome: {
       pageTitle: "Applications",

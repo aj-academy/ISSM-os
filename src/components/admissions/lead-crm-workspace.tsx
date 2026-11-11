@@ -132,6 +132,18 @@ export type LeadCrmWorkspaceProps = {
   canViewCommunicationHistory?: boolean;
   whatsappTemplates?: AdmissionCommunicationTemplate[];
   whatsappConsentStatus?: WhatsAppConsentStatus | null;
+  whatsappInboxSummary?: {
+    conversationId: string | null;
+    status: string | null;
+    assignedCounsellorName: string | null;
+    lastInboundAt: string | null;
+    lastMessagePreview: string | null;
+    serviceWindowExpiresAt: string | null;
+    windowOpen: boolean;
+    unreadInboundCount: number;
+    consentStatus: string | null;
+    lastOutboundDeliveryStatus: string | null;
+  } | null;
   roleLabel: string;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
@@ -1435,6 +1447,7 @@ export function LeadCrmWorkspace({
   canViewCommunicationHistory = false,
   whatsappTemplates = [],
   whatsappConsentStatus = null,
+  whatsappInboxSummary = null,
   roleLabel,
   timeZone = null,
 }: LeadCrmWorkspaceProps) {
@@ -1675,14 +1688,33 @@ export function LeadCrmWorkspace({
                   title="Opens WhatsApp — not marked sent by CRM"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  Open WhatsApp
+                  Open wa.me
                 </a>
               ) : (
                 <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  Open WhatsApp
+                  Open wa.me
                 </span>
               )}
+              {whatsappInboxSummary?.conversationId ? (
+                <Link
+                  href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  title="Opens ISSM WhatsApp conversation inbox"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  Open WhatsApp inbox
+                </Link>
+              ) : canManageLeads || canManageLeadOps ? (
+                <Link
+                  href="/admissions/whatsapp"
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  title="Open ISSM WhatsApp inbox"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  WhatsApp inbox
+                </Link>
+              ) : null}
               {canLogCall ? (
                 <button
                   type="button"
@@ -2271,6 +2303,70 @@ export function LeadCrmWorkspace({
             </dl>
           </AdmissionsSectionCard>
 
+          {(canManageLeads || canManageLeadOps) && whatsappInboxSummary ? (
+            <AdmissionsSectionCard
+              title="WhatsApp conversation"
+              description="ISSM inbox status — not the external wa.me deep link."
+            >
+              <dl className="m-0 divide-y divide-[var(--issm-line)]">
+                <InfoRow
+                  label="Status"
+                  value={whatsappInboxSummary.status ?? "No conversation yet"}
+                />
+                <InfoRow
+                  label="Last student message"
+                  value={whatsappInboxSummary.lastMessagePreview ?? "—"}
+                />
+                <InfoRow
+                  label="Last student reply"
+                  value={
+                    whatsappInboxSummary.lastInboundAt
+                      ? formatDateTime(whatsappInboxSummary.lastInboundAt, timeZone)
+                      : "—"
+                  }
+                />
+                <InfoRow
+                  label="Assigned counsellor"
+                  value={whatsappInboxSummary.assignedCounsellorName ?? "Unassigned"}
+                />
+                <InfoRow
+                  label="Last outbound status"
+                  value={whatsappInboxSummary.lastOutboundDeliveryStatus ?? "—"}
+                />
+                <InfoRow
+                  label="Consent"
+                  value={
+                    whatsappInboxSummary.consentStatus ??
+                    whatsappConsentStatus ??
+                    "UNKNOWN"
+                  }
+                />
+                <InfoRow
+                  label="CS window"
+                  value={
+                    whatsappInboxSummary.windowOpen
+                      ? `Open until ${formatDateTime(
+                          whatsappInboxSummary.serviceWindowExpiresAt,
+                          timeZone,
+                        )}`
+                      : "Closed — templates only"
+                  }
+                />
+              </dl>
+              {whatsappInboxSummary.conversationId ? (
+                <div className="mt-3">
+                  <Button asChild size="sm" className="min-h-10">
+                    <Link
+                      href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                    >
+                      Open WhatsApp conversation
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+            </AdmissionsSectionCard>
+          ) : null}
+
           <AdmissionsSectionCard title="Lead details">
             <dl className="m-0 divide-y divide-[var(--issm-line)]">
               <InfoRow label="Programme" value={programmeLabel} />
@@ -2442,12 +2538,12 @@ export function LeadCrmWorkspace({
             title="Opens WhatsApp — not marked sent by CRM"
           >
             <MessageCircle className="h-5 w-5" aria-hidden />
-            Open WhatsApp
+            Open wa.me
           </a>
         ) : (
           <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
             <MessageCircle className="h-5 w-5" aria-hidden />
-            Open WhatsApp
+            Open wa.me
           </span>
         )}
         {canLogCall ? (
