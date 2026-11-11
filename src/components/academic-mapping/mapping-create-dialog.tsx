@@ -31,6 +31,7 @@ export function MappingCreateDialog({
   options,
   canManageClassTeacher = false,
   campusFaculty = [],
+  primaryActionLabel = "Add Assignment",
 }: {
   options: {
     faculty: Option[];
@@ -43,6 +44,8 @@ export function MappingCreateDialog({
   };
   canManageClassTeacher?: boolean;
   campusFaculty?: CampusFacultyOption[];
+  /** Coordinator subject-only create uses a clearer CTA than Admin dual-mode Add. */
+  primaryActionLabel?: string;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
@@ -129,11 +132,13 @@ export function MappingCreateDialog({
           setOpen(true);
         }}
       >
-        Add Assignment
+        {primaryActionLabel}
       </Button>
       {open ? (
         <AcademicDialog
-          title="Add teaching assignment"
+          title={
+            canManageClassTeacher ? "Add teaching assignment" : "Assign subject faculty"
+          }
           size="workspace"
           onClose={() => setOpen(false)}
           footer={
