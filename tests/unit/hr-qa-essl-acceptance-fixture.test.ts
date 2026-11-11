@@ -51,7 +51,7 @@ describe("QA eSSL daily-summary acceptance fixture", () => {
     expect(preview.needsReviewCount).toBeGreaterThan(0);
 
     const defaultRows = preview.rows.filter(
-      (row) => row.vendorCompany.trim().toLowerCase() === "default",
+      (row) => (row.vendorCompany ?? "").trim().toLowerCase() === "default",
     );
     expect(defaultRows.length).toBeGreaterThan(0);
     expect(defaultRows.every((row) => row.validationState === "BLOCKED_MAPPING")).toBe(true);
