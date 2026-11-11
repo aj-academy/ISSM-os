@@ -35,9 +35,10 @@ const ROUTE_CHROME: Array<{
   },
   {
     match: /^\/admissions\/whatsapp(\/|$)/,
+    // Lead Ops optional native inbox (sales counsellors use external wa.me).
     chrome: {
-      pageTitle: "WhatsApp",
-      pageSubtitle: "Native counsellor inbox",
+      pageTitle: "WhatsApp inbox",
+      pageSubtitle: "Optional Lead Ops Cloud API inbox",
       sidebarCurrent: "whatsapp",
     },
   },

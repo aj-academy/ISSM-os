@@ -29,8 +29,6 @@ import { sanitizeSearchTerm } from "@/lib/search";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
   requireAdmissionsLeadOpsManager,
-  requireAdmissionsLeadsWriter,
-  requireAdmissionsUser,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -243,10 +241,7 @@ export async function listWhatsAppTemplatesForInbox(): Promise<
   AdmissionCommunicationTemplate[]
 > {
   requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  if (!ctx.canManageLeads && !ctx.canManageLeadOps) {
-    throw new AppError("FORBIDDEN", "You do not have access.");
-  }
+  const ctx = await requireAdmissionsLeadOpsManager();
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_communication_templates")
@@ -272,16 +267,10 @@ export async function listWhatsAppInbox(input: {
   status?: string;
 }): Promise<WhatsAppInboxListResult> {
   requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  if (!ctx.canManageLeads && !ctx.canManageLeadOps) {
-    throw new AppError("FORBIDDEN", "You do not have access to WhatsApp conversations.");
-  }
+  const ctx = await requireAdmissionsLeadOpsManager();
 
   const scopeRaw = String(input.scope ?? "MY").toUpperCase();
-  let scope: WhatsAppInboxScope = isWhatsAppInboxScope(scopeRaw) ? scopeRaw : "MY";
-  if (!ctx.canManageLeadOps && (scope === "ALL" || scope === "UNASSIGNED")) {
-    scope = "MY";
-  }
+  const scope: WhatsAppInboxScope = isWhatsAppInboxScope(scopeRaw) ? scopeRaw : "MY";
 
   const page = Math.max(1, Number(input.page ?? 1) || 1);
   const pageSize = Math.min(50, Math.max(10, Number(input.pageSize ?? 25) || 25));
@@ -362,10 +351,7 @@ export async function getWhatsAppInboxThread(
   conversationId: string,
 ): Promise<WhatsAppInboxThreadResult> {
   requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  if (!ctx.canManageLeads && !ctx.canManageLeadOps) {
-    throw new AppError("FORBIDDEN", "You do not have access to WhatsApp conversations.");
-  }
+  const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
 
@@ -377,15 +363,6 @@ export async function getWhatsAppInboxThread(
     .maybeSingle();
   if (error || !conversation) {
     throw new AppError("NOT_FOUND", "Conversation was not found.");
-  }
-
-  if (
-    !ctx.canManageLeadOps &&
-    conversation.assigned_counsellor_user_id !== ctx.session.user.id &&
-    conversation.status !== "UNMATCHED" &&
-    conversation.status !== "AMBIGUOUS"
-  ) {
-    throw new AppError("FORBIDDEN", "You can only open conversations assigned to you.");
   }
 
   const { data: messages, error: msgError } = await supabase
@@ -499,7 +476,7 @@ export async function getWhatsAppInboxThread(
 
 export async function markWhatsAppConversationRead(conversationId: string): Promise<void> {
   requireConfigured();
-  const ctx = await requireAdmissionsUser();
+  const ctx = await requireAdmissionsLeadOpsManager();
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_whatsapp_conversations")
@@ -659,7 +636,7 @@ export async function setWhatsAppConversationStatus(input: {
   status: "OPEN" | "CLOSED";
 }): Promise<void> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadsWriter();
+  const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const { service, conversation } = await loadConversationForWrite(
     input.conversationId,
@@ -811,7 +788,7 @@ export async function getWhatsAppLeadInboxSummary(leadId: string): Promise<{
   lastOutboundDeliveryStatus: string | null;
 } | null> {
   requireConfigured();
-  const ctx = await requireAdmissionsUser();
+  const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
 
@@ -892,7 +869,7 @@ export async function queueWhatsAppSessionReply(input: {
   operationKey: string;
 }): Promise<AdmissionCommunicationJob> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadsWriter();
+  const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const { service, conversation } = await loadConversationForWrite(
     input.conversationId,
@@ -1044,7 +1021,7 @@ export async function queueWhatsAppSessionMediaReply(input: {
   operationKey: string;
 }): Promise<AdmissionCommunicationJob> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadsWriter();
+  const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const { service, conversation } = await loadConversationForWrite(
     input.conversationId,

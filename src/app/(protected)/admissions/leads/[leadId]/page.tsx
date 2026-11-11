@@ -148,7 +148,7 @@ export default async function AdmissionsLeadDetailPage({
         whatsappConsentStatus = null;
       }
     }
-    if (ctx.canManageLeads || ctx.canManageLeadOps) {
+    if (ctx.canManageLeadOps) {
       try {
         const { getWhatsAppLeadInboxSummary } = await import(
           "@/server/services/admissions/communications/whatsapp-inbox"

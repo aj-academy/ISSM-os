@@ -307,16 +307,10 @@ export async function createManualJob(input: {
   if (input.authorized && input.authorized.session.user.institution_id !== ctx.session.user.institution_id) {
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
-  // WhatsApp inbox replies may be queued by counsellors (leads writer) when
-  // the caller passes an already-authorized context. Channel/template admin
-  // remains Lead Ops only.
-  if (
-    input.authorized &&
-    input.channel === "WHATSAPP" &&
-    !input.authorized.canManageLeadOps &&
-    !input.authorized.canManageLeads
-  ) {
-    throw new AppError("FORBIDDEN", "You do not have access.");
+  // WhatsApp Cloud API sends (manual composer / inbox) are Lead Ops only.
+  // Counsellors use external personal WhatsApp via wa.me — not this path.
+  if (input.authorized && input.channel === "WHATSAPP" && !input.authorized.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "WhatsApp Cloud API sends require Lead Ops access.");
   }
   const institutionId = ctx.session.user.institution_id;
   if (!ADMISSION_COMMUNICATION_RECIPIENT_TYPES.includes(input.recipientType)) {

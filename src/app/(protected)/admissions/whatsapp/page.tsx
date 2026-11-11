@@ -25,12 +25,22 @@ export default async function AdmissionsWhatsAppInboxPage({
   searchParams: SearchParams;
 }) {
   const ctx = await guardAdmissionsStaffRoute();
-  if (!ctx.canManageLeads && !ctx.canManageLeadOps) {
+  // Native ISSM inbox is Lead Ops optional tooling — not the counsellor sales path.
+  if (!ctx.canManageLeadOps) {
     return (
       <>
-        <ShellPageChrome pageTitle="WhatsApp" pageSubtitle="Counsellor inbox" />
+        <ShellPageChrome
+          pageTitle="WhatsApp inbox"
+          pageSubtitle="Lead Ops optional Cloud API inbox"
+        />
         <div className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-6 text-sm text-[var(--issm-muted)]">
-          You do not have permission to view WhatsApp conversations.
+          <p className="m-0 font-medium text-[var(--issm-ink)]">
+            WhatsApp inbox is restricted to Admissions Lead Ops.
+          </p>
+          <p className="mt-2 m-0">
+            For student chats, open WhatsApp from the Lead Desk or Lead Profile (external
+            WhatsApp). Automated institutional messages are managed under Automation.
+          </p>
         </div>
       </>
     );
@@ -93,7 +103,10 @@ export default async function AdmissionsWhatsAppInboxPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle="WhatsApp" pageSubtitle="Native counsellor inbox" />
+      <ShellPageChrome
+        pageTitle="WhatsApp inbox"
+        pageSubtitle="Optional Lead Ops Cloud API inbox — not personal counsellor WhatsApp"
+      />
       <WhatsAppInboxWorkspace
         items={list.items}
         total={list.total}
