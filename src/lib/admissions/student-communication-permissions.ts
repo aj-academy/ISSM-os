@@ -82,10 +82,12 @@ export function isStudentCommunicationCapability(
 
 /**
  * Role defaults.
- * - Lead Ops: send/schedule/template/history/cancel + custom compose + template/grant admin.
- * - Assigned counsellors (non–Lead Ops): individual send, templates, custom compose, history
- *   for records they already own (server enforces assignment). No schedule/bulk/grants.
- * - Selected groups / bulk remain deny-by-default for everyone.
+ * - Lead Ops: send/schedule/template/history/cancel + template/grant admin.
+ *   Custom content, selected groups and bulk stay denied until an explicit override.
+ * - Assigned counsellors (non–Lead Ops): individual send, approved templates, history
+ *   for records they already own (server enforces assignment). No custom/schedule/bulk/grants
+ *   unless an explicit override allows them.
+ * - Everyone else stays deny-by-default.
  */
 export function roleStudentCommunicationCapabilities(input: {
   canManageLeadOps: boolean;
@@ -96,7 +98,7 @@ export function roleStudentCommunicationCapabilities(input: {
       canViewStudentCommunicationHistory: true,
       canSendStudentRecordEmail: true,
       canUseApprovedEmailTemplates: true,
-      canWriteCustomEmailContent: true,
+      canWriteCustomEmailContent: false,
       canScheduleStudentRecordEmail: true,
       canCancelScheduledStudentEmail: true,
       canSendSelectedStudentGroupEmail: false,
@@ -110,7 +112,7 @@ export function roleStudentCommunicationCapabilities(input: {
       canViewStudentCommunicationHistory: true,
       canSendStudentRecordEmail: true,
       canUseApprovedEmailTemplates: true,
-      canWriteCustomEmailContent: true,
+      canWriteCustomEmailContent: false,
       canScheduleStudentRecordEmail: false,
       canCancelScheduledStudentEmail: false,
       canSendSelectedStudentGroupEmail: false,
