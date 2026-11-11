@@ -54,7 +54,12 @@ export default async function CoordinatorDashboardPage() {
                 href="/academics/coordinator/mappings"
               />
               <MetricCard compact label="Sections" value={data.sectionsInScope} />
-              <MetricCard compact label="Faculty teaching" value={data.facultyTeachingInScope} />
+              <MetricCard
+                compact
+                label="Faculty teaching"
+                value={data.facultyTeachingInScope}
+                href="/academics/coordinator/faculty"
+              />
             </div>
           </section>
 
