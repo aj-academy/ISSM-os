@@ -457,6 +457,19 @@ export async function processWhatsAppInboundWebhook(input: {
       throw new Error(`WHATSAPP_WEBHOOK_LEDGER_FAILED:${insertError.code ?? "UNKNOWN"}`);
     }
   }
+  // Best-effort redacted envelope for W6 verified-event replay (no-op pre-migration).
+  try {
+    const { persistWhatsAppWebhookSanitizedEnvelope } = await import(
+      "@/server/services/admissions/communications/whatsapp-ops"
+    );
+    await persistWhatsAppWebhookSanitizedEnvelope({
+      institutionId: input.institutionId,
+      eventKey,
+      payload: input.payload,
+    });
+  } catch {
+    // ignore — ops persistence is optional until migration applied
+  }
 
   let inboundProcessed = 0;
   let inboundDuplicates = 0;

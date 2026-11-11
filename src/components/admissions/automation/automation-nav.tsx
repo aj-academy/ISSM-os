@@ -17,6 +17,7 @@ const TABS = [
   { href: "/admissions/automation/templates", label: "Templates", key: "templates" },
   { href: "/admissions/automation/channels", label: "Channels", key: "channels" },
   { href: "/admissions/automation/operations", label: "Operations", key: "operations" },
+  { href: "/admissions/automation/whatsapp-ops", label: "WhatsApp ops", key: "whatsapp-ops" },
   { href: "/admissions/automation/diagnostics", label: "Diagnostics", key: "diagnostics" },
 ] as const;
 

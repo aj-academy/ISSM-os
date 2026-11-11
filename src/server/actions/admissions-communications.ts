@@ -47,6 +47,7 @@ function revalidateAutomationPaths() {
   revalidatePath(`${BASE}/operations`);
   revalidatePath(`${BASE}/diagnostics`);
   revalidatePath(`${BASE}/whatsapp-journeys`);
+  revalidatePath(`${BASE}/whatsapp-ops`);
   revalidatePath("/admissions/imports");
   revalidatePath("/admissions/leads");
   revalidatePath("/admissions/applications");
@@ -322,9 +323,76 @@ export async function retryCommunicationJobAction(
   formData: FormData,
 ): Promise<AdmissionsCommunicationsActionResult> {
   try {
-    await retryCommunicationJob(String(formData.get("jobId") ?? ""));
+    const jobId = String(formData.get("jobId") ?? "");
+    const { createServiceRoleClient } = await import("@/server/db/service-role-client");
+    const { requireAdmissionsLeadOpsManager } = await import("@/server/authz/admissions");
+    const ctx = await requireAdmissionsLeadOpsManager();
+    const service = createServiceRoleClient();
+    const { data: existing } = await service
+      .from("admission_communication_jobs")
+      .select("channel")
+      .eq("id", jobId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .maybeSingle();
+    if (existing?.channel === "WHATSAPP") {
+      const { retryWhatsAppJobWithOpsGates } = await import(
+        "@/server/services/admissions/communications/whatsapp-ops"
+      );
+      await retryWhatsAppJobWithOpsGates(jobId);
+    } else {
+      await retryCommunicationJob(jobId);
+    }
     revalidateAutomationPaths();
+    revalidatePath("/admissions/automation/whatsapp-ops");
     return { ok: true, message: "Job queued for retry." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function acknowledgeWhatsAppOpsAlertAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { acknowledgeWhatsAppOpsAlert } = await import(
+      "@/server/services/admissions/communications/whatsapp-ops"
+    );
+    await acknowledgeWhatsAppOpsAlert(String(formData.get("alertKey") ?? ""));
+    revalidatePath("/admissions/automation/whatsapp-ops");
+    return { ok: true, message: "Alert acknowledged." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function replayWhatsAppWebhookEventAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { replayWhatsAppWebhookEvent } = await import(
+      "@/server/services/admissions/communications/whatsapp-ops"
+    );
+    const result = await replayWhatsAppWebhookEvent(String(formData.get("eventId") ?? ""));
+    revalidatePath("/admissions/automation/whatsapp-ops");
+    return { ok: true, message: result.message };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function disableWhatsAppLiveKillSwitchAction(): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const { setWhatsAppLiveKillSwitch } = await import(
+      "@/server/services/admissions/communications/whatsapp-ops"
+    );
+    await setWhatsAppLiveKillSwitch(false);
+    revalidateAutomationPaths();
+    revalidatePath("/admissions/automation/whatsapp-ops");
+    revalidatePath("/admissions/automation/channels");
+    return { ok: true, message: "WhatsApp live kill switch confirmed OFF. Pending sends remain blocked." };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
