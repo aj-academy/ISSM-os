@@ -131,7 +131,15 @@ describe("Meta webhook references", () => {
       ],
     });
     expect(refs).toEqual([
-      { leadgenId: "123", pageId: "PAGE-1", formId: "F1", adId: null, createdTime: 1 },
+      {
+        leadgenId: "123",
+        pageId: "PAGE-1",
+        formId: "F1",
+        adId: null,
+        adsetId: null,
+        campaignId: null,
+        createdTime: 1,
+      },
     ]);
   });
 });

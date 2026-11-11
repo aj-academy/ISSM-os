@@ -86,10 +86,18 @@ function CommunicationJobRow({
     <li className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
       <div className="min-w-0 flex-1">
         <p className="m-0 font-medium">
-          {job.channel} · {job.trigger_source}
+          {job.channel} · {job.origin ?? job.trigger_source}
+          {job.custom_subject ? ` · ${job.custom_subject.slice(0, 80)}` : null}
         </p>
         <p className="m-0 text-[var(--issm-muted)]">
           {formatDateTime(job.created_at)} · {job.recipient_address_redacted ?? job.recipient_type}
+          {job.cc_addresses_redacted?.length
+            ? ` · CC ${job.cc_addresses_redacted.length}`
+            : null}
+          {job.bcc_addresses_redacted?.length
+            ? ` · BCC ${job.bcc_addresses_redacted.length}`
+            : null}
+          {job.message_class ? ` · ${job.message_class}` : null}
           {job.attempt_count > 0 ? ` · Attempt ${job.attempt_count}` : null}
         </p>
         {showDeliveryTimestamps ? (

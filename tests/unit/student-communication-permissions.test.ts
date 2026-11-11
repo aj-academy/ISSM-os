@@ -15,7 +15,7 @@ function read(file: string) {
 }
 
 describe("student communication permissions", () => {
-  it("denies counsellors by default", () => {
+  it("denies non-counsellor staff without Lead Ops by default", () => {
     const caps = resolveStudentCommunicationCapabilities({ canManageLeadOps: false });
     expect(caps.canSendStudentRecordEmail).toBe(false);
     expect(caps.canScheduleStudentRecordEmail).toBe(false);
@@ -24,15 +24,28 @@ describe("student communication permissions", () => {
     expect(() => assertCanSendStudentRecordEmail(caps)).toThrow(AppError);
   });
 
-  it("allows Lead Ops send and schedule but not custom content or bulk", () => {
+  it("allows assigned counsellors to send templates and custom content but not schedule/bulk", () => {
+    const caps = resolveStudentCommunicationCapabilities({
+      canManageLeadOps: false,
+      isAdmissionsCounsellor: true,
+    });
+    expect(caps.canSendStudentRecordEmail).toBe(true);
+    expect(caps.canUseApprovedEmailTemplates).toBe(true);
+    expect(caps.canWriteCustomEmailContent).toBe(true);
+    expect(caps.canScheduleStudentRecordEmail).toBe(false);
+    expect(caps.canRunBulkEmailCampaigns).toBe(false);
+    expect(() => assertCanWriteCustomEmailContent(caps)).not.toThrow();
+  });
+
+  it("allows Lead Ops send, schedule and custom content but not bulk", () => {
     const caps = resolveStudentCommunicationCapabilities({ canManageLeadOps: true });
     expect(caps.canSendStudentRecordEmail).toBe(true);
     expect(caps.canUseApprovedEmailTemplates).toBe(true);
     expect(caps.canScheduleStudentRecordEmail).toBe(true);
-    expect(caps.canWriteCustomEmailContent).toBe(false);
+    expect(caps.canWriteCustomEmailContent).toBe(true);
     expect(caps.canRunBulkEmailCampaigns).toBe(false);
     expect(caps.canSendSelectedStudentGroupEmail).toBe(false);
-    expect(() => assertCanWriteCustomEmailContent(caps)).toThrow(AppError);
+    expect(() => assertCanWriteCustomEmailContent(caps)).not.toThrow();
   });
 
   it("marks official offer and admission templates as restricted", () => {
@@ -90,12 +103,14 @@ describe("student communication permissions", () => {
     expect(iso).toBe("2026-10-22T04:00:00.000Z");
   });
 
-  it("wires the same composer into Lead Desk and Application detail", () => {
+  it("wires template and custom composers into Lead Desk and Application detail", () => {
     const lead = read("src/components/admissions/lead-crm-workspace.tsx");
     const application = read("src/components/admissions/application-detail.tsx");
     expect(lead).toContain("StudentEmailComposer");
+    expect(lead).toContain("ManualEmailComposer");
     expect(lead).toContain('stage="LEAD"');
     expect(application).toContain("StudentEmailComposer");
+    expect(application).toContain("ManualEmailComposer");
     expect(application).toContain('openStudentEmail("APPLICATION")');
     const composer = read("src/components/admissions/student-email-composer.tsx");
     expect(composer).toContain("institution timezone");

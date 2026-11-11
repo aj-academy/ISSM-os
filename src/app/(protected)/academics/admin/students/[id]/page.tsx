@@ -1,4 +1,5 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicStudentEmailButton } from "@/components/academic/academic-student-email-button";
 import {
   TransferCampusLauncher,
   type TransferCampusTarget,
@@ -108,6 +109,13 @@ export default async function StudentProfilePage({
                 <Button asChild variant="outline">
                   <Link href={`/academics/admin/students/${student.id}/academic`}>Academic details</Link>
                 </Button>
+                {student.user_id ? (
+                  <AcademicStudentEmailButton
+                    studentUserId={student.user_id}
+                    studentName={student.full_name}
+                    suggestedTo={student.official_email}
+                  />
+                ) : null}
                 <Button asChild>
                   <Link href={`/academics/admin/documents?owner=STUDENT:${student.id}`}>
                     Upload Documents

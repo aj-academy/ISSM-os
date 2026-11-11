@@ -39,6 +39,7 @@ import { ApplicationStudentHandoverPanel } from "@/components/admissions/applica
 import { SourceAttributionPanel } from "@/components/admissions/source-attribution-panel";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { StudentEmailComposer, type StudentEmailComposerStage } from "@/components/admissions/student-email-composer";
+import { ManualEmailComposer } from "@/components/email/manual-email-composer";
 
 function StageContactActions({
   stage,
@@ -189,6 +190,7 @@ export function AdmissionsApplicationDetail({
   canRetryCommunications = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
+  canWriteCustomEmailContent = false,
   metPublishedTests = [],
   metAttempts = [],
   metEmailTemplates = [],
@@ -243,6 +245,7 @@ export function AdmissionsApplicationDetail({
   canRetryCommunications?: boolean;
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
+  canWriteCustomEmailContent?: boolean;
   metPublishedTests?: MetPublishedTestOption[];
   metAttempts?: MetAttemptStaffRow[];
   metEmailTemplates?: Array<{ id: string; name: string }>;
@@ -260,6 +263,7 @@ export function AdmissionsApplicationDetail({
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
+  const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [emailStage, setEmailStage] = useState<StudentEmailComposerStage>("APPLICATION");
   const allowed = ADMISSION_APPLICATION_TRANSITIONS[application.status];
@@ -746,6 +750,16 @@ export function AdmissionsApplicationDetail({
                 Email
               </Button>
             ) : null}
+            {canWriteCustomEmailContent ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setCustomEmailOpen(true)}
+              >
+                Custom email
+              </Button>
+            ) : null}
             <Button asChild size="sm">
               <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
             </Button>
@@ -765,6 +779,16 @@ export function AdmissionsApplicationDetail({
         leadId={null}
         applicationId={application.id}
         canSchedule={canScheduleStudentRecordEmail}
+      />
+      <ManualEmailComposer
+        open={customEmailOpen}
+        onClose={() => setCustomEmailOpen(false)}
+        moduleCode="ADMISSIONS"
+        recordLabel={applicantName || application.application_number}
+        suggestedTo={application.applicant_email}
+        leadId={null}
+        applicationId={application.id}
+        canWriteCustom={canWriteCustomEmailContent}
       />
 
       <div className="grid gap-3 sm:grid-cols-3">

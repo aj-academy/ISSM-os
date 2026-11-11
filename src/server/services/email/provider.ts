@@ -9,6 +9,10 @@ export type EmailInlineAttachment = {
 
 export type EmailMessage = {
   to: string;
+  /** Optional CC recipients (already policy-validated). */
+  cc?: string[];
+  /** Optional BCC recipients (already policy-validated). */
+  bcc?: string[];
   subject: string;
   text: string;
   html: string;

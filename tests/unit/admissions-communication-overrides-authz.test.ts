@@ -90,7 +90,7 @@ describe("admissions communication overrides vs authorization", () => {
       overrides: [],
     });
     expect(caps.canSendStudentRecordEmail).toBe(true);
-    expect(caps.canWriteCustomEmailContent).toBe(false);
+    expect(caps.canWriteCustomEmailContent).toBe(true);
   });
 
   it("still denies unauthorized users without privileged credentials", async () => {
@@ -195,9 +195,9 @@ describe("admissions communication overrides vs authorization", () => {
       canManageLeadOps: true,
       overrides: [],
     });
-    expect(leadOps.canWriteCustomEmailContent).toBe(false);
+    expect(leadOps.canWriteCustomEmailContent).toBe(true);
     expect(leadOps.canRunBulkEmailCampaigns).toBe(false);
-    expect(() => assertCanWriteCustomEmailContent(leadOps)).toThrow(AppError);
+    expect(() => assertCanWriteCustomEmailContent(leadOps)).not.toThrow();
   });
 
   it("keeps email and WhatsApp send paths fail-closed without privileged credentials", () => {

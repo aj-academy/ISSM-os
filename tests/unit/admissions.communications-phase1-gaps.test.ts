@@ -149,7 +149,10 @@ describe("phase-1 P0 gap closures (invariants)", () => {
   it("does not install WhatsApp default automation rules", () => {
     expect(
       ADMISSION_DEFAULT_AUTOMATION_RULES.every(
-        (rule) => rule.recipientType === "APPLICANT" || rule.recipientType === "ASSIGNED_COUNSELLOR",
+        (rule) =>
+          rule.recipientType === "APPLICANT" ||
+          rule.recipientType === "ASSIGNED_COUNSELLOR" ||
+          rule.recipientType === "LEAD",
       ),
     ).toBe(true);
     expect(

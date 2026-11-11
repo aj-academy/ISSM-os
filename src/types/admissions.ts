@@ -3246,6 +3246,14 @@ export type AdmissionCommunicationJob = {
   created_by_user_id?: string | null;
   /** Student-record stage captured when a manual email was queued. */
   manual_stage?: string | null;
+  /** Staff-authored subject for MANUAL custom sends (migration 20261111220000). */
+  custom_subject?: string | null;
+  custom_body_text?: string | null;
+  custom_body_html?: string | null;
+  origin?: "AUTOMATIC" | "MANUAL" | null;
+  message_class?: "TRANSACTIONAL" | "PROMOTIONAL" | null;
+  cc_addresses_redacted?: string[] | null;
+  bcc_addresses_redacted?: string[] | null;
   variable_overrides: Record<string, string>;
   sent_at: string | null;
   delivered_at: string | null;
