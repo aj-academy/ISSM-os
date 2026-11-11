@@ -80,6 +80,7 @@ export function IntegrationProviderGuide({
             "Choose a lead form key in Google Ads, then save the same key below. ISSM never shows it again.",
             "Map extra questions if the form asks for a programme. Standard name, email, and phone are recognized.",
             "Use Google’s send-test action. ISSM records that as a test and does not create a lead. Turn the connection on before live leads.",
+            "ISSM stores Google lead, form, campaign, ad group, creative, and click ids (gclid/gbraid/wbraid) when Google sends them. Ads API reporting and conversion feedback stay off until separately approved.",
           ]}
         />
         <div className="mt-3">
