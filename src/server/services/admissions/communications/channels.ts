@@ -6,6 +6,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { ADMISSION_COMMUNICATION_CHANNELS } from "@/lib/admissions/communications/policy";
 import {
+  parseWhatsAppChannelSecurityConfig,
+  shouldCancelPendingWhatsAppJobs,
+} from "@/lib/admissions/communications/whatsapp-security";
+import {
   communicationChannelSecretsAad,
   decryptSecretPayload,
   encryptSecretPayload,
@@ -13,6 +17,7 @@ import {
   legacyPlaintextSecrets,
   parseSecretsEncryptionKey,
 } from "@/lib/admissions/secret-encryption";
+import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -20,6 +25,7 @@ import type {
   AdmissionCommunicationChannel,
   AdmissionCommunicationChannelRow,
 } from "@/types/admissions";
+import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -97,6 +103,22 @@ export async function ensureDefaultCommunicationChannels(): Promise<
   return listCommunicationChannels();
 }
 
+export async function cancelPendingWhatsAppJobs(input: {
+  institutionId: string;
+  reason: string;
+}): Promise<number> {
+  const service = createServiceRoleClient();
+  const { data, error } = await service.rpc("admissions_cancel_pending_whatsapp_jobs", {
+    p_institution_id: input.institutionId,
+    p_reason: input.reason.slice(0, 120),
+  });
+  if (error) {
+    logger.error("cancelPendingWhatsAppJobs failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return typeof data === "number" ? data : Number(data ?? 0);
+}
+
 export async function upsertCommunicationChannelConfig(input: {
   channel: AdmissionCommunicationChannel;
   enabled?: boolean;
@@ -112,10 +134,34 @@ export async function upsertCommunicationChannelConfig(input: {
 
   await ensureDefaultCommunicationChannels();
 
-  const safeConfig: Record<string, unknown> = { ...(input.config ?? {}) };
-  for (const key of Object.keys(safeConfig)) {
+  const { data: existingRow } = await supabase
+    .from("admission_communication_channels")
+    .select("id, enabled, config")
+    .eq("institution_id", institutionId)
+    .eq("channel", input.channel)
+    .maybeSingle();
+  if (!existingRow) throw new AppError("NOT_FOUND", "Channel was not found.");
+
+  const previousConfig =
+    existingRow.config && typeof existingRow.config === "object" && !Array.isArray(existingRow.config)
+      ? (existingRow.config as Record<string, unknown>)
+      : {};
+  const previousWa = parseWhatsAppChannelSecurityConfig(previousConfig);
+
+  const incoming = { ...(input.config ?? {}) };
+  for (const key of Object.keys(incoming)) {
     if (/token|secret|password|api[_-]?key|access[_-]?token/i.test(key)) {
-      delete safeConfig[key];
+      delete incoming[key];
+    }
+  }
+
+  const mergedConfig =
+    input.config !== undefined ? { ...previousConfig, ...incoming } : previousConfig;
+
+  // Never persist secret-like keys into visible config JSON.
+  for (const key of Object.keys(mergedConfig)) {
+    if (/token|secret|password|api[_-]?key|access[_-]?token/i.test(key)) {
+      delete mergedConfig[key];
     }
   }
 
@@ -124,7 +170,7 @@ export async function upsertCommunicationChannelConfig(input: {
     updated_at: new Date().toISOString(),
   };
   if (input.enabled !== undefined) patch.enabled = input.enabled;
-  if (input.config !== undefined) patch.config = safeConfig;
+  if (input.config !== undefined) patch.config = mergedConfig;
 
   const { data, error } = await supabase
     .from("admission_communication_channels")
@@ -138,6 +184,36 @@ export async function upsertCommunicationChannelConfig(input: {
     throw new AppError("INTERNAL_ERROR");
   }
   if (!data) throw new AppError("NOT_FOUND", "Channel was not found.");
+
+  if (input.channel === "WHATSAPP") {
+    const nextEnabled = Boolean(data.enabled);
+    const nextWa = parseWhatsAppChannelSecurityConfig(
+      data.config && typeof data.config === "object" && !Array.isArray(data.config)
+        ? (data.config as Record<string, unknown>)
+        : {},
+    );
+    if (
+      shouldCancelPendingWhatsAppJobs({
+        previousEnabled: Boolean(existingRow.enabled),
+        previousLiveEnabled: previousWa.liveEnabled,
+        nextEnabled,
+        nextLiveEnabled: nextWa.liveEnabled,
+      })
+    ) {
+      const reason = !nextEnabled ? "CHANNEL_DISABLED" : "LIVE_KILL_SWITCH";
+      const cancelled = await cancelPendingWhatsAppJobs({ institutionId, reason });
+      await writeAuditLog({
+        institutionId,
+        actorUserId: ctx.session.user.id,
+        actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+        action: "WHATSAPP_PENDING_JOBS_CANCELLED",
+        entityType: "ADMISSION_COMMUNICATION_CHANNEL",
+        entityId: data.id,
+        after: { reason, cancelled },
+      });
+    }
+  }
+
   return toPublic(asChannel(data));
 }
 
@@ -242,7 +318,12 @@ export async function upsertCommunicationChannelSecrets(input: {
 export async function loadCommunicationChannelSecrets(
   institutionId: string,
   channel: AdmissionCommunicationChannel,
-): Promise<{ channelId: string; secrets: Record<string, string>; config: Record<string, unknown> }> {
+): Promise<{
+  channelId: string;
+  enabled: boolean;
+  secrets: Record<string, string>;
+  config: Record<string, unknown>;
+}> {
   const service = createServiceRoleClient();
   const { data: channelRow } = await service
     .from("admission_communication_channels")
@@ -251,8 +332,11 @@ export async function loadCommunicationChannelSecrets(
     .eq("channel", channel)
     .maybeSingle();
   if (!channelRow) {
-    return { channelId: "", secrets: {}, config: {} };
+    return { channelId: "", enabled: false, secrets: {}, config: {} };
   }
+
+  const config = (channelRow.config as Record<string, unknown>) ?? {};
+  const enabled = Boolean(channelRow.enabled);
 
   const { data: secretRow } = await service
     .from("admission_communication_channel_secrets")
@@ -264,8 +348,9 @@ export async function loadCommunicationChannelSecrets(
   if (!secretRow?.secret_payload) {
     return {
       channelId: channelRow.id,
+      enabled,
       secrets: {},
-      config: (channelRow.config as Record<string, unknown>) ?? {},
+      config,
     };
   }
 
@@ -286,7 +371,8 @@ export async function loadCommunicationChannelSecrets(
 
   return {
     channelId: channelRow.id,
+    enabled,
     secrets,
-    config: (channelRow.config as Record<string, unknown>) ?? {},
+    config,
   };
 }

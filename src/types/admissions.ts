@@ -3221,7 +3221,8 @@ export type AdmissionCommunicationJob = {
   institution_id: string;
   domain_event_id: string | null;
   rule_id: string | null;
-  template_id: string;
+  /** Null for WhatsApp session replies (body/media in variable_overrides). */
+  template_id: string | null;
   channel: AdmissionCommunicationChannel;
   status: AdmissionCommunicationJobStatus;
   recipient_type: AdmissionCommunicationRecipientType;

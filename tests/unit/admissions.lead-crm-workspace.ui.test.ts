@@ -51,7 +51,8 @@ describe("admissions lead CRM workspace UI contract", () => {
 
   it("provides header quick actions, channel logging and a mobile sticky bar", () => {
     expect(workspace).toContain("logLeadChannelInitiationAction");
-    expect(workspace).toContain("https://wa.me/");
+    expect(workspace).toContain("admissionsWhatsAppChatUrl");
+    expect(workspace).toContain("admissionsTelHref");
     expect(workspace).toContain("mailto:");
     expect(workspace).toContain("Open Email");
     expect(workspace).toContain("Open WhatsApp");

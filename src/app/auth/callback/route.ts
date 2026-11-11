@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 
 function safeRedirectPath(value: string | null) {
   if (!value || !value.startsWith("/") || value.startsWith("//")) {
@@ -28,6 +29,7 @@ export async function GET(request: NextRequest) {
   const cookiesToSet: SessionCookie[] = [];
 
   if (code && isPublicSupabaseConfigured()) {
+    assertSupabaseDeploymentIsolationFromEnv();
     const env = getPublicEnv();
     const supabase = createServerClient(
       env.NEXT_PUBLIC_SUPABASE_URL,

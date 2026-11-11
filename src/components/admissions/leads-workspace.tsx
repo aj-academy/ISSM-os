@@ -49,6 +49,10 @@ import {
   ADMISSION_DATE_RANGE_PRESET_LABELS,
 } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import {
+  admissionsTelHref,
+  admissionsWhatsAppChatUrl,
+} from "@/lib/admissions/phone-links";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
   formatLeadListSource,
@@ -132,11 +136,6 @@ function initials(name: string) {
   return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
 }
 
-function whatsappHref(mobile: string) {
-  const digits = mobile.replace(/\D/g, "");
-  if (!digits) return null;
-  return `https://wa.me/${digits}`;
-}
 
 function logChannelInitiation(institutionId: string, leadId: string, channel: "WHATSAPP" | "EMAIL") {
   const formData = new FormData();
@@ -1082,7 +1081,8 @@ export function AdmissionsLeadsWorkspace({
                   {leads.map((lead) => {
                     const deskOpen = deskId === lead.id;
                     const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                    const wa = whatsappHref(lead.mobile);
+                    const wa = admissionsWhatsAppChatUrl(lead.mobile);
+                    const tel = admissionsTelHref(lead.mobile);
                     const name = admissionLeadDisplayName(lead);
                     const journey = leadListJourney(lead);
                     const sourceView = formatLeadListSource(
@@ -1233,7 +1233,7 @@ export function AdmissionsLeadsWorkspace({
                               <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                             </LeadListActionIcon>
                             {wa ? (
-                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
+                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Open WhatsApp">
                                 <a
                                   href={wa}
                                   target="_blank"
@@ -1241,20 +1241,26 @@ export function AdmissionsLeadsWorkspace({
                                   onClick={() => logChannelInitiation(institutionId, lead.id, "WHATSAPP")}
                                 >
                                   <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                                  <span className="sr-only">WhatsApp</span>
+                                  <span className="sr-only">Open WhatsApp</span>
                                 </a>
                               </Button>
                             ) : (
-                              <LeadListActionIcon title="WhatsApp unavailable" disabled>
+                              <LeadListActionIcon title="WhatsApp unavailable — invalid mobile" disabled>
                                 <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                               </LeadListActionIcon>
                             )}
-                            <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
-                              <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
+                            {tel ? (
+                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call (opens dialer)">
+                                <a href={tel}>
+                                  <Phone className="h-3.5 w-3.5" aria-hidden />
+                                  <span className="sr-only">Call</span>
+                                </a>
+                              </Button>
+                            ) : (
+                              <LeadListActionIcon title="Call unavailable — invalid mobile" disabled>
                                 <Phone className="h-3.5 w-3.5" aria-hidden />
-                                <span className="sr-only">Call</span>
-                              </Link>
-                            </Button>
+                              </LeadListActionIcon>
+                            )}
                             {hasEmail ? (
                               <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
                                 <a
@@ -1311,7 +1317,8 @@ export function AdmissionsLeadsWorkspace({
               {leads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                const wa = whatsappHref(lead.mobile);
+                const wa = admissionsWhatsAppChatUrl(lead.mobile);
+                const tel = admissionsTelHref(lead.mobile);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(
                   admissionLeadSourceLabel(lead.source),
@@ -1416,7 +1423,7 @@ export function AdmissionsLeadsWorkspace({
                         <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                       </LeadListActionIcon>
                       {wa ? (
-                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
+                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Open WhatsApp">
                           <a
                             href={wa}
                             target="_blank"
@@ -1424,20 +1431,26 @@ export function AdmissionsLeadsWorkspace({
                             onClick={() => logChannelInitiation(institutionId, lead.id, "WHATSAPP")}
                           >
                             <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                            <span className="sr-only">WhatsApp</span>
+                            <span className="sr-only">Open WhatsApp</span>
                           </a>
                         </Button>
                       ) : (
-                        <LeadListActionIcon title="WhatsApp unavailable" disabled>
+                        <LeadListActionIcon title="WhatsApp unavailable — invalid mobile" disabled>
                           <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                         </LeadListActionIcon>
                       )}
-                      <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
-                        <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
+                      {tel ? (
+                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call (opens dialer)">
+                          <a href={tel}>
+                            <Phone className="h-3.5 w-3.5" aria-hidden />
+                            <span className="sr-only">Call</span>
+                          </a>
+                        </Button>
+                      ) : (
+                        <LeadListActionIcon title="Call unavailable — invalid mobile" disabled>
                           <Phone className="h-3.5 w-3.5" aria-hidden />
-                          <span className="sr-only">Call</span>
-                        </Link>
-                      </Button>
+                        </LeadListActionIcon>
+                      )}
                       {hasEmail ? (
                         <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
                           <a

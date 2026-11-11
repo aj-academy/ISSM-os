@@ -2,11 +2,14 @@
 
 import { createBrowserClient } from "@supabase/ssr";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 
 export function createBrowserSupabaseClient() {
   if (!isPublicSupabaseConfigured()) {
     throw new Error("Authentication is not configured.");
   }
+
+  assertSupabaseDeploymentIsolationFromEnv();
 
   const env = getPublicEnv();
   return createBrowserClient(

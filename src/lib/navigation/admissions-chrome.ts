@@ -34,6 +34,15 @@ const ROUTE_CHROME: Array<{
     chrome: { pageTitle: "Calls", pageSubtitle: "Call activity", sidebarCurrent: "calls" },
   },
   {
+    match: /^\/admissions\/whatsapp(\/|$)/,
+    // Lead Ops optional native inbox (sales counsellors use external wa.me).
+    chrome: {
+      pageTitle: "WhatsApp inbox",
+      pageSubtitle: "Optional Lead Ops Cloud API inbox",
+      sidebarCurrent: "whatsapp",
+    },
+  },
+  {
     match: /^\/admissions\/applications(\/|$)/,
     chrome: {
       pageTitle: "Applications",

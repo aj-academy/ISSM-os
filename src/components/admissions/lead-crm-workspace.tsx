@@ -54,10 +54,16 @@ import {
 import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
+import { WhatsAppManualComposer } from "@/components/admissions/whatsapp-manual-composer";
+import type { WhatsAppConsentStatus } from "@/lib/admissions/communications/whatsapp-security";
 import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
 import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import {
+  admissionsTelHref,
+  admissionsWhatsAppChatUrl,
+} from "@/lib/admissions/phone-links";
 import { leadListJourney } from "@/lib/admissions/lead-list-presentation";
 import { cn } from "@/lib/utils";
 import type {
@@ -82,6 +88,7 @@ import {
   admissionLeadSourceLabel,
   type AdmissionApplicant,
   type AdmissionCommunicationJob,
+  type AdmissionCommunicationTemplate,
   type AdmissionCrmTask,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadCall,
@@ -127,6 +134,20 @@ export type LeadCrmWorkspaceProps = {
   activeSources?: AdmissionLeadSourceOption[];
   communicationJobs?: AdmissionCommunicationJob[];
   canViewCommunicationHistory?: boolean;
+  whatsappTemplates?: AdmissionCommunicationTemplate[];
+  whatsappConsentStatus?: WhatsAppConsentStatus | null;
+  whatsappInboxSummary?: {
+    conversationId: string | null;
+    status: string | null;
+    assignedCounsellorName: string | null;
+    lastInboundAt: string | null;
+    lastMessagePreview: string | null;
+    serviceWindowExpiresAt: string | null;
+    windowOpen: boolean;
+    unreadInboundCount: number;
+    consentStatus: string | null;
+    lastOutboundDeliveryStatus: string | null;
+  } | null;
   roleLabel: string;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
@@ -214,11 +235,6 @@ function isFollowupHistoryLog(followup: AdmissionLeadFollowupRecord) {
   return followup.status !== "OPEN" || !followup.due_at;
 }
 
-function whatsappHref(mobile: string) {
-  const digits = mobile.replace(/\D/g, "");
-  if (!digits) return null;
-  return `https://wa.me/${digits}`;
-}
 
 function parseLocalDate(value: string, endOfDay: boolean) {
   if (!value) return null;
@@ -801,14 +817,26 @@ function CallModal({
       onClose={onClose}
     >
       <HiddenLead institutionId={institutionId} leadId={leadId} />
-      <a
-        href={`tel:${mobile}`}
-        onClick={() => onDialOpened?.()}
-        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 text-sm font-semibold text-[var(--issm-navy)] no-underline"
-      >
-        <Phone className="h-4 w-4" aria-hidden />
-        Open phone dialer · {mobile}
-      </a>
+      {(() => {
+        const dialHref = admissionsTelHref(mobile);
+        if (!dialHref) {
+          return (
+            <p className="m-0 text-sm text-[var(--issm-danger)]">
+              Call unavailable — mobile number is missing or invalid.
+            </p>
+          );
+        }
+        return (
+          <a
+            href={dialHref}
+            onClick={() => onDialOpened?.()}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 text-sm font-semibold text-[var(--issm-navy)] no-underline"
+          >
+            <Phone className="h-4 w-4" aria-hidden />
+            Open phone dialer · {mobile}
+          </a>
+        );
+      })()}
       <p className="m-0 text-xs text-[var(--issm-muted)]">
         No telephony provider is connected — duration and connect state are manual.
       </p>
@@ -1428,6 +1456,9 @@ export function LeadCrmWorkspace({
   activeSources = [],
   communicationJobs = [],
   canViewCommunicationHistory = false,
+  whatsappTemplates = [],
+  whatsappConsentStatus = null,
+  whatsappInboxSummary = null,
   roleLabel,
   timeZone = null,
 }: LeadCrmWorkspaceProps) {
@@ -1473,7 +1504,8 @@ export function LeadCrmWorkspace({
   const programmeLabel = lead.programme_code
     ? `${lead.programme_code} — ${lead.programme_name}`
     : "Undecided";
-  const waHref = whatsappHref(lead.mobile);
+  const waHref = admissionsWhatsAppChatUrl(lead.mobile);
+  const telHref = admissionsTelHref(lead.mobile);
   const hasEmail = Boolean(lead.email);
 
   const openFollowups = useMemo(
@@ -1665,7 +1697,7 @@ export function LeadCrmWorkspace({
                   rel="noopener noreferrer"
                   className={cn(quickBtn, quickBtnEnabled)}
                   onClick={() => logChannel("WHATSAPP")}
-                  title="Opens WhatsApp — not marked sent by CRM"
+                  title="Opens personal WhatsApp — not sent by ISSM Cloud API"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden />
                   Open WhatsApp
@@ -1676,6 +1708,25 @@ export function LeadCrmWorkspace({
                   Open WhatsApp
                 </span>
               )}
+              {canManageLeadOps && whatsappInboxSummary?.conversationId ? (
+                <Link
+                  href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  title="Optional Lead Ops Cloud API inbox"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  Cloud API inbox
+                </Link>
+              ) : canManageLeadOps ? (
+                <Link
+                  href="/admissions/whatsapp"
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  title="Optional Lead Ops Cloud API inbox"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  Cloud API inbox
+                </Link>
+              ) : null}
               {canLogCall ? (
                 <button
                   type="button"
@@ -1686,9 +1737,9 @@ export function LeadCrmWorkspace({
                   <Phone className="h-4 w-4" aria-hidden />
                   Log Call
                 </button>
-              ) : (
+              ) : telHref ? (
                 <a
-                  href={`tel:${lead.mobile}`}
+                  href={telHref}
                   className={cn(quickBtn, quickBtnEnabled)}
                   onClick={() => logChannel("PHONE")}
                   title="Opens phone dialer only — not a logged call"
@@ -1696,6 +1747,11 @@ export function LeadCrmWorkspace({
                   <Phone className="h-4 w-4" aria-hidden />
                   Open phone
                 </a>
+              ) : (
+                <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
+                  <Phone className="h-4 w-4" aria-hidden />
+                  Open phone
+                </span>
               )}
               {canSendStudentRecordEmail && hasEmail ? (
                 <button
@@ -2215,6 +2271,18 @@ export function LeadCrmWorkspace({
             </div>
           </section>
 
+          {canManageLeadOps ? (
+            <WhatsAppManualComposer
+              leadId={lead.id}
+              leadName={admissionLeadDisplayName(lead) || lead.lead_number}
+              mobile={lead.mobile}
+              templates={whatsappTemplates}
+              consentStatus={whatsappConsentStatus}
+              recentJobs={communicationJobs}
+              canManage={canManageLeadOps}
+            />
+          ) : null}
+
           {canManageLeadOps || canViewCommunicationHistory ? (
             <CommunicationsHistorySection jobs={communicationJobs} canRetry={canManageLeadOps} />
           ) : null}
@@ -2231,9 +2299,13 @@ export function LeadCrmWorkspace({
               <InfoRow
                 label="Mobile"
                 value={
-                  <a href={`tel:${lead.mobile}`} className="text-[var(--issm-navy)]">
-                    {lead.mobile}
-                  </a>
+                  telHref ? (
+                    <a href={telHref} className="text-[var(--issm-navy)]">
+                      {lead.mobile}
+                    </a>
+                  ) : (
+                    lead.mobile
+                  )
                 }
               />
               <InfoRow label="Alternate" value={lead.alternate_mobile ?? "—"} />
@@ -2251,6 +2323,70 @@ export function LeadCrmWorkspace({
               />
             </dl>
           </AdmissionsSectionCard>
+
+          {canManageLeadOps && whatsappInboxSummary ? (
+            <AdmissionsSectionCard
+              title="Cloud API conversation"
+              description="Optional Lead Ops ISSM inbox — not personal counsellor WhatsApp."
+            >
+              <dl className="m-0 divide-y divide-[var(--issm-line)]">
+                <InfoRow
+                  label="Status"
+                  value={whatsappInboxSummary.status ?? "No conversation yet"}
+                />
+                <InfoRow
+                  label="Last student message"
+                  value={whatsappInboxSummary.lastMessagePreview ?? "—"}
+                />
+                <InfoRow
+                  label="Last student reply"
+                  value={
+                    whatsappInboxSummary.lastInboundAt
+                      ? formatDateTime(whatsappInboxSummary.lastInboundAt, timeZone)
+                      : "—"
+                  }
+                />
+                <InfoRow
+                  label="Assigned counsellor"
+                  value={whatsappInboxSummary.assignedCounsellorName ?? "Unassigned"}
+                />
+                <InfoRow
+                  label="Last outbound status"
+                  value={whatsappInboxSummary.lastOutboundDeliveryStatus ?? "—"}
+                />
+                <InfoRow
+                  label="Consent"
+                  value={
+                    whatsappInboxSummary.consentStatus ??
+                    whatsappConsentStatus ??
+                    "UNKNOWN"
+                  }
+                />
+                <InfoRow
+                  label="CS window"
+                  value={
+                    whatsappInboxSummary.windowOpen
+                      ? `Open until ${formatDateTime(
+                          whatsappInboxSummary.serviceWindowExpiresAt,
+                          timeZone,
+                        )}`
+                      : "Closed — templates only"
+                  }
+                />
+              </dl>
+              {whatsappInboxSummary.conversationId ? (
+                <div className="mt-3">
+                  <Button asChild size="sm" className="min-h-10">
+                    <Link
+                      href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                    >
+                      Open Cloud API conversation
+                    </Link>
+                  </Button>
+                </div>
+              ) : null}
+            </AdmissionsSectionCard>
+          ) : null}
 
           <AdmissionsSectionCard title="Lead details">
             <dl className="m-0 divide-y divide-[var(--issm-line)]">
@@ -2420,7 +2556,7 @@ export function LeadCrmWorkspace({
             rel="noopener noreferrer"
             className={cn(sheetBtn, "text-[var(--issm-green)]")}
             onClick={() => logChannel("WHATSAPP")}
-            title="Opens WhatsApp — not marked sent by CRM"
+            title="Opens personal WhatsApp — not sent by ISSM Cloud API"
           >
             <MessageCircle className="h-5 w-5" aria-hidden />
             Open WhatsApp
@@ -2441,9 +2577,9 @@ export function LeadCrmWorkspace({
             <Phone className="h-5 w-5" aria-hidden />
             Log Call
           </button>
-        ) : (
+        ) : telHref ? (
           <a
-            href={`tel:${lead.mobile}`}
+            href={telHref}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
             onClick={() => logChannel("PHONE")}
             title="Opens phone dialer only — not a logged call"
@@ -2451,6 +2587,11 @@ export function LeadCrmWorkspace({
             <Phone className="h-5 w-5" aria-hidden />
             Open phone
           </a>
+        ) : (
+          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
+            <Phone className="h-5 w-5" aria-hidden />
+            Open phone
+          </span>
         )}
         {canSendStudentRecordEmail && hasEmail ? (
           <button
