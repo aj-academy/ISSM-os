@@ -83,6 +83,7 @@ function toWriteRow(
     company_name: data.companyName,
     industry: data.industry,
     website: data.website,
+    company_address: data.companyAddress,
     status: data.status,
     contact_person_name: data.contactPersonName,
     contact_person_role: data.contactPersonRole,
@@ -111,7 +112,7 @@ export async function listPlacementCompanies(
   let request = supabase
     .from("placement_companies")
     .select(
-      "id, institution_id, company_code, company_name, industry, website, contact_person_email, contact_person_mobile, status, created_at, updated_at",
+      "id, institution_id, company_code, company_name, industry, website, company_address, contact_person_name, contact_person_role, contact_person_email, contact_person_mobile, internal_notes, status, created_at, updated_at",
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)

@@ -276,14 +276,22 @@ export function CompanyWorkspace({
                   <td className={PLACEMENT_TD}>
                     <PlacementCompanyStatusBadge status={String(row.status)} />
                   </td>
-                  <td className={PLACEMENT_TD}>
+                  <td
+                    className={PLACEMENT_TD}
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
                     <CompanyContactActions
                       mobile={row.contact_person_mobile ? String(row.contact_person_mobile) : null}
                       email={row.contact_person_email ? String(row.contact_person_email) : null}
                       website={row.website ? String(row.website) : null}
                     />
                   </td>
-                  <td className={PLACEMENT_TD_LAST}>
+                  <td
+                    className={PLACEMENT_TD_LAST}
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
                     <div className={PLACEMENT_ROW_ACTIONS_CELL}>
                       <Button
                         size="sm"
@@ -291,7 +299,8 @@ export function CompanyWorkspace({
                         className={PLACEMENT_ROW_ACTION}
                         title="Edit"
                         aria-label={`Edit ${String(row.company_name ?? "company")}`}
-                        onClick={() => {
+                        onClick={(event) => {
+                          event.stopPropagation();
                           setNotice(null);
                           setModal({ mode: "edit", row });
                         }}
@@ -485,9 +494,11 @@ function CompanyContactActions({
 function companyDefaults(row: Row | null) {
   if (!row) return undefined;
   return {
+    companyCode: String(row.company_code ?? ""),
     companyName: String(row.company_name ?? ""),
     industry: String(row.industry ?? ""),
     website: String(row.website ?? ""),
+    companyAddress: String(row.company_address ?? ""),
     status: String(row.status ?? "ACTIVE"),
     contactPersonName: String(row.contact_person_name ?? ""),
     contactPersonRole: String(row.contact_person_role ?? ""),

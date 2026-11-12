@@ -34,8 +34,10 @@ describe("placement company code allocator", () => {
     expect(original).not.toContain("allocate_placement_company_code");
   });
 
-  it("keeps company code out of the create form and the update payload", () => {
-    expect(form).not.toContain("companyCode");
+  it("keeps company code read-only and out of the write payload", () => {
+    expect(form).toContain("Company ID");
+    expect(form).toContain("defaults?.companyCode");
+    expect(form).not.toContain('name="companyCode"');
     expect(form).not.toContain("Company code");
     expect(service).not.toContain("company_code: data.companyCode");
     expect(service).toContain("company_name: data.companyName");
