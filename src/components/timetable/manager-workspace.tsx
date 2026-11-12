@@ -68,6 +68,7 @@ export function TimetableManagerWorkspace({
   specializations = [],
   description = "Choose Programme, Academic Year, and Section, then view or schedule classes on the calendar.",
   lockClassContext = false,
+  allowBatchPrepare = false,
 }: {
   basePath?: string;
   items: Array<TimetableEntry & { label?: TimetableClassLabel }>;
@@ -105,10 +106,13 @@ export function TimetableManagerWorkspace({
   specializations?: Array<{ id: string; label: string; programmeId?: string }>;
   /** When true, Programme / Academic Year / Section are owned by the parent workspace. */
   lockClassContext?: boolean;
+  /** Optional week batch editor (save_timetable_draft_batch) without forcing the scheduling wizard. */
+  allowBatchPrepare?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [pendingNav, startTransition] = useTransition();
+  const [batchPrepare, setBatchPrepare] = useState(false);
 
   // Draft filters (editable before Apply)
   const [draftProgrammeId, setDraftProgrammeId] = useState(initialProgrammeId);
@@ -496,13 +500,37 @@ export function TimetableManagerWorkspace({
             </div>
           ) : null}
 
-          {lockClassContext && view === "week" && appliedSectionId ? (
+          {(lockClassContext || (allowBatchPrepare && batchPrepare)) &&
+          view === "week" &&
+          appliedSectionId ? (
             <WeeklyDraftEditor
               sectionId={appliedSectionId}
               weekStart={weekStart ?? shiftWeek(null, 0)}
               assignments={assignments}
               entries={items}
             />
+          ) : null}
+
+          {allowBatchPrepare && appliedSectionId && view === "week" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="compact"
+                variant={batchPrepare ? "default" : "outline"}
+                aria-pressed={batchPrepare}
+                title={
+                  batchPrepare
+                    ? "Hide week batch prepare grid"
+                    : "Prepare multiple periods for this week, then save as draft"
+                }
+                onClick={() => setBatchPrepare((value) => !value)}
+              >
+                {batchPrepare ? "Hide week prepare" : "Prepare week (batch)"}
+              </Button>
+              <p className="text-[12px] text-[var(--issm-muted)]">
+                Default: click an empty period to assign one class. Batch prepare is optional.
+              </p>
+            </div>
           ) : null}
 
           {view === "month" ? (
