@@ -146,6 +146,9 @@ describe("weekly timetable draft batch", () => {
     );
     expect(sql).toContain("save_timetable_draft_batch");
     expect(sql).toContain("for update");
+    expect(sql).toContain("pg_advisory_xact_lock");
+    expect(sql).toContain("is_academic_admin");
+    expect(sql).toContain("set search_path = pg_catalog, public");
     expect(sql).toContain("TIMETABLE_PUBLISHED_PROTECTED");
     expect(sql).not.toMatch(/\bcommit\b/i);
     expect(sql.match(/insert into public\.timetable_entries/gi)?.length).toBe(1);

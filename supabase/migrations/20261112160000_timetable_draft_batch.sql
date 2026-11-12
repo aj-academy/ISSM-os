@@ -1,6 +1,8 @@
 -- Weekly timetable draft batch.
--- Prepared locally and not applied by the scheduling editor change.
--- One function call is one transaction: any exception rolls back every insert.
+-- Adds a function only. Existing timetable rows are not rewritten.
+-- One call is one transaction: any exception rolls every insert back.
+-- SECURITY DEFINER bypasses row level security, so institution, campus,
+-- and role checks are enforced inside the function.
 
 create or replace function public.save_timetable_draft_batch(
   p_section_id uuid,
@@ -9,7 +11,7 @@ create or replace function public.save_timetable_draft_batch(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_institution uuid;
@@ -18,12 +20,13 @@ declare
   v_ids uuid[] := '{}';
   v_faculty_ids uuid[] := '{}';
   v_entry public.timetable_entries%rowtype;
+  v_faculty_id uuid;
   v_count integer := 0;
 begin
   if auth.uid() is null or not public.current_app_user_is_active() then
     raise exception 'TIMETABLE_FORBIDDEN';
   end if;
-  if p_section_id is null or jsonb_typeof(p_changes) <> 'array' then
+  if p_section_id is null or pg_catalog.jsonb_typeof(p_changes) <> 'array' then
     raise exception 'TIMETABLE_VALIDATION';
   end if;
   v_institution := public.current_app_user_institution_id();
@@ -31,7 +34,8 @@ begin
     raise exception 'TIMETABLE_FORBIDDEN';
   end if;
 
-  for v_change in select value from jsonb_array_elements(p_changes)
+  for v_change in
+    select value from pg_catalog.jsonb_array_elements(p_changes)
   loop
     v_count := v_count + 1;
   end loop;
@@ -39,8 +43,14 @@ begin
     raise exception 'TIMETABLE_VALIDATION';
   end if;
 
-  for v_change in select value from jsonb_array_elements(p_changes)
+  for v_change in
+    select value from pg_catalog.jsonb_array_elements(p_changes)
   loop
+    if (v_change->>'endTime')::time <= (v_change->>'startTime')::time
+      or (v_change->>'dayOfWeek')::smallint < 1
+      or (v_change->>'dayOfWeek')::smallint > 7 then
+      raise exception 'TIMETABLE_VALIDATION';
+    end if;
     select * into v_assignment
     from public.faculty_assignments
     where id = (v_change->>'facultyAssignmentId')::uuid
@@ -51,38 +61,80 @@ begin
       or v_assignment.subject_id is null then
       raise exception 'TIMETABLE_VALIDATION';
     end if;
-    v_faculty_ids := array_append(v_faculty_ids, v_assignment.faculty_profile_id);
-    v_ids := array_append(v_ids, v_assignment.id);
+    v_faculty_ids := pg_catalog.array_append(v_faculty_ids, v_assignment.faculty_profile_id);
+    v_ids := pg_catalog.array_append(v_ids, v_assignment.id);
   end loop;
 
-  perform public.timetable_assert_manager_for_assignments(v_ids);
+  -- Same writers as timetable_entries INSERT policy: campus-scoped Academics
+  -- Admin, or an in-scope Faculty Coordinator. Faculty and other roles stop here.
+  if public.is_academic_admin() then
+    if not public.academic_enrolment_section_campus_visible(p_section_id) then
+      raise exception 'TIMETABLE_FORBIDDEN';
+    end if;
+  elsif public.is_faculty_coordinator() then
+    if exists (
+      select 1
+      from pg_catalog.unnest(v_ids) as aid(id)
+      join public.faculty_assignments assignment on assignment.id = aid.id
+      where assignment.institution_id is distinct from v_institution
+        or not public.coordinator_has_scope(
+          assignment.programme_id,
+          assignment.batch_id,
+          assignment.semester_id,
+          assignment.section_id
+        )
+    ) then
+      raise exception 'TIMETABLE_FORBIDDEN';
+    end if;
+  else
+    raise exception 'TIMETABLE_FORBIDDEN';
+  end if;
 
-  perform e.id
-  from public.timetable_entries e
-  join public.faculty_assignments a on a.id = e.faculty_assignment_id
-  where e.institution_id = v_institution
-    and e.status in ('DRAFT', 'PUBLISHED')
-    and (a.section_id = p_section_id or a.faculty_profile_id = any(v_faculty_ids))
+  -- Section lock, then faculty locks in id order, so concurrent batches wait
+  -- instead of deadlocking or inserting the same period twice.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_institution::text || ':section:' || p_section_id::text, 0)
+  );
+  for v_faculty_id in
+    select distinct faculty_id
+    from pg_catalog.unnest(v_faculty_ids) as faculty_id
+    order by faculty_id
+  loop
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(v_institution::text || ':faculty:' || v_faculty_id::text, 0)
+    );
+  end loop;
+
+  perform entry.id
+  from public.timetable_entries entry
+  join public.faculty_assignments assignment on assignment.id = entry.faculty_assignment_id
+  where entry.institution_id = v_institution
+    and entry.status in ('DRAFT', 'PUBLISHED')
+    and (
+      assignment.section_id = p_section_id
+      or assignment.faculty_profile_id = any (v_faculty_ids)
+    )
+  order by entry.id
   for update;
 
-  -- Conflicts inside the unsaved batch.
   if exists (
     select 1
-    from jsonb_array_elements(p_changes) left_change
-    join jsonb_array_elements(p_changes) right_change
-      on left_change->>'clientKey' < right_change->>'clientKey'
-    where (left_change->>'dayOfWeek')::smallint = (right_change->>'dayOfWeek')::smallint
+    from pg_catalog.jsonb_array_elements(p_changes) with ordinality as left_change(value, ordinal)
+    join pg_catalog.jsonb_array_elements(p_changes) with ordinality as right_change(value, ordinal)
+      on left_change.ordinal < right_change.ordinal
+    where (left_change.value->>'dayOfWeek')::smallint = (right_change.value->>'dayOfWeek')::smallint
       and public.timetable_times_overlap(
-        (left_change->>'startTime')::time,
-        (left_change->>'endTime')::time,
-        (right_change->>'startTime')::time,
-        (right_change->>'endTime')::time
+        (left_change.value->>'startTime')::time,
+        (left_change.value->>'endTime')::time,
+        (right_change.value->>'startTime')::time,
+        (right_change.value->>'endTime')::time
       )
   ) then
     raise exception 'TIMETABLE_SLOT_CONFLICT';
   end if;
 
-  for v_change in select value from jsonb_array_elements(p_changes)
+  for v_change in
+    select value from pg_catalog.jsonb_array_elements(p_changes)
   loop
     if public.timetable_core_publish_conflict(
       null,
@@ -101,30 +153,33 @@ begin
 
     if exists (
       select 1
-      from public.timetable_entries e
-      join public.faculty_assignments a on a.id = e.faculty_assignment_id
+      from public.timetable_entries entry
+      join public.faculty_assignments assignment on assignment.id = entry.faculty_assignment_id
       join public.faculty_assignments proposed
         on proposed.id = (v_change->>'facultyAssignmentId')::uuid
-      where e.institution_id = v_institution
-        and e.status = 'DRAFT'
-        and (a.section_id = p_section_id or a.faculty_profile_id = proposed.faculty_profile_id)
+      where entry.institution_id = v_institution
+        and entry.status = 'DRAFT'
+        and (
+          assignment.section_id = p_section_id
+          or assignment.faculty_profile_id = proposed.faculty_profile_id
+        )
         and public.timetable_times_overlap(
           (v_change->>'startTime')::time,
           (v_change->>'endTime')::time,
-          e.start_time,
-          e.end_time
+          entry.start_time,
+          entry.end_time
         )
         and (
           (
-            e.schedule_type = 'WEEKLY'
-            and e.day_of_week = (v_change->>'dayOfWeek')::smallint
-            and (v_change->>'effectiveFrom')::date <= coalesce(e.effective_to, (v_change->>'effectiveFrom')::date)
-            and e.effective_from <= coalesce(e.effective_from, (v_change->>'effectiveFrom')::date)
+            entry.schedule_type = 'WEEKLY'
+            and entry.day_of_week = (v_change->>'dayOfWeek')::smallint
+            and (v_change->>'effectiveFrom')::date <= coalesce(entry.effective_to, (v_change->>'effectiveFrom')::date)
+            and entry.effective_from <= coalesce(null::date, entry.effective_from)
           )
           or (
-            e.schedule_type = 'ONE_OFF'
-            and extract(isodow from e.specific_date)::smallint = (v_change->>'dayOfWeek')::smallint
-            and e.specific_date >= (v_change->>'effectiveFrom')::date
+            entry.schedule_type = 'ONE_OFF'
+            and pg_catalog.date_part('isodow', entry.specific_date)::smallint = (v_change->>'dayOfWeek')::smallint
+            and entry.specific_date >= (v_change->>'effectiveFrom')::date
           )
         )
     ) then
@@ -132,7 +187,8 @@ begin
     end if;
   end loop;
 
-  for v_change in select value from jsonb_array_elements(p_changes)
+  for v_change in
+    select value from pg_catalog.jsonb_array_elements(p_changes)
   loop
     insert into public.timetable_entries (
       institution_id,
@@ -167,12 +223,12 @@ begin
       'TIMETABLE_ENTRY',
       v_entry.id,
       null,
-      jsonb_build_object('status', 'DRAFT', 'faculty_assignment_id', v_entry.faculty_assignment_id),
+      pg_catalog.jsonb_build_object('status', 'DRAFT', 'faculty_assignment_id', v_entry.faculty_assignment_id),
       'Weekly draft batch'
     );
   end loop;
 
-  return jsonb_build_object('saved', v_count);
+  return pg_catalog.jsonb_build_object('saved', v_count);
 end;
 $$;
 
@@ -180,4 +236,4 @@ revoke all on function public.save_timetable_draft_batch(uuid, jsonb) from publi
 grant execute on function public.save_timetable_draft_batch(uuid, jsonb) to authenticated;
 
 comment on function public.save_timetable_draft_batch(uuid, jsonb) is
-  'Inserts weekly timetable drafts in one transaction. A conflict or published-slot clash raises and rolls every insert back. Does not update published rows.';
+  'Inserts weekly timetable drafts in one transaction. Conflicts and published slots roll every insert back. Does not update published rows.';

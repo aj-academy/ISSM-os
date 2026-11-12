@@ -111,10 +111,15 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await expect(page.getByText("No unsaved periods to validate.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);
 
-    const scrollport = page.locator(".issm-timetable-scroll").first();
+    const scrollport = page.locator("[data-weekly-draft-grid]").first();
     await expect(scrollport).toBeVisible();
     const overflowY = await scrollport.evaluate((node) => getComputedStyle(node).overflowY);
     expect(overflowY).toBe("clip");
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoPageOverflow(page);
+    await expect(page.locator("[data-weekly-draft-grid]")).toBeVisible();
+    if (desktop) await page.setViewportSize(desktop);
 
     await page.getByRole("link", { name: /Review summary/ }).click();
     await expect(page).toHaveURL(/step=review/, { timeout: 60_000 });

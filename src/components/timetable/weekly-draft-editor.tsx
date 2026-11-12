@@ -247,7 +247,7 @@ export function WeeklyDraftEditor({
         </Button>
       </div>
       <p className="text-[12px] text-[var(--issm-muted)]">
-        Click a cell, choose subject and faculty, then place it. Pending cells stay unsaved until Save draft. Published classes stay locked.
+        Click a cell, choose subject and faculty, then place it. Pending cells stay unsaved until Save draft. A failed save keeps them on the grid. Published classes stay locked. One calendar cell can still be saved if batch save is not installed.
       </p>
       {summary ? (
         <p className={`text-[13px] ${issues.length > 0 ? "text-destructive" : "text-[var(--issm-ink)]"}`} role="status">

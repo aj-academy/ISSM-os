@@ -562,7 +562,7 @@ export function TimetableManagerWorkspace({
                 weekStart={weekStart}
                 days={view === "day" ? [selectedDay] : [1, 2, 3, 4, 5, 6]}
                 onEmptySlot={
-                  contextActive && !lockClassContext
+                  contextActive
                     ? ({ weekday, startTime, endTime, date }) => {
                         setSlotPrefill({ weekday, startTime, endTime, date });
                         setAddOpen(true);
