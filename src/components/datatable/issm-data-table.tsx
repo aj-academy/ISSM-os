@@ -132,8 +132,10 @@ export function IssmDataTable<T>({
 
   const prepared = useMemo(
     () =>
-      isServer ? rows : filterAndSortIssmDataTableRows(rows, columns, search, sort),
-    [isServer, rows, columns, search, sort],
+      isServer
+        ? rows
+        : filterAndSortIssmDataTableRows(rows, columns, search, sort, getRowKey),
+    [isServer, rows, columns, search, sort, getRowKey],
   );
 
   const windowed = useMemo(() => {
