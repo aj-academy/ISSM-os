@@ -73,10 +73,7 @@ export default async function AdmissionsReportsPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Reports"
-        pageSubtitle="MIS + Performance"
-      />
+      <ShellPageChrome pageTitle="Reports" />
 
 
       <AdmissionsReportsWorkspace

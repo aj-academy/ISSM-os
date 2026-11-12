@@ -39,8 +39,7 @@ export default async function AdmissionsVendorPerformancePage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Vendor Performance"
-        pageSubtitle="Compare Admissions vendors. Quality metrics only — no commission."
+        pageTitle="Vendor Performance"
       />
       <div className="space-y-4 px-1 pb-8">
         <div className="flex flex-wrap items-end justify-between gap-3">

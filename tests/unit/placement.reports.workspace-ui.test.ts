@@ -120,9 +120,14 @@ describe("placement phase 12 step 3 reports workspace", () => {
   });
 
   it("wires pagination to URL/backend and provides empty/error states", () => {
-    expect(workspace).toContain("DataTablePagination");
-    expect(workspace).toContain("getPageHref");
-    expect(workspace).toContain("getPageSizeHref");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain('mode="server"');
+    expect(workspace).toContain("issm-placements-directory");
+    expect(workspace).toContain("serverTotal={server.total}");
+    expect(workspace).toContain("onServerQueryChange={server.onQueryChange}");
+    expect(workspace).toContain("placementReportsHref");
+    expect(workspace).not.toContain("DataTablePagination");
+    expect(workspace).not.toContain("<PlacementTable");
     expect(page).toContain("placementReportServiceInput(query)");
     expect(workspace).toContain("No companies available for this report.");
     expect(workspace).toContain("No placement drives available.");

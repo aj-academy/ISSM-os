@@ -15,6 +15,7 @@ const FEATURE_ICON: Record<string, string> = {
   enrolments: "GraduationCap",
   faculty: "UsersRound",
   timetable: "CalendarDays",
+  scheduling: "CalendarDays",
   attendance: "ClipboardCheck",
   assessments: "FileCheck2",
   marks: "ChartNoAxesColumnIncreasing",

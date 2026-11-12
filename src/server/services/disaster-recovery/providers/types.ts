@@ -35,6 +35,16 @@ export interface OffsiteBackupProvider {
     encryptedBytes: Buffer;
     sha256: string;
   }): Promise<OffsiteUploadResult>;
+  /**
+   * Optional disk-backed upload path for large streaming artifacts.
+   * Providers that omit this fall back to loading bytes into memory.
+   */
+  uploadEncryptedArtifactFromFile?(input: {
+    jobId: string;
+    artifactName: string;
+    encryptedPath: string;
+    sha256: string;
+  }): Promise<OffsiteUploadResult>;
   listArtifacts(prefix: string): Promise<
     | { code: "OK"; items: OffsiteInventoryItem[] }
     | { code: "NOT_CONFIGURED"; message: string }

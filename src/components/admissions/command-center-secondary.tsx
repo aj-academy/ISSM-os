@@ -149,8 +149,8 @@ export function CommandCenterSecondaryCharts({
       <div className="grid gap-4 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-8">
           <DashboardSection
-            title="Five-round admissions funnel"
-            description="Reached-stage counts through R5 Confirmation. Current waiting work is shown in Process queue and Stage Aging."
+            title="Admissions funnel"
+            description="Reached-stage counts through R5 Confirmation. Conversion denominators: stage ÷ applications and stage ÷ previous stage."
           >
             <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
               <AdmissionsFunnel funnel={businessFunnel} />

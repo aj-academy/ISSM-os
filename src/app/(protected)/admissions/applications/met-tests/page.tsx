@@ -25,7 +25,7 @@ export default async function AdmissionsMetTestsPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="MET tests" pageSubtitle="Assessments" />
+      <ShellPageChrome pageTitle="MET tests" />
       <AdmissionsMetTestsWorkspace
         tests={tests}
         institutionId={ctx.session.user.institution_id}

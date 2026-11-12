@@ -4,9 +4,13 @@
  * Never connects to production as a restore destination.
  */
 
-import { mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile, readFile, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import { Transform } from "node:stream";
 import {
   decryptBackupBytes,
   isBackupEncryptedEnvelope,
@@ -18,10 +22,17 @@ import {
   BACKUP_CHUNK_FORMAT,
   type BackupChunkPackage,
 } from "@/lib/disaster-recovery/chunked-encryption";
+import {
+  BACKUP_STREAM_MAGIC,
+  decryptBackupFileStream,
+} from "@/lib/disaster-recovery/streaming-file-encryption";
 import { assertManifestIntegrity } from "@/lib/disaster-recovery/backup-manifest";
 import type { BackupManifestV1 } from "@/lib/disaster-recovery/backup-types";
 import { isDeniedDatabaseUrl } from "@/server/services/disaster-recovery/adapters/pg-dump-worker";
-import { restoreCustomDumpToLab } from "@/server/services/disaster-recovery/adapters/pg-restore-lab";
+import {
+  restoreCustomDumpFileToLab,
+  restoreCustomDumpToLab,
+} from "@/server/services/disaster-recovery/adapters/pg-restore-lab";
 
 export type RestoreVerificationPhase =
   | "START"
@@ -55,7 +66,27 @@ export type RestoreVerificationResult = {
 
 export type RestoreArtifactSource = {
   downloadEncrypted(artifactName: string): Promise<Buffer | null>;
+  /** Optional disk-backed download for streaming artifacts (avoids full Buffer when possible). */
+  downloadEncryptedToFile?(artifactName: string, destinationPath: string): Promise<boolean>;
 };
+
+async function sha256File(filePath: string): Promise<string> {
+  const hash = createHash("sha256");
+  await pipeline(
+    createReadStream(filePath, { highWaterMark: 1024 * 1024 }),
+    new Transform({
+      transform(chunk, _enc, cb) {
+        hash.update(chunk);
+        cb();
+      },
+    }),
+  );
+  return hash.digest("hex");
+}
+
+function looksLikeStreamingBackup(bytes: Buffer): boolean {
+  return bytes.byteLength >= 4 && bytes.subarray(0, 4).equals(BACKUP_STREAM_MAGIC);
+}
 
 export type StorageObjectExpectation = {
   path: string;
@@ -182,18 +213,56 @@ export async function runRestoreVerification(
 
     phase = "DECRYPT";
     const decrypted = new Map<string, Buffer>();
+    const decryptedFiles = new Map<string, string>();
     for (const artifact of input.manifest.artifacts) {
-      const enc = await input.artifactSource.downloadEncrypted(artifact.name);
-      if (!enc) {
-        return await fail("ARTIFACT_MISSING", `Missing encrypted artifact: ${artifact.name}`);
+      const encPath = path.join(workDir, artifact.name.replace(/[\\/]/g, "__"));
+      let encBuf: Buffer | null = null;
+      let haveFile = false;
+      if (input.artifactSource.downloadEncryptedToFile) {
+        haveFile = await input.artifactSource.downloadEncryptedToFile(artifact.name, encPath);
       }
-      if (sha256Hex(enc) !== artifact.sha256) {
-        return await fail("ARTIFACT_CORRUPTION", `Ciphertext digest mismatch for ${artifact.name}`);
+      if (!haveFile) {
+        encBuf = await input.artifactSource.downloadEncrypted(artifact.name);
+        if (!encBuf) {
+          return await fail("ARTIFACT_MISSING", `Missing encrypted artifact: ${artifact.name}`);
+        }
+        if (sha256Hex(encBuf) !== artifact.sha256) {
+          return await fail(
+            "ARTIFACT_CORRUPTION",
+            `Ciphertext digest mismatch for ${artifact.name}`,
+          );
+        }
+      } else if ((await sha256File(encPath)) !== artifact.sha256) {
+        return await fail(
+          "ARTIFACT_CORRUPTION",
+          `Ciphertext digest mismatch for ${artifact.name}`,
+        );
       }
+
+      const probe = encBuf ?? (await readFile(encPath));
+      const isStream =
+        (/\.enc$/i.test(artifact.name) && !/\.enc\.json$/i.test(artifact.name)) ||
+        looksLikeStreamingBackup(probe.subarray(0, Math.min(4, probe.byteLength)));
+
+      if (isStream) {
+        if (!haveFile) {
+          await writeFile(encPath, encBuf!);
+        }
+        const plainName = artifact.name.replace(/\.enc$/i, "");
+        const plainPath = path.join(plainDir, plainName.replace(/[\\/]/g, "__"));
+        await decryptBackupFileStream({
+          encryptedPath: encPath,
+          outputPath: plainPath,
+          keyMaterial: input.keyMaterial,
+        });
+        decryptedFiles.set(plainName, plainPath);
+        decrypted.set(plainName, await readFile(plainPath));
+        continue;
+      }
+
       const plainName = artifact.name.replace(/\.enc\.json$/i, "");
-      const plain = await decryptArtifactBytes(enc, input.keyMaterial);
+      const plain = await decryptArtifactBytes(probe, input.keyMaterial);
       decrypted.set(plainName, plain);
-      // Write plaintext only under protected temp dir; cleaned before return.
       await writeFile(path.join(plainDir, plainName.replace(/[\\/]/g, "__")), plain);
     }
 
@@ -213,17 +282,23 @@ export async function runRestoreVerification(
           "Refusing restore destination matching denied production host.",
         );
       }
+      const dumpFile = decryptedFiles.get("database.dump");
       const dump = decrypted.get("database.dump");
-      if (!dump) {
+      if (!dumpFile && !dump) {
         return await fail(
           "DATABASE_DUMP_MISSING",
           "Decrypted database.dump not found in artifacts.",
         );
       }
-      const restored = await restoreCustomDumpToLab({
-        dumpBytes: dump,
-        databaseUrl: labUrl,
-      });
+      const restored = dumpFile
+        ? await restoreCustomDumpFileToLab({
+            dumpPath: dumpFile,
+            databaseUrl: labUrl,
+          })
+        : await restoreCustomDumpToLab({
+            dumpBytes: dump!,
+            databaseUrl: labUrl,
+          });
       if (!restored.ok) {
         return await fail(restored.code, restored.message);
       }
@@ -323,7 +398,7 @@ export async function runRestoreVerification(
   }
 }
 
-/** Helper for tests: local-staging style artifact source from a directory of .enc.json files. */
+/** Helper for tests: local-staging style artifact source from a directory of encrypted files. */
 export function createDirectoryArtifactSource(rootDir: string): RestoreArtifactSource {
   return {
     async downloadEncrypted(artifactName) {
@@ -331,6 +406,14 @@ export function createDirectoryArtifactSource(rootDir: string): RestoreArtifactS
         return await readFile(path.join(rootDir, artifactName));
       } catch {
         return null;
+      }
+    },
+    async downloadEncryptedToFile(artifactName, destinationPath) {
+      try {
+        await copyFile(path.join(rootDir, artifactName), destinationPath);
+        return true;
+      } catch {
+        return false;
       }
     },
   };

@@ -1,14 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, Pencil, Plus, Search } from "lucide-react";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { Briefcase, Pencil, Plus } from "lucide-react";
+import { TableHeaderFilter } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
@@ -29,14 +28,9 @@ import {
   PlacementDriveStatusBadge,
 } from "@/components/placement/placement-status-badge";
 import {
-  PlacementTable,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -71,6 +65,7 @@ export function DriveWorkspace({
   page,
   pageSize,
   search,
+  sort,
   status,
   companyId,
   companies,
@@ -84,6 +79,7 @@ export function DriveWorkspace({
   page: number;
   pageSize: number;
   search: string;
+  sort: IssmDataTableSortState;
   status: string;
   companyId: string;
   companies: Array<{ id: string; label: string }>;
@@ -98,8 +94,8 @@ export function DriveWorkspace({
     { mode: "create" } | { mode: "edit" | "schedule"; row: Row } | null
   >(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const statusFilterOptions = PLACEMENT_DRIVE_STATUSES.map((item) => ({
     value: item,
     label: PLACEMENT_DRIVE_STATUS_LABELS[item],
@@ -109,25 +105,83 @@ export function DriveWorkspace({
     label: company.label,
   }));
 
-  function hrefFor(next: { page?: number; search?: string; status?: string; companyId?: string }) {
-    const params = new URLSearchParams();
-    params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
-    params.set("search", next.search ?? search);
-    params.set("status", next.status ?? status);
-    params.set("companyId", next.companyId ?? companyId);
-    return `${basePath}?${params.toString()}`;
-  }
+  const columns = useMemo<IssmDataTableColumn<Row>[]>(
+    () => [
+      {
+        key: "title",
+        label: "Company",
+        getValue: (row) => `${companyLabel(row)} ${String(row.title ?? "")}`,
+      },
+      { key: "job_role", label: "Role", getValue: (row) => String(row.job_role ?? "") },
+      { key: "status", label: "Status", getValue: (row) => String(row.status ?? "") },
+      {
+        key: "application_audience",
+        label: "Audience",
+        sortable: false,
+        getValue: (row) => String(row.application_audience ?? ""),
+      },
+      {
+        key: "application_method",
+        label: "Application",
+        sortable: false,
+        getValue: (row) => String(row.application_method ?? ""),
+      },
+      {
+        key: "registration_deadline",
+        label: "Deadline",
+        getValue: (row) => String(row.registration_deadline ?? ""),
+      },
+      {
+        key: "drive_start_at",
+        label: "Drive date",
+        getValue: (row) => String(row.drive_start_at ?? ""),
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
-  function navigate(next: {
-    page?: number;
-    search?: string;
+  function applyQuery(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
     status?: string;
     companyId?: string;
   }) {
+    const params = new URLSearchParams();
+    if (next.page > 1) params.set("page", String(next.page));
+    if (next.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(next.pageSize));
+    const term = next.search.trim();
+    if (term) params.set("search", term);
+    const nextStatus = next.status ?? status;
+    if (nextStatus && nextStatus !== "ALL") params.set("status", nextStatus);
+    const nextCompany = next.companyId ?? companyId;
+    if (nextCompany) params.set("companyId", nextCompany);
+    if (next.sort) {
+      params.set("sortKey", next.sort.key);
+      params.set("sortDirection", next.sort.direction);
+    }
+    const qs = params.toString();
     startTransition(() => {
-      router.push(hrefFor(next));
+      router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
     });
+  }
+
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () => applyQuery({ ...query, status, companyId });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
   }
 
   return (
@@ -184,13 +238,22 @@ export function DriveWorkspace({
           />
         ) : null}
         <PlacementToolbar>
-          <DataTableSearch
-            key={`drive-search-${search}-${status}-${companyId}`}
-            value={search}
-            loading={pending}
-            label="Search drives"
-            placeholder="Search drive title or company"
-            onChange={(value) => navigate({ page: 1, search: value, status, companyId })}
+          <TableHeaderFilter
+            label="Company"
+            value={companyId}
+            allValue=""
+            options={companyFilterOptions}
+            onChange={(value) =>
+              applyQuery({ page: 1, pageSize, search, sort, status, companyId: value })
+            }
+          />
+          <TableHeaderFilter
+            label="Status"
+            value={status}
+            options={statusFilterOptions}
+            onChange={(value) =>
+              applyQuery({ page: 1, pageSize, search, sort, status: value, companyId })
+            }
           />
         </PlacementToolbar>
 
@@ -213,16 +276,6 @@ export function DriveWorkspace({
                 </Button>
               ) : null
             }
-          />
-        ) : null}
-        {configured &&
-        rows.length === 0 &&
-        !loadError &&
-        (search || status !== "ALL" || companyId) ? (
-          <PlacementEmptyState
-            icon={Search}
-            title="No matching drives"
-            description="Try a different search, status, or company filter."
           />
         ) : null}
 
@@ -281,54 +334,32 @@ export function DriveWorkspace({
                 );
               })}
             </ul>
-            <div className="hidden min-w-0 min-[1025px]:block">
-          <PlacementTable minWidth={1280} className="[&_table]:table-fixed">
-            <colgroup>
-              <col className="w-[13rem]" />
-              <col className="w-[11rem]" />
-              <col className="w-[7.5rem]" />
-              <col className="w-[8.5rem]" />
-              <col className="w-[8rem]" />
-              <col className="w-[10rem]" />
-              <col className="w-[9.5rem]" />
-              <col className="w-[18rem]" />
-            </colgroup>
-            <thead>
-              <tr className={PLACEMENT_TR_HEAD}>
-                <th className={PLACEMENT_TH}>
-                  <TableHeaderFilter
-                    label="Company"
-                    value={companyId}
-                    allValue=""
-                    options={companyFilterOptions}
-                    onChange={(value) => navigate({ page: 1, search, status, companyId: value })}
-                  />
-                </th>
-                <th className={PLACEMENT_TH}>Role</th>
-                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>
-                  <TableHeaderFilter
-                    label="Status"
-                    value={status}
-                    options={statusFilterOptions}
-                    onChange={(value) => navigate({ page: 1, search, status: value, companyId })}
-                  />
-                </th>
-                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Audience</th>
-                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Application</th>
-                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Deadline</th>
-                <th className={cn(PLACEMENT_TH, "whitespace-nowrap")}>Drive date</th>
-                <th className={cn(PLACEMENT_TH_LAST, "academic-col-actions whitespace-nowrap")}>
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
+          </>
+        ) : null}
+
+        {configured && !loadError && (rows.length > 0 || search || status !== "ALL" || companyId) ? (
+          <div className="issm-placements-directory">
+            <IssmDataTable
+              tableId="placement-drives"
+              mode="server"
+              rows={rows}
+              columns={columns}
+              getRowKey={(row) => String(row.id)}
+              serverTotal={total}
+              serverPage={page}
+              serverPageSize={pageSize}
+              serverSearch={search}
+              serverSort={sort}
+              onServerQueryChange={onServerQueryChange}
+              loading={pending}
+              emptyMessage="No matching drives"
+              tableClassName="min-w-[1280px]"
+              renderRow={(row) => {
                 const driveStatus = String(row.status) as PlacementDriveStatus;
                 const audience = String(row.application_audience ?? "RESTRICTED");
                 const method = String(row.application_method ?? "ISSM");
                 return (
-                  <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
+                  <>
                     <td className={PLACEMENT_TD}>
                       <p className="text-sm font-semibold text-[#102A43]">{companyLabel(row)}</p>
                       <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
@@ -367,24 +398,12 @@ export function DriveWorkspace({
                         }}
                       />
                     </td>
-                  </tr>
+                  </>
                 );
-              })}
-            </tbody>
-          </PlacementTable>
-            </div>
-          </>
+              }}
+            />
+          </div>
         ) : null}
-
-        <div className="px-1">
-          <DataTablePagination
-            page={page}
-            totalPages={pageCount}
-            total={total}
-            pending={pending}
-            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          />
-        </div>
       </PlacementStaffSurface>
 
       {modal ? (

@@ -60,7 +60,7 @@ export default async function AdmissionsTeamPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle="Team Access" pageSubtitle="Staff memberships" />
+      <ShellPageChrome pageTitle="Team Access" />
       <AdmissionsTeamWorkspace
         rows={rows}
         total={total}

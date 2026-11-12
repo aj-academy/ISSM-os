@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  compareIssmDataTableTextThenId,
   filterAndSortIssmDataTableRows,
   initializeIssmDataTable,
   ISSM_DATA_TABLE_PAGE_SIZES,
@@ -28,6 +29,8 @@ const rows: Row[] = Array.from({ length: 55 }, (_, index) => ({
   email: `user${index + 1}@issm.test`,
 }));
 
+const getRowKey = (row: Row) => row.id;
+
 describe("IssmDataTable helpers", () => {
   it("registers Admissions-aligned page sizes (10/20/25/50/100, default 25)", () => {
     const config = initializeIssmDataTable("users-access-table");
@@ -39,14 +42,46 @@ describe("IssmDataTable helpers", () => {
   });
 
   it("filters and sorts the full dataset before windowing", () => {
-    const filtered = filterAndSortIssmDataTableRows(rows, columns, "user 03", null);
+    const filtered = filterAndSortIssmDataTableRows(rows, columns, "user 03", null, getRowKey);
     expect(filtered.map((row) => row.id)).toEqual(["3"]);
 
-    const sorted = filterAndSortIssmDataTableRows(rows.slice(0, 3), columns, "", {
-      key: "name",
-      direction: "desc",
-    });
+    const sorted = filterAndSortIssmDataTableRows(
+      rows.slice(0, 3),
+      columns,
+      "",
+      { key: "name", direction: "desc" },
+      getRowKey,
+    );
     expect(sorted.map((row) => row.name)).toEqual(["User 03", "User 02", "User 01"]);
+  });
+
+  it("uses numeric-aware order and a unique id tie-break", () => {
+    expect(compareIssmDataTableTextThenId("User 2", "User 10", "b", "a")).toBeLessThan(0);
+    expect(compareIssmDataTableTextThenId("", "Alpha", "z", "a")).toBeLessThan(0);
+    expect(compareIssmDataTableTextThenId("", "Alpha", "z", "a", "desc")).toBeGreaterThan(0);
+
+    const tied: Row[] = [
+      { id: "b", name: "Same", email: "b@issm.test" },
+      { id: "a", name: "Same", email: "a@issm.test" },
+      { id: "c", name: "User 10", email: "c@issm.test" },
+      { id: "d", name: "User 2", email: "d@issm.test" },
+    ];
+    const sorted = filterAndSortIssmDataTableRows(
+      tied,
+      columns,
+      "",
+      { key: "name", direction: "asc" },
+      getRowKey,
+    );
+    expect(sorted.map((row) => row.id)).toEqual(["a", "b", "d", "c"]);
+
+    const pageOne = paginateIssmDataTableRows(sorted, 1, 2);
+    const pageTwo = paginateIssmDataTableRows(sorted, 2, 2);
+    expect(pageOne.items.map((row) => row.id)).toEqual(["a", "b"]);
+    expect(pageTwo.items.map((row) => row.id)).toEqual(["d", "c"]);
+    expect(pageOne.items.some((row) => pageTwo.items.some((other) => other.id === row.id))).toBe(
+      false,
+    );
   });
 
   it("windows exactly pageSize rows and keeps a short final page", () => {

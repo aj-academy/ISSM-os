@@ -266,6 +266,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
       .eq("status", query.filter)
       .eq("placement_registrations.status", "REGISTERED")
       .order("marked_at", { ascending: false })
+      .order("id", { ascending: true })
       .range(from, from + query.pageSize - 1);
 
     if (query.search) {
@@ -319,6 +320,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
     .eq("drive_id", query.driveId)
     .eq("status", "REGISTERED")
     .order("responded_at", { ascending: true })
+    .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
 
   if (query.filter === "UNMARKED") {

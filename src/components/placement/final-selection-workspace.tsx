@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Input } from "@/components/ui/input";
@@ -26,13 +28,10 @@ import {
   PlacementFinalSelectionStatusBadge,
 } from "@/components/placement/placement-status-badge";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
 } from "@/components/placement/placement-table";
 import {
   emptyBulkSave,
@@ -175,7 +174,6 @@ export function FinalSelectionWorkspace({
     return map;
   }, [results]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | UiResultStatus>("ALL");
   const [modal, setModal] = useState<ModalKind>(null);
 
@@ -223,19 +221,47 @@ export function FinalSelectionWorkspace({
     };
   }, [pool]);
 
-  const deferredSearch = useDeferredValue(search);
-  const filteredRows = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-    return pool.filter((row) => {
-      const uiStatus: UiResultStatus = row.result_status ?? "NOT_DECIDED";
-      if (statusFilter !== "ALL" && uiStatus !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        row.register_number.toLowerCase().includes(q) ||
-        row.full_name.toLowerCase().includes(q)
-      );
-    });
-  }, [pool, deferredSearch, statusFilter]);
+  const statusRows = useMemo(
+    () =>
+      statusFilter === "ALL"
+        ? pool
+        : pool.filter((row) => (row.result_status ?? "NOT_DECIDED") === statusFilter),
+    [pool, statusFilter],
+  );
+  const columns = useMemo<IssmDataTableColumn<PlacementFinalSelectionPoolItem>[]>(
+    () => [
+      { key: "select", label: "Select", sortable: false, getValue: () => "" },
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) => `${row.register_number} ${row.full_name}`,
+      },
+      { key: "campus", label: "Campus", getValue: (row) => row.campus ?? "" },
+      { key: "specialization", label: "Specialization", getValue: (row) => row.specialization ?? "" },
+      {
+        key: "attendance",
+        label: "Attendance",
+        getValue: (row) => (row.attendance_status === "PRESENT" ? "Present" : ""),
+      },
+      { key: "latest_stage", label: "Latest Stage", getValue: (row) => row.latest_round_name ?? "" },
+      {
+        key: "latest_stage_result",
+        label: "Latest Stage Result",
+        getValue: (row) => staffRoundResult(row.latest_round_decision) ?? "",
+      },
+      {
+        key: "final_result",
+        label: "Final Result",
+        getValue: (row) => row.result_status ?? "NOT_DECIDED",
+      },
+      { key: "offer_status", label: "Offer Status", sortable: false, getValue: () => "" },
+      { key: "role", label: "Role", sortable: false, getValue: () => "" },
+      { key: "location", label: "Location", sortable: false, getValue: () => "" },
+      { key: "selection_date", label: "Selection Date", sortable: false, getValue: () => "" },
+      { key: "action", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   const headerStatus = header?.status ?? null;
   const unpublished = headerStatus === "DRAFT" || headerStatus === "RESULTS_DRAFT";
@@ -480,15 +506,6 @@ export function FinalSelectionWorkspace({
           ) : null}
 
           <div className="academic-filter-row flex flex-col gap-2 sm:flex-row sm:items-end">
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
-              Search
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Register number or student name"
-                className="h-9"
-              />
-            </label>
             <label className="flex w-full flex-col gap-1 text-xs font-medium text-[var(--issm-muted)] sm:w-48">
               Status
               <select
@@ -507,36 +524,17 @@ export function FinalSelectionWorkspace({
             </label>
           </div>
 
-          {filteredRows.length === 0 && counts.pool > 0 ? (
-            <PlacementEmptyState
-              title="No candidates match"
-              description="Try a different register number, name, or status filter."
-            />
-          ) : null}
-
-          {filteredRows.length > 0 ? (
-            <PlacementTable minWidth={960}>
-              <thead>
-                <tr>
-                  <th className={PLACEMENT_TH}>
-                    <span className="sr-only">Select</span>
-                  </th>
-                  <th className={PLACEMENT_TH}>Student</th>
-                  <th className={PLACEMENT_TH}>Campus</th>
-                  <th className={PLACEMENT_TH}>Specialization</th>
-                  <th className={PLACEMENT_TH}>Attendance</th>
-                  <th className={PLACEMENT_TH}>Latest Stage</th>
-                  <th className={PLACEMENT_TH}>Latest Stage Result</th>
-                  <th className={PLACEMENT_TH}>Final Result</th>
-                  <th className={PLACEMENT_TH}>Offer Status</th>
-                  <th className={PLACEMENT_TH}>Role</th>
-                  <th className={PLACEMENT_TH}>Location</th>
-                  <th className={PLACEMENT_TH}>Selection Date</th>
-                  <th className={cn(PLACEMENT_TH, "text-right")}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.map((row) => {
+          {counts.pool > 0 ? (
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-final-selection"
+                rows={statusRows}
+                columns={columns}
+                getRowKey={(row) => row.student_id}
+                emptyMessage="No candidates match"
+                searchPlaceholder="Register number or student name"
+                tableClassName="min-w-[960px]"
+                renderRow={(row) => {
                   const uiStatus: UiResultStatus = row.result_status ?? "NOT_DECIDED";
                   const resultRow = resultsByStudent.get(row.student_id);
                   const effectiveRole = resultRow?.selected_role?.trim() || driveRole || "—";
@@ -544,7 +542,7 @@ export function FinalSelectionWorkspace({
                     resultRow?.selected_location?.trim() || driveLocation || "—";
                   const selectionDate = resultRow?.selection_date ?? "—";
                   return (
-                    <tr key={row.student_id} className={PLACEMENT_TR_BODY}>
+                    <>
                       <td className={PLACEMENT_TD}>
                         <input
                           type="checkbox"
@@ -677,11 +675,11 @@ export function FinalSelectionWorkspace({
                           </button>
                         ) : null}
                       </td>
-                    </tr>
+                    </>
                   );
-                })}
-              </tbody>
-            </PlacementTable>
+                }}
+              />
+            </div>
           ) : null}
         </>
       ) : null}

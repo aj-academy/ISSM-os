@@ -2,7 +2,6 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
 import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { AutomationRulesWorkspace } from "@/components/admissions/automation/rules-workspace";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -31,13 +30,8 @@ export default async function AdmissionsAutomationRulesPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Automation" pageSubtitle="Rules" />
+      <ShellPageChrome pageTitle="Automation" />
       <AutomationShell>
-        <AdmissionsPageHeader
-          size="compact"
-          title="Automation Rules"
-          description="When an admissions event happens, choose the channel and message template."
-        />
         <AutomationNav current="rules" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
         <AutomationRulesWorkspace

@@ -119,6 +119,11 @@ describe("qualification candidate pool", () => {
     expect(pool).toContain("Turn On");
     expect(pool).toContain("Turn Off");
     expect(pool).toContain("matchesQualificationFilter");
+    expect(pool).toContain("IssmDataTable");
+    expect(pool).toContain("issm-placements-directory");
+    expect(pool).toContain("placement-qualification-pool");
+    expect(pool).toContain("placement-qualification-picker");
+    expect(pool).not.toContain("<PlacementTable");
     expect(pool).not.toContain("CandidatePicker");
     expect(pool).not.toMatch(/Student \$\{/);
     expect(pool).not.toContain("Programme");

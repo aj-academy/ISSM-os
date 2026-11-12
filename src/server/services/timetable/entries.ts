@@ -120,17 +120,34 @@ export async function listTimetableEntries(query: TimetableListQuery) {
   const session = await requireTimetableManager();
   const supabase = await createAuthenticatedServerClient();
   const from = (query.page - 1) * query.pageSize;
+  const scoped = Boolean(
+    query.programmeId ||
+      query.batchId ||
+      query.semesterId ||
+      query.sectionId ||
+      query.subjectId ||
+      query.facultyProfileId,
+  );
+  const assignmentSelect = scoped
+    ? "faculty_assignments!inner(faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id)"
+    : "faculty_assignments(faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id)";
   let request = supabase
     .from("timetable_entries")
-    .select("*, faculty_assignments(faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id)", {
-      count: "exact",
-    })
+    .select(`*, ${assignmentSelect}`, { count: "exact" })
     .eq("institution_id", session.user.institution_id)
-    .order("updated_at", { ascending: false })
-    .range(from, from + query.pageSize - 1);
+    .order("updated_at", { ascending: false });
 
+  if (query.programmeId) request = request.eq("faculty_assignments.programme_id", query.programmeId);
+  if (query.batchId) request = request.eq("faculty_assignments.batch_id", query.batchId);
+  if (query.semesterId) request = request.eq("faculty_assignments.semester_id", query.semesterId);
+  if (query.sectionId) request = request.eq("faculty_assignments.section_id", query.sectionId);
+  if (query.subjectId) request = request.eq("faculty_assignments.subject_id", query.subjectId);
+  if (query.facultyProfileId) {
+    request = request.eq("faculty_assignments.faculty_profile_id", query.facultyProfileId);
+  }
   if (query.status && query.status !== "ALL") request = request.eq("status", query.status);
   if (query.scheduleType && query.scheduleType !== "ALL") request = request.eq("schedule_type", query.scheduleType);
+  request = request.range(from, from + query.pageSize - 1);
 
   const { data, error, count } = await request;
   if (error) {

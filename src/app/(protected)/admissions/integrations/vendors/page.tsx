@@ -36,8 +36,7 @@ export default async function AdmissionsVendorsPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Vendor Management"
-        pageSubtitle="Manage lead-source partners, vendor contacts and portal access."
+        pageTitle="Vendor Management"
       />
       <VendorsAdminWorkspace
         initialRows={directory.rows}

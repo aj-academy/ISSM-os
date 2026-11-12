@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -20,11 +21,15 @@ import {
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
-  AdmissionsField,
-  AdmissionsFilterBar,
+  AdmissionsFilterChips,
+  AdmissionsFilterPanel,
+  AdmissionsFilterSearch,
+  AdmissionsFilterSection,
+  AdmissionsFilterSelect,
+  AdmissionsFilterTrigger,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
-  admissionsControlClassName,
+  useFilterDraft,
   toneForOfferStatus,
 } from "@/components/admissions/ui";
 
@@ -63,33 +68,97 @@ export function OffersWorkspace({
   roleLabel: string;
 }) {
   const router = useRouter();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState(search ?? "");
 
-  const setFilters = (next: {
-    status?: string;
-    search?: string;
-    expiringSoon?: boolean;
-  }) => {
-    const url = new URL(window.location.href);
-    if (next.status) url.searchParams.set("status", next.status);
-    else url.searchParams.delete("status");
-    if (next.search) url.searchParams.set("search", next.search);
-    else url.searchParams.delete("search");
-    if (next.expiringSoon) url.searchParams.set("expiringSoon", "true");
-    else url.searchParams.delete("expiringSoon");
-    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+  useEffect(() => {
+    const id = window.setTimeout(() => setSearchDraft(search ?? ""), 0);
+    return () => window.clearTimeout(id);
+  }, [search]);
+
+  type OfferFilterDraft = {
+    status: string;
+    awardingUniversityId: string;
+    expiringSoon: boolean;
   };
 
-  const setUniversity = (value: string) => {
-    const url = new URL(window.location.href);
-    if (value) url.searchParams.set("awardingUniversityId", value);
-    else url.searchParams.delete("awardingUniversityId");
-    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+  const appliedFilters: OfferFilterDraft = {
+    status: status ?? "",
+    awardingUniversityId,
+    expiringSoon,
   };
+  const [draft, setDraft] = useFilterDraft(appliedFilters, filtersOpen);
+
+  const pushFilters = useCallback(
+    (next: {
+      status?: string;
+      search?: string;
+      expiringSoon?: boolean;
+      awardingUniversityId?: string;
+    }) => {
+      const url = new URL(window.location.href);
+      if (next.status) url.searchParams.set("status", next.status);
+      else url.searchParams.delete("status");
+      if (next.search) url.searchParams.set("search", next.search);
+      else url.searchParams.delete("search");
+      if (next.expiringSoon) url.searchParams.set("expiringSoon", "true");
+      else url.searchParams.delete("expiringSoon");
+      if (next.awardingUniversityId) {
+        url.searchParams.set("awardingUniversityId", next.awardingUniversityId);
+      } else {
+        url.searchParams.delete("awardingUniversityId");
+      }
+      router.push(`${url.pathname}?${url.searchParams.toString()}`);
+    },
+    [router],
+  );
 
   const universityLabel =
     awardingUniversityId === OFFER_UNIVERSITY_UNSET
       ? "University Not Set"
       : universities.find((row) => row.id === awardingUniversityId)?.name;
+
+  const activeChips = useMemo(() => {
+    const chips: Array<{ id: string; label: string; onRemove: () => void }> = [];
+    if (status) {
+      chips.push({
+        id: "status",
+        label: ADMISSION_OFFER_STATUS_LABELS[status],
+        onRemove: () =>
+          pushFilters({
+            search,
+            expiringSoon,
+            awardingUniversityId,
+          }),
+      });
+    }
+    if (awardingUniversityId) {
+      chips.push({
+        id: "university",
+        label: universityLabel ?? "University",
+        onRemove: () =>
+          pushFilters({
+            status,
+            search,
+            expiringSoon,
+          }),
+      });
+    }
+    if (expiringSoon) {
+      chips.push({
+        id: "expiring",
+        label: "Expiring soon",
+        onRemove: () =>
+          pushFilters({
+            status,
+            search,
+            awardingUniversityId,
+            expiringSoon: false,
+          }),
+      });
+    }
+    return chips;
+  }, [status, awardingUniversityId, expiringSoon, search, universityLabel, pushFilters]);
 
   return (
     <div className="space-y-6">
@@ -100,80 +169,116 @@ export function OffersWorkspace({
         </p>
       </div>
 
-      <AdmissionsFilterBar>
-        <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1">
-          <select
-            id="awardingUniversityId"
-            className={admissionsControlClassName}
-            value={awardingUniversityId}
-            onChange={(event) => setUniversity(event.target.value)}
-          >
-            <option value="">All Universities</option>
-            <option value={OFFER_UNIVERSITY_UNSET}>University Not Set</option>
-            {universities.map((university) => (
-              <option key={university.id} value={university.id}>
-                {university.name}
-              </option>
-            ))}
-          </select>
-        </AdmissionsField>
-        <Button
-          type="button"
-          size="sm"
-          variant={!status && !expiringSoon ? "default" : "outline"}
-          onClick={() => setFilters({ search })}
+      <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
+        <form
+          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          onSubmit={(event) => {
+            event.preventDefault();
+            pushFilters({
+              status,
+              search: searchDraft.trim() || undefined,
+              expiringSoon,
+              awardingUniversityId: awardingUniversityId || undefined,
+            });
+          }}
         >
-          All
-        </Button>
-        {ADMISSION_OFFER_STATUSES.map((value) => (
-          <Button
-            key={value}
-            type="button"
-            size="sm"
-            variant={status === value ? "default" : "outline"}
-            onClick={() => setFilters({ status: value, search })}
-          >
-            {ADMISSION_OFFER_STATUS_LABELS[value]}
-          </Button>
-        ))}
-        <Button
-          type="button"
-          size="sm"
-          variant={expiringSoon ? "default" : "outline"}
-          onClick={() =>
-            setFilters({
-              status: status,
-              search,
-              expiringSoon: !expiringSoon,
-            })
+          <AdmissionsFilterSearch
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onClear={() => {
+              setSearchDraft("");
+              pushFilters({
+                status,
+                expiringSoon,
+                awardingUniversityId: awardingUniversityId || undefined,
+              });
+            }}
+            placeholder="Search offer, applicant, application"
+            aria-label="Search offers"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm">
+              Search
+            </Button>
+            <AdmissionsFilterTrigger
+              count={activeChips.length}
+              open={filtersOpen}
+              onClick={() => setFiltersOpen(true)}
+            />
+          </div>
+        </form>
+        <AdmissionsFilterChips
+          countLabel={activeChips.length > 0 ? `Filters (${activeChips.length})` : undefined}
+          chips={activeChips}
+          onReset={
+            activeChips.length > 0
+              ? () => pushFilters({ search: search || undefined })
+              : undefined
           }
-        >
-          Expiring soon
-        </Button>
-      </AdmissionsFilterBar>
+        />
+      </div>
 
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          setFilters({
-            status,
-            search: String(form.get("search") ?? "").trim() || undefined,
-            expiringSoon,
+      <AdmissionsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filter offers"
+        description="Status, university and expiry window."
+        onCancel={() => setFiltersOpen(false)}
+        onReset={() => {
+          setFiltersOpen(false);
+          pushFilters({ search: search || undefined });
+        }}
+        onApply={() => {
+          setFiltersOpen(false);
+          pushFilters({
+            status: draft.status || undefined,
+            search: search || undefined,
+            expiringSoon: draft.expiringSoon,
+            awardingUniversityId: draft.awardingUniversityId || undefined,
           });
         }}
       >
-        <input
-          name="search"
-          defaultValue={search ?? ""}
-          placeholder="Search offer, applicant, application"
-          className="h-11 min-w-0 w-full flex-1 rounded border border-[var(--issm-line)] bg-white px-3 text-sm sm:h-10 sm:min-w-[16rem]"
-        />
-        <Button type="submit" variant="outline">
-          Search
-        </Button>
-      </form>
+        <AdmissionsFilterSection title="Offer criteria">
+          <AdmissionsFilterSelect
+            id="offer-filter-status"
+            label="Status"
+            value={draft.status}
+            onChange={(value) => setDraft({ ...draft, status: value })}
+            options={ADMISSION_OFFER_STATUSES.map((value) => ({
+              value,
+              label: ADMISSION_OFFER_STATUS_LABELS[value],
+            }))}
+            emptyValue=""
+            placeholder="All"
+          />
+          <AdmissionsFilterSelect
+            id="offer-filter-university"
+            label="University"
+            value={draft.awardingUniversityId}
+            onChange={(value) => setDraft({ ...draft, awardingUniversityId: value })}
+            options={[
+              { value: OFFER_UNIVERSITY_UNSET, label: "University Not Set" },
+              ...universities.map((university) => ({
+                value: university.id,
+                label: university.name,
+              })),
+            ]}
+            emptyValue=""
+            placeholder="All Universities"
+          />
+          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-[13px] text-[var(--issm-ink)]">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[var(--issm-brand)]"
+              checked={draft.expiringSoon}
+              onChange={(event) =>
+                setDraft({ ...draft, expiringSoon: event.target.checked })
+              }
+            />
+            Expiring soon
+          </label>
+        </AdmissionsFilterSection>
+      </AdmissionsFilterPanel>
 
       {!configured ? (
         <Card>

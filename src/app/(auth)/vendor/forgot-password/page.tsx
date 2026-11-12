@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { VendorForgotForm } from "@/components/vendor-portal/vendor-forgot-form";
 
@@ -12,7 +13,9 @@ export default function VendorForgotPasswordPage() {
         <p className="issm-login-sub mb-6 mt-2 text-xs text-[var(--issm-muted)]">
           We will email a secure link so you can choose a new password.
         </p>
-        <VendorForgotForm />
+        <Suspense>
+          <VendorForgotForm />
+        </Suspense>
       </div>
     </main>
   );

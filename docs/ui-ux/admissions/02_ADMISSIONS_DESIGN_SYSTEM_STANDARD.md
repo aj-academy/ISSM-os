@@ -6,7 +6,8 @@
 | Scope | Frontend only |
 | Source of truth (tokens) | `src/app/globals.css` `:root` ISSM brand tokens |
 | Component home | `src/components/admissions/ui/*` |
-| Status | STANDARD DEFINED — not yet fully enforced |
+| Status | STANDARD DEFINED — Prompt 02 foundation tokens/primitives shipped; page migrations still progressive |
+| Prompt 02 companion | `08_PREMIUM_DESIGN_SYSTEM_FOUNDATION.md` |
 
 ---
 
@@ -18,7 +19,7 @@
 4. **Dense but readable** — CRM tables stay compact; hierarchy comes from typography and weight, not more cards.
 5. **College language** — Prefer operator labels from existing status maps; avoid raw enum dumps.
 6. **No decorative clutter** — No gratuitous gradients, glow, emoji, or multi-shadow stacks.
-7. **Brand-true** — Use ISSM red (`--issm-brand`) and navy (`--issm-navy`); do not introduce purple SaaS tropes.
+7. **Brand-true** — Use ISSM action accent (`--issm-brand` / `#D91D52`) and navy (`--issm-navy` / `#18265B`); reserve accent for primary actions; do not introduce purple SaaS tropes.
 
 ---
 
@@ -26,14 +27,15 @@
 
 | Role | Size | Weight | Color | Notes |
 |---|---|---|---|---|
-| Page title | 20–22px | 700 | `--issm-ink` / navy | Upgrade from current 15px header |
-| Section title | 14–15px | 700 | `--issm-ink` | SectionCard header |
-| Body | 13px | 400–500 | `--issm-ink` | Match shell body |
-| Table cell | 12px | 400–500 | `--issm-ink` | Existing DataTable |
+| Page title | 20–22px (`--issm-adm-title`) | 700 | `--issm-ink` / navy | PageHeader default |
+| Section title | 16px (`--issm-adm-section`) | 700 | `--issm-ink` | SectionCard header |
+| KPI value | 28px (`--issm-adm-kpi`) | 700 | `--issm-ink` | StatCard |
+| Body | 14px (`--issm-adm-body`) | 400–500 | `--issm-ink` | Mobile-readable baseline |
+| Table cell | 12–13px | 400–500 | `--issm-ink` | Existing DataTable |
 | Table header | 11–12px | 600 | `--issm-muted` | Uppercase optional |
-| Meta / hint | 11–12px | 400 | `--issm-muted` | |
-| Badge | 11px | 600 | tone color | Prefer 11px over 10px for demo readability |
-| Micro label | 10–11px | 600 | `--issm-muted` | Form labels uppercase OK |
+| Meta / hint | 13px (`--issm-adm-meta`) | 400 | `--issm-muted` | |
+| Badge | 11–12px | 600 | tone + label | Never colour-only |
+| Micro / field label | 12px (`--issm-adm-label`) | 600 | `--issm-muted` | Form labels uppercase OK |
 
 **Font:** Keep current Inter stack for polish phase (consistency). Do not introduce a second display font in Admissions alone without OS-wide brand decision.
 
