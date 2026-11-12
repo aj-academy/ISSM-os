@@ -56,23 +56,59 @@ export function AdmissionsLifecycleStepper({
   stages,
   className,
   onStageSelect,
+  orientation = "horizontal",
 }: {
   stages: LifecycleStage[];
   className?: string;
   /** When set, stages become buttons that navigate to the matching tab. */
   onStageSelect?: (tabId: string) => void;
+  orientation?: "horizontal" | "vertical";
 }) {
+  const vertical = orientation === "vertical";
+
   return (
     <ol
       className={cn(
-        "flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1 max-[1024px]:[contain:inline-size]",
+        vertical
+          ? "m-0 flex w-full list-none flex-col gap-0 p-0"
+          : "flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1 max-[1024px]:[contain:inline-size]",
         className,
       )}
       aria-label="Admission lifecycle"
     >
       {stages.map((stage, index) => {
         const tabId = STAGE_TAB[stage.id] ?? "overview";
-        const body = (
+        const body = vertical ? (
+          <div className="flex gap-3">
+            <div className="flex w-7 shrink-0 flex-col items-center">
+              <span
+                className={cn(
+                  "inline-flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-bold",
+                  STATE_CLASS[stage.state],
+                )}
+                aria-hidden
+              >
+                {stage.state === "completed" ? "✓" : index + 1}
+              </span>
+              {index < stages.length - 1 ? (
+                <span
+                  className={cn(
+                    "mt-1 w-px flex-1 min-h-[1.25rem]",
+                    stage.state === "completed" ? "bg-[var(--issm-green)]" : "bg-[var(--issm-line)]",
+                  )}
+                  aria-hidden
+                />
+              ) : null}
+            </div>
+            <div className="min-w-0 pb-3">
+              <p className="m-0 text-[13px] font-bold text-[var(--issm-ink)]">{stage.label}</p>
+              <p className="m-0 mt-0.5 text-[11px] text-[var(--issm-muted)]">
+                {STATE_LABEL[stage.state]}
+                {stage.detail ? ` · ${stage.detail}` : ""}
+              </p>
+            </div>
+          </div>
+        ) : (
           <>
             <div className="flex items-center gap-2">
               <span
@@ -105,11 +141,21 @@ export function AdmissionsLifecycleStepper({
         );
 
         return (
-          <li key={stage.id} className="flex min-w-[7.5rem] shrink-0 flex-col gap-1.5 sm:flex-1">
+          <li
+            key={stage.id}
+            className={
+              vertical
+                ? "list-none"
+                : "flex min-w-[7.5rem] shrink-0 flex-col gap-1.5 sm:flex-1"
+            }
+          >
             {onStageSelect ? (
               <button
                 type="button"
-                className="min-h-11 rounded-md p-0.5 text-left hover:bg-[var(--issm-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--issm-brand)] min-[1025px]:min-h-0"
+                className={cn(
+                  "rounded-md text-left hover:bg-[var(--issm-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--issm-brand)]",
+                  vertical ? "min-h-11 w-full px-1 py-0.5" : "min-h-11 p-0.5 min-[1025px]:min-h-0",
+                )}
                 onClick={() => onStageSelect(tabId)}
                 aria-label={`${stage.label}: ${STATE_LABEL[stage.state]}. Open ${stage.label} stage.`}
               >
