@@ -1,0 +1,11 @@
+Employee Code,Employee Name,Date,Department,Degination,Company,Shift,Status,In Time,Out Time,Duration,Late By,Early Going By,OT,Punch Records,Remark,Device,Branch
+QA-1001,Synthetic Accepted,26-09-2026,Admin,Coordinator,ISSM C1,GS,Present,09:03,18:00,08:57,00:00,00:00,00:00,"09:03:in(ISSM C1) 18:00:out(ISSM C1)",accepted pair,MB20-QA-1,C1
+QA-1001,Synthetic Accepted,27-09-2026,Admin,Coordinator,ISSM C1,GS,WeeklyOff,,,,,,,"",weekly off no punches,,C1
+QA-1001,Synthetic Accepted,28-09-2026,Admin,Coordinator,ISSM C1,NS,Absent,,,,,,,"",absent no punches,,C1
+QA-1002,Synthetic Missing Out,26-09-2026,Finance,Accountant,ISSM- C2,GS,Present  (No OutPunch),09:10,,,00:10,,,"09:10:in(ISSM C2)",missing out case,MB20-QA-2,C2
+QA-1003,Synthetic SE Marker,26-09-2026,Admin,Executive,ISSM C1,GS,Present,08:57,18:00,09:03,00:00,00:00,00:00,"08:57:in(ISSM C1) 18:00:out(SE)",se device slot,MB20-QA-1,C1
+QA-1003,Synthetic Default Blocked,29-09-2026,Admin,Executive,Default,GS,½Present,09:00,13:00,04:00,00:00,00:00,00:00,"09:00:in(ISSM C1) 13:00:out(ISSM C1)",default company unmapped by owner,MB20-QA-1,Default
+QA-1004,Synthetic Ambiguous,26-09-2026,Ops,Staff,ISSM C1,GS,Present,10:00,18:00,08:00,00:00,00:00,00:00,"10:00 gate 18:00 leave",malformed tokens,MB20-QA-1,C1
+QA-1001,Synthetic Accepted,26-09-2026,Admin,Coordinator,ISSM C1,GS,Present,09:03,18:00,08:57,00:00,00:00,00:00,"09:03:in(ISSM C1) 18:00:out(ISSM C1)",duplicate of first accepted row,MB20-QA-1,C1
+QA-UNKNOWN,Unmapped Person,26-09-2026,Ops,Staff,ISSM C1,GS,Present,10:00,18:00,08:00,00:00,00:00,00:00,"10:00:in(ISSM C1) 18:00:out(ISSM C1)",unmatched employee,MB20-QA-1,C1
+QA-1005,Synthetic Comma Format,30-09-2026,Admin,Coordinator,ISSM C1,GS,Present,09:15,18:05,08:50,00:00,00:00,00:00,"09:15:in(MB20),18:05:out(MB20)",legacy comma delimiters,MB20-QA-1,C1

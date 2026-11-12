@@ -1,0 +1,10 @@
+Employee Code,Employee Name,Date,Department,Degination,Company,Shift,Status,In Time,Out Time,Duration,Late By,Early Going By,OT,Punch Records,Remark,Device,Branch
+SYN-1001,Synthetic Ada,26-09-2026,Admin,Coordinator,ISSM C1,GS,Present,09:15,18:30,09:15,00:00,00:00,00:00,"09:15:in(MB20-DEMO-1),18:30:out(MB20-DEMO-1)",,MB20-DEMO-1,C1
+SYN-1001,Synthetic Ada,27-09-2026,Admin,Coordinator,ISSM C1,GS,WeeklyOff,,,,,,,"",Weekly off,,C1
+SYN-1001,Synthetic Ada,28-09-2026,Admin,Coordinator,ISSM C1,GS,Absent,,,,,,,"",Absent day,,C1
+SYN-1002,Synthetic Beau,26-09-2026,Finance,Accountant,ISSM- C2,NS,Present,21:00,05:00,08:00,00:00,00:00,00:00,"21:00:in(MB20-DEMO-2),05:00:out(MB20-DEMO-2)",Night shift,MB20-DEMO-2,C2
+SYN-1002,Synthetic Beau,27-09-2026,Finance,Accountant,ISSM- C2,GS,No OutPunch,09:10,,,"00:10",,,"09:10:in(MB20-DEMO-2)",Missing out punch,MB20-DEMO-2,C2
+SYN-1003,Synthetic Cy,26-09-2026,Admin,Executive,Default,GS,Present,09:05,13:00,03:55,00:00,00:00,00:00,"09:05:in(MB20-DEMO-1),13:00:SE,14:00:in(MB20-DEMO-1),18:00:out(MB20-DEMO-1)",SE marker sample,MB20-DEMO-1,Default
+SYN-1003,Synthetic Cy,29-09-2026,Admin,Executive,Default,GS,HalfDay,09:00,13:00,04:00,00:00,00:00,00:00,"09:00:in(MB20-DEMO-1),13:00:out(MB20-DEMO-1)",Half day,MB20-DEMO-1,Default
+SYN-UNKNOWN,Unknown Person,26-09-2026,Ops,Staff,ISSM C1,GS,Present,10:00,18:00,08:00,00:00,00:00,00:00,"10:00:in(MB20-DEMO-1),18:00:out(MB20-DEMO-1)",Unmapped code,MB20-DEMO-1,C1
+SYN-1001,Synthetic Ada,25-10-2026,Admin,Coordinator,ISSM C1,GS,Present,09:02,18:05,09:03,00:00,00:00,00:00,"09:02:IN,18:05:OUT",Period end,MB20-DEMO-1,C1
