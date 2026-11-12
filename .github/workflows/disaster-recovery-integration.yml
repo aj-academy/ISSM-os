@@ -52,12 +52,27 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - name: Install PostgreSQL 16 client tools
+      - name: Install PostgreSQL 16 client tools (match postgres:16 lab)
         run: |
+          set -euo pipefail
+          # ubuntu-latest runners currently ship PostgreSQL 17 only, so
+          # postgresql-client-16 is absent from the default apt indexes.
+          # Keep the lab service on postgres:16 and install the matching
+          # client major from the official PostgreSQL Apt (PGDG) repository.
           sudo apt-get update
+          sudo apt-get install -y ca-certificates postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-16
+          command -v pg_dump
+          command -v pg_restore
+          command -v psql
           pg_dump --version
           pg_restore --version
+          psql --version
+          # Fail closed if the installed client major drifts from the lab service.
+          pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 16\.'
+          pg_restore --version | grep -E 'pg_restore \(PostgreSQL\) 16\.'
+          psql --version | grep -E 'psql \(PostgreSQL\) 16\.'
       - run: npm ci
       - name: Real pg_dump / encrypt / pg_restore lab (Phase 6B)
         env:
