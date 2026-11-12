@@ -16,6 +16,7 @@ import {
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   compareUsersDirectoryRows,
+  compareUsersDirectoryStorageOrder,
   parseUsersDirectoryQuery,
   usersDirectoryOrderColumns,
   USERS_DIRECTORY_MAX_PAGE_SIZE,
@@ -953,7 +954,6 @@ async function fetchDirectoryPrefix(
     if (batch.length < size) break;
     from += batch.length;
   }
-  rows.sort((left, right) => compareUsersDirectoryRows(left, right, input.sort));
   return rows;
 }
 
@@ -1115,7 +1115,7 @@ async function pageRelationshipDirectory(
   );
   const ordered = mergeOrderedDirectoryRows(
     groups,
-    (left, right) => compareUsersDirectoryRows(left, right, input.sort),
+    (left, right) => compareUsersDirectoryStorageOrder(left, right, input.sort),
     meta.to,
   );
   const start = Math.max(0, meta.from - 1);

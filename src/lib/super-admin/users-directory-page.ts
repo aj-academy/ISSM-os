@@ -120,7 +120,7 @@ export function usersDirectoryOrderColumns(sort: IssmDataTableSortState): {
 }
 
 /**
- * Total order shared by the directory page function and the fallback merge.
+ * Natural order shared by the directory page function and in-memory selectors.
  * Equal names stay in id order, so adjacent pages cannot repeat a row.
  */
 export function compareUsersDirectoryRows(
@@ -133,6 +133,25 @@ export function compareUsersDirectoryRows(
   const rightKey = usersDirectorySortKey(right[order.column]);
   if (leftKey < rightKey) return order.ascending ? -1 : 1;
   if (leftKey > rightKey) return order.ascending ? 1 : -1;
+  if (left.id === right.id) return 0;
+  return left.id < right.id ? -1 : 1;
+}
+
+/**
+ * Column-then-id order used by the undeployed PostgREST fallback.
+ * A deep page must keep this order. Re-sorting that prefix with the natural
+ * key drops rows the database did not place in the prefix.
+ */
+export function compareUsersDirectoryStorageOrder(
+  left: UsersDirectorySortRow,
+  right: UsersDirectorySortRow,
+  sort: IssmDataTableSortState,
+): number {
+  const order = usersDirectoryOrderColumns(sort);
+  const leftValue = left[order.column] ?? "";
+  const rightValue = right[order.column] ?? "";
+  if (leftValue < rightValue) return order.ascending ? -1 : 1;
+  if (leftValue > rightValue) return order.ascending ? 1 : -1;
   if (left.id === right.id) return 0;
   return left.id < right.id ? -1 : 1;
 }

@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { usersDirectorySortKey } from "@/lib/super-admin/users-directory-page";
 
 const sql = readFileSync(
-  "supabase/migrations/20261112160000_users_directory_page_function.sql",
+  "supabase/migrations/20261112190000_users_directory_page_function.sql",
   "utf8",
 );
 
 describe("users directory page function", () => {
   it("pages with one exact count, a bounded window, and the shared natural key", () => {
     expect(sql).toContain("security invoker");
-    expect(sql).toContain("set search_path = public");
+    expect(sql).toContain("set search_path = pg_catalog, public");
     expect(sql).toContain("public.is_global_super_admin()");
     expect(sql).toContain("public.current_app_user_institution_id()");
     expect(sql).not.toContain("p_institution_id");

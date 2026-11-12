@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { OS_MODULES } from "@/lib/modules/catalog";
-import { compareUsersDirectoryRows } from "@/lib/super-admin/users-directory-page";
+import { compareUsersDirectoryRows, compareUsersDirectoryStorageOrder } from "@/lib/super-admin/users-directory-page";
 import {
   DIRECTORY_FILTER_QUERY_CAP,
   directoryClauseFilters,
@@ -327,6 +327,36 @@ describe("Users directory relationship filters", () => {
     expect(new Set(last.map((item) => item.id)).size).toBe(last.length);
   });
 
+  it("keeps a deep fallback page in storage order", () => {
+    const row = (id: string, fullName: string) => ({
+      id,
+      full_name: fullName,
+      email: `${id}@example.edu`,
+      status: "ACTIVE",
+    });
+    const storage = (left: ReturnType<typeof row>, right: ReturnType<typeof row>) =>
+      compareUsersDirectoryStorageOrder(left, right, { key: "full_name", direction: "asc" });
+    const natural = (left: ReturnType<typeof row>, right: ReturnType<typeof row>) =>
+      compareUsersDirectoryRows(left, right, { key: "full_name", direction: "asc" });
+    const branchA = [row("a10", "User 10"), row("a2", "User 2")].sort(storage);
+    const branchB = [row("a3", "User 3")].sort(storage);
+    const union = [...branchA, ...branchB].sort(storage);
+    const pageSize = 1;
+    const page = 2;
+    const limit = page * pageSize;
+    const prefixes = [branchA, branchB].map((group) => group.slice(0, limit));
+    const merged = mergeOrderedDirectoryRows(prefixes, storage, limit);
+    const start = pageSize;
+    expect(merged.slice(start, start + pageSize).map((item) => item.id)).toEqual(
+      union.slice(start, start + pageSize).map((item) => item.id),
+    );
+    const resortedPrefix = prefixes[0]?.slice().sort(natural) ?? [];
+    expect(resortedPrefix.slice(start, start + pageSize).map((item) => item.id)).not.toEqual(
+      union.slice(start, start + pageSize).map((item) => item.id),
+    );
+    expect(new Set(merged.map((item) => item.id)).size).toBe(merged.length);
+  });
+
   it("pages campus, role, and module in SQL instead of materializing every match", () => {
     const service = readFileSync("src/server/services/global-admin/platform-access.ts", "utf8");
     const relationship = service.slice(
@@ -336,10 +366,19 @@ describe("Users directory relationship filters", () => {
     expect(relationship).toContain("pageDirectoryThroughRpc");
     expect(relationship).toContain("planDirectoryFilter");
     expect(relationship).toContain("mergeOrderedDirectoryRows");
+    expect(relationship).toContain("compareUsersDirectoryStorageOrder");
+    expect(relationship).not.toContain("compareUsersDirectoryRows");
     expect(relationship).toContain("sumDirectoryFilterCount");
     expect(relationship).toContain("loadDirectoryWindow");
     expect(service).toContain('mode === "count" ? { count: "exact", head: true }');
     expect(service).toContain("page_operational_users_directory");
+    const prefix = service.slice(
+      service.indexOf("async function fetchDirectoryPrefix"),
+      service.indexOf("function missingDirectoryPageRpc"),
+    );
+    expect(prefix).toContain('.order("id", { ascending: true })');
+    expect(prefix).not.toContain("compareUsersDirectoryRows");
+    expect(prefix).not.toContain(".sort(");
     expect(service).toContain('error.code === "PGRST202"');
     expect(relationship).not.toContain("collectPagedIds");
     expect(relationship).not.toContain("matched.push");

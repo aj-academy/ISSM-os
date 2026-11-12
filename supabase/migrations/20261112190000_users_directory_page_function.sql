@@ -1,4 +1,7 @@
 -- Users directory page function.
+-- Version 20261112190000. 20261112160000 belongs to the timetable draft batch
+-- on the scheduling branch, so this unapplied function must not reuse it.
+-- Latest migration on main at preparation time: 20261111160000.
 -- Prepared locally. Do not apply to QA or Production until a schema-first release.
 -- The application keeps the PostgREST inclusion-exclusion fallback until this
 -- function is deployed (missing function: PGRST202 / 42883).
@@ -8,7 +11,7 @@ returns text
 language plpgsql
 immutable
 parallel safe
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_text text := lower(coalesce(p_value, ''));
@@ -52,7 +55,7 @@ returns table (
 language plpgsql
 stable
 security invoker
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_institution uuid;
