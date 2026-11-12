@@ -32,7 +32,7 @@ function fail(error) {
 
 try {
   await db.exec(sqlFile("tests/integration/timetable-draft-batch/harness.sql"));
-  await db.exec(sqlFile("supabase/migrations/20261112160000_timetable_draft_batch.sql"));
+  await db.exec(sqlFile("supabase/migrations/20261112183000_timetable_draft_batch.sql"));
   await db.exec(sqlFile("tests/integration/timetable-draft-batch/cases.sql"));
 } catch (error) {
   fail(error);

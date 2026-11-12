@@ -137,7 +137,7 @@ describe("weekly timetable draft batch", () => {
 
   it("saves the batch through one transactional function that rolls back on conflict", () => {
     const sql = readFileSync(
-      path.resolve(process.cwd(), "supabase/migrations/20261112160000_timetable_draft_batch.sql"),
+      path.resolve(process.cwd(), "supabase/migrations/20261112183000_timetable_draft_batch.sql"),
       "utf8",
     );
     const service = readFileSync(
