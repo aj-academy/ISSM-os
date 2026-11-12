@@ -109,8 +109,16 @@ export function MyTimetableCalendar({
                 Close
               </Button>
               {allowAttendance && detail.status !== "CANCELLED" ? (
-                <Button type="button" size="compact" asChild>
-                  <Link href={`/faculty/attendance?date=${detail.date}&mode=period`}>Take Attendance</Link>
+                <Button
+                  type="button"
+                  size="compact"
+                  asChild
+                  title="Open period attendance for this class date"
+                  aria-label={`Class Finished / attendance for ${detail.subjectName}`}
+                >
+                  <Link href={`/academics/faculty/attendance?date=${detail.date}&mode=period`}>
+                    Class Finished
+                  </Link>
                 </Button>
               ) : null}
             </>

@@ -42,6 +42,11 @@ import {
   listSectionRosterForAttendance,
 } from "@/server/services/attendance/entries";
 import { resolveOwnFacultyWeek } from "@/server/services/timetable/resolve";
+import {
+  isPeriodFinishedForAttendance,
+  periodFinishBlockedReason,
+} from "@/lib/attendance/period-end-gate";
+import { clockHmInTimeZone } from "@/lib/timetable/day-of-week";
 import { getInstitutionTimezone, institutionCivilToday } from "@/server/services/timetable/timezone";
 import type { AcademicAttendanceEntry, AcademicAttendanceSession } from "@/types/attendance";
 
@@ -143,7 +148,9 @@ export async function listFacultyAttendanceSectionOptions(): Promise<FacultyAtte
 export async function listFacultyPeriodClassesForDate(attendanceDate: string) {
   requireConfigured();
   const session = await requireRole(["FACULTY"]);
-  await assertAttendanceDateNotFuture(session.user.institution_id, attendanceDate);
+  const civilToday = await assertAttendanceDateNotFuture(session.user.institution_id, attendanceDate);
+  const timezone = await getInstitutionTimezone(session.user.institution_id);
+  const nowClockHm = timezone ? clockHmInTimeZone(timezone) : null;
   const [assignments, week] = await Promise.all([
     listOwnFacultyAssignmentsLabeled(),
     resolveOwnFacultyWeek(attendanceDate),
@@ -196,6 +203,15 @@ export async function listFacultyPeriodClassesForDate(attendanceDate: string) {
       const subjectId = assignment?.subject_id ? String(assignment.subject_id) : null;
       const collegeLeave =
         leaveSections.has(sectionId) || existing?.conduct_status === "COLLEGE_LEAVE";
+      const gateInput = {
+        attendanceDate: row.date,
+        endTime: row.endTime,
+        civilToday,
+        nowClockHm: nowClockHm ?? "00:00",
+      };
+      const periodEnded = Boolean(nowClockHm) && isPeriodFinishedForAttendance(gateInput);
+      const attendanceRecorded =
+        existing?.status === "SUBMITTED" || existing?.status === "LOCKED";
       return {
         timetableEntryId: row.entryId,
         facultyAssignmentId: row.assignmentId,
@@ -216,6 +232,13 @@ export async function listFacultyPeriodClassesForDate(attendanceDate: string) {
         semesterId,
         sectionId,
         subjectId,
+        periodEnded,
+        attendanceRecorded,
+        finishBlockedReason: periodEnded
+          ? null
+          : nowClockHm
+            ? periodFinishBlockedReason(gateInput)
+            : "Institution timezone is required to finish this class.",
       };
     })
     .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.subjectName.localeCompare(b.subjectName));
@@ -406,7 +429,44 @@ export async function openOrCreatePeriodWiseSession(input: {
 }) {
   requireConfigured();
   const actor = await requireRole(["FACULTY"]);
-  await assertAttendanceDateNotFuture(actor.user.institution_id, input.attendanceDate);
+  const civilToday = await assertAttendanceDateNotFuture(
+    actor.user.institution_id,
+    input.attendanceDate,
+  );
+  const timezone = await getInstitutionTimezone(actor.user.institution_id);
+  const nowClockHm = timezone ? clockHmInTimeZone(timezone) : null;
+  if (!timezone || !nowClockHm) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Institution timezone is required to finish this class.",
+    );
+  }
+  // Load scheduled end time from the faculty week (authoritative timetable).
+  const week = await resolveOwnFacultyWeek(input.attendanceDate);
+  const occurrence = week.find(
+    (row) =>
+      row.entryId === input.timetableEntryId &&
+      row.assignmentId === input.facultyAssignmentId &&
+      row.date === input.attendanceDate,
+  );
+  if (!occurrence) {
+    throw new AppError("NOT_FOUND", "Timetable period was not found for this faculty.");
+  }
+  if (occurrence.status === "CANCELLED") {
+    throw new AppError("VALIDATION_ERROR", "Cancelled periods cannot take attendance.");
+  }
+  const gateInput = {
+    attendanceDate: input.attendanceDate,
+    endTime: occurrence.endTime,
+    civilToday,
+    nowClockHm,
+  };
+  if (!isPeriodFinishedForAttendance(gateInput)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      periodFinishBlockedReason(gateInput) ?? "Class Finished is not available yet.",
+    );
+  }
   const assignment = await assertFacultyAssignmentAccess(input.facultyAssignmentId);
   await assertNoCollegeLeave(input.attendanceDate, assignment.section_id);
   const existing = await findPeriodWiseSession({
