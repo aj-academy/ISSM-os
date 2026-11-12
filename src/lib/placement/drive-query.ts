@@ -7,6 +7,7 @@ const DRIVE_SORT_COLUMNS = [
   "job_role",
   "status",
   "title",
+  "registration_opens_at",
   "registration_deadline",
   "drive_start_at",
 ] as const;

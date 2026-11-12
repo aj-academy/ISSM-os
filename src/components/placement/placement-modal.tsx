@@ -262,6 +262,7 @@ export function PlacementConfirmActionButton({
   disabled = false,
   triggerVariant = "outline",
   triggerClassName,
+  triggerContent,
   children,
 }: {
   label: string;
@@ -276,6 +277,8 @@ export function PlacementConfirmActionButton({
   disabled?: boolean;
   triggerVariant?: "default" | "secondary" | "outline" | "ghost";
   triggerClassName?: string;
+  /** Optional icon/content for the trigger; keeps `label` for aria-label/tooltip. */
+  triggerContent?: ReactNode;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -288,9 +291,14 @@ export function PlacementConfirmActionButton({
         variant={triggerVariant}
         className={triggerClassName}
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        title={label}
+        aria-label={label}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
       >
-        {label}
+        {triggerContent ?? label}
       </Button>
       {open ? (
         <PlacementActionDialog

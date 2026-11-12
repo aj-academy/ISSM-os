@@ -1,9 +1,27 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, Pencil, Plus } from "lucide-react";
+import {
+  Briefcase,
+  CalendarClock,
+  CheckCircle2,
+  Eye,
+  Lock,
+  Pencil,
+  Play,
+  Plus,
+  Rocket,
+} from "lucide-react";
 import { TableHeaderFilter } from "@/components/data-table";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
@@ -36,7 +54,10 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { placementReadableLabel } from "@/lib/placement/display-label";
 import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
-import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
+import {
+  ACADEMICS_PLACEMENT_DRIVES,
+  placementDriveManageHref,
+} from "@/lib/placement/paths";
 import {
   cancelPlacementDriveAction,
   closePlacementDriveRegistrationAction,
@@ -58,6 +79,12 @@ type Row = Record<string, unknown>;
 const DRIVE_ICON_ACTION = "h-8 w-8 shrink-0 rounded-md p-0";
 const DRIVE_ROW_ACTIONS =
   "flex flex-nowrap items-center justify-end gap-1.5 [&_summary]:h-8 [&_summary]:w-8 [&_summary]:shrink-0 [&_summary]:rounded-md";
+
+function formatRegistrationOpens(value: unknown, timeZone: string | null) {
+  const iso = asOptionalString(value);
+  if (!iso) return "Not set";
+  return formatDriveDateTime(iso, timeZone);
+}
 
 export function DriveWorkspace({
   rows,
@@ -125,6 +152,11 @@ export function DriveWorkspace({
         label: "Application",
         sortable: false,
         getValue: (row) => String(row.application_method ?? ""),
+      },
+      {
+        key: "registration_opens_at",
+        label: "Registration Opens",
+        getValue: (row) => String(row.registration_opens_at ?? ""),
       },
       {
         key: "registration_deadline",
@@ -303,6 +335,10 @@ export function DriveWorkspace({
                     </div>
                     <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
                       <div>
+                        <dt className="text-[var(--issm-muted)]">Registration Opens</dt>
+                        <dd className="m-0">{formatRegistrationOpens(row.registration_opens_at, timeZone)}</dd>
+                      </div>
+                      <div>
                         <dt className="text-[var(--issm-muted)]">Deadline</dt>
                         <dd className="m-0">
                           {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
@@ -353,7 +389,7 @@ export function DriveWorkspace({
               onServerQueryChange={onServerQueryChange}
               loading={pending}
               emptyMessage="No matching drives"
-              tableClassName="min-w-[1280px]"
+              tableClassName="min-w-[1440px]"
               renderRow={(row) => {
                 const driveStatus = String(row.status) as PlacementDriveStatus;
                 const audience = String(row.application_audience ?? "RESTRICTED");
@@ -377,6 +413,9 @@ export function DriveWorkspace({
                     </td>
                     <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
                       <PlacementApplicationMethodBadge method={method} />
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap text-xs")}>
+                      {formatRegistrationOpens(row.registration_opens_at, timeZone)}
                     </td>
                     <td className={cn(PLACEMENT_TD, "whitespace-nowrap text-xs")}>
                       {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
@@ -501,6 +540,8 @@ function DriveActions({
 }) {
   const status = String(row.status) as PlacementDriveStatus;
   const id = String(row.id);
+  const driveTitle = String(row.title ?? "drive");
+  const manageHref = placementDriveManageHref(id, basePath);
 
   return (
     <div
@@ -509,25 +550,47 @@ function DriveActions({
           ? "flex flex-wrap items-center gap-2 [&_a]:h-11 [&_button]:h-11"
           : DRIVE_ROW_ACTIONS
       }
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
     >
-      <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
-        <Link href={`${basePath}/${id}`}>Manage</Link>
+      <Button size="sm" variant="outline" className={DRIVE_ICON_ACTION} asChild>
+        <Link
+          href={manageHref}
+          title="View / Manage"
+          aria-label={`View or manage ${driveTitle}`}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Eye className="h-4 w-4" aria-hidden />
+        </Link>
       </Button>
       {status === "DRAFT" ? (
         <Button
           size="sm"
           variant="outline"
           className={DRIVE_ICON_ACTION}
-          onClick={onEdit}
+          onClick={(event) => {
+            event.stopPropagation();
+            onEdit();
+          }}
           title="Edit"
-          aria-label={`Edit ${String(row.title ?? "drive")}`}
+          aria-label={`Edit ${driveTitle}`}
         >
           <Pencil className="h-4 w-4" aria-hidden />
         </Button>
       ) : null}
       {(status === "DRAFT" || status === "OPEN") && !row.drive_start_at ? (
-        <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} onClick={onSchedule}>
-          Schedule Drive
+        <Button
+          size="sm"
+          variant="outline"
+          className={DRIVE_ICON_ACTION}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSchedule();
+          }}
+          title="Schedule"
+          aria-label={`Schedule ${driveTitle}`}
+        >
+          <CalendarClock className="h-4 w-4" aria-hidden />
         </Button>
       ) : null}
       {status === "DRAFT" ? (
@@ -538,6 +601,7 @@ function DriveActions({
           title="Open drive"
           confirmMessage="Open this drive for registration? Make sure the candidate list and schedule are ready before continuing."
           action={openPlacementDriveAction}
+          icon={<Rocket className="h-4 w-4" aria-hidden />}
         />
       ) : null}
       {status === "OPEN" ? (
@@ -548,6 +612,7 @@ function DriveActions({
           title="Close registration"
           confirmMessage="Close registration for this drive?"
           action={closePlacementDriveRegistrationAction}
+          icon={<Lock className="h-4 w-4" aria-hidden />}
         />
       ) : null}
       {status === "REGISTRATION_CLOSED" ? (
@@ -558,6 +623,7 @@ function DriveActions({
           title="Start drive"
           confirmMessage="Mark this drive as in progress?"
           action={startPlacementDriveAction}
+          icon={<Play className="h-4 w-4" aria-hidden />}
         />
       ) : null}
       {status === "IN_PROGRESS" ? (
@@ -568,10 +634,11 @@ function DriveActions({
           title="Complete drive"
           confirmMessage="Mark this drive as completed?"
           action={completePlacementDriveAction}
+          icon={<CheckCircle2 className="h-4 w-4" aria-hidden />}
         />
       ) : null}
       {status !== "COMPLETED" && status !== "CANCELLED" ? (
-        <PlacementMoreMenu label={`More actions for ${String(row.title ?? "drive")}`}>
+        <PlacementMoreMenu label={`More actions for ${driveTitle}`}>
           <CancelButton id={id} expectedStatus={status} />
         </PlacementMoreMenu>
       ) : null}
@@ -586,6 +653,7 @@ function TransitionButton({
   title,
   confirmMessage,
   action,
+  icon,
 }: {
   id: string;
   expectedStatus: PlacementDriveStatus;
@@ -593,6 +661,7 @@ function TransitionButton({
   title: string;
   confirmMessage: string;
   action: (formData: FormData) => Promise<PlacementActionResult>;
+  icon: ReactNode;
 }) {
   return (
     <PlacementConfirmActionButton
@@ -603,7 +672,8 @@ function TransitionButton({
       action={action}
       submitLabel={label}
       triggerVariant="outline"
-      triggerClassName={PLACEMENT_ROW_ACTION}
+      triggerClassName={DRIVE_ICON_ACTION}
+      triggerContent={icon}
     />
   );
 }
