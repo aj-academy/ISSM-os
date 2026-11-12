@@ -347,11 +347,10 @@ export default async function AdmissionsApplicationDetailPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle={applicantName || application.application_number}
-        pageSubtitle={`${application.application_number} · ${application.programme_name}`}
+        pageTitle={application.application_number}
         breadcrumbs={[
           { label: "Applications", href: "/admissions/applications" },
-          { label: application.application_number },
+          { label: applicantName || application.application_number },
         ]}
       />
 
