@@ -53,3 +53,32 @@ Lab URL must not contain Production ref `ulfpefapjpglqrqbmgxp`.
 ## Production protections
 
 Default deny-list still includes `ulfpefapjpglqrqbmgxp`. Streaming work does not bypass it.
+
+## Disposable lab evidence (sanitized)
+
+Opt-in harness: `tests/integration/streaming-docker-restore-lab.test.ts`  
+Enable with `ISSM_STREAMING_DOCKER_LAB=1` against **localhost-only** disposable containers (`issm_backup_source` / `issm_restore_target`). Synthetic rows only.
+
+Verified locally (no Production/QA access):
+
+| Check | Result |
+| --- | --- |
+| Disk-backed dump → `issm-bak-stream-v1` encrypt → manifest SHA-256 | PASS |
+| Decrypt + `pg_restore` into separate disposable target | PASS |
+| Row count / schema / FK constraints / migration ledger | PASS |
+| Wrong key / corrupt ciphertext rejection | PASS |
+| Production host deny-list on dump + restore helpers | PASS |
+| Heap stayed bounded during streaming stage | PASS |
+
+Client major must match the lab/server major for restore. Newer host `pg_dump`/`pg_restore` against older targets can emit unsupported session GUCs (for example `transaction_timeout`).
+
+## Worker integration status
+
+Streaming primitives are **not yet wired** into `backup-engine` / the scheduled worker. The engine still uses in-memory `encryptBackupBytes` + `uploadEncryptedArtifact(Buffer)`. Supervised Production backup planning still requires:
+
+1. Version-matched PostgreSQL clients on the worker host
+2. Wire `createDiskBackedPgDump` + streaming encrypt/decrypt into the worker pipeline
+3. Prefer `uploadEncryptedArtifactFromFile` (implemented for local staging; S3/Drive still buffer-oriented)
+4. Manifest verification on upload/restore paths
+5. Explicit Production access authorization (deny-list stays fail-closed; do not weaken)
+6. Document Auth/Storage coverage as PARTIAL / UNSUPPORTED (unchanged)
