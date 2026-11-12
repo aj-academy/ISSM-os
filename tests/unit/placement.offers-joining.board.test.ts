@@ -76,16 +76,16 @@ function boardRow(
 }
 
 describe("placement Offers & Joining unified board", () => {
-  it("1. wires centralized /placements/offers page to roster service (simplified UX)", () => {
+  it("1. wires centralized /placements/offers page to aggregate roster (optional company/drive filters)", () => {
     expect(existsSync(path.resolve(process.cwd(), pagePath))).toBe(true);
     const page = read(pagePath);
-    // Simplified UX: company+drive selectors, roster service, simplified workspace
     expect(page).toContain("OffersJoiningSimplifiedWorkspace");
-    expect(page).toContain("listPlacementDriveOutcomeRoster");
+    expect(page).toContain("listPlacementOffersJoiningAggregateRoster");
+    expect(page).not.toContain("listPlacementDriveOutcomeRoster");
     expect(page).toContain("summarizeDriveOutcomeRoster");
     expect(page).toContain("canRecordPlacementOfferDecision");
     expect(page).not.toContain("PlacementOperationsLanding");
-    // companyId + driveId as primary selectors; resultId may still appear via offersBoardHref
+    // Optional companyId + driveId filters remain in the URL contract
     expect(page).toContain("companyId");
     expect(page).toContain("driveId");
   });

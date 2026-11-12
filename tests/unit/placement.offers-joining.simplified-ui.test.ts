@@ -2,7 +2,7 @@
  * placement.offers-joining.simplified-ui.test.ts
  * Source-contract tests for the Offers & Joining simplified UX:
  * - PlacementDriveOutcomeRosterRow type helpers
- * - listPlacementDriveOutcomeRoster service contract
+ * - listPlacementOffersJoiningAggregateRoster + per-drive roster service contracts
  * - offers-joining-simplified-workspace UI selectors
  * - Migration content for new letter + roster migration
  * - offersBoardHref backward-compat
@@ -399,13 +399,16 @@ describe("source file contracts", () => {
     expect(existsSync(path.resolve(process.cwd(), offerLetterServicePath))).toBe(true);
   });
 
-  it("page uses simplified workspace and roster service", () => {
+  it("page uses simplified workspace and aggregate roster service", () => {
     const page = read(pagePath);
     expect(page).toContain("OffersJoiningSimplifiedWorkspace");
-    expect(page).toContain("listPlacementDriveOutcomeRoster");
+    expect(page).toContain("listPlacementOffersJoiningAggregateRoster");
+    expect(page).not.toContain("listPlacementDriveOutcomeRoster");
     expect(page).toContain("summarizeDriveOutcomeRoster");
     expect(page).toContain("selectedCompanyId");
     expect(page).toContain("selectedDriveId");
+    expect(page).not.toContain("loadPlacementDriveOptions");
+    expect(page).not.toContain("Select Company");
   });
 
   it("simplified workspace uses task-oriented Offers & Joining command center", () => {
@@ -427,7 +430,12 @@ describe("source file contracts", () => {
     expect(src).toContain("PlacementStaffSurface");
     expect(src).toContain("PlacementToolbar");
     expect(src).toContain("PlacementPageHeader");
-    expect(src).toContain("Choose a company and drive to begin");
+    expect(src).toContain("All companies");
+    expect(src).toContain("All drives");
+    expect(src).toContain("scopedRows");
+    expect(src).not.toContain("Choose a company and drive to begin");
+    expect(src).not.toContain("Select Company");
+    expect(src).not.toContain("Select Company first");
     expect(src).toContain("Offers Issued");
     expect(src).not.toContain("All Students");
   });
@@ -468,6 +476,27 @@ describe("source file contracts", () => {
     expect(src).toContain("PGRST202");
     expect(src).toContain("listRosterComposed");
     expect(src).toContain("REGISTERED");
+  });
+
+  it("aggregate roster uses joining board RPC once and preserves offer/drive identity", () => {
+    const src = read(rosterServicePath);
+    expect(src).toContain("listPlacementOffersJoiningAggregateRoster");
+    expect(src).toContain("listPlacementOffersJoiningBoard");
+    expect(src).toContain("boardRowToRosterRow");
+    expect(src).toContain("final_selection_result_id");
+    expect(src).toContain("drive_id");
+    expect(src).toContain("company_id");
+    expect(src).toContain("offer_id");
+    expect(src).toContain("chunkSize");
+    expect(src).not.toMatch(/for\s*\(.*drives.*\)\s*\{[\s\S]*listPlacementDriveOutcomeRoster/);
+  });
+
+  it("simplified workspace empty states cover no data, filter miss, and unauthorized-empty messaging", () => {
+    const src = read(simplifiedWorkspacePath);
+    expect(src).toContain("No authorized offers yet");
+    expect(src).toContain("No offers match the selected company or drive");
+    expect(src).toContain("No students match these filters");
+    expect(src).toContain("emptyMessage");
   });
 
   it("composed roster resolves journey identity display and qualification department", () => {

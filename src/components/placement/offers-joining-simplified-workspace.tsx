@@ -78,7 +78,6 @@ import {
   rosterRowCategory,
   type PlacementDriveOutcomeRosterRow,
 } from "@/types/placement";
-import type { PlacementContextOption } from "@/components/placement/placement-drive-context-bar";
 import { validatePlacementOfferLetterUpload } from "@/lib/placement/offer-letter";
 import {
   displayJoiningDate,
@@ -1210,8 +1209,6 @@ function rowKeyOf(row: PlacementDriveOutcomeRosterRow) {
 }
 
 export function OffersJoiningSimplifiedWorkspace({
-  companies,
-  drives,
   rows,
   summary: _legacySummary,
   canRecordDecision,
@@ -1222,8 +1219,6 @@ export function OffersJoiningSimplifiedWorkspace({
   selectedCompanyId,
   selectedDriveId,
 }: {
-  companies: PlacementContextOption[];
-  drives: PlacementContextOption[];
   rows: PlacementDriveOutcomeRosterRow[];
   summary: RosterSummary | null;
   canRecordDecision: boolean;
@@ -1274,22 +1269,61 @@ export function OffersJoiningSimplifiedWorkspace({
     [canPublish, canRecordDecision, canFinalizeJoining],
   );
 
+  const companyOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      if (row.company_id) map.set(row.company_id, row.company_name);
+    }
+    return [...map.entries()]
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
+  }, [rows]);
+
+  const driveOptions = useMemo(() => {
+    const map = new Map<string, { id: string; label: string; companyId: string }>();
+    for (const row of rows) {
+      if (!row.drive_id) continue;
+      if (selectedCompanyId && row.company_id !== selectedCompanyId) continue;
+      if (!map.has(row.drive_id)) {
+        map.set(row.drive_id, {
+          id: row.drive_id,
+          companyId: row.company_id,
+          label: selectedCompanyId
+            ? row.drive_title
+            : `${row.company_name} · ${row.drive_title}`,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) =>
+      a.label.localeCompare(b.label, "en", { sensitivity: "base" }),
+    );
+  }, [rows, selectedCompanyId]);
+
+  /** Optional company/drive scope for cards, task counts, and the table. */
+  const scopedRows = useMemo(() => {
+    return rows.filter((row) => {
+      if (selectedCompanyId && row.company_id !== selectedCompanyId) return false;
+      if (selectedDriveId && row.drive_id !== selectedDriveId) return false;
+      return true;
+    });
+  }, [rows, selectedCompanyId, selectedDriveId]);
+
   const commandSummary = useMemo<CommandSummary>(
-    () => summarizeOffersJoiningCommandCenter(rows),
-    [rows],
+    () => summarizeOffersJoiningCommandCenter(scopedRows),
+    [scopedRows],
   );
 
   const taskCounts = useMemo(() => {
     const counts = {} as Record<OffersJoiningTaskView, number>;
     for (const view of OFFERS_JOINING_TASK_VIEWS) {
-      counts[view] = rows.filter((row) => offersJoiningTaskViewMatches(row, view)).length;
+      counts[view] = scopedRows.filter((row) => offersJoiningTaskViewMatches(row, view)).length;
     }
     return counts;
-  }, [rows]);
+  }, [scopedRows]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    return rows.filter((row) => {
+    return scopedRows.filter((row) => {
       if (!offersJoiningTaskViewMatches(row, taskView)) return false;
       if (offerFilter !== "ALL" && displayOfferStatus(row) !== offerFilter) return false;
       if (joiningFilter !== "ALL" && displayJoiningStatus(row) !== joiningFilter) return false;
@@ -1309,7 +1343,7 @@ export function OffersJoiningSimplifiedWorkspace({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, taskView, offerFilter, joiningFilter, search, workflowPermissions]);
+  }, [scopedRows, taskView, offerFilter, joiningFilter, search, workflowPermissions]);
 
   const sortTextFor = useCallback(
     (row: PlacementDriveOutcomeRosterRow, key: string) => {
@@ -1466,7 +1500,8 @@ export function OffersJoiningSimplifiedWorkspace({
 
   function onCompanyChange(companyId: string) {
     const params = new URLSearchParams(searchParams.toString());
-    params.set("companyId", companyId);
+    if (companyId) params.set("companyId", companyId);
+    else params.delete("companyId");
     params.delete("driveId");
     params.delete("page");
     router.push(`/placements/offers?${params.toString()}`);
@@ -1479,6 +1514,22 @@ export function OffersJoiningSimplifiedWorkspace({
     params.delete("page");
     router.push(`/placements/offers?${params.toString()}`);
   }
+
+  const hasScopeFilters = Boolean(selectedCompanyId || selectedDriveId);
+  const hasDetailFilters =
+    offerFilter !== "ALL" || joiningFilter !== "ALL" || Boolean(search) || taskView !== "ALL_OFFERS";
+  const emptyMessage = (() => {
+    if (rows.length === 0) {
+      return "No authorized offers yet. Publish Final Selection results to populate Offers & Joining.";
+    }
+    if (scopedRows.length === 0 && hasScopeFilters) {
+      return "No offers match the selected company or drive. Clear those filters to see all authorized offers.";
+    }
+    if (hasDetailFilters) {
+      return "No students match these filters. Clear offer/joining filters, search, or task view to broaden results.";
+    }
+    return "No cleared students in the offer workflow yet.";
+  })();
 
   function handleSuccess(msg: string) {
     setFeedback(msg);
@@ -1577,13 +1628,96 @@ export function OffersJoiningSimplifiedWorkspace({
       <PlacementStaffSurface className="space-y-4">
         <PlacementPageHeader
           title="Offers & Joining"
-          description="Track offer issuance, student responses, and joining outcomes for a company drive. Multiple offers for the same student stay as separate rows."
+          description="Track offer issuance, student responses, and joining outcomes across all authorized companies and drives. Multiple offers for the same student stay as separate rows."
         />
 
         {loadError ? <PlacementFeedback ok={false} message={loadError} /> : null}
         {feedback ? <PlacementFeedback ok message={feedback} /> : null}
 
-        <PlacementToolbar className="sm:grid sm:grid-cols-2 sm:items-end">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {summaryCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.label}
+                className="flex min-h-[4.75rem] items-center gap-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] px-3.5 py-3"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#173B67] shadow-[0_1px_2px_rgba(16,42,67,0.05)]">
+                  <Icon className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[var(--issm-muted)]">{card.label}</p>
+                  <p className="mt-0.5 text-xl font-semibold tabular-nums tracking-tight text-[#102A43]">
+                    {card.value}
+                  </p>
+                  {card.hint ? (
+                    <p className="mt-0.5 text-[11px] text-[var(--issm-muted)]">{card.hint}</p>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div
+          className="flex flex-wrap gap-1 border-b border-[var(--staff-border,#D9E2EC)]"
+          role="tablist"
+          aria-label="Offers and joining task views"
+        >
+          {OFFERS_JOINING_TASK_VIEWS.map((view) => {
+            const label = OFFERS_JOINING_TASK_VIEW_LABELS[view];
+            const active = taskView === view;
+            return (
+              <button
+                key={view}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => navigateRoster({ page: 1, taskView: view })}
+                className={cn(
+                  "min-h-10 rounded-t px-3 py-2 text-sm font-medium transition-colors",
+                  active
+                    ? "border-b-2 border-[var(--staff-blue,#173B67)] text-[var(--staff-navy,#102A43)]"
+                    : "text-[var(--staff-muted,#627D98)] hover:text-[var(--staff-navy,#102A43)]",
+                )}
+              >
+                {label}
+                <span className="ml-1.5 rounded-full bg-[var(--staff-surface,#F0F4F8)] px-1.5 py-0.5 text-xs">
+                  {taskCounts[view]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="sr-only">
+          Task views: All Offers, Awaiting Response, Joining Pending, Joined, Not Joined. Summary
+          includes Offers Issued. Company and drive filters are optional.
+        </p>
+
+        <PlacementToolbar className="sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
+          <div className="flex min-w-0 flex-col gap-1 md:hidden sm:col-span-2 lg:col-span-4">
+            <label className={FIELD_LABEL} htmlFor="offers-joining-mobile-search">
+              Search
+            </label>
+            <input
+              id="offers-joining-mobile-search"
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={mobileSearch}
+              placeholder="Search name, register number, company, or drive"
+              onChange={(event) => {
+                const value = event.target.value;
+                setMobileSearchDraft(value);
+                if (searchTimer.current) clearTimeout(searchTimer.current);
+                searchTimer.current = setTimeout(() => {
+                  navigateRoster({ page: 1, search: value.trim() });
+                }, 250);
+              }}
+            />
+          </div>
           <div className="flex min-w-0 flex-col gap-1">
             <label className={FIELD_LABEL}>Company</label>
             <select
@@ -1594,8 +1728,8 @@ export function OffersJoiningSimplifiedWorkspace({
               value={selectedCompanyId ?? ""}
               onChange={(e) => onCompanyChange(e.target.value)}
             >
-              <option value="">Select Company</option>
-              {companies.map((c) => (
+              <option value="">All companies</option>
+              {companyOptions.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>
@@ -1611,324 +1745,210 @@ export function OffersJoiningSimplifiedWorkspace({
               )}
               value={selectedDriveId ?? ""}
               onChange={(e) => onDriveChange(e.target.value)}
-              disabled={!selectedCompanyId || drives.length === 0}
             >
-              <option value="">
-                {selectedCompanyId ? "Select Drive" : "Select Company first"}
-              </option>
-              {drives.map((d) => (
+              <option value="">All drives</option>
+              {driveOptions.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.label}
                 </option>
               ))}
             </select>
           </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className={FIELD_LABEL}>Offer status</label>
+            <select
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={offerFilter}
+              onChange={(event) => {
+                setOfferFilter(event.target.value);
+                navigateRoster({ page: 1 });
+              }}
+            >
+              <option value="ALL">All offer statuses</option>
+              {[
+                "Awaiting Offer",
+                "Draft",
+                "Ready to publish",
+                "Issued",
+                "Accepted",
+                "Declined",
+                "Withdrawn",
+                "Expired",
+              ].map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className={FIELD_LABEL}>Joining status</label>
+            <select
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={joiningFilter}
+              onChange={(event) => {
+                setJoiningFilter(event.target.value);
+                navigateRoster({ page: 1 });
+              }}
+            >
+              <option value="ALL">All joining statuses</option>
+              {["Not started", "Awaiting Joining", "Joined", "Not Joined", "—"].map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </div>
         </PlacementToolbar>
 
-        {selectedDriveId ? (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {summaryCards.map((card) => {
-                const Icon = card.icon;
-                return (
-                  <div
-                    key={card.label}
-                    className="flex min-h-[4.75rem] items-center gap-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] px-3.5 py-3"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#173B67] shadow-[0_1px_2px_rgba(16,42,67,0.05)]">
-                      <Icon className="h-4 w-4" aria-hidden />
-                    </span>
+        <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] md:hidden">
+          {pagedRows.length === 0 ? (
+            <li className="px-3 py-4 text-sm text-[var(--issm-muted)]" role="status">
+              {emptyMessage}
+            </li>
+          ) : (
+            pagedRows.map((row) => {
+              const offerLabel = displayOfferStatus(row);
+              const joiningLabel = displayJoiningStatus(row);
+              const nextStep = offersJoiningNextStepLabel(row, workflowPermissions);
+              return (
+                <li key={rowKeyOf(row)} className="space-y-2 px-3 py-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-[var(--issm-muted)]">{card.label}</p>
-                      <p className="mt-0.5 text-xl font-semibold tabular-nums tracking-tight text-[#102A43]">
-                        {card.value}
+                      <p className="text-sm font-semibold text-[#102A43]">{row.full_name}</p>
+                      <p className="text-xs text-[var(--issm-muted)]">
+                        {row.register_number}
+                        {row.department ? ` · ${row.department}` : ""}
                       </p>
-                      {card.hint ? (
-                        <p className="mt-0.5 text-[11px] text-[var(--issm-muted)]">{card.hint}</p>
-                      ) : null}
+                      <p className="mt-1 text-xs text-[#627D98]">
+                        {row.company_name} · {row.drive_title}
+                      </p>
                     </div>
+                    {renderActionButton(row)}
                   </div>
-                );
-              })}
-            </div>
-
-            <div
-              className="flex flex-wrap gap-1 border-b border-[var(--staff-border,#D9E2EC)]"
-              role="tablist"
-              aria-label="Offers and joining task views"
-            >
-              {OFFERS_JOINING_TASK_VIEWS.map((view) => {
-                const label = OFFERS_JOINING_TASK_VIEW_LABELS[view];
-                const active = taskView === view;
-                return (
-                  <button
-                    key={view}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => navigateRoster({ page: 1, taskView: view })}
-                    className={cn(
-                      "min-h-10 rounded-t px-3 py-2 text-sm font-medium transition-colors",
-                      active
-                        ? "border-b-2 border-[var(--staff-blue,#173B67)] text-[var(--staff-navy,#102A43)]"
-                        : "text-[var(--staff-muted,#627D98)] hover:text-[var(--staff-navy,#102A43)]",
-                    )}
-                  >
-                    {label}
-                    <span className="ml-1.5 rounded-full bg-[var(--staff-surface,#F0F4F8)] px-1.5 py-0.5 text-xs">
-                      {taskCounts[view]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <p className="sr-only">
-              Task views: All Offers, Awaiting Response, Joining Pending, Joined, Not Joined. Summary
-              includes Offers Issued.
-            </p>
-
-            <PlacementToolbar className="sm:grid sm:grid-cols-2 sm:items-end">
-              <div className="flex min-w-0 flex-col gap-1 md:hidden sm:col-span-2">
-                <label className={FIELD_LABEL} htmlFor="offers-joining-mobile-search">
-                  Search
-                </label>
-                <input
-                  id="offers-joining-mobile-search"
-                  className={cn(
-                    PLACEMENT_FILTER_SELECT,
-                    "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+                  <p className="text-sm text-[#102A43]">
+                    <span className="text-xs font-medium text-[#627D98]">Next step · </span>
+                    {nextStep}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <ToneBadge tone={offerStatusTone(offerLabel)}>{offerLabel}</ToneBadge>
+                    <ToneBadge tone={joiningBadgeTone(joiningLabel)}>{joiningLabel}</ToneBadge>
+                  </div>
+                  {(row.offer_date || displayJoiningDate(row) !== "—") && (
+                    <p className="text-xs text-[#627D98]">
+                      Offer {formatOffersJoiningDate(row.offer_date)} · Joining{" "}
+                      {displayJoiningDate(row)}
+                    </p>
                   )}
-                  value={mobileSearch}
-                  placeholder="Search name, register number, company, or drive"
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setMobileSearchDraft(value);
-                    if (searchTimer.current) clearTimeout(searchTimer.current);
-                    searchTimer.current = setTimeout(() => {
-                      navigateRoster({ page: 1, search: value.trim() });
-                    }, 250);
-                  }}
-                />
-              </div>
-              <div className="flex min-w-0 flex-col gap-1">
-                <label className={FIELD_LABEL}>Offer status</label>
-                <select
-                  className={cn(
-                    PLACEMENT_FILTER_SELECT,
-                    "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
-                  )}
-                  value={offerFilter}
-                  onChange={(event) => {
-                    setOfferFilter(event.target.value);
-                    navigateRoster({ page: 1 });
-                  }}
-                >
-                  <option value="ALL">All offer statuses</option>
-                  {[
-                    "Awaiting Offer",
-                    "Draft",
-                    "Ready to publish",
-                    "Issued",
-                    "Accepted",
-                    "Declined",
-                    "Withdrawn",
-                    "Expired",
-                  ].map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex min-w-0 flex-col gap-1">
-                <label className={FIELD_LABEL}>Joining status</label>
-                <select
-                  className={cn(
-                    PLACEMENT_FILTER_SELECT,
-                    "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
-                  )}
-                  value={joiningFilter}
-                  onChange={(event) => {
-                    setJoiningFilter(event.target.value);
-                    navigateRoster({ page: 1 });
-                  }}
-                >
-                  <option value="ALL">All joining statuses</option>
-                  {[
-                    "Not started",
-                    "Awaiting Joining",
-                    "Joined",
-                    "Not Joined",
-                    "—",
-                  ].map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </PlacementToolbar>
-
-            <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] md:hidden">
-              {pagedRows.length === 0 ? (
-                <li className="px-3 py-4 text-sm text-[var(--issm-muted)]" role="status">
-                  {offerFilter !== "ALL" || joiningFilter !== "ALL" || search
-                    ? "No students match these filters. Clear offer/joining filters or search to broaden results."
-                    : taskView === "ALL_OFFERS"
-                      ? "No cleared students in the offer workflow yet."
-                      : `No rows in ${OFFERS_JOINING_TASK_VIEW_LABELS[taskView]}.`}
                 </li>
-              ) : (
-                pagedRows.map((row) => {
-                  const offerLabel = displayOfferStatus(row);
-                  const joiningLabel = displayJoiningStatus(row);
-                  const nextStep = offersJoiningNextStepLabel(row, workflowPermissions);
-                  return (
-                    <li key={rowKeyOf(row)} className="space-y-2 px-3 py-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#102A43]">{row.full_name}</p>
-                          <p className="text-xs text-[var(--issm-muted)]">
-                            {row.register_number}
-                            {row.department ? ` · ${row.department}` : ""}
-                          </p>
-                          <p className="mt-1 text-xs text-[#627D98]">
-                            {row.company_name} · {row.drive_title}
-                          </p>
+              );
+            })
+          )}
+        </ul>
+
+        {pageCount > 1 ? (
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={safePage <= 1 || pending}
+              onClick={() => navigateRoster({ page: safePage - 1 })}
+            >
+              Previous
+            </Button>
+            <span className="text-xs text-[var(--issm-muted)]">
+              Page {safePage} of {pageCount}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={safePage >= pageCount || pending}
+              onClick={() => navigateRoster({ page: safePage + 1 })}
+            >
+              Next
+            </Button>
+          </div>
+        ) : null}
+
+        {/* Outer hidden/md:block — .issm-placements-directory sets display:flex and would override Tailwind `hidden`. */}
+        <div className="hidden md:block">
+          <div className="issm-placements-directory overflow-x-auto">
+            <IssmDataTable
+              tableId="placement-offers-joining"
+              mode="server"
+              rows={pagedRows}
+              columns={columns}
+              getRowKey={(row) => rowKeyOf(row)}
+              serverTotal={ordered.length}
+              serverPage={safePage}
+              serverPageSize={pageSize}
+              serverSearch={search}
+              serverSort={sort}
+              onServerQueryChange={onServerQueryChange}
+              loading={pending}
+              emptyMessage={emptyMessage}
+              searchPlaceholder="Search name, register number, company, or drive"
+              tableClassName="min-w-[1100px]"
+              renderRow={(row) => {
+                const offerLabel = displayOfferStatus(row);
+                const joiningLabel = displayJoiningStatus(row);
+                const nextStep = offersJoiningNextStepLabel(row, workflowPermissions);
+                return (
+                  <>
+                    <td className={PLACEMENT_TD}>
+                      <div className="font-medium text-[#102A43]">{row.full_name}</div>
+                      <div className="mt-0.5 text-xs text-[#627D98]">
+                        {row.register_number}
+                        {row.department ? ` · ${row.department}` : ""}
+                      </div>
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <div className="text-sm font-medium text-[#102A43]">{row.company_name}</div>
+                      <div className="mt-0.5 text-xs text-[#627D98]">{row.drive_title}</div>
+                      {row.hiring_role ? (
+                        <div className="mt-0.5 text-xs text-[#627D98]">{row.hiring_role}</div>
+                      ) : null}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <div className="max-w-[16rem] text-sm text-[#102A43]" title={nextStep}>
+                        {nextStep}
+                      </div>
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <ToneBadge tone={offerStatusTone(offerLabel)}>{offerLabel}</ToneBadge>
+                      {row.offer_date ? (
+                        <div className="mt-1 text-xs text-[#627D98]">
+                          {formatOffersJoiningDate(row.offer_date)}
                         </div>
+                      ) : null}
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <ToneBadge tone={joiningBadgeTone(joiningLabel)}>{joiningLabel}</ToneBadge>
+                      <div className="mt-1 text-xs text-[#627D98]">{displayJoiningDate(row)}</div>
+                    </td>
+                    <td className={cn(PLACEMENT_TD_LAST, "whitespace-nowrap")}>
+                      <div
+                        className="flex justify-end"
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => event.stopPropagation()}
+                      >
                         {renderActionButton(row)}
                       </div>
-                      <p className="text-sm text-[#102A43]">
-                        <span className="text-xs font-medium text-[#627D98]">Next step · </span>
-                        {nextStep}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <ToneBadge tone={offerStatusTone(offerLabel)}>{offerLabel}</ToneBadge>
-                        <ToneBadge tone={joiningBadgeTone(joiningLabel)}>{joiningLabel}</ToneBadge>
-                      </div>
-                      {(row.offer_date || displayJoiningDate(row) !== "—") && (
-                        <p className="text-xs text-[#627D98]">
-                          Offer {formatOffersJoiningDate(row.offer_date)} · Joining{" "}
-                          {displayJoiningDate(row)}
-                        </p>
-                      )}
-                    </li>
-                  );
-                })
-              )}
-            </ul>
-
-            {pageCount > 1 ? (
-              <div className="flex items-center justify-between gap-2 md:hidden">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={safePage <= 1 || pending}
-                  onClick={() => navigateRoster({ page: safePage - 1 })}
-                >
-                  Previous
-                </Button>
-                <span className="text-xs text-[var(--issm-muted)]">
-                  Page {safePage} of {pageCount}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={safePage >= pageCount || pending}
-                  onClick={() => navigateRoster({ page: safePage + 1 })}
-                >
-                  Next
-                </Button>
-              </div>
-            ) : null}
-
-            {/* Outer hidden/md:block — .issm-placements-directory sets display:flex and would override Tailwind `hidden`. */}
-            <div className="hidden md:block">
-              <div className="issm-placements-directory overflow-x-auto">
-              <IssmDataTable
-                tableId="placement-offers-joining"
-                mode="server"
-                rows={pagedRows}
-                columns={columns}
-                getRowKey={(row) => rowKeyOf(row)}
-                serverTotal={ordered.length}
-                serverPage={safePage}
-                serverPageSize={pageSize}
-                serverSearch={search}
-                serverSort={sort}
-                onServerQueryChange={onServerQueryChange}
-                loading={pending}
-                emptyMessage={
-                  offerFilter !== "ALL" || joiningFilter !== "ALL" || search
-                    ? "No students match these filters. Clear offer/joining filters or search to broaden results."
-                    : taskView === "ALL_OFFERS"
-                      ? "No cleared students in the offer workflow yet. Publish Final Selection results to populate Offers & Joining."
-                      : `No rows in ${OFFERS_JOINING_TASK_VIEW_LABELS[taskView]}.`
-                }
-                searchPlaceholder="Search name, register number, company, or drive"
-                tableClassName="min-w-[1100px]"
-                renderRow={(row) => {
-                  const offerLabel = displayOfferStatus(row);
-                  const joiningLabel = displayJoiningStatus(row);
-                  const nextStep = offersJoiningNextStepLabel(row, workflowPermissions);
-                  return (
-                    <>
-                      <td className={PLACEMENT_TD}>
-                        <div className="font-medium text-[#102A43]">{row.full_name}</div>
-                        <div className="mt-0.5 text-xs text-[#627D98]">
-                          {row.register_number}
-                          {row.department ? ` · ${row.department}` : ""}
-                        </div>
-                      </td>
-                      <td className={PLACEMENT_TD}>
-                        <div className="text-sm font-medium text-[#102A43]">{row.company_name}</div>
-                        <div className="mt-0.5 text-xs text-[#627D98]">{row.drive_title}</div>
-                        {row.hiring_role ? (
-                          <div className="mt-0.5 text-xs text-[#627D98]">{row.hiring_role}</div>
-                        ) : null}
-                      </td>
-                      <td className={PLACEMENT_TD}>
-                        <div className="max-w-[16rem] text-sm text-[#102A43]" title={nextStep}>
-                          {nextStep}
-                        </div>
-                      </td>
-                      <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
-                        <ToneBadge tone={offerStatusTone(offerLabel)}>{offerLabel}</ToneBadge>
-                        {row.offer_date ? (
-                          <div className="mt-1 text-xs text-[#627D98]">
-                            {formatOffersJoiningDate(row.offer_date)}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
-                        <ToneBadge tone={joiningBadgeTone(joiningLabel)}>{joiningLabel}</ToneBadge>
-                        <div className="mt-1 text-xs text-[#627D98]">{displayJoiningDate(row)}</div>
-                      </td>
-                      <td className={cn(PLACEMENT_TD_LAST, "whitespace-nowrap")}>
-                        <div
-                          className="flex justify-end"
-                          onClick={(event) => event.stopPropagation()}
-                          onKeyDown={(event) => event.stopPropagation()}
-                        >
-                          {renderActionButton(row)}
-                        </div>
-                      </td>
-                    </>
-                  );
-                }}
-              />
-              </div>
-            </div>
-
-          </>
-        ) : (
-          <p className="text-sm text-[var(--issm-muted)]" role="status">
-            Choose a company and drive to begin
-          </p>
-        )}
+                    </td>
+                  </>
+                );
+              }}
+            />
+          </div>
+        </div>
       </PlacementStaffSurface>
 
       {selectedRow ? (

@@ -13,6 +13,7 @@ import {
   loadRegistrationSnapshotCampusById,
 } from "@/server/services/placement/historical-campus-snapshots";
 import { loadPlacementJourneyStudentDisplays } from "@/server/services/placement/journey-student-display";
+import { listPlacementOffersJoiningBoard } from "@/server/services/placement/offers";
 import type {
   PlacementDriveOutcomeRosterRow,
   PlacementFinalSelectionResultStatus,
@@ -22,6 +23,7 @@ import type {
   PlacementOfferDeclineReasonCode,
   PlacementOfferEmploymentType,
   PlacementOfferStatus,
+  PlacementOffersJoiningBoardRow,
 } from "@/types/placement";
 
 function preferFinalSelectionHeader<T extends { status: string }>(headers: T[] | null | undefined): T | null {
@@ -407,6 +409,162 @@ async function listRosterComposed(
       finalized_at: (joining?.finalized_at as string | null) ?? null,
     };
   });
+}
+
+const OFFER_LETTER_SELECT = [
+  "id",
+  "offer_letter_received_at",
+  "offer_letter_received_by",
+  "offer_letter_storage_path",
+  "offer_letter_storage_bucket",
+  "offer_letter_file_name",
+  "offer_letter_mime_type",
+  "offer_letter_size_bytes",
+  "offer_letter_uploaded_at",
+  "offer_letter_uploaded_by",
+].join(", ");
+
+type OfferLetterMeta = {
+  offer_letter_received_at: string | null;
+  offer_letter_received_by: string | null;
+  offer_letter_storage_path: string | null;
+  offer_letter_storage_bucket: string | null;
+  offer_letter_file_name: string | null;
+  offer_letter_mime_type: string | null;
+  offer_letter_size_bytes: number | null;
+  offer_letter_uploaded_at: string | null;
+  offer_letter_uploaded_by: string | null;
+};
+
+const EMPTY_LETTER_META: OfferLetterMeta = {
+  offer_letter_received_at: null,
+  offer_letter_received_by: null,
+  offer_letter_storage_path: null,
+  offer_letter_storage_bucket: null,
+  offer_letter_file_name: null,
+  offer_letter_mime_type: null,
+  offer_letter_size_bytes: null,
+  offer_letter_uploaded_at: null,
+  offer_letter_uploaded_by: null,
+};
+
+function boardRowToRosterRow(
+  row: PlacementOffersJoiningBoardRow,
+  letter: OfferLetterMeta = EMPTY_LETTER_META,
+): PlacementDriveOutcomeRosterRow {
+  return {
+    // Board rows are SELECTED final-selection results; use result id as the stable row key.
+    registration_id: row.final_selection_result_id,
+    student_id: row.student_id,
+    drive_id: row.drive_id,
+    company_id: row.company_id,
+    company_name: row.company_name,
+    drive_title: row.drive_title,
+    hiring_role: row.hiring_role,
+    full_name: row.full_name,
+    register_number: row.register_number,
+    department: row.specialization ?? row.campus,
+    campus: row.campus,
+    specialization: row.specialization,
+    final_selection_result_id: row.final_selection_result_id,
+    final_result_status: row.final_result_status,
+    final_selection_header_status: row.final_selection_header_status,
+    is_actionable: row.is_actionable,
+    offer_id: row.offer_id,
+    offer_status: row.offer_status,
+    offered_role: row.offered_role,
+    offered_location: row.offered_location,
+    employment_type: row.employment_type,
+    annual_ctc: row.annual_ctc,
+    fixed_compensation: row.fixed_compensation,
+    variable_compensation: row.variable_compensation,
+    stipend: row.stipend,
+    offer_date: row.offer_date,
+    acceptance_deadline: row.acceptance_deadline,
+    expected_joining_date: row.expected_joining_date,
+    offer_letter_reference: row.offer_letter_reference,
+    staff_remarks: row.staff_remarks,
+    student_decision_at: row.student_decision_at,
+    decline_reason_code: row.decline_reason_code,
+    decline_reason_text: row.decline_reason_text,
+    decision_confirmation_source: row.decision_confirmation_source,
+    decision_confirmation_reference: row.decision_confirmation_reference,
+    decision_notes: row.decision_notes,
+    published_at: row.published_at,
+    ...letter,
+    joining_id: row.joining_id,
+    joining_status: row.joining_status,
+    actual_joining_date: row.actual_joining_date,
+    joining_reference: row.joining_reference,
+    joining_remarks: row.joining_remarks,
+    not_joined_reason: row.not_joined_reason,
+    not_joined_reason_text: row.not_joined_reason_text,
+    finalized_at: row.finalized_at,
+  };
+}
+
+async function loadOfferLetterMetaByOfferId(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  offerIds: string[],
+): Promise<Map<string, OfferLetterMeta>> {
+  const unique = [...new Set(offerIds.filter(Boolean))];
+  const out = new Map<string, OfferLetterMeta>();
+  if (unique.length === 0) return out;
+
+  const chunkSize = 200;
+  for (let i = 0; i < unique.length; i += chunkSize) {
+    const chunk = unique.slice(i, i + chunkSize);
+    const { data, error } = await supabase
+      .from("placement_offers")
+      .select(OFFER_LETTER_SELECT)
+      .eq("institution_id", institutionId)
+      .in("id", chunk);
+    if (error) {
+      // Letter columns/migration may be absent; keep Manage usable without attachments.
+      logger.warn("Aggregate roster: offer letter metadata unavailable", { code: error.code });
+      return out;
+    }
+    for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
+      const id = String(row.id);
+      out.set(id, {
+        offer_letter_received_at: (row.offer_letter_received_at as string | null) ?? null,
+        offer_letter_received_by: (row.offer_letter_received_by as string | null) ?? null,
+        offer_letter_storage_path: (row.offer_letter_storage_path as string | null) ?? null,
+        offer_letter_storage_bucket: (row.offer_letter_storage_bucket as string | null) ?? null,
+        offer_letter_file_name: (row.offer_letter_file_name as string | null) ?? null,
+        offer_letter_mime_type: (row.offer_letter_mime_type as string | null) ?? null,
+        offer_letter_size_bytes: coerceNumber(row.offer_letter_size_bytes),
+        offer_letter_uploaded_at: (row.offer_letter_uploaded_at as string | null) ?? null,
+        offer_letter_uploaded_by: (row.offer_letter_uploaded_by as string | null) ?? null,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Institution-scoped Offers & Joining aggregate across all authorized companies/drives.
+ * Uses list_placement_offers_joining_board (SELECTED + optional draft cleared) — not N+1 per drive.
+ */
+export async function listPlacementOffersJoiningAggregateRoster(
+  includeDraftCleared = true,
+): Promise<PlacementDriveOutcomeRosterRow[]> {
+  const session = await requireOfferManager();
+  const board = await listPlacementOffersJoiningBoard(includeDraftCleared);
+  const supabase = await createAuthenticatedServerClient();
+  const offerIds: string[] = [];
+  for (const row of board) {
+    if (row.offer_id) offerIds.push(row.offer_id);
+  }
+  const letters = await loadOfferLetterMetaByOfferId(
+    supabase,
+    session.user.institution_id,
+    offerIds,
+  );
+  return board.map((row) =>
+    boardRowToRosterRow(row, row.offer_id ? letters.get(row.offer_id) ?? EMPTY_LETTER_META : EMPTY_LETTER_META),
+  );
 }
 
 /**
