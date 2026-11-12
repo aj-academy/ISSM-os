@@ -44,8 +44,13 @@ export function TeachingAssignmentsWorkspace({
   canManageClassTeacher,
   options,
   campusFaculty,
+  embedded = false,
 }: {
-  basePath: "/academics/admin/mappings" | "/academics/coordinator/mappings";
+  basePath:
+    | "/academics/admin/mappings"
+    | "/academics/coordinator/mappings"
+    | "/academics/admin/scheduling"
+    | "/academics/coordinator/scheduling";
   query: {
     page: number;
     pageSize: number;
@@ -75,6 +80,8 @@ export function TeachingAssignmentsWorkspace({
     subjects: SubjectOption[];
   };
   campusFaculty: CampusFacultyOption[];
+  /** Hide the standalone page chrome when rendered inside Academic Scheduling. */
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -124,17 +131,31 @@ export function TeachingAssignmentsWorkspace({
     { value: "SUBJECT", label: "Subject Faculty" },
     { value: "CLASS_TEACHER", label: "Class Teacher" },
   ];
-  const isCoordinator = basePath === "/academics/coordinator/mappings";
+  const isCoordinator =
+    basePath === "/academics/coordinator/mappings" ||
+    basePath === "/academics/coordinator/scheduling";
   const pageDescription = canManageClassTeacher
     ? "Manage Subject Faculty and Class Teacher assignments for your campus. One active class teacher is enforced per section."
     : "Manage faculty assignments to subjects and classes within your assigned academic scope. Class Teacher assignment is Admin-only.";
 
   return (
     <div className="space-y-4 text-sm">
-      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Teaching Assignments</h1>
-        <p className="text-[13px] text-[var(--issm-muted)]">{pageDescription}</p>
-      </div>
+      {embedded ? (
+        <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
+          <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">
+            Subject & faculty allocation
+          </h2>
+          <p className="text-[13px] text-[var(--issm-muted)]">
+            Assign faculty to subjects for the selected class. Timetable can only schedule from
+            these active assignments.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Teaching Assignments</h1>
+          <p className="text-[13px] text-[var(--issm-muted)]">{pageDescription}</p>
+        </div>
+      )}
 
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4" data-error-state>

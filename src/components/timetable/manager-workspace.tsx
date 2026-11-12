@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { TimetableCreateForm, TimetableEditForm } from "@/components/timetable/timetable-form";
 import { ExceptionForms, PublishArchiveButtons } from "@/components/timetable/timetable-actions";
@@ -103,6 +103,7 @@ export function TimetableManagerWorkspace({
   specializations?: Array<{ id: string; label: string; programmeId?: string }>;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [pendingNav, startTransition] = useTransition();
 
   // Draft filters (editable before Apply)
@@ -217,17 +218,23 @@ export function TimetableManagerWorkspace({
     sectionId?: string;
     view?: ViewMode;
   }) {
-    const params = new URLSearchParams();
+    // Preserve scheduling workspace params (step/batch/semester) when embedded.
+    const params = new URLSearchParams(searchParams.toString());
     const weekValue = next.week ?? weekStart;
     if (weekValue) params.set("week", weekValue);
+    else params.delete("week");
     const programme = next.programmeId ?? appliedProgrammeId;
     const academicYear = next.academicYearId ?? appliedAcademicYearId;
     const section = next.sectionId ?? appliedSectionId;
     const nextView = next.view ?? view;
     if (programme) params.set("programmeId", programme);
+    else params.delete("programmeId");
     if (academicYear) params.set("academicYearId", academicYear);
+    else params.delete("academicYearId");
     if (section) params.set("sectionId", section);
+    else params.delete("sectionId");
     if (nextView && nextView !== "week") params.set("view", nextView);
+    else params.delete("view");
     const qs = params.toString();
     return qs ? `${basePath}?${qs}` : basePath;
   }
