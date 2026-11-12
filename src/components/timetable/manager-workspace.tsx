@@ -68,7 +68,7 @@ export function TimetableManagerWorkspace({
   specializations = [],
   description = "Choose Programme, Academic Year, and Section, then view or schedule classes on the calendar.",
   lockClassContext = false,
-  allowBatchPrepare = false,
+  allowBatchPrepare: _allowBatchPrepare = false,
 }: {
   basePath?: string;
   items: Array<TimetableEntry & { label?: TimetableClassLabel }>;
