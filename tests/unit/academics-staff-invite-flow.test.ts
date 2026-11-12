@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
   ACADEMICS_STAFF_INVITE_ROLES,
+  ACADEMICS_STAFF_ROLE_LABELS,
   isAcademicsStaffInviteRole,
 } from "@/lib/academic/staff-invite-roles";
 
@@ -81,5 +82,13 @@ describe("Academics staff invitation + access flow", () => {
     expect(wizard).toContain("Teaching Assignments");
     expect(service).toContain("facultyMappingRequired");
     expect(service).not.toContain("createFacultyAssignment");
+  });
+
+  it("labels Academic Coordinator in the invite role dropdown and Staff Invitations page", () => {
+    expect(ACADEMICS_STAFF_ROLE_LABELS.FACULTY_COORDINATOR).toBe("Academic Coordinator");
+    expect(ACADEMICS_STAFF_ROLE_LABELS.FACULTY).toBe("Faculty");
+    expect(workspace).toContain("Staff Invitations");
+    expect(workspace).toContain("Academic Coordinators and Faculty");
+    expect(page).toContain('guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"])');
   });
 });

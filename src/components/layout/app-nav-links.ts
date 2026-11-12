@@ -25,6 +25,13 @@ export const coordinatorNavLinks: NavLink[] = [
     group: "Academics",
   },
   {
+    href: academicsPath("/academics/coordinator/timetable"),
+    label: "Timetable",
+    key: "timetable",
+    icon: "CalendarDays",
+    group: "Academics",
+  },
+  {
     href: academicsPath("/academics/coordinator/scheduling"),
     label: "Academic Scheduling",
     key: "scheduling",
