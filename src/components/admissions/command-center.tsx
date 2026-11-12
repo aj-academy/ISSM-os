@@ -714,12 +714,6 @@ export function AdmissionsCommandCenter({
   const linkTo = (href: string) => withCommandCenterFilters(href, filters);
   const intelligenceUnavailable = intelligence?.status === "unavailable";
   const period = !intelligenceUnavailable ? intelligence?.periodActivity : undefined;
-  const refreshedAt = new Date().toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
   const businessFunnel = visibleCommandCenterFunnelStages(businessJourney?.funnel ?? []).map((stage) => ({
     ...stage,
     href: linkTo(stage.href),
@@ -733,7 +727,8 @@ export function AdmissionsCommandCenter({
   const isAdmin = (/admin/i.test(roleLabel) || roleLabel === "Admin") && !isManager;
   const showTeamPerformance = canManageTeam || isManager || isAdmin;
   const showPipelineOverview = !isReviewer && !isPanel;
-  const institutionLine = `${institutionName}${institutionShortName ? ` (${institutionShortName})` : ""}`;
+  void institutionName;
+  void institutionShortName;
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
@@ -1011,7 +1006,6 @@ export function AdmissionsCommandCenter({
   const attentionEmpty = primaryAttention.every((item) => item.value === 0);
   const processEmpty = processQueues.every((item) => item.value === 0);
   const overallRing = pct(kpis.confirmedAdmissions, Math.max(kpis.totalLeads, 1)) ?? 0;
-  const periodLabel = period?.dateRangeLabel ?? performance.dateRangeLabel;
 
   const needsAttentionTitle = isCounsellor
     ? "Today's priorities"
@@ -1053,15 +1047,6 @@ export function AdmissionsCommandCenter({
           </div>
         }
       />
-      <p className="m-0 -mt-3 text-[12px] text-[var(--issm-muted)]">
-        <span className="issm-adm-truncate-name">{institutionLine}</span>
-        {" · "}
-        Last refreshed {refreshedAt}
-        {periodLabel ? ` · Period: ${periodLabel}` : ""}
-        {" · "}
-        Stock KPIs are current inventory; period charts use event dates in range.
-      </p>
-
       {filterOptions ? (
         <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
       ) : null}
@@ -1085,46 +1070,32 @@ export function AdmissionsCommandCenter({
 
       {/* SECTION B — Executive KPIs (period) + stock snapshot */}
       {showPipelineOverview && period ? (
-        <DashboardSection
-          title="Executive KPIs"
-          description={`Period activity in ${period.dateRangeLabel}. Comparisons use the previous equivalent window when available.`}
-        >
+        <DashboardSection title="Executive KPIs">
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <ExecutiveKpiCard
               label="New leads"
               value={period.newLeads}
-              hint="Leads created in range (deleted excluded)"
               href={linkTo("/admissions/leads")}
-              delta={period.previous.newLeads}
-              kind="period"
               tone="brand"
               icon={<Users className="h-4 w-4" />}
             />
             <ExecutiveKpiCard
               label="Submitted applications"
               value={period.submittedApplications}
-              hint="Applications with submitted_at in range"
               href={linkTo(applicationsHrefForBusinessRound("ALL"))}
-              delta={period.previous.submittedApplications}
-              kind="period"
               icon={<Briefcase className="h-4 w-4" />}
             />
             <ExecutiveKpiCard
               label="Confirmed admissions"
               value={period.confirmedAdmissions}
-              hint="Confirmations by confirmed_at in range"
               href={linkTo("/admissions/confirmed?status=CONFIRMED")}
-              delta={period.previous.confirmedAdmissions}
-              kind="period"
               tone="success"
               icon={<BadgeCheck className="h-4 w-4" />}
             />
             <ExecutiveKpiCard
               label="Overdue follow-ups"
               value={queues.overdueFollowUps}
-              hint="Open leads past next follow-up (current stock)"
               href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
-              kind="stock"
               tone={queues.overdueFollowUps > 0 ? "warning" : "default"}
               icon={<AlertTriangle className="h-4 w-4" />}
             />
