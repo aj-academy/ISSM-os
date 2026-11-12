@@ -18,6 +18,8 @@ function student(partial: Partial<ConsolidatedStudent> & Pick<ConsolidatedStuden
     mentorId: null,
     mentorName: null,
     mentorStatus: null,
+    officialEmail: null,
+    mobile: null,
     tenthPercentage: null,
     twelfthPercentage: null,
     ugDegree: null,

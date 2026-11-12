@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Plus, Search, Upload } from "lucide-react";
+import { Check, ChevronRight, Copy, Mail, Phone, Plus, Search, Upload } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
   emptyQualificationInput,
   matchesQualificationFilter,
   placementCampusLabel,
+  placementContactDisplay,
   placementDisplayValue,
   placementHouseLabel,
   placementImportDetailLabel,
@@ -40,6 +41,7 @@ import {
   type PlacementStudentFieldKey,
   type QualificationFilter,
 } from "@/lib/placement/student-dataset";
+import { studentContactActions } from "@/lib/placement/company-contact";
 import { parsePlacementSpreadsheet } from "@/lib/placement/student-spreadsheet";
 import {
   assignPlacementStudentCampusAction,
@@ -92,12 +94,84 @@ const STUDENT_COLUMNS: readonly IssmDataTableColumn<ConsolidatedStudent>[] = [
   { key: "house", label: "House", getValue: (student) => placementHouseLabel(student.house) },
   { key: "mentor", label: "Mentor", getValue: (student) => placementMentorLabel(student.mentorName) },
   {
+    key: "mobile",
+    label: "Mobile Number",
+    getValue: (student) => placementContactDisplay(student.mobile),
+  },
+  {
+    key: "email",
+    label: "Email Address",
+    getValue: (student) => placementContactDisplay(student.officialEmail),
+  },
+  {
     key: "ugPercentage",
     label: "UG Percentage",
     getValue: (student) => (student.ugPercentage == null ? "" : String(student.ugPercentage)),
   },
   { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
 ];
+
+async function copyContactValue(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    window.prompt(`Copy ${label}`, value);
+  }
+}
+
+function StudentContactActions({ student }: { student: ConsolidatedStudent }) {
+  const actions = studentContactActions({
+    email: student.officialEmail,
+    mobile: student.mobile,
+  });
+  const email = student.officialEmail?.trim() ?? "";
+  const mobile = student.mobile?.trim() ?? "";
+  if (!email && !mobile) {
+    return <p className="text-sm text-[var(--issm-muted)]">Contact details not provided.</p>;
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {mobile ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void copyContactValue(mobile, "mobile number")}
+        >
+          <Copy className="size-3.5" aria-hidden />
+          Copy phone
+        </Button>
+      ) : null}
+      {email ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void copyContactValue(email, "email address")}
+        >
+          <Copy className="size-3.5" aria-hidden />
+          Copy email
+        </Button>
+      ) : null}
+      {actions.phone ? (
+        <Button type="button" variant="outline" size="sm" asChild>
+          <a href={actions.phone.href} aria-label={actions.phone.label}>
+            <Phone className="size-3.5" aria-hidden />
+            Call
+          </a>
+        </Button>
+      ) : null}
+      {actions.email ? (
+        <Button type="button" variant="outline" size="sm" asChild>
+          <a href={actions.email.href} aria-label={actions.email.label}>
+            <Mail className="size-3.5" aria-hidden />
+            Email
+          </a>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 const MENTOR_COLUMNS: readonly IssmDataTableColumn<MentorOption>[] = [
   { key: "name", label: "Name", getValue: (mentor) => mentor.mentorName },
@@ -702,8 +776,8 @@ export function PlacementStudentDataWorkspace() {
           getRowKey={(student) => student.studentId}
           defaultPageSize={PAGE_SIZE}
           emptyMessage="No students match these filters."
-          searchPlaceholder="Name, campus, year, house, or mentor"
-          tableClassName="min-w-[960px]"
+          searchPlaceholder="Name, campus, mobile, email, house, or mentor"
+          tableClassName="min-w-[1180px]"
           renderRow={(student) => (
             <>
               <td className={PLACEMENT_TD}>
@@ -727,6 +801,8 @@ export function PlacementStudentDataWorkspace() {
               <td className={PLACEMENT_TD}>{student.section ?? ""}</td>
               <td className={PLACEMENT_TD}>{placementHouseLabel(student.house)}</td>
               <td className={PLACEMENT_TD}>{placementMentorLabel(student.mentorName)}</td>
+              <td className={PLACEMENT_TD}>{placementContactDisplay(student.mobile)}</td>
+              <td className={PLACEMENT_TD}>{placementContactDisplay(student.officialEmail)}</td>
               <td className={PLACEMENT_TD}>{student.ugPercentage ?? ""}</td>
               <td className={PLACEMENT_TD}>
                 <PlacementMoreMenu label={`Actions for ${student.name}`}>
@@ -806,6 +882,20 @@ export function PlacementStudentDataWorkspace() {
       ) : null}
       {detail ? (
         <PlacementModal title={detail.name} size="lg" onClose={() => setDetail(null)}>
+          <section className="mb-4 space-y-2 rounded-md border border-[var(--issm-border)] p-3">
+            <h3 className="text-sm font-semibold">Interview coordination</h3>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Mobile Number</dt>
+                <dd className="text-sm">{placementContactDisplay(detail.mobile)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Email Address</dt>
+                <dd className="text-sm">{placementContactDisplay(detail.officialEmail)}</dd>
+              </div>
+            </dl>
+            <StudentContactActions student={detail} />
+          </section>
           <dl className="grid gap-3 sm:grid-cols-2">
             {PLACEMENT_STUDENT_FIELDS.map((field) => (
               <div key={field.key}>
