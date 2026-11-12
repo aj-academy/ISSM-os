@@ -18,7 +18,7 @@ if (!defined('ISSM_APP_BRIDGE_LOADED')) {
 }
 
 if (!defined('ISSM_APP_BRIDGE_VERSION')) {
-    define('ISSM_APP_BRIDGE_VERSION', '1.1.1');
+    define('ISSM_APP_BRIDGE_VERSION', '1.1.2');
 }
 
 /**
@@ -200,6 +200,17 @@ function issm_application_bridge_map_payload(array $post, string $externalSubmis
     ];
     if ($feeHint !== null) {
         $payload['application_fee_hint'] = $feeHint;
+    }
+
+    // Optional payment enrichment from camsuccess.php staging hook (never invent fees).
+    if (!empty($post['payment_status'])) {
+        $payload['payment_status'] = trim((string) $post['payment_status']);
+    }
+    if (isset($post['amount_paid']) && $post['amount_paid'] !== '') {
+        $payload['amount_paid'] = trim((string) $post['amount_paid']);
+    }
+    if (!empty($post['camspay_status_code'])) {
+        $payload['camspay_status_code'] = trim((string) $post['camspay_status_code']);
     }
 
     // Optional consent from host page (not observed on Application.php by default).

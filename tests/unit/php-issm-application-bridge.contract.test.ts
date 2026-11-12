@@ -87,6 +87,23 @@ describe("PHP Application bridge — mapping contracts (JS harness)", () => {
     expect(mapped.payload?.application_fee_hint).toBe("1199.00");
   });
 
+  it("passes camsuccess payment enrichment without changing fee policy", () => {
+    const mapped = mapPayload(
+      sampleValidPost({
+        payment_status: "captured",
+        amount_paid: "999.00",
+        camspay_status_code: "RC111",
+      }),
+      "ISSMAPPREG-PAY-1",
+      baseConfig,
+    );
+    expect(mapped.error).toBeUndefined();
+    expect(mapped.payload?.payment_status).toBe("captured");
+    expect(mapped.payload?.amount_paid).toBe("999.00");
+    expect(mapped.payload?.camspay_status_code).toBe("RC111");
+    expect(mapped.payload?.application_fee_hint).toBe("999.00");
+  });
+
   it("rejects missing name / invalid mobile / invalid email", () => {
     expect(mapPayload(sampleValidPost({ firstname: "" }), "", baseConfig).error).toBe(
       "MISSING_NAME",

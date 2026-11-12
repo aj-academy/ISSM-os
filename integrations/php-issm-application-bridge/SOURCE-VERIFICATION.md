@@ -1,70 +1,82 @@
-# Source verification (downloaded PHP — 2026-11-12)
+# Source verification (downloaded PHP — updated 2026-11-12 evening)
 
 Original files live **outside Git**:
-`D:\ISSM ADMISSION\ISSM-website-source-readonly\php` (10 files).
-Do not commit originals (they contain embedded credentials).
+`D:\ISSM ADMISSION\ISSM-website-source-readonly\php` (**19 files**).
+Do not commit originals (embedded credentials present).
 
-## Inventory
+## New files (batch 2)
 
 | File | Role |
 | --- | --- |
-| `Application.php` | Public form page (WordPress-themed). **Not** a DB writer. |
-| `applicationprocess.php` | **Application submission writer** + Camspay redirect. |
-| `check_duplicate.php` | AJAX duplicate check against `Registered_Student_List` (read). |
-| `registeredapplicantlist.php` | Login-walled **list UI** (reader). AJAX → `registeruserdataget.php`. |
-| `registeruserdataget.php` | JSON **reader**: `Registered_Student_List` ⟕ `applied_students`. |
-| `getintouch.php` | Login-walled enquiry **list UI** (reader). AJAX → `getapplication.php`. |
-| `getintouchdata.php` | Alternate enquiry list UI (reader). |
-| `getintouch_copy.php` | Login-walled enquiry list UI (reader). AJAX → `getapplication___copy.php` (**file not downloaded**). |
-| `getapplication.php` | JSON **reader**: `SELECT * FROM getintouchlatest`. |
-| `broucher_entry_list.php` | Login-walled brochure list **reader** of Forminator form `2255`. |
+| `Contact-us.php` | **301 redirect** → `https://issm.in/` — not a writer |
+| `home.php` | **301 redirect** → `https://issm.in/` — not a writer |
+| `index.php` | WordPress front controller (`wp-blog-header.php`) |
+| `getapplication___copy.php` | JSON **reader** of Forminator form **`2313`** (`wp_frmt_form_entry*`) |
+| `camsuccess.php` | Camspay **success** callback — decrypt, mail, DB upsert |
+| `camfailure.php` | Camspay **failure** callback — decrypt, DB upsert |
+| `camspaystatuscheck.php` | CLI **requery cron** for `camspay_status=FAILURE` rows |
+| `__camsuccess.php` / `__camfailure.php` | Alternate/backup themed copies of success/failure handlers |
 
-## Writers vs readers
+## Writers vs readers (authoritative)
 
-| Flow | Form / page | Actual writer | ISSM API |
+| Flow | Actual writer | Evidence | ISSM API |
 | --- | --- | --- | --- |
-| Formal application | `Application.php` → POST `/applicationprocess.php` | `applicationprocess.php` → `INSERT applied_students` | **Applications API** |
-| Registered applicants admin | list only | N/A (reads `Registered_Student_List` + `applied_students`) | N/A |
-| Get In Touch admin lists | list only | **Writer NOT in download set**; table `getintouchlatest` | Leads API **only after** writer identified |
-| Brochure admin list | Forminator `2255` entries | **WordPress Forminator** (WP tables `frmt_form_entry*`) | **Leads API** via WP connector |
-| Home enquiry (observed separately) | Forminator `2313` | **WordPress Forminator** | **Leads API** via WP connector |
+| Formal application (pre-pay) | `applicationprocess.php` → `INSERT applied_students` | POST from `Application.php` | **Applications API** |
+| Formal application (paid) | `camsuccess.php` (RC111) → upsert `applied_students` + `INSERT Registered_Student_List` | Camspay `successurl` | Applications API (idempotent same `application_ref`) |
+| Payment failure | `camfailure.php` → upsert `applied_students` (`Registered_Student_List` insert **commented out**) | Camspay `failureurl` | Do **not** treat as paid application |
+| Get In Touch / home enquiry | **WordPress Forminator form `2313`** | `getapplication___copy.php` selects `form_id = 2313` | **Leads API** via WP connector |
+| Legacy enquiry list | Unknown historical writer to `getintouchlatest` | `getapplication.php` still SELECTs that table | Separate legacy store; do not invent PHP writer |
+| Brochure | **WordPress Forminator form `2255`** | `broucher_entry_list.php` | **Leads API** via WP connector |
 
-## Application DB write (from source)
+`Contact-us.php` / `home.php` are **not** enquiry writers.
 
-After POST, `applicationprocess.php`:
+## Application payment flow
 
-1. Reads POST fields (no strong server-side required-field validation beyond isset($_POST)).
-2. Sends notification email via PHPMailer (SMTP credentials **embedded — rotate**).
-3. Computes fee branch: `location2 == "Malaysia"` → 1199.00 else 999.00 (note: Camspay payload amount is hard-coded `"999.00"` in source — ambiguity).
-4. Builds `application_ref` = `ISSM` + `APPREG` + `YmdHis` + 4-digit random.
-5. Reads `cams_details` (payment keys).
-6. Inserts into **`applied_students`** unless duplicate email+application_ref (near-impossible same ref).
-7. Auto-posts encrypted form to Camspay production URL.
+```
+Application.php
+  → POST applicationprocess.php
+      → notify email (best-effort)
+      → INSERT applied_students (application_ref, amount_paid hard-coded 999.00)
+      → auto-POST Camspay (prod URL; amount hard-coded "999.00")
+  → camsuccess.php  (resc == RC111)
+      → receipt email (prose says ₹999; table uses gateway amount)
+      → INSERT Registered_Student_List (if new email+mobile)
+      → UPDATE/INSERT applied_students with gateway amount + camspay_* fields
+  → camfailure.php
+      → UPDATE/INSERT applied_students with failure status
+  → camspaystatuscheck.php (cron)
+      → requery FAILURE rows; on CAPTURED may call legacy issmbschool.com URL + fix Registered_Student_List
+```
 
-Commented-out historical insert into **`Registered_Student_List`** (not active in current writer).
+Missing host includes (still not downloaded): `includes/db.php`, `includes/camsfunc.php`.
 
-Duplicate AJAX still queries **`Registered_Student_List`** — may diverge from `applied_students` if list insert stays disabled.
+## Fee discrepancy (do not change without authorization)
 
-## University / programme (source evidence only)
+| Location | Behaviour |
+| --- | --- |
+| `applicationprocess.php` `$amount` branch | `location2 == "Malaysia"` → **1199.00**, else **999.00** |
+| Camspay request `amount` | Hard-coded **`"999.00"`** (ignores `$amount`) |
+| Initial `applied_students.amount_paid` | Hard-coded **`999.00`** |
+| Success email body prose | Hard-coded **₹999** |
+| Success email / DB after pay | Uses **gateway** `amount` field |
 
-| `location2` value | UI label | Source meaning | ISSM `programme_code` / `offering_code` |
-| --- | --- | --- | --- |
-| `Malaysia` | Malaysia University | Preferred university preference; fee branch 1199 | **NOT in PHP source** — operator/Admissions must map |
-| `Alagappa` | Alagappa University | Preferred university preference; fee branch 999 | **NOT in PHP source** — operator/Admissions must map |
+**Conclusion:** Source *intends* a Malaysia surcharge in one variable, but the payment initiation path always sends **999.00**. Integration must **not** alter fees. Record `application_fee_hint` from the branch for CRM metadata only; charged amount comes from gateway after pay.
 
-Footer copy: “MBA Industry Integrated - Alagappa University” / “MALAYSIA UNIVERSITY - MBA” — marketing text only, not API codes.
+## University / programme
 
-Exam centre `location` options in form: currently **Chennai** only (+ null placeholder).
+`location2` ∈ {`Malaysia`,`Alagappa`} only — preferred university preference, **not** ISSM offering codes.
+Admissions must supply open QA `programme_code` / `offering_code` (or `offering_id`) per university before enabling the bridge on staging.
 
-## Missing includes / related handlers (not downloaded)
+## Staging hook points (sanitized fragments in `staging/`)
 
-- `includes/db.php` — DB connection used by applicationprocess / check_duplicate
-- `includes/camsfunc.php` — `getchecksum`, `encrypt_decrypt`
-- `camsuccess.php` / `camfailure.php` — payment callbacks (may update payment fields / lists)
-- `getapplication___copy.php` — referenced by `getintouch_copy.php`
-- Public Get In Touch / brochure **submit** PHP (if any non-Forminator path)
-- Forminator form definitions themselves (WP admin / DB)
+1. **Primary:** after `applied_students` INSERT in `applicationprocess.php`, before Camspay HTML — forward with `$applicationRefNo`.
+2. **Optional idempotent:** after successful DB upsert in `camsuccess.php` (RC111) — same `trxnid` / `application_ref` so Application API dedupes; enriches payment fields if API accepts them.
+3. **Never** forward from `camfailure.php` as a paid application.
+4. Get In Touch / brochure: **no PHP patch** — enable WP Forminator connector for `2313` + `2255` on staging WP.
 
-## Security (do not paste secret values)
+## Security notes (no secret values)
 
-Downloaded PHP embeds SMTP and MySQL credentials in plaintext. Treat as compromised for ops purposes: **rotate** those credentials via approved secret process; never commit originals into ISSM-os; keep analysis on sanitized excerpts only.
+- Embedded SMTP/DB credentials in multiple PHP files → rotate via ops; keep downloads outside Git.
+- Callback handlers use string-concatenated SQL.
+- `getapplication___copy.php` sets `Access-Control-Allow-Origin: *` and enables display_errors.
+- `camspaystatuscheck.php` references a legacy Cloudways filesystem path and a non-ISSM-os application URL.

@@ -64,6 +64,13 @@ export function mapPayload(post, externalSubmissionId = "", config = {}) {
     source_system: "issm.in/applicationprocess.php",
   };
   if (feeHint) payload.application_fee_hint = feeHint;
+  if (post.payment_status) payload.payment_status = String(post.payment_status).trim();
+  if (post.amount_paid != null && post.amount_paid !== "") {
+    payload.amount_paid = String(post.amount_paid).trim();
+  }
+  if (post.camspay_status_code) {
+    payload.camspay_status_code = String(post.camspay_status_code).trim();
+  }
 
   if (university && programmeMap[university]) payload.programme_code = programmeMap[university];
   if (university && offeringMap[university]) payload.offering_code = offeringMap[university];
