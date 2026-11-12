@@ -3,10 +3,7 @@
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
 import { resolveAppUrl } from "@/lib/env/app-url";
-import {
-  getPublicSupabaseConfigDiagnostics,
-  isPublicSupabaseConfigured,
-} from "@/lib/env/public";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError, toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -62,12 +59,6 @@ function parseLoginModule(
 
 export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
-    // TEMPORARY Preview-only diagnostics — remove after auth config is confirmed.
-    // Booleans only; never log URL/key/token values.
-    const diagnostics = getPublicSupabaseConfigDiagnostics();
-    if (diagnostics.vercelPreviewEnv) {
-      logger.warn("Preview auth configuration check failed", diagnostics);
-    }
     return { ok: false, message: "Authentication is not configured." };
   }
 

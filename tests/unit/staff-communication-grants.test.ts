@@ -320,4 +320,37 @@ describe("communication grant migration and existing safeguards", () => {
     expect(grants).toContain("ctx.session.user.institution_id");
     expect(grants).not.toContain("formData");
   });
+
+  it("lists and verifies staff through the authenticated client, not service_role SELECT", () => {
+    const grants = read("src/server/services/admissions/communications/staff-communication-grants.ts");
+    const page = read(
+      "src/app/(protected)/admissions/settings/communication-permissions/page.tsx",
+    );
+    expect(grants).toContain('createAuthenticatedServerClient');
+    expect(grants).toMatch(
+      /listStaffCommunicationPermissions[\s\S]*createAuthenticatedServerClient/,
+    );
+    expect(grants).toMatch(
+      /setStaffCommunicationOverride[\s\S]*createAuthenticatedServerClient[\s\S]*admissions_staff_memberships/,
+    );
+    // Writes still go through the service_role security-definer RPC only.
+    expect(grants).toContain('rpc("admissions_apply_staff_communication_override"');
+    expect(grants).toContain("createServiceRoleClient");
+    expect(page).toContain("canManageCommunicationPermissions");
+    expect(page).toContain("redirect(\"/unauthorized\")");
+  });
+
+  it("keeps write_custom deny-by-default for Lead Ops and counsellors", () => {
+    const leadOps = resolveStudentCommunicationCapabilities({ canManageLeadOps: true });
+    const counsellor = resolveStudentCommunicationCapabilities({
+      canManageLeadOps: false,
+      isAdmissionsCounsellor: true,
+    });
+    expect(leadOps.canManageCommunicationPermissions).toBe(true);
+    expect(leadOps.canWriteCustomEmailContent).toBe(false);
+    expect(counsellor.canManageCommunicationPermissions).toBe(false);
+    expect(counsellor.canWriteCustomEmailContent).toBe(false);
+    expect(() => assertCanWriteCustomEmailContent(leadOps)).toThrow(AppError);
+    expect(() => assertCanWriteCustomEmailContent(counsellor)).toThrow(AppError);
+  });
 });
