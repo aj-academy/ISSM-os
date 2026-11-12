@@ -90,18 +90,29 @@ export function filterAttendanceDayRows(
   opts: {
     q?: string;
     department?: string;
+    campus?: string;
+    employeeId?: string;
     dateFrom?: string;
     dateTo?: string;
   },
 ) {
   const q = opts.q?.trim().toLowerCase() ?? "";
   const department = opts.department?.trim().toLowerCase() ?? "";
+  const campus = opts.campus?.trim().toLowerCase() ?? "";
+  const employeeId = opts.employeeId?.trim() ?? "";
   return rows.filter((row) => {
     if (opts.dateFrom && row.attendanceDate < opts.dateFrom) return false;
     if (opts.dateTo && row.attendanceDate > opts.dateTo) return false;
     if (department && department !== "all") {
       const name = (row.departmentName ?? "").toLowerCase();
       if (name !== department) return false;
+    }
+    if (campus && campus !== "all") {
+      const name = (row.campusName ?? "").toLowerCase();
+      if (name !== campus) return false;
+    }
+    if (employeeId && employeeId !== "all") {
+      if ((row.employeeId ?? "") !== employeeId) return false;
     }
     if (!q) return true;
     return (
