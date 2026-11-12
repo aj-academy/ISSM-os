@@ -22,6 +22,18 @@ import {
   USERS_DIRECTORY_SEARCH_COLUMNS,
 } from "@/lib/super-admin/users-directory-page";
 import {
+  DIRECTORY_FILTER_QUERY_CAP,
+  directoryCampusIds,
+  directoryClauseFilters,
+  directoryClauseKey,
+  directoryRelationshipSelect,
+  mergeOrderedDirectoryRows,
+  planDirectoryFilter,
+  prepareDirectoryClauses,
+  type DirectoryRelationClause,
+  type SignedDirectoryQuery,
+} from "@/lib/super-admin/users-directory-filter";
+import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
 } from "@/lib/super-admin/user-categories";
@@ -639,10 +651,99 @@ export async function countOperationalUsersByCategory(): Promise<UserDirectoryCa
 }
 
 const DIRECTORY_USER_SELECT = "id, email, full_name, phone, status, institution_id, created_at";
+const DIRECTORY_PREFIX_PAGE = 1000;
+const DIRECTORY_FILTER_CONCURRENCY = 8;
+
+type DirectorySlimRow = {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  status: string;
+  institution_id: string;
+  created_at: string | null;
+};
+
+type UsersDirectoryQuery = PromiseLike<{
+  data: unknown;
+  error: { code?: string } | null;
+  count: number | null;
+}> & {
+  eq: (column: string, value: string) => UsersDirectoryQuery;
+  in: (column: string, values: string[]) => UsersDirectoryQuery;
+  or: (filters: string) => UsersDirectoryQuery;
+  order: (column: string, options: { ascending: boolean }) => UsersDirectoryQuery;
+  range: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: unknown; error: { code?: string } | null; count: number | null }>;
+};
+
+function asUsersDirectoryQuery(query: unknown): UsersDirectoryQuery {
+  return query as UsersDirectoryQuery;
+}
+
+function readDirectoryRows(data: unknown): DirectorySlimRow[] {
+  if (!Array.isArray(data)) return [];
+  return data.map((entry) => {
+    if (!entry || typeof entry !== "object") throw new AppError("INTERNAL_ERROR");
+    const row = entry as Record<string, unknown>;
+    if (
+      typeof row.id !== "string" ||
+      typeof row.email !== "string" ||
+      typeof row.full_name !== "string" ||
+      typeof row.status !== "string" ||
+      typeof row.institution_id !== "string"
+    ) {
+      throw new AppError("INTERNAL_ERROR");
+    }
+    return {
+      id: row.id,
+      email: row.email,
+      full_name: row.full_name,
+      phone: typeof row.phone === "string" ? row.phone : null,
+      status: row.status,
+      institution_id: row.institution_id,
+      created_at: typeof row.created_at === "string" ? row.created_at : null,
+    };
+  });
+}
+
+function applyDirectoryScope(
+  query: UsersDirectoryQuery,
+  input: {
+    institutionId: string;
+    status: string;
+    searchOr: string | null;
+    ids?: readonly string[];
+    clauses: readonly DirectoryRelationClause[];
+  },
+): UsersDirectoryQuery {
+  let next = query.eq("institution_id", input.institutionId);
+  if (input.ids) next = next.in("id", [...input.ids]);
+  if (input.status && input.status !== "ALL") next = next.eq("status", input.status);
+  if (input.searchOr) next = next.or(input.searchOr);
+  for (const filter of directoryClauseFilters(input.clauses, input.institutionId)) {
+    next = next.eq(filter.column, filter.value);
+  }
+  return next;
+}
+
+function openDirectoryQuery(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  clauses: readonly DirectoryRelationClause[],
+  mode: "page" | "count",
+): UsersDirectoryQuery {
+  const select = directoryRelationshipSelect(clauses, mode === "count" ? "id" : DIRECTORY_USER_SELECT);
+  return asUsersDirectoryQuery(
+    supabase.from("users").select(select, mode === "count" ? { count: "exact", head: true } : undefined),
+  );
+}
 
 /**
  * One institution-scoped page. Exact count is requested once; an out-of-range
- * page is re-read without a second count.
+ * page is re-read without a second count. Relationship clauses, when present,
+ * are inner joins so Postgres applies the limit.
  */
 async function loadDirectoryWindow(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
@@ -654,19 +755,28 @@ async function loadDirectoryWindow(
     page: number;
     pageSize: number;
     ids?: readonly string[];
+    clauses?: readonly DirectoryRelationClause[];
   },
 ) {
+  const clauses = input.clauses ?? [];
   const bounds = operationalPageBounds(input.page, input.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
   const run = (from: number, to: number, withCount: boolean) => {
-    let query = supabase
-      .from("users")
-      .select(DIRECTORY_USER_SELECT, withCount ? { count: "exact" } : undefined)
-      .eq("institution_id", input.institutionId);
-    if (input.ids) query = query.in("id", [...input.ids]);
-    if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-    if (input.searchOr) query = query.or(input.searchOr);
     const order = usersDirectoryOrderColumns(input.sort);
-    return query
+    const query = asUsersDirectoryQuery(
+      supabase
+        .from("users")
+        .select(
+          directoryRelationshipSelect(clauses, DIRECTORY_USER_SELECT),
+          withCount ? { count: "exact" } : undefined,
+        ),
+    );
+    return applyDirectoryScope(query, {
+      institutionId: input.institutionId,
+      status: input.status,
+      searchOr: input.searchOr,
+      ids: input.ids,
+      clauses,
+    })
       .order(order.column, { ascending: order.ascending })
       .order("id", { ascending: true })
       .range(from, to);
@@ -680,7 +790,7 @@ async function loadDirectoryWindow(
   const total = first.count ?? 0;
   const meta = buildIssmServerPageMeta(total, bounds.page, bounds.pageSize);
   if (meta.page === bounds.page) {
-    return { rows: first.data ?? [], total, page: meta.page, pageSize: meta.pageSize };
+    return { rows: readDirectoryRows(first.data), total, page: meta.page, pageSize: meta.pageSize };
   }
   const corrected = operationalPageBounds(meta.page, meta.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
   const second = await run(corrected.from, corrected.from + corrected.pageSize - 1, false);
@@ -688,7 +798,7 @@ async function loadDirectoryWindow(
     logger.error("Failed to page platform users", { code: second.error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return { rows: second.data ?? [], total, page: meta.page, pageSize: meta.pageSize };
+  return { rows: readDirectoryRows(second.data), total, page: meta.page, pageSize: meta.pageSize };
 }
 
 function toDirectoryPage(
@@ -701,6 +811,229 @@ function toDirectoryPage(
     pageSize: window.pageSize,
     total: window.total,
     totalPages: Math.max(1, Math.ceil(window.total / window.pageSize)),
+  };
+}
+
+async function mapPool<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      const item = items[index];
+      results[index] = await run(item);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function clauseSetKey(clauses: readonly DirectoryRelationClause[]): string {
+  return clauses.map((clause) => directoryClauseKey(clause)).sort().join("|");
+}
+
+function clausesCover(larger: readonly DirectoryRelationClause[], smaller: readonly DirectoryRelationClause[]): boolean {
+  const keys = new Set(larger.map((clause) => directoryClauseKey(clause)));
+  return smaller.every((clause) => keys.has(directoryClauseKey(clause)));
+}
+
+async function countDirectoryClauses(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    status: string;
+    searchOr: string | null;
+    clauses: readonly DirectoryRelationClause[];
+  },
+): Promise<number> {
+  const prepared = prepareDirectoryClauses(input.clauses);
+  if (!prepared) return 0;
+  const { count, error } = await applyDirectoryScope(openDirectoryQuery(supabase, prepared, "count"), {
+    institutionId: input.institutionId,
+    status: input.status,
+    searchOr: input.searchOr,
+    clauses: prepared,
+  });
+  if (error) {
+    logger.error("Failed to count filtered platform users", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return count ?? 0;
+}
+
+/**
+ * Inclusion-exclusion over the same institution, status, and search on every
+ * term. Smaller intersections run first so an empty term skips its supersets.
+ */
+async function sumDirectoryFilterCount(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    status: string;
+    searchOr: string | null;
+    queries: readonly SignedDirectoryQuery[];
+  },
+): Promise<{ total: number; byKey: Map<string, number> }> {
+  const known: Array<{ clauses: DirectoryRelationClause[]; count: number }> = [];
+  const byKey = new Map<string, number>();
+  const ordered = [...input.queries].sort((left, right) => left.clauses.length - right.clauses.length);
+  let total = 0;
+  let index = 0;
+  while (index < ordered.length) {
+    const size = ordered[index]?.clauses.length ?? 0;
+    const wave: SignedDirectoryQuery[] = [];
+    while (index < ordered.length && ordered[index].clauses.length === size) {
+      const query = ordered[index];
+      if (query) wave.push(query);
+      index += 1;
+    }
+    const counts = await mapPool(wave, DIRECTORY_FILTER_CONCURRENCY, async (query) => {
+      const key = clauseSetKey(query.clauses);
+      const existing = byKey.get(key);
+      if (existing != null) return existing;
+      const coveredByEmpty = known.some(
+        (item) => item.count === 0 && item.clauses.length > 0 && clausesCover(query.clauses, item.clauses),
+      );
+      if (coveredByEmpty) return 0;
+      return countDirectoryClauses(supabase, { ...input, clauses: query.clauses });
+    });
+    wave.forEach((query, waveIndex) => {
+      const key = clauseSetKey(query.clauses);
+      if (byKey.has(key)) return;
+      const count = counts[waveIndex] ?? 0;
+      known.push({ clauses: query.clauses, count });
+      byKey.set(key, count);
+      total += query.sign * count;
+    });
+  }
+  return { total, byKey };
+}
+
+async function fetchDirectoryPrefix(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    status: string;
+    searchOr: string | null;
+    sort: IssmDataTableSortState;
+    clauses: readonly DirectoryRelationClause[];
+    limit: number;
+  },
+): Promise<DirectorySlimRow[]> {
+  const prepared = prepareDirectoryClauses(input.clauses);
+  if (!prepared || input.limit <= 0) return [];
+  const rows: DirectorySlimRow[] = [];
+  let from = 0;
+  while (rows.length < input.limit) {
+    const size = Math.min(DIRECTORY_PREFIX_PAGE, input.limit - rows.length);
+    const order = usersDirectoryOrderColumns(input.sort);
+    const query = asUsersDirectoryQuery(
+      supabase.from("users").select(directoryRelationshipSelect(prepared, DIRECTORY_USER_SELECT)),
+    );
+    const { data, error } = await applyDirectoryScope(query, {
+      institutionId: input.institutionId,
+      status: input.status,
+      searchOr: input.searchOr,
+      clauses: prepared,
+    })
+      .order(order.column, { ascending: order.ascending })
+      .order("id", { ascending: true })
+      .range(from, from + size - 1);
+    if (error) {
+      logger.error("Failed to page filtered platform users", { code: error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const batch = Array.isArray(data) ? data : [];
+    rows.push(...readDirectoryRows(batch));
+    if (batch.length < size) break;
+    from += batch.length;
+  }
+  rows.sort((left, right) => compareUsersDirectoryRows(left, right, input.sort));
+  return rows;
+}
+
+async function pageRelationshipDirectory(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    campusId: string | null;
+    campusFilter: string | undefined;
+    status: string;
+    moduleFilter: string;
+    roleFilter: string;
+    searchOr: string | null;
+    sort: IssmDataTableSortState;
+    requestedPage: number;
+    pageSize: number;
+  },
+): Promise<PlatformUserPage> {
+  const plan = planDirectoryFilter({
+    campusIds: directoryCampusIds(input.campusId, input.campusFilter),
+    module: input.moduleFilter,
+    role: input.roleFilter,
+    moduleCodes: OS_MODULES,
+  });
+  const bounds = operationalPageBounds(input.requestedPage, input.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+  if (plan.branches.length === 0) {
+    return { items: [], page: 1, pageSize: bounds.pageSize, total: 0, totalPages: 1 };
+  }
+  if (plan.counts.length > DIRECTORY_FILTER_QUERY_CAP) {
+    logger.error("Users directory filter exceeded the bounded count plan", { counts: plan.counts.length });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  if (plan.branches.length === 1) {
+    const window = await loadDirectoryWindow(supabase, {
+      institutionId: input.institutionId,
+      status: input.status,
+      searchOr: input.searchOr,
+      sort: input.sort,
+      page: input.requestedPage,
+      pageSize: input.pageSize,
+      clauses: plan.branches[0] ?? [],
+    });
+    return toDirectoryPage(window, await enrichDirectoryUsers(input.institutionId, window.rows));
+  }
+
+  const counted = await sumDirectoryFilterCount(supabase, {
+    institutionId: input.institutionId,
+    status: input.status,
+    searchOr: input.searchOr,
+    queries: plan.counts,
+  });
+  if (counted.total < 0) {
+    logger.error("Users directory filter count was negative");
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (counted.total === 0) {
+    return { items: [], page: 1, pageSize: bounds.pageSize, total: 0, totalPages: 1 };
+  }
+  const meta = buildIssmServerPageMeta(counted.total, bounds.page, bounds.pageSize);
+  const activeBranches = plan.branches.filter((clauses) => counted.byKey.get(clauseSetKey(clauses)) !== 0);
+  const groups = await mapPool(activeBranches, DIRECTORY_FILTER_CONCURRENCY, (clauses) =>
+    fetchDirectoryPrefix(supabase, {
+      institutionId: input.institutionId,
+      status: input.status,
+      searchOr: input.searchOr,
+      sort: input.sort,
+      clauses,
+      limit: meta.to,
+    }),
+  );
+  const ordered = mergeOrderedDirectoryRows(
+    groups,
+    (left, right) => compareUsersDirectoryRows(left, right, input.sort),
+    meta.to,
+  );
+  const start = Math.max(0, meta.from - 1);
+  return {
+    items: await enrichDirectoryUsers(input.institutionId, ordered.slice(start, start + meta.pageSize)),
+    page: meta.page,
+    pageSize: meta.pageSize,
+    total: counted.total,
+    totalPages: meta.totalPages,
   };
 }
 
@@ -740,6 +1073,23 @@ export async function listOperationalPlatformUsers(input?: {
   const moduleFilter = directoryQuery.module;
   const roleFilter = directoryQuery.role;
   const campusFilter = input?.campusFilter?.trim();
+
+  // Campus, module, and role filters stay in SQL. Category exclusions are set
+  // differences, so only those views still resolve candidate ids below.
+  if (category === "all") {
+    return pageRelationshipDirectory(supabase, {
+      institutionId,
+      campusId,
+      campusFilter,
+      status,
+      moduleFilter,
+      roleFilter,
+      searchOr,
+      sort,
+      requestedPage,
+      pageSize,
+    });
+  }
 
   let candidateIds: Set<string> | null = null;
   if (campusId) {
@@ -796,15 +1146,13 @@ export async function listOperationalPlatformUsers(input?: {
     else candidateIds = new Set([...candidateIds].filter((id) => allowed.has(id)));
   }
 
-  if (category !== "all") {
-    const categoryIds = await resolveCategoryCandidateIds({
-      supabase,
-      institutionId,
-      category,
-      campusScopedIds: candidateIds,
-    });
-    candidateIds = categoryIds;
-  }
+  const categoryIds = await resolveCategoryCandidateIds({
+    supabase,
+    institutionId,
+    category,
+    campusScopedIds: candidateIds,
+  });
+  candidateIds = categoryIds;
 
   if (campusFilter && campusFilter !== "ALL") {
     const campusUsers = await collectPagedIds(async (from, to) => {
@@ -838,8 +1186,8 @@ export async function listOperationalPlatformUsers(input?: {
     return { items: [], page: 1, pageSize: bounds.pageSize, total: 0, totalPages: 1 };
   }
 
-  // Unfiltered directory, and filter sets that fit one IN list, are ranged in SQL.
-  // Larger campus/role intersections still load slim rows once, then window them.
+  // Category views other than All still resolve an id set. Sets that fit one
+  // IN list are ranged in SQL. Larger category sets load slim rows, then window.
   if (!candidateIds || candidateIds.size <= DIRECTORY_IN_CHUNK) {
     const window = await loadDirectoryWindow(supabase, {
       institutionId,

@@ -252,6 +252,8 @@ describe("Users directory server wiring", () => {
     expect(workspace).toContain("onServerQueryChange");
     expect(workspace).toContain("loading={navPending}");
     expect(service).toContain("loadDirectoryWindow");
+    expect(service).toContain("pageRelationshipDirectory");
+    expect(service).toContain('if (category === "all")');
     expect(service).toContain('.order("id", { ascending: true })');
     expect(service).toContain("run(corrected.from, corrected.from + corrected.pageSize - 1, false)");
   });
