@@ -221,10 +221,7 @@ export default async function AdmissionsSettingsPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Admissions Setup"
-        pageSubtitle="Masters & programme setup"
-      />
+      <ShellPageChrome pageTitle="Admissions Setup" />
 
 
       <div className="space-y-8">

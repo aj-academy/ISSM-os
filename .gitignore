@@ -50,6 +50,7 @@ supabase/.branches
 
 .tmp-qa-login.json
 tmp-qa-artifacts/
+docs/admissions/qa-artifacts/
 
 # Real client eSSL / biometric attendance exports (PII) — never commit
 **/essl-real-*.csv

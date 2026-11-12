@@ -52,7 +52,7 @@ export function OperationalQueueWorkspace({
   emptyDescription = "No applications match this operational queue right now.",
 }: {
   title: string;
-  description: string;
+  description?: string;
   basePath: string;
   queueParam?: string;
   activeQueue: string;

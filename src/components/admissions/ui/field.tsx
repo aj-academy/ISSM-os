@@ -59,7 +59,7 @@ export function AdmissionsField({
 
 /** Shared control class for native select/textarea inside Admissions forms. */
 export const admissionsControlClassName =
-  "flex h-9 w-full cursor-pointer rounded-[10px] border border-[var(--input)] bg-white px-3 text-[length:var(--issm-adm-body)] text-[var(--issm-ink)] shadow-none outline-none transition-colors placeholder:text-[var(--issm-muted)] focus-visible:border-[var(--issm-brand)] focus-visible:ring-2 focus-visible:ring-[rgba(232,24,72,0.12)] disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-[var(--issm-adm-control-h)] w-full cursor-pointer rounded-[var(--issm-radius-control)] border border-[var(--input)] bg-white px-3 text-[length:var(--issm-adm-body)] text-[var(--issm-ink)] shadow-none outline-none transition-colors placeholder:text-[var(--issm-muted)] focus-visible:border-[var(--issm-brand)] focus-visible:ring-2 focus-visible:ring-[var(--issm-focus-ring)] disabled:cursor-not-allowed disabled:bg-[var(--issm-disabled-bg)] disabled:text-[var(--issm-disabled-fg)] disabled:opacity-100";
 
 export const admissionsTextareaClassName =
-  "min-h-[88px] w-full cursor-text rounded-[10px] border border-[var(--input)] bg-white px-3 py-2 text-[length:var(--issm-adm-body)] text-[var(--issm-ink)] outline-none transition-colors placeholder:text-[var(--issm-muted)] focus-visible:border-[var(--issm-brand)] focus-visible:ring-2 focus-visible:ring-[rgba(232,24,72,0.12)] disabled:cursor-not-allowed disabled:opacity-50";
+  "min-h-[96px] w-full cursor-text rounded-[var(--issm-radius-control)] border border-[var(--input)] bg-white px-3 py-2 text-[length:var(--issm-adm-body)] text-[var(--issm-ink)] outline-none transition-colors placeholder:text-[var(--issm-muted)] focus-visible:border-[var(--issm-brand)] focus-visible:ring-2 focus-visible:ring-[var(--issm-focus-ring)] disabled:cursor-not-allowed disabled:bg-[var(--issm-disabled-bg)] disabled:text-[var(--issm-disabled-fg)] disabled:opacity-100";

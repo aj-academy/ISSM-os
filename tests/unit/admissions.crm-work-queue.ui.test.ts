@@ -64,6 +64,21 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(nav).toContain('key: "work"');
   });
 
+  it("distinguishes load failure, access denied, config, and empty queue states", () => {
+    expect(workspace).toContain("AdmissionsErrorState");
+    expect(workspace).toContain('title="Unable to load work queue"');
+    expect(workspace).toContain('title="Access denied"');
+    expect(workspace).toContain('title="Database is not configured"');
+    expect(workspace).toContain("onRetry={() => router.refresh()}");
+    expect(workspace).toContain("blockQueueBody");
+    expect(workspace).toContain("secondaryError");
+    expect(workspace).not.toContain('title="Unable to load work queue" description={loadError}');
+    expect(page).toContain("accessDenied");
+    expect(page).toContain("secondaryError");
+    expect(page).toContain("Promise.allSettled");
+    expect(page).toContain('error.code === "FORBIDDEN"');
+  });
+
   it("redirects the legacy activities route to the work queue", () => {
     expect(activitiesPage).toContain('redirect("/admissions/work")');
   });

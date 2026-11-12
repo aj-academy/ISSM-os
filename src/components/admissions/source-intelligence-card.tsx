@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import type { SourceIntelligenceView } from "@/lib/admissions/source-intelligence";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { LeadSourceJourney } from "@/components/admissions/lead-source-journey";
 import { setLeadClosingSourceAction } from "@/server/actions/admissions-lead-sources";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 
@@ -76,34 +77,43 @@ export function SourceIntelligenceCard({
       }
     >
       <div className={compact ? "space-y-3" : "space-y-4"}>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric
-            label="First Acquisition"
-            value={intelligence.primarySourceLabel}
-            hint={
-              formatWhen(intelligence.primaryFirstSeenAt, timeZone)
+        <LeadSourceJourney
+          steps={[
+            {
+              key: "first",
+              label: "First Source",
+              value: intelligence.primarySourceLabel,
+              hint: formatWhen(intelligence.primaryFirstSeenAt, timeZone)
                 ? `First received ${formatWhen(intelligence.primaryFirstSeenAt, timeZone)}`
-                : "Primary acquisition (first-valid)"
-            }
-          />
-          <Metric
-            label="Latest Source"
-            value={intelligence.latestTouchpointLabel}
-            hint={intelligence.latestTouchpointDetail ?? "Most recent touchpoint"}
-          />
-          <Metric
-            label="Closing Source"
-            value={intelligence.closingSourceLabel}
-            hint={
-              intelligence.closingSourceSetAt
+                : "Original acquisition (first-valid)",
+            },
+            {
+              key: "latest",
+              label: "Latest Source",
+              value: intelligence.latestTouchpointLabel,
+              hint: intelligence.latestTouchpointDetail ?? "Most recent acquisition touchpoint",
+            },
+            {
+              key: "closing",
+              label: "Closing Source",
+              value: intelligence.closingSourceLabel,
+              hint: intelligence.closingSourceSetAt
                 ? `Confirmed ${formatWhen(intelligence.closingSourceSetAt, timeZone)}`
-                : "Authorised conversion attribution"
-            }
-          />
+                : "Authorised conversion attribution",
+            },
+          ]}
+        />
+
+        <div className="grid gap-2 sm:grid-cols-2">
           <Metric
             label="Application Channel"
             value={intelligence.applicationChannelLabel}
-            hint="Where the application was submitted"
+            hint="Where the application was submitted — not acquisition"
+          />
+          <Metric
+            label="Touchpoints"
+            value={String(intelligence.touchpointCount)}
+            hint="Recorded source events for this lead"
           />
         </div>
 

@@ -21,7 +21,7 @@ export default async function AdmissionsApplicationFormDetailPage({
   if (!configured) {
     return (
       <>
-        <ShellPageChrome pageTitle="Form" pageSubtitle="Admissions" />
+        <ShellPageChrome pageTitle="Form" />
         <AdmissionsErrorState
           title="Database is not configured"
           description="Connect Supabase before editing forms."
@@ -42,7 +42,7 @@ export default async function AdmissionsApplicationFormDetailPage({
   if (!form) {
     return (
       <>
-        <ShellPageChrome pageTitle="Form" pageSubtitle="Admissions" />
+        <ShellPageChrome pageTitle="Form" />
         <AdmissionsErrorState
           title="Unable to load form"
           description={loadError ?? "Form could not be loaded."}
@@ -53,7 +53,7 @@ export default async function AdmissionsApplicationFormDetailPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle={form.title} pageSubtitle="Form builder" />
+      <ShellPageChrome pageTitle={form.title} />
       <AdmissionsApplicationFormEditor
         form={form}
         institutionId={ctx.session.user.institution_id}

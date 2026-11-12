@@ -224,7 +224,7 @@ export default async function AdmissionsApplicationsPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle="Applications" pageSubtitle="Admissions CRM" />
+      <ShellPageChrome pageTitle="Applications" />
 
       <AdmissionsApplicationsWorkspace
         applications={applications.rows}

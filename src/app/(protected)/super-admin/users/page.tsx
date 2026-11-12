@@ -64,7 +64,7 @@ export default async function GlobalSuperAdminUsersPage({
   return (
     <GlobalSuperAdminPageShell
       session={session}
-      title="Users / Access"
+      title="Users"
       sidebarCurrent="users"
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading users…</p>}>

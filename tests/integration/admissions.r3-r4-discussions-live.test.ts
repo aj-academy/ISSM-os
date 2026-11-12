@@ -60,9 +60,25 @@ function loadEnv() {
 
 loadEnv();
 
+/**
+ * Requires ISSM_LIVE_ADMISSIONS_DATA_LAB=1 plus a true service-role key that can
+ * read public.institutions. The admissions QA publishable/secret pair alone is
+ * not enough (42501 on institutions) and must not run these mutating suites.
+ */
+function liveAdmissionsDataLabOptIn() {
+  const flag = String(process.env.ISSM_LIVE_ADMISSIONS_DATA_LAB ?? "")
+    .trim()
+    .toLowerCase();
+  return flag === "1" || flag === "true" || flag === "yes";
+}
+
 function liveReady() {
   const secret = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
-  return secret.length > 0 && isolatedDevDatabaseWriteAllowed(connectionTargets());
+  return (
+    liveAdmissionsDataLabOptIn() &&
+    secret.length > 0 &&
+    isolatedDevDatabaseWriteAllowed(connectionTargets())
+  );
 }
 
 function adminClient() {
@@ -297,9 +313,19 @@ describe.skipIf(!liveReady())("live R3/R4 RLS + queue reconciliation", () => {
 
   beforeAll(async () => {
     admin = adminClient();
-    const { data: institution } = await admin.from("institutions").select("id").limit(1).maybeSingle();
+    const { data: institution, error: institutionError } = await admin
+      .from("institutions")
+      .select("id")
+      .limit(1)
+      .maybeSingle();
     institutionId = institution?.id ?? "";
-    expect(institutionId).toBeTruthy();
+    if (!institutionId) {
+      throw new Error(
+        `Admissions data lab blocked: cannot read institutions` +
+          ` (${institutionError?.code ?? "no-row"} ${institutionError?.message ?? "empty"}).` +
+          ` Use a service-role key with table grants and ISSM_LIVE_ADMISSIONS_DATA_LAB=1.`,
+      );
+    }
 
     const { data: user } = await admin
       .from("users")

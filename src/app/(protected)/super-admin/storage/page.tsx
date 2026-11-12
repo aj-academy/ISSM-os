@@ -75,8 +75,7 @@ export default async function GlobalSuperAdminStoragePage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Storage"
-      sidebarCurrent="storage"
-      description="Institution file storage overview, module usage, and read-only file metadata."
+      sidebarCurrent="storage"
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
         <PlatformStorageWorkspace overview={overview} files={files} loadError={loadError} />

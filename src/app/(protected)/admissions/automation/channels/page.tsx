@@ -2,7 +2,6 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
 import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { AutomationChannelsWorkspace } from "@/components/admissions/automation/channels-workspace";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -29,13 +28,8 @@ export default async function AdmissionsAutomationChannelsPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Automation" pageSubtitle="Channels" />
+      <ShellPageChrome pageTitle="Automation" />
       <AutomationShell>
-        <AdmissionsPageHeader
-          size="compact"
-          title="Communication Channels"
-          description="Configure WhatsApp and email delivery. Secrets are write-only and never shown again."
-        />
         <AutomationNav current="channels" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
         <AutomationChannelsWorkspace channels={channels} canManage={ctx.canManageLeadOps} />
