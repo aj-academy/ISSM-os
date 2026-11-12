@@ -35,7 +35,13 @@ export function mapLeadPayload(post, externalId = "", config = {}) {
     last_name: last,
     email,
     mobile,
-    message: `Website application registration (lead capture; payment not required for CRM). Preferred university: ${university}. Registration ref: ${id}`,
+    message: [
+      "Website application registration (lead capture; programme may be confirmed later by Admissions).",
+      university ? `University interest: ${university}` : null,
+      `Registration ref: ${id}`,
+    ]
+      .filter(Boolean)
+      .join(" "),
     form_id: "Application.php",
     enquiry_type: "application_registration",
     landing_page: config.landing_page ?? "https://issm.in/Application.php",
@@ -47,7 +53,8 @@ export function mapLeadPayload(post, externalId = "", config = {}) {
   else if (post.programme_code) programme = String(post.programme_code).trim();
   else if (config.default_programme_code) programme = String(config.default_programme_code).trim();
 
-  const requireProgramme = config.require_programme_code !== false;
+  // Default: programme-neutral (require_programme_code must be explicitly true to hold).
+  const requireProgramme = config.require_programme_code === true;
   if (programme) payload.programme_code = programme;
   else if (requireProgramme) return { payload, hold: "HELD_UNMAPPED_PROGRAMME" };
 

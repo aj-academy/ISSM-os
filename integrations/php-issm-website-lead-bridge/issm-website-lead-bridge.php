@@ -16,7 +16,7 @@ if (!defined('ISSM_LEAD_BRIDGE_LOADED')) {
     define('ISSM_LEAD_BRIDGE_LOADED', true);
 }
 if (!defined('ISSM_LEAD_BRIDGE_VERSION')) {
-    define('ISSM_LEAD_BRIDGE_VERSION', '1.0.0');
+    define('ISSM_LEAD_BRIDGE_VERSION', '1.1.0');
 }
 
 function issm_lead_bridge_set_http_transport($transport): void
@@ -164,9 +164,11 @@ function issm_lead_bridge_map_payload(array $post, string $externalId, array $co
     }
 
     $fullName = trim($first . ' ' . $last);
+    // University interest is attribution metadata — never invent a CRM programme_code.
+    $universityInterest = $university !== '' ? ('University interest: ' . $university) : null;
     $messageParts = [
-        'Website application registration (lead capture; payment not required for CRM).',
-        $university !== '' ? ('Preferred university: ' . $university) : null,
+        'Website application registration (lead capture; programme may be confirmed later by Admissions).',
+        $universityInterest,
         trim((string) ($post['degree'] ?? '')) !== '' ? ('Degree: ' . trim((string) $post['degree'])) : null,
         trim((string) ($post['location'] ?? '')) !== '' ? ('Exam centre: ' . trim((string) $post['location'])) : null,
         'Registration ref: ' . $id,
@@ -195,21 +197,22 @@ function issm_lead_bridge_map_payload(array $post, string $externalId, array $co
         $payload['consent_timestamp'] = gmdate('c');
     }
 
+    // Optional explicit programme_code only when operator-configured map/default is set.
+    // Default: omit programme_code so CRM creates an unassigned-programme lead.
     $programme = '';
     if ($university !== '' && isset($programmeMap[$university]) && trim((string) $programmeMap[$university]) !== '') {
         $programme = trim((string) $programmeMap[$university]);
     } elseif (!empty($post['programme_code'])) {
         $programme = trim((string) $post['programme_code']);
     } elseif (!empty($config['default_programme_code'])) {
-        // Only when operator explicitly configures a default — never invent Malaysia/Alagappa codes.
         $programme = trim((string) $config['default_programme_code']);
     }
 
-    $requireProgramme = !isset($config['require_programme_code']) || !empty($config['require_programme_code']);
+    // require_programme_code defaults FALSE (programme-neutral lead capture).
+    $requireProgramme = !empty($config['require_programme_code']);
     if ($programme !== '') {
         $payload['programme_code'] = $programme;
     } elseif ($requireProgramme) {
-        // Keep payload for local hold / later release after Admissions confirms mappings.
         foreach ($payload as $k => $v) {
             if ($v === '' || $v === null) {
                 unset($payload[$k]);

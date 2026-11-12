@@ -76,13 +76,25 @@ describe("PHP registration → lead mapping", () => {
     expect(JSON.stringify(mapped.payload)).not.toMatch(/camspay|payment_status|amount_paid/i);
   });
 
-  it("holds unmapped programme safely (not delivered)", () => {
-    const mapped = mapLeadPayload(sampleRegPost({ location2: "Alagappa" }), "ISSMAPPREG-HOLD-1", {
+  it("delivers programme-neutral lead with university interest (no invented programme_code)", () => {
+    const mapped = mapLeadPayload(sampleRegPost({ location2: "Alagappa" }), "ISSMAPPREG-NEUTRAL-1", {
       ...baseConfig,
       university_to_programme_code: {},
+      require_programme_code: false,
+    });
+    expect(mapped.hold).toBeUndefined();
+    expect(mapped.payload?.programme_code).toBeUndefined();
+    expect(mapped.payload?.campus).toBe("Alagappa");
+    expect(mapped.payload?.message).toMatch(/University interest: Alagappa/);
+  });
+
+  it("holds only when require_programme_code is explicitly enabled", () => {
+    const mapped = mapLeadPayload(sampleRegPost({ location2: "Malaysia" }), "ISSMAPPREG-HOLD-1", {
+      ...baseConfig,
+      university_to_programme_code: {},
+      require_programme_code: true,
     });
     expect(mapped.hold).toBe("HELD_UNMAPPED_PROGRAMME");
-    expect(mapped.payload?.programme_code).toBeUndefined();
   });
 
   it("lead capture does not require payment success — forward works pre-pay", () => {

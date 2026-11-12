@@ -2,6 +2,10 @@
 /**
  * Lead-only bridge config. Copy outside the web root.
  * Never commit real API keys. Uses Website Lead API (X-ISSM-Lead-Key).
+ *
+ * Programme-neutral capture (default): omit programme_code; CRM stores
+ * programme_id NULL ("Undecided"). University interest goes to campus + message.
+ * Do NOT map Malaysia/Alagappa to synthetic QA programmes.
  */
 return [
     'enabled' => false,
@@ -13,14 +17,12 @@ return [
     'max_attempts' => 8,
     'outbox_path' => __DIR__ . '/outbox.jsonl',
     'landing_page' => 'https://issm.in/Application.php',
-    /**
-     * Lead API requires a resolvable programme. Leave empty until Admissions confirms.
-     * Unmapped Malaysia/Alagappa submissions stay in outbox status held_mapping.
-     */
-    'require_programme_code' => true,
+    /** false = create CRM lead without programme_id (Admissions confirms later). */
+    'require_programme_code' => false,
     'default_programme_code' => '',
+    /** Only fill after Admissions confirms REAL programme codes — never synthetic QA fillers. */
     'university_to_programme_code' => [
-        // 'Malaysia' => 'CONFIRM_WITH_ADMISSIONS',
-        // 'Alagappa' => 'CONFIRM_WITH_ADMISSIONS',
+        // 'Malaysia' => 'REAL_CONFIRMED_CODE',
+        // 'Alagappa' => 'REAL_CONFIRMED_CODE',
     ],
 ];

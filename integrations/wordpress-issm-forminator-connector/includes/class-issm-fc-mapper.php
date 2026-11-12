@@ -30,17 +30,20 @@ final class ISSM_FC_Mapper
         $map = ISSM_FC_Settings::programme_map();
         $programme = '';
         if ($programme_raw !== '' && isset($map[$programme_raw]) && trim((string) $map[$programme_raw]) !== '') {
+            // Only when operator explicitly mapped to a real CRM programme_code.
             $programme = trim((string) $map[$programme_raw]);
-        } elseif ($programme_raw !== '' && empty($map)) {
-            // No operator map yet — do not invent; leave empty so hooks can hold_mapping.
-            $programme = '';
-        } elseif ($programme_raw !== '' && !isset($map[$programme_raw])) {
-            // Unmapped raw value: keep empty for hold (avoid posting unknown codes as success).
-            $programme = '';
         }
         $default = trim((string) (ISSM_FC_Settings::get()['default_programme_code'] ?? ''));
         if ($programme === '' && $default !== '') {
             $programme = $default;
+        }
+
+        // Human programme interest (never invent CRM codes). Form 2313 value "one" = MBA.
+        $programmeInterest = '';
+        if ($programme_raw === 'one' || strcasecmp($programme_raw, 'MBA') === 0) {
+            $programmeInterest = 'MBA';
+        } elseif ($programme_raw !== '' && $programme === '') {
+            $programmeInterest = $programme_raw;
         }
 
         $consent_raw = $by_name['checkbox-1'] ?? ($by_name['checkbox-1[]'] ?? null);
@@ -76,21 +79,33 @@ final class ISSM_FC_Mapper
             $enquiry_type = 'home_enquiry';
         }
 
+        $baseMessage = trim((string) ($by_name['textarea-1'] ?? ($by_name['message'] ?? '')));
+        if ($programmeInterest !== '') {
+            $interestLine = 'Programme interest: ' . $programmeInterest;
+            $baseMessage = $baseMessage !== '' ? ($baseMessage . ' | ' . $interestLine) : $interestLine;
+        } elseif ($form_id === 2255 && $baseMessage === '') {
+            $baseMessage = 'Brochure / general enquiry (programme unassigned).';
+        }
+
         $payload = [
             'request_id' => $request_id,
             'full_name' => $by_name['name-1'] ?? ($by_name['name'] ?? ''),
             'email' => $by_name['email-1'] ?? ($by_name['email'] ?? ''),
             'mobile' => $by_name['phone-2'] ?? ($by_name['phone-1'] ?? ($by_name['phone'] ?? '')),
             'programme_code' => $programme,
-            '_programme_raw' => $programme_raw,
-            'message' => $by_name['textarea-1'] ?? ($by_name['message'] ?? ''),
+            'message' => $baseMessage,
             'form_id' => (string) $form_id,
             'page_id' => isset($extra['page_id']) ? (string) $extra['page_id'] : ($by_name['page_id'] ?? ''),
             'landing_page' => $landing,
             'referrer' => $referrer,
             'submitted_at' => gmdate('c'),
             'enquiry_type' => $enquiry_type,
+            'department' => $programmeInterest !== '' ? ('programme_interest:' . $programmeInterest) : '',
         ];
+        // Keep raw Forminator value for held-mapping release tooling only (not a CRM programme_code).
+        if ($programme_raw !== '') {
+            $payload['_programme_raw'] = $programme_raw;
+        }
 
         if ($consent_given !== null) {
             $payload['consent_given'] = $consent_given;

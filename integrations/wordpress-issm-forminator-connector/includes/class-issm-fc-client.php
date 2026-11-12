@@ -41,6 +41,14 @@ final class ISSM_FC_Client
         $url = $base . '/api/public/admissions/leads/' . rawurlencode($institution);
         $request_id = isset($payload['request_id']) ? (string) $payload['request_id'] : '';
 
+        // Strip local-only keys (e.g. _programme_raw) before CRM POST.
+        $outbound = $payload;
+        foreach (array_keys($outbound) as $key) {
+            if (is_string($key) && str_starts_with($key, '_')) {
+                unset($outbound[$key]);
+            }
+        }
+
         $response = wp_remote_post($url, [
             'timeout' => (int) $settings['timeout_seconds'],
             'headers' => [
@@ -50,7 +58,7 @@ final class ISSM_FC_Client
                 'Idempotency-Key' => $request_id,
                 'User-Agent' => 'ISSM-Forminator-Connector/' . ISSM_FC_VERSION,
             ],
-            'body' => wp_json_encode($payload),
+            'body' => wp_json_encode($outbound),
             'data_format' => 'body',
         ]);
 

@@ -106,6 +106,14 @@ where o.institution_id = '6131c818-b55b-4ca1-9c48-0d885c32bc8d'
 order by u.name, p.code;
 ```
 
-## Config readiness
+## Config readiness (updated — programme-neutral)
 
-`config.example.php` / WP `programme_value_map` remain **empty** until the four confirmations above are received. No mapping auto-committed.
+CRM schema already allows `programme_id` NULL (lead UI: **Undecided**). Connectors default to
+**programme-neutral delivery**:
+
+- Malaysia / Alagappa → `campus` + enquiry message (university interest)
+- Forminator `one` → message “Programme interest: MBA” (not a CRM programme_code)
+- Forminator 2255 → brochure / unassigned programme
+
+Optional real `programme_code` maps remain empty until Admissions confirms **real** codes.
+Synthetic QA programmes must not be used as stand-ins for Malaysia/Alagappa/MBA.

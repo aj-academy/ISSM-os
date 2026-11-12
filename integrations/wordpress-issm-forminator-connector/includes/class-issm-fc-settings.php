@@ -23,11 +23,12 @@ final class ISSM_FC_Settings
             'institution_id' => '',
             'api_key' => '',
             'form_ids' => '2313,2255',
-            // Leave blank until Admissions confirms QA/prod programme codes.
-            // Example after confirmation: one=QA_REVIEW_PROG
+            // Optional: only after Admissions confirms REAL programme codes.
+            // Do not map Forminator "one" to synthetic QA programmes.
             'programme_value_map' => '',
             'default_programme_code' => '',
-            'require_programme_code' => 1,
+            // false = programme-neutral leads (programme_id null; interest in message).
+            'require_programme_code' => 0,
             'timeout_seconds' => 8,
             'require_https' => 1,
         ];
@@ -157,16 +158,16 @@ final class ISSM_FC_Settings
                     <tr>
                         <th scope="row">Programme value map</th>
                         <td><textarea class="large-text code" rows="4" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[programme_value_map]"><?php echo esc_textarea($s['programme_value_map']); ?></textarea>
-                        <p class="description">Maps Forminator option values to ISSM <code>programme_code</code> (one per line: <code>one=QA_REVIEW_PROG</code>). Leave empty until Admissions confirms — submissions are held, not discarded.</p></td>
+                        <p class="description">Optional. Maps Forminator values to real ISSM <code>programme_code</code> only after Admissions confirms (e.g. <code>one=REAL_MBA_CODE</code>). Leave empty for programme-neutral leads; Forminator <code>one</code> is recorded as MBA interest in the enquiry message.</p></td>
                     </tr>
                     <tr>
                         <th scope="row">Default programme code</th>
                         <td><input type="text" class="regular-text" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[default_programme_code]" value="<?php echo esc_attr((string) ($s['default_programme_code'] ?? '')); ?>" />
-                        <p class="description">Optional fallback (e.g. brochure form 2255 with no select). Do not set until Admissions confirms.</p></td>
+                        <p class="description">Optional. Do not use synthetic QA programme codes as if they were real ISSM programmes.</p></td>
                     </tr>
                     <tr>
                         <th scope="row">Require programme code</th>
-                        <td><label><input type="checkbox" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[require_programme_code]" value="1" <?php checked(!empty($s['require_programme_code']), true); ?> /> Hold submissions without a mapped programme (recommended)</label></td>
+                        <td><label><input type="checkbox" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[require_programme_code]" value="1" <?php checked(!empty($s['require_programme_code']), true); ?> /> Hold submissions when programme_code is missing (off by default — capture lead first)</label></td>
                     </tr>
                     <tr>
                         <th scope="row">HTTP timeout (seconds)</th>

@@ -64,11 +64,15 @@ describe("WordPress Forminator connector (install package)", () => {
     expect(hooks).toContain("noop_keep_mail");
   });
 
-  it("holds unmapped programmes instead of inventing codes", () => {
+  it("captures programme interest without inventing CRM programme codes", () => {
     expect(settings).toContain("require_programme_code");
+    expect(settings).toContain("'require_programme_code' => 0");
     expect(settings).toContain("default_programme_code");
-    expect(mapper).toContain("_programme_raw");
+    expect(mapper).toContain("Programme interest: ");
+    expect(mapper).toContain("programmeInterest");
+    expect(mapper).toContain("Brochure / general enquiry");
     expect(hooks).toContain("HELD_UNMAPPED_PROGRAMME");
+    expect(client).toContain("str_starts_with($key, '_')");
   });
 
   it("documents not installed on production and staging-only activation", () => {
