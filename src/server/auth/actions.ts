@@ -12,6 +12,7 @@ import {
   resetPasswordSchema,
 } from "@/lib/validation/auth";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
+import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
@@ -70,13 +71,26 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) {
     return {
       ok: false,
-      message: "Enter a valid email and password.",
+      message: "Enter a valid email or username and password.",
     };
+  }
+
+  const entryModule = parseLoginModule(formData.get("module")) ?? "SMART";
+  // Enforce Global Super Admin email-only even if the client posts a username.
+  if (entryModule === "GLOBAL" && !parsed.data.email.includes("@")) {
+    return safeAuthFailure();
+  }
+
+  // Username → email happens only on the server. Failures share the generic message
+  // so callers cannot distinguish unknown usernames from bad passwords.
+  const email = await resolveLoginEmail(parsed.data.email);
+  if (!email) {
+    return safeAuthFailure();
   }
 
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
+    email,
     password: parsed.data.password,
   });
 
@@ -93,7 +107,6 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
-    const entryModule = parseLoginModule(formData.get("module")) ?? "SMART";
     // Browser-submitted requestedRole is intentionally ignored — landing is
     // derived only from verified server-side grants.
     const decision = await resolvePostLoginLanding({
@@ -157,12 +170,24 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
     return { ok: false, message: "Enter a valid email address." };
   }
 
+  let redirectOrigin: string;
+  try {
+    redirectOrigin = resolveAppUrl();
+  } catch {
+    logger.warn("Password reset blocked: app URL unavailable for this environment");
+    return {
+      ok: false,
+      message:
+        "Password reset is temporarily unavailable for this environment. Contact your administrator.",
+    };
+  }
+
   const supabase = await createAuthenticatedServerClient();
   const moduleRaw = String(formData.get("module") || "ACADEMICS").toUpperCase();
   const requestedModule =
     moduleRaw === "GLOBAL" ? "ACADEMICS" : (parseOsModule(moduleRaw) ?? "ACADEMICS");
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
+    redirectTo: `${redirectOrigin}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
   });
 
   if (error) {
@@ -202,6 +227,17 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
   }
 
   const supabase = await createAuthenticatedServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      ok: false,
+      message:
+        "This reset link is invalid or has expired. Request a new password reset and try again.",
+    };
+  }
+
   const { error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });

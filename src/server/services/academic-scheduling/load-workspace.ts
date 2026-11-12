@@ -3,6 +3,7 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
+  batchesForSchedulingYear,
   hasCompleteClassContext,
   parseAcademicSchedulingContext,
   parseAcademicSchedulingStep,
@@ -155,10 +156,15 @@ function resolveContextLabels(
 ) {
   const find = (rows: Array<{ id: string; label: string }>, id: string) =>
     rows.find((row) => row.id === id)?.label ?? "";
+  const cohorts = batchesForSchedulingYear(
+    options.batches,
+    context.programmeId,
+    context.academicYearId,
+  );
   return {
     programme: find(options.programmes, context.programmeId),
     academicYear: find(options.academicYears, context.academicYearId),
-    batch: find(options.batches, context.batchId),
+    batch: cohorts.length === 1 ? "" : find(options.batches, context.batchId),
     semester: find(options.semesters, context.semesterId),
     section: find(options.sections, context.sectionId),
   };

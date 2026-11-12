@@ -91,6 +91,20 @@ export const timetableEntryInputSchema = z
     }
   });
 
+export const weeklyDraftChangeSchema = z.object({
+  clientKey: z.string().trim().min(1).max(40),
+  facultyAssignmentId: uuidField,
+  dayOfWeek: z.number().int().min(1).max(6),
+  effectiveFrom: civilDate,
+  startTime: clockTime,
+  endTime: clockTime,
+});
+
+export const weeklyDraftBatchSchema = z.object({
+  sectionId: uuidField,
+  changes: z.array(weeklyDraftChangeSchema).min(1).max(40),
+});
+
 export const timetableUpdateSchema = timetableEntryInputSchema.and(
   z.object({
     id: uuidField,

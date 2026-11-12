@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
+import path from "node:path";
 import type { DatabaseBackupAdapter, DatabaseBackupAdapterResult } from "@/server/services/disaster-recovery/adapters/database-backup";
 
 const DEFAULT_DENY_HOST_FRAGMENTS = [
@@ -162,9 +163,136 @@ export async function preflightPgDump(): Promise<PgDumpPreflight> {
   };
 }
 
+export type DiskBackedPgDumpResult =
+  | {
+      code: "OK";
+      dumpPath: string;
+      format: "custom";
+      dumpSha256: string;
+      dumpBytes: number;
+      includedSchemas: string[];
+      notes: string[];
+    }
+  | { code: "NOT_CONFIGURED"; message: string }
+  | { code: "FAILED"; message: string }
+  | { code: "DENIED_HOST"; message: string };
+
+/**
+ * Disk-backed pg_dump for large databases.
+ * Writes `--file=<dumpPath>` so the dump is never buffered entirely in Node RAM.
+ * Production host deny-list remains enforced.
+ */
+export async function createDiskBackedPgDump(input: {
+  dumpPath: string;
+  databaseUrl?: string | null;
+  timeoutMs?: number;
+}): Promise<DiskBackedPgDumpResult> {
+  // Deny-list before client preflight so Production refusal does not depend on pg_dump install.
+  const allowUrl = envDatabaseUrl();
+  const requested = (input.databaseUrl ?? allowUrl).trim();
+  if (isDeniedDatabaseUrl(requested) || isDeniedDatabaseUrl(allowUrl)) {
+    return {
+      code: "DENIED_HOST",
+      message: "Denied database host — refusing dump.",
+    };
+  }
+  if (!requested || requested !== allowUrl) {
+    return {
+      code: "FAILED",
+      message: "Database URL mismatch — refusing dump (fail closed).",
+    };
+  }
+
+  const preflight = await preflightPgDump();
+  if (!preflight.ok) {
+    return {
+      code: "NOT_CONFIGURED",
+      message: preflight.errors.join(" ") || "pg_dump preflight failed.",
+    };
+  }
+
+  const partialPath = `${input.dumpPath}.partial`;
+  try {
+    await access(path.dirname(input.dumpPath), fsConstants.W_OK).catch(async () => {
+      // dirname may not exist yet — caller should create staging dirs
+    });
+  } catch {
+    // ignore; dump will fail clearly
+  }
+
+  const { unlink, rename, stat } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  const { createReadStream } = await import("node:fs");
+
+  await unlink(partialPath).catch(() => undefined);
+  await unlink(input.dumpPath).catch(() => undefined);
+
+  const args = [
+    "--format=custom",
+    "--no-owner",
+    "--no-acl",
+    `--file=${partialPath}`,
+    "--dbname",
+    allowUrl,
+  ];
+
+  try {
+    const result = await runCommand(preflight.pgDumpPath, args, {
+      timeoutMs: input.timeoutMs ?? 30 * 60_000,
+    });
+    if (result.code !== 0) {
+      await unlink(partialPath).catch(() => undefined);
+      return {
+        code: "FAILED",
+        message: `pg_dump exited ${result.code}: ${result.stderr.slice(0, 400)}`,
+      };
+    }
+    const st = await stat(partialPath);
+    if (!st.isFile() || st.size <= 0) {
+      await unlink(partialPath).catch(() => undefined);
+      return { code: "FAILED", message: "pg_dump produced empty output file." };
+    }
+
+    const hash = createHash("sha256");
+    let bytes = 0;
+    await new Promise<void>((resolve, reject) => {
+      const stream = createReadStream(partialPath, { highWaterMark: 1024 * 1024 });
+      stream.on("data", (chunk: Buffer) => {
+        bytes += chunk.byteLength;
+        hash.update(chunk);
+      });
+      stream.on("error", reject);
+      stream.on("end", () => resolve());
+    });
+    await rename(partialPath, input.dumpPath);
+
+    return {
+      code: "OK",
+      dumpPath: input.dumpPath,
+      format: "custom",
+      dumpSha256: hash.digest("hex"),
+      dumpBytes: bytes,
+      includedSchemas: ["public"],
+      notes: [
+        ...preflight.notes,
+        `pg_dump version: ${preflight.pgDumpVersion ?? "unknown"}`,
+        "disk-backed dump (not buffered in Node heap)",
+        "Auth schema inclusion depends on role privileges (PARTIAL).",
+        "supabase_migrations included when present and role-permitted.",
+      ],
+    };
+  } catch (error) {
+    await unlink(partialPath).catch(() => undefined);
+    return {
+      code: "FAILED",
+      message: error instanceof Error ? error.message : "pg_dump failed.",
+    };
+  }
+}
+
 /**
  * Real pg_dump adapter for the dedicated worker.
- * Streams stdout into memory for lab/synthetic DBs; production should use streaming to encrypted stage files.
+ * Lab/small DBs may use stdout buffering; prefer createDiskBackedPgDump for large DBs.
  */
 export function createRealPgDumpDatabaseAdapter(options?: {
   /** Soft cap to avoid OOM in CI/lab. Default 256 MiB. */

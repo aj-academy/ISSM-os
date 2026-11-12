@@ -8,6 +8,7 @@ import { logger } from "@/lib/logger/logger";
 import { forgotPasswordSchema, loginSchema } from "@/lib/validation/auth";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
+import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { loadVendorPortalAccessState } from "@/server/authz/vendor-portal";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -37,12 +38,17 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     password: formData.get("password"),
   });
   if (!parsed.success) {
-    return { ok: false, message: "Enter a valid email and password." };
+    return { ok: false, message: "Enter a valid email or username and password." };
+  }
+
+  const email = await resolveLoginEmail(parsed.data.email);
+  if (!email) {
+    return safeAuthFailure();
   }
 
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
+    email,
     password: parsed.data.password,
   });
 
@@ -115,8 +121,20 @@ export async function vendorForgotPasswordAction(formData: FormData): Promise<Ac
     return { ok: false, message: "Enter a valid email address." };
   }
 
+  let redirectOrigin: string;
+  try {
+    redirectOrigin = resolveAppUrl();
+  } catch {
+    logger.warn("Vendor forgot password blocked: app URL unavailable for this environment");
+    return {
+      ok: false,
+      message:
+        "Password reset is temporarily unavailable for this environment. Contact your administrator.",
+    };
+  }
+
   const supabase = await createAuthenticatedServerClient();
-  const redirectTo = `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
+  const redirectTo = `${redirectOrigin}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo });
   if (error) {
     logger.warn("Vendor forgot password failed", { code: error.code ?? null });

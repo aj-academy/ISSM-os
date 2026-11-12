@@ -18,6 +18,8 @@ export type AppUser = {
   id: string;
   institution_id: string;
   email: string;
+  /** Optional short sign-in identifier; null until assigned after migration. */
+  login_username?: string | null;
   full_name: string;
   phone: string | null;
   status: UserStatus;

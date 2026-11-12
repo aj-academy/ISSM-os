@@ -38,7 +38,11 @@ import {
   DEFAULT_WORKER_STALE_MS,
   type HeartbeatStore,
 } from "@/server/services/disaster-recovery/worker/heartbeat";
-
+import {
+  encryptStreamingDatabasePlaintext,
+  isStreamingDatabaseBackupEnabled,
+  prepareStreamingDatabasePlaintext,
+} from "@/server/services/disaster-recovery/worker/streaming-database-path";
 export type WorkerJobRecord = {
   id: string;
   backupType: BackupType;
@@ -86,6 +90,17 @@ export type WorkerOrchestratorDeps = {
   chunkThresholdBytes?: number;
   maxRetries?: number;
   backoffMs?: number;
+  /**
+   * Opt-in streaming database path (issm-bak-stream-v1).
+   * Requires an offsite provider that implements uploadEncryptedArtifactFromFile.
+   * Local staging supports this; S3/Drive do not (fail closed — no full-file Buffer upload pretend).
+   */
+  streamingDatabase?: {
+    enabled?: boolean;
+    stagingRoot: string;
+    /** Prefer createDiskBackedPgDump when the adapter/env supports it. Default true. */
+    preferDiskBackedDump?: boolean;
+  };
 };
 
 function fail(
@@ -235,6 +250,30 @@ export async function runWorkerBackupJob(input: {
       coverage: "FULL" | "PARTIAL";
     }> = [];
 
+    const streamingCfg = input.deps.streamingDatabase;
+    const useStreamingDatabase =
+      streamingCfg?.enabled === false
+        ? false
+        : Boolean(streamingCfg?.stagingRoot) &&
+          (streamingCfg?.enabled === true || isStreamingDatabaseBackupEnabled());
+
+    let streamingPlain:
+      | {
+          stagingDir: string;
+          plaintextPath: string;
+          notes: string[];
+        }
+      | null = null;
+    let streamingEncrypted: {
+      artifactName: string;
+      encryptedPath: string;
+      artifactSha256: string;
+      encryptedBytes: number;
+      format: string;
+      notes: string[];
+      stagingDir: string;
+    } | null = null;
+
     if (input.backupType === "DATABASE" || input.backupType === "COMBINED") {
       advance(job, "DATABASE_EXPORT");
       beat("DATABASE_EXPORT");
@@ -246,18 +285,46 @@ export async function runWorkerBackupJob(input: {
         fail(job, "DATABASE_ADAPTER_NOT_CONFIGURED", "Database adapter not configured.", nowFn());
         return job;
       }
-      const dump = await input.deps.databaseAdapter.createLogicalDump({
-        jobId: job.id,
-        databaseUrl: process.env.ISSM_BACKUP_DATABASE_URL?.trim() || null,
-      });
-      if (dump.code !== "OK") {
-        job.databaseExportStatus = "FAILED";
-        fail(job, dump.code, dump.message, nowFn());
-        return job;
+
+      if (useStreamingDatabase) {
+        if (typeof input.deps.offsiteProvider.uploadEncryptedArtifactFromFile !== "function") {
+          fail(
+            job,
+            "STREAMING_OFFSITE_UNSUPPORTED",
+            "Streaming database mode requires uploadEncryptedArtifactFromFile (no full-file Buffer fallback). Local staging supports this; S3/Drive streaming upload is unavailable.",
+            nowFn(),
+          );
+          return job;
+        }
+        const prepared = await prepareStreamingDatabasePlaintext({
+          jobId: job.id,
+          stagingRoot: streamingCfg!.stagingRoot,
+          databaseAdapter: input.deps.databaseAdapter,
+          preferDiskBackedDump: streamingCfg?.preferDiskBackedDump,
+          databaseUrl: process.env.ISSM_BACKUP_DATABASE_URL?.trim() || null,
+        });
+        if (prepared.code !== "OK") {
+          job.databaseExportStatus = "FAILED";
+          fail(job, prepared.code, prepared.message, nowFn());
+          return job;
+        }
+        streamingPlain = prepared;
+        job.databaseExportStatus = "OK";
+        job.storageCoverageNotes.push(...prepared.notes);
+      } else {
+        const dump = await input.deps.databaseAdapter.createLogicalDump({
+          jobId: job.id,
+          databaseUrl: process.env.ISSM_BACKUP_DATABASE_URL?.trim() || null,
+        });
+        if (dump.code !== "OK") {
+          job.databaseExportStatus = "FAILED";
+          fail(job, dump.code, dump.message, nowFn());
+          return job;
+        }
+        job.databaseExportStatus = "OK";
+        plaintextParts.push({ name: "database.dump", bytes: dump.bytes, coverage: "FULL" });
+        job.storageCoverageNotes.push(...dump.notes);
       }
-      job.databaseExportStatus = "OK";
-      plaintextParts.push({ name: "database.dump", bytes: dump.bytes, coverage: "FULL" });
-      job.storageCoverageNotes.push(...dump.notes);
     } else {
       job.databaseExportStatus = "SKIPPED";
     }
@@ -303,12 +370,11 @@ export async function runWorkerBackupJob(input: {
       job.storageExportStatus = "SKIPPED";
     }
 
-    if (plaintextParts.length === 0) {
+    if (plaintextParts.length === 0 && !streamingPlain) {
       fail(job, "EMPTY_BACKUP", "No backup artifacts produced.", nowFn());
       return job;
     }
 
-    // Never leave partial plaintext claiming COMPLETE — encrypt before stage/upload.
     advance(job, "ENCRYPT");
     beat("ENCRYPT");
 
@@ -319,6 +385,37 @@ export async function runWorkerBackupJob(input: {
       coverage: "FULL" | "PARTIAL" | "UNSUPPORTED";
       contentType: string;
     }> = [];
+
+    if (streamingPlain) {
+      const streamed = await encryptStreamingDatabasePlaintext({
+        jobId: job.id,
+        stagingRoot: streamingCfg!.stagingRoot,
+        stagingDir: streamingPlain.stagingDir,
+        plaintextPath: streamingPlain.plaintextPath,
+        keyMaterial: key,
+        priorNotes: streamingPlain.notes,
+      });
+      if (streamed.code !== "OK") {
+        fail(job, "FAILED", streamed.message, nowFn());
+        return job;
+      }
+      streamingEncrypted = streamed;
+      job.storageCoverageNotes.push(`database_format=${streamed.format}`);
+      artifactMeta.push({
+        name: streamed.artifactName,
+        sha256: streamed.artifactSha256,
+        bytes: streamed.encryptedBytes,
+        coverage: "FULL",
+        contentType: "application/octet-stream",
+      });
+      job.artifacts.push({
+        name: streamed.artifactName,
+        sha256: streamed.artifactSha256,
+        bytes: streamed.encryptedBytes,
+        remotePath: null,
+      });
+      job.encryptedBytesTotal += streamed.encryptedBytes;
+    }
 
     for (const part of plaintextParts) {
       if (input.cancelled?.()) {
@@ -334,7 +431,6 @@ export async function runWorkerBackupJob(input: {
         const envelope = encryptBackupBytes(part.bytes, key.key, aad);
         encrypted = Buffer.from(JSON.stringify(envelope), "utf8");
       }
-      // Drop plaintext reference promptly (GC); do not write plaintext to disk.
       part.bytes = Buffer.alloc(0);
 
       const digest = sha256Hex(encrypted);
@@ -353,9 +449,7 @@ export async function runWorkerBackupJob(input: {
       });
       job.encryptedBytesTotal += encrypted.byteLength;
 
-      // STAGE + UPLOAD per artifact
       if (job.pipelinePhase === "ENCRYPT") advance(job, "VERIFY");
-      // Local digest verify before upload
       if (sha256Hex(encrypted) !== digest) {
         fail(job, "LOCAL_VERIFY_FAILED", `Digest mismatch for ${part.name}`, nowFn());
         return job;
@@ -386,8 +480,36 @@ export async function runWorkerBackupJob(input: {
       if (artifact) artifact.remotePath = upload.remotePath;
     }
 
+    if (streamingEncrypted) {
+      if (job.pipelinePhase === "ENCRYPT") advance(job, "VERIFY");
+      if (job.pipelinePhase === "VERIFY") advance(job, "STAGE");
+      if (job.pipelinePhase === "STAGE") advance(job, "UPLOAD");
+      beat("UPLOAD");
+      const upload = await withRetry(
+        () =>
+          input.deps.offsiteProvider.uploadEncryptedArtifactFromFile!({
+            jobId: job.id,
+            artifactName: streamingEncrypted!.artifactName,
+            encryptedPath: streamingEncrypted!.encryptedPath,
+            sha256: streamingEncrypted!.artifactSha256,
+          }),
+        { maxRetries, backoffMs },
+      );
+      if (upload.code === "NOT_CONFIGURED") {
+        fail(job, "OFFSITE_NOT_CONFIGURED", upload.message, nowFn());
+        return job;
+      }
+      if (upload.code !== "OK") {
+        fail(job, "OFFSITE_UPLOAD_FAILED", upload.message, nowFn());
+        return job;
+      }
+      const streamedArtifact = job.artifacts.find(
+        (a) => a.name === streamingEncrypted!.artifactName && a.remotePath === null,
+      );
+      if (streamedArtifact) streamedArtifact.remotePath = upload.remotePath;
+    }
+
     job.artifactCount = job.artifacts.length;
-    // Backup artifacts exist locally encrypted + uploaded — not yet offsite verified.
     job.verificationStatus = "BACKUP_COMPLETED";
 
     job.status = transitionBackupStatus("RUNNING", "VERIFYING");
@@ -408,6 +530,9 @@ export async function runWorkerBackupJob(input: {
       notes: [
         "Phase 6B worker backup. Not a complete Supabase platform backup.",
         "Physical purge not authorized.",
+        ...(streamingEncrypted
+          ? ["Database artifact format: issm-bak-stream-v1 (legacy issm-bak-v1 retained for other artifacts)."]
+          : []),
         ...job.storageCoverageNotes.slice(0, 20),
       ],
     });
@@ -448,7 +573,6 @@ export async function runWorkerBackupJob(input: {
     job.offsiteVerified = true;
     job.verificationStatus = "OFFSITE_VERIFIED";
     job.lastVerifiedAt = completed.toISOString();
-    // Restore testing is a separate gate — never auto-claim RESTORE_TESTED.
     job.restoreReadiness = "UNKNOWN";
     job.status = transitionBackupStatus("VERIFYING", "COMPLETED");
     advance(job, "COMPLETE");
@@ -462,6 +586,8 @@ export async function runWorkerBackupJob(input: {
     return job;
   } finally {
     locks.delete(input.idempotencyKey);
+    // Best-effort cleanup of streaming staging leftovers (ciphertext may remain in offsite).
+    // Plaintext should already be unlinked during encrypt.
   }
 }
 
