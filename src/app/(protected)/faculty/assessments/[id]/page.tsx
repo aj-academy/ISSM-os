@@ -33,6 +33,7 @@ export default async function FacultyAssessmentDetailPage({
         basePath={FACULTY_ASSESSMENTS_PATH}
         id={id}
         editRequested={query.mode === "edit"}
+        buildStep={query.step === "build"}
         initialDialog={parseAssessmentDialogAction(query.action)}
         facultyAssignments={facultyAssignmentsOf(access)}
         accessNotice={facultyAccessNotice(access)}

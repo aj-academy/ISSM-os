@@ -3,6 +3,7 @@ import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { DataTablePagination } from "@/components/data-table";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";
+import { AcademicQuestionBuilder } from "@/components/academic-assessments/academic-question-builder";
 import {
   AssessmentCalendarPanel,
   AssessmentOpsTabs,
@@ -19,6 +20,7 @@ import {
 import { AssessmentSummaryCards } from "@/components/academic-assessments/assessment-summary-cards";
 import { AcademicAssessmentTable } from "@/components/academic-assessments/assessment-table";
 import { Button } from "@/components/ui/button";
+import type { AcademicAssessmentQuestion } from "@/lib/academic/assessment-questions";
 import {
   assessmentMonthAnchor,
   filterAssessmentsByOpsView,
@@ -34,6 +36,7 @@ import {
   type FacultyAssessmentAssignment,
 } from "@/lib/academic/assessment-faculty";
 import type { AssessmentScopeOptions } from "@/lib/academic/assessment-form";
+import { academicAssessmentActionAllowedForRole } from "@/lib/academic/assessment-lifecycle";
 import type {
   AssessmentActionHandlers,
   AssessmentDetailResult,
@@ -43,6 +46,7 @@ import type {
 } from "@/lib/academic/assessment-service-contract";
 import {
   assessmentActionHref,
+  assessmentBuildHref,
   assessmentListHref,
   canCreateAssessment,
   hasActiveAssessmentFilters,
@@ -137,7 +141,7 @@ export function AssessmentListView({
         : "/academics/faculty/marks";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-assessment-center="academic">
       <header className="space-y-2 border-b border-[var(--issm-line)] pb-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
@@ -146,8 +150,8 @@ export function AssessmentListView({
             </h1>
             <p className="max-w-2xl text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
             <p className="text-[12px] text-[var(--issm-muted)]">
-              Create, schedule, and review academic assessments. Drafts stay private until scheduled;
-              published results appear for students only after marks are released.
+              Create a draft, build the native question bank, then schedule. Drafts stay private until
+              scheduled; published results appear for students only after marks are released.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -167,7 +171,9 @@ export function AssessmentListView({
             ) : null}
             {canCreate && !accessNotice ? (
               <Button asChild size="compact">
-                <Link href={createHref}>Create Assessment</Link>
+                <Link href={createHref} data-nav="assessment-create">
+                  Create Assessment
+                </Link>
               </Button>
             ) : null}
           </div>
@@ -312,11 +318,11 @@ export function AssessmentCreateView({
   onSubmit?: AssessmentFormSubmitHandler;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-assessment-center-create="true">
       <AcademicBackLink href={basePath} label="Back to Assessments" />
       <p className="text-[13px] text-[var(--issm-muted)]">
-        New assessments start as drafts. Save &amp; Schedule makes the assessment visible to students
-        in the selected section.
+        New assessments start as drafts. Saving a draft opens the question builder. Save &amp;
+        Schedule makes the assessment visible to students in the selected section.
       </p>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
@@ -351,9 +357,11 @@ export function AssessmentDetailView({
   detail,
   timeZone,
   editRequested,
+  buildStep = false,
   initialDialog,
   facultyAssignments,
   accessNotice = null,
+  questions = [],
   onSubmit,
   handlers,
 }: {
@@ -365,19 +373,25 @@ export function AssessmentDetailView({
   detail: AssessmentDetailResult;
   timeZone: string | null;
   editRequested: boolean;
+  /** When true with mode=edit, focus the native question builder. */
+  buildStep?: boolean;
   initialDialog: AssessmentDialogAction | null;
   /** Faculty: edits and lifecycle date checks run against the matching assignment. */
   facultyAssignments?: readonly FacultyAssessmentAssignment[];
   accessNotice?: string | null;
+  questions?: AcademicAssessmentQuestion[];
   onSubmit?: AssessmentFormSubmitHandler;
   handlers?: AssessmentActionHandlers | FacultyAssessmentActionHandlers;
 }) {
   const assessment = detail.assessment;
-  const editing = editRequested && assessment?.status === "DRAFT";
+  const editingSchedule = editRequested && assessment?.status === "DRAFT" && !buildStep;
+  const showBuilder = assessment?.status === "DRAFT";
+  const canManageQuestions =
+    showBuilder === true && academicAssessmentActionAllowedForRole("UPDATE_DRAFT", role);
   const facultyAssignment =
     facultyAssignments && assessment ? findFacultyAssignmentForScope(facultyAssignments, assessment) : null;
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-assessment-detail="true">
       <AcademicBackLink href={basePath} label="Back to Assessments" />
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
@@ -390,28 +404,61 @@ export function AssessmentDetailView({
         <AssessmentAccessNotice message={accessNotice} />
       ) : !assessment ? (
         <AssessmentNotFoundState backHref={basePath} />
-      ) : editing ? (
-        <AcademicAssessmentForm
-          mode="edit"
-          basePath={basePath}
-          cancelHref={assessmentActionHref(basePath, assessment.id, "VIEW")}
-          assessment={assessment}
-          facultyAssignments={facultyAssignments}
-          timeZone={timeZone}
-          onSubmit={onSubmit}
-        />
+      ) : editingSchedule ? (
+        <>
+          <AcademicAssessmentForm
+            mode="edit"
+            basePath={basePath}
+            cancelHref={assessmentActionHref(basePath, assessment.id, "VIEW")}
+            assessment={assessment}
+            facultyAssignments={facultyAssignments}
+            timeZone={timeZone}
+            onSubmit={onSubmit}
+          />
+          {showBuilder ? (
+            <p className="text-[13px] text-[var(--issm-muted)]">
+              After schedule details,{" "}
+              <Link
+                href={assessmentBuildHref(basePath, assessment.id)}
+                className="font-medium text-[var(--issm-ink)] underline"
+              >
+                open the question builder
+              </Link>
+              .
+            </p>
+          ) : null}
+        </>
       ) : (
         <>
-          <AssessmentActions
-            assessment={assessment}
-            role={role}
-            basePath={basePath}
-            timeZone={timeZone}
-            initialDialog={initialDialog}
-            facultyAssignment={facultyAssignment}
-            handlers={handlers}
-          />
-          <AssessmentDetails assessment={assessment} timeZone={timeZone} />
+          {!buildStep ? (
+            <>
+              <AssessmentActions
+                assessment={assessment}
+                role={role}
+                basePath={basePath}
+                timeZone={timeZone}
+                initialDialog={initialDialog}
+                facultyAssignment={facultyAssignment}
+                handlers={handlers}
+              />
+              <AssessmentDetails assessment={assessment} timeZone={timeZone} />
+            </>
+          ) : (
+            <p className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-[13px]">
+              Build the native question bank for this draft, save, then return to schedule details when
+              ready.
+            </p>
+          )}
+          {showBuilder ? (
+            <AcademicQuestionBuilder
+              assessmentId={assessment.id}
+              assessmentTitle={assessment.title}
+              basePath={basePath}
+              canManage={canManageQuestions}
+              initialQuestions={questions}
+              building={buildStep}
+            />
+          ) : null}
         </>
       )}
     </div>

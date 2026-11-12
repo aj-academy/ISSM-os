@@ -42,6 +42,7 @@ import type {
 } from "@/lib/academic/assessment-service-contract";
 import {
   assessmentActionHref,
+  assessmentBuildHref,
   formatAssessmentMaximumMarks,
   type AssessmentDetail,
 } from "@/lib/academic/assessment-ui";
@@ -126,9 +127,13 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
     }));
   }
 
-  function applyResult(result: AssessmentMutationResult) {
+  function applyResult(result: AssessmentMutationResult, intent: SubmitIntent = "draft") {
     if (result.ok) {
-      router.push(assessmentActionHref(basePath, result.id, "VIEW"));
+      if (mode === "create" && intent === "draft") {
+        router.push(assessmentBuildHref(basePath, result.id));
+      } else {
+        router.push(assessmentActionHref(basePath, result.id, "VIEW"));
+      }
       router.refresh();
       return;
     }
@@ -152,6 +157,7 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
             mode: "create",
             input: { ...validated.data, scheduleOnCreate: intent === "schedule" },
           }),
+          intent,
         );
       });
       return;
