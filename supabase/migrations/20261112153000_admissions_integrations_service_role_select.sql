@@ -1,0 +1,34 @@
+-- Website Lead API / public intake: grant the minimum PostgREST privilege the
+-- server-side createServiceRoleClient() loader already expects for
+-- loadIntegrationForWebhook().
+--
+-- Background:
+--   public.admission_integrations was created with FORCE RLS and
+--   REVOKE ALL FROM public, anon, then GRANT to authenticated only.
+--   service_role bypasses RLS but still needs table privileges. Projects
+--   without an explicit service_role SELECT then make
+--   loadIntegrationForWebhook() return null → HTTP 404 NOT_FOUND before the
+--   Website API key is compared (institution path + provider WEBSITE_API).
+--
+-- Scope (narrow / verified):
+--   - SELECT on public.admission_integrations for service_role
+--
+-- Explicitly out of scope:
+--   - INSERT / UPDATE / DELETE on admission_integrations
+--   - anon / authenticated / PUBLIC privilege changes
+--   - RLS / policy changes
+--   - Re-granting admission_integration_secrets (already applied separately)
+--   - Field/programme mapping, assignment, CRM timeline, or offering tables
+--     (tracked as separate intake privilege gaps; not required to clear 404)
+--
+-- Authorization note:
+--   SELECT alone does not authorize Website intake. Callers MUST:
+--     1) scope by path institution_id
+--     2) require enabled provider = WEBSITE_API
+--     3) timing-safe compare X-ISSM-Lead-Key to encrypted secrets for that
+--        institution + integration
+--   Never expose SUPABASE_SECRET_KEY to the browser.
+--
+-- Idempotent: repeated GRANT is a no-op when the privilege already exists.
+
+grant select on table public.admission_integrations to service_role;
