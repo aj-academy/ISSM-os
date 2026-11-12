@@ -26,6 +26,7 @@ import {
 import { applicationsScopeLabel } from "@/server/services/admissions/business-journey-analytics";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { markServerTiming, timedAsync } from "@/server/perf/server-timing";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,9 @@ export default async function AdmissionsApplicationsPage({
 }: {
   searchParams: SearchParams;
 }) {
-  const ctx = await guardAdmissionsStaffRoute();
+  const pageT0 = Date.now();
+  const guard = await timedAsync("apps_guard", guardAdmissionsStaffRoute());
+  const ctx = guard.value;
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
   const query = admissionsApplicationsListQuerySchema.parse({
@@ -126,6 +129,7 @@ export default async function AdmissionsApplicationsPage({
 
       // Critical path: paginated list + filter chrome only.
       // Journey analytics + per-row snapshots load after paint (client actions).
+      const fanoutT0 = Date.now();
       const [
         apps,
         offerings,
@@ -176,6 +180,7 @@ export default async function AdmissionsApplicationsPage({
         getOperationalCampus().catch(() => null),
         getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
       ]);
+      await markServerTiming("apps_fanout", Date.now() - fanoutT0);
 
       applications = apps;
       openOfferings = offerings;
@@ -230,6 +235,9 @@ export default async function AdmissionsApplicationsPage({
         awardingUniversityId={query.awardingUniversityId}
       />
     ) : null;
+
+  await markServerTiming("apps_guard", guard.ms);
+  await markServerTiming("apps_page_total", Date.now() - pageT0);
 
   return (
     <>

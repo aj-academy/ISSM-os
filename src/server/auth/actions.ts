@@ -1,6 +1,7 @@
 "use server";
 
 import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -74,11 +75,14 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     };
   }
 
+  const loginT0 = Date.now();
   const supabase = await createAuthenticatedServerClient();
+  const passwordT0 = Date.now();
   const { error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
   });
+  const passwordMs = Date.now() - passwordT0;
 
   if (error) {
     logger.warn("Login failed", {
@@ -90,24 +94,46 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   }
 
   try {
+    const sessionT0 = Date.now();
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
+    const sessionMs = Date.now() - sessionT0;
 
     const entryModule = parseLoginModule(formData.get("module")) ?? "SMART";
     // Browser-submitted requestedRole is intentionally ignored — landing is
     // derived only from verified server-side grants.
+    const landingT0 = Date.now();
     const decision = await resolvePostLoginLanding({
       session,
       nextRaw: String(formData.get("next") || ""),
       entryModule,
     });
+    const landingMs = Date.now() - landingT0;
 
     if (decision.kind === "deny") {
       await supabase.auth.signOut();
       return safeModuleAccessFailure();
     }
 
-    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    // Do not block redirect on audit I/O — schedule after the response completes.
+    after(async () => {
+      try {
+        await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+      } catch (auditError) {
+        logger.error("Login audit failed after redirect scheduled", {
+          code: auditError instanceof AppError ? auditError.code : "UNKNOWN",
+        });
+      }
+    });
+    logger.warn("login_critical_path", {
+      signInMs: passwordMs,
+      sessionMs,
+      landingMs,
+      auditDeferred: true,
+      totalMs: Date.now() - loginT0,
+      entryModule,
+      destination: decision.path,
+    });
     redirect(decision.path);
   } catch (error) {
     if (isLoginNavigationRedirect(error)) {

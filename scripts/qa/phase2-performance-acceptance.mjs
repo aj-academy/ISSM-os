@@ -95,30 +95,46 @@ async function measureApplications(page, { viaNav, waitAnalytics = false }) {
   const t0 = Date.now();
   let clickFeedbackMs = null;
   if (viaNav) {
-    const link = page.locator('a[href="/admissions/applications"]').first();
+    const link = page.locator('a.issm-nav-btn[href*="/admissions/applications"]').first();
+    if (!(await link.isVisible().catch(() => false))) {
+      const groupToggle = page.getByRole("button", { name: /Admissions Process/i }).first();
+      if (await groupToggle.isVisible().catch(() => false)) {
+        await groupToggle.click();
+        await page.waitForTimeout(150);
+      }
+    }
     const tClick = Date.now();
-    await link.click({ timeout: 15_000 }).catch(async () => {
+    if (await link.isVisible().catch(() => false)) {
+      await link.click({ timeout: 5_000 });
+      const pending = await page
+        .locator(".issm-nav-btn-pending, a[aria-busy='true']")
+        .first()
+        .waitFor({ timeout: 500 })
+        .then(() => true)
+        .catch(() => false);
+      if (pending) clickFeedbackMs = Date.now() - tClick;
+    } else {
+      // Explicit hard-nav fallback — do not burn 15s waiting for a collapsed accordion link.
       await page.goto(`${BASE}/admissions/applications`, { waitUntil: "domcontentloaded" });
-    });
-    const pending = await page
-      .locator(".issm-nav-btn-pending, a[aria-busy='true']")
-      .first()
-      .waitFor({ timeout: 400 })
-      .then(() => true)
-      .catch(() => false);
-    if (pending) clickFeedbackMs = Date.now() - tClick;
+    }
   } else {
     await page.goto(`${BASE}/admissions/applications`, { waitUntil: "domcontentloaded" });
   }
 
-  // List FMP: applications chrome + table/empty/list — not full journey analytics.
+  // Require Applications URL before measuring table — otherwise Lead Desk's table
+  // matches immediately and under-reports soft-nav FMP (~400ms false PASS).
+  await page
+    .waitForURL((u) => u.pathname.includes("/admissions/applications"), {
+      timeout: 90_000,
+    })
+    .catch(() => null);
   await page
     .waitForSelector("table, [data-testid='applications-table'], .issm-page, main", {
       timeout: 90_000,
     })
     .catch(() => null);
   const listReady = await page
-    .locator("table tbody tr, table thead")
+    .locator("table thead")
     .first()
     .waitFor({ timeout: 90_000 })
     .then(() => true)

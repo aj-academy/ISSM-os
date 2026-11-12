@@ -26,4 +26,14 @@ const integrationPreview =
 const securityPreview =
   vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
 
-process.exit(approvedBranch || integrationPreview || securityPreview ? 1 : 0);
+/** QA-only Admissions performance recovery stack (#332 → #335). Preview only. */
+const admissionsPerfPreview =
+  vercelEnv === "preview" &&
+  (ref === "fix/admissions-p0-stabilization-20261112" ||
+    ref === "fix/admissions-performance-phase2-20261112");
+
+process.exit(
+  approvedBranch || integrationPreview || securityPreview || admissionsPerfPreview
+    ? 1
+    : 0,
+);

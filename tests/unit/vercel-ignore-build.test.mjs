@@ -117,3 +117,27 @@ test("a near-miss integration ref is skipped on preview", () => {
 test("an empty ref is skipped", () => {
   assert.equal(exitCode({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "" }), 0);
 });
+
+test("admissions performance QA branches build on preview only", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/admissions-performance-phase2-20261112",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/admissions-p0-stabilization-20261112",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "fix/admissions-performance-phase2-20261112",
+    }),
+    0,
+  );
+});

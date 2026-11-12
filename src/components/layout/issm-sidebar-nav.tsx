@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
@@ -161,7 +162,10 @@ export function IssmSidebarNav({
         aria-busy={pending || undefined}
         title={collapsed ? link.label : undefined}
         onClick={() => {
-          setPendingNav({ href, routeKey });
+          // Paint pending affordance before the RSC soft-nav blocks the main thread.
+          flushSync(() => {
+            setPendingNav({ href, routeKey });
+          });
           onNavigate?.();
         }}
       >
