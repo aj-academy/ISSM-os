@@ -69,23 +69,19 @@ describe("placement + SA data-protection shared table UX", () => {
     expect(service).toContain('.eq("institution_id", session.user.institution_id)');
   });
 
-  it("operational placement lists use DataTablePagination / Search / header filters", () => {
-    for (const file of PLACEMENT_OPERATIONAL_LISTS) {
+  it("drive students, offers, and the offers roster use the shared table", () => {
+    for (const file of [...PLACEMENT_OPERATIONAL_LISTS, ...PLACEMENT_OFFERS_ROSTER_LIST]) {
       const src = read(file);
-      expect(src, file).toContain("DataTablePagination");
-      expect(src, file).toContain("DataTableSearch");
-      expect(src, file).toContain("TableHeaderFilter");
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
       expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
     }
-  });
-
-  it("offers roster uses shared search and pagination (tab filters)", () => {
-    for (const file of PLACEMENT_OFFERS_ROSTER_LIST) {
-      const src = read(file);
-      expect(src, file).toContain("DataTablePagination");
-      expect(src, file).toContain("DataTableSearch");
-      expect(src, file).not.toContain("PlacementTablePagination");
-    }
+    expect(read("src/components/placement/drive-students-panel.tsx")).toContain("mode=\"server\"");
+    expect(read("src/components/placement/offers-workspace.tsx")).toContain("mode=\"server\"");
+    expect(read("src/components/placement/offers-joining-simplified-workspace.tsx")).toContain("mode=\"server\"");
+    expect(read("src/lib/placement/drive-student-journey.ts")).toContain("prepareDriveStudentRosterPage");
   });
 
   it("reports use shared pagination; filters stay in the report filter bar", () => {

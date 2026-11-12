@@ -53,6 +53,11 @@ function resolvePageSize(
   return fallback;
 }
 
+export function normalizeIssmDataTablePageSize(value: unknown): IssmDataTablePageSize {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return resolvePageSize(Number.isFinite(parsed) ? parsed : undefined, DEFAULT_ISSM_PAGE_SIZE);
+}
+
 type IssmDataTableInitOverrides = {
   pageSize?: number;
   pageSizeOptions?: readonly number[];

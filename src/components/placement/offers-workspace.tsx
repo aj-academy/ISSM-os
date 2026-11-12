@@ -1,13 +1,15 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { TableHeaderFilter } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+  normalizeIssmDataTablePageSize,
+  type IssmDataTableColumn,
+  type IssmDataTableSortState,
+} from "@/lib/datatable/initialize-datatable";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,13 +26,10 @@ import {
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
 } from "@/components/placement/placement-table";
 import {
   correctPlacementOfferAction,
@@ -51,8 +50,6 @@ import {
 } from "@/types/placement";
 import {
   DEFAULT_PAGE,
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
   toPositiveInt,
 } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
@@ -322,6 +319,19 @@ function joiningColumnLabel(status: string | undefined) {
   return "—";
 }
 
+function offerSortText(offer: PlacementOffer, key: string, joiningStatus: string | undefined) {
+  switch (key) {
+    case "status":
+      return offerColumnLabel(offer);
+    case "response":
+      return responseColumnLabel(offer);
+    case "joining":
+      return joiningColumnLabel(joiningStatus);
+    default:
+      return `${offer.full_name ?? ""} ${offer.register_number ?? ""} ${offer.offered_role ?? ""}`;
+  }
+}
+
 export function OffersWorkspace({
   drive,
   driveId,
@@ -353,13 +363,17 @@ export function OffersWorkspace({
   const [pending, startTransition] = useTransition();
 
   const page = toPositiveInt(searchParams.get("page"), DEFAULT_PAGE);
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    toPositiveInt(searchParams.get("pageSize"), DEFAULT_PAGE_SIZE),
-  );
+  const pageSize = normalizeIssmDataTablePageSize(searchParams.get("pageSize"));
   const search = (searchParams.get("search") ?? "").trim();
   const statusFilter = parseOfferStatusFilter(searchParams.get("status"));
   const employmentFilter = parseEmploymentFilter(searchParams.get("employment"));
+  const sortKey = searchParams.get("sortKey");
+  const sortDirection = searchParams.get("sortDirection") === "desc" ? "desc" : "asc";
+  const sort = useMemo<IssmDataTableSortState>(
+    () => (sortKey ? { key: sortKey, direction: sortDirection } : null),
+    [sortKey, sortDirection],
+  );
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [modal, setModal] = useState<ModalKind>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -431,12 +445,45 @@ export function OffersWorkspace({
     });
   }, [offers, search, statusFilter, employmentFilter]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const ordered = useMemo(() => {
+    const key = sort?.key ?? "student";
+    const direction = sort?.direction === "desc" ? -1 : 1;
+    return filtered.slice().sort((left, right) => {
+      const leftText = offerSortText(left, key, joiningByOfferId[left.id]);
+      const rightText = offerSortText(right, key, joiningByOfferId[right.id]);
+      const primary = leftText.localeCompare(rightText, "en", { sensitivity: "base", numeric: true });
+      if (primary !== 0) return primary * direction;
+      if (left.id === right.id) return 0;
+      return left.id < right.id ? -1 : 1;
+    });
+  }, [filtered, joiningByOfferId, sort]);
+
+  const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
   const safePage = Math.min(page, pageCount);
   const pagedOffers = useMemo(() => {
     const from = (safePage - 1) * pageSize;
-    return filtered.slice(from, from + pageSize);
-  }, [filtered, safePage, pageSize]);
+    return ordered.slice(from, from + pageSize);
+  }, [ordered, safePage, pageSize]);
+
+  const columns = useMemo<IssmDataTableColumn<PlacementOffer>[]>(
+    () => [
+      {
+        key: "student",
+        label: "Student",
+        getValue: (offer) =>
+          `${offer.full_name ?? ""} ${offer.register_number ?? ""} ${offer.offered_role ?? ""}`,
+      },
+      { key: "status", label: "Offer status", getValue: (offer) => offerColumnLabel(offer) },
+      { key: "response", label: "Response", getValue: (offer) => responseColumnLabel(offer) },
+      {
+        key: "joining",
+        label: "Joining",
+        getValue: (offer) => joiningColumnLabel(joiningByOfferId[offer.id]),
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [joiningByOfferId],
+  );
 
   function hrefFor(next: {
     page?: number;
@@ -444,14 +491,34 @@ export function OffersWorkspace({
     search?: string;
     status?: "ALL" | PlacementOfferStatus;
     employment?: "ALL" | PlacementOfferEmploymentType;
+    sort?: IssmDataTableSortState;
   }) {
     const params = new URLSearchParams(searchParams.toString());
-    params.set("page", String(next.page ?? safePage));
-    params.set("pageSize", String(next.pageSize ?? pageSize));
-    params.set("search", next.search ?? search);
-    params.set("status", next.status ?? statusFilter);
-    params.set("employment", next.employment ?? employmentFilter);
-    return `${pathname}?${params.toString()}`;
+    const nextPage = next.page ?? safePage;
+    if (nextPage > 1) params.set("page", String(nextPage));
+    else params.delete("page");
+    const nextSize = next.pageSize ?? pageSize;
+    if (nextSize !== 25) params.set("pageSize", String(nextSize));
+    else params.delete("pageSize");
+    const nextSearch = next.search ?? search;
+    if (nextSearch) params.set("search", nextSearch);
+    else params.delete("search");
+    const nextStatus = next.status ?? statusFilter;
+    if (nextStatus !== "ALL") params.set("status", nextStatus);
+    else params.delete("status");
+    const nextEmployment = next.employment ?? employmentFilter;
+    if (nextEmployment !== "ALL") params.set("employment", nextEmployment);
+    else params.delete("employment");
+    const nextSort = "sort" in next ? next.sort : sort;
+    if (nextSort) {
+      params.set("sortKey", nextSort.key);
+      params.set("sortDirection", nextSort.direction);
+    } else {
+      params.delete("sortKey");
+      params.delete("sortDirection");
+    }
+    const qs = params.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
   }
 
   function navigate(next: {
@@ -460,11 +527,41 @@ export function OffersWorkspace({
     search?: string;
     status?: "ALL" | PlacementOfferStatus;
     employment?: "ALL" | PlacementOfferEmploymentType;
+    sort?: IssmDataTableSortState;
   }) {
     startTransition(() => {
       router.push(hrefFor(next));
     });
   }
+
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () =>
+      navigate({
+        page: query.page,
+        pageSize: query.pageSize,
+        search: query.search,
+        sort: query.sort,
+      });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
+  }
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
 
   const handleMutationSuccess = (message: string) => {
     setFeedback(message);
@@ -533,14 +630,17 @@ export function OffersWorkspace({
       />
 
       <PlacementToolbar className="flex flex-col gap-3 lg:flex-row lg:items-end">
-        <DataTableSearch
-          key={`offers-search-${search}-${statusFilter}-${employmentFilter}`}
-          value={search}
-          loading={pending}
-          label="Search offers"
-          placeholder="Register number, student, or role"
-          className="min-w-0 flex-1"
-          onChange={(value) => navigate({ page: 1, search: value })}
+        <TableHeaderFilter
+          label="Offer status"
+          value={statusFilter}
+          options={STATUS_FILTER_OPTIONS}
+          className="w-full sm:w-56"
+          onChange={(value) =>
+            navigate({
+              page: 1,
+              status: value as "ALL" | PlacementOfferStatus,
+            })
+          }
         />
         <TableHeaderFilter
           label="Employment type"
@@ -560,41 +660,26 @@ export function OffersWorkspace({
         <p className="text-sm text-[var(--issm-muted)]">No offers yet.</p>
       ) : null}
 
-      {offers.length > 0 && filtered.length === 0 ? (
-        <PlacementEmptyState
-          title="No offers match"
-          description="Try a different search, status, or employment type filter."
-        />
-      ) : null}
-
-      {filtered.length > 0 ? (
-        <>
-        <PlacementTable>
-          <thead>
-            <tr>
-              <th className={PLACEMENT_TH}>Student</th>
-              <th className={PLACEMENT_TH}>
-                <TableHeaderFilter
-                  label="Offer status"
-                  value={statusFilter}
-                  options={STATUS_FILTER_OPTIONS}
-                  onChange={(value) =>
-                    navigate({
-                      page: 1,
-                      status: value as "ALL" | PlacementOfferStatus,
-                    })
-                  }
-                />
-              </th>
-              <th className={PLACEMENT_TH}>Response</th>
-              <th className={PLACEMENT_TH}>Joining</th>
-              <th className={cn(PLACEMENT_TH, "text-right")}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pagedOffers.map((offer) => {
+      {offers.length > 0 ? (
+        <div className="issm-placements-directory">
+        <IssmDataTable
+          tableId="placement-drive-offers"
+          mode="server"
+          rows={pagedOffers}
+          columns={columns}
+          getRowKey={(offer) => offer.id}
+          serverTotal={ordered.length}
+          serverPage={safePage}
+          serverPageSize={pageSize}
+          serverSearch={search}
+          serverSort={sort}
+          onServerQueryChange={onServerQueryChange}
+          loading={pending}
+          emptyMessage="No offers match"
+          searchPlaceholder="Register number, student, or role"
+          renderRow={(offer) => {
               return (
-                <tr key={offer.id} className={PLACEMENT_TR_BODY}>
+                <>
                   <td className={PLACEMENT_TD}>
                     <div className="font-medium text-[var(--issm-navy)]">
                       {offer.full_name ?? "Student"}
@@ -690,21 +775,11 @@ export function OffersWorkspace({
                       ) : null}
                     </div>
                   </td>
-                </tr>
+                </>
               );
-            })}
-          </tbody>
-        </PlacementTable>
-        <DataTablePagination
-          page={safePage}
-          totalPages={pageCount}
-          total={filtered.length}
-          pageSize={pageSize}
-          pending={pending}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          getPageSizeHref={(nextSize) => hrefFor({ page: 1, pageSize: nextSize })}
+          }}
         />
-        </>
+        </div>
       ) : null}
 
       {modal?.kind === "create" ? (

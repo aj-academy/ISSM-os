@@ -86,7 +86,8 @@ describe("Performance whole-app speed — query shape", () => {
 
   it("client placement workspaces defer search filtering", () => {
     const offers = read("src/components/placement/offers-workspace.tsx");
-    expect(offers).toContain("DataTableSearch");
+    expect(offers).toContain("IssmDataTable");
+    expect(offers).toContain("setTimeout(run, 250)");
     expect(offers).not.toContain("useDeferredValue");
 
     const joinings = read("src/components/placement/joinings-workspace.tsx");
