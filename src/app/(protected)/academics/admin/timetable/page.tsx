@@ -39,7 +39,7 @@ export default async function AcademicsAdminTimetablePage({
           semesters={masters?.semesters ?? []}
           sections={masters?.sections ?? []}
           specializations={masters?.specializations ?? []}
-          description="Choose Programme, Academic Year, and Section, then click an empty period to assign Subject and Faculty."
+          description="Select Academic Year, Programme, and Section. Click a period cell to choose Subject and Faculty, then save."
           lockClassContext={false}
           allowBatchPrepare
         />

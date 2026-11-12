@@ -112,7 +112,8 @@ export function TimetableManagerWorkspace({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [pendingNav, startTransition] = useTransition();
-  const [batchPrepare, setBatchPrepare] = useState(false);
+  /** Primary path is the clickable weekly assignment grid; calendar is a secondary view. */
+  const [surface, setSurface] = useState<"grid" | "calendar">("grid");
 
   // Draft filters (editable before Apply)
   const [draftProgrammeId, setDraftProgrammeId] = useState(initialProgrammeId);
@@ -159,9 +160,9 @@ export function TimetableManagerWorkspace({
   }, [academicYears, assignments, draftProgrammeId, sections]);
 
   const sectionOptions = useMemo(() => {
-    let mapped = sections.filter((row) =>
-      assignments.some((assignment) => assignment.sectionId === row.id),
-    );
+    // Show all sections in the selected programme/year — do not require prior teaching
+    // assignments or the cascade becomes empty and period clicks never enable.
+    let mapped = [...sections];
     if (draftProgrammeId) {
       mapped = mapped.filter((row) => {
         const assignment = assignments.find((a) => a.sectionId === row.id);
@@ -175,6 +176,11 @@ export function TimetableManagerWorkspace({
     }
     return mapped;
   }, [assignments, draftAcademicYearId, draftProgrammeId, sections]);
+
+  const sectionAssignmentCount = useMemo(
+    () => assignments.filter((row) => row.sectionId === (appliedSectionId || draftSectionId)).length,
+    [assignments, appliedSectionId, draftSectionId],
+  );
 
   const appliedSection = sections.find((row) => row.id === appliedSectionId);
   const appliedAssignment = assignments.find((row) => row.sectionId === appliedSectionId);
@@ -384,7 +390,22 @@ export function TimetableManagerWorkspace({
               Section
               <select
                 value={draftSectionId}
-                onChange={(event) => setDraftSectionId(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setDraftSectionId(next);
+                  if (!next) return;
+                  navigate(
+                    buildHref({
+                      programmeId: draftProgrammeId,
+                      academicYearId: draftAcademicYearId,
+                      sectionId: next,
+                      week: weekStart,
+                      view: "week",
+                    }),
+                  );
+                  setSurface("grid");
+                  setView("week");
+                }}
                 className="block h-[34px] w-full min-w-0 rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)] sm:min-w-[120px]"
               >
                 <option value="">Select…</option>
@@ -399,9 +420,13 @@ export function TimetableManagerWorkspace({
               type="button"
               size="compact"
               disabled={!draftSectionId || pendingNav}
-              onClick={applyContext}
+              onClick={() => {
+                applyContext();
+                setSurface("grid");
+                setView("week");
+              }}
             >
-              {pendingNav ? "Loading…" : "View Timetable"}
+              {pendingNav ? "Loading…" : "Open timetable"}
             </Button>
             <Button type="button" size="compact" variant="outline" disabled={pendingNav} onClick={clearContext}>
               Clear
@@ -471,7 +496,14 @@ export function TimetableManagerWorkspace({
           ) : null}
           {!lockClassContext && contextParts.length === 0 ? (
             <p className="text-[13px] text-[var(--issm-muted)]">
-              Select Programme → Academic Year → Section, then click View Timetable.
+              Select Academic Year → Programme → Section, then open the timetable to click a period.
+            </p>
+          ) : null}
+          {contextActive && sectionAssignmentCount === 0 ? (
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-950" role="status">
+              No subject–faculty teaching assignments exist for this section yet. Create Subject +
+              Faculty mappings under Mappings / Allocate before period cells can be saved. You can
+              still open cells to inspect the editor.
             </p>
           ) : null}
 
@@ -500,8 +532,37 @@ export function TimetableManagerWorkspace({
             </div>
           ) : null}
 
-          {(lockClassContext || (allowBatchPrepare && batchPrepare)) &&
-          view === "week" &&
+          {contextActive ? (
+            <div
+              className="inline-flex rounded-md border border-[var(--issm-line)] bg-white p-0.5"
+              role="tablist"
+              aria-label="Timetable surface"
+            >
+              {(
+                [
+                  ["grid", "Assign periods"],
+                  ["calendar", "Calendar"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={surface === id}
+                  onClick={() => setSurface(id)}
+                  className={`rounded-[5px] px-3 py-1.5 text-[13px] font-semibold ${
+                    surface === id
+                      ? "bg-[var(--issm-ink)] text-white"
+                      : "text-[var(--issm-muted)] hover:bg-accent"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {(lockClassContext || (contextActive && surface === "grid" && view === "week")) &&
           appliedSectionId ? (
             <WeeklyDraftEditor
               sectionId={appliedSectionId}
@@ -511,29 +572,7 @@ export function TimetableManagerWorkspace({
             />
           ) : null}
 
-          {allowBatchPrepare && appliedSectionId && view === "week" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="compact"
-                variant={batchPrepare ? "default" : "outline"}
-                aria-pressed={batchPrepare}
-                title={
-                  batchPrepare
-                    ? "Hide week batch prepare grid"
-                    : "Prepare multiple periods for this week, then save as draft"
-                }
-                onClick={() => setBatchPrepare((value) => !value)}
-              >
-                {batchPrepare ? "Hide week prepare" : "Prepare week (batch)"}
-              </Button>
-              <p className="text-[12px] text-[var(--issm-muted)]">
-                Default: click an empty period to assign one class. Batch prepare is optional.
-              </p>
-            </div>
-          ) : null}
-
-          {view === "month" ? (
+          {view === "month" && surface === "calendar" ? (
             <div className="issm-timetable-scroll space-y-2">
               <p className="text-[14px] font-semibold">{month.label}</p>
               <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[var(--issm-muted)]">
@@ -580,7 +619,7 @@ export function TimetableManagerWorkspace({
                 })}
               </div>
             </div>
-          ) : (
+          ) : surface === "calendar" || !contextActive || view === "day" ? (
             <div className="relative">
               {pendingNav ? (
                 <div className="pointer-events-none absolute inset-0 z-10 rounded-md bg-white/55" aria-hidden />
@@ -603,7 +642,7 @@ export function TimetableManagerWorkspace({
                 <p className="mt-2 text-center text-[13px] text-[var(--issm-muted)]">{emptyMessage}</p>
               ) : null}
             </div>
-          )}
+          ) : null}
         </CardContent>
       </Card>
 
