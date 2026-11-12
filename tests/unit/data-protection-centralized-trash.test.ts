@@ -42,8 +42,8 @@ describe("centralized trash service contracts", () => {
   it("keeps the trash page on the centralized list entrypoint", () => {
     expect(page).toContain("listCentralizedTrash");
     expect(page).toContain("guardCanonicalGlobalSuperAdminRoute");
-    expect(page).toContain("Centralized recovery for supported soft-deleted records");
-    expect(page).toContain('Permanent deletion is not available');
+    expect(page).not.toContain("Centralized recovery for supported soft-deleted records");
+    expect(page).not.toContain("Permanent deletion is not available");
   });
 
   it("preserves Phase 1 restore and Phase 2 request semantics", () => {

@@ -63,7 +63,7 @@ describe("Super Admin Phase D — Audit Trail + Organization", () => {
     expect(auditUi).toContain("AUDIT_CATEGORY_LABEL.CAMPUS");
     expect(AUDIT_CATEGORY_LABEL.CAMPUS).toBe("Campus / Organization");
     expect(auditPage).toContain("Audit Trail");
-    expect(auditPage).toContain("who performed an action");
+    expect(auditPage).not.toContain("who performed an action");
   });
 
   it("resolves actor/campus/entity/timezone helpers safely", () => {
