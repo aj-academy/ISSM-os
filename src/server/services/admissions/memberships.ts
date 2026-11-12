@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -266,7 +267,8 @@ export async function setAdmissionsStaffMembershipStatus(
   return data;
 }
 
-export async function getAdmissionsDashboardContext() {
+/** Request-scoped Admissions chrome context (dedupes layout + page loads). */
+export const getAdmissionsDashboardContext = cache(async () => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
@@ -287,7 +289,7 @@ export async function getAdmissionsDashboardContext() {
           ? "Admin"
           : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole],
   };
-}
+});
 
 export function admissionsRoleLabel(ctx: AdmissionsAccessContext) {
   if (ctx.admissionsRole === "SUPER_ADMIN" || ctx.admissionsRole === "GLOBAL_SUPER_ADMIN") {
