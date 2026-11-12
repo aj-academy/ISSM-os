@@ -1,53 +1,69 @@
 # ISSM PHP Application Bridge (Application.php → Application API)
 
-Install-ready **sample** bridge for the public `Application.php` flow on issm.in.
+Install-ready independent bridge for the public `Application.php` flow on issm.in.
+**Original `Application.php` / `applicationprocess.php` source is NOT in the ISSM-os repository.**
 
-## Verified public facts (2026-11-11)
+Bridge version: **1.1.0**
 
-| Item | Evidence |
-| --- | --- |
-| Public form | `https://issm.in/Application.php` — custom PHP, **not** Forminator |
-| Submit action | `POST /applicationprocess.php` (`form#selectionForm`) |
-| Duplicate check | AJAX `POST /check_duplicate.php` with `email` + `mobile` |
-| Fields | `firstname`, `admlstname`, `Admemail`, `admMblNumber`, `gender`, `degree`, `col_Univ`, `Admaddress`, `location` (exam centre city), `location2` (Malaysia / Alagappa) |
-| Processor path leak on empty GET | `/home/issm-adm/htdocs/issm.in/applicationprocess.php` (+ `PHPMailer.php`) |
-| ISSM target API | `POST /api/public/admissions/applications/{institutionId}` |
+## PHP writer mapping (actual status)
+
+| Public / admin surface | Observed client behaviour | Actual PHP writer | In ISSM-os repo? | Bridge status |
+| --- | --- | --- | --- | --- |
+| `Application.php` | Form `#selectionForm` POSTs to `applicationprocess.php` | **`applicationprocess.php`** (path leak evidence only) | **NO** | Bridge ready; host must `include` after local save |
+| `applicationprocess.php` | Server processor + PHPMailer | **Itself** (final writer for applications) | **NO — MISSING** | Cannot invent successful host install |
+| `registeredapplicantlist.php` | Login-walled list | Likely same application insert path | **NO** | Not a separate submit writer |
+| `getintouch.php` / `getintouch_copy.php` | Enquiry list UX | **UNKNOWN** custom writer | **NO — MISSING** | Out of scope until source obtained; WordPress Forminator covers brochure/enquiry pages separately |
+| Brochure / `broucher_entry_list.php` | List UX; public brochure page may be Forminator `2255` | **UNKNOWN** for PHP list writer | **NO — MISSING** | WP connector handles Forminator; PHP list writer unverified |
+| `check_duplicate.php` | AJAX email+mobile duplicate check | Separate AJAX endpoint | **NO** | Not an ISSM CRM writer |
+
+**Do not assume a PHP page is the final form handler.** The public form page is not the writer; `applicationprocess.php` is.
 
 ## Critical product rule
 
 This flow is a **formal application**, not a generic CRM enquiry lead.
 
 - Do **not** POST Application.php submissions to `/api/public/admissions/leads/...` unless Admissions explicitly approves a dual-write rule.
-- Use the **Website Application API** only.
+- Use the **Website Application API** only (`X-ISSM-Application-Key`).
 - Offering/programme resolution must be configured (`offering_id` / `offering_code` / mapped `programme_code`). `location2` values `Malaysia` / `Alagappa` are **not** automatically ISSM programme codes.
+- Default: fail closed with `UNKNOWN_PROGRAMME` when university is set but unmapped (`allow_unmapped_university` = false).
 
-## Relationship to admin lists
+## Bridge capabilities (completed independently)
 
-| Admin list (login-walled) | Likely related submit path | Verified? |
-| --- | --- | --- |
-| `registeredapplicantlist.php` | `Application.php` → `applicationprocess.php` | **NOT SOURCE-VERIFIED** (high confidence from UX/copy only) |
-| `getintouch_copy.php` | Unknown custom enquiry writer; sibling public list `getintouch.php` titled “Enqiury Data” | **UNKNOWN** without PHP source |
-| `broucher_entry_list.php` | Unknown brochure writer; Forminator `2255` is brochure **page** but not proven to fill this PHP list | **UNKNOWN** without PHP source |
-
-## Install prerequisites
-
-1. Separately authorized read-only access to `applicationprocess.php` source (rotated credentials; do not reuse prior SFTP secrets).
-2. Confirm where the processor inserts rows and whether payment continues after submit.
-3. QA Website API key + institution UUID + open offering mapping for Malaysia/Alagappa preferences.
-4. Hosting admin to include the bridge **after** local durable save (so ISSM outage does not lose the application).
-
-## Suggested integration pattern
-
-1. Keep existing `applicationprocess.php` local persistence + mail behaviour.
-2. After a successful local save, call `issm_application_bridge_forward($post, $externalId)`.
-3. On transient ISSM failure, enqueue a bounded local retry file/table (implement with host patterns; sample includes a simple JSONL outbox).
-4. Never expose the API key in browser JS.
+- Map Application form fields → Application API payload
+- Name / phone / email normalization
+- Source attribution (`form_id=Application.php`, `enquiry_type=formal_application`, landing page)
+- Optional consent passthrough when host posts `consent` / `consent_given`
+- Server-side API key via config outside web root (`ISSM_APP_BRIDGE_CONFIG`)
+- Unique `external_submission_id` / `request_id` + `Idempotency-Key` header
+- Bounded JSONL outbox + `issm_application_bridge_process_outbox()` for retries
+- Injectable HTTP transport for local tests
+- No CRM business logic duplication (calls existing public Application API)
 
 ## Files
 
-- `issm-application-bridge.php` — config + forwarder + bounded JSONL outbox
-- `config.example.php` — copy to a path **outside** the web root when possible
+| File | Role |
+| --- | --- |
+| `issm-application-bridge.php` | Forwarder + outbox |
+| `config.example.php` | Non-secret template (copy outside web root) |
+| `include-after-local-save.snippet.php` | Host wiring sketch for `applicationprocess.php` |
+| `README.md` | This document |
 
-## Not installed
+## Local verification (no remote writes)
 
-This package is **not** deployed to issm.in by the ISSM-os PR.
+- Vitest: `tests/unit/php-issm-application-bridge.contract.test.ts`
+- JS harness mirroring PHP behaviour: `tests/helpers/php-application-bridge-harness.mjs`
+- Scenarios: valid submit, required fields, unknown programme, duplicate (409), bad API key (401), temp 503 + retry, institution isolation, no email/WhatsApp flags
+- **No** live POSTs to QA or Production in this package’s default tests
+- PHP CLI may be absent on agent hosts; contract tests do not require `php` binary
+
+## Install prerequisites (staging — not done in this PR)
+
+1. Authorized read of `applicationprocess.php` (rotated credentials).
+2. Confirm local insert + whether payment continues after submit.
+3. QA Application API key + institution UUID + open offering map for Malaysia/Alagappa.
+4. Hosting admin includes bridge **after** durable local save; cron for outbox.
+5. **Never** install on live issm.in without controlled staging sign-off.
+
+## Not installed / not pushed by default
+
+This package is **not** deployed to issm.in by the ISSM-os PR. Production Supabase `ulfpefapjpglqrqbmgxp` is forbidden. QA writes are not performed by these local tests.
