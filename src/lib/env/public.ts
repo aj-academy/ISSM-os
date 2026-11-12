@@ -8,17 +8,109 @@ const publicEnvSchema = z.object({
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;
 
+/** Exact QA Supabase host used only for boolean diagnostics (never logged as a secret). */
+export const QA_SUPABASE_HOST = "wfjfqrhrvfxhtehipnwv.supabase.co";
+
+type PublicEnvKey =
+  | "NEXT_PUBLIC_SUPABASE_URL"
+  | "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+  | "NEXT_PUBLIC_APP_URL";
+
+/**
+ * Normalize dashboard-pasted values (trim + strip a single wrapping quote pair).
+ * Does not alter valid keys/URLs beyond whitespace/quote cleanup.
+ */
+export function normalizePublicEnvValue(raw: string | undefined | null): string {
+  let value = String(raw ?? "").trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+}
+
+/**
+ * Read a NEXT_PUBLIC_ value for auth/config checks.
+ *
+ * Next.js inlines `process.env.NEXT_PUBLIC_*` at build time. If a Preview build
+ * somehow froze an empty inline, server code would keep failing even after the
+ * Vercel dashboard shows correct Preview env. On the server we therefore also
+ * perform a dynamic `process.env[key]` read (not inlined) so Vercel runtime
+ * Preview env can satisfy login without renaming variables.
+ *
+ * Browser bundles still rely on build-time inlining of the static access path.
+ */
+export function readPublicEnvValue(key: PublicEnvKey): string {
+  let direct = "";
+  switch (key) {
+    case "NEXT_PUBLIC_SUPABASE_URL":
+      direct = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+      break;
+    case "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY":
+      direct = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
+      break;
+    case "NEXT_PUBLIC_APP_URL":
+      direct = process.env.NEXT_PUBLIC_APP_URL ?? "";
+      break;
+    default:
+      direct = "";
+  }
+
+  const normalized = normalizePublicEnvValue(direct);
+  if (normalized) return normalized;
+
+  // Server-only runtime fallback (dynamic key — not build-inlined).
+  if (typeof window === "undefined") {
+    return normalizePublicEnvValue(process.env[key]);
+  }
+  return "";
+}
+
 export function getPublicEnv(): PublicEnv {
-  return publicEnvSchema.parse({
-    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+  const parsed = publicEnvSchema.parse({
+    NEXT_PUBLIC_SUPABASE_URL: readPublicEnvValue("NEXT_PUBLIC_SUPABASE_URL"),
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: readPublicEnvValue(
+      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    ),
+    NEXT_PUBLIC_APP_URL:
+      readPublicEnvValue("NEXT_PUBLIC_APP_URL") || "http://localhost:3000",
   });
+  return parsed;
 }
 
 export function isPublicSupabaseConfigured(): boolean {
   const env = getPublicEnv();
-  return env.NEXT_PUBLIC_SUPABASE_URL.startsWith("https://") && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.length > 0;
+  return (
+    env.NEXT_PUBLIC_SUPABASE_URL.startsWith("https://") &&
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.length > 0
+  );
+}
+
+/**
+ * Boolean-only auth configuration probe for temporary Preview diagnostics.
+ * Never include raw URL/key material beyond hostname equality flags.
+ */
+export function getPublicSupabaseConfigDiagnostics() {
+  const url = readPublicEnvValue("NEXT_PUBLIC_SUPABASE_URL");
+  const key = readPublicEnvValue("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  let hostname = "";
+  try {
+    hostname = url ? new URL(url).hostname : "";
+  } catch {
+    hostname = "";
+  }
+  const configured =
+    url.startsWith("https://") && key.length > 0;
+  return {
+    qaUrlPresent: url.length > 0,
+    urlHasHttps: url.startsWith("https://"),
+    urlMatchesQaHost: hostname === QA_SUPABASE_HOST,
+    publishableKeyPresent: key.length > 0,
+    configurationCheckResult: configured,
+    vercelPreviewEnv: process.env.VERCEL_ENV === "preview",
+  };
 }
 
 export const PUBLIC_ENV_KEYS = [
