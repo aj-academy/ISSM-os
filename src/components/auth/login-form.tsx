@@ -25,19 +25,26 @@ export function LoginForm({ module }: { module: LoginModule }) {
       ? "/forgot-password?module=ACADEMICS"
       : `/forgot-password?module=${module}`;
 
+  // Global Super Admin stays email-only; other roles may use short usernames.
+  const emailOnly = module === "GLOBAL";
+
   return (
     <form action={formAction} className="text-left">
       <input type="hidden" name="module" value={module} />
       <input type="hidden" name="next" value={searchParams.get("next") ?? ""} />
       <div className="issm-field">
-        <label htmlFor="email">Official email</label>
+        <label htmlFor="email">{emailOnly ? "Official email" : "Email or username"}</label>
         <Input
           id="email"
           name="email"
-          type="email"
+          type={emailOnly ? "email" : "text"}
           autoComplete="username"
           required
-          placeholder="name@issm.ac.in"
+          placeholder={emailOnly ? "name@issm.ac.in" : "name@issm.ac.in or short username"}
+          inputMode={emailOnly ? "email" : "text"}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
         />
       </div>
       <div className="issm-field">

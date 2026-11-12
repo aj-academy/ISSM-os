@@ -18,14 +18,18 @@ export function VendorLoginForm() {
   return (
     <form action={formAction} className="text-left">
       <div className="issm-field">
-        <label htmlFor="email">Work email</label>
+        <label htmlFor="email">Email or username</label>
         <Input
           id="email"
           name="email"
-          type="email"
+          type="text"
           autoComplete="username"
           required
-          placeholder="you@partner.com"
+          placeholder="you@partner.com or short username"
+          inputMode="text"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
         />
       </div>
       <div className="issm-field">
