@@ -21,6 +21,13 @@ import {
   type IssmDataTablePageSize,
   type IssmDataTableSortState,
 } from "@/lib/datatable/initialize-datatable";
+import { buildIssmServerPageMeta } from "@/lib/datatable/server-page";
+import {
+  readTablePageSizePreference,
+  writeTablePageSizePreference,
+} from "@/lib/ui/table-preferences";
+
+type IssmDataTableMode = "client" | "server";
 
 type IssmDataTableProps<T> = {
   /** Stable DOM id used by initializeIssmDataTable(tableId). */
@@ -35,12 +42,30 @@ type IssmDataTableProps<T> = {
   emptyMessage?: string;
   /** Defaults to Admissions-aligned DEFAULT_PAGE_SIZE (25). */
   defaultPageSize?: number;
+  /**
+   * client (default): filter/sort/page the provided rows in the browser.
+   * server: `rows` is the current page window; parent owns total/search/sort.
+   */
+  mode?: IssmDataTableMode;
+  /** Required when mode="server". */
+  serverTotal?: number;
+  serverPage?: number;
+  serverSearch?: string;
+  serverSort?: IssmDataTableSortState;
+  onServerQueryChange?: (query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) => void;
+  loading?: boolean;
 };
 
 /**
- * Common client DataTable shell aligned with Admissions list desks:
+ * Common DataTable shell aligned with Admissions list desks:
  * page-size windowing (not label-only), footer outside the scrollport,
  * sticky headers, and scrollTop reset on page / filter / sort changes.
+ * Supports client windowing and server-page datasets during migration.
  */
 export function IssmDataTable<T>({
   tableId,
@@ -52,27 +77,57 @@ export function IssmDataTable<T>({
   tableClassName,
   emptyMessage = "No records match the current search.",
   defaultPageSize = DEFAULT_PAGE_SIZE,
+  mode = "client",
+  serverTotal = 0,
+  serverPage = 1,
+  serverSearch = "",
+  serverSort = null,
+  onServerQueryChange,
+  loading = false,
 }: IssmDataTableProps<T>) {
+  const isServer = mode === "server";
+  const preferredPageSize = useMemo(() => {
+    const stored = readTablePageSizePreference(tableId, defaultPageSize);
+    return stored;
+  }, [tableId, defaultPageSize]);
+
   const config = useMemo(
-    () => initializeIssmDataTable(tableId, { pageSize: defaultPageSize }),
-    [tableId, defaultPageSize],
+    () => initializeIssmDataTable(tableId, { pageSize: preferredPageSize }),
+    [tableId, preferredPageSize],
   );
 
-  const [search, setSearch] = useState("");
+  const [clientSearch, setClientSearch] = useState("");
   const [pageSize, setPageSize] = useState<IssmDataTablePageSize>(config.pageSize);
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<IssmDataTableSortState>(null);
+  const [clientPage, setClientPage] = useState(1);
+  const [clientSort, setClientSort] = useState<IssmDataTableSortState>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  // Server mode is controlled by parent props; client mode owns local windowing state.
+  const search = isServer ? serverSearch : clientSearch;
+  const page = isServer ? serverPage : clientPage;
+  const sort = isServer ? serverSort : clientSort;
+
   const prepared = useMemo(
-    () => filterAndSortIssmDataTableRows(rows, columns, search, sort),
-    [rows, columns, search, sort],
+    () =>
+      isServer ? rows : filterAndSortIssmDataTableRows(rows, columns, search, sort),
+    [isServer, rows, columns, search, sort],
   );
 
-  const windowed = useMemo(
-    () => paginateIssmDataTableRows(prepared, page, pageSize),
-    [prepared, page, pageSize],
-  );
+  const windowed = useMemo(() => {
+    if (isServer) {
+      const meta = buildIssmServerPageMeta(serverTotal, page, pageSize);
+      return {
+        items: rows,
+        total: meta.total,
+        page: meta.page,
+        pageSize: meta.pageSize,
+        totalPages: meta.totalPages,
+        from: meta.from,
+        to: meta.to,
+      };
+    }
+    return paginateIssmDataTableRows(prepared, page, pageSize);
+  }, [isServer, rows, prepared, page, pageSize, serverTotal]);
 
   // paginateIssmDataTableRows clamps out-of-range page values; use that as the source of truth.
   const safePage = windowed.page;
@@ -115,19 +170,51 @@ export function IssmDataTable<T>({
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  function emitServerQuery(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    onServerQueryChange?.(next);
+  }
+
   function onSearchChange(value: string) {
-    setSearch(value);
-    setPage(1);
+    if (isServer) {
+      emitServerQuery({ page: 1, pageSize, search: value, sort });
+      return;
+    }
+    setClientSearch(value);
+    setClientPage(1);
   }
 
   function onPageSizeChange(value: number) {
-    setPageSize(value as IssmDataTablePageSize);
-    setPage(1);
+    const nextSize = value as IssmDataTablePageSize;
+    setPageSize(nextSize);
+    writeTablePageSizePreference(tableId, nextSize);
+    if (isServer) {
+      emitServerQuery({ page: 1, pageSize: nextSize, search, sort });
+      return;
+    }
+    setClientPage(1);
   }
 
   function onSort(key: string) {
-    setSort((current) => toggleIssmDataTableSort(current, key));
-    setPage(1);
+    const nextSort = toggleIssmDataTableSort(sort, key);
+    if (isServer) {
+      emitServerQuery({ page: 1, pageSize, search, sort: nextSort });
+      return;
+    }
+    setClientSort(nextSort);
+    setClientPage(1);
+  }
+
+  function goToPage(nextPage: number) {
+    if (isServer) {
+      emitServerQuery({ page: nextPage, pageSize, search, sort });
+      return;
+    }
+    setClientPage(nextPage);
   }
 
   const colSpan = columns.length + 1;
@@ -136,10 +223,12 @@ export function IssmDataTable<T>({
     <div
       className={cn("issm-datatable bg-[var(--issm-surface)]", className)}
       data-issm-datatable={config.tableId}
+      data-issm-datatable-mode={mode}
       data-page={safePage}
       data-page-size={pageSize}
       data-page-row-count={windowed.items.length}
       data-total={windowed.total}
+      aria-busy={loading || undefined}
     >
       <div className="issm-datatable__toolbar">
         <select
@@ -296,7 +385,7 @@ export function IssmDataTable<T>({
             disabled={safePage <= 1}
             aria-label="Previous page"
             data-testid="issm-datatable-prev"
-            onClick={() => setPage(Math.max(1, safePage - 1))}
+            onClick={() => goToPage(Math.max(1, safePage - 1))}
           >
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </Button>
@@ -311,7 +400,7 @@ export function IssmDataTable<T>({
             disabled={safePage >= windowed.totalPages}
             aria-label="Next page"
             data-testid="issm-datatable-next"
-            onClick={() => setPage(Math.min(windowed.totalPages, safePage + 1))}
+            onClick={() => goToPage(Math.min(windowed.totalPages, safePage + 1))}
           >
             <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>
