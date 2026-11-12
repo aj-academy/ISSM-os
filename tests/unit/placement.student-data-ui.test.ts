@@ -63,6 +63,17 @@ describe("placement student data experience", () => {
     }
   });
 
+  it("renders every Student Data table through IssmDataTable inside the placements directory", () => {
+    expect(workspace).toContain('from "@/components/datatable/issm-data-table"');
+    expect(workspace).not.toContain("PlacementTable");
+    expect((workspace.match(/<IssmDataTable/g) ?? []).length).toBe(3);
+    expect((workspace.match(/className="issm-placements-directory"/g) ?? []).length).toBe(3);
+    expect(workspace).toContain('tableId="placement-student-data"');
+    expect(workspace).toContain('tableId="placement-mentors"');
+    expect(workspace).toContain('tableId="placement-student-import-preview"');
+    expect(workspace).toContain("defaultPageSize={PAGE_SIZE}");
+  });
+
   it("persists unmatched uploads without writing academic students", () => {
     expect(service).toContain("insertPlacementOwned");
     expect(service).toContain("persistPlacementStudent");

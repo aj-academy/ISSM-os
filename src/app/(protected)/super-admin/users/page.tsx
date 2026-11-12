@@ -2,9 +2,10 @@ import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { SuperAdminUsersWorkspace } from "@/components/super-admin/users-workspace";
 import { isAppError } from "@/lib/errors/app-error";
+import { parseUsersDirectoryQuery } from "@/lib/super-admin/users-directory-page";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
-import { listOperationalPlatformUsers } from "@/server/services/global-admin/platform-access";
 import { listActiveCampuses } from "@/server/services/campuses/access";
+import { listOperationalPlatformUsers } from "@/server/services/global-admin/platform-access";
 
 export const dynamic = "force-dynamic";
 
@@ -15,38 +16,6 @@ function first(value: string | string[] | undefined) {
   return value;
 }
 
-async function listAllOperationalPlatformUsers(input: {
-  status?: string;
-  module?: string;
-  role?: string;
-}) {
-  // Server helper clamps pageSize to 50; load pages sequentially for the client DataTable.
-  const pageSize = 50;
-  const maxPages = 20; // hard cap: 1,000 rows for the Users / Access client table
-  const firstPage = await listOperationalPlatformUsers({
-    page: 1,
-    pageSize,
-    status: input.status,
-    module: input.module,
-    role: input.role,
-  });
-
-  const items = [...firstPage.items];
-  const totalPages = Math.min(firstPage.totalPages, maxPages);
-  for (let page = 2; page <= totalPages; page += 1) {
-    const next = await listOperationalPlatformUsers({
-      page,
-      pageSize,
-      status: input.status,
-      module: input.module,
-      role: input.role,
-    });
-    items.push(...next.items);
-    if (next.items.length === 0) break;
-  }
-  return items;
-}
-
 export default async function GlobalSuperAdminUsersPage({
   searchParams,
 }: {
@@ -54,15 +23,37 @@ export default async function GlobalSuperAdminUsersPage({
 }) {
   const session = await guardGlobalSuperAdminRoute();
   const params = await searchParams;
-  let users: Awaited<ReturnType<typeof listAllOperationalPlatformUsers>> = [];
+  const query = parseUsersDirectoryQuery({
+    page: first(params.page),
+    pageSize: first(params.pageSize),
+    search: first(params.q),
+    sortKey: first(params.sortKey),
+    sortDirection: first(params.sortDirection),
+    status: first(params.status),
+    module: first(params.module),
+    role: first(params.role),
+  });
+
+  let usersPage: Awaited<ReturnType<typeof listOperationalPlatformUsers>> = {
+    items: [],
+    page: query.page,
+    pageSize: query.pageSize,
+    total: 0,
+    totalPages: 1,
+  };
   let campuses: Awaited<ReturnType<typeof listActiveCampuses>> = [];
   let loadError: string | undefined;
   try {
-    [users, campuses] = await Promise.all([
-      listAllOperationalPlatformUsers({
-        status: first(params.status),
-        module: first(params.module),
-        role: first(params.role),
+    [usersPage, campuses] = await Promise.all([
+      listOperationalPlatformUsers({
+        page: query.page,
+        pageSize: query.pageSize,
+        q: query.search,
+        status: query.status,
+        module: query.module,
+        role: query.role,
+        sortKey: query.sort?.key,
+        sortDirection: query.sort?.direction,
       }),
       listActiveCampuses(),
     ]);
@@ -78,7 +69,12 @@ export default async function GlobalSuperAdminUsersPage({
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading users…</p>}>
         <SuperAdminUsersWorkspace
-          initialUsers={users}
+          users={usersPage.items}
+          total={usersPage.total}
+          page={usersPage.page}
+          pageSize={usersPage.pageSize}
+          search={query.search}
+          sort={query.sort}
           campuses={campuses}
           loadError={loadError}
         />

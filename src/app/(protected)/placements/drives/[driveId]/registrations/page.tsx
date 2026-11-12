@@ -5,11 +5,11 @@ import { isAppError } from "@/lib/errors/app-error";
 import {
   candidateOnlyJourneyRow,
   consolidatedDriveRosterRow,
-  matchesDriveStudentFilter,
-  paginateDriveStudents,
+  prepareDriveStudentRosterPage,
   parseDriveStudentFilter,
   type StudentRoundContext,
 } from "@/lib/placement/drive-student-journey";
+import { normalizeIssmDataTablePageSize } from "@/lib/datatable/initialize-datatable";
 import { PLACEMENTS_DRIVES } from "@/lib/placement/paths";
 import type { PlacementStudentJourneyRow } from "@/lib/placement/reports-types";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
@@ -53,6 +53,26 @@ export default async function PlacementsRegistrationsPage({
     ? queryParams.studentsPage[0]
     : queryParams.studentsPage;
   const studentPage = Number(studentPageRaw) || 1;
+  const studentPageSizeRaw = Array.isArray(queryParams.studentsPageSize)
+    ? queryParams.studentsPageSize[0]
+    : queryParams.studentsPageSize;
+  const studentPageSize = normalizeIssmDataTablePageSize(studentPageSizeRaw);
+  const studentCampusRaw = Array.isArray(queryParams.studentsCampus)
+    ? queryParams.studentsCampus[0]
+    : queryParams.studentsCampus;
+  const studentCampus = typeof studentCampusRaw === "string" ? studentCampusRaw.trim() : "";
+  const studentSpecRaw = Array.isArray(queryParams.studentsSpec)
+    ? queryParams.studentsSpec[0]
+    : queryParams.studentsSpec;
+  const studentSpec = typeof studentSpecRaw === "string" ? studentSpecRaw.trim() : "";
+  const studentSortKeyRaw = Array.isArray(queryParams.studentsSortKey)
+    ? queryParams.studentsSortKey[0]
+    : queryParams.studentsSortKey;
+  const studentSortDirectionRaw = Array.isArray(queryParams.studentsSortDirection)
+    ? queryParams.studentsSortDirection[0]
+    : queryParams.studentsSortDirection;
+  const studentSortKey = typeof studentSortKeyRaw === "string" ? studentSortKeyRaw : "full_name";
+  const studentSortDirection = studentSortDirectionRaw === "desc" ? "desc" : "asc";
   const configured = isPublicSupabaseConfigured();
   let drive: Record<string, unknown> | null = null;
   let loadError: string | undefined;
@@ -60,7 +80,6 @@ export default async function PlacementsRegistrationsPage({
   let programmes: Record<string, string> = {};
   let studentRows: PlacementStudentJourneyRow[] = [];
   let studentTotal = 0;
-  let studentPageCount = 1;
   let studentPageSafe = 1;
   let studentError: string | undefined;
   let studentRounds: StudentRoundContext[] = [];
@@ -69,6 +88,7 @@ export default async function PlacementsRegistrationsPage({
   let manualIds: string[] = [];
   let companyFormOpenedStudentIds: string[] = [];
   let attendanceRows: PlacementStudentJourneyRow[] = [];
+  let rosterIds: string[] = [];
   let dataset: Awaited<ReturnType<typeof listPlacementStudentDataset>> = [];
 
   if (configured) {
@@ -149,6 +169,7 @@ export default async function PlacementsRegistrationsPage({
           seen.add(row.student_id);
           return true;
         });
+        rosterIds = roster.map((row) => row.student_id);
         eligibleIds = entryMarks.eligibleIds;
         manualIds = entryMarks.manualIds;
         attendanceRows = roster.filter((row) => row.registration === "REGISTERED");
@@ -158,19 +179,30 @@ export default async function PlacementsRegistrationsPage({
           present: roster.filter((row) => row.attendance === "PRESENT").length,
           selected: roster.filter((row) => row.final_selection === "SELECTED").length,
         };
-        const term = studentSearch.toLowerCase();
-        const filtered = roster.filter((row) => {
-          if (!matchesDriveStudentFilter(row, studentFilter)) return false;
-          if (!term) return true;
-          return (
-            row.full_name.toLowerCase().includes(term) ||
-            row.register_number.toLowerCase().includes(term)
-          );
+        const profiles = new Map(
+          dataset.map((student) => [
+            student.studentId,
+            {
+              campus: student.campus,
+              year: student.year,
+              specialization: student.specialization,
+            },
+          ]),
+        );
+        const paged = prepareDriveStudentRosterPage(roster, {
+          profiles,
+          programmes,
+          filter: studentFilter,
+          search: studentSearch,
+          campus: studentCampus,
+          specialization: studentSpec,
+          sortKey: studentSortKey,
+          sortDirection: studentSortDirection,
+          page: studentPage,
+          pageSize: studentPageSize,
         });
-        const paged = paginateDriveStudents(filtered, studentPage);
         studentRows = paged.items;
         studentTotal = paged.total;
-        studentPageCount = paged.pageCount;
         studentPageSafe = paged.page;
       } catch (error) {
         studentError = isAppError(error) ? error.safeMessage : "Students could not be loaded.";
@@ -205,14 +237,19 @@ export default async function PlacementsRegistrationsPage({
               driveId={driveId}
               driveStatus={String(drive.status ?? "")}
               rows={studentRows}
+              rosterIds={rosterIds}
               attendanceRows={attendanceRows}
               rounds={studentRounds}
               programmes={programmes}
               total={studentTotal}
               page={studentPageSafe}
-              pageCount={studentPageCount}
+              pageSize={studentPageSize}
               filter={studentFilter}
               search={studentSearch}
+              campus={studentCampus}
+              specialization={studentSpec}
+              sortKey={studentSortKey}
+              sortDirection={studentSortDirection}
               metrics={studentMetrics}
               eligibleIds={eligibleIds}
               manualIds={manualIds}

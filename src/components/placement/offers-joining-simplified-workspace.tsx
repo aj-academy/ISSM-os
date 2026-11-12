@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, useEffect, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   BriefcaseBusiness,
   Check,
@@ -11,7 +11,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { DataTablePagination, DataTableSearch } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import {
+  normalizeIssmDataTablePageSize,
+  type IssmDataTableColumn,
+  type IssmDataTableSortState,
+} from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -26,20 +31,13 @@ import {
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import {
   DEFAULT_PAGE,
-  DEFAULT_PAGE_SIZE,
-  MAX_PAGE_SIZE,
   toPositiveInt,
 } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
@@ -185,6 +183,27 @@ function joiningBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" {
   if (label === "Not Joined") return "danger";
   if (label === "Awaiting") return "warn";
   return "neutral";
+}
+
+function rosterSortText(row: PlacementDriveOutcomeRosterRow, key: string) {
+  switch (key) {
+    case "register_number":
+      return row.register_number;
+    case "department":
+      return row.department ?? "";
+    case "final":
+      return rosterFinalResultLabel(row);
+    case "letter":
+      return rosterOfferLetterLabel(row);
+    case "acceptance":
+      return rosterAcceptanceLabel(row);
+    case "joining":
+      return rosterJoiningLabel(row);
+    case "stage":
+      return rosterRowCategory(row);
+    default:
+      return row.full_name;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1193,11 +1212,15 @@ export function OffersJoiningSimplifiedWorkspace({
   const [pending, startTransition] = useTransition();
 
   const page = toPositiveInt(searchParams.get("page"), DEFAULT_PAGE);
-  const pageSize = Math.min(
-    MAX_PAGE_SIZE,
-    toPositiveInt(searchParams.get("pageSize"), DEFAULT_PAGE_SIZE),
-  );
+  const pageSize = normalizeIssmDataTablePageSize(searchParams.get("pageSize"));
   const search = (searchParams.get("search") ?? "").trim();
+  const sortKey = searchParams.get("sortKey");
+  const sortDirection = searchParams.get("sortDirection") === "desc" ? "desc" : "asc";
+  const sort = useMemo<IssmDataTableSortState>(
+    () => (sortKey ? { key: sortKey, direction: sortDirection } : null),
+    [sortKey, sortDirection],
+  );
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [activeTab, setActiveTab] = useState<Tab>("All Students");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
@@ -1217,28 +1240,114 @@ export function OffersJoiningSimplifiedWorkspace({
     });
   }, [rows, activeTab, search]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const ordered = useMemo(() => {
+    const key = sort?.key ?? "full_name";
+    const direction = sort?.direction === "desc" ? -1 : 1;
+    return filtered.slice().sort((left, right) => {
+      const primary = rosterSortText(left, key).localeCompare(rosterSortText(right, key), "en", {
+        sensitivity: "base",
+        numeric: true,
+      });
+      if (primary !== 0) return primary * direction;
+      if (left.registration_id === right.registration_id) return 0;
+      return left.registration_id < right.registration_id ? -1 : 1;
+    });
+  }, [filtered, sort]);
+
+  const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
   const safePage = Math.min(page, pageCount);
   const pagedRows = useMemo(() => {
     const from = (safePage - 1) * pageSize;
-    return filtered.slice(from, from + pageSize);
-  }, [filtered, safePage, pageSize]);
+    return ordered.slice(from, from + pageSize);
+  }, [ordered, safePage, pageSize]);
 
-  function rosterHref(next: { page?: number; pageSize?: number; search?: string }) {
+  const columns = useMemo<IssmDataTableColumn<PlacementDriveOutcomeRosterRow>[]>(
+    () => [
+      { key: "full_name", label: "Student Name", getValue: (row) => row.full_name },
+      { key: "register_number", label: "Register Number", getValue: (row) => row.register_number },
+      { key: "department", label: "Department", getValue: (row) => row.department ?? "" },
+      { key: "final", label: "Final Result", getValue: (row) => rosterFinalResultLabel(row) },
+      { key: "letter", label: "Offer Letter", getValue: (row) => rosterOfferLetterLabel(row) },
+      { key: "acceptance", label: "Acceptance", getValue: (row) => rosterAcceptanceLabel(row) },
+      { key: "joining", label: "Joining", getValue: (row) => rosterJoiningLabel(row) },
+      {
+        key: "stage",
+        label: "Current Stage",
+        getValue: (row) => rosterRowCategory(row),
+      },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
+  function rosterHref(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    sort?: IssmDataTableSortState;
+  }) {
     const params = new URLSearchParams(searchParams.toString());
     if (selectedCompanyId) params.set("companyId", selectedCompanyId);
     if (selectedDriveId) params.set("driveId", selectedDriveId);
-    params.set("page", String(next.page ?? safePage));
-    params.set("pageSize", String(next.pageSize ?? pageSize));
-    params.set("search", next.search ?? search);
+    const nextPage = next.page ?? safePage;
+    if (nextPage > 1) params.set("page", String(nextPage));
+    else params.delete("page");
+    const nextSize = next.pageSize ?? pageSize;
+    if (nextSize !== 25) params.set("pageSize", String(nextSize));
+    else params.delete("pageSize");
+    const nextSearch = next.search ?? search;
+    if (nextSearch) params.set("search", nextSearch);
+    else params.delete("search");
+    const nextSort = "sort" in next ? next.sort : sort;
+    if (nextSort) {
+      params.set("sortKey", nextSort.key);
+      params.set("sortDirection", nextSort.direction);
+    } else {
+      params.delete("sortKey");
+      params.delete("sortDirection");
+    }
     return `/placements/offers?${params.toString()}`;
   }
 
-  function navigateRoster(next: { page?: number; pageSize?: number; search?: string }) {
+  function navigateRoster(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    sort?: IssmDataTableSortState;
+  }) {
     startTransition(() => {
       router.push(rosterHref(next));
     });
   }
+
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () =>
+      navigateRoster({
+        page: query.page,
+        pageSize: query.pageSize,
+        search: query.search,
+        sort: query.sort,
+      });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
+  }
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
 
   const selectedRow = useMemo(
     () => rows.find((r) => r.registration_id === selectedStudentId) ?? null,
@@ -1392,43 +1501,28 @@ export function OffersJoiningSimplifiedWorkspace({
             ))}
           </div>
 
-          <PlacementToolbar>
-            <DataTableSearch
-              key={`roster-search-${search}-${activeTab}`}
-              value={search}
+          <div className="issm-placements-directory">
+            <IssmDataTable
+              tableId="placement-offers-joining"
+              mode="server"
+              rows={pagedRows}
+              columns={columns}
+              getRowKey={(row) => row.registration_id}
+              serverTotal={ordered.length}
+              serverPage={safePage}
+              serverPageSize={pageSize}
+              serverSearch={search}
+              serverSort={sort}
+              onServerQueryChange={onServerQueryChange}
               loading={pending}
-              label="Search roster"
-              placeholder="Search name, register number, or department"
-              className="max-w-md"
-              onChange={(value) => navigateRoster({ page: 1, search: value })}
-            />
-          </PlacementToolbar>
-
-          {/* Table */}
-          {filtered.length === 0 ? (
-            <p className="text-sm text-[var(--issm-muted)]" role="status">
-              {activeTab === "Cleared"
-                ? "No cleared students on this drive."
-                : `No ${activeTab === "All Students" ? "registered students" : activeTab.toLowerCase() + " students"}.`}
-            </p>
-          ) : (
-            <>
-            <PlacementTable minWidth={1100}>
-                <thead>
-                  <tr className={PLACEMENT_TR_HEAD}>
-                    <th className={PLACEMENT_TH}>Student Name</th>
-                    <th className={PLACEMENT_TH}>Register Number</th>
-                    <th className={PLACEMENT_TH}>Department</th>
-                    <th className={PLACEMENT_TH}>Final Result</th>
-                    <th className={PLACEMENT_TH}>Offer Letter</th>
-                    <th className={PLACEMENT_TH}>Acceptance</th>
-                    <th className={PLACEMENT_TH}>Joining</th>
-                    <th className={PLACEMENT_TH}>Current Stage</th>
-                    <th className={PLACEMENT_TH_LAST}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedRows.map((row) => {
+              emptyMessage={
+                activeTab === "Cleared"
+                  ? "No cleared students on this drive."
+                  : `No ${activeTab === "All Students" ? "registered students" : activeTab.toLowerCase() + " students"}.`
+              }
+              searchPlaceholder="Search name, register number, or department"
+              tableClassName="min-w-[1100px]"
+              renderRow={(row) => {
                     const cat = rosterRowCategory(row);
                     const isManageable = row.is_actionable && cat === "Cleared";
                     const guide = buildPlacementWorkflow(row, {
@@ -1437,7 +1531,7 @@ export function OffersJoiningSimplifiedWorkspace({
                       canFinalizeJoining,
                     });
                     return (
-                      <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
+                      <>
                         <td className={PLACEMENT_TD}>
                           <div className="font-medium text-[#102A43]">{row.full_name}</div>
                         </td>
@@ -1482,22 +1576,11 @@ export function OffersJoiningSimplifiedWorkspace({
                             {isManageable ? "Manage" : "View"}
                           </Button>
                         </td>
-                      </tr>
+                      </>
                     );
-                  })}
-                </tbody>
-              </PlacementTable>
-              <DataTablePagination
-                page={safePage}
-                totalPages={pageCount}
-                total={filtered.length}
-                pageSize={pageSize}
-                pending={pending}
-                getPageHref={(nextPage) => rosterHref({ page: nextPage })}
-                getPageSizeHref={(nextSize) => rosterHref({ page: 1, pageSize: nextSize })}
-              />
-            </>
-          )}
+              }}
+            />
+          </div>
         </>
       ) : (
         <p className="text-sm text-[var(--issm-muted)]" role="status">

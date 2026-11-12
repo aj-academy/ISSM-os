@@ -1,13 +1,10 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import { CandidatePicker } from "@/components/placement/candidate-picker";
 import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { CandidatePoolTable, type CandidatePoolRow } from "@/components/placement/candidate-pool-table";
@@ -22,14 +19,9 @@ import {
 } from "@/components/placement/placement-ui";
 import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -59,6 +51,7 @@ import {
   type PlacementDriveStatus,
 } from "@/types/placement";
 import { ACADEMICS_PLACEMENT_DRIVES } from "@/lib/placement/paths";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 
 type Option = { id: string; label: string };
 type ResultRow = {
@@ -100,6 +93,7 @@ export function EligibilityWorkspace({
   pageSize,
   search,
   filter,
+  sort,
   labels,
   configured,
   pool = null,
@@ -138,6 +132,7 @@ export function EligibilityWorkspace({
   pageSize: number;
   search: string;
   filter: string;
+  sort: IssmDataTableSortState;
   labels: Record<string, string>;
   configured: boolean;
   pool?: CandidatePoolRow[] | null;
@@ -156,8 +151,10 @@ export function EligibilityWorkspace({
   }, [dataset, qualificationFilter]);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const driveId = String(drive.id);
   const eligibilityFilterOptions = [
+    { value: "ALL", label: "All results" },
     { value: "ELIGIBLE", label: "Eligible" },
     { value: "NOT_ELIGIBLE", label: "Not eligible" },
   ];
@@ -165,7 +162,6 @@ export function EligibilityWorkspace({
   const readOnly = status !== "DRAFT";
   const canGenerate = Boolean(rule) && !generation && !readOnly;
   const emptyEvaluation = Boolean(generation && generation.total_evaluated === 0);
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const [saveResult, saveAction, savePending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       savePlacementEligibilityRuleAction(formData),
@@ -183,19 +179,93 @@ export function EligibilityWorkspace({
   const eligibleLabel = generation ? `${generation.eligible_count} eligible` : "Not configured";
   const manualLabel = `${manualIds.length} manually selected`;
 
-  function hrefFor(next: { page?: number; search?: string; filter?: string }) {
+  const columns = useMemo<IssmDataTableColumn<ResultRow>[]>(
+    () => [
+      {
+        key: "register_number",
+        label: "Register no.",
+        sortable: false,
+        getValue: (row) => row.register_number,
+      },
+      { key: "full_name", label: "Name", sortable: false, getValue: (row) => row.full_name },
+      {
+        key: "programme",
+        label: "Programme",
+        sortable: false,
+        getValue: (row) => (row.programme_id ? (labels[row.programme_id] ?? "") : ""),
+      },
+      {
+        key: "batch",
+        label: "Batch",
+        sortable: false,
+        getValue: (row) => (row.batch_id ? (labels[row.batch_id] ?? "") : ""),
+      },
+      {
+        key: "semester",
+        label: "Semester",
+        sortable: false,
+        getValue: (row) => (row.semester_id ? (labels[row.semester_id] ?? "") : ""),
+      },
+      {
+        key: "section",
+        label: "Section",
+        sortable: false,
+        getValue: (row) => (row.section_id ? (labels[row.section_id] ?? "") : ""),
+      },
+      {
+        key: "eligible",
+        label: "Eligibility",
+        getValue: (row) => (row.eligible ? "Eligible" : "Not eligible"),
+      },
+      {
+        key: "reason",
+        label: "Reason",
+        sortable: false,
+        getValue: (row) => formatEligibilityReasons(row.reason_codes),
+      },
+    ],
+    [labels],
+  );
+
+  function applyQuery(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+    filter?: string;
+  }) {
     const params = new URLSearchParams();
-    params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
-    params.set("search", next.search ?? search);
-    params.set("filter", next.filter ?? filter);
-    return `${basePath}/${driveId}/eligibility?${params.toString()}`;
+    if (next.page > 1) params.set("page", String(next.page));
+    if (next.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(next.pageSize));
+    const term = next.search.trim();
+    if (term) params.set("search", term);
+    const nextFilter = next.filter ?? filter;
+    if (nextFilter && nextFilter !== "ALL") params.set("filter", nextFilter);
+    if (next.sort) {
+      params.set("sortKey", next.sort.key);
+      params.set("sortDirection", next.sort.direction);
+    }
+    const qs = params.toString();
+    const href = `${basePath}/${driveId}/eligibility`;
+    startTransition(() => {
+      router.replace(qs ? `${href}?${qs}` : href, { scroll: false });
+    });
   }
 
-  function navigate(next: { page?: number; search?: string; filter?: string }) {
-    startTransition(() => {
-      router.push(hrefFor(next));
-    });
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () => applyQuery({ ...query, filter });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
   }
 
   const summary = {
@@ -461,48 +531,48 @@ export function EligibilityWorkspace({
             />
           ) : (
           <>
-          <DataTableSearch
-            key={`eligibility-search-${search}-${filter}`}
-            value={search}
-            loading={pending}
-            label="Search results"
-            placeholder="Search student name or register number"
-            onChange={(value) => navigate({ page: 1, search: value, filter })}
-          />
+          <label className="block text-sm">
+            <span className="sr-only">Eligibility</span>
+            <select
+              className={PLACEMENT_FILTER_SELECT}
+              value={filter}
+              aria-label="Eligibility"
+              onChange={(event) =>
+                applyQuery({ page: 1, pageSize, search, sort, filter: event.target.value })
+              }
+            >
+              {eligibilityFilterOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
           {!generation ? (
             <PlacementEmptyState title="No students found yet." />
           ) : emptyEvaluation ? (
             <PlacementEmptyState title="No students found." />
-          ) : results.length === 0 ? (
-            <PlacementEmptyState
-              title="No matching results"
-              description="Try a different search or eligibility filter."
-            />
           ) : (
-            <PlacementTable minWidth={880}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Register no.</th>
-                  <th className={PLACEMENT_TH}>Name</th>
-                  <th className={PLACEMENT_TH}>Programme</th>
-                  <th className={PLACEMENT_TH}>Batch</th>
-                  <th className={PLACEMENT_TH}>Semester</th>
-                  <th className={PLACEMENT_TH}>Section</th>
-                  <th className={PLACEMENT_TH}>
-                    <TableHeaderFilter
-                      label="Eligibility"
-                      value={filter}
-                      options={eligibilityFilterOptions}
-                      onChange={(value) => navigate({ page: 1, search, filter: value })}
-                    />
-                  </th>
-                  <th className={PLACEMENT_TH_LAST}>Reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.map((row) => (
-                  <tr key={row.id} className={PLACEMENT_TR_BODY}>
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-eligibility-results"
+                mode="server"
+                rows={results}
+                columns={columns}
+                getRowKey={(row) => row.id}
+                serverTotal={total}
+                serverPage={page}
+                serverPageSize={pageSize}
+                serverSearch={search}
+                serverSort={sort}
+                onServerQueryChange={onServerQueryChange}
+                loading={pending}
+                emptyMessage="No matching results"
+                searchPlaceholder="Search student name or register number"
+                tableClassName="min-w-[880px]"
+                renderRow={(row) => (
+                  <>
                     <td className={PLACEMENT_TD}>{row.register_number}</td>
                     <td className={PLACEMENT_TD}>{row.full_name}</td>
                     <td className={PLACEMENT_TD}>
@@ -526,19 +596,11 @@ export function EligibilityWorkspace({
                     <td className={PLACEMENT_TD_LAST}>
                       {formatEligibilityReasons(row.reason_codes)}
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </PlacementTable>
+                  </>
+                )}
+              />
+            </div>
           )}
-
-          <DataTablePagination
-            page={page}
-            totalPages={pageCount}
-            total={total}
-            pending={pending}
-            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          />
           </>
           )}
         </CardContent>

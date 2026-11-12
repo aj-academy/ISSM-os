@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { PlacementFeedback } from "@/components/placement/placement-ui";
+import { PLACEMENT_ROW_ACTION, PLACEMENT_TD } from "@/components/placement/placement-table";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,43 +93,7 @@ export function DriveAttendanceMark({
             onChange={(event) => setReason(event.target.value)}
             placeholder="Required when changing a saved mark"
           />
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--issm-line)] text-xs text-[var(--issm-muted)]">
-                <th className="py-2 pr-3 font-medium">Student</th>
-                <th className="py-2 font-medium">Attendance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {participants.map((row) => (
-                <tr key={row.student_id} className="border-b border-[var(--issm-line)]">
-                  <td className="py-2 pr-3 font-medium text-[var(--issm-navy)]">
-                    {row.full_name.trim() || "Name unavailable"}
-                  </td>
-                  <td className="py-2">
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant={row.attendance === "PRESENT" ? "default" : "outline"}
-                        disabled={pending || row.attendance === "PRESENT"}
-                        onClick={() => mark([row.student_id], "PRESENT")}
-                      >
-                        Present
-                      </Button>
-                      <Button
-                        type="button"
-                        variant={row.attendance === "ABSENT" ? "default" : "outline"}
-                        disabled={pending || row.attendance === "ABSENT"}
-                        onClick={() => mark([row.student_id], "ABSENT")}
-                      >
-                        Absent
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <AttendanceMarkTable participants={participants} pending={pending} onMark={mark} />
         </div>
       )}
       {notice ? <PlacementFeedback ok={ok} message={notice} /> : null}
@@ -136,5 +103,75 @@ export function DriveAttendanceMark({
         </Button>
       </PlacementModalFooter>
     </PlacementModal>
+  );
+}
+
+function AttendanceMarkTable({
+  participants,
+  pending,
+  onMark,
+}: {
+  participants: PlacementStudentJourneyRow[];
+  pending: boolean;
+  onMark: (studentIds: string[], status: "PRESENT" | "ABSENT") => void;
+}) {
+  const columns = useMemo<IssmDataTableColumn<PlacementStudentJourneyRow>[]>(
+    () => [
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) => row.full_name.trim() || "Name unavailable",
+      },
+      {
+        key: "attendance",
+        label: "Attendance",
+        sortable: false,
+        getValue: (row) => row.attendance,
+      },
+    ],
+    [],
+  );
+
+  return (
+    <div className="issm-placements-directory">
+      <IssmDataTable
+        tableId="placement-attendance-mark"
+        rows={participants}
+        columns={columns}
+        getRowKey={(row) => row.student_id}
+        emptyMessage="No participating students"
+        searchPlaceholder="Search students"
+        tableClassName="min-w-[560px]"
+        renderRow={(row) => (
+          <>
+            <td className={`${PLACEMENT_TD} font-medium text-[var(--issm-navy)]`}>
+              {row.full_name.trim() || "Name unavailable"}
+            </td>
+            <td className={PLACEMENT_TD}>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant={row.attendance === "PRESENT" ? "default" : "outline"}
+                  className={PLACEMENT_ROW_ACTION}
+                  disabled={pending || row.attendance === "PRESENT"}
+                  onClick={() => onMark([row.student_id], "PRESENT")}
+                >
+                  Present
+                </Button>
+                <Button
+                  type="button"
+                  variant={row.attendance === "ABSENT" ? "default" : "outline"}
+                  className={PLACEMENT_ROW_ACTION}
+                  disabled={pending || row.attendance === "ABSENT"}
+                  onClick={() => onMark([row.student_id], "ABSENT")}
+                >
+                  Absent
+                </Button>
+              </div>
+            </td>
+          </>
+        )}
+      />
+    </div>
   );
 }
