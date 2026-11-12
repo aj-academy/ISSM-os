@@ -67,7 +67,7 @@ describe("Public module login pages", () => {
     expect(authActions).toContain(
       "Invalid credentials or you do not have access to this module.",
     );
-    expect(authActions).toContain("listAuthorizedModules");
+    expect(authActions).toContain("resolvePostLoginLanding");
     expect(authActions).toContain("signOut");
   });
 });

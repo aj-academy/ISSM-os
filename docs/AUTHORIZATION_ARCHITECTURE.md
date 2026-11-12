@@ -28,23 +28,27 @@ ISSM uses one identity across product modules. Authorization has three layers:
 
 Shared authz (`src/server/authz/*`, `src/types/roles.ts`, `src/proxy.ts`, login actions) is **shared infrastructure**. Module owners must not invent parallel privilege models. See `docs/DEVELOPER_WORKFLOW.md`.
 
-## Module login requested role
+## Smart login landing (no requested role)
 
-Module login pages submit a **requested** role (`requestedRole`). That value is never an authorization decision by itself.
+Login pages submit email + password only. Any browser `requestedRole` is ignored.
 
-Server flow (see `loginAction` + `userHasRequestedModuleRole`):
+Server flow (see `loginAction` + `resolvePostLoginLanding`):
 
 1. Authenticate with Supabase Auth
 2. Confirm application user is ACTIVE
-3. Confirm module access (or Global Super Admin)
-4. Confirm the requested role is actually held for that module
-5. Redirect only to the matching authorized workspace
+3. Resolve authorized modules and highest held login role per module from live grants
+4. Apply deterministic landing policy (GSA / single module / multi-module chooser / access-pending / authorized deep link)
+5. Redirect
 
-Wrong role or wrong module → deny with a safe message. Do not silently redirect into another module.
+Module login URLs may pass a module **entry preference**; unauthorized module preference → deny. Do not silently redirect into another module from a module-scoped login page.
+
+Role verification helpers (`userHasRequestedModuleRole`) remain for grant checks inside the resolver — never as client authority.
 
 ## Related docs
 
 - [`LOGIN_ARCHITECTURE.md`](LOGIN_ARCHITECTURE.md)
+- [`auth/smart-login-current-state.md`](auth/smart-login-current-state.md)
+- [`auth/smart-login-routing-matrix.md`](auth/smart-login-routing-matrix.md)
 - [`DEVELOPMENT_IDENTITIES.md`](DEVELOPMENT_IDENTITIES.md)
 - [`GLOBAL_SUPER_ADMIN.md`](GLOBAL_SUPER_ADMIN.md)
 - [`MODULE_ADMIN_MODEL.md`](MODULE_ADMIN_MODEL.md)

@@ -214,12 +214,55 @@ body {
   display: none;
 }
 
+/*
+ * SCROLL OWNERSHIP (authenticated app chrome)
+ * - Document (html/body): never scrolls while `.issm-shell` is mounted.
+ * - `.issm-content`: vertical page scroll for non-table workspaces.
+ * - `.issm-datatable__scroll` / `.issm-table-wrap` / `.academic-table-wrap`:
+ *   intentional table H+V scroll owners.
+ */
+html:has(.issm-shell),
+body:has(.issm-shell) {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  /* clip: no root scroll container / no document scroll range (hidden still scrolls in Chromium). */
+  overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
+body:has(.issm-shell) {
+  /* Lock the layout viewport so table overflow cannot expand document scroll range. */
+  position: fixed;
+  inset: 0;
+}
+
 .issm-shell {
-  min-height: 100dvh;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 258px 1fr;
+  grid-template-columns: 258px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   background: var(--issm-bg);
   color: var(--issm-ink);
+  overflow: hidden;
+  overflow: clip;
+}
+
+@supports (height: 100dvh) {
+  html:has(.issm-shell),
+  body:has(.issm-shell),
+  .issm-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
 }
 
 /* Academics-only shell density — does not affect Admissions/Placements table compaction. */
@@ -232,12 +275,12 @@ body {
   --academic-meta-size: 12px;
   --academic-title-size: 20px;
   --academic-section-size: 16px;
-  grid-template-columns: 222px 1fr;
+  grid-template-columns: 222px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
 .issm-shell-academics[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-academics-sidebar-toggle {
@@ -246,11 +289,11 @@ body {
 
 /* Placement outer shell: match Academics sidebar/content frame without compacting Placement tables. */
 .issm-shell-placements {
-  grid-template-columns: 222px 1fr;
+  grid-template-columns: 222px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
 
-/* Placement pages scroll on the document. Hide that scrollbar only; do not clip overflow. */
+/* Placement chrome: hide decorative scrollbars; document stays locked by shell ownership. */
 html:has(.issm-shell-placements),
 body:has(.issm-shell-placements),
 .issm-shell-placements,
@@ -273,7 +316,7 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 }
 
 .issm-shell-placements[data-sidebar-collapsed="true"] {
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 72px minmax(0, 1fr);
 }
 
 .issm-placements-sidebar-toggle {
@@ -449,8 +492,10 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
 }
 
 .issm-sidebar {
-  height: 100dvh;
-  max-height: 100dvh;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
   position: sticky;
   top: 0;
   align-self: stretch;
@@ -461,6 +506,13 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   padding: 15px 12px;
   display: flex;
   flex-direction: column;
+}
+
+@supports (height: 100dvh) {
+  .issm-shell > .issm-sidebar {
+    height: 100%;
+    max-height: 100%;
+  }
 }
 
 .issm-sidebar > .min-h-0 {
@@ -571,15 +623,20 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   padding: 3px 8px;
 }
 
-/* Prevent wide sticky table headers from creating page-level horizontal scroll. */
+/*
+ * Admissions wide tables must not reopen a document X scrollport.
+ * Do not set overflow-x:hidden here — it overrides the shell overflow:clip lock
+ * and still allows body.scrollLeft in Chromium.
+ */
 html:has(.issm-shell-admissions),
 body:has(.issm-shell-admissions) {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .issm-shell-admissions {
   width: 100%;
-  max-width: 100vw;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: clip;
   grid-template-columns: 232px minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
@@ -610,12 +667,11 @@ body:has(.issm-shell-admissions) {
   contain: inline-size;
 }
 
-/* Sidebar is viewport-fixed. Sections open one at a time, so the nav does not scroll. */
+/* Sidebar fills the locked shell track; only the nav flex child scrolls. */
 .issm-shell-admissions .issm-sidebar {
-  height: 100dvh;
-  max-height: 100dvh;
-  position: sticky;
-  top: 0;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -744,21 +800,33 @@ body:has(.issm-shell-admissions) {
   max-width: min(148px, 100%);
 }
 
-/* Admissions collapsed rail: clip from the left so the crest stays in the 48px rail. */
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
-  width: 48px;
-  max-width: 48px;
-  justify-content: flex-start;
-  overflow: hidden;
+/*
+ * Collapsed desktop rail (all shells): no separate crest asset exists — scale the
+ * official lockup proportionally (object-contain) so it stays recognizable without
+ * stretching or destructive cropping. Centered in the 72px rail.
+ */
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+  width: 52px;
+  max-width: 52px;
+  height: auto;
+  justify-content: center;
+  overflow: visible;
 }
 
 .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo {
-  width: 148px !important;
-  max-width: none;
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo {
+  width: 52px !important;
+  max-width: 52px !important;
   height: auto !important;
-  object-position: left center;
-  margin-left: 0;
+  object-fit: contain;
+  object-position: center;
+  margin-left: auto;
   margin-right: auto;
 }
 
@@ -810,13 +878,18 @@ body:has(.issm-shell-admissions) {
   display: none;
 }
 
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-admissions {
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-admissions,
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-only,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand {
   justify-content: center;
   align-items: center;
-  padding: 10px 4px 12px;
+  padding: 10px 4px 14px;
 }
 
-.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main {
+.issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-main,
+.issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-main,
+.issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-main {
   justify-content: center;
   width: 100%;
 }
@@ -925,26 +998,7 @@ body:has(.issm-shell-admissions) {
     outline-offset: 2px;
   }
 
-  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand,
-  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand {
-    justify-content: center;
-    padding-left: 4px;
-    padding-right: 4px;
-  }
-
-  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
-  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo-frame {
-    width: 48px;
-    max-width: 48px;
-  }
-
-  .issm-shell-placements[data-sidebar-collapsed="true"] .issm-brand-logo,
-  .issm-shell-academics[data-sidebar-collapsed="true"] .issm-brand-logo {
-    width: 148px !important;
-    max-width: none;
-    height: auto !important;
-  }
-
+  /* Brand crest clip is shared above; keep nav icons centered in the collapsed rail. */
   .issm-shell-placements[data-sidebar-collapsed="true"] .issm-nav-btn,
   .issm-shell-academics[data-sidebar-collapsed="true"] .issm-nav-btn {
     justify-content: center;
@@ -1028,6 +1082,15 @@ body:has(.issm-shell-admissions) {
   overscroll-behavior-x: contain;
 }
 
+/* Timetable grid scrolls sideways only. overflow-y:clip keeps wheel events on the page. */
+.issm-timetable-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: clip;
+  overscroll-behavior-x: contain;
+}
+
 .issm-stack {
   display: flex;
   flex-wrap: wrap;
@@ -1082,10 +1145,16 @@ body:has(.issm-shell-admissions) {
 }
 
 .issm-main {
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 100dvh;
+  max-width: 100%;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .issm-topbar {
@@ -1105,9 +1174,112 @@ body:has(.issm-shell-admissions) {
 }
 
 .issm-content {
-  flex: 1;
+  /* 0% basis: remaining viewport height is definite; avoids content-sized flex blowouts. */
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  /* Non-table pages: content is the page scroll owner (document stays fixed). */
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 20px;
+}
+
+/*
+ * Optional nested table workspace (H+V inside `.issm-datatable__scroll`).
+ * GSA Users / Access intentionally opts out — see `.issm-users-directory`.
+ *
+ * Nesting: `.issm-content > .issm-page-stack > .issm-table-workspace > .issm-datatable`
+ * Every ancestor must use flex:1 1 0% + min-height:0 when this mode is active.
+ */
+.issm-page-stack,
+.issm-table-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+}
+
+.issm-page-stack {
+  gap: 1.25rem;
+}
+
+/*
+ * Users / Access — match Admissions Data vertical UX:
+ * `.issm-content` owns vertical scrolling; the current page's rows expand the table
+ * naturally; pagination sits after the last row. Table scrollport owns X only.
+ */
+.issm-users-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.issm-users-directory .issm-datatable__scroll {
+  flex: none;
+  max-height: none;
+  min-height: 0;
+  min-width: 0;
+  /*
+   * Horizontal-only scrollport. Do NOT pair overflow-x:auto with overflow-y:visible —
+   * CSS forces the visible axis to compute as auto, creating a nested Y scroll container
+   * that swallows wheel events when the pointer is over the table (Users regression).
+   * clip avoids a Y scrollport so wheel chaining reaches `.issm-content`.
+   */
+  overflow-x: auto;
+  overflow-y: clip;
+  overscroll-behavior-x: contain;
+}
+
+@media (min-width: 768px) {
+  .issm-content:has(.issm-table-workspace) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .issm-content:has(.issm-table-workspace) > .issm-page-head,
+  .issm-page-stack > :not(.issm-table-workspace),
+  .issm-table-workspace > :not(.issm-datatable) {
+    flex-shrink: 0;
+  }
+
+  .issm-content:has(.issm-table-workspace) > .issm-table-workspace,
+  .issm-content:has(.issm-table-workspace) > .issm-page-stack,
+  .issm-page-stack > .issm-table-workspace,
+  .issm-table-workspace > .issm-datatable {
+    flex: 1 1 0%;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .issm-content:has(.issm-table-workspace) > .issm-page-stack,
+  .issm-page-stack > .issm-table-workspace,
+  .issm-table-workspace > .issm-datatable {
+    overflow: hidden;
+  }
+
+  .issm-table-workspace > .issm-datatable {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .issm-table-workspace .issm-datatable__toolbar,
+  .issm-table-workspace .issm-datatable__footer {
+    flex-shrink: 0;
+  }
+
+  .issm-table-workspace .issm-datatable__scroll {
+    flex: 1 1 0%;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    max-height: none;
+  }
 }
 
 .issm-page-head {
@@ -1134,29 +1306,77 @@ body:has(.issm-shell-admissions) {
 
 .issm-login {
   box-sizing: border-box;
-  height: 100dvh;
-  max-height: 100dvh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: safe center;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 28px 16px;
+  overscroll-behavior-y: contain;
+  padding: clamp(16px, 3.5vh, 28px) 16px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(clamp(16px, 3.5vh, 28px), env(safe-area-inset-bottom));
   background:
     radial-gradient(circle at 50% 0, rgba(239, 59, 44, 0.09), transparent 35%),
     linear-gradient(180deg, #fff, #f8f9fc);
 }
 
+.issm-login--public {
+  justify-content: safe center;
+}
+
+.issm-login-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1rem, 2.8vh, 1.75rem);
+  text-align: center;
+  width: min(28rem, 100%);
+  padding-inline: 0.5rem;
+}
+
+.issm-login-hero img {
+  max-height: min(72px, 12vh);
+  width: auto;
+}
+
 .issm-login-card {
   width: min(430px, 100%);
   flex: 0 0 auto;
-  margin-block: auto;
-  padding: 34px;
+  margin-block: 0;
+  padding: clamp(20px, 3.2vh, 34px);
   background: #fff;
   border: 1px solid var(--issm-line);
   border-radius: 24px;
   box-shadow: 0 24px 70px rgba(16, 24, 40, 0.11);
   text-align: center;
+}
+
+.issm-login-card img {
+  max-height: min(64px, 11vh);
+  width: auto;
+}
+
+.issm-login-sub {
+  margin-bottom: clamp(0.75rem, 2vh, 1.5rem);
+}
+
+@media (max-height: 720px) {
+  .issm-login-card {
+    padding: 18px 20px;
+    border-radius: 18px;
+  }
+
+  .issm-login-card .mb-5 {
+    margin-bottom: 0.75rem;
+  }
+
+  .issm-login-credit {
+    margin-top: 0.75rem;
+  }
 }
 
 .issm-field {
@@ -1182,6 +1402,8 @@ body:has(.issm-shell-admissions) {
 .issm-table-wrap {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 12rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1238,6 +1460,8 @@ body:has(.issm-shell-admissions) {
 .academic-table-wrap {
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 12rem));
+  min-width: 0;
+  max-width: 100%;
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -1495,11 +1719,28 @@ body:has(.issm-shell-admissions) {
     box-shadow: none;
   }
 
+  .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+    width: auto !important;
+    max-width: 100% !important;
+    justify-content: flex-start;
+    overflow: hidden;
+  }
+
   .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
   .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
-  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo {
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+  .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo,
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-only .issm-brand-logo {
+    width: 148px !important;
+    max-width: min(148px, 100%) !important;
     height: auto !important;
+    object-fit: contain;
+    object-position: left center;
   }
 
   .issm-nav-backdrop {
@@ -1547,16 +1788,21 @@ body:has(.issm-shell-admissions) {
   }
 
   .issm-login {
-    padding: 20px 12px;
+    padding: 16px 12px;
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
-    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
 
   .issm-login-card {
     width: min(430px, 100%);
-    padding: 24px 18px;
+    padding: 20px 16px;
     border-radius: 18px;
+  }
+
+  .issm-login-hero img,
+  .issm-login-card img {
+    max-height: min(56px, 10vh);
   }
 
   .issm-stack {
@@ -1659,6 +1905,7 @@ textarea:not(:disabled) {
 }
 
 
+
 /* Prompt 03 + integration QA — Admissions mobile bottom navigation.
    Single mobile nav system: hide shell hamburger/drawer while bottom nav is active. */
 .issm-adm-frame-with-mobile-nav {
@@ -1721,5 +1968,193 @@ textarea:not(:disabled) {
 
   .issm-adm-lead-sticky-actions {
     display: none !important;
+  }
+}
+
+/* Shared IssmDataTable - mild outline, red headers, striped rows, bounded scroll (PR #311 pattern) */
+.issm-datatable {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid #e2e5eb;
+  border-radius: 0;
+  background: #fff;
+  /* Own horizontal/vertical scroll on __scroll; do not expand ancestors. */
+  overflow: hidden;
+}
+
+.issm-datatable__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid #e2e5eb;
+  background: #fff;
+}
+
+.issm-datatable__control {
+  height: 2.25rem;
+  min-width: 5.5rem;
+  border: 1px solid #d0d5dd;
+  border-radius: 2px;
+  background: #fff;
+  padding: 0 0.65rem;
+  font-size: 0.875rem;
+  color: var(--issm-ink);
+  outline: none;
+}
+
+.issm-datatable__footer .issm-datatable__pager button,
+.issm-datatable__toolbar button {
+  border-radius: 2px !important;
+}
+
+.issm-datatable__control:focus-visible {
+  border-color: var(--issm-brand);
+  box-shadow: 0 0 0 2px rgba(232, 24, 72, 0.14);
+}
+
+.issm-datatable__search {
+  width: 8.5rem;
+  max-width: 8.5rem;
+  margin-left: auto;
+  border-radius: 0 !important;
+}
+
+.issm-datatable__scroll {
+  overflow: auto;
+  max-height: min(70vh, calc(100dvh - 16rem));
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.issm-datatable__table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.issm-datatable__table thead th,
+.issm-datatable__table thead th * {
+  color: #e81848 !important;
+}
+
+.issm-datatable__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.75rem 0.75rem;
+  border-bottom: 1px solid #e2e5eb;
+  border-right: none;
+  background: #e8eaee;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.issm-datatable__sno-head {
+  width: 3.5rem;
+}
+
+.issm-datatable__sort {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e81848 !important;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.issm-datatable__sort:hover,
+.issm-datatable__sort.is-active {
+  color: #c4123c !important;
+}
+
+.issm-datatable__table tbody td {
+  padding: 0.65rem 0.75rem;
+  border-bottom: 1px solid #eceef2;
+  border-right: none;
+  vertical-align: middle;
+  color: var(--issm-ink);
+  background: transparent;
+}
+
+.issm-datatable__table tbody tr.is-odd td,
+.issm-datatable__table tbody tr.is-odd:hover td {
+  background: #ffffff !important;
+}
+
+.issm-datatable__table tbody tr.is-even td,
+.issm-datatable__table tbody tr.is-even:hover td {
+  background: #f5f6f8 !important;
+}
+
+.issm-datatable__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.issm-datatable__sno {
+  width: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--issm-muted);
+}
+
+.issm-datatable__empty {
+  padding: 2rem 0.75rem;
+  text-align: center;
+  color: var(--issm-muted);
+}
+
+.issm-datatable__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-top: 1px solid #e2e5eb;
+  background: #fff;
+  font-size: 0.875rem;
+  color: var(--issm-muted);
+}
+
+.issm-datatable__pager {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.issm-datatable__page {
+  min-width: 5.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--issm-ink);
+}
+
+@media (max-width: 767px) {
+  .issm-datatable__scroll {
+    max-height: none;
+  }
+
+  .issm-datatable__search {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
   }
 }

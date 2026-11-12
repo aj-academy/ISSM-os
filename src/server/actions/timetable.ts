@@ -16,7 +16,10 @@ function formObject(formData: FormData) {
 
 const PATHS = [
   "/academics/admin/timetable",
+  "/academics/admin/scheduling",
+  "/academics/coordinator/scheduling",
   "/coordinator/timetable",
+  "/coordinator/scheduling",
   "/faculty/timetable",
   "/student/timetable",
   "/academics/admin",

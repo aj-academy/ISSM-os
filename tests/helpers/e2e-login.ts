@@ -1,8 +1,12 @@
 import { expect, type Page } from "@playwright/test";
 
-export type ModuleLoginPath = "/academics/login" | "/admissions/login" | "/placements/login";
+export type ModuleLoginPath =
+  | "/login"
+  | "/academics/login"
+  | "/admissions/login"
+  | "/placements/login";
 
-/** Selectable role codes submitted as requestedRole (never authorization). */
+/** Legacy selectable role codes — ignored by smart login; kept for call-site compatibility. */
 export type ModuleLoginRole =
   | "MODULE_ADMIN"
   | "FACULTY_COORDINATOR"
@@ -16,7 +20,9 @@ export type ModuleLoginRole =
   | "PLACEMENT_COORDINATOR";
 
 /**
- * Module login with explicit requested role. Defaults must not silently elevate.
+ * Smart login (email + password). Role argument is accepted for backward
+ * compatibility with older specs but is never submitted — the server resolves
+ * landing from verified grants only.
  */
 export async function moduleLogin(
   page: Page,
@@ -24,7 +30,7 @@ export async function moduleLogin(
     path: ModuleLoginPath;
     email: string;
     password: string;
-    role: ModuleLoginRole;
+    role?: ModuleLoginRole;
   },
 ) {
   await page.goto(opts.path);
@@ -41,7 +47,7 @@ export async function moduleLogin(
   }
   await page.getByLabel("Official email").fill(opts.email);
   await page.getByLabel("Password").fill(opts.password);
-  await page.getByLabel("Sign in as").selectOption(opts.role);
+  await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -60,6 +66,18 @@ export async function globalSuperAdminLogin(
   await expect(page).not.toHaveURL(/\/super-admin\/login(?:\?|$)/, { timeout: 45_000 });
 }
 
+export async function smartLogin(
+  page: Page,
+  opts: { email: string; password: string; next?: string },
+) {
+  const qs = opts.next ? `?next=${encodeURIComponent(opts.next)}` : "";
+  await page.goto(`/login${qs}`);
+  await page.getByLabel("Official email").fill(opts.email);
+  await page.getByLabel("Password").fill(opts.password);
+  await expect(page.getByLabel("Sign in as")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
 export async function logoutToGateway(page: Page) {
   // Prefer sidebar Sign out (Academics / Placement ops chrome); fall back to topbar.
   await page.keyboard.press("Escape").catch(() => undefined);
@@ -72,7 +90,7 @@ export async function logoutToGateway(page: Page) {
       await Promise.all([
         page.waitForURL((url) => {
           const path = url.pathname;
-          return path === "/" || path === "/academics/login" || path.endsWith("/login");
+          return path === "/" || path === "/login" || path.endsWith("/login");
         }, { timeout: 20_000 }),
         signOut.click(),
       ]);

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { OS_MODULES, MODULE_CTA, MODULE_DESCRIPTION, MODULE_LABEL } from "@/lib/modules/catalog";
-import { MODULE_DASHBOARD, MODULE_LOGIN } from "@/lib/modules/paths";
+import { MODULE_DASHBOARD } from "@/lib/modules/paths";
 import { listAuthorizedModules } from "@/server/authz/modules";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 
@@ -25,8 +25,24 @@ export default async function ModuleGatewayPage() {
     }
   }
 
+  if (!signedIn) {
+    return (
+      <main className="issm-login issm-login--public">
+        <div className="issm-login-hero">
+          <IssmLogo variant="login" />
+          <h1 className="m-0 text-2xl font-bold text-[var(--issm-navy)] sm:text-3xl">
+            ISSM College OS
+          </h1>
+          <Button asChild size="lg">
+            <Link href="/login">Sign in</Link>
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main className="issm-login scrollbar-hidden">
+    <main className="issm-login">
       <div className="w-full max-w-5xl px-2 py-4 sm:px-4 sm:py-8">
         <div className="mb-8 flex flex-col items-center text-center sm:mb-10">
           <IssmLogo variant="login" />
@@ -34,16 +50,14 @@ export default async function ModuleGatewayPage() {
             ISSM College OS
           </h1>
           <p className="mt-3 max-w-xl text-sm text-[var(--issm-muted)]">
-            Choose a module to continue. Access is granted by the college administrator.
+            Choose an authorized module to continue.
           </p>
         </div>
         <div className="grid gap-4 sm:gap-6 md:grid-cols-3">
           {OS_MODULES.map((moduleCode) => {
-            const href = signedIn && authorized.has(moduleCode)
+            const href = authorized.has(moduleCode)
               ? MODULE_DASHBOARD[moduleCode]
-              : signedIn
-                ? `/modules/denied?module=${moduleCode}`
-                : MODULE_LOGIN[moduleCode];
+              : `/modules/denied?module=${moduleCode}`;
             return (
               <Card key={moduleCode}>
                 <CardHeader>

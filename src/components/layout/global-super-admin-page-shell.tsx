@@ -5,6 +5,7 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
  * Content-only Super Admin page chrome.
  * Shell is mounted once in `super-admin/layout.tsx` (Academics Admin pattern).
  * Title lives in ShellPageChrome only — no duplicated SectionHeader/description.
+ * Uses issm-page-stack so Production scroll ownership stays intact.
  */
 export function GlobalSuperAdminPageShell({
   title,
@@ -20,7 +21,7 @@ export function GlobalSuperAdminPageShell({
   children?: ReactNode;
 }) {
   return (
-    <div className="space-y-5">
+    <div className="issm-page-stack">
       <ShellPageChrome pageTitle={title} />
       {children}
     </div>

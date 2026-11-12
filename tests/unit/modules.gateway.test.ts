@@ -41,7 +41,7 @@ describe("College OS module gateway contracts", () => {
     expect(moduleLogin).toContain("LoginForm");
     expect(loginForm).toContain("loginAction");
     expect(loginAction).toContain("signInWithPassword");
-    expect(loginAction).toContain("listAuthorizedModules");
+    expect(loginAction).toContain("resolvePostLoginLanding");
     expect(loginAction).not.toMatch(/from\(["']credentials["']\)/);
     expect(loginAction).not.toMatch(/create table.*passwords/i);
   });
@@ -61,6 +61,7 @@ describe("College OS module gateway contracts", () => {
     expect(loginPathForNext("/academics/student/timetable")).toBe(MODULE_LOGIN.ACADEMICS);
     expect(loginPathForNext("/admissions/dashboard")).toBe(MODULE_LOGIN.ADMISSIONS);
     expect(loginPathForNext("/placements/dashboard")).toBe(MODULE_LOGIN.PLACEMENTS);
+    expect(loginPathForNext(null)).toBe("/login");
     expect(proxy).toContain("loginPathForNext");
     expect(proxy).toContain("isProtectedModulePath");
   });
@@ -69,9 +70,10 @@ describe("College OS module gateway contracts", () => {
     expect(guardRoute).toContain("requireModule");
     expect(guardRoute).toContain("requireAcademicRole");
     expect(modulesAuthz).toContain("user_module_access");
-    expect(loginAction).toContain("requestedModule");
-    expect(loginAction).toContain("listAuthorizedModules");
+    expect(loginAction).toContain("resolvePostLoginLanding");
+    expect(loginAction).toContain("entryModule");
     expect(loginForm).toContain('name="module"');
+    expect(loginForm).not.toContain("requestedRole");
     expect(loginAction).not.toContain("trust");
   });
 

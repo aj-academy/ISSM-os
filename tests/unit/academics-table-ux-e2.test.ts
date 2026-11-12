@@ -50,14 +50,11 @@ describe("Academics E2 table UX closure", () => {
   });
 
   it("remaining AcademicPagination consumers are outside Academics E2 scope", () => {
-    const remaining = [
-      "src/components/super-admin/users-workspace.tsx",
-      "src/components/super-admin/module-access-workspace.tsx",
-      "src/components/academic/academic-pagination.tsx",
-    ];
-    for (const file of remaining) {
-      expect(read(file)).toContain("AcademicPagination");
-    }
+    // Users / Access now uses IssmDataTable; keep pagination helper available elsewhere.
+    expect(read("src/components/super-admin/users-workspace.tsx")).toContain("IssmDataTable");
+    expect(read("src/components/super-admin/users-workspace.tsx")).not.toContain("AcademicPagination");
+    expect(read("src/components/super-admin/module-access-workspace.tsx")).toContain("AcademicPagination");
+    expect(read("src/components/academic/academic-pagination.tsx")).toContain("AcademicPagination");
     expect(masters).toContain("AcademicPagination");
   });
 });

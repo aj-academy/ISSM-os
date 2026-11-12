@@ -7,14 +7,15 @@ function read(file: string) {
 }
 
 describe("admissions login scroll", () => {
-  it("scrolls the login shell instead of clipping a centered card", () => {
+  it("uses a viewport-safe login shell that can scroll when content cannot fit", () => {
     const css = read("src/app/globals.css");
     const login = css.slice(css.indexOf(".issm-login {"), css.indexOf(".issm-login-card {"));
+    expect(login).toContain("min-height: 100dvh");
     expect(login).toContain("overflow-y: auto");
-    expect(login).toContain("height: 100dvh");
+    expect(login).toContain("justify-content: safe center");
     expect(login).not.toContain("place-items: center");
+    expect(login).not.toMatch(/overflow:\s*hidden/);
     const card = css.slice(css.indexOf(".issm-login-card {"), css.indexOf(".issm-field {"));
-    expect(card).toContain("margin-block: auto");
     expect(card).toContain("flex: 0 0 auto");
   });
 
@@ -25,6 +26,7 @@ describe("admissions login scroll", () => {
     const form = read("src/components/auth/login-form.tsx");
     expect(form).toContain('type="submit"');
     expect(form).toContain("Official email");
-    expect(form).toContain("requestedRole");
+    expect(form).not.toContain("requestedRole");
+    expect(form).toContain("Show");
   });
 });

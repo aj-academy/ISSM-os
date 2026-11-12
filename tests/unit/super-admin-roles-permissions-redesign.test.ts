@@ -98,7 +98,31 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
   it("removes Modules from primary navigation while keeping Roles & Permissions", () => {
     expect(globalSuperAdminNavLinks.some((link) => link.key === "modules")).toBe(false);
     expect(globalSuperAdminNavLinks.some((link) => link.key === "roles")).toBe(true);
-    expect(globalSuperAdminNavLinks).toHaveLength(15);
+    expect(globalSuperAdminNavLinks.some((link) => link.key === "permissions")).toBe(false);
+    const hr = globalSuperAdminNavLinks.find((link) => link.key === "hr");
+    expect(hr).toMatchObject({
+      href: "/super-admin/hr",
+      label: "HR / Biometric",
+      group: "HR (Demo)",
+    });
+    expect(globalSuperAdminNavLinks.map((link) => link.key)).toEqual([
+      "dashboard",
+      "users",
+      "data",
+      "data-admissions",
+      "data-academics",
+      "data-placements",
+      "roles",
+      "audit",
+      "organization",
+      "hr",
+      "storage",
+      "data-protection-trash",
+      "data-protection-requests",
+      "data-protection-documents",
+      "data-protection-retention",
+      "data-protection-disaster-recovery",
+    ]);
     expect(globalSuperAdminNavLinks.map((link) => link.group)).not.toContain("System");
   });
 
@@ -120,9 +144,10 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
   });
 
   it("does not regress Phase A Users / invite or Phase B Data routes", () => {
-    expect(read("src/components/super-admin/users-workspace.tsx")).toContain("USER_DIRECTORY_CATEGORIES");
+    expect(read("src/components/super-admin/users-workspace.tsx")).toContain("IssmDataTable");
     expect(read("src/components/super-admin/invite-user-wizard.tsx")).toContain("Invite");
     expect(read("src/app/(protected)/super-admin/data/admissions/page.tsx")).toContain("handovers");
     expect(read("src/components/data-table/data-table-search.tsx")).toContain("DataTableSearch");
   });
 });
+

@@ -11,19 +11,12 @@ import {
   loginSchema,
   resetPasswordSchema,
 } from "@/lib/validation/auth";
-import { isLoginRoleForModule, workspaceForModuleRole } from "@/lib/auth/login-roles";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
-import { userHasRequestedModuleRole } from "@/server/authz/login-role";
+import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { parseOsModule, type OsModule } from "@/lib/modules/catalog";
-import {
-  pathIsInsideModule,
-  safeAppPath,
-} from "@/lib/modules/paths";
-import { listAuthorizedModules } from "@/server/authz/modules";
-import { isGlobalSuperAdminRole } from "@/types/roles";
 
 export type ActionResult =
   | { ok: true; message?: string }
@@ -54,9 +47,12 @@ function isLoginNavigationRedirect(error: unknown): boolean {
   return /NEXT_REDIRECT|destination stream closed early/i.test(message);
 }
 
-function parseLoginModule(value: FormDataEntryValue | null): OsModule | "GLOBAL" | null {
-  if (value == null || value === "") return null;
+function parseLoginModule(
+  value: FormDataEntryValue | null,
+): OsModule | "GLOBAL" | "SMART" | null {
+  if (value == null || value === "") return "SMART";
   const raw = String(value).trim().toUpperCase();
+  if (raw === "SMART" || raw === "AUTO") return "SMART";
   if (raw === "GLOBAL" || raw === "NULL") return "GLOBAL";
   return parseOsModule(raw);
 }
@@ -69,7 +65,6 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   const parsed = loginSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
-    requestedRole: formData.get("requestedRole") || undefined,
   });
 
   if (!parsed.success) {
@@ -98,50 +93,22 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
-    const requestedModule = parseLoginModule(formData.get("module"));
-    const isGsa = isGlobalSuperAdminRole(session.roles);
+    const entryModule = parseLoginModule(formData.get("module")) ?? "SMART";
+    // Browser-submitted requestedRole is intentionally ignored — landing is
+    // derived only from verified server-side grants.
+    const decision = await resolvePostLoginLanding({
+      session,
+      nextRaw: String(formData.get("next") || ""),
+      entryModule,
+    });
 
-    if (requestedModule === "GLOBAL") {
-      if (!isGsa) {
-        await supabase.auth.signOut();
-        return safeModuleAccessFailure();
-      }
-      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
-      const nextPath = safeAppPath(String(formData.get("next") || ""), "");
-      if (nextPath && nextPath.startsWith("/super-admin")) {
-        redirect(nextPath);
-      }
-      redirect("/super-admin/dashboard");
-    }
-
-    const moduleCode = requestedModule ?? "ACADEMICS";
-    const requestedRole = (parsed.data.requestedRole || "").trim().toUpperCase();
-
-    if (!requestedRole || !isLoginRoleForModule(moduleCode, requestedRole)) {
-      await supabase.auth.signOut();
-      return { ok: false, message: "Select a valid role to sign in." };
-    }
-
-    const modules = await listAuthorizedModules(session.user.id);
-    if (!isGsa && !modules.includes(moduleCode)) {
-      await supabase.auth.signOut();
-      return safeModuleAccessFailure();
-    }
-
-    const hasRole = await userHasRequestedModuleRole(session, moduleCode, requestedRole);
-    if (!hasRole) {
+    if (decision.kind === "deny") {
       await supabase.auth.signOut();
       return safeModuleAccessFailure();
     }
 
     await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
-
-    const nextPath = safeAppPath(String(formData.get("next") || ""), "");
-    if (nextPath && pathIsInsideModule(nextPath, moduleCode)) {
-      redirect(nextPath);
-    }
-
-    redirect(workspaceForModuleRole(moduleCode, requestedRole));
+    redirect(decision.path);
   } catch (error) {
     if (isLoginNavigationRedirect(error)) {
       throw error;

@@ -51,10 +51,15 @@ export default async function CoordinatorDashboardPage() {
                 compact
                 label="Faculty assignments"
                 value={data.assignmentsInScope}
-                href="/academics/coordinator/mappings"
+                href="/academics/coordinator/scheduling?step=allocate"
               />
               <MetricCard compact label="Sections" value={data.sectionsInScope} />
-              <MetricCard compact label="Faculty teaching" value={data.facultyTeachingInScope} />
+              <MetricCard
+                compact
+                label="Faculty teaching"
+                value={data.facultyTeachingInScope}
+                href="/academics/coordinator/faculty"
+              />
             </div>
           </section>
 
@@ -70,7 +75,7 @@ export default async function CoordinatorDashboardPage() {
                 {
                   label: "Assignments",
                   value: data.assignmentsInScope,
-                  href: "/academics/coordinator/mappings",
+                  href: "/academics/coordinator/scheduling?step=allocate",
                 },
                 { label: "Subjects assigned", value: data.subjectsAssignedInScope },
                 { label: "Sections", value: data.sectionsInScope },
@@ -105,7 +110,7 @@ export default async function CoordinatorDashboardPage() {
 
           <TodaysClassesCard
             metric={data.todaysClasses}
-            href="/academics/coordinator/timetable"
+            href="/academics/coordinator/scheduling?step=timetable"
             label="Open timetable"
           />
 
@@ -130,7 +135,11 @@ export default async function CoordinatorDashboardPage() {
                 label="Attendance corrections"
               />
               <QuickAction href="/academics/coordinator/marks" label="Review marks" variant="outline" />
-              <QuickAction href="/academics/coordinator/timetable" label="Timetable" variant="outline" />
+              <QuickAction
+                href="/academics/coordinator/scheduling?step=timetable"
+                label="Timetable"
+                variant="outline"
+              />
             </div>
           </section>
 
@@ -145,9 +154,9 @@ export default async function CoordinatorDashboardPage() {
                 ))}
                 <Link
                   className="mt-2 inline-block text-[12px] font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
-                  href="/academics/coordinator/mappings"
+                  href="/academics/coordinator/scheduling?step=allocate"
                 >
-                  Open mappings
+                  Open Academic Scheduling
                 </Link>
               </div>
             </section>

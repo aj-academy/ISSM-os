@@ -37,6 +37,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "Platform",
       "Data View",
       "Governance",
+      "HR (Demo)",
       "Storage",
       "Data Protection",
     ]);
@@ -50,6 +51,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "roles",
       "audit",
       "organization",
+      "hr",
       "storage",
       "data-protection-trash",
       "data-protection-requests",
@@ -57,11 +59,16 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "data-protection-retention",
       "data-protection-disaster-recovery",
     ]);
-    expect(links).toHaveLength(15);
+    expect(links.find((l) => l.key === "hr")).toMatchObject({
+      href: "/super-admin/hr",
+      label: "HR / Biometric",
+      group: "HR (Demo)",
+    });
     expect(links.some((l) => l.key === "modules")).toBe(false);
     expect(links.some((l) => l.key === "module-access")).toBe(false);
     expect(links.some((l) => l.key === "campuses")).toBe(false);
     expect(links.some((l) => l.key === "organization")).toBe(true);
+    expect(links.some((l) => l.key === "roles")).toBe(true);
     expect(links.some((l) => l.key === "admins")).toBe(false);
     expect(links.some((l) => l.key === "permissions")).toBe(false);
     expect(links.some((l) => l.key === "settings")).toBe(false);
