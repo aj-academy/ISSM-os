@@ -8,6 +8,7 @@ import {
   parseAcademicSchedulingStep,
   resolveSchedulingStep,
   schedulingHref,
+  batchesForSchedulingYear,
   shouldContinueBoundedRead,
   subjectsForSchedulingClass,
 } from "@/lib/academic-scheduling";
@@ -47,6 +48,24 @@ describe("Unified Academic Scheduling workspace", () => {
     expect(hasCompleteClassContext(incomplete)).toBe(false);
     expect(resolveSchedulingStep("timetable", incomplete)).toBe("class");
     expect(parseAcademicSchedulingStep({ step: "allocate" })).toBe("allocate");
+  });
+
+  it("fills the batch only when one cohort matches the academic year", () => {
+    const batches = [
+      { id: "b1", programmeId: "p1", academicYearId: "y1" },
+      { id: "b2", programmeId: "p1", academicYearId: "y2" },
+      { id: "b3", programmeId: "p1", academicYearId: "y2" },
+      { id: "b4", programmeId: "p2", academicYearId: "y1" },
+    ];
+    expect(batchesForSchedulingYear(batches, "p1", "y1")).toEqual([
+      { id: "b1", programmeId: "p1", academicYearId: "y1" },
+    ]);
+    expect(batchesForSchedulingYear(batches, "p1", "y2")).toHaveLength(2);
+    expect(batchesForSchedulingYear(batches, "p1", "")).toEqual([]);
+    const step = read("src/components/academic-scheduling/class-context-step.tsx");
+    expect(step).toContain("batchesForSchedulingYear");
+    expect(step).toContain("min-w-0");
+    expect(step).toContain("data-class-context-grid");
   });
 
   it("builds scheduling hrefs with preserved class context", () => {
