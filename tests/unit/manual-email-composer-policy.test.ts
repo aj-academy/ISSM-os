@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   assertMessageClassAllowed,
@@ -91,5 +93,27 @@ describe("enquiry acknowledgement defaults", () => {
     expect(unknownVariablesInDefaultTemplate(ack!)).toEqual([]);
     expect(unknownVariablesInDefaultTemplate(custom!)).toEqual([]);
     expect(unknownVariablesInDefaultTemplate(diagnostic!)).toEqual([]);
+  });
+});
+
+describe("diagnostics template seed isolation", () => {
+  it("loads SMTP_LIVE_QA only through ensureDiagnosticEmailTemplate, not full defaults", () => {
+    const diagnostics = readFileSync(
+      resolve(process.cwd(), "src/server/services/admissions/communications/email-diagnostics.ts"),
+      "utf8",
+    );
+    const defaults = readFileSync(
+      resolve(process.cwd(), "src/server/services/admissions/communications/default-templates.ts"),
+      "utf8",
+    );
+    expect(diagnostics).toContain("ensureDiagnosticEmailTemplate");
+    expect(diagnostics).not.toContain("ensureDefaultAdmissionsTemplates");
+    expect(defaults).toContain("export async function ensureDiagnosticEmailTemplate");
+    expect(defaults).toMatch(
+      /ensureDiagnosticEmailTemplate[\s\S]*ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE/,
+    );
+    expect(defaults).not.toMatch(
+      /ensureDiagnosticEmailTemplate[\s\S]*for \(const template of ADMISSION_DEFAULT_TEMPLATES\)/,
+    );
   });
 });
