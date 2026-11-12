@@ -126,10 +126,14 @@ export function createLocalStagingProvider(rootDir: string): OffsiteBackupProvid
         return { code: "NOT_CONFIGURED", message: "Local staging not configured." };
       }
       const absolute = path.join(root, input.remotePath);
+      // Containment: remotePath must stay under staging root.
+      const rel = path.relative(root, absolute);
+      if (rel.startsWith("..") || path.isAbsolute(rel)) {
+        return { code: "MISMATCH", message: "Remote path escapes staging root." };
+      }
       try {
-        const bytes = await readFile(absolute);
-        const actual = sha256Hex(bytes);
-        if (actual !== input.expectedSha256) {
+        const actual = await sha256FileStreaming(absolute);
+        if (actual.hex !== input.expectedSha256) {
           return { code: "MISMATCH", message: "Checksum mismatch." };
         }
         return { code: "OK" };

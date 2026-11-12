@@ -74,11 +74,26 @@ Client major must match the lab/server major for restore. Newer host `pg_dump`/`
 
 ## Worker integration status
 
-Streaming primitives are **not yet wired** into `backup-engine` / the scheduled worker. The engine still uses in-memory `encryptBackupBytes` + `uploadEncryptedArtifact(Buffer)`. Supervised Production backup planning still requires:
+Phase 6B `runWorkerBackupJob` supports an **opt-in** streaming database path:
+
+- Enable via `deps.streamingDatabase` and/or `ISSM_BACKUP_STREAMING_DATABASE=1`
+- Flow: `prepareStreamingDatabasePlaintext` → `encryptStreamingDatabasePlaintext` (`issm-bak-stream-v1`) → `uploadEncryptedArtifactFromFile`
+- Legacy `issm-bak-v1` / chunked JSON envelopes remain the default for non-streaming jobs and for Storage object artifacts
+- Restore verification decrypts both formats (`database.dump.enc` stream + `*.enc.json` envelopes)
+- Production host deny-list, schedule OFF defaults, and Vercel refusal are unchanged
+
+### Offsite file upload
+
+| Provider | `uploadEncryptedArtifactFromFile` | Notes |
+| --- | --- | --- |
+| LOCAL_STAGING | Yes | Lab/isolated only — not an off-device backup |
+| S3_COMPATIBLE | No | SigV4 single-PUT needs full payload hash/body; streaming mode fail-closes rather than buffering |
+| GOOGLE_DRIVE | No | Unattended adapter not activated |
+
+### Remaining supervised Production blockers
 
 1. Version-matched PostgreSQL clients on the worker host
-2. Wire `createDiskBackedPgDump` + streaming encrypt/decrypt into the worker pipeline
-3. Prefer `uploadEncryptedArtifactFromFile` (implemented for local staging; S3/Drive still buffer-oriented)
-4. Manifest verification on upload/restore paths
-5. Explicit Production access authorization (deny-list stays fail-closed; do not weaken)
-6. Document Auth/Storage coverage as PARTIAL / UNSUPPORTED (unchanged)
+2. Owner-approved off-device provider with true streaming/multipart upload (or accept size limits)
+3. Explicit Production access authorization (deny-list stays fail-closed; do not weaken)
+4. Schedule remains OFF until separately authorized (`ISSM_BACKUP_SCHEDULE_ENABLED`)
+5. Auth/Storage coverage remains PARTIAL / UNSUPPORTED

@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdtemp, readFile, writeFile, unlink, open } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, open, readFile, unlink, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   toBackupKeyMaterial,
 } from "@/lib/disaster-recovery/backup-encryption";
+import { buildBackupManifest, manifestSha256 } from "@/lib/disaster-recovery/backup-manifest";
 import {
   BACKUP_STREAM_FORMAT,
   bestEffortUnlinkPlaintext,
@@ -21,9 +23,11 @@ import {
   isDeniedDatabaseUrl,
 } from "@/server/services/disaster-recovery/adapters/pg-dump-worker";
 import { restoreCustomDumpFileToLab } from "@/server/services/disaster-recovery/adapters/pg-restore-lab";
+import {
+  createDirectoryArtifactSource,
+  runRestoreVerification,
+} from "@/server/services/disaster-recovery/restore-verification";
 import { runStreamingDatabaseBackupStage } from "@/server/services/disaster-recovery/streaming-database-backup";
-import { access } from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
 
 const dirs: string[] = [];
 
@@ -241,6 +245,56 @@ describe("streaming backup encryption (synthetic)", () => {
     const cleanup = await bestEffortUnlinkPlaintext(plain);
     expect(cleanup.removed).toBe(true);
     expect(cleanup.limitation).toMatch(/best-effort|recoverable/i);
+  });
+
+  it("restore verification accepts issm-bak-stream-v1 database artifacts", async () => {
+    const dir = await makeTempDir();
+    const stage = path.join(dir, "stage");
+    const offsite = path.join(dir, "offsite");
+    await mkdir(offsite, { recursive: true });
+    const source = path.join(dir, "source.dump");
+    await writeSyntheticFile(source, 48 * 1024);
+    const key = toBackupKeyMaterial(randomBytes(32));
+
+    const result = await runStreamingDatabaseBackupStage({
+      stagingDir: stage,
+      jobId: "job-restore-verify-stream",
+      keyMaterial: key,
+      plaintextDumpPath: source,
+    });
+    expect(result.code).toBe("OK");
+    if (result.code !== "OK") return;
+
+    await copyFile(result.encryptedPath, path.join(offsite, "database.dump.enc"));
+    const manifest = buildBackupManifest({
+      jobId: "job-restore-verify-stream",
+      backupType: "DATABASE",
+      keyVersion: key.keyVersion,
+      databaseIncluded: true,
+      artifacts: [
+        {
+          name: "database.dump.enc",
+          sha256: result.encrypt.artifactSha256,
+          bytes: result.encrypt.encryptedBytes,
+          coverage: "FULL",
+          contentType: "application/octet-stream",
+        },
+      ],
+      notes: ["streaming restore verification lab"],
+    });
+    const mSha = manifestSha256(manifest);
+
+    const verified = await runRestoreVerification({
+      jobId: "job-restore-verify-stream",
+      keyMaterial: key,
+      manifest,
+      expectedManifestSha256: mSha,
+      artifactSource: createDirectoryArtifactSource(offsite),
+      databaseRestoreRequired: false,
+    });
+    expect(verified.ok).toBe(true);
+    expect(verified.verificationStatus).toBe("RESTORE_TESTED");
+    expect(verified.cleaned).toBe(true);
   });
 
   it("preserves Production host denial for dump and restore helpers", async () => {

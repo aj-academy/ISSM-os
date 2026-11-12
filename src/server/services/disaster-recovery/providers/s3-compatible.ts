@@ -31,6 +31,13 @@ export function createS3CompatibleProvider(
   return {
     kind: "S3_COMPATIBLE",
     isConfigured: () => true,
+    /**
+     * Streaming file upload is intentionally omitted.
+     * SigV4 single-PUT currently requires a full payload hash/body Buffer; pretending
+     * uploadEncryptedArtifactFromFile works would reintroduce full-file buffering.
+     * Streaming database mode therefore stays unavailable for S3_COMPATIBLE until a
+     * true streaming/multipart signed upload is owner-approved.
+     */
     async uploadEncryptedArtifact(input) {
       const key = remoteKey(input.jobId, input.artifactName);
       const put = await s3PutObject(cfg, key, input.encryptedBytes);
