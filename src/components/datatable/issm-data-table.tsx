@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import {
   filterAndSortIssmDataTableRows,
   initializeIssmDataTable,
+  ISSM_DATA_TABLE_PAGE_SIZES,
   paginateIssmDataTableRows,
   toggleIssmDataTableSort,
   type IssmDataTableColumn,
@@ -50,6 +51,7 @@ type IssmDataTableProps<T> = {
   /** Required when mode="server". */
   serverTotal?: number;
   serverPage?: number;
+  serverPageSize?: number;
   serverSearch?: string;
   serverSort?: IssmDataTableSortState;
   onServerQueryChange?: (query: {
@@ -80,6 +82,7 @@ export function IssmDataTable<T>({
   mode = "client",
   serverTotal = 0,
   serverPage = 1,
+  serverPageSize,
   serverSearch = "",
   serverSort = null,
   onServerQueryChange,
@@ -87,9 +90,9 @@ export function IssmDataTable<T>({
 }: IssmDataTableProps<T>) {
   const isServer = mode === "server";
   const preferredPageSize = useMemo(() => {
-    const stored = readTablePageSizePreference(tableId, defaultPageSize);
-    return stored;
-  }, [tableId, defaultPageSize]);
+    if (isServer && serverPageSize != null) return serverPageSize;
+    return readTablePageSizePreference(tableId, defaultPageSize);
+  }, [isServer, serverPageSize, tableId, defaultPageSize]);
 
   const config = useMemo(
     () => initializeIssmDataTable(tableId, { pageSize: preferredPageSize }),
@@ -97,15 +100,33 @@ export function IssmDataTable<T>({
   );
 
   const [clientSearch, setClientSearch] = useState("");
+  const [serverSearchDraft, setServerSearchDraft] = useState(serverSearch);
   const [pageSize, setPageSize] = useState<IssmDataTablePageSize>(config.pageSize);
   const [clientPage, setClientPage] = useState(1);
   const [clientSort, setClientSort] = useState<IssmDataTableSortState>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setServerSearchDraft((current) => {
+      const focused =
+        searchInputRef.current != null && document.activeElement === searchInputRef.current;
+      if (focused && current !== serverSearch) return current;
+      return serverSearch;
+    });
+  }, [serverSearch]);
 
   // Server mode is controlled by parent props; client mode owns local windowing state.
-  const search = isServer ? serverSearch : clientSearch;
+  // Search draft keeps keystrokes visible while the server page is in flight.
+  const search = isServer ? serverSearchDraft : clientSearch;
   const page = isServer ? serverPage : clientPage;
   const sort = isServer ? serverSort : clientSort;
+  const visiblePageSize: IssmDataTablePageSize =
+    isServer &&
+    serverPageSize != null &&
+    (ISSM_DATA_TABLE_PAGE_SIZES as readonly number[]).includes(serverPageSize)
+      ? (serverPageSize as IssmDataTablePageSize)
+      : pageSize;
 
   const prepared = useMemo(
     () =>
@@ -115,7 +136,7 @@ export function IssmDataTable<T>({
 
   const windowed = useMemo(() => {
     if (isServer) {
-      const meta = buildIssmServerPageMeta(serverTotal, page, pageSize);
+      const meta = buildIssmServerPageMeta(serverTotal, page, visiblePageSize);
       return {
         items: rows,
         total: meta.total,
@@ -127,7 +148,7 @@ export function IssmDataTable<T>({
       };
     }
     return paginateIssmDataTableRows(prepared, page, pageSize);
-  }, [isServer, rows, prepared, page, pageSize, serverTotal]);
+  }, [isServer, rows, prepared, page, pageSize, visiblePageSize, serverTotal]);
 
   // paginateIssmDataTableRows clamps out-of-range page values; use that as the source of truth.
   const safePage = windowed.page;
@@ -143,7 +164,7 @@ export function IssmDataTable<T>({
       const content = el.closest(".issm-content") as HTMLElement | null;
       if (content) content.scrollTop = 0;
     }
-  }, [safePage, pageSize, search, sort, prepared.length]);
+  }, [safePage, visiblePageSize, search, sort, prepared.length]);
 
   // Users directory: forward vertical wheel to `.issm-content` so the pointer over the
   // table never traps scrolling in a non-Y (or empty-Y) nested scrollport.
@@ -181,7 +202,8 @@ export function IssmDataTable<T>({
 
   function onSearchChange(value: string) {
     if (isServer) {
-      emitServerQuery({ page: 1, pageSize, search: value, sort });
+      setServerSearchDraft(value);
+      emitServerQuery({ page: 1, pageSize: visiblePageSize, search: value, sort });
       return;
     }
     setClientSearch(value);
@@ -202,7 +224,7 @@ export function IssmDataTable<T>({
   function onSort(key: string) {
     const nextSort = toggleIssmDataTableSort(sort, key);
     if (isServer) {
-      emitServerQuery({ page: 1, pageSize, search, sort: nextSort });
+      emitServerQuery({ page: 1, pageSize: visiblePageSize, search, sort: nextSort });
       return;
     }
     setClientSort(nextSort);
@@ -211,7 +233,7 @@ export function IssmDataTable<T>({
 
   function goToPage(nextPage: number) {
     if (isServer) {
-      emitServerQuery({ page: nextPage, pageSize, search, sort });
+      emitServerQuery({ page: nextPage, pageSize: visiblePageSize, search, sort });
       return;
     }
     setClientPage(nextPage);
@@ -225,7 +247,7 @@ export function IssmDataTable<T>({
       data-issm-datatable={config.tableId}
       data-issm-datatable-mode={mode}
       data-page={safePage}
-      data-page-size={pageSize}
+      data-page-size={visiblePageSize}
       data-page-row-count={windowed.items.length}
       data-total={windowed.total}
       aria-busy={loading || undefined}
@@ -234,7 +256,7 @@ export function IssmDataTable<T>({
         <select
           aria-label="Rows per page"
           data-testid="issm-datatable-page-size"
-          value={pageSize}
+          value={visiblePageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
           className="issm-datatable__control"
         >
@@ -246,6 +268,7 @@ export function IssmDataTable<T>({
         </select>
 
         <input
+          ref={searchInputRef}
           type="search"
           value={search}
           placeholder={config.searchPlaceholder}
@@ -375,6 +398,12 @@ export function IssmDataTable<T>({
           {windowed.total === 0
             ? "Showing 0 entries"
             : `Showing ${windowed.from} to ${windowed.to} of ${windowed.total} entries`}
+          {loading ? (
+            <span data-testid="issm-datatable-loading" aria-live="polite">
+              {" "}
+              · Updating…
+            </span>
+          ) : null}
         </p>
         <div className="issm-datatable__pager">
           <Button

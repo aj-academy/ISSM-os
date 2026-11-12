@@ -216,6 +216,46 @@ test.describe("Users directory wheel scroll (auth-free fixture)", () => {
     expect(movedX).toBeGreaterThan(0);
     expect((await contentTop(page)) >= 0).toBeTruthy();
   });
+
+  test("mobile 390 keeps horizontal table scroll without a nested vertical scrollport", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openUsersFixture(page);
+
+    const metrics = await tableMetrics(page);
+    expect(metrics.overflowX).toBe("auto");
+    expect(["clip", "hidden"]).toContain(metrics.overflowY);
+    expect(metrics.canX).toBeTruthy();
+    expect(metrics.canY).toBeFalsy();
+
+    const movedX = await page.evaluate(() => {
+      const scroll = document.querySelector(
+        ".issm-users-directory .issm-datatable__scroll",
+      ) as HTMLElement | null;
+      const doc = document.documentElement;
+      const body = document.body;
+      doc.scrollLeft = 99999;
+      body.scrollLeft = 99999;
+      if (!scroll) return { left: 0, docX: 1 };
+      scroll.scrollLeft = Math.max(80, scroll.scrollWidth - scroll.clientWidth);
+      return {
+        left: scroll.scrollLeft,
+        docX: Math.max(doc.scrollLeft || 0, body.scrollLeft || 0, window.scrollX || 0),
+      };
+    });
+    expect(movedX.left).toBeGreaterThan(0);
+    expect(movedX.docX).toBe(0);
+
+    await page.evaluate(() => {
+      const content = document.querySelector(".issm-content") as HTMLElement | null;
+      if (content) content.scrollTop = 0;
+    });
+    const before = await contentTop(page);
+    await wheelOnUsersTableScroll(page, 360);
+    expect(await contentTop(page)).toBeGreaterThan(before);
+    expect((await tableMetrics(page)).scrollTop).toBe(0);
+  });
 });
 
 test.describe("Users directory wheel scroll (QA authenticated)", () => {

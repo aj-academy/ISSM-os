@@ -5,14 +5,22 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
 import { summarizePlatformAudit } from "@/lib/super-admin/audit-display";
+import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
+import { buildIssmServerPageMeta } from "@/lib/datatable/server-page";
 import {
-  OPERATIONAL_USER_PAGE_SIZE,
   mergeOperationalUserIds,
   operationalPageBounds,
   operationalPersonIncluded,
   pageOperationalRows,
 } from "@/lib/super-admin/operational-campus";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
+import {
+  compareUsersDirectoryRows,
+  parseUsersDirectoryQuery,
+  usersDirectoryOrderColumns,
+  USERS_DIRECTORY_MAX_PAGE_SIZE,
+  USERS_DIRECTORY_SEARCH_COLUMNS,
+} from "@/lib/super-admin/users-directory-page";
 import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
@@ -630,6 +638,72 @@ export async function countOperationalUsersByCategory(): Promise<UserDirectoryCa
   return counts;
 }
 
+const DIRECTORY_USER_SELECT = "id, email, full_name, phone, status, institution_id, created_at";
+
+/**
+ * One institution-scoped page. Exact count is requested once; an out-of-range
+ * page is re-read without a second count.
+ */
+async function loadDirectoryWindow(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    status: string;
+    searchOr: string | null;
+    sort: IssmDataTableSortState;
+    page: number;
+    pageSize: number;
+    ids?: readonly string[];
+  },
+) {
+  const bounds = operationalPageBounds(input.page, input.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+  const run = (from: number, to: number, withCount: boolean) => {
+    let query = supabase
+      .from("users")
+      .select(DIRECTORY_USER_SELECT, withCount ? { count: "exact" } : undefined)
+      .eq("institution_id", input.institutionId);
+    if (input.ids) query = query.in("id", [...input.ids]);
+    if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+    if (input.searchOr) query = query.or(input.searchOr);
+    const order = usersDirectoryOrderColumns(input.sort);
+    return query
+      .order(order.column, { ascending: order.ascending })
+      .order("id", { ascending: true })
+      .range(from, to);
+  };
+
+  const first = await run(bounds.from, bounds.from + bounds.pageSize - 1, true);
+  if (first.error) {
+    logger.error("Failed to page platform users", { code: first.error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const total = first.count ?? 0;
+  const meta = buildIssmServerPageMeta(total, bounds.page, bounds.pageSize);
+  if (meta.page === bounds.page) {
+    return { rows: first.data ?? [], total, page: meta.page, pageSize: meta.pageSize };
+  }
+  const corrected = operationalPageBounds(meta.page, meta.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+  const second = await run(corrected.from, corrected.from + corrected.pageSize - 1, false);
+  if (second.error) {
+    logger.error("Failed to page platform users", { code: second.error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return { rows: second.data ?? [], total, page: meta.page, pageSize: meta.pageSize };
+}
+
+function toDirectoryPage(
+  window: { rows: Parameters<typeof enrichDirectoryUsers>[1]; total: number; page: number; pageSize: number },
+  items: PlatformUserDirectoryRow[],
+): PlatformUserPage {
+  return {
+    items,
+    page: window.page,
+    pageSize: window.pageSize,
+    total: window.total,
+    totalPages: Math.max(1, Math.ceil(window.total / window.pageSize)),
+  };
+}
+
 export async function listOperationalPlatformUsers(input?: {
   page?: number;
   pageSize?: number;
@@ -639,20 +713,32 @@ export async function listOperationalPlatformUsers(input?: {
   role?: string;
   category?: string;
   campusFilter?: string;
+  sortKey?: string | null;
+  sortDirection?: "asc" | "desc" | null;
 }): Promise<PlatformUserPage> {
   const session = await requireGlobalSuperAdmin();
   const institutionId = session.user.institution_id;
-  const pageSize = input?.pageSize ?? OPERATIONAL_USER_PAGE_SIZE;
-  const requestedPage = input?.page ?? 1;
-  const searchOr = postgrestIlikeOr(["full_name", "email", "phone"], input?.q);
-  const empty = pageOperationalRows<PlatformUserDirectoryRow>([], requestedPage, pageSize);
+  const directoryQuery = parseUsersDirectoryQuery({
+    page: input?.page,
+    pageSize: input?.pageSize,
+    search: input?.q,
+    sortKey: input?.sortKey,
+    sortDirection: input?.sortDirection,
+    status: input?.status,
+    module: input?.module,
+    role: input?.role,
+  });
+  const pageSize = directoryQuery.pageSize;
+  const requestedPage = directoryQuery.page;
+  const searchOr = postgrestIlikeOr([...USERS_DIRECTORY_SEARCH_COLUMNS], directoryQuery.search);
+  const sort = directoryQuery.sort;
   const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedOperationalCampusId();
-  const status = input?.status?.trim();
-  const moduleFilter = input?.module?.trim();
-  const roleFilter = input?.role?.trim();
+  const status = directoryQuery.status;
+  const moduleFilter = directoryQuery.module;
+  const roleFilter = directoryQuery.role;
   const campusFilter = input?.campusFilter?.trim();
 
   let candidateIds: Set<string> | null = null;
@@ -747,32 +833,24 @@ export async function listOperationalPlatformUsers(input?: {
     else candidateIds = new Set([...candidateIds].filter((id) => allowed.has(id)));
   }
 
-  if (candidateIds && candidateIds.size === 0) return { ...empty, items: [] };
+  if (candidateIds && candidateIds.size === 0) {
+    const bounds = operationalPageBounds(requestedPage, pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+    return { items: [], page: 1, pageSize: bounds.pageSize, total: 0, totalPages: 1 };
+  }
 
-  if (!candidateIds) {
-    const bounds = operationalPageBounds(requestedPage, pageSize);
-    let query = supabase
-      .from("users")
-      .select("id, email, full_name, phone, status, institution_id, created_at", { count: "exact" })
-      .eq("institution_id", institutionId)
-      .order("full_name", { ascending: true })
-      .order("id", { ascending: true });
-    if (status && status !== "ALL") query = query.eq("status", status);
-    if (searchOr) query = query.or(searchOr);
-    const { data, error, count } = await query.range(bounds.from, bounds.from + bounds.pageSize - 1);
-    if (error) {
-      logger.error("Failed to page platform users", { code: error.code });
-      throw new AppError("INTERNAL_ERROR");
-    }
-    const total = count ?? 0;
-    const items = await enrichDirectoryUsers(institutionId, data ?? []);
-    return {
-      items,
-      page: bounds.page,
-      pageSize: bounds.pageSize,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / bounds.pageSize)),
-    };
+  // Unfiltered directory, and filter sets that fit one IN list, are ranged in SQL.
+  // Larger campus/role intersections still load slim rows once, then window them.
+  if (!candidateIds || candidateIds.size <= DIRECTORY_IN_CHUNK) {
+    const window = await loadDirectoryWindow(supabase, {
+      institutionId,
+      status,
+      searchOr,
+      sort,
+      page: requestedPage,
+      pageSize,
+      ids: candidateIds ? [...candidateIds] : undefined,
+    });
+    return toDirectoryPage(window, await enrichDirectoryUsers(institutionId, window.rows));
   }
 
   const ids = [...candidateIds];
@@ -789,7 +867,7 @@ export async function listOperationalPlatformUsers(input?: {
     const chunk = ids.slice(index, index + DIRECTORY_IN_CHUNK);
     let query = supabase
       .from("users")
-      .select("id, email, full_name, phone, status, institution_id, created_at")
+      .select(DIRECTORY_USER_SELECT)
       .eq("institution_id", institutionId)
       .in("id", chunk);
     if (status && status !== "ALL") query = query.eq("status", status);
@@ -807,8 +885,8 @@ export async function listOperationalPlatformUsers(input?: {
       })),
     );
   }
-  matched.sort((a, b) => a.full_name.localeCompare(b.full_name) || a.id.localeCompare(b.id));
-  const paged = pageOperationalRows(matched, requestedPage, pageSize);
+  matched.sort((left, right) => compareUsersDirectoryRows(left, right, sort));
+  const paged = pageOperationalRows(matched, requestedPage, pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
   return {
     ...paged,
     items: await enrichDirectoryUsers(institutionId, paged.items),
