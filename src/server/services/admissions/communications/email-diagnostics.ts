@@ -71,9 +71,8 @@ export async function getEmailDiagnosticsStatus(): Promise<EmailDiagnosticsStatu
     .eq("id", institutionId)
     .maybeSingle();
 
-  // Diagnostics may seed SMTP_LIVE_QA only — never the full default catalog.
-  await ensureDiagnosticEmailTemplate(institutionId);
-
+  // Read-only status: never seed templates on page load. SMTP_LIVE_QA is created
+  // only from queueEmailDiagnosticJob after explicit operator confirmSend.
   const { data: template } = await supabase
     .from("admission_communication_templates")
     .select("id, code, subject, body_text, channel, active")

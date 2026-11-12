@@ -97,7 +97,7 @@ describe("enquiry acknowledgement defaults", () => {
 });
 
 describe("diagnostics template seed isolation", () => {
-  it("loads SMTP_LIVE_QA only through ensureDiagnosticEmailTemplate, not full defaults", () => {
+  it("seeds SMTP_LIVE_QA only on explicit queue, never on status page load or full defaults", () => {
     const diagnostics = readFileSync(
       resolve(process.cwd(), "src/server/services/admissions/communications/email-diagnostics.ts"),
       "utf8",
@@ -106,12 +106,19 @@ describe("diagnostics template seed isolation", () => {
       resolve(process.cwd(), "src/server/services/admissions/communications/default-templates.ts"),
       "utf8",
     );
-    expect(diagnostics).toContain("ensureDiagnosticEmailTemplate");
     expect(diagnostics).not.toContain("ensureDefaultAdmissionsTemplates");
-    expect(defaults).toContain("export async function ensureDiagnosticEmailTemplate");
-    expect(defaults).toMatch(
-      /ensureDiagnosticEmailTemplate[\s\S]*ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE/,
+    expect(diagnostics).toMatch(
+      /export async function getEmailDiagnosticsStatus[\s\S]*?^export type QueueEmailDiagnosticInput/m,
     );
+    const statusFn = diagnostics.slice(
+      diagnostics.indexOf("export async function getEmailDiagnosticsStatus"),
+      diagnostics.indexOf("export type QueueEmailDiagnosticInput"),
+    );
+    expect(statusFn).not.toContain("ensureDiagnosticEmailTemplate");
+    const queueFn = diagnostics.slice(diagnostics.indexOf("export async function queueEmailDiagnosticJob"));
+    expect(queueFn).toContain("ensureDiagnosticEmailTemplate");
+    expect(queueFn).toContain("confirmSend");
+    expect(defaults).toContain("export async function ensureDiagnosticEmailTemplate");
     expect(defaults).not.toMatch(
       /ensureDiagnosticEmailTemplate[\s\S]*for \(const template of ADMISSION_DEFAULT_TEMPLATES\)/,
     );
