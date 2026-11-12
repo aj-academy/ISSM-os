@@ -97,7 +97,10 @@ const ENV_FILE = path.join(ROOT, ".env.storage-qa.local");
 const QA_REF = "wfjfqrhrvfxhtehipnwv";
 const PROD_REF = "ulfpefapjpglqrqbmgxp";
 const TARGET = "20261111170000_admissions_whatsapp_inbox_foundation.sql";
-const PREREQS = ["20261111140000", "20261111150000", "20261111160000"];
+const PREREQS = ["20261111140000", "20261111150000", "20261111160100"];
+const W3_HISTORICAL_QA_VERSION = "20261111160000";
+const W3_HISTORICAL_QA_NAME =
+  "20261111160000_admissions_whatsapp_inbound_conversations.sql";
 
 const mode = process.argv[2] || "preflight";
 if (!["preflight", "apply", "verify"].includes(mode)) {
@@ -628,8 +631,18 @@ try {
   console.log(`QA_MIGRATION_LEDGER_TABLE=${ledger.table}`);
   console.log(`QA_MIGRATION_LEDGER_COUNT=${ledger.versions.size}`);
   for (const ver of PREREQS) {
-    console.log(`LEDGER_${ver}=${ledger.versions.has(ver) ? "PRESENT" : "MISSING"}`);
-    if (!ledger.versions.has(ver)) throw new Error(`prerequisite ${ver} missing`);
+    const present =
+      ledger.versions.has(ver) ||
+      (ver === "20261111160100" &&
+        ledger.rows.some(
+          (r) =>
+            String(r.version) === W3_HISTORICAL_QA_VERSION &&
+            String(r.name) === W3_HISTORICAL_QA_NAME,
+        ));
+    console.log(
+      `LEDGER_${ver}=${present ? (ledger.versions.has(ver) ? "PRESENT" : "PRESENT_VIA_HISTORICAL_160000") : "MISSING"}`,
+    );
+    if (!present) throw new Error(`prerequisite ${ver} missing`);
   }
   const ver = TARGET.slice(0, 14);
   console.log(`LEDGER_${ver}=${ledger.versions.has(ver) ? "PRESENT" : "MISSING"}`);

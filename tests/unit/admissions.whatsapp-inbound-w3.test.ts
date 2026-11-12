@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -14,8 +14,10 @@ import {
 } from "@/lib/admissions/communications/whatsapp-inbound-policy";
 
 const root = resolve(process.cwd());
+const w3MigrationName =
+  "20261111160100_admissions_whatsapp_inbound_conversations.sql";
 const migration = readFileSync(
-  resolve(root, "supabase/migrations/20261111160000_admissions_whatsapp_inbound_conversations.sql"),
+  resolve(root, "supabase/migrations", w3MigrationName),
   "utf8",
 );
 
@@ -147,6 +149,23 @@ describe("WhatsApp inbound policy (W3)", () => {
 });
 
 describe("WhatsApp inbound migration contract", () => {
+  it("uses a collision-free version that does not reuse main HR 20261111160000", () => {
+    expect(w3MigrationName.startsWith("20261111160100_")).toBe(true);
+    expect(
+      existsSync(
+        resolve(
+          root,
+          "supabase/migrations/20261111160000_admissions_whatsapp_inbound_conversations.sql",
+        ),
+      ),
+    ).toBe(false);
+    const versions = readdirSync(resolve(root, "supabase/migrations"))
+      .filter((name) => name.endsWith(".sql"))
+      .map((name) => name.slice(0, 14));
+    expect(new Set(versions).size).toBe(versions.length);
+    expect(versions.filter((version) => version === "20261111160100")).toHaveLength(1);
+  });
+
   it("creates conversations/messages/webhook ledger with RLS and no authenticated deletes", () => {
     expect(migration).toContain("create table if not exists public.admission_whatsapp_conversations");
     expect(migration).toContain("create table if not exists public.admission_whatsapp_messages");

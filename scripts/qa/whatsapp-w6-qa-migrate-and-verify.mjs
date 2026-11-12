@@ -159,10 +159,13 @@ const TARGET = "20261111190000_admissions_whatsapp_ops_monitoring.sql";
 const PREREQS = [
   "20261111140000",
   "20261111150000",
-  "20261111160000",
+  "20261111160100",
   "20261111170000",
   "20261111180000",
 ];
+const W3_HISTORICAL_QA_VERSION = "20261111160000";
+const W3_HISTORICAL_QA_NAME =
+  "20261111160000_admissions_whatsapp_inbound_conversations.sql";
 
 const mode = process.argv[2] || "preflight";
 if (!["preflight", "apply", "verify"].includes(mode)) {
@@ -745,8 +748,26 @@ try {
   console.log(`QA_MIGRATION_LEDGER_COUNT=${ledger.versions.size}`);
 
   for (const ver of PREREQS) {
-    const c = await countExact(ver);
-    console.log(`LEDGER_${ver}=${c === 1 ? "PRESENT_ONCE" : `COUNT_${c}`}`);
+    let c = await countExact(ver);
+    let viaHistorical = false;
+    if (c !== 1 && ver === "20261111160100") {
+      const hist = await countExact(W3_HISTORICAL_QA_VERSION);
+      if (hist === 1) {
+        const named = await client.query(
+          `select count(*)::int as c
+             from supabase_migrations.schema_migrations
+            where version::text = $1 and name = $2`,
+          [W3_HISTORICAL_QA_VERSION, W3_HISTORICAL_QA_NAME],
+        );
+        if (named.rows[0].c === 1) {
+          c = 1;
+          viaHistorical = true;
+        }
+      }
+    }
+    console.log(
+      `LEDGER_${ver}=${c === 1 ? (viaHistorical ? "PRESENT_ONCE_VIA_HISTORICAL_160000" : "PRESENT_ONCE") : `COUNT_${c}`}`,
+    );
     if (c !== 1) throw new Error(`prerequisite ${ver} not recorded exactly once (count=${c})`);
   }
   const ver = TARGET.slice(0, 14);

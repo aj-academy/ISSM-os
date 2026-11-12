@@ -96,8 +96,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const ENV_FILE = path.join(ROOT, ".env.storage-qa.local");
 const QA_REF = "wfjfqrhrvfxhtehipnwv";
 const PROD_REF = "ulfpefapjpglqrqbmgxp";
-const TARGET = "20261111160000_admissions_whatsapp_inbound_conversations.sql";
+// Canonical repo version after collision repair with main HR 20261111160000.
+const TARGET = "20261111160100_admissions_whatsapp_inbound_conversations.sql";
 const PREREQS = ["20261111140000", "20261111150000"];
+// QA previously applied this SQL under the colliding timestamp (ledger-only history).
+const HISTORICAL_QA_VERSION = "20261111160000";
+const HISTORICAL_QA_NAME =
+  "20261111160000_admissions_whatsapp_inbound_conversations.sql";
 
 const mode = process.argv[2] || "preflight";
 if (!["preflight", "apply", "verify"].includes(mode)) {
@@ -469,6 +474,14 @@ try {
   }
   const ver = TARGET.slice(0, 14);
   console.log(`LEDGER_${ver}=${ledger.versions.has(ver) ? "PRESENT" : "MISSING"}`);
+  const historicalRow = ledger.rows.find(
+    (r) =>
+      String(r.version) === HISTORICAL_QA_VERSION &&
+      String(r.name) === HISTORICAL_QA_NAME,
+  );
+  console.log(
+    `LEDGER_HISTORICAL_${HISTORICAL_QA_VERSION}=${historicalRow ? "PRESENT_WHATSAPP_W3" : "ABSENT"}`,
+  );
 
   // Compatibility probes before apply
   const compatBefore = await client.query(`
@@ -502,6 +515,19 @@ try {
   if (mode === "apply") {
     if (ledger.versions.has(ver)) {
       console.log(`SKIP_ALREADY_APPLIED=${TARGET}`);
+    } else if (historicalRow && pre.rows[0].conv_exists && pre.rows[0].msg_exists) {
+      // Objects already exist under the colliding historical version. Do not re-execute
+      // non-idempotent CREATE POLICY/TRIGGER SQL, and do not auto-insert ledger rows.
+      console.error(
+        "RECONCILIATION_REQUIRED: W3 SQL already applied as " +
+          HISTORICAL_QA_VERSION +
+          " / " +
+          HISTORICAL_QA_NAME +
+          ". Approve docs/audits/whatsapp-migration-collision-20261111160000.md before ledger insert for " +
+          ver +
+          ". No SQL re-apply; no automatic ledger write.",
+      );
+      process.exit(7);
     } else {
       const statements = splitSql(body);
       console.log(`APPLYING=${TARGET} statements=${statements.length}`);

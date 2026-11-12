@@ -19,7 +19,7 @@ Apply only after QA acceptance and written approval. Order is mandatory:
 | Prereq | `20261024140000_admission_staff_communication_grants.sql` | Staff grants |
 | W1 | `20261111140000_admissions_whatsapp_security_foundation.sql` | Consent + cancel pending |
 | W1b | `20261111150000_admissions_communication_channel_service_grants.sql` | service_role channel/secret grants |
-| W3 | `20261111160000_admissions_whatsapp_inbound_conversations.sql` | Conversations, messages, webhook ledger |
+| W3 | `20261111160100_admissions_whatsapp_inbound_conversations.sql` | Conversations, messages, webhook ledger (renamed off colliding `20261111160000`; see collision audit) |
 | W4 | `20261111170000_admissions_whatsapp_inbox_foundation.sql` | Inbox assignment (optional UI; keep backend) |
 | W5 | `20261111180000_admissions_whatsapp_journeys.sql` | Journey configs (**default disabled**) |
 | W6 | `20261111190000_admissions_whatsapp_ops_monitoring.sql` | Ops alerts + sanitized webhook envelopes |
