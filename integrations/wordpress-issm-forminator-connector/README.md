@@ -19,18 +19,22 @@ No live ISSM API call was present in public page HTML/JS at inspection time.
 | `registeredapplicantlist.php` / `getintouch_copy.php` / `broucher_entry_list.php` | Login-walled **admin list pages**, not submit endpoints; writers unverified without PHP source |
 | Historical rows already in those PHP lists | Needs authorized one-time import after schema confirmation |
 
-## Install (WordPress admin required)
+## Install (WordPress **staging** admin required)
+
+**Do not install on production `issm.in` without a separate explicit approval.**
 
 1. Zip this folder as `issm-forminator-connector.zip` (or copy the folder into `wp-content/plugins/`).
-2. In WP Admin → Plugins → Add New → Upload, install and activate.
+2. In WP Admin → Plugins → Add New → Upload, install and activate **on staging only**.
 3. Settings → **ISSM CRM Connector**:
-   - API base URL (HTTPS ISSM app origin)
-   - Institution UUID
-   - Website API key from Admissions → Integrations → Website / API
+   - API base URL = HTTPS ISSM **QA Preview** origin (not Production)
+   - Institution UUID = QA institution (`6131c818-b55b-4ca1-9c48-0d885c32bc8d` for current Website QA)
+   - Website API key from Admissions → Integrations → Website / API (**server-side only**)
    - Form IDs (`2313,2255` by default)
-   - Programme map (`one=MBA`)
+   - Programme map: Production-like `one=MBA`, or for QA CRM masters use `one=QA_REVIEW_PROG`
 4. Enable forwarding only after QA credentials are confirmed.
 5. Submit a **staging/QA** test enquiry (never Production without approval).
+
+See also `ISSM-COMMUNICATION-AUDIT-2026-11-10/WEBSITE-COMPLETION/21_WORDPRESS_STAGING_SETUP.md`.
 
 ## Behaviour
 

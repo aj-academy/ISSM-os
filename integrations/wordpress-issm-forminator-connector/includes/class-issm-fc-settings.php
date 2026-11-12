@@ -56,6 +56,8 @@ final class ISSM_FC_Settings
             'sanitize_callback' => [self::class, 'sanitize'],
             'default' => self::defaults(),
             'show_in_rest' => false,
+            // Keep API key out of the autoloaded options cache.
+            'autoload' => false,
         ]);
     }
 
