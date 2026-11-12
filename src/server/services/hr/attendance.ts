@@ -33,6 +33,13 @@ import { AppError } from "@/lib/errors/app-error";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listBiometricCodeMap } from "@/server/services/hr/employees";
+import {
+  attachRawPunchExtractionMethod,
+  buildImportBatchInsertPayload,
+  esslBatchColumnsRequiredMessage,
+  isHrSchemaCapabilityMissing,
+  probeHrAttendanceSchemaCapability,
+} from "@/server/services/hr/attendance-schema-compat";
 import { isHrRelationMissing } from "@/server/services/hr/schema";
 
 const MAX_CSV_BYTES = 2_000_000;
@@ -475,39 +482,75 @@ export async function commitHrAttendanceCsv(input: {
 
   const supabase = await createAuthenticatedServerClient();
   const importFormat = summary.format ?? (dailyPreview ? "DAILY_SUMMARY" : "RAW_PUNCH");
+  const schemaCapability = await probeHrAttendanceSchemaCapability(supabase);
+
+  if (schemaCapability === "ABSENT") {
+    return {
+      status: "SCHEMA_NOT_APPLIED",
+      message: "HR schema is not applied on this database.",
+      summary,
+    };
+  }
+
+  // Daily-summary meaning depends on eSSL tables/columns — never invent a foundation-only path.
+  if (importFormat === "DAILY_SUMMARY" && schemaCapability !== "ESSL_DAILY_SUMMARY") {
+    return {
+      status: "SCHEMA_NOT_APPLIED",
+      message: esslBatchColumnsRequiredMessage(),
+      summary,
+    };
+  }
+
+  const batchPayload = buildImportBatchInsertPayload(schemaCapability, {
+    institutionId,
+    sourceSystem: preview?.sourceSystem ?? dailyPreview?.sourceSystem ?? "ESSL_CSV",
+    importFormat,
+    originalFilename: input.filename ?? null,
+    rowCount: summary.totalRecords,
+    acceptedCount: summary.importableRecords,
+    duplicateCount: summary.duplicateRecords,
+    unmatchedCount: summary.unmatchedEmployeeCodes,
+    invalidCount: preview?.invalidCount ?? dailyPreview?.invalidCount ?? 0,
+    reportingPeriodStart: summary.dateRange?.from ?? dailyPreview?.reportingPeriod?.from ?? null,
+    reportingPeriodEnd: summary.dateRange?.to ?? dailyPreview?.reportingPeriod?.to ?? null,
+    previewMetrics: summary,
+    notes:
+      importFormat === "DAILY_SUMMARY"
+        ? "GSA eSSL daily-summary CSV import (vendor status preserved; not payroll-authoritative)"
+        : "GSA CSV attendance import",
+  });
+
   const { data: batch, error: batchError } = await supabase
     .from("hr_attendance_import_batches")
-    .insert({
-      institution_id: institutionId,
-      source_system: preview?.sourceSystem ?? dailyPreview?.sourceSystem ?? "ESSL_CSV",
-      import_format: importFormat,
-      original_filename: input.filename ?? null,
-      status: "PREVIEWED",
-      row_count: summary.totalRecords,
-      accepted_count: summary.importableRecords,
-      duplicate_count: summary.duplicateRecords,
-      unmatched_count: summary.unmatchedEmployeeCodes,
-      invalid_count: preview?.invalidCount ?? dailyPreview?.invalidCount ?? 0,
-      reporting_period_start: summary.dateRange?.from ?? dailyPreview?.reportingPeriod?.from ?? null,
-      reporting_period_end: summary.dateRange?.to ?? dailyPreview?.reportingPeriod?.to ?? null,
-      preview_metrics: summary,
-      notes:
-        importFormat === "DAILY_SUMMARY"
-          ? "GSA eSSL daily-summary CSV import (vendor status preserved; not payroll-authoritative)"
-          : "GSA CSV attendance import",
-    })
+    .insert(batchPayload)
     .select("id")
     .single();
 
   if (batchError || !batch) {
-    if (isHrRelationMissing(batchError)) {
+    if (isHrSchemaCapabilityMissing(batchError)) {
       return {
         status: "SCHEMA_NOT_APPLIED",
-        message: "HR schema is not applied on this database.",
+        message: isHrRelationMissing(batchError)
+          ? "HR schema is not applied on this database."
+          : esslBatchColumnsRequiredMessage(),
         summary,
       };
     }
     throw new AppError("INTERNAL_ERROR", "Unable to create attendance import batch.");
+  }
+
+  const batchId = String(batch.id);
+
+  async function abandonBatch(reason: string) {
+    await supabase
+      .from("hr_attendance_import_batches")
+      .update({
+        status: "FAILED",
+        notes: reason.slice(0, 500),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", batchId)
+      .eq("institution_id", institutionId);
   }
 
   let insertedCount = 0;
@@ -529,10 +572,11 @@ export async function commitHrAttendanceCsv(input: {
         })
         .select("id, content_hash");
       if (error) {
-        if (isHrRelationMissing(error)) {
+        if (isHrSchemaCapabilityMissing(error)) {
+          await abandonBatch(esslBatchColumnsRequiredMessage());
           return {
             status: "SCHEMA_NOT_APPLIED",
-            message: "HR daily-summary schema is not applied on this database.",
+            message: esslBatchColumnsRequiredMessage(),
             summary,
           };
         }
@@ -555,6 +599,14 @@ export async function commitHrAttendanceCsv(input: {
             .single();
           if (single.error) {
             if (String(single.error.code) === "23505") continue;
+            if (isHrSchemaCapabilityMissing(single.error)) {
+              await abandonBatch(esslBatchColumnsRequiredMessage());
+              return {
+                status: "SCHEMA_NOT_APPLIED",
+                message: esslBatchColumnsRequiredMessage(),
+                summary,
+              };
+            }
             throw new AppError("INTERNAL_ERROR", "Unable to persist attendance source rows.");
           }
           sourceRowIdByHash.set(String(single.data.content_hash), String(single.data.id));
@@ -602,6 +654,14 @@ export async function commitHrAttendanceCsv(input: {
             .single();
           if (single.error) {
             if (String(single.error.code) === "23505") continue;
+            if (isHrSchemaCapabilityMissing(single.error)) {
+              await abandonBatch(esslBatchColumnsRequiredMessage());
+              return {
+                status: "SCHEMA_NOT_APPLIED",
+                message: esslBatchColumnsRequiredMessage(),
+                summary,
+              };
+            }
             throw new AppError("INTERNAL_ERROR", "Unable to persist daily attendance summaries.");
           }
           summaryIdByHash.set(String(single.data.content_hash), String(single.data.id));
@@ -703,15 +763,15 @@ export async function commitHrAttendanceCsv(input: {
     };
   }
 
-  const inserts = buildAttendanceRawEventInserts({
-    institutionId,
-    importBatchId: batch.id,
-    sourceSystem: preview.sourceSystem,
-    rows: preview.rows,
-  }).map((row) => ({
-    ...row,
-    extraction_method: "VENDOR_RAW_PUNCH" as const,
-  }));
+  const inserts = attachRawPunchExtractionMethod(
+    schemaCapability,
+    buildAttendanceRawEventInserts({
+      institutionId,
+      importBatchId: batch.id,
+      sourceSystem: preview.sourceSystem,
+      rows: preview.rows,
+    }) as Array<Record<string, unknown>>,
+  );
 
   for (let i = 0; i < inserts.length; i += 200) {
     const chunk = inserts.slice(i, i + 200);
@@ -723,12 +783,34 @@ export async function commitHrAttendanceCsv(input: {
       })
       .select("id");
     if (error) {
+      if (isHrSchemaCapabilityMissing(error)) {
+        await abandonBatch(
+          "HR attendance raw-event schema is incompatible with this deployment path.",
+        );
+        return {
+          status: "SCHEMA_NOT_APPLIED",
+          message: "HR schema is not applied on this database.",
+          summary,
+        };
+      }
       // Fallback: insert one-by-one skipping unique conflicts for idempotency.
       if (String(error.code) === "23505" || /duplicate|unique/i.test(error.message)) {
         for (const row of chunk) {
           const single = await supabase.from("hr_attendance_raw_events").insert(row).select("id");
           if (!single.error) insertedCount += single.data?.length ?? 0;
-          else if (String(single.error.code) !== "23505" && !/duplicate|unique/i.test(single.error.message)) {
+          else if (isHrSchemaCapabilityMissing(single.error)) {
+            await abandonBatch(
+              "HR attendance raw-event schema is incompatible with this deployment path.",
+            );
+            return {
+              status: "SCHEMA_NOT_APPLIED",
+              message: "HR schema is not applied on this database.",
+              summary,
+            };
+          } else if (
+            String(single.error.code) !== "23505" &&
+            !/duplicate|unique/i.test(single.error.message)
+          ) {
             throw new AppError("INTERNAL_ERROR", "Unable to persist attendance events.");
           }
         }
