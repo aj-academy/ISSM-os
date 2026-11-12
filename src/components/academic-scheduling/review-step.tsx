@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import {
   schedulingHref,
   type AcademicSchedulingContext,
+  type SchedulingStepState,
 } from "@/lib/academic-scheduling";
 import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
 
@@ -16,6 +17,8 @@ export function ReviewStep({
   timetableEntryCount,
   publishedCount,
   draftCount,
+  progress,
+  loadError,
 }: {
   basePath: string;
   context: AcademicSchedulingContext;
@@ -30,6 +33,8 @@ export function ReviewStep({
   timetableEntryCount: number;
   publishedCount: number;
   draftCount: number;
+  progress: Record<"allocate" | "timetable", SchedulingStepState>;
+  loadError?: string;
 }) {
   const subjectActive = assignments.filter(
     (row) => row.assignmentType === "SUBJECT" && row.status === "ACTIVE",
@@ -43,9 +48,13 @@ export function ReviewStep({
       <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
         <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">Review class schedule</h2>
         <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-          Confirm allocations and timetable status for this section. Publishing still uses the
-          Timetable step controls — this page does not publish automatically.
+          Publishing stays on the timetable class controls.
         </p>
+        {loadError ? (
+          <p className="mt-2 text-[13px] text-destructive" role="alert">
+            {loadError}
+          </p>
+        ) : null}
         <dl className="mt-3 grid gap-2 text-[13px] sm:grid-cols-2">
           <Item label="Programme" value={labels.programme} />
           <Item label="Academic year" value={labels.academicYear} />
@@ -56,13 +65,21 @@ export function ReviewStep({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Metric label="Active subject faculty" value={String(subjectActive.length)} />
-        <Metric label="Active class teacher" value={String(classTeacher.length)} />
         <Metric
-          label="Timetable entries"
-          value={`${timetableEntryCount} (${publishedCount} published / ${draftCount} draft)`}
+          label="Subject faculty"
+          value={`${progress.allocate === "complete" ? "Complete" : progress.allocate === "error" ? "Error" : "Incomplete"} · ${subjectActive.length} active`}
+        />
+        <Metric label="Class teacher" value={classTeacher.length > 0 ? "Assigned" : "None"} />
+        <Metric
+          label="Timetable"
+          value={`${progress.timetable === "complete" ? "Complete" : progress.timetable === "error" ? "Error" : "Incomplete"} · ${publishedCount} published, ${draftCount} draft`}
         />
       </div>
+      {timetableEntryCount === 0 && progress.timetable !== "error" ? (
+        <p className="text-[13px] text-muted-foreground" role="status">
+          No timetable entries for this class yet.
+        </p>
+      ) : null}
 
       <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
         <h3 className="text-[14px] font-semibold">Active subject faculty</h3>

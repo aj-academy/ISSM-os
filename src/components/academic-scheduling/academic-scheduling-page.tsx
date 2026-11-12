@@ -6,6 +6,12 @@ import { SchedulingStepActions } from "@/components/academic-scheduling/step-act
 import { TeachingAssignmentsWorkspace } from "@/components/academic-mapping/teaching-assignments-workspace";
 import { DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { TimetableManagerWorkspace } from "@/components/timetable/manager-workspace";
+import {
+  countAssignedSchedulingSubjects,
+  deriveSchedulingProgress,
+  hasCompleteClassContext,
+  subjectsForSchedulingClass,
+} from "@/lib/academic-scheduling";
 import type { LoadedSchedulingWorkspace } from "@/server/services/academic-scheduling/load-workspace";
 
 export function AcademicSchedulingPageView({
@@ -31,8 +37,22 @@ export function AcademicSchedulingPageView({
     masters,
     week,
     weekStart,
+    timetableView,
     loadError,
   } = data;
+
+  const classSubjects = subjectsForSchedulingClass(options.subjects, context);
+  const progress = deriveSchedulingProgress({
+    contextComplete: hasCompleteClassContext(context),
+    loadError: Boolean(loadError),
+    subjectCount: classSubjects.length,
+    assignedSubjectCount: countAssignedSchedulingSubjects(
+      classSubjects,
+      assignmentItems,
+      context.sectionId,
+    ),
+    timetableEntryCount: timetableItems.length,
+  });
 
   const mappingBasePath =
     basePath === "/academics/admin/scheduling"
@@ -45,6 +65,7 @@ export function AcademicSchedulingPageView({
       step={step}
       context={context}
       contextLabels={labels}
+      progress={progress}
     >
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
@@ -75,6 +96,7 @@ export function AcademicSchedulingPageView({
             canManageClassTeacher={canManageClassTeacher}
             options={options}
             campusFaculty={campusFaculty}
+            classContext={context}
             embedded
           />
           <SchedulingStepActions
@@ -102,14 +124,15 @@ export function AcademicSchedulingPageView({
               initialProgrammeId={context.programmeId}
               initialAcademicYearId={context.academicYearId}
               initialSectionId={context.sectionId}
-              initialView="week"
+              initialView={timetableView}
+              lockClassContext
               loadError={loadError}
               programmes={masters?.programmes}
               semesters={masters?.semesters}
               sections={masters?.sections}
               academicYears={masters?.academicYears}
               specializations={masters?.specializations}
-              description="Schedule periods for the selected class using active subject-faculty assignments. Publish from the controls below when ready."
+              description="Schedule periods for the selected class using active subject-faculty assignments."
             />
           </Suspense>
           <SchedulingStepActions
@@ -131,6 +154,8 @@ export function AcademicSchedulingPageView({
           timetableEntryCount={timetableItems.length}
           publishedCount={timetableItems.filter((row) => row.status === "PUBLISHED").length}
           draftCount={timetableItems.filter((row) => row.status === "DRAFT").length}
+          progress={progress}
+          loadError={loadError}
         />
       ) : null}
     </AcademicSchedulingShell>

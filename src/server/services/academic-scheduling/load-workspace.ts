@@ -3,6 +3,7 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
+  hasCompleteClassContext,
   parseAcademicSchedulingContext,
   parseAcademicSchedulingStep,
   resolveSchedulingStep,
@@ -10,8 +11,9 @@ import {
   type AcademicSchedulingStep,
 } from "@/lib/academic-scheduling";
 import { parseMappingQuery } from "@/lib/mapping-query";
+import { MAX_PAGE_SIZE } from "@/lib/pagination";
 import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
-import { parseTimetableQuery, parseWeekStart } from "@/lib/timetable-query";
+import { parseTimetableContext, parseTimetableQuery, parseWeekStart } from "@/lib/timetable-query";
 import { isAcademicAdminSession } from "@/server/authz/academic-access";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { listCampusAcademicsFaculty } from "@/server/services/academic-mapping/campus-setup";
@@ -44,33 +46,27 @@ export async function loadAcademicSchedulingWorkspace(
   let masters: Awaited<ReturnType<typeof listTimetableAssignmentOptions>>["masters"] | null = null;
   let week: Awaited<ReturnType<typeof resolveManagerWeek>> = [];
 
-  const mappingQuery = parseMappingQuery({
-    ...searchParams,
-    programmeId: context.programmeId || undefined,
-    academicYearId: context.academicYearId || undefined,
-    batchId: context.batchId || undefined,
-    semesterId: context.semesterId || undefined,
-    sectionId: context.sectionId || undefined,
-    status: typeof searchParams.status === "string" ? searchParams.status : "ACTIVE",
-    assignmentType:
-      typeof searchParams.assignmentType === "string" ? searchParams.assignmentType : "ALL",
-  });
+  const mappingInput: Record<string, string | undefined> = {
+    page: "1",
+    pageSize: String(MAX_PAGE_SIZE),
+    status: "ACTIVE",
+    assignmentType: "ALL",
+  };
+  if (context.programmeId) mappingInput.programmeId = context.programmeId;
+  if (context.academicYearId) mappingInput.academicYearId = context.academicYearId;
+  if (context.batchId) mappingInput.batchId = context.batchId;
+  if (context.semesterId) mappingInput.semesterId = context.semesterId;
+  if (context.sectionId) mappingInput.sectionId = context.sectionId;
+  const mappingQuery = parseMappingQuery(mappingInput);
+  const timetableView = parseTimetableContext(searchParams).view;
+  const contextReady = hasCompleteClassContext(context);
 
-  if (configured) {
+  if (configured && contextReady) {
     try {
-      const needsAssignments = step === "allocate" || step === "review";
-      const needsTimetable = step === "timetable" || step === "review";
-
       const [list, timetableOptions, campusFacultyRows] = await Promise.all([
-        needsAssignments
-          ? listTeachingAssignments(mappingQuery)
-          : Promise.resolve({ items: [] as TeachingAssignmentRow[], total: 0 }),
-        needsTimetable
-          ? listTimetableAssignmentOptions()
-          : Promise.resolve({ assignments: [], masters: null }),
-        canManageClassTeacher && needsAssignments
-          ? listCampusAcademicsFaculty()
-          : Promise.resolve([]),
+        listTeachingAssignments(mappingQuery),
+        listTimetableAssignmentOptions(),
+        canManageClassTeacher ? listCampusAcademicsFaculty() : Promise.resolve([]),
       ]);
 
       assignmentItems = list.items;
@@ -79,19 +75,23 @@ export async function loadAcademicSchedulingWorkspace(
       assignments = timetableOptions.assignments;
       masters = timetableOptions.masters;
 
-      if (needsTimetable) {
-        const timetableQuery = parseTimetableQuery(searchParams);
-        const listEntries = await listTimetableEntries({
+      const timetableQuery = parseTimetableQuery(searchParams);
+      const [listEntries, weekRows] = await Promise.all([
+        listTimetableEntries({
           ...timetableQuery,
+          page: 1,
+          pageSize: MAX_PAGE_SIZE,
+          status: "ALL",
+          scheduleType: "ALL",
           sectionId: context.sectionId || undefined,
           programmeId: context.programmeId || undefined,
-          pageSize: 100,
-        });
-        timetableItems = listEntries.items;
-        week = await resolveManagerWeek(weekStart, {
+        }),
+        resolveManagerWeek(weekStart, {
           sectionId: context.sectionId || undefined,
-        });
-      }
+        }),
+      ]);
+      timetableItems = listEntries.items;
+      week = weekRows;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Academic scheduling could not be loaded.";
     }
@@ -113,6 +113,7 @@ export async function loadAcademicSchedulingWorkspace(
     masters,
     week,
     weekStart,
+    timetableView,
     loadError,
     labels: resolveContextLabels(context, options),
   };

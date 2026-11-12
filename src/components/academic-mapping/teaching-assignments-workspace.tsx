@@ -2,8 +2,10 @@
 
 import { useCallback, useMemo, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { SubjectAllocationGrid } from "@/components/academic-scheduling/subject-allocation-grid";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
 import { MappingCreateDialog } from "@/components/academic-mapping/mapping-create-dialog";
+import type { AcademicSchedulingContext } from "@/lib/academic-scheduling";
 import {
   DataTablePagination,
   DataTableSearch,
@@ -45,6 +47,7 @@ export function TeachingAssignmentsWorkspace({
   options,
   campusFaculty,
   embedded = false,
+  classContext,
 }: {
   basePath:
     | "/academics/admin/mappings"
@@ -82,6 +85,8 @@ export function TeachingAssignmentsWorkspace({
   campusFaculty: CampusFacultyOption[];
   /** Hide the standalone page chrome when rendered inside Academic Scheduling. */
   embedded?: boolean;
+  /** Class already chosen in Academic Scheduling. Hides repeated class selectors. */
+  classContext?: AcademicSchedulingContext;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -138,24 +143,39 @@ export function TeachingAssignmentsWorkspace({
     ? "Manage Subject Faculty and Class Teacher assignments for your campus. One active class teacher is enforced per section."
     : "Manage faculty assignments to subjects and classes within your assigned academic scope. Class Teacher assignment is Admin-only.";
 
+  if (embedded) {
+    return (
+      <div className="min-w-0 space-y-3 text-sm">
+        <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">
+          Subject & faculty allocation
+        </h2>
+        {loadError ? (
+          <p className="text-sm text-destructive" role="alert">
+            {loadError}
+          </p>
+        ) : null}
+        {!configured ? (
+          <p className="text-[13px] text-muted-foreground">Database is not configured.</p>
+        ) : classContext ? (
+          <SubjectAllocationGrid
+            context={classContext}
+            subjects={options.subjects}
+            faculty={options.faculty}
+            assignments={items}
+          />
+        ) : (
+          <p className="text-[13px] text-muted-foreground">Select a class to allocate faculty.</p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 text-sm">
-      {embedded ? (
-        <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
-          <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">
-            Subject & faculty allocation
-          </h2>
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            Assign faculty to subjects for the selected class. Timetable can only schedule from
-            these active assignments.
-          </p>
-        </div>
-      ) : (
-        <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Teaching Assignments</h1>
-          <p className="text-[13px] text-[var(--issm-muted)]">{pageDescription}</p>
-        </div>
-      )}
+      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Teaching Assignments</h1>
+        <p className="text-[13px] text-[var(--issm-muted)]">{pageDescription}</p>
+      </div>
 
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4" data-error-state>

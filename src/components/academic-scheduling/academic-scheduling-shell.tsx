@@ -8,6 +8,7 @@ import {
   schedulingHref,
   type AcademicSchedulingContext,
   type AcademicSchedulingStep,
+  type SchedulingStepState,
 } from "@/lib/academic-scheduling";
 import { cn } from "@/lib/utils";
 
@@ -16,11 +17,13 @@ export function AcademicSchedulingShell({
   step,
   context,
   contextLabels,
+  progress,
   children,
 }: {
   basePath: string;
   step: AcademicSchedulingStep;
   context: AcademicSchedulingContext;
+  progress: Record<AcademicSchedulingStep, SchedulingStepState>;
   contextLabels?: {
     programme?: string;
     academicYear?: string;
@@ -39,13 +42,16 @@ export function AcademicSchedulingShell({
     contextLabels?.section,
   ].filter(Boolean);
 
+  const stateLabel: Record<SchedulingStepState, string> = {
+    complete: "Complete",
+    incomplete: "Incomplete",
+    error: "Error",
+  };
+
   return (
-    <div className="space-y-4 text-sm">
+    <div className="min-w-0 max-w-full space-y-4 text-sm">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
         <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Academic Scheduling</h1>
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Select a class, allocate subject faculty, then schedule the timetable in one workspace.
-        </p>
         {crumbs.length > 0 ? (
           <p className="mt-1 truncate text-[12px] font-medium text-[var(--issm-navy)]">
             {crumbs.join(" · ")}
@@ -61,16 +67,20 @@ export function AcademicSchedulingShell({
           const href = locked
             ? schedulingHref(basePath, "class", context)
             : schedulingHref(basePath, id, context);
+          const state = progress[id];
           return (
             <Link
               key={id}
               href={href}
+              data-step={id}
+              data-step-state={state}
               aria-current={active ? "step" : undefined}
               className={cn(
-                "inline-flex h-8 items-center rounded-md border px-2.5 text-[12px] font-semibold",
+                "inline-flex h-8 max-w-full items-center rounded-md border px-2.5 text-[12px] font-semibold",
                 active
                   ? "border-[var(--issm-brand)] bg-[var(--issm-brand-soft)] text-[var(--issm-brand)]"
                   : "border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]",
+                state === "error" && "border-destructive text-destructive",
                 locked && "opacity-60",
               )}
             >
@@ -78,6 +88,7 @@ export function AcademicSchedulingShell({
                 {meta.index + 1}
               </span>
               {meta.short}
+              <span className="ml-1.5 font-medium">{stateLabel[state]}</span>
             </Link>
           );
         })}

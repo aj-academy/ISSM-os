@@ -94,3 +94,75 @@ export function resolveSchedulingStep(
   if (!hasCompleteClassContext(context)) return "class";
   return requested;
 }
+
+export type SchedulingStepState = "complete" | "incomplete" | "error";
+
+export function subjectsForSchedulingClass<
+  T extends { programmeId?: string; semesterId?: string | null },
+>(subjects: T[], context: Pick<AcademicSchedulingContext, "programmeId" | "semesterId">) {
+  return subjects.filter((row) => {
+    if (row.programmeId && row.programmeId !== context.programmeId) return false;
+    if (row.semesterId && row.semesterId !== context.semesterId) return false;
+    return true;
+  });
+}
+
+export function countAssignedSchedulingSubjects(
+  subjects: Array<{ id: string }>,
+  assignments: Array<{
+    assignmentType: string;
+    status: string;
+    subjectId: string | null;
+    sectionId?: string | null;
+  }>,
+  sectionId: string,
+) {
+  const assigned = new Set(
+    assignments
+      .filter(
+        (row) =>
+          row.assignmentType === "SUBJECT" &&
+          row.status === "ACTIVE" &&
+          Boolean(row.subjectId) &&
+          (!row.sectionId || row.sectionId === sectionId),
+      )
+      .map((row) => row.subjectId as string),
+  );
+  return subjects.filter((row) => assigned.has(row.id)).length;
+}
+
+export function deriveSchedulingProgress(input: {
+  contextComplete: boolean;
+  loadError: boolean;
+  subjectCount: number;
+  assignedSubjectCount: number;
+  timetableEntryCount: number;
+}): Record<AcademicSchedulingStep, SchedulingStepState> {
+  const classState: SchedulingStepState = input.contextComplete ? "complete" : "incomplete";
+  const allocateState: SchedulingStepState = !input.contextComplete
+    ? "incomplete"
+    : input.loadError
+      ? "error"
+      : input.subjectCount > 0 && input.assignedSubjectCount >= input.subjectCount
+        ? "complete"
+        : "incomplete";
+  const timetableState: SchedulingStepState = !input.contextComplete
+    ? "incomplete"
+    : input.loadError
+      ? "error"
+      : input.timetableEntryCount > 0
+        ? "complete"
+        : "incomplete";
+  const reviewState: SchedulingStepState =
+    input.contextComplete && input.loadError
+      ? "error"
+      : allocateState === "complete" && timetableState === "complete"
+        ? "complete"
+        : "incomplete";
+  return {
+    class: classState,
+    allocate: allocateState,
+    timetable: timetableState,
+    review: reviewState,
+  };
+}

@@ -87,8 +87,7 @@ export function ClassContextStep({
       <div>
         <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">Select class</h2>
         <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-          Choose programme, year, batch, semester and section once. This context stays for faculty
-          allocation and timetable.
+          Choose the class once. Allocation and timetable keep this selection.
         </p>
       </div>
 
