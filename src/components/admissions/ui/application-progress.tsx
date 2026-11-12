@@ -16,10 +16,12 @@ import { cn } from "@/lib/utils";
 export function AdmissionsApplicationProgress({
   stages,
   title = "Admission journey",
-  description = "Live stage progress from the canonical admissions workflow. Select a stage to open it.",
+  description,
   className,
   compact = false,
   interactive = false,
+  orientation = "horizontal",
+  onAfterSelect,
 }: {
   stages: LifecycleStage[];
   title?: string;
@@ -28,6 +30,8 @@ export function AdmissionsApplicationProgress({
   compact?: boolean;
   /** When true, clicking a stage updates ?tab= on the current route. */
   interactive?: boolean;
+  orientation?: "horizontal" | "vertical";
+  onAfterSelect?: () => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -42,11 +46,13 @@ export function AdmissionsApplicationProgress({
     params.set("tab", tabId);
     const qs = params.toString();
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    onAfterSelect?.();
   }
 
   const stepper = (
     <AdmissionsLifecycleStepper
       stages={stages}
+      orientation={orientation}
       onStageSelect={interactive ? onStageSelect : undefined}
     />
   );

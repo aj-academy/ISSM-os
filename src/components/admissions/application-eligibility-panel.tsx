@@ -93,10 +93,6 @@ export function ApplicationEligibilityPanel({
             <span className="font-semibold">Rejected:</span> {docs.requiredRejected}
           </p>
         </div>
-        <p className="text-xs text-[var(--issm-muted)]">
-          Document completeness informs review but does not automatically finalize eligibility.
-        </p>
-
         {!review && canReview ? (
           <form action={startAction}>
             <input type="hidden" name="institutionId" value={institutionId} />

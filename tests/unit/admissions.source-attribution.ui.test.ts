@@ -16,6 +16,8 @@ describe("admissions source attribution parity", () => {
   it("surfaces Source Attribution in Application Workspace before the journey", () => {
     expect(detail).toContain("SourceAttributionPanel");
     expect(detail).toContain("sourceAttribution");
+    expect(detail).toContain("summaryOnly");
+    expect(detail).toContain("View journey");
     expect(detailPage).toContain("getLeadByConvertedApplicationId");
     expect(detailPage).toContain("listIntakeReceiptsForLead");
     expect(detailPage).toContain("buildSourceAttributionView");
@@ -23,6 +25,8 @@ describe("admissions source attribution parity", () => {
     expect(panel).toContain("Enrollment Attribution");
     expect(panel).toContain("Additional sources");
     expect(panel).toContain("Source history");
+    expect(panel).toContain("View source details");
+    expect(panel).not.toMatch(/Primary acquisition source is first-valid/);
     expect(panel).not.toMatch(/Add source touchpoint|Add Touchpoint/);
   });
 
