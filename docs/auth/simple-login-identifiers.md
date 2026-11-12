@@ -1,0 +1,41 @@
+﻿# Simple login identifiers (username or email)
+
+**Branch:** `fix/simple-login-identifiers`
+**Status:** Code ready locally; DB migration **prepared but not applied**
+
+## Mechanism
+
+1. Supabase Auth continues to use **email + password**.
+2. Non-Global Super Admin login forms accept **email or short username**.
+3. Global Super Admin login UI remains **email-only**.
+4. Server `loginAction` resolves username to `users.email` with the privileged server client, then calls `signInWithPassword`.
+5. Unknown username, inactive account, ambiguous match, and bad password all return the same safe client message.
+6. Forgot-password remains **email-based**.
+7. Invitations remain email-based; usernames are assigned later by administrators after migration.
+
+## Migration
+
+`supabase/migrations/20261112110000_users_login_username.sql`
+
+Do **not** apply to Production or shared QA without explicit approval.
+
+Until this migration is applied and `login_username` values are assigned, username sign-in fails closed (generic auth error). Email sign-in continues to work.
+
+## Redacted identity inventory (local `.env.identities.local`)
+
+All entries inspected are synthetic `@issm.test` development / E2E identities — not Production staff accounts. Passwords were not read into the report and must not be overwritten.
+
+| Class | Example keys (redacted) | Recommended usernames (assign after migration; do not change passwords) |
+| --- | --- | --- |
+| Local DEV UI | `DEV_*_EMAIL` (`*-ui@issm.test`) | `acad-admin`, `acad-coord`, `acad-faculty`, `acad-student`, `adm-admin`, `adm-officer`, `plc-admin`, `plc-coord`, `plc-student`, `must-acad-*` variants |
+| Security / E2E | `SECURITY_E2E_*`, `E2E_*` | `sec-coord-a`, `sec-coord-b`, `sec-faculty-a`, `sec-faculty-b`, `sec-student-a`, `sec-student-b`, `sec-inactive` |
+| Global Super Admin | `DEV_GSA_EMAIL`, `SECURITY_E2E_GSA_EMAIL`, `E2E_*SUPER_ADMIN*` | **Do not assign short usernames.** Keep email-only login. Credentials unchanged. |
+
+Production staff accounts are out of scope for automatic assignment. Recommend owners pick short unique usernames manually after migration approval.
+
+## Non-goals (enforced)
+
+- No Production Auth writes
+- No password resets or weak passwords
+- No Global Super Admin credential changes
+- No automatic username assignment to live accounts

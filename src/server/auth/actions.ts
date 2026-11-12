@@ -12,6 +12,7 @@ import {
   resetPasswordSchema,
 } from "@/lib/validation/auth";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
+import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
@@ -70,13 +71,20 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) {
     return {
       ok: false,
-      message: "Enter a valid email and password.",
+      message: "Enter a valid email or username and password.",
     };
+  }
+
+  // Username → email happens only on the server. Failures share the generic message
+  // so callers cannot distinguish unknown usernames from bad passwords.
+  const email = await resolveLoginEmail(parsed.data.email);
+  if (!email) {
+    return safeAuthFailure();
   }
 
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
+    email,
     password: parsed.data.password,
   });
 
