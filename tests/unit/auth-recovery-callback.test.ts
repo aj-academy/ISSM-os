@@ -1,0 +1,103 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  isPasswordResetDestination,
+  recoveryFailurePath,
+} from "@/lib/auth/recovery-callback";
+import {
+  decidePostLoginLanding,
+  destinationForModuleRole,
+} from "@/lib/auth/post-login-landing";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Auth recovery callback fail-closed", () => {
+  const callback = read("src/app/auth/callback/route.ts");
+  const authActions = read("src/server/auth/actions.ts");
+  const vendorActions = read("src/server/auth/vendor-actions.ts");
+  const forgotForm = read("src/components/auth/forgot-password-form.tsx");
+  const resetForm = read("src/components/auth/reset-password-form.tsx");
+
+  it("routes failed or missing recovery exchange away from reset-password", () => {
+    expect(callback).toContain("exchangeCodeForSession");
+    expect(callback).toContain("recoveryFailurePath");
+    expect(callback).toContain("exchangeFailed");
+    expect(callback).toContain("missingCodeForReset");
+    expect(callback).toContain("cookiesToSet.length = 0");
+    expect(isPasswordResetDestination("/reset-password?module=PLACEMENTS")).toBe(true);
+    expect(isPasswordResetDestination("/academics/admin")).toBe(false);
+    expect(recoveryFailurePath("/reset-password?module=ADMISSIONS")).toBe(
+      "/forgot-password?error=recovery_link_invalid&module=ADMISSIONS",
+    );
+    expect(recoveryFailurePath("/reset-password?module=VENDOR")).toBe(
+      "/vendor/forgot-password?error=recovery_link_invalid",
+    );
+    expect(recoveryFailurePath("/academics/admin")).toBe(
+      "/forgot-password?error=recovery_link_invalid",
+    );
+  });
+
+  it("rejects open-redirect style next values before recovery routing", () => {
+    expect(callback).toContain('value.startsWith("//")');
+    expect(callback).toContain("safeRedirectPath");
+    // Protocol-relative and absolute next values must collapse to "/" then generic forgot path.
+    expect(recoveryFailurePath("//evil.example/phish")).toBe(
+      "/forgot-password?error=recovery_link_invalid",
+    );
+  });
+
+  it("gates password update on a recovery session and handles preview URL failures safely", () => {
+    expect(authActions).toContain("auth.getUser()");
+    expect(authActions).toContain("This reset link is invalid or has expired");
+    expect(authActions).toContain("Password reset is temporarily unavailable for this environment");
+    expect(vendorActions).toContain("Password reset is temporarily unavailable for this environment");
+    expect(forgotForm).toContain("recovery_link_invalid");
+    expect(resetForm).toContain("Request a new reset link");
+  });
+
+  it("never logs recovery tokens or full callback URLs", () => {
+    expect(callback).not.toMatch(/logger\.(info|warn|error|debug)\([^)]*code/);
+    expect(callback).not.toMatch(/console\.(log|info|warn|error)/);
+    expect(authActions).not.toMatch(/redirectTo.*logger/);
+  });
+});
+
+// Vendor invite fail-closed assertions from PR #334 intentionally omitted here —
+// this branch ports recovery/reset hardenings only. Merge/rebase PR #334 invite
+// changes before Production if those membership semantics are required.
+
+describe("Post-reset multi-role and unauthorized routing still apply", () => {
+  it("routes multi-module users to the gateway and ignores unauthorized deep links", () => {
+    const multi = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS", "ADMISSIONS"],
+      destinations: [
+        destinationForModuleRole("ACADEMICS", "FACULTY"),
+        destinationForModuleRole("ADMISSIONS", "MODULE_ADMIN"),
+      ],
+      nextPath: null,
+      entryModule: "SMART",
+    });
+    expect(multi).toEqual({
+      kind: "redirect",
+      path: "/",
+      reason: "multi-module-chooser",
+    });
+
+    const unauthorized = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS"],
+      destinations: [destinationForModuleRole("ACADEMICS", "FACULTY")],
+      nextPath: "/placements/dashboard",
+      entryModule: "SMART",
+    });
+    expect(unauthorized.kind).toBe("redirect");
+    if (unauthorized.kind === "redirect") {
+      expect(unauthorized.path).not.toMatch(/^\/placements\//);
+      expect(unauthorized.path).toBe("/academics/faculty");
+    }
+  });
+});

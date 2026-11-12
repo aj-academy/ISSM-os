@@ -20,6 +20,9 @@ describe("login identifier classification", () => {
     expect(classifyLoginIdentifier("ab")).toEqual({ ok: false });
     expect(classifyLoginIdentifier("bad name")).toEqual({ ok: false });
     expect(classifyLoginIdentifier("@nouser")).toEqual({ ok: false });
+    expect(classifyLoginIdentifier("admin")).toEqual({ ok: false });
+    expect(classifyLoginIdentifier("gsa")).toEqual({ ok: false });
+    expect(classifyLoginIdentifier("super_admin")).toEqual({ ok: false });
   });
 
   it("keeps loginSchema compatible with email or username", () => {

@@ -24,10 +24,12 @@ export async function resolveLoginEmail(rawIdentifier: string): Promise<string |
     return null;
   }
 
+  // Privileged server lookup only. Never return the resolved email to the browser;
+  // callers use it solely for signInWithPassword and then emit a generic failure.
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("users")
-    .select("email, status, login_username")
+    .select("email")
     .eq("login_username", classified.value)
     .eq("status", "ACTIVE")
     .limit(2);

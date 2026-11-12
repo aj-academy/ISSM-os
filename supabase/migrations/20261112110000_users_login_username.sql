@@ -1,6 +1,8 @@
 -- Optional short login usernames for non-email sign-in.
 -- Prepared locally only — do not apply to Production/QA without separate approval.
 -- Supabase Auth continues to authenticate with email; username resolves server-side.
+-- Intentionally NO SECURITY DEFINER RPC and NO public username→email function.
+-- Lookup is performed only by the application privileged server client.
 
 begin;
 
@@ -30,10 +32,34 @@ alter table public.users
     or (
       login_username = lower(login_username)
       and login_username ~ '^[a-z0-9][a-z0-9._-]{2,31}$'
+      and login_username not in (
+        'admin',
+        'administrator',
+        'root',
+        'system',
+        'support',
+        'security',
+        'superadmin',
+        'super_admin',
+        'globaladmin',
+        'global_admin',
+        'gsa',
+        'sa',
+        'null',
+        'undefined',
+        'api',
+        'auth',
+        'login',
+        'logout',
+        'help',
+        'owner'
+      )
     )
   );
 
--- Global uniqueness in the authentication namespace.
+-- Global uniqueness in the authentication namespace (not per-institution).
+-- Login identifiers must not collide across tenants; post-login authz still enforces
+-- institution and campus isolation.
 create unique index if not exists users_login_username_uidx
   on public.users (login_username)
   where login_username is not null;

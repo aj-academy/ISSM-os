@@ -121,8 +121,20 @@ export async function vendorForgotPasswordAction(formData: FormData): Promise<Ac
     return { ok: false, message: "Enter a valid email address." };
   }
 
+  let redirectOrigin: string;
+  try {
+    redirectOrigin = resolveAppUrl();
+  } catch {
+    logger.warn("Vendor forgot password blocked: app URL unavailable for this environment");
+    return {
+      ok: false,
+      message:
+        "Password reset is temporarily unavailable for this environment. Contact your administrator.",
+    };
+  }
+
   const supabase = await createAuthenticatedServerClient();
-  const redirectTo = `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
+  const redirectTo = `${redirectOrigin}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo });
   if (error) {
     logger.warn("Vendor forgot password failed", { code: error.code ?? null });

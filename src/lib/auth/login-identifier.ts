@@ -6,6 +6,30 @@
 const USERNAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Reserved short identifiers that must never be assignable or accepted at login. */
+const RESERVED_USERNAMES = new Set([
+  "admin",
+  "administrator",
+  "root",
+  "system",
+  "support",
+  "security",
+  "superadmin",
+  "super_admin",
+  "globaladmin",
+  "global_admin",
+  "gsa",
+  "sa",
+  "null",
+  "undefined",
+  "api",
+  "auth",
+  "login",
+  "logout",
+  "help",
+  "owner",
+]);
+
 export type LoginIdentifierKind = "email" | "username";
 
 export function normalizeLoginIdentifier(raw: string): string {
@@ -16,8 +40,12 @@ export function looksLikeEmail(identifier: string): boolean {
   return identifier.includes("@");
 }
 
+export function isReservedUsername(identifier: string): boolean {
+  return RESERVED_USERNAMES.has(identifier.trim().toLowerCase());
+}
+
 export function isValidUsernameShape(identifier: string): boolean {
-  return USERNAME_RE.test(identifier);
+  return USERNAME_RE.test(identifier) && !isReservedUsername(identifier);
 }
 
 export function isValidEmailShape(identifier: string): boolean {

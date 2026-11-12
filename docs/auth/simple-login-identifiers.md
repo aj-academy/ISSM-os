@@ -39,3 +39,21 @@ Production staff accounts are out of scope for automatic assignment. Recommend o
 - No password resets or weak passwords
 - No Global Super Admin credential changes
 - No automatic username assignment to live accounts
+
+## Security notes
+
+- No public/SECURITY DEFINER username→email RPC; resolve uses the privileged server client only.
+- Unique index is global (auth namespace); tenant/campus isolation remains post-login authz.
+- Reserved usernames (`admin`, `gsa`, `root`, …) rejected in app validation and DB check.
+- Global Super Admin login UI and server action reject username identifiers.
+- Auth failure messages stay generic; forgot-password remains email-only.
+- PR #334 recovery-callback / password-reset hardenings are included on overlapping auth files.
+  Vendor invite fail-closed changes from PR #334 are **not** fully merged; rebase/merge before Production if required.
+
+## Safe deployment sequence
+
+1. Approve and apply `20261112110000_users_login_username.sql` to QA only.
+2. Controlled QA assignment of `login_username` for synthetic non-GSA accounts (no password changes).
+3. QA username login + email login + forgot-password + invitation regression.
+4. Production recovery / change approval, then migrate Production.
+5. Assign Production staff usernames manually; never auto-overwrite passwords.
