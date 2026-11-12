@@ -101,8 +101,14 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await expect(page).toHaveURL(/sectionId=/);
     const timetable = page.locator("[data-timetable-context='locked']");
     await expect(timetable).toBeVisible();
-    await expect(timetable.locator("select")).toHaveCount(0);
+    await expect(timetable.getByText("Programme", { exact: true })).toHaveCount(0);
+    await expect(page.locator("[data-weekly-draft-grid]")).toBeVisible();
     await expect(page.getByRole("button", { name: "View Timetable" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);
+
+    await expect(page.getByRole("button", { name: "Validate changes" })).toBeVisible();
+    await page.getByRole("button", { name: "Validate changes" }).click();
+    await expect(page.getByText("No unsaved periods to validate.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);
 
     const scrollport = page.locator(".issm-timetable-scroll").first();

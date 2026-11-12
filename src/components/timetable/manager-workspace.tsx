@@ -6,6 +6,7 @@ import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { TimetableCreateForm, TimetableEditForm } from "@/components/timetable/timetable-form";
 import { ExceptionForms, PublishArchiveButtons } from "@/components/timetable/timetable-actions";
 import { WeekCalendarGrid } from "@/components/timetable/week-calendar-grid";
+import { WeeklyDraftEditor } from "@/components/timetable/weekly-draft-editor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PERIOD_MINUTES, addMinutesToTime } from "@/lib/timetable/periods";
@@ -305,7 +306,7 @@ export function TimetableManagerWorkspace({
           <CardDescription>{description}</CardDescription>
           {lockClassContext ? (
             <p className="text-[12px] text-[var(--issm-muted)]">
-              Click an empty cell to save one draft period. The selected class stays in place. Each save is checked for conflicts, and a published class is not replaced.
+              Place several periods on the weekly grid, validate them, then save the draft together. A conflict saves nothing. Published classes are not replaced.
             </p>
           ) : null}
         </CardHeader>
@@ -495,6 +496,15 @@ export function TimetableManagerWorkspace({
             </div>
           ) : null}
 
+          {lockClassContext && view === "week" && appliedSectionId ? (
+            <WeeklyDraftEditor
+              sectionId={appliedSectionId}
+              weekStart={weekStart ?? shiftWeek(null, 0)}
+              assignments={assignments}
+              entries={items}
+            />
+          ) : null}
+
           {view === "month" ? (
             <div className="issm-timetable-scroll space-y-2">
               <p className="text-[14px] font-semibold">{month.label}</p>
@@ -552,7 +562,7 @@ export function TimetableManagerWorkspace({
                 weekStart={weekStart}
                 days={view === "day" ? [selectedDay] : [1, 2, 3, 4, 5, 6]}
                 onEmptySlot={
-                  contextActive
+                  contextActive && !lockClassContext
                     ? ({ weekday, startTime, endTime, date }) => {
                         setSlotPrefill({ weekday, startTime, endTime, date });
                         setAddOpen(true);
