@@ -33,12 +33,17 @@ export type ResolvePostLoginLandingInput = {
 export async function resolvePostLoginLanding(
   input: ResolvePostLoginLandingInput,
 ): Promise<PostLoginLandingDecision> {
+  const entryModule = input.entryModule ?? "SMART";
   const isGsa = isGlobalSuperAdminRole(input.session.roles);
   const authorizedModules = isGsa
     ? [...OS_MODULES]
     : await listAuthorizedModules(input.session.user.id);
 
-  const destinations = await resolveDestinations(input.session, authorizedModules);
+  const destinations = await resolveDestinations(
+    input.session,
+    authorizedModules,
+    entryModule,
+  );
   const nextPath = safeAppPath(String(input.nextRaw || ""), "") || null;
 
   return decidePostLoginLanding({
@@ -46,15 +51,21 @@ export async function resolvePostLoginLanding(
     authorizedModules,
     destinations,
     nextPath,
-    entryModule: input.entryModule ?? "SMART",
+    entryModule,
   });
 }
 
 async function resolveDestinations(
   session: SessionUser,
   authorizedModules: OsModule[],
+  entryModule: OsModule | "GLOBAL" | "SMART" | null,
 ): Promise<LandingDestination[]> {
-  const modules = OS_MODULES.filter((moduleCode) => authorizedModules.includes(moduleCode));
+  let modules = OS_MODULES.filter((moduleCode) => authorizedModules.includes(moduleCode));
+  // Module login pages only need that module's destination; deep-links use
+  // authorizedModules without expanding every other module's role probes.
+  if (entryModule && entryModule !== "SMART" && entryModule !== "GLOBAL") {
+    modules = modules.filter((moduleCode) => moduleCode === entryModule);
+  }
   const resolved = await Promise.all(
     modules.map(async (moduleCode) => {
       const held = await collectHeldLoginRoles(session, moduleCode);
@@ -72,12 +83,15 @@ async function collectHeldLoginRoles(
   const held = new Set<string>();
 
   if (moduleCode === "ADMISSIONS") {
-    // One membership read covers all ACTIVE staff roles (including non-catalogue).
-    for (const role of await listActiveAdmissionsStaffRoles(session.user.id)) {
+    // Membership + MODULE_ADMIN grant in parallel (MODULE_ADMIN is grant-backed).
+    const [staffRoles, isModuleAdmin] = await Promise.all([
+      listActiveAdmissionsStaffRoles(session.user.id),
+      userHasRequestedModuleRole(session, "ADMISSIONS", "MODULE_ADMIN"),
+    ]);
+    for (const role of staffRoles) {
       held.add(role);
     }
-    // MODULE_ADMIN is grant-backed, not membership-backed.
-    if (await userHasRequestedModuleRole(session, "ADMISSIONS", "MODULE_ADMIN")) {
+    if (isModuleAdmin) {
       held.add("MODULE_ADMIN");
     }
     return held;

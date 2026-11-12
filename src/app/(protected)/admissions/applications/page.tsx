@@ -1,5 +1,7 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
+import { ApplicationsAnalyticsPanel } from "@/components/admissions/applications-analytics-panel";
+import type { ApplicationsOperationsAnalyticsViewModel } from "@/components/admissions/applications-ops-analytics-view";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
@@ -21,10 +23,7 @@ import {
   listActiveOfferingUniversityOptions,
   listAwardingUniversities,
 } from "@/server/services/admissions/awarding-universities";
-import {
-  applicationsScopeLabel,
-  getApplicationsOperationsAnalytics,
-} from "@/server/services/admissions/business-journey-analytics";
+import { applicationsScopeLabel } from "@/server/services/admissions/business-journey-analytics";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
@@ -99,19 +98,19 @@ export default async function AdmissionsApplicationsPage({
     updated_by: string | null;
   }> = [];
   let programmes: Array<{ id: string; code: string; name: string }> = [];
-  let analytics: Awaited<ReturnType<typeof getApplicationsOperationsAnalytics>> | null = null;
   let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
   let awardingUniversities: Array<{ id: string; name: string; code: string }> = [];
   let campusLabel = "";
   let timeZone: string | null = null;
+  let drillJourney: ApplicationsOperationsAnalyticsViewModel | null = null;
 
-  if (configured) {
-    try {
-      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
-    } catch {
-      timeZone = null;
-    }
-  }
+  const scope = {
+    cycleId: query.cycleId || undefined,
+    programmeId: query.programmeId || undefined,
+    offeringId: query.offeringId || undefined,
+    intakeId: query.intakeId || undefined,
+    awardingUniversityId: query.awardingUniversityId || undefined,
+  };
 
   if (configured) {
     try {
@@ -119,16 +118,14 @@ export default async function AdmissionsApplicationsPage({
       const institutionId = ctx.session.user.institution_id;
       const commandFilters = parseCommandCenterFilters(params);
       const suppressions = commandCenterListSuppressions(commandFilters);
-      const drill = isCommandCenterFilterEmpty(commandFilters)
-        ? null
-        : await commandCenterDrillDownForParams(params);
-      const scope = {
-        cycleId: query.cycleId || undefined,
-        programmeId: query.programmeId || undefined,
-        offeringId: query.offeringId || undefined,
-        intakeId: query.intakeId || undefined,
-        awardingUniversityId: query.awardingUniversityId || undefined,
-      };
+      const needsDrill = !isCommandCenterFilterEmpty(commandFilters);
+
+      // Resolve drill once when advanced Command Center filters are present.
+      const drill = needsDrill ? await commandCenterDrillDownForParams(params) : null;
+      if (drill) drillJourney = drill.journey;
+
+      // Critical path: paginated list + filter chrome only.
+      // Journey analytics + per-row snapshots load after paint (client actions).
       const [
         apps,
         offerings,
@@ -136,62 +133,64 @@ export default async function AdmissionsApplicationsPage({
         intakeRows,
         programmeRows,
         applicantRows,
-        opsAnalytics,
         offeringUnivRows,
         awardingUnivRows,
-      ] =
-        await Promise.all([
-          listApplications(
-            query,
-            drill
-              ? {
-                  applicationIds: drill.applicationIds,
-                  suppressProgramme: suppressions.applicationProgramme,
-                  suppressCycle: suppressions.applicationCycle,
-                  suppressStatus: suppressions.applicationStatus,
-                }
-              : null,
-          ),
-          listOpenOfferingsForApplications(),
-          supabase
-            .from("admission_cycles")
-            .select("*")
-            .eq("institution_id", institutionId)
-            .neq("status", "ARCHIVED")
-            .order("starts_on", { ascending: false }),
-          supabase
-            .from("admission_intakes")
-            .select("*")
-            .eq("institution_id", institutionId)
-            .neq("status", "ARCHIVED")
-            .order("starts_on", { ascending: false }),
-          supabase
-            .from("programmes")
-            .select("id, code, name")
-            .eq("institution_id", institutionId)
-            .eq("status", "ACTIVE")
-            .order("code"),
-          applicantSearch
-            ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
-            : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
-          getApplicationsOperationsAnalytics(scope).catch(() => null),
-          listActiveOfferingUniversityOptions(),
-          listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
-        ]);
+        campus,
+        tz,
+      ] = await Promise.all([
+        listApplications(
+          query,
+          drill
+            ? {
+                applicationIds: drill.applicationIds,
+                suppressProgramme: suppressions.applicationProgramme,
+                suppressCycle: suppressions.applicationCycle,
+                suppressStatus: suppressions.applicationStatus,
+              }
+            : null,
+        ),
+        listOpenOfferingsForApplications(),
+        supabase
+          .from("admission_cycles")
+          .select("*")
+          .eq("institution_id", institutionId)
+          .neq("status", "ARCHIVED")
+          .order("starts_on", { ascending: false }),
+        supabase
+          .from("admission_intakes")
+          .select("*")
+          .eq("institution_id", institutionId)
+          .neq("status", "ARCHIVED")
+          .order("starts_on", { ascending: false }),
+        supabase
+          .from("programmes")
+          .select("id, code, name")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .order("code"),
+        applicantSearch
+          ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
+          : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
+        listActiveOfferingUniversityOptions(),
+        listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
+        getOperationalCampus().catch(() => null),
+        getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
+      ]);
+
       applications = apps;
       openOfferings = offerings;
       cycles = (cycleRows.data ?? []) as typeof cycles;
       intakes = (intakeRows.data ?? []) as typeof intakes;
       programmes = (programmeRows.data ?? []) as typeof programmes;
       searchedApplicants = applicantRows.rows;
-      analytics = drill ? drill.journey : opsAnalytics;
       offeringUniversities = offeringUnivRows;
       awardingUniversities = awardingUnivRows.map((row) => ({
         id: row.id,
         name: row.name,
         code: row.code,
       }));
-      campusLabel = (await getOperationalCampus())?.name ?? "";
+      campusLabel = campus?.name ?? "";
+      timeZone = tz;
       if (cycleRows.error || intakeRows.error || programmeRows.error) {
         loadError = "Some filter options could not be loaded.";
       }
@@ -221,6 +220,16 @@ export default async function AdmissionsApplicationsPage({
     offeringName: selectedOffering?.label ?? null,
     intakeName: selectedIntake ? `${selectedIntake.code} — ${selectedIntake.name}` : null,
   });
+
+  // Client deferred load — must not block the Applications RSC soft-nav payload.
+  const analyticsSlot =
+    configured && !loadError ? (
+      <ApplicationsAnalyticsPanel
+        scope={scope}
+        preloaded={drillJourney}
+        awardingUniversityId={query.awardingUniversityId}
+      />
+    ) : null;
 
   return (
     <>
@@ -258,7 +267,8 @@ export default async function AdmissionsApplicationsPage({
         loadError={loadError}
         roleLabel={roleLabel}
         scopeLabel={scopeLabel}
-        analytics={analytics}
+        analytics={null}
+        analyticsSlot={analyticsSlot}
         initialMode={initialMode}
         timeZone={timeZone}
       />

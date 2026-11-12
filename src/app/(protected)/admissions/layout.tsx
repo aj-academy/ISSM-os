@@ -24,22 +24,20 @@ export const dynamic = "force-dynamic";
 export default async function AdmissionsLayout({ children }: { children: ReactNode }) {
   const fallback = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
-  const context = configured
-    ? await getAdmissionsDashboardContext().catch(() => null)
-    : null;
+
+  // Overlap institution chrome + module switcher reads after auth is cached.
+  const [context, modules] = configured
+    ? await Promise.all([
+        getAdmissionsDashboardContext().catch(() => null),
+        listAuthorizedModules(fallback.session.user.id).catch(() => []),
+      ])
+    : [null, [] as Awaited<ReturnType<typeof listAuthorizedModules>>];
+
   const ctx = context ?? fallback;
   const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback);
   const userName = ctx.session.user.full_name;
   const institutionLabel = context?.institutionName;
   const institutionShortName = context?.institutionShortName;
-
-  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
-  try {
-    modules = await listAuthorizedModules(ctx.session.user.id);
-  } catch {
-    modules = [];
-  }
-
   const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
 
   return (

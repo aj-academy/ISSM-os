@@ -1,9 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Filter, Inbox, Search } from "lucide-react";
+import {
+  ApplicationsOpsAnalyticsView,
+  type ApplicationsOperationsAnalyticsViewModel,
+} from "@/components/admissions/applications-ops-analytics-view";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,15 +19,12 @@ import {
   createManualApplicationIntakeAction,
   type AdmissionsIntakeActionResult,
 } from "@/server/actions/admissions-application-intake";
+import { enrichApplicationsJourneyAction } from "@/server/actions/admissions-applications-journey-enrich";
 import {
   ADMISSION_BUSINESS_ROUND_LABELS,
   ADMISSION_BUSINESS_ROUNDS,
   BUSINESS_ROUND_STATUS_FILTERS,
   type AdmissionBusinessRoundId,
-  type AdmissionsPopulationScope,
-  type BusinessFunnelStage,
-  type BusinessQueueStageKey,
-  type SeatCapacityHealth,
 } from "@/lib/admissions/business-journey";
 import {
   AdmissionsDataTable,
@@ -33,7 +34,6 @@ import {
   AdmissionsField,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
-  AdmissionsStatCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
   toneForApplicationStatus,
@@ -49,28 +49,6 @@ import {
   type AdmissionCycle,
   type AdmissionIntake,
 } from "@/types/admissions";
-
-/** Client-safe mirror of BusinessJourneyDashboardAnalytics (server module is server-only). */
-type ApplicationsOperationsAnalytics = {
-  overview: {
-    totalLeads: number;
-    applications: number;
-    inAdmissionRounds: number;
-    activeInJourney: number;
-    readyToConfirm: number;
-    confirmed: number;
-    conversionPercent: number | null;
-  };
-  seatHealth: SeatCapacityHealth;
-  scope: AdmissionsPopulationScope;
-  funnel: BusinessFunnelStage[];
-  processQueue: Array<{
-    key: BusinessQueueStageKey;
-    label: string;
-    value: number;
-    href: string;
-  }>;
-};
 
 const BASE = "/admissions/applications";
 
@@ -144,10 +122,6 @@ function formatDate(value: string | null, timeZone?: string | null) {
   return formatAdmissionDate(value, timeZone);
 }
 
-function formatPct(value: number | null | undefined) {
-  return value === null || value === undefined ? "—" : `${value}%`;
-}
-
 function contextualRowAction(row: AdmissionApplicationListItem) {
   if (row.status === "CANCELLED") return null;
   const roundId = row.business_round_id as AdmissionBusinessRoundId | null | undefined;
@@ -190,6 +164,7 @@ export function AdmissionsApplicationsWorkspace({
   roleLabel,
   scopeLabel,
   analytics,
+  analyticsSlot = null,
   initialMode = "list",
   timeZone = null,
 }: {
@@ -213,7 +188,9 @@ export function AdmissionsApplicationsWorkspace({
   loadError?: string;
   roleLabel: string;
   scopeLabel: string;
-  analytics?: ApplicationsOperationsAnalytics | null;
+  analytics?: ApplicationsOperationsAnalyticsViewModel | null;
+  /** Streamed analytics (Suspense). When set, replaces inline analytics blocks. */
+  analyticsSlot?: ReactNode;
   initialMode?: "list" | "new";
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
@@ -233,6 +210,53 @@ export function AdmissionsApplicationsWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const intakeRef = useRef<HTMLDivElement>(null);
+  const [listRows, setListRows] = useState(applications);
+
+  useEffect(() => {
+    setListRows(applications);
+  }, [applications]);
+
+  useEffect(() => {
+    const needsServerJourney =
+      filters.businessRound !== "ALL" ||
+      filters.reachedRound !== "ALL" ||
+      filters.roundStatus !== "ALL";
+    if (needsServerJourney || applications.length === 0) return;
+
+    let cancelled = false;
+    void (async () => {
+      const result = await enrichApplicationsJourneyAction(
+        applications.map((row) => ({
+          id: row.id,
+          status: row.status,
+          offeringId: row.admission_program_offering_id,
+        })),
+      );
+      if (cancelled || !result.ok) return;
+      const byId = new Map(result.rows.map((row) => [row.id, row]));
+      setListRows((prev) =>
+        prev.map((row) => {
+          const enrich = byId.get(row.id);
+          if (!enrich) return row;
+          return {
+            ...row,
+            business_round_label: enrich.business_round_label,
+            business_round_id: enrich.business_round_id,
+            business_next_action: enrich.business_next_action,
+            business_round_status: enrich.business_round_status,
+          };
+        }),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applications,
+    filters.businessRound,
+    filters.reachedRound,
+    filters.roundStatus,
+  ]);
 
   useEffect(() => {
     if (!intakeOpen) return;
@@ -402,10 +426,6 @@ export function AdmissionsApplicationsWorkspace({
   const filterBadgeCount = activeFilterChips.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const creating = mode === "new";
-  const overview = analytics?.overview;
-  const seatHealth = analytics?.seatHealth;
-  const funnel = analytics?.funnel ?? [];
-  const processQueue = analytics?.processQueue ?? [];
 
   return (
     <div className="max-w-full min-w-0 space-y-3 overflow-x-hidden">
@@ -646,117 +666,13 @@ export function AdmissionsApplicationsWorkspace({
         </div>
       ) : null}
 
-      {!creating && analytics ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-          <AdmissionsStatCard
-            label="Applications"
-            value={overview?.applications ?? 0}
-            tone="brand"
-            className="!py-2.5"
-          />
-          <AdmissionsStatCard
-            label="Active in journey"
-            value={overview?.activeInJourney ?? 0}
-            className="!py-2.5"
-          />
-          <AdmissionsStatCard
-            label="Confirmed"
-            value={overview?.confirmed ?? 0}
-            tone="success"
-            className="!py-2.5"
-          />
-          <AdmissionsStatCard
-            label="Capacity"
-            value={seatHealth?.seatCapacity ?? "—"}
-            hint={
-              filters.awardingUniversityId
-                ? `${seatHealth?.label ?? "Seat capacity"} · Offering-wide`
-                : seatHealth?.label
-            }
-            className="!py-2.5"
-          />
-          <AdmissionsStatCard
-            label="Remaining"
-            value={
-              seatHealth == null || seatHealth.seatCapacity == null
-                ? "—"
-                : seatHealth.overCapacity
-                  ? `Over by ${Math.max(0, seatHealth.confirmed - seatHealth.seatCapacity)}`
-                  : (seatHealth.remaining ?? 0)
-            }
-            hint={filters.awardingUniversityId ? "Offering-wide" : undefined}
-            tone={seatHealth?.overCapacity ? "danger" : "default"}
-            className="!py-2.5"
-          />
-          <AdmissionsStatCard
-            label="App → Confirmed %"
-            value={formatPct(overview?.conversionPercent)}
-            tone="brand"
-            className="!py-2.5"
-          />
-        </div>
-      ) : null}
+      {!creating && analyticsSlot ? analyticsSlot : null}
 
-      {!creating && funnel.length > 0 ? (
-        <AdmissionsSectionCard
-          title="Reached funnel"
-          description="Applicants who reached each round — click to filter by reached stage."
-        >
-          <ol className="m-0 flex w-full min-w-0 max-w-full gap-2 overflow-x-auto p-0 pb-1 max-[1024px]:[contain:inline-size]">
-            {funnel.map((stage, index) => (
-              <li key={stage.key} className="list-none min-w-[8.5rem] shrink-0 flex-1">
-                <Link
-                  href={stage.href}
-                  className="block h-full rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-2.5 py-2 no-underline transition hover:border-[var(--issm-brand)]/40"
-                >
-                  <p className="m-0 truncate text-[11px] font-semibold text-[var(--issm-ink)]">
-                    {stage.label}
-                  </p>
-                  <p className="m-0 mt-0.5 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
-                    {stage.count}
-                  </p>
-                  {index > 0 ? (
-                    <p className="m-0 mt-0.5 text-[10px] text-[var(--issm-muted)]">
-                      {formatPct(stage.conversionFromPrevious)} from prior
-                      {stage.dropOffFromPrevious != null
-                        ? ` · −${stage.dropOffFromPrevious} drop-off`
-                        : ""}
-                    </p>
-                  ) : (
-                    <p className="m-0 mt-0.5 text-[10px] text-[var(--issm-muted)]">
-                      Submitted applications
-                    </p>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ol>
-        </AdmissionsSectionCard>
-      ) : null}
-
-      {!creating && processQueue.length > 0 ? (
-        <AdmissionsSectionCard
-          title="Current workload"
-          description="Applications currently waiting in each business round."
-        >
-          <ul className="m-0 grid gap-1.5 p-0 sm:grid-cols-2 xl:grid-cols-4">
-            {processQueue.map((item) => (
-              <li key={item.key} className="list-none">
-                <Link
-                  href={item.href}
-                  className="flex items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] px-2.5 py-2 no-underline transition hover:border-[var(--issm-brand)]/40"
-                >
-                  <span className="truncate text-[12px] font-semibold text-[var(--issm-ink)]">
-                    {item.label}
-                  </span>
-                  <span className="tabular-nums text-[13px] font-bold text-[var(--issm-ink)]">
-                    {item.value}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </AdmissionsSectionCard>
+      {!creating && !analyticsSlot && analytics ? (
+        <ApplicationsOpsAnalyticsView
+          analytics={analytics}
+          awardingUniversityId={filters.awardingUniversityId}
+        />
       ) : null}
 
       {creating && canManageApplications ? (
@@ -1041,7 +957,7 @@ export function AdmissionsApplicationsWorkspace({
             title="Applications"
             description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
           >
-            {applications.length === 0 ? (
+            {listRows.length === 0 ? (
               <AdmissionsEmptyState
                 title="No applications match these filters"
                 description="Adjust filters or create a new application to get started."
@@ -1056,7 +972,7 @@ export function AdmissionsApplicationsWorkspace({
             ) : (
               <AdmissionsDataTable
                 stickyHeader
-                cards={applications.map((row) => {
+                cards={listRows.map((row) => {
                   const stage = {
                     currentStage: row.business_round_label ?? "—",
                     roundStatus: row.business_round_status ?? "—",
@@ -1134,7 +1050,7 @@ export function AdmissionsApplicationsWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {applications.map((row) => {
+                  {listRows.map((row) => {
                     const stage = {
                       currentStage: row.business_round_label ?? "—",
                       roundStatus: row.business_round_status ?? "—",

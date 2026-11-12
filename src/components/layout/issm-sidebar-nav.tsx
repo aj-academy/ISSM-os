@@ -142,10 +142,16 @@ export function IssmSidebarNav({
     }
     const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
     const pending = pendingHref === href;
+    // Heavy Admissions routes: skip hover prefetch so navigation does not race a
+    // second force-dynamic RSC render against an in-flight prefetch.
+    const disablePrefetch =
+      href.startsWith("/admissions/applications") ||
+      href.startsWith("/admissions/dashboard");
     return (
       <Link
         key={`${link.key}-${link.href}`}
         href={href}
+        prefetch={disablePrefetch ? false : undefined}
         className={cn(
           "issm-nav-btn",
           active && "issm-nav-btn-active",
