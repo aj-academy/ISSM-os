@@ -27,7 +27,15 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
     expect(callback).toContain("exchangeCodeForSession");
     expect(callback).toContain("response.cookies.set");
     expect(callback).toContain("cookiesToSet");
+    expect(callback).toContain("recoveryFailurePath");
+    expect(callback).toContain("@/lib/auth/recovery-callback");
     expect(callback).not.toContain("createAuthenticatedServerClient");
+  });
+
+  it("LOGIN-SESSION recovery exchange failures do not keep partial session cookies", () => {
+    expect(callback).toContain("cookiesToSet.length = 0");
+    expect(callback).toContain("exchangeFailed");
+    expect(read("src/lib/auth/recovery-callback.ts")).toContain("recovery_link_invalid");
   });
 
   it("LOGIN-SESSION custom app session timeout is not present", () => {

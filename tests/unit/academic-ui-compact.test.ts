@@ -13,6 +13,7 @@ describe("Academics strict compact UI contracts", () => {
   const masters = read("src/components/academic/academic-workspace.tsx");
   const pagination = read("src/components/academic/academic-pagination.tsx");
   const mappings = read("src/app/(protected)/academics/admin/mappings/page.tsx");
+  const scheduling = read("src/components/academic-scheduling/academic-scheduling-page.tsx");
   const pending = read("src/app/(protected)/academics/admin/pending-mappings/page.tsx");
   const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
   const facultyClasses = read("src/app/(protected)/faculty/classes/page.tsx");
@@ -99,8 +100,8 @@ describe("Academics strict compact UI contracts", () => {
   it("ACADEMIC-COMPACT-11 Admin operational pages consistent", () => {
     expect(people).toContain("issm-table-wrap");
     expect(masters).toContain("academic-table");
-    expect(mappings).toContain("TeachingAssignmentsWorkspace");
-    expect(mappings).toContain("listTeachingAssignments");
+    expect(scheduling).toContain("TeachingAssignmentsWorkspace");
+    expect(mappings).toContain("Compatibility redirect");
     expect(pending).toContain("academic-table");
     expect(pending).not.toContain("Imported students with pending placement");
   });

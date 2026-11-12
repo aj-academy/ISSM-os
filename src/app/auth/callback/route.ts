@@ -1,5 +1,9 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  isPasswordResetDestination,
+  recoveryFailurePath,
+} from "@/lib/auth/recovery-callback";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 
 function safeRedirectPath(value: string | null) {
@@ -24,8 +28,8 @@ export async function GET(request: NextRequest) {
   const url = request.nextUrl;
   const code = url.searchParams.get("code");
   const next = safeRedirectPath(url.searchParams.get("next"));
-  const redirectUrl = new URL(next, request.nextUrl.origin);
   const cookiesToSet: SessionCookie[] = [];
+  let exchangeSucceeded = false;
 
   if (code && isPublicSupabaseConfigured()) {
     const env = getPublicEnv();
@@ -47,9 +51,26 @@ export async function GET(request: NextRequest) {
         },
       },
     );
-    await supabase.auth.exchangeCodeForSession(code);
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) {
+      // Do not propagate partial/invalid session cookies after a failed exchange.
+      cookiesToSet.length = 0;
+      exchangeSucceeded = false;
+    } else {
+      exchangeSucceeded = true;
+    }
   }
 
+  const resetDestination = isPasswordResetDestination(next);
+  const exchangeFailed = Boolean(code) && !exchangeSucceeded;
+  const missingCodeForReset = !code && resetDestination;
+
+  if (exchangeFailed || missingCodeForReset) {
+    const failureUrl = new URL(recoveryFailurePath(next), request.nextUrl.origin);
+    return NextResponse.redirect(failureUrl);
+  }
+
+  const redirectUrl = new URL(next, request.nextUrl.origin);
   const response = NextResponse.redirect(redirectUrl);
   for (const { name, value, options } of cookiesToSet) {
     response.cookies.set(name, value, options);

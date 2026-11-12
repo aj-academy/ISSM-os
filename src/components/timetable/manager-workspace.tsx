@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { TimetableCreateForm, TimetableEditForm } from "@/components/timetable/timetable-form";
 import { ExceptionForms, PublishArchiveButtons } from "@/components/timetable/timetable-actions";
 import { WeekCalendarGrid } from "@/components/timetable/week-calendar-grid";
+import { WeeklyDraftEditor } from "@/components/timetable/weekly-draft-editor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PERIOD_MINUTES, addMinutesToTime } from "@/lib/timetable/periods";
@@ -66,6 +67,7 @@ export function TimetableManagerWorkspace({
   academicYears = [],
   specializations = [],
   description = "Choose Programme, Academic Year, and Section, then view or schedule classes on the calendar.",
+  lockClassContext = false,
 }: {
   basePath?: string;
   items: Array<TimetableEntry & { label?: TimetableClassLabel }>;
@@ -101,8 +103,11 @@ export function TimetableManagerWorkspace({
   academicYears?: Array<{ id: string; label: string }>;
   description?: string;
   specializations?: Array<{ id: string; label: string; programmeId?: string }>;
+  /** When true, Programme / Academic Year / Section are owned by the parent workspace. */
+  lockClassContext?: boolean;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [pendingNav, startTransition] = useTransition();
 
   // Draft filters (editable before Apply)
@@ -217,17 +222,23 @@ export function TimetableManagerWorkspace({
     sectionId?: string;
     view?: ViewMode;
   }) {
-    const params = new URLSearchParams();
+    // Preserve scheduling workspace params (step/batch/semester) when embedded.
+    const params = new URLSearchParams(searchParams.toString());
     const weekValue = next.week ?? weekStart;
     if (weekValue) params.set("week", weekValue);
+    else params.delete("week");
     const programme = next.programmeId ?? appliedProgrammeId;
     const academicYear = next.academicYearId ?? appliedAcademicYearId;
     const section = next.sectionId ?? appliedSectionId;
     const nextView = next.view ?? view;
     if (programme) params.set("programmeId", programme);
+    else params.delete("programmeId");
     if (academicYear) params.set("academicYearId", academicYear);
+    else params.delete("academicYearId");
     if (section) params.set("sectionId", section);
+    else params.delete("sectionId");
     if (nextView && nextView !== "week") params.set("view", nextView);
+    else params.delete("view");
     const qs = params.toString();
     return qs ? `${basePath}?${qs}` : basePath;
   }
@@ -285,14 +296,24 @@ export function TimetableManagerWorkspace({
       : null;
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Timetable</CardTitle>
+    <div
+      className="min-w-0 max-w-full space-y-4"
+      data-timetable-context={lockClassContext ? "locked" : "standalone"}
+    >
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader className={lockClassContext ? "space-y-1 p-4 pb-2" : undefined}>
+          <CardTitle className={lockClassContext ? "text-[16px]" : undefined}>Timetable</CardTitle>
           <CardDescription>{description}</CardDescription>
+          {lockClassContext ? (
+            <p className="text-[12px] text-[var(--issm-muted)]">
+              Place several periods on the weekly grid, validate them, then save the draft together. A conflict saves nothing. Published classes are not replaced.
+            </p>
+          ) : null}
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className={lockClassContext ? "space-y-3 p-4 pt-0" : "space-y-4"}>
           <div className="issm-stack">
+            {lockClassContext ? null : (
+              <>
             <label className="space-y-1 text-[12px] text-[var(--issm-muted)]">
               Programme
               <select
@@ -381,7 +402,9 @@ export function TimetableManagerWorkspace({
             <Button type="button" size="compact" variant="outline" disabled={pendingNav} onClick={clearContext}>
               Clear
             </Button>
-            <div className="flex gap-1">
+              </>
+            )}
+            <div className="flex flex-wrap gap-1">
               {(["day", "week", "month"] as const).map((mode) => (
                 <Button
                   key={mode}
@@ -399,7 +422,7 @@ export function TimetableManagerWorkspace({
                 </Button>
               ))}
             </div>
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               <Button
                 type="button"
                 size="compact"
@@ -439,13 +462,14 @@ export function TimetableManagerWorkspace({
             </div>
           </div>
 
-          {contextParts.length > 0 ? (
+          {!lockClassContext && contextParts.length > 0 ? (
             <p className="text-[13px] text-[var(--issm-muted)]">{contextParts.join(" · ")}</p>
-          ) : (
+          ) : null}
+          {!lockClassContext && contextParts.length === 0 ? (
             <p className="text-[13px] text-[var(--issm-muted)]">
               Select Programme → Academic Year → Section, then click View Timetable.
             </p>
-          )}
+          ) : null}
 
           {loadError ? (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px]">
@@ -472,8 +496,17 @@ export function TimetableManagerWorkspace({
             </div>
           ) : null}
 
+          {lockClassContext && view === "week" && appliedSectionId ? (
+            <WeeklyDraftEditor
+              sectionId={appliedSectionId}
+              weekStart={weekStart ?? shiftWeek(null, 0)}
+              assignments={assignments}
+              entries={items}
+            />
+          ) : null}
+
           {view === "month" ? (
-            <div className="space-y-2">
+            <div className="issm-timetable-scroll space-y-2">
               <p className="text-[14px] font-semibold">{month.label}</p>
               <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[var(--issm-muted)]">
                 {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label) => (

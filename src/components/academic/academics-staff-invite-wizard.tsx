@@ -287,8 +287,9 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                   />
                 </label>
                 <p className="text-muted-foreground">
-                  The person will set their own password using the invitation email when mail delivery
-                  is enabled. Administrators never set passwords.
+                  Supabase Auth will attempt to send a password-setup invitation to this email.
+                  Administrators never set passwords. Delivery depends on Auth SMTP configuration —
+                  this screen does not claim the message reached the inbox.
                 </p>
               </div>
             ) : null}
@@ -519,8 +520,9 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                   ))}
                 </section>
                 <p className="text-muted-foreground">
-                  Invitation created successfully will appear after confirm. Email delivery is prepared
-                  for later ISSM mail integration and is not claimed as sent now.
+                  Confirm creates the Academics grant and triggers a Supabase Auth invitation when the
+                  account is new. Optional welcome mail uses the app email provider separately and is
+                  never treated as Auth invite delivery proof.
                 </p>
               </div>
             ) : null}

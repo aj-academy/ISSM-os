@@ -64,6 +64,16 @@ describe("vendor directory professional UX contracts", () => {
     expect(source).not.toMatch(/generateLink\(\s*\{\s*type:\s*"recovery"/);
   });
 
+  it("keeps Vendor Portal inactive when Auth invite email fails", () => {
+    const source = readFileSync(
+      join(root, "src/server/services/admissions/vendor-users.ts"),
+      "utf8",
+    );
+    expect(source).toContain('inviteStatus === "FAILED" ? "INACTIVE" : "ACTIVE"');
+    expect(source).toContain("Vendor Portal access was not activated");
+    expect(source).toContain('invite_status ?? "") !== "FAILED"');
+  });
+
   it("normalizes Indian mobile for vendor directory storage", () => {
     expect(canonicalIntakeMobile("+91 98765 43210")).toBe("9876543210");
     expect(canonicalIntakeMobile("09876543210")).toBe("9876543210");
