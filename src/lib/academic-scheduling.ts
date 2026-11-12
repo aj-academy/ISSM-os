@@ -61,6 +61,24 @@ export function hasCompleteClassContext(context: AcademicSchedulingContext) {
   );
 }
 
+type SchedulingCohort = { id: string; programmeId: string; academicYearId?: string | null };
+
+/**
+ * Academic Setup stores a batch for each programme and academic year.
+ * Creating an academic year with a programme inserts that cohort.
+ * Scheduling can hide the batch field only when the match is exactly one row.
+ */
+export function batchesForSchedulingYear<T extends SchedulingCohort>(
+  batches: T[],
+  programmeId: string,
+  academicYearId: string,
+) {
+  if (!programmeId || !academicYearId) return [];
+  return batches.filter(
+    (row) => row.programmeId === programmeId && row.academicYearId === academicYearId,
+  );
+}
+
 export function schedulingHref(
   basePath: string,
   step: AcademicSchedulingStep,

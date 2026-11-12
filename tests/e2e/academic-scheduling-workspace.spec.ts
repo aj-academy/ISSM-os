@@ -32,6 +32,25 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     expect(overflow).toBeLessThanOrEqual(1);
   }
 
+  async function assertSelectorsDoNotOverlap(page: Page) {
+    const boxes = await page.locator("[data-class-context-grid] select").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom };
+      }),
+    );
+    expect(boxes.length).toBeGreaterThan(1);
+    for (let index = 0; index < boxes.length; index += 1) {
+      for (let other = index + 1; other < boxes.length; other += 1) {
+        const a = boxes[index]!;
+        const b = boxes[other]!;
+        const separated =
+          a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+        expect(separated).toBe(true);
+      }
+    }
+  }
+
   async function chooseSelect(page: Page, name: string) {
     const select = page
       .locator("label", { has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) })
@@ -51,7 +70,10 @@ test.describe("Academic Scheduling workspace acceptance", () => {
   async function selectClass(page: Page) {
     await chooseSelect(page, "Programme");
     await chooseSelect(page, "Academic year");
-    await chooseSelect(page, "Batch");
+    const batch = page.locator("label", { has: page.locator("span", { hasText: /^Batch$/ }) });
+    if ((await batch.count()) > 0) {
+      await chooseSelect(page, "Batch");
+    }
     await chooseSelect(page, "Semester");
     await chooseSelect(page, "Section");
     await page.getByRole("button", { name: "Continue to allocation" }).click();
@@ -65,6 +87,7 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Academic Scheduling" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Select class" })).toBeVisible();
+    await assertSelectorsDoNotOverlap(page);
     await selectClass(page);
 
     await expect(page.getByRole("heading", { name: "Subject & faculty allocation" })).toBeVisible();
@@ -78,14 +101,25 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await expect(page).toHaveURL(/sectionId=/);
     const timetable = page.locator("[data-timetable-context='locked']");
     await expect(timetable).toBeVisible();
-    await expect(timetable.locator("select")).toHaveCount(0);
+    await expect(timetable.getByText("Programme", { exact: true })).toHaveCount(0);
+    await expect(page.locator("[data-weekly-draft-grid]")).toBeVisible();
     await expect(page.getByRole("button", { name: "View Timetable" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);
 
-    const scrollport = page.locator(".issm-timetable-scroll").first();
+    await expect(page.getByRole("button", { name: "Validate changes" })).toBeVisible();
+    await page.getByRole("button", { name: "Validate changes" }).click();
+    await expect(page.getByText("No unsaved periods to validate.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);
+
+    const scrollport = page.locator("[data-weekly-draft-grid]").first();
     await expect(scrollport).toBeVisible();
     const overflowY = await scrollport.evaluate((node) => getComputedStyle(node).overflowY);
     expect(overflowY).toBe("clip");
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoPageOverflow(page);
+    await expect(page.locator("[data-weekly-draft-grid]")).toBeVisible();
+    if (desktop) await page.setViewportSize(desktop);
 
     await page.getByRole("link", { name: /Review summary/ }).click();
     await expect(page).toHaveURL(/step=review/, { timeout: 60_000 });
@@ -111,6 +145,18 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await page.goto(page.url());
     await expect(page.getByRole("heading", { name: "Review class schedule" })).toBeVisible();
     await assertNoPageOverflow(page);
+
+    for (const viewport of [
+      { width: 1366, height: 768 },
+      { width: 768, height: 1024 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/academics/admin/scheduling");
+      await expect(page.getByRole("heading", { name: "Select class" })).toBeVisible();
+      await assertSelectorsDoNotOverlap(page);
+      await assertNoPageOverflow(page);
+    }
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Open navigation" }).click();
