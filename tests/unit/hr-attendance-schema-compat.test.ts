@@ -50,6 +50,15 @@ describe("HR attendance schema compatibility (synthetic)", () => {
     expect(isHrSchemaCapabilityMissing(err)).toBe(true);
   });
 
+  it("does not treat unrelated PGRST204 column errors as schema-missing", () => {
+    const err = {
+      code: "PGRST204",
+      message: "Could not find the 'totally_unrelated_column' column of 'hr_attendance_import_batches'",
+    };
+    expect(isHrColumnMissing(err)).toBe(false);
+    expect(isHrSchemaCapabilityMissing(err)).toBe(false);
+  });
+
   it("B: foundation-only batch payload omits eSSL columns without changing punch fields", () => {
     const payload = buildImportBatchInsertPayload("FOUNDATION_ONLY", {
       institutionId: "inst-1",

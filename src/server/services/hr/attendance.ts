@@ -37,6 +37,7 @@ import {
   attachRawPunchExtractionMethod,
   buildImportBatchInsertPayload,
   esslBatchColumnsRequiredMessage,
+  hrFoundationSchemaRequiredMessage,
   isHrSchemaCapabilityMissing,
   probeHrAttendanceSchemaCapability,
 } from "@/server/services/hr/attendance-schema-compat";
@@ -457,7 +458,7 @@ export async function commitHrAttendanceCsv(input: {
   if (previewResult.status === "SCHEMA_NOT_APPLIED") {
     return {
       status: "SCHEMA_NOT_APPLIED",
-      message: previewResult.message ?? "HR schema is not applied.",
+      message: previewResult.message ?? hrFoundationSchemaRequiredMessage(),
       summary: previewResult.summary,
     };
   }
@@ -487,7 +488,7 @@ export async function commitHrAttendanceCsv(input: {
   if (schemaCapability === "ABSENT") {
     return {
       status: "SCHEMA_NOT_APPLIED",
-      message: "HR schema is not applied on this database.",
+      message: hrFoundationSchemaRequiredMessage(),
       summary,
     };
   }
@@ -531,7 +532,7 @@ export async function commitHrAttendanceCsv(input: {
       return {
         status: "SCHEMA_NOT_APPLIED",
         message: isHrRelationMissing(batchError)
-          ? "HR schema is not applied on this database."
+          ? hrFoundationSchemaRequiredMessage()
           : esslBatchColumnsRequiredMessage(),
         summary,
       };
@@ -789,7 +790,7 @@ export async function commitHrAttendanceCsv(input: {
         );
         return {
           status: "SCHEMA_NOT_APPLIED",
-          message: "HR schema is not applied on this database.",
+          message: hrFoundationSchemaRequiredMessage(),
           summary,
         };
       }
@@ -804,7 +805,7 @@ export async function commitHrAttendanceCsv(input: {
             );
             return {
               status: "SCHEMA_NOT_APPLIED",
-              message: "HR schema is not applied on this database.",
+              message: hrFoundationSchemaRequiredMessage(),
               summary,
             };
           } else if (

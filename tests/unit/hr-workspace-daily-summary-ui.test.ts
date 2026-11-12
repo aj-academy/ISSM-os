@@ -34,4 +34,10 @@ describe("HR workspace daily-summary browser acceptance contracts", () => {
     expect(workspace).toContain("raw-punch CSV and eSSL daily-summary CSV");
     expect(workspace).toContain("Confirm import");
   });
+
+  it("blocks confirm when preview reports SCHEMA_NOT_APPLIED", () => {
+    expect(workspace).toContain("previewSchemaStatus");
+    expect(workspace).toContain('previewSchemaStatus !== "SCHEMA_NOT_APPLIED"');
+    expect(workspace).toContain("Import commits stay blocked until the required HR/eSSL schema is applied.");
+  });
 });

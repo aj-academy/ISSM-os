@@ -43,7 +43,7 @@ export type HrAttendanceActionResult =
       history?: HrPunchHistoryItem[];
       schemaStatus?: string;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; schemaStatus?: string };
 
 function safeFail(error: unknown, context: string): HrAttendanceActionResult {
   const safe = toSafeClientError(error);

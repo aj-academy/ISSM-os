@@ -81,6 +81,7 @@ export function SuperAdminHrWorkspace({
   const [pendingCsvText, setPendingCsvText] = useState<string | null>(null);
   const [pendingFilename, setPendingFilename] = useState<string | null>(null);
   const [importNote, setImportNote] = useState<string | null>(null);
+  const [previewSchemaStatus, setPreviewSchemaStatus] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const [attQ, setAttQ] = useState("");
@@ -159,6 +160,7 @@ export function SuperAdminHrWorkspace({
 
   const canCommit =
     schemaStatus === "READY" &&
+    previewSchemaStatus !== "SCHEMA_NOT_APPLIED" &&
     Boolean(pendingCsvText) &&
     Boolean(summary && summary.importableRecords > 0);
 
@@ -232,6 +234,7 @@ export function SuperAdminHrWorkspace({
       setPreview(result.preview ?? null);
       setDailyPreview(result.dailyPreview ?? null);
       setSummary(result.summary ?? null);
+      setPreviewSchemaStatus(result.schemaStatus ?? null);
       setPreviewPage(1);
       setPreviewFlag("ALL");
       setPreviewState("ALL");
@@ -243,7 +246,8 @@ export function SuperAdminHrWorkspace({
       }
       setImportNote(
         result.schemaStatus === "SCHEMA_NOT_APPLIED"
-          ? result.message
+          ? result.message ??
+              "HR/eSSL attendance schema is not applied. Import writes are blocked; existing attendance history was not changed."
           : result.summary?.format === "DAILY_SUMMARY"
             ? "Daily-summary preview ready. Mapping-blocked rows are not importable until company→campus maps are approved. Vendor status is not payroll-authoritative."
             : "Preview ready. Confirm import only for authorized synthetic/test data. No Production writes.",
@@ -291,12 +295,17 @@ export function SuperAdminHrWorkspace({
         confirm: true,
       });
       setImportNote(result.message);
+      if (!result.ok && result.schemaStatus === "SCHEMA_NOT_APPLIED") {
+        setPreviewSchemaStatus("SCHEMA_NOT_APPLIED");
+        return;
+      }
       if (result.ok && result.schemaStatus === "COMMITTED") {
         setPreview(null);
         setDailyPreview(null);
         setSummary(null);
         setPendingCsvText(null);
         setPendingFilename(null);
+        setPreviewSchemaStatus(null);
         refreshAttendance(1);
       }
     });
@@ -450,6 +459,9 @@ export function SuperAdminHrWorkspace({
           Secure server-side validation for raw-punch CSV and eSSL daily-summary CSV (Punch Records).
           Vendor status is preserved for review and is never used directly for payroll. Do not import
           Production salary files or unverified personal exports.
+          {schemaStatus === "SCHEMA_NOT_APPLIED" || previewSchemaStatus === "SCHEMA_NOT_APPLIED"
+            ? " Import commits stay blocked until the required HR/eSSL schema is applied."
+            : null}
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <input
