@@ -13,13 +13,14 @@ function read(file: string) {
 }
 
 describe("E3 Teaching Assignments", () => {
-  it("renames navigation and page headings to Teaching Assignments", () => {
+  it("keeps Teaching Assignments workspace labels under Academic Scheduling nav", () => {
     const adminLinks = read("src/lib/navigation/academics-admin-links.ts");
     const coordinatorLinks = read("src/components/layout/app-nav-links.ts");
     const workspace = read("src/components/academic-mapping/teaching-assignments-workspace.tsx");
-    expect(adminLinks).toContain('label: "Teaching Assignments"');
-    expect(coordinatorLinks).toContain('label: "Teaching Assignments"');
+    expect(adminLinks).toContain('label: "Academic Scheduling"');
+    expect(coordinatorLinks).toContain('label: "Academic Scheduling"');
     expect(workspace).toContain("Teaching Assignments");
+    expect(workspace).toContain("Subject & faculty allocation");
     expect(adminLinks).not.toContain('label: "Faculty Mapping"');
   });
 
