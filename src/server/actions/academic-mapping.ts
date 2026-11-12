@@ -63,14 +63,28 @@ export async function progressEnrolmentAction(formData: FormData) {
 }
 
 export async function createAssignmentAction(formData: FormData) {
-  return run("Faculty assignment created.", ["/academics/admin/mappings", "/academics/coordinator/mappings"], () =>
-    createFacultyAssignment(formObject(formData), String(formData.get("institutionId") ?? "")),
+  return run(
+    "Faculty assignment created.",
+    [
+      "/academics/admin/mappings",
+      "/academics/coordinator/mappings",
+      "/academics/admin/scheduling",
+      "/academics/coordinator/scheduling",
+    ],
+    () => createFacultyAssignment(formObject(formData), String(formData.get("institutionId") ?? "")),
   );
 }
 
 export async function endAssignmentAction(formData: FormData) {
-  return run("Faculty assignment ended.", ["/academics/admin/mappings", "/academics/coordinator/mappings"], () =>
-    endFacultyAssignment(formObject(formData)),
+  return run(
+    "Faculty assignment ended.",
+    [
+      "/academics/admin/mappings",
+      "/academics/coordinator/mappings",
+      "/academics/admin/scheduling",
+      "/academics/coordinator/scheduling",
+    ],
+    () => endFacultyAssignment(formObject(formData)),
   );
 }
 
@@ -220,6 +234,8 @@ export async function assignSectionClassTeacherAction(formData: FormData): Promi
       ...SETUP_PATHS,
       "/academics/admin/mappings",
       "/academics/coordinator/mappings",
+      "/academics/admin/scheduling",
+      "/academics/coordinator/scheduling",
     ],
     () =>
       assignSectionClassTeacher({

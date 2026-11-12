@@ -89,11 +89,11 @@ export function WeekCalendarGrid({
   }, [weekStart]);
 
   return (
-    <div className="issm-table-scroll rounded-md border border-[var(--issm-line)]">
+    <div className="issm-table-scroll issm-timetable-scroll rounded-md border border-[var(--issm-line)]">
       <div
-        className="grid min-w-[720px]"
+        className={`grid ${days.length > 1 ? "min-w-[720px]" : "min-w-0"}`}
         style={{
-          gridTemplateColumns: `72px repeat(${days.length}, minmax(${days.length === 1 ? 220 : 120}px, 1fr))`,
+          gridTemplateColumns: `72px repeat(${days.length}, minmax(${days.length === 1 ? 0 : 120}px, 1fr))`,
         }}
       >
         <div className="sticky left-0 z-10 border-b border-[var(--issm-line)] bg-[#f7f8fb] px-2 py-2 text-[12px] font-semibold">

@@ -93,7 +93,7 @@ export default async function CoordinatorFacultyPage() {
         To assign subject faculty, open{" "}
         <Link
           className="font-semibold text-[var(--issm-navy)] underline-offset-2 hover:underline"
-          href="/academics/coordinator/mappings"
+          href="/academics/coordinator/scheduling?step=allocate"
         >
           Teaching Assignments
         </Link>

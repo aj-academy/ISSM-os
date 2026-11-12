@@ -954,6 +954,15 @@ body:has(.issm-shell-admissions) {
   overscroll-behavior-x: contain;
 }
 
+/* Timetable grid scrolls sideways only. overflow-y:clip keeps wheel events on the page. */
+.issm-timetable-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: clip;
+  overscroll-behavior-x: contain;
+}
+
 .issm-stack {
   display: flex;
   flex-wrap: wrap;
