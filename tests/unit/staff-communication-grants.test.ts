@@ -127,12 +127,51 @@ describe("staff communication grant precedence", () => {
     const leadOps = resolveStudentCommunicationCapabilities({ canManageLeadOps: true });
     expect(() => assertCanWriteCustomEmailContent(leadOps)).toThrow(AppError);
     expect(() => assertCanRunBulkEmailCampaigns(leadOps)).toThrow(AppError);
-    const custom = resolveStudentCommunicationCapabilities({
+    const counsellor = resolveStudentCommunicationCapabilities({
       canManageLeadOps: false,
+      isAdmissionsCounsellor: true,
+    });
+    expect(() => assertCanWriteCustomEmailContent(counsellor)).toThrow(AppError);
+    const customLeadOps = resolveStudentCommunicationCapabilities({
+      canManageLeadOps: true,
       overrides: [{ capability: "write_custom", allowed: true }],
     });
-    expect(custom.canWriteCustomEmailContent).toBe(true);
-    expect(custom.canRunBulkEmailCampaigns).toBe(false);
+    expect(customLeadOps.canWriteCustomEmailContent).toBe(true);
+    expect(() => assertCanWriteCustomEmailContent(customLeadOps)).not.toThrow();
+    const customCounsellor = resolveStudentCommunicationCapabilities({
+      canManageLeadOps: false,
+      isAdmissionsCounsellor: true,
+      overrides: [{ capability: "write_custom", allowed: true }],
+    });
+    expect(customCounsellor.canWriteCustomEmailContent).toBe(true);
+    expect(customCounsellor.canRunBulkEmailCampaigns).toBe(false);
+    const deniedOverride = resolveStudentCommunicationCapabilities({
+      canManageLeadOps: true,
+      overrides: [{ capability: "write_custom", allowed: false }],
+    });
+    expect(() => assertCanWriteCustomEmailContent(deniedOverride)).toThrow(AppError);
+  });
+
+  it("keeps grant rows institution-scoped and refuses cross-institution override application", () => {
+    const grants = read("src/server/services/admissions/communications/staff-communication-grants.ts");
+    const overrides = read(
+      "src/server/services/admissions/communications/staff-communication-overrides.ts",
+    );
+    expect(grants).toContain("ctx.session.user.institution_id");
+    expect(grants).toContain('.eq("institution_id", institutionId)');
+    expect(overrides).toContain('.eq("institution_id", institutionId)');
+    expect(overrides).toContain('.eq("staff_user_id", staffUserId)');
+    // Capability resolution itself is role/override only; institution isolation is
+    // enforced when loading/storing grants (session institution, never client-supplied).
+    const foreignGrant = resolveStudentCommunicationCapabilities({
+      canManageLeadOps: false,
+      isAdmissionsCounsellor: true,
+      // A grant minted for another institution must not be passed in by the client;
+      // empty/missing overrides leave custom content denied.
+      overrides: [],
+    });
+    expect(foreignGrant.canWriteCustomEmailContent).toBe(false);
+    expect(() => assertCanWriteCustomEmailContent(foreignGrant)).toThrow(AppError);
   });
 
   it("keeps official MET, interview, offer and fee templates behind a separate scope", () => {

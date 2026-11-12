@@ -24,28 +24,28 @@ describe("student communication permissions", () => {
     expect(() => assertCanSendStudentRecordEmail(caps)).toThrow(AppError);
   });
 
-  it("allows assigned counsellors to send templates and custom content but not schedule/bulk", () => {
+  it("allows assigned counsellors to send approved templates but not custom/schedule/bulk by default", () => {
     const caps = resolveStudentCommunicationCapabilities({
       canManageLeadOps: false,
       isAdmissionsCounsellor: true,
     });
     expect(caps.canSendStudentRecordEmail).toBe(true);
     expect(caps.canUseApprovedEmailTemplates).toBe(true);
-    expect(caps.canWriteCustomEmailContent).toBe(true);
+    expect(caps.canWriteCustomEmailContent).toBe(false);
     expect(caps.canScheduleStudentRecordEmail).toBe(false);
     expect(caps.canRunBulkEmailCampaigns).toBe(false);
-    expect(() => assertCanWriteCustomEmailContent(caps)).not.toThrow();
+    expect(() => assertCanWriteCustomEmailContent(caps)).toThrow(AppError);
   });
 
-  it("allows Lead Ops send, schedule and custom content but not bulk", () => {
+  it("allows Lead Ops send and schedule but keeps custom content and bulk deny-by-default", () => {
     const caps = resolveStudentCommunicationCapabilities({ canManageLeadOps: true });
     expect(caps.canSendStudentRecordEmail).toBe(true);
     expect(caps.canUseApprovedEmailTemplates).toBe(true);
     expect(caps.canScheduleStudentRecordEmail).toBe(true);
-    expect(caps.canWriteCustomEmailContent).toBe(true);
+    expect(caps.canWriteCustomEmailContent).toBe(false);
     expect(caps.canRunBulkEmailCampaigns).toBe(false);
     expect(caps.canSendSelectedStudentGroupEmail).toBe(false);
-    expect(() => assertCanWriteCustomEmailContent(caps)).not.toThrow();
+    expect(() => assertCanWriteCustomEmailContent(caps)).toThrow(AppError);
   });
 
   it("marks official offer and admission templates as restricted", () => {
