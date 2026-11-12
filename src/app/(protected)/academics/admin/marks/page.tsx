@@ -18,5 +18,12 @@ export default async function AdminMarksPage({
       ? (bucket as MarksBucket)
       : null;
 
-  return <MarksHubView {...data} bucket={normalized} />;
+  return (
+    <MarksHubView
+      {...data}
+      sheetRows={data.sheetRows}
+      demoPreview={data.demoPreview}
+      bucket={normalized}
+    />
+  );
 }

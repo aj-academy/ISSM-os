@@ -14,6 +14,8 @@ import {
   COORDINATOR_ASSESSMENTS_PATH,
   FACULTY_ASSESSMENTS_PATH,
 } from "@/lib/academic/assessment-ui";
+import { isLocalDemoRecordId, LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
+import { isMarksDemoId } from "@/lib/academic/marks-demo-fixtures";
 import {
   marksListDisplayLabel,
   marksListDisplayStatus,
@@ -93,11 +95,13 @@ export function MarksListView({
   items,
   configured,
   loadError,
+  demoPreview = false,
 }: {
   role: MarksWorkspaceRole;
   items: MarksEligibleAssessmentRow[];
   configured: boolean;
   loadError: string | null;
+  demoPreview?: boolean;
 }) {
   const [filter, setFilter] = useState<MarksFilter>("ALL");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -108,6 +112,13 @@ export function MarksListView({
   > | null>(null);
 
   function openMarks(id: string) {
+    if (isLocalDemoRecordId(id) || isMarksDemoId(id) || demoPreview) {
+      setOpenId(id);
+      setWorkspace(null);
+      setLoading(false);
+      setError("Demo rows are display-only. Marks mutations are blocked in local preview.");
+      return;
+    }
     setOpenId(id);
     setLoading(true);
     setError(null);
@@ -185,6 +196,15 @@ export function MarksListView({
           <Link href={marksReportsPath(role)}>Reports</Link>
         </Button>
       </div>
+      {demoPreview ? (
+        <div
+          role="status"
+          data-demo-banner="marks-workflow"
+          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-950"
+        >
+          {LOCAL_DEMO_BANNER}
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter marks by status">
         {FILTERS.map((chip) => {
           const active = filter === chip.key;

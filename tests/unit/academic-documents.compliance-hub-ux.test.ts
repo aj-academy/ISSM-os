@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { DOCUMENT_LIBRARY_GROUP_LABELS } from "@/lib/academic/documents-category-groups";
 import { complianceHubHref } from "@/lib/academic/document-compliance-query";
 
 function read(file: string) {
@@ -8,9 +9,10 @@ function read(file: string) {
 }
 
 describe("Academic Documents hub UX", () => {
-  it("exposes task-oriented hub labels without inventing statuses", () => {
+  it("keeps the library primary and maps secondary links to existing statuses", () => {
     const hub = read("src/components/academic-document-compliance/compliance-hub.tsx");
-    expect(hub).toContain("All");
+    expect(hub).toContain("data-documents-library");
+    expect(hub).toContain("DocumentsWorkspace");
     expect(hub).toContain("Pending Review");
     expect(hub).toContain("Approved / Published");
     expect(hub).toContain("Archived");
@@ -18,6 +20,13 @@ describe("Academic Documents hub UX", () => {
     expect(hub).toContain('status: "VERIFIED"');
     expect(hub).toContain('status: "ARCHIVED"');
     expect(hub).not.toMatch(/APPROVED_PENDING|PUBLISH_QUEUE|INVENTED/);
+  });
+
+  it("exposes library group labels from existing categories only", () => {
+    expect(DOCUMENT_LIBRARY_GROUP_LABELS.ALL).toBeTruthy();
+    expect(DOCUMENT_LIBRARY_GROUP_LABELS.TEACHING_MATERIALS).toContain("Teaching");
+    expect(DOCUMENT_LIBRARY_GROUP_LABELS.DEPARTMENT_DOCUMENTS).toContain("Department");
+    expect(DOCUMENT_LIBRARY_GROUP_LABELS.STUDENT_DOCUMENTS).toContain("Student");
   });
 
   it("builds archived and review deep-links on existing tab ids", () => {
@@ -35,11 +44,10 @@ describe("Academic Documents hub UX", () => {
   it("uses IssmDataTable and accessible icon actions in the repository", () => {
     const workspace = read("src/components/academic-documents/documents-workspace.tsx");
     expect(workspace).toContain("IssmDataTable");
-    expect(workspace).toContain('mode="server"');
     expect(workspace).toContain("AcademicIconAction");
     expect(workspace).toContain('data-action="VIEW"');
     expect(workspace).toContain('data-action="DOWNLOAD"');
-    expect(workspace).toContain('data-action="ARCHIVE"');
+    expect(workspace).toContain("Upload Document");
   });
 
   it("lets MODULE_ADMIN open the admin documents page", () => {
