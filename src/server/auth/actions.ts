@@ -157,12 +157,24 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
     return { ok: false, message: "Enter a valid email address." };
   }
 
+  let redirectOrigin: string;
+  try {
+    redirectOrigin = resolveAppUrl();
+  } catch {
+    logger.warn("Password reset blocked: app URL unavailable for this environment");
+    return {
+      ok: false,
+      message:
+        "Password reset is temporarily unavailable for this environment. Contact your administrator.",
+    };
+  }
+
   const supabase = await createAuthenticatedServerClient();
   const moduleRaw = String(formData.get("module") || "ACADEMICS").toUpperCase();
   const requestedModule =
     moduleRaw === "GLOBAL" ? "ACADEMICS" : (parseOsModule(moduleRaw) ?? "ACADEMICS");
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
+    redirectTo: `${redirectOrigin}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
   });
 
   if (error) {
@@ -202,6 +214,17 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
   }
 
   const supabase = await createAuthenticatedServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      ok: false,
+      message:
+        "This reset link is invalid or has expired. Request a new password reset and try again.",
+    };
+  }
+
   const { error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });
