@@ -120,6 +120,8 @@ describe("queueEmailDiagnosticJob", () => {
   it("rejects unauthorized callers", async () => {
     const { AppError } = await import("@/lib/errors/app-error");
     h.authzError = new AppError("FORBIDDEN", "You do not have access.");
+    const templatesBefore = h.client.db.tables.admission_communication_templates!.length;
+    const jobsBefore = h.client.db.tables.admission_communication_jobs!.length;
     const { queueEmailDiagnosticJob } = await import(
       "@/server/services/admissions/communications/email-diagnostics"
     );
@@ -130,9 +132,14 @@ describe("queueEmailDiagnosticJob", () => {
         confirmSend: true,
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(h.client.db.tables.admission_communication_templates).toHaveLength(templatesBefore);
+    expect(h.client.db.tables.admission_communication_jobs).toHaveLength(jobsBefore);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it("rejects non-allowlisted recipients and missing confirmation", async () => {
+    const templatesBefore = h.client.db.tables.admission_communication_templates!.length;
+    const jobsBefore = h.client.db.tables.admission_communication_jobs!.length;
     const { queueEmailDiagnosticJob } = await import(
       "@/server/services/admissions/communications/email-diagnostics"
     );
@@ -150,20 +157,52 @@ describe("queueEmailDiagnosticJob", () => {
         confirmSend: false,
       }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(h.client.db.tables.admission_communication_templates).toHaveLength(templatesBefore);
+    expect(h.client.db.tables.admission_communication_jobs).toHaveLength(jobsBefore);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
-  it("rejects template/subject tampering by fixing template code server-side", async () => {
+  it("ignores unrelated templates and seeds SMTP_LIVE_QA only after confirmSend", async () => {
     h.client.db.tables.admission_communication_templates![0]!.code = "OFFER_ISSUED";
-    const { queueEmailDiagnosticJob } = await import(
+    const unrelatedId = h.client.db.tables.admission_communication_templates![0]!.id;
+    const { getEmailDiagnosticsStatus, queueEmailDiagnosticJob } = await import(
       "@/server/services/admissions/communications/email-diagnostics"
     );
-    await expect(
-      queueEmailDiagnosticJob({
-        operationKey: OP_KEY,
-        recipientEmail: "admission@issm.in",
-        confirmSend: true,
+
+    const status = await getEmailDiagnosticsStatus();
+    expect(status.templateId).toBeNull();
+    expect(status.templateActive).toBe(false);
+    expect(h.client.db.tables.admission_communication_templates).toHaveLength(1);
+    expect(h.client.db.tables.admission_communication_templates![0]!.code).toBe("OFFER_ISSUED");
+    expect(h.audit).not.toHaveBeenCalled();
+
+    const result = await queueEmailDiagnosticJob({
+      operationKey: OP_KEY,
+      recipientEmail: "admission@issm.in",
+      confirmSend: true,
+    });
+
+    const templates = h.client.db.tables.admission_communication_templates!;
+    const diagnostic = templates.find((row) => row.code === ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE);
+    expect(diagnostic).toBeTruthy();
+    expect(diagnostic!.id).not.toBe(unrelatedId);
+    expect(templates.some((row) => row.id === unrelatedId && row.code === "OFFER_ISSUED")).toBe(true);
+    expect(result.created).toBe(true);
+    expect(result.job.template_id).toBe(diagnostic!.id);
+    expect(result.job.template_id).not.toBe(unrelatedId);
+    expect(result.job.trigger_source).toBe("DIAGNOSTIC");
+    expect(h.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "COMMUNICATION_DIAGNOSTIC_TEMPLATE_INSTALLED" }),
+    );
+    expect(h.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "COMMUNICATION_DIAGNOSTIC_QUEUED",
+        after: expect.objectContaining({
+          template_code: ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE,
+          template_id: diagnostic!.id,
+        }),
       }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    );
   });
 
   it("creates one DIAGNOSTIC job with max_attempts=1 and no lead/application", async () => {
