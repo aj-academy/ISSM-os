@@ -117,3 +117,44 @@ test("a near-miss integration ref is skipped on preview", () => {
 test("an empty ref is skipped", () => {
   assert.equal(exitCode({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "" }), 0);
 });
+
+test("auth email reliability preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability",
+    }),
+    0,
+  );
+});
+
+test("near-miss auth email reliability refs stay skipped", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability-extra",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email",
+    }),
+    0,
+  );
+});

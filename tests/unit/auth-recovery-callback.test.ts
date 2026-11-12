@@ -65,9 +65,26 @@ describe("Auth recovery callback fail-closed", () => {
   });
 });
 
-// Vendor invite fail-closed assertions from PR #334 intentionally omitted here —
-// this branch ports recovery/reset hardenings only. Merge/rebase PR #334 invite
-// changes before Production if those membership semantics are required.
+describe("Vendor invite email fail-closed membership", () => {
+  const vendorUsers = read("src/server/services/admissions/vendor-users.ts");
+  const vendorUi = read("src/components/admissions/vendors-admin-workspace.tsx");
+
+  it("does not activate Vendor Portal membership when invite email fails", () => {
+    expect(vendorUsers).toContain('inviteStatus === "FAILED" ? "INACTIVE" : "ACTIVE"');
+    expect(vendorUsers).toContain("Vendor Portal access was not activated");
+    expect(vendorUsers).toContain('String(membership.invite_status ?? "") !== "FAILED"');
+    expect(vendorUsers).toContain('status: "ACTIVE"');
+    expect(vendorUi).toContain("Invite email failed — Vendor Portal access not activated");
+    expect(vendorUi).not.toContain("Vendor account created, but invite email failed.");
+  });
+
+  it("allows resend for FAILED+INACTIVE and activates only after Auth SMTP success", () => {
+    expect(vendorUsers).toContain("Reactivate the login before resending an invite");
+    expect(vendorUsers).toContain('invite_status ?? "") !== "FAILED"');
+    expect(vendorUsers).toContain("membershipActive: inviteStatus !== \"FAILED\"");
+    expect(vendorUsers).toMatch(/identity\.delivery === "INVITE_SENT"[\s\S]*status: "ACTIVE"/);
+  });
+});
 
 describe("Post-reset multi-role and unauthorized routing still apply", () => {
   it("routes multi-module users to the gateway and ignores unauthorized deep links", () => {

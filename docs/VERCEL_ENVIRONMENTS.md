@@ -8,7 +8,9 @@
 | Preview deployments | **Selective** via `vercel.json` → `scripts/vercel-ignore-build.mjs` |
 | Vercel projects | **One** project for ISSM College OS |
 
-Ignored Build Step exits `1` (build) for `main`, `feature/issm-institutional-branding` (temporary branding acceptance), and `cursor/admissions-ui-ux-reconstruction-*`; all other branches exit `0` (skip). Do not broadly re-enable every feature preview.
+Ignored Build Step exits `1` (build) for `main`, `feature/issm-institutional-branding` (temporary branding acceptance), `cursor/admissions-ui-ux-reconstruction-*`, and Preview-only allowlists for `integration/pre-handover-mobile-pwa`, `fix/nextjs-security-oct2026`, and `fix/application-wide-auth-email-reliability` (PR #334 Auth email QA). All other branches exit `0` (skip). Do not broadly re-enable every feature preview.
+
+Preview env vars must target QA Supabase `wfjfqrhrvfxhtehipnwv` only. Never point Preview at Production `ulfpefapjpglqrqbmgxp`. On Preview, `resolveAppUrl()` refuses the Production hostname and fails closed when no safe deployment origin exists.
 
 Do not create separate Vercel projects per module.
 
