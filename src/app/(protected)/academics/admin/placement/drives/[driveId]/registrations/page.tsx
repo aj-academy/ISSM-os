@@ -25,6 +25,8 @@ export default async function PlacementRegistrationsPage({
     search: queryParams.search,
     driveId,
     filter: queryParams.filter,
+    sortKey: queryParams.sortKey,
+    sortDirection: queryParams.sortDirection,
   });
   const configured = isPublicSupabaseConfigured();
   let drive: Record<string, unknown> | null = null;
@@ -61,6 +63,7 @@ export default async function PlacementRegistrationsPage({
             pageSize={query.pageSize}
             search={query.search}
             filter={query.filter}
+            sort={query.sort}
             configured={configured}
             loadError={loadError}
           />

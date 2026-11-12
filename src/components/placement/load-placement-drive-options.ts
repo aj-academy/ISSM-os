@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PlacementContextOption } from "@/components/placement/placement-drive-context-bar";
 import { placementReadableLabel } from "@/lib/placement/display-label";
+import { parseDriveListQuery } from "@/lib/placement/drive-query";
 import { isPlacementUuid } from "@/lib/placement/operational-nav";
 import {
   listActivePlacementCompanyOptions,
@@ -31,13 +32,15 @@ export async function loadPlacementDriveOptions(companyId: string | null): Promi
   }
 
   try {
-    const list = await listPlacementDrives({
-      page: 1,
-      pageSize: 100,
-      search: "",
-      status: "ALL",
-      companyId,
-    });
+    const list = await listPlacementDrives(
+      parseDriveListQuery({
+        page: 1,
+        pageSize: 100,
+        search: "",
+        status: "ALL",
+        companyId,
+      }),
+    );
     const drives = (list.items as unknown as Record<string, unknown>[]).map((row) => ({
       id: String(row.id),
       label: driveOptionLabel(row),

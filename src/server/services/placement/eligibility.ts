@@ -351,7 +351,8 @@ export async function listPlacementEligibilityResults(driveId: string, query: El
     .eq("drive_id", drive.id)
     .eq("institution_id", session.user.institution_id)
     .eq("rule_version", rule.rule_version)
-    .order("student_id", { ascending: true })
+    .order(query.orderColumn, { ascending: query.ascending })
+    .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
 
   if (query.filter === "ELIGIBLE") {

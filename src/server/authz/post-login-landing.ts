@@ -12,11 +12,12 @@ import { loginRolesForModule } from "@/lib/auth/login-roles";
 import type { OsModule } from "@/lib/modules/catalog";
 import { OS_MODULES } from "@/lib/modules/catalog";
 import { safeAppPath } from "@/lib/modules/paths";
-import { userHasRequestedModuleRole } from "@/server/authz/login-role";
+import {
+  listActiveAdmissionsStaffRolesForUser,
+  userHasRequestedModuleRole,
+} from "@/server/authz/login-role";
 import { listAuthorizedModules } from "@/server/authz/modules";
 import type { SessionUser } from "@/server/authz/require-user";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { ADMISSIONS_STAFF_ROLES, type AdmissionsStaffRole } from "@/types/admissions";
 import { isGlobalSuperAdminRole } from "@/types/roles";
 
 export type ResolvePostLoginLandingInput = {
@@ -74,44 +75,28 @@ async function collectHeldLoginRoles(
 ): Promise<Set<string>> {
   const held = new Set<string>();
 
+  // Admissions: one membership select (cached) instead of per-role maybeSingle probes.
+  if (moduleCode === "ADMISSIONS") {
+    for (const option of loginRolesForModule(moduleCode)) {
+      if (option.code === "MODULE_ADMIN") {
+        if (await userHasRequestedModuleRole(session, moduleCode, option.code)) {
+          held.add(option.code);
+        }
+      }
+    }
+    for (const role of await listActiveAdmissionsStaffRolesForUser(session.user.id)) {
+      held.add(role);
+    }
+    return held;
+  }
+
   for (const option of loginRolesForModule(moduleCode)) {
     if (await userHasRequestedModuleRole(session, moduleCode, option.code)) {
       held.add(option.code);
     }
   }
 
-  // Admissions operational roles are membership-backed; ensure ACTIVE memberships
-  // are considered even when the login catalogue order differs.
-  if (moduleCode === "ADMISSIONS") {
-    for (const role of await listActiveAdmissionsStaffRoles(session.user.id)) {
-      held.add(role);
-    }
-  }
-
   return held;
-}
-
-async function listActiveAdmissionsStaffRoles(
-  userId: string,
-): Promise<AdmissionsStaffRole[]> {
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("admissions_staff_memberships")
-    .select("role_code")
-    .eq("user_id", userId)
-    .eq("status", "ACTIVE");
-
-  if (error || !data) return [];
-
-  const allowed = new Set<string>(ADMISSIONS_STAFF_ROLES);
-  const roles: AdmissionsStaffRole[] = [];
-  for (const row of data) {
-    const code = String(row.role_code ?? "");
-    if (allowed.has(code)) {
-      roles.push(code as AdmissionsStaffRole);
-    }
-  }
-  return roles;
 }
 
 /** Test helper: expose role pick without DB. */

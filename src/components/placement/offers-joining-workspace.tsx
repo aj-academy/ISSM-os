@@ -2,6 +2,8 @@
 
 import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { BriefcaseBusiness, CheckCircle2, Clock3, UserCheck, XCircle } from "lucide-react";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,11 +16,8 @@ import {
   PlacementSummaryStats,
 } from "@/components/placement/placement-ui";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
 } from "@/components/placement/placement-table";
 import {
   displayAcceptanceStatus,
@@ -200,6 +199,14 @@ export function OffersJoiningWorkspace({
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
+    }).sort((left, right) => {
+      const primary = left.full_name.localeCompare(right.full_name, "en", {
+        sensitivity: "base",
+        numeric: true,
+      });
+      if (primary !== 0) return primary;
+      if (left.final_selection_result_id === right.final_selection_result_id) return 0;
+      return left.final_selection_result_id < right.final_selection_result_id ? -1 : 1;
     });
   }, [
     rows,
@@ -213,6 +220,29 @@ export function OffersJoiningWorkspace({
     acceptFilter,
     joiningFilter,
   ]);
+
+  const boardColumns = useMemo<IssmDataTableColumn<PlacementOffersJoiningBoardRow>[]>(
+    () => [
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) => `${row.full_name} ${row.register_number} ${row.drive_title}`,
+      },
+      { key: "company", label: "Company", getValue: (row) => row.company_name },
+      { key: "role", label: "Role", getValue: (row) => row.hiring_role },
+      {
+        key: "campus",
+        label: "Campus",
+        getValue: (row) => `${row.campus ?? ""} ${row.specialization ?? ""}`,
+      },
+      { key: "final", label: "Final", sortable: false, getValue: () => "Cleared" },
+      { key: "offer", label: "Offer", getValue: (row) => displayOfferStatus(row) },
+      { key: "acceptance", label: "Acceptance", getValue: (row) => displayAcceptanceStatus(row) },
+      { key: "joining", label: "Joining", getValue: (row) => displayJoiningStatus(row) },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   const selected = useMemo(
     () => rows.find((row) => row.final_selection_result_id === selectedId) ?? null,
@@ -444,23 +474,17 @@ export function OffersJoiningWorkspace({
           description="Adjust filters or publish Final Results for Cleared students."
         />
       ) : (
-        <PlacementTable>
-          <thead>
-            <tr>
-              <th className={PLACEMENT_TH}>Student</th>
-              <th className={PLACEMENT_TH}>Company</th>
-              <th className={PLACEMENT_TH}>Role</th>
-              <th className={PLACEMENT_TH}>Campus</th>
-              <th className={PLACEMENT_TH}>Final</th>
-              <th className={PLACEMENT_TH}>Offer</th>
-              <th className={PLACEMENT_TH}>Acceptance</th>
-              <th className={PLACEMENT_TH}>Joining</th>
-              <th className={PLACEMENT_TH}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((row) => (
-              <tr key={row.final_selection_result_id} className={PLACEMENT_TR_BODY}>
+        <div className="issm-placements-directory">
+          <IssmDataTable
+            tableId="placement-offers-board"
+            rows={filtered}
+            columns={boardColumns}
+            getRowKey={(row) => row.final_selection_result_id}
+            emptyMessage="No candidates match"
+            searchPlaceholder="Search student…"
+            tableClassName="min-w-[960px]"
+            renderRow={(row) => (
+              <>
                 <td className={PLACEMENT_TD}>
                   <div className="font-medium text-[var(--staff-navy,#102A43)]">{row.full_name}</div>
                   <div className="text-xs text-[var(--staff-muted,#627D98)]">
@@ -489,10 +513,10 @@ export function OffersJoiningWorkspace({
                     Manage
                   </Button>
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </PlacementTable>
+              </>
+            )}
+          />
+        </div>
       )}
 
       {selected ? (

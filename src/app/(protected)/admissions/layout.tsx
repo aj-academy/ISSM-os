@@ -22,13 +22,15 @@ export const dynamic = "force-dynamic";
  *   awarding university is a destination attribute selected at confirmation.
  */
 export default async function AdmissionsLayout({ children }: { children: ReactNode }) {
-  const fallback = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
+  // Prefer a single context load; requireAdmissionsUser is request-memoized so a
+  // guard fallback stays cheap if institution chrome fails.
   const context = configured
     ? await getAdmissionsDashboardContext().catch(() => null)
     : null;
-  const ctx = context ?? fallback;
-  const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback);
+  const fallback = context ? null : await guardAdmissionsStaffRoute();
+  const ctx = context ?? fallback!;
+  const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback!);
   const userName = ctx.session.user.full_name;
   const institutionLabel = context?.institutionName;
   const institutionShortName = context?.institutionShortName;

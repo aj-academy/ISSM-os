@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import {
@@ -182,7 +183,11 @@ async function withStoredCommunicationOverrides(
   };
 }
 
-export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
+/**
+ * Request-scoped Admissions authz (React cache).
+ * Collapses layout + page + chrome re-entry without cross-request caching.
+ */
+export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessContext> => {
   const session = await requireModule("ADMISSIONS");
   const canManageTeam = canManageAdmissionsTeam(
     session.roles,
@@ -336,7 +341,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
   };
   return withStoredCommunicationOverrides(staff);
-}
+});
 
 export async function requireAdmissionsRole(
   allowedRoles: AdmissionsStaffRole[],

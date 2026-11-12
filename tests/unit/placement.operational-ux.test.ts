@@ -20,7 +20,7 @@ describe("placement UI-2 operational workflow UX contracts", () => {
     expect(workspace).toContain("eligible_count");
     expect(workspace).toContain("not_eligible_count");
     expect(workspace).toContain("PlacementEmptyState");
-    expect(workspace).toContain("router.push");
+    expect(workspace).toContain("router.replace");
     expect(workspace).not.toContain("window.location");
     expect(form).toContain("programmeIds");
     expect(form).not.toContain("CGPA and backlogs are not available here.");
