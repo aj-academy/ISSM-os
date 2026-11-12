@@ -206,4 +206,14 @@ describe("pickBestLoginRole", () => {
     expect(pickBestLoginRole("ADMISSIONS", new Set(["COUNSELLOR"]))).toBe("COUNSELLOR");
     expect(pickBestLoginRole("ADMISSIONS", new Set(["FACULTY"]))).toBeNull();
   });
+
+  it("lands non-catalogue admissions staff on operational dashboard role", () => {
+    expect(pickBestLoginRole("ADMISSIONS", new Set(["SELECTION_COORDINATOR"]))).toBe(
+      "SELECTION_COORDINATOR",
+    );
+    expect(pickBestLoginRole("ADMISSIONS", new Set(["MARKETING_USER"]))).toBe("MARKETING_USER");
+    expect(destinationForModuleRole("ADMISSIONS", "SELECTION_COORDINATOR").path).toBe(
+      "/admissions/dashboard",
+    );
+  });
 });

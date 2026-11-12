@@ -53,6 +53,12 @@ export function IssmSidebarNav({
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
   const activeKey = resolveActiveKey(links, current, pathname, search);
+  const routeKey = `${pathname}?${search}`;
+  const [pendingNav, setPendingNav] = useState<{ href: string; routeKey: string } | null>(
+    null,
+  );
+  const pendingHref =
+    pendingNav && pendingNav.routeKey === routeKey ? pendingNav.href : null;
   const hasGroups = links.some((link) => link.group);
   const useLucide = links.some((l) => Boolean(l.icon && l.icon.length > 2));
 
@@ -135,14 +141,23 @@ export function IssmSidebarNav({
       );
     }
     const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
+    const pending = pendingHref === href;
     return (
       <Link
         key={`${link.key}-${link.href}`}
         href={href}
-        className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
+        className={cn(
+          "issm-nav-btn",
+          active && "issm-nav-btn-active",
+          pending && "issm-nav-btn-pending",
+        )}
         aria-current={active ? "page" : undefined}
+        aria-busy={pending || undefined}
         title={collapsed ? link.label : undefined}
-        onClick={() => onNavigate?.()}
+        onClick={() => {
+          setPendingNav({ href, routeKey });
+          onNavigate?.();
+        }}
       >
         <span className="issm-nav-ico" aria-hidden>
           {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}

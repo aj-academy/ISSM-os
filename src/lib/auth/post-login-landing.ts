@@ -9,6 +9,7 @@ import {
   moduleFromPathname,
   safeAppPath,
 } from "@/lib/modules/paths";
+import { ADMISSIONS_STAFF_ROLES } from "@/types/admissions";
 
 export type LandingDestination = {
   module: OsModule;
@@ -112,6 +113,15 @@ export function pickBestLoginRole(
   for (const option of loginRolesForModule(module)) {
     if (heldRoles.has(option.code)) {
       return option.code;
+    }
+  }
+  // Non-catalogue Admissions staff (e.g. SELECTION_COORDINATOR) still land on
+  // the operational dashboard when ACTIVE membership is verified.
+  if (module === "ADMISSIONS") {
+    for (const role of ADMISSIONS_STAFF_ROLES) {
+      if (heldRoles.has(role)) {
+        return role;
+      }
     }
   }
   return null;

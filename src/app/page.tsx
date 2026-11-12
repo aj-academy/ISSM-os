@@ -13,12 +13,17 @@ export const dynamic = "force-dynamic";
 export default async function ModuleGatewayPage() {
   let authorized = new Set<string>();
   let signedIn = false;
+  let modulesLoadFailed = false;
   if (isPublicSupabaseConfigured()) {
     try {
       const session = await requireAuthenticatedUser();
       if (session.user.status === "ACTIVE") {
         signedIn = true;
-        authorized = new Set(await listAuthorizedModules(session.user.id));
+        try {
+          authorized = new Set(await listAuthorizedModules(session.user.id));
+        } catch {
+          modulesLoadFailed = true;
+        }
       }
     } catch {
       signedIn = false;
@@ -36,6 +41,27 @@ export default async function ModuleGatewayPage() {
           <Button asChild size="lg">
             <Link href="/login">Sign in</Link>
           </Button>
+        </div>
+      </main>
+    );
+  }
+
+  if (modulesLoadFailed) {
+    return (
+      <main className="issm-login">
+        <div className="w-full max-w-xl px-2 py-8 text-center sm:px-4">
+          <IssmLogo variant="login" />
+          <h1 className="mt-5 text-2xl font-bold text-[var(--issm-navy)]">
+            Temporary access check failure
+          </h1>
+          <p className="mt-3 text-sm text-[var(--issm-muted)]">
+            Your session is active, but module access could not be loaded. Retry without signing out.
+          </p>
+          <div className="mt-6">
+            <Button asChild>
+              <Link href="/">Retry</Link>
+            </Button>
+          </div>
         </div>
       </main>
     );

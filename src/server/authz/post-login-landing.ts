@@ -54,18 +54,15 @@ async function resolveDestinations(
   session: SessionUser,
   authorizedModules: OsModule[],
 ): Promise<LandingDestination[]> {
-  const destinations: LandingDestination[] = [];
-
-  for (const moduleCode of OS_MODULES) {
-    if (!authorizedModules.includes(moduleCode)) continue;
-
-    const held = await collectHeldLoginRoles(session, moduleCode);
-    const best = pickBestLoginRole(moduleCode, held);
-    if (!best) continue;
-    destinations.push(destinationForModuleRole(moduleCode, best));
-  }
-
-  return destinations;
+  const modules = OS_MODULES.filter((moduleCode) => authorizedModules.includes(moduleCode));
+  const resolved = await Promise.all(
+    modules.map(async (moduleCode) => {
+      const held = await collectHeldLoginRoles(session, moduleCode);
+      const best = pickBestLoginRole(moduleCode, held);
+      return best ? destinationForModuleRole(moduleCode, best) : null;
+    }),
+  );
+  return resolved.filter((row): row is LandingDestination => row != null);
 }
 
 async function collectHeldLoginRoles(
@@ -74,19 +71,25 @@ async function collectHeldLoginRoles(
 ): Promise<Set<string>> {
   const held = new Set<string>();
 
-  for (const option of loginRolesForModule(moduleCode)) {
-    if (await userHasRequestedModuleRole(session, moduleCode, option.code)) {
-      held.add(option.code);
-    }
-  }
-
-  // Admissions operational roles are membership-backed; ensure ACTIVE memberships
-  // are considered even when the login catalogue order differs.
   if (moduleCode === "ADMISSIONS") {
+    // One membership read covers all ACTIVE staff roles (including non-catalogue).
     for (const role of await listActiveAdmissionsStaffRoles(session.user.id)) {
       held.add(role);
     }
+    // MODULE_ADMIN is grant-backed, not membership-backed.
+    if (await userHasRequestedModuleRole(session, "ADMISSIONS", "MODULE_ADMIN")) {
+      held.add("MODULE_ADMIN");
+    }
+    return held;
   }
+
+  await Promise.all(
+    loginRolesForModule(moduleCode).map(async (option) => {
+      if (await userHasRequestedModuleRole(session, moduleCode, option.code)) {
+        held.add(option.code);
+      }
+    }),
+  );
 
   return held;
 }

@@ -113,20 +113,26 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut();
     if (error instanceof AppError && error.code === "FORBIDDEN") {
+      await supabase.auth.signOut();
       return { ok: false, message: error.safeMessage };
     }
     if (error instanceof AppError && error.code === "UNAUTHENTICATED") {
+      await supabase.auth.signOut();
       return {
         ok: false,
         message: "This account is not provisioned. Contact the administrator.",
       };
     }
+    // Keep the session on transient post-auth failures so concurrent tabs /
+    // devices are not invalidated by a temporary membership/module lookup error.
     logger.error("Login post-auth setup failed", {
       code: error instanceof AppError ? error.code : "UNKNOWN",
     });
-    return safeAuthFailure();
+    return {
+      ok: false,
+      message: "Temporary error after sign-in. Please try again.",
+    };
   }
 }
 

@@ -515,6 +515,36 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   cursor: not-allowed;
 }
 
+.issm-nav-btn-pending {
+  opacity: 0.72;
+  position: relative;
+}
+
+.issm-nav-btn-pending::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 999px;
+  background: var(--issm-brand, currentColor);
+  animation: issm-nav-pending-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes issm-nav-pending-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .issm-shell-admissions .issm-nav-btn {
   font-size: 12px;
   padding: 6px 10px;
