@@ -653,6 +653,9 @@ export async function countOperationalUsersByCategory(): Promise<UserDirectoryCa
 const DIRECTORY_USER_SELECT = "id, email, full_name, phone, status, institution_id, created_at";
 const DIRECTORY_PREFIX_PAGE = 1000;
 const DIRECTORY_FILTER_CONCURRENCY = 8;
+const DIRECTORY_PAGE_RPC = "page_operational_users_directory";
+const DIRECTORY_CAMPUS_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type DirectorySlimRow = {
   id: string;
@@ -954,6 +957,79 @@ async function fetchDirectoryPrefix(
   return rows;
 }
 
+function missingDirectoryPageRpc(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST202" || error.code === "42883") return true;
+  const message = error.message?.toLowerCase() ?? "";
+  return message.includes(DIRECTORY_PAGE_RPC) && message.includes("does not exist");
+}
+
+/**
+ * One session-scoped page when page_operational_users_directory is deployed.
+ * Returns null only when that function is not in the database yet.
+ */
+async function pageDirectoryThroughRpc(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    institutionId: string;
+    campusIds: readonly string[];
+    status: string;
+    moduleFilter: string;
+    roleFilter: string;
+    search: string;
+    sort: IssmDataTableSortState;
+    requestedPage: number;
+    pageSize: number;
+  },
+): Promise<PlatformUserPage | null> {
+  if (input.campusIds.some((campusId) => !DIRECTORY_CAMPUS_UUID.test(campusId))) return null;
+  const bounds = operationalPageBounds(input.requestedPage, input.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+  const order = usersDirectoryOrderColumns(input.sort);
+
+  const load = async (offset: number, limit: number) => {
+    const { data, error } = await supabase.rpc(DIRECTORY_PAGE_RPC, {
+      p_status: input.status,
+      p_search: input.search,
+      p_campus_ids: input.campusIds.length > 0 ? [...input.campusIds] : null,
+      p_module: input.moduleFilter,
+      p_role: input.roleFilter,
+      p_sort_column: order.column,
+      p_sort_ascending: order.ascending,
+      p_limit: limit,
+      p_offset: offset,
+    });
+    if (error) {
+      if (missingDirectoryPageRpc(error)) return null;
+      if (error.code === "42501") throw new AppError("FORBIDDEN");
+      logger.error("Users directory page function failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const records = Array.isArray(data) ? data : data == null ? [] : [data];
+    const total = Number((records[0] as { total_count?: unknown } | undefined)?.total_count ?? 0);
+    const rows = readDirectoryRows(
+      records.filter((record) => {
+        const id = (record as { id?: unknown } | null)?.id;
+        return typeof id === "string" && id.length > 0;
+      }),
+    );
+    return { rows, total: Number.isFinite(total) ? total : 0 };
+  };
+
+  const first = await load(bounds.from, bounds.pageSize);
+  if (!first) return null;
+  const meta = buildIssmServerPageMeta(first.total, bounds.page, bounds.pageSize);
+  const window =
+    meta.page === bounds.page
+      ? { ...first, page: meta.page, pageSize: meta.pageSize }
+      : await (async () => {
+          const corrected = operationalPageBounds(meta.page, meta.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+          const second = await load(corrected.from, corrected.pageSize);
+          if (!second) throw new AppError("INTERNAL_ERROR");
+          return { ...second, page: meta.page, pageSize: meta.pageSize };
+        })();
+  return toDirectoryPage(window, await enrichDirectoryUsers(input.institutionId, window.rows));
+}
+
 async function pageRelationshipDirectory(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   input: {
@@ -963,14 +1039,29 @@ async function pageRelationshipDirectory(
     status: string;
     moduleFilter: string;
     roleFilter: string;
+    search: string;
     searchOr: string | null;
     sort: IssmDataTableSortState;
     requestedPage: number;
     pageSize: number;
   },
 ): Promise<PlatformUserPage> {
+  const campusIds = directoryCampusIds(input.campusId, input.campusFilter);
+  const rpcPage = await pageDirectoryThroughRpc(supabase, {
+    institutionId: input.institutionId,
+    campusIds,
+    status: input.status,
+    moduleFilter: input.moduleFilter,
+    roleFilter: input.roleFilter,
+    search: input.search,
+    sort: input.sort,
+    requestedPage: input.requestedPage,
+    pageSize: input.pageSize,
+  });
+  if (rpcPage) return rpcPage;
+
   const plan = planDirectoryFilter({
-    campusIds: directoryCampusIds(input.campusId, input.campusFilter),
+    campusIds,
     module: input.moduleFilter,
     role: input.roleFilter,
     moduleCodes: OS_MODULES,
@@ -1084,6 +1175,7 @@ export async function listOperationalPlatformUsers(input?: {
       status,
       moduleFilter,
       roleFilter,
+      search: directoryQuery.search,
       searchOr,
       sort,
       requestedPage,

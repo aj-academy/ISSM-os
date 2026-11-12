@@ -385,6 +385,7 @@ export function IssmDataTable<T>({
                   key={getRowKey(row)}
                   className={index % 2 === 0 ? "is-odd" : "is-even"}
                   data-testid="issm-datatable-row"
+                  data-row-key={getRowKey(row)}
                 >
                   <td className="issm-datatable__sno">{windowed.from + index}</td>
                   {renderRow(row)}

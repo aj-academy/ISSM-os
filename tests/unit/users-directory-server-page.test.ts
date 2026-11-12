@@ -9,6 +9,7 @@ import {
   parseUsersDirectoryQuery,
   selectUsersDirectoryPage,
   usersDirectoryOrderColumns,
+  usersDirectorySortKey,
   USERS_DIRECTORY_PAGE_SIZES,
   USERS_DIRECTORY_SEARCH_COLUMNS,
   type UsersDirectoryFixtureRow,
@@ -285,5 +286,35 @@ describe("Users directory server wiring", () => {
     expect(shell).toContain("issm-drawer-close");
     expect(shell).toContain("data-nav-open");
     expect(css).toContain("Shared mobile drawer");
+  });
+
+  it("orders numbered names, duplicate names, and nulls without repeating a page row", () => {
+    expect(usersDirectorySortKey("User 2") < usersDirectorySortKey("User 10")).toBe(true);
+    expect(usersDirectorySortKey("User 02")).toBe(usersDirectorySortKey("User 2"));
+    expect(usersDirectorySortKey(null)).toBe(usersDirectorySortKey(""));
+    expect(usersDirectorySortKey("Ada")).toBe(usersDirectorySortKey("ada"));
+    expect(
+      compareUsersDirectoryRows(
+        { id: "c", full_name: "Ada", email: "c@issm.test", status: "ACTIVE" },
+        { id: "d", full_name: "Ada", email: "d@issm.test", status: "ACTIVE" },
+        { key: "full_name", direction: "asc" },
+      ),
+    ).toBeLessThan(0);
+
+    const rows = [
+      row("b", { full_name: "User 10" }),
+      row("a", { full_name: "User 2" }),
+      ...Array.from({ length: 10 }, (_, index) => row(`n${index}`, { full_name: `Name ${index}` })),
+    ];
+    const first = selectUsersDirectoryPage(rows, { page: 1, pageSize: 10, sort: { key: "full_name", direction: "asc" } });
+    const second = selectUsersDirectoryPage(rows, { page: 2, pageSize: 10, sort: { key: "full_name", direction: "asc" } });
+    const seen = [...first.items, ...second.items].map((item) => item.id);
+    expect(seen).toHaveLength(rows.length);
+    expect(new Set(seen).size).toBe(rows.length);
+    expect(first.items.some((item) => second.items.some((other) => other.id === item.id))).toBe(false);
+    const user2 = seen.indexOf("a");
+    const user10 = seen.indexOf("b");
+    expect(user2).toBeGreaterThanOrEqual(0);
+    expect(user2).toBeLessThan(user10);
   });
 });

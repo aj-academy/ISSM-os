@@ -66,9 +66,11 @@ async function probe(page: Page) {
 }
 
 async function setPageSize(page: Page, size: number) {
+  const root = page.locator("[data-issm-datatable]");
+  await expect(root).not.toHaveAttribute("aria-busy", "true", { timeout: 60_000 });
   await page.getByTestId("issm-datatable-page-size").selectOption(String(size));
   await expect
-    .poll(async () => (await probe(page)).pageSize, { timeout: 15_000 })
+    .poll(async () => (await probe(page)).pageSize, { timeout: 60_000 })
     .toBe(size);
 }
 
@@ -81,8 +83,29 @@ async function scrollContent(page: Page, top: number) {
   }, top);
 }
 
+async function rowKeys(page: Page) {
+  return page.locator('[data-testid="issm-datatable-row"]').evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute("data-row-key") ?? ""),
+  );
+}
+
+function labeledSelect(page: Page, name: string) {
+  return page.locator("label").filter({
+    has: page.locator("span", { hasText: new RegExp(`^${name}$`) }),
+  }).locator("select");
+}
+
+async function directorySettled(page: Page) {
+  await expect
+    .poll(async () => {
+      const state = await probe(page);
+      return state.renderedRows === state.pageRowCount;
+    }, { timeout: 90_000 })
+    .toBe(true);
+}
+
 test.describe("GSA Users pagination acceptance (QA)", () => {
-  test.describe.configure({ timeout: 360_000 });
+  test.describe.configure({ timeout: 480_000 });
 
   test.beforeAll(async () => {
     await assertQaProject();
@@ -171,12 +194,12 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     await setPageSize(page, 10);
     await page.getByTestId("issm-datatable-search").fill("zzz-no-match-issm-qa");
     await expect
-      .poll(async () => (await probe(page)).total, { timeout: 10_000 })
+      .poll(async () => (await probe(page)).total, { timeout: 30_000 })
       .toBe(0);
     await expect(page.locator(".issm-datatable__empty")).toBeVisible();
     await page.getByTestId("issm-datatable-search").fill("");
     await expect
-      .poll(async () => (await probe(page)).total, { timeout: 10_000 })
+      .poll(async () => (await probe(page)).total, { timeout: 30_000 })
       .toBe(fullTotal);
 
     await page.locator("label", { hasText: "Status" }).locator("select").selectOption("ACTIVE");
@@ -192,7 +215,7 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
 
     await page.getByRole("button", { name: /Name/i }).first().click();
     await expect
-      .poll(async () => (await probe(page)).page, { timeout: 10_000 })
+      .poll(async () => (await probe(page)).page, { timeout: 30_000 })
       .toBe(1);
 
     await setPageSize(page, 10);
@@ -207,12 +230,15 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
       });
     }
 
+    const page1Keys = await rowKeys(page);
     await page.getByTestId("issm-datatable-next").click();
     await expect
-      .poll(async () => (await probe(page)).page, { timeout: 15_000 })
+      .poll(async () => (await probe(page)).page, { timeout: 45_000 })
       .toBe(2);
+    await expect(page).toHaveURL(/[?&]page=2(?:&|$)/);
 
     const page2 = await probe(page);
+    const page2Keys = await rowKeys(page);
     expect(page2.contentScrollTop).toBe(0);
     expect(page2.tableScrollLeft).toBe(0);
     expect(page2.tableScrollTop).toBe(0);
@@ -221,11 +247,21 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
     expect(page2.docX).toBe(0);
     expect(page2.sidebarTop).toBe(sidebarBefore);
     expect(page2.tableCanY).toBeFalsy();
+    expect(new Set(page2Keys).size).toBe(page2Keys.length);
+    for (const key of page2Keys) {
+      expect(key.length).toBeGreaterThan(0);
+      expect(page1Keys).not.toContain(key);
+    }
 
     const lastPage = Math.ceil(page2.total / 10);
-    while ((await probe(page)).page < lastPage) {
+    let currentPage = page2.page;
+    while (currentPage < lastPage) {
       await page.getByTestId("issm-datatable-next").click();
-      await page.waitForTimeout(120);
+      const nextPage = currentPage + 1;
+      await expect
+        .poll(async () => (await probe(page)).page, { timeout: 45_000 })
+        .toBe(nextPage);
+      currentPage = nextPage;
     }
     const finalPage = await probe(page);
     const expectedRemainder = page2.total % 10 === 0 ? 10 : page2.total % 10;
@@ -247,6 +283,36 @@ test.describe("GSA Users pagination acceptance (QA)", () => {
       expect(afterMove.tableCanY).toBeFalsy();
       expect(afterMove.sidebarTop).toBe(sidebarBefore);
     }
+
+    await labeledSelect(page, "Module").selectOption("ACADEMICS");
+    await directorySettled(page);
+    await expect(page).toHaveURL(/module=ACADEMICS/);
+
+    const roleSelect = labeledSelect(page, "Role");
+    const roleValue = await roleSelect.locator("option").nth(1).getAttribute("value");
+    expect(roleValue).toBeTruthy();
+    await roleSelect.selectOption(roleValue ?? "");
+    await directorySettled(page);
+    await expect(page).toHaveURL(new RegExp(`[?&]role=${roleValue}(?:&|$)`));
+    await expect(page).toHaveURL(/module=ACADEMICS/);
+
+    const campusSelect = page.getByTestId("campus-selector").locator("select");
+    if ((await campusSelect.count()) > 0) {
+      const selectedCampus = await campusSelect.inputValue();
+      if (!selectedCampus) {
+        const firstCampus = await campusSelect.locator("option").nth(1).getAttribute("value");
+        if (firstCampus) {
+          await campusSelect.selectOption(firstCampus);
+          await expect(page.getByTestId("campus-viewing-badge")).toBeVisible({ timeout: 30_000 });
+          await directorySettled(page);
+        }
+      }
+    }
+    const combined = await probe(page);
+    expect(combined.renderedRows).toBe(combined.pageRowCount);
+    expect(combined.page).toBeGreaterThanOrEqual(1);
+    expect(combined.tableCanY).toBeFalsy();
+    expect(combined.docX).toBe(0);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/super-admin/users", { waitUntil: "domcontentloaded" });

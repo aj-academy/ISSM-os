@@ -333,11 +333,14 @@ describe("Users directory relationship filters", () => {
       service.indexOf("async function pageRelationshipDirectory"),
       service.indexOf("export async function listOperationalPlatformUsers"),
     );
+    expect(relationship).toContain("pageDirectoryThroughRpc");
     expect(relationship).toContain("planDirectoryFilter");
     expect(relationship).toContain("mergeOrderedDirectoryRows");
     expect(relationship).toContain("sumDirectoryFilterCount");
     expect(relationship).toContain("loadDirectoryWindow");
     expect(service).toContain('mode === "count" ? { count: "exact", head: true }');
+    expect(service).toContain("page_operational_users_directory");
+    expect(service).toContain('error.code === "PGRST202"');
     expect(relationship).not.toContain("collectPagedIds");
     expect(relationship).not.toContain("matched.push");
 

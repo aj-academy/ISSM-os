@@ -95,6 +95,19 @@ export function parseUsersDirectoryQuery(input: {
   };
 }
 
+/** Digit pad shared with public.users_directory_sort_key. */
+export const USERS_DIRECTORY_SORT_PAD = 12;
+
+/**
+ * Case-insensitive natural key. "User 2" sorts before "User 10".
+ * Null and empty values share one key. The SQL function uses the same pad.
+ */
+export function usersDirectorySortKey(value: string | null | undefined): string {
+  return (value ?? "")
+    .toLowerCase()
+    .replace(/\d+/g, (digits) => digits.padStart(USERS_DIRECTORY_SORT_PAD, "0"));
+}
+
 /** SQL order for user-table columns. SNO follows the default name order. */
 export function usersDirectoryOrderColumns(sort: IssmDataTableSortState): {
   column: "full_name" | "email" | "status";
@@ -107,8 +120,8 @@ export function usersDirectoryOrderColumns(sort: IssmDataTableSortState): {
 }
 
 /**
- * Total order. Equal sort keys stay in id order so page windows cannot
- * duplicate or skip a row when the primary value ties.
+ * Total order shared by the directory page function and the fallback merge.
+ * Equal names stay in id order, so adjacent pages cannot repeat a row.
  */
 export function compareUsersDirectoryRows(
   left: UsersDirectorySortRow,
@@ -116,12 +129,12 @@ export function compareUsersDirectoryRows(
   sort: IssmDataTableSortState,
 ): number {
   const order = usersDirectoryOrderColumns(sort);
-  const primary = (left[order.column] ?? "").localeCompare(right[order.column] ?? "", undefined, {
-    sensitivity: "base",
-    numeric: true,
-  });
-  if (primary !== 0) return order.ascending ? primary : -primary;
-  return left.id.localeCompare(right.id);
+  const leftKey = usersDirectorySortKey(left[order.column]);
+  const rightKey = usersDirectorySortKey(right[order.column]);
+  if (leftKey < rightKey) return order.ascending ? -1 : 1;
+  if (leftKey > rightKey) return order.ascending ? 1 : -1;
+  if (left.id === right.id) return 0;
+  return left.id < right.id ? -1 : 1;
 }
 
 export function usersDirectoryRowMatchesSearch(
