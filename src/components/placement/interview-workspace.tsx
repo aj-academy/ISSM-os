@@ -2,21 +2,10 @@
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-
-function MutationSuccessWatcher({
-  result,
-  onSuccess,
-}: {
-  result: PlacementActionResult | null;
-  onSuccess: (message: string) => void;
-}) {
-  useEffect(() => {
-    if (result?.ok) onSuccess(result.message);
-  }, [result, onSuccess]);
-  return null;
-}
 import Link from "next/link";
 import { Pencil } from "lucide-react";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,15 +34,29 @@ import {
   PlacementSelectionStatusBadge,
 } from "@/components/placement/placement-status-badge";
 import {
-  PlacementTable,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
-  PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+
+function MutationSuccessWatcher({
+  result,
+  onSuccess,
+}: {
+  result: PlacementActionResult | null;
+  onSuccess: (message: string) => void;
+}) {
+  useEffect(() => {
+    if (result?.ok) onSuccess(result.message);
+  }, [result, onSuccess]);
+  return null;
+}
+
+function compareTextThenId(leftText: string, rightText: string, leftId: string, rightId: string) {
+  const primary = leftText.localeCompare(rightText, "en", { sensitivity: "base", numeric: true });
+  if (primary !== 0) return primary;
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? -1 : 1;
+}
 import { formatDriveDateTime, toDateTimeLocalValue } from "@/lib/placement/drive-lifecycle";
 import {
   canOperatePlacementInterviews,
@@ -275,6 +278,142 @@ export function InterviewWorkspace({
     ? canOperatePlacementInterviews(selectedStage.status, driveStatus)
     : false;
 
+  const orderedSessions = useMemo(
+    () =>
+      sessions
+        .slice()
+        .sort((left, right) =>
+          compareTextThenId(
+            left.title?.trim() || "Untitled session",
+            right.title?.trim() || "Untitled session",
+            left.id,
+            right.id,
+          ),
+        ),
+    [sessions],
+  );
+  const orderedPanelists = useMemo(
+    () =>
+      panelists
+        .slice()
+        .sort((left, right) => compareTextThenId(left.full_name, right.full_name, left.id, right.id)),
+    [panelists],
+  );
+  const orderedAppointments = useMemo(
+    () =>
+      activeAppointments.slice().sort((left, right) => {
+        const leftStudent = appointmentStudentLabel(left);
+        const rightStudent = appointmentStudentLabel(right);
+        return compareTextThenId(
+          `${leftStudent.register} ${leftStudent.name}`,
+          `${rightStudent.register} ${rightStudent.name}`,
+          left.id,
+          right.id,
+        );
+      }),
+    [activeAppointments],
+  );
+  const orderedHistory = useMemo(
+    () =>
+      historyAppointments.slice().sort((left, right) => {
+        const leftStudent = appointmentStudentLabel(left);
+        const rightStudent = appointmentStudentLabel(right);
+        return compareTextThenId(leftStudent.register, rightStudent.register, left.id, right.id);
+      }),
+    [historyAppointments],
+  );
+
+  const sessionColumns = useMemo<IssmDataTableColumn<PlacementInterviewSession>[]>(
+    () => [
+      {
+        key: "title",
+        label: "Session",
+        getValue: (row) => row.title?.trim() || "Untitled session",
+      },
+      {
+        key: "when",
+        label: "When",
+        getValue: (row) => `${row.starts_at} ${row.ends_at}`,
+      },
+      {
+        key: "mode",
+        label: "Mode",
+        getValue: (row) => PLACEMENT_INTERVIEW_MODE_LABELS[row.mode] ?? row.mode,
+      },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+  const panelistColumns = useMemo<IssmDataTableColumn<PlacementInterviewPanelist>[]>(
+    () => [
+      { key: "full_name", label: "Name", getValue: (row) => row.full_name },
+      { key: "designation", label: "Designation", getValue: (row) => row.designation ?? "" },
+      { key: "organization", label: "Organization", getValue: (row) => row.organization ?? "" },
+      {
+        key: "type",
+        label: "Type",
+        getValue: (row) =>
+          PLACEMENT_INTERVIEW_PANELIST_TYPE_LABELS[row.interviewer_type] ?? row.interviewer_type,
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+  const appointmentColumns = useMemo<IssmDataTableColumn<PlacementInterviewAppointment>[]>(
+    () => [
+      {
+        key: "register",
+        label: "Register",
+        getValue: (row) => appointmentStudentLabel(row).register,
+      },
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) => appointmentStudentLabel(row).name,
+      },
+      {
+        key: "scheduled",
+        label: "Scheduled",
+        getValue: (row) => `${row.scheduled_start_at} ${row.scheduled_end_at}`,
+      },
+      { key: "status", label: "Interview status", getValue: (row) => row.status },
+      {
+        key: "recommendation",
+        label: "Recommendation",
+        getValue: (row) => row.recommendation ?? "",
+      },
+      {
+        key: "decision",
+        label: "Round decision",
+        getValue: (row) => decisionsByStudent.get(row.student_id) ?? "",
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [decisionsByStudent],
+  );
+  const historyColumns = useMemo<IssmDataTableColumn<PlacementInterviewAppointment>[]>(
+    () => [
+      {
+        key: "register",
+        label: "Register",
+        getValue: (row) => appointmentStudentLabel(row).register,
+      },
+      {
+        key: "scheduled",
+        label: "Was scheduled",
+        getValue: (row) => row.scheduled_start_at,
+      },
+      {
+        key: "reason",
+        label: "Reason",
+        getValue: (row) => row.supersede_reason ?? "",
+      },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+    ],
+    [],
+  );
+
   const interviewsHref = (stageId: string, sessionId?: string | null) => {
     const params = new URLSearchParams();
     params.set("stageId", stageId);
@@ -468,122 +607,122 @@ export function InterviewWorkspace({
                 actionHint={canOperate ? "Use Create session to add a Draft session." : undefined}
               />
             ) : (
-              <PlacementTable minWidth={720}>
-                  <thead>
-                    <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>Session</th>
-                      <th className={PLACEMENT_TH}>When</th>
-                      <th className={PLACEMENT_TH}>Mode</th>
-                      <th className={PLACEMENT_TH}>Status</th>
-                      <th className={cn(PLACEMENT_TH_LAST, "text-right")}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sessions.map((row) => {
-                      const active = selectedSession?.id === row.id;
-                      return (
-                        <tr key={row.id} className={PLACEMENT_TR_BODY}>
-                          <td className={PLACEMENT_TD}>
-                            <Link
-                              href={interviewsHref(selectedStage.id, row.id)}
-                              className={cn(
-                                "font-medium text-[var(--issm-navy)] hover:underline",
-                                active && "underline",
-                              )}
-                            >
-                              {row.title?.trim() || "Untitled session"}
-                            </Link>
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            <div>{formatDriveDateTime(row.starts_at, timeZone)}</div>
-                            <div className="text-xs text-[var(--issm-muted)]">
-                              to {formatDriveDateTime(row.ends_at, timeZone)}
-                            </div>
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            {PLACEMENT_INTERVIEW_MODE_LABELS[row.mode] ?? row.mode}
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            <PlacementInterviewSessionStatusBadge status={row.status} />
-                          </td>
-                          <td className={cn(PLACEMENT_TD_LAST, "text-right")}>
-                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                              <Button asChild size="row" variant="outline" className={PLACEMENT_ROW_ACTION}>
-                                <Link href={interviewsHref(selectedStage.id, row.id)}>Open</Link>
-                              </Button>
-                              {row.status === "DRAFT" && canOperate ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    size="row"
-                                    variant="outline"
-                                    className="h-9 w-9 p-0"
-                                    title="Edit"
-                                    aria-label="Edit session"
-                                    onClick={() => {
-                                      setEditMode(row.mode);
-                                      setModal({ kind: "edit-session", session: row });
-                                    }}
-                                  >
-                                    <Pencil className="h-4 w-4" aria-hidden />
-                                  </Button>
-                                  {canTransitionInterviewSession(row.status, "SCHEDULED") ? (
-                                    <form action={sessionAction}>
-                                      <input type="hidden" name="driveId" value={driveId} />
-                                      <input type="hidden" name="intent" value="transition" />
-                                      <input type="hidden" name="id" value={row.id} />
-                                      <input type="hidden" name="expectedStatus" value="DRAFT" />
-                                      <input type="hidden" name="nextStatus" value="SCHEDULED" />
-                                      <Button
-                                        type="submit"
-                                        size="row"
-                                        variant="outline"
-                                        className={PLACEMENT_ROW_ACTION}
-                                        disabled={sessionPending}
-                                      >
-                                        Schedule
-                                      </Button>
-                                    </form>
-                                  ) : null}
-                                </>
-                              ) : null}
-                              {canOperate &&
-                              (row.status === "DRAFT" || row.status === "SCHEDULED") ? (
-                                <PlacementMoreMenu label={`More actions for ${row.title?.trim() || "session"}`}>
-                                  {row.status === "DRAFT" ? (
-                                    <form action={sessionAction}>
-                                      <input type="hidden" name="driveId" value={driveId} />
-                                      <input type="hidden" name="intent" value="delete" />
-                                      <input type="hidden" name="id" value={row.id} />
-                                      <Button
-                                        type="submit"
-                                        size="row"
-                                        variant="ghost"
-                                        className={PLACEMENT_ROW_ACTION}
-                                        disabled={sessionPending}
-                                      >
-                                        Delete draft
-                                      </Button>
-                                    </form>
-                                  ) : null}
-                                  <Button
-                                    type="button"
-                                    size="row"
-                                    variant="ghost"
-                                    className={PLACEMENT_ROW_ACTION}
-                                    onClick={() => setModal({ kind: "cancel-session", session: row })}
-                                  >
-                                    Cancel
-                                  </Button>
-                                </PlacementMoreMenu>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </PlacementTable>
+              <div className="issm-placements-directory">
+                <IssmDataTable
+                  tableId="placement-interview-sessions"
+                  rows={orderedSessions}
+                  columns={sessionColumns}
+                  getRowKey={(row) => row.id}
+                  emptyMessage="No interview sessions"
+                  searchPlaceholder="Search sessions…"
+                  tableClassName="min-w-[720px]"
+                  renderRow={(row) => {
+                    const active = selectedSession?.id === row.id;
+                    return (
+                      <>
+                        <td className={PLACEMENT_TD}>
+                          <Link
+                            href={interviewsHref(selectedStage.id, row.id)}
+                            className={cn(
+                              "font-medium text-[var(--issm-navy)] hover:underline",
+                              active && "underline",
+                            )}
+                          >
+                            {row.title?.trim() || "Untitled session"}
+                          </Link>
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          <div>{formatDriveDateTime(row.starts_at, timeZone)}</div>
+                          <div className="text-xs text-[var(--issm-muted)]">
+                            to {formatDriveDateTime(row.ends_at, timeZone)}
+                          </div>
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          {PLACEMENT_INTERVIEW_MODE_LABELS[row.mode] ?? row.mode}
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          <PlacementInterviewSessionStatusBadge status={row.status} />
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <Button asChild size="row" variant="outline" className={PLACEMENT_ROW_ACTION}>
+                              <Link href={interviewsHref(selectedStage.id, row.id)}>Open</Link>
+                            </Button>
+                            {row.status === "DRAFT" && canOperate ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="row"
+                                  variant="outline"
+                                  className="h-9 w-9 p-0"
+                                  title="Edit"
+                                  aria-label="Edit session"
+                                  onClick={() => {
+                                    setEditMode(row.mode);
+                                    setModal({ kind: "edit-session", session: row });
+                                  }}
+                                >
+                                  <Pencil className="h-4 w-4" aria-hidden />
+                                </Button>
+                                {canTransitionInterviewSession(row.status, "SCHEDULED") ? (
+                                  <form action={sessionAction}>
+                                    <input type="hidden" name="driveId" value={driveId} />
+                                    <input type="hidden" name="intent" value="transition" />
+                                    <input type="hidden" name="id" value={row.id} />
+                                    <input type="hidden" name="expectedStatus" value="DRAFT" />
+                                    <input type="hidden" name="nextStatus" value="SCHEDULED" />
+                                    <Button
+                                      type="submit"
+                                      size="row"
+                                      variant="outline"
+                                      className={PLACEMENT_ROW_ACTION}
+                                      disabled={sessionPending}
+                                    >
+                                      Schedule
+                                    </Button>
+                                  </form>
+                                ) : null}
+                              </>
+                            ) : null}
+                            {canOperate &&
+                            (row.status === "DRAFT" || row.status === "SCHEDULED") ? (
+                              <PlacementMoreMenu
+                                label={`More actions for ${row.title?.trim() || "session"}`}
+                              >
+                                {row.status === "DRAFT" ? (
+                                  <form action={sessionAction}>
+                                    <input type="hidden" name="driveId" value={driveId} />
+                                    <input type="hidden" name="intent" value="delete" />
+                                    <input type="hidden" name="id" value={row.id} />
+                                    <Button
+                                      type="submit"
+                                      size="row"
+                                      variant="ghost"
+                                      className={PLACEMENT_ROW_ACTION}
+                                      disabled={sessionPending}
+                                    >
+                                      Delete draft
+                                    </Button>
+                                  </form>
+                                ) : null}
+                                <Button
+                                  type="button"
+                                  size="row"
+                                  variant="ghost"
+                                  className={PLACEMENT_ROW_ACTION}
+                                  onClick={() => setModal({ kind: "cancel-session", session: row })}
+                                >
+                                  Cancel
+                                </Button>
+                              </PlacementMoreMenu>
+                            ) : null}
+                          </div>
+                        </td>
+                      </>
+                    );
+                  }}
+                />
+              </div>
             )}
           </CardContent>
         </Card>
@@ -616,49 +755,47 @@ export function InterviewWorkspace({
                   description="Add company, internal, or external panelists for this session."
                 />
               ) : (
-                <PlacementTable minWidth={640}>
-                  <thead>
-                    <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>Name</th>
-                      <th className={PLACEMENT_TH}>Designation</th>
-                      <th className={PLACEMENT_TH}>Organization</th>
-                      <th className={PLACEMENT_TH}>Type</th>
-                      <th className={cn(PLACEMENT_TH_LAST, "text-right")}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                      {panelists.map((row) => (
-                        <tr key={row.id} className={PLACEMENT_TR_BODY}>
-                          <td className={PLACEMENT_TD}>{row.full_name}</td>
-                          <td className={PLACEMENT_TD}>{row.designation ?? "—"}</td>
-                          <td className={PLACEMENT_TD}>{row.organization ?? "—"}</td>
-                          <td className={PLACEMENT_TD}>
-                            {PLACEMENT_INTERVIEW_PANELIST_TYPE_LABELS[row.interviewer_type] ??
-                              row.interviewer_type}
-                          </td>
-                          <td className={cn(PLACEMENT_TD_LAST, "text-right")}>
-                            {canOperate && selectedSession.status !== "CANCELLED" ? (
-                              <form action={panelAction}>
-                                <input type="hidden" name="driveId" value={driveId} />
-                                <input type="hidden" name="intent" value="delete" />
-                                <input type="hidden" name="id" value={row.id} />
-                                <Button
-                                  type="submit"
-                                  size="row"
-                                  variant="ghost"
-                                  disabled={panelPending}
-                                >
-                                  Remove
-                                </Button>
-                              </form>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </PlacementTable>
+                <div className="issm-placements-directory">
+                  <IssmDataTable
+                    tableId="placement-interview-panelists"
+                    rows={orderedPanelists}
+                    columns={panelistColumns}
+                    getRowKey={(row) => row.id}
+                    emptyMessage="No panelists"
+                    searchPlaceholder="Search panelists…"
+                    tableClassName="min-w-[640px]"
+                    renderRow={(row) => (
+                      <>
+                        <td className={PLACEMENT_TD}>{row.full_name}</td>
+                        <td className={PLACEMENT_TD}>{row.designation ?? "—"}</td>
+                        <td className={PLACEMENT_TD}>{row.organization ?? "—"}</td>
+                        <td className={PLACEMENT_TD}>
+                          {PLACEMENT_INTERVIEW_PANELIST_TYPE_LABELS[row.interviewer_type] ??
+                            row.interviewer_type}
+                        </td>
+                        <td className={PLACEMENT_TD}>
+                          {canOperate && selectedSession.status !== "CANCELLED" ? (
+                            <form action={panelAction}>
+                              <input type="hidden" name="driveId" value={driveId} />
+                              <input type="hidden" name="intent" value="delete" />
+                              <input type="hidden" name="id" value={row.id} />
+                              <Button
+                                type="submit"
+                                size="row"
+                                variant="ghost"
+                                disabled={panelPending}
+                              >
+                                Remove
+                              </Button>
+                            </form>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </>
+                    )}
+                  />
+                </div>
               )}
             </CardContent>
           </Card>
@@ -709,133 +846,129 @@ export function InterviewWorkspace({
                   }
                 />
               ) : (
-                <PlacementTable minWidth={960}>
-                  <thead>
-                    <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>Register</th>
-                      <th className={PLACEMENT_TH}>Student</th>
-                      <th className={PLACEMENT_TH}>Scheduled</th>
-                      <th className={PLACEMENT_TH}>Interview status</th>
-                      <th className={PLACEMENT_TH}>Recommendation</th>
-                      <th className={PLACEMENT_TH}>Round decision</th>
-                      <th className={cn(PLACEMENT_TH_LAST, "text-right")}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                      {activeAppointments.map((row) => {
-                        const student = appointmentStudentLabel(row);
-                        const decision = decisionsByStudent.get(row.student_id) ?? null;
-                        return (
-                          <tr key={row.id} className={PLACEMENT_TR_BODY}>
-                            <td className={PLACEMENT_TD}>{student.register}</td>
-                            <td className={PLACEMENT_TD}>{student.name}</td>
-                            <td className={PLACEMENT_TD}>
-                              <div>{formatDriveDateTime(row.scheduled_start_at, timeZone)}</div>
-                              <div className="text-xs text-[var(--issm-muted)]">
-                                to {formatDriveDateTime(row.scheduled_end_at, timeZone)}
-                              </div>
-                            </td>
-                            <td className={PLACEMENT_TD}>
-                              <PlacementInterviewAppointmentStatusBadge status={row.status} />
-                            </td>
-                            <td className={PLACEMENT_TD}>
-                              <PlacementInterviewRecommendationBadge
-                                recommendation={row.recommendation}
-                              />
-                            </td>
-                            <td className={PLACEMENT_TD}>
-                              {decision ? (
-                                <PlacementSelectionDecisionBadge decision={decision} />
-                              ) : (
-                                <span className="text-[var(--issm-muted)]">No decision yet</span>
-                              )}
-                            </td>
-                            <td className={cn(PLACEMENT_TD_LAST, "text-right")}>
-                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                                {canOperate && canMarkInterviewAttendance(row.status) ? (
-                                  <>
-                                    <form action={appointmentAction}>
-                                      <input type="hidden" name="driveId" value={driveId} />
-                                      <input type="hidden" name="intent" value="mark" />
-                                      <input type="hidden" name="appointmentId" value={row.id} />
-                                      <input type="hidden" name="status" value="COMPLETED" />
-                                      <Button
-                                        type="submit"
-                                        size="row"
-                                        variant="outline"
-                                        disabled={appointmentPending}
-                                      >
-                                        Completed
-                                      </Button>
-                                    </form>
-                                    <form action={appointmentAction}>
-                                      <input type="hidden" name="driveId" value={driveId} />
-                                      <input type="hidden" name="intent" value="mark" />
-                                      <input type="hidden" name="appointmentId" value={row.id} />
-                                      <input type="hidden" name="status" value="NO_SHOW" />
-                                      <Button
-                                        type="submit"
-                                        size="row"
-                                        variant="outline"
-                                        disabled={appointmentPending}
-                                      >
-                                        No show
-                                      </Button>
-                                    </form>
+                <div className="issm-placements-directory">
+                  <IssmDataTable
+                    tableId="placement-interview-appointments"
+                    rows={orderedAppointments}
+                    columns={appointmentColumns}
+                    getRowKey={(row) => row.id}
+                    emptyMessage="No appointments"
+                    searchPlaceholder="Search register or student…"
+                    tableClassName="min-w-[960px]"
+                    renderRow={(row) => {
+                      const student = appointmentStudentLabel(row);
+                      const decision = decisionsByStudent.get(row.student_id) ?? null;
+                      return (
+                        <>
+                          <td className={PLACEMENT_TD}>{student.register}</td>
+                          <td className={PLACEMENT_TD}>{student.name}</td>
+                          <td className={PLACEMENT_TD}>
+                            <div>{formatDriveDateTime(row.scheduled_start_at, timeZone)}</div>
+                            <div className="text-xs text-[var(--issm-muted)]">
+                              to {formatDriveDateTime(row.scheduled_end_at, timeZone)}
+                            </div>
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            <PlacementInterviewAppointmentStatusBadge status={row.status} />
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            <PlacementInterviewRecommendationBadge
+                              recommendation={row.recommendation}
+                            />
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            {decision ? (
+                              <PlacementSelectionDecisionBadge decision={decision} />
+                            ) : (
+                              <span className="text-[var(--issm-muted)]">No decision yet</span>
+                            )}
+                          </td>
+                          <td className={PLACEMENT_TD}>
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              {canOperate && canMarkInterviewAttendance(row.status) ? (
+                                <>
+                                  <form action={appointmentAction}>
+                                    <input type="hidden" name="driveId" value={driveId} />
+                                    <input type="hidden" name="intent" value="mark" />
+                                    <input type="hidden" name="appointmentId" value={row.id} />
+                                    <input type="hidden" name="status" value="COMPLETED" />
                                     <Button
-                                      type="button"
+                                      type="submit"
                                       size="row"
                                       variant="outline"
-                                      onClick={() =>
-                                        setModal({ kind: "reschedule", appointment: row })
-                                      }
+                                      disabled={appointmentPending}
                                     >
-                                      Reschedule
+                                      Completed
                                     </Button>
+                                  </form>
+                                  <form action={appointmentAction}>
+                                    <input type="hidden" name="driveId" value={driveId} />
+                                    <input type="hidden" name="intent" value="mark" />
+                                    <input type="hidden" name="appointmentId" value={row.id} />
+                                    <input type="hidden" name="status" value="NO_SHOW" />
                                     <Button
-                                      type="button"
+                                      type="submit"
                                       size="row"
-                                      variant="ghost"
-                                      onClick={() =>
-                                        setModal({ kind: "cancel-appointment", appointment: row })
-                                      }
+                                      variant="outline"
+                                      disabled={appointmentPending}
                                     >
-                                      Cancel
+                                      No show
                                     </Button>
-                                  </>
-                                ) : null}
-                                {canOperate && canCorrectInterviewAttendance(row.status) ? (
+                                  </form>
                                   <Button
                                     type="button"
                                     size="row"
                                     variant="outline"
                                     onClick={() =>
-                                      setModal({ kind: "correct-attendance", appointment: row })
+                                      setModal({ kind: "reschedule", appointment: row })
                                     }
                                   >
-                                    Correct attendance
+                                    Reschedule
                                   </Button>
-                                ) : null}
-                                {canOperate &&
-                                (row.status === "COMPLETED" ||
-                                  row.status === "NO_SHOW" ||
-                                  row.status === "SCHEDULED") ? (
                                   <Button
                                     type="button"
                                     size="row"
-                                    variant="outline"
-                                    onClick={() => setModal({ kind: "feedback", appointment: row })}
+                                    variant="ghost"
+                                    onClick={() =>
+                                      setModal({ kind: "cancel-appointment", appointment: row })
+                                    }
                                   >
-                                    Feedback
+                                    Cancel
                                   </Button>
-                                ) : null}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </PlacementTable>
+                                </>
+                              ) : null}
+                              {canOperate && canCorrectInterviewAttendance(row.status) ? (
+                                <Button
+                                  type="button"
+                                  size="row"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setModal({ kind: "correct-attendance", appointment: row })
+                                  }
+                                >
+                                  Correct attendance
+                                </Button>
+                              ) : null}
+                              {canOperate &&
+                              (row.status === "COMPLETED" ||
+                                row.status === "NO_SHOW" ||
+                                row.status === "SCHEDULED") ? (
+                                <Button
+                                  type="button"
+                                  size="row"
+                                  variant="outline"
+                                  onClick={() => setModal({ kind: "feedback", appointment: row })}
+                                >
+                                  Feedback
+                                </Button>
+                              ) : null}
+                            </div>
+                          </td>
+                        </>
+                      );
+                    }}
+                  />
+                </div>
               )}
 
               {historyAppointments.length > 0 ? (
@@ -850,33 +983,32 @@ export function InterviewWorkspace({
                     {historyAppointments.length})
                   </Button>
                   {showHistory ? (
-                    <PlacementTable minWidth={560}>
-                      <thead>
-                        <tr className={PLACEMENT_TR_HEAD}>
-                          <th className={PLACEMENT_TH}>Register</th>
-                          <th className={PLACEMENT_TH}>Was scheduled</th>
-                          <th className={PLACEMENT_TH}>Reason</th>
-                          <th className={PLACEMENT_TH_LAST}>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                          {historyAppointments.map((row) => {
-                            const student = appointmentStudentLabel(row);
-                            return (
-                              <tr key={row.id} className={PLACEMENT_TR_BODY}>
-                                <td className={PLACEMENT_TD}>{student.register}</td>
-                                <td className={PLACEMENT_TD}>
-                                  {formatDriveDateTime(row.scheduled_start_at, timeZone)}
-                                </td>
-                                <td className={PLACEMENT_TD}>{row.supersede_reason ?? "—"}</td>
-                                <td className={PLACEMENT_TD_LAST}>
-                                  <PlacementInterviewAppointmentStatusBadge status={row.status} />
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </PlacementTable>
+                    <div className="issm-placements-directory">
+                      <IssmDataTable
+                        tableId="placement-interview-history"
+                        rows={orderedHistory}
+                        columns={historyColumns}
+                        getRowKey={(row) => row.id}
+                        emptyMessage="No superseded history"
+                        searchPlaceholder="Search history…"
+                        tableClassName="min-w-[560px]"
+                        renderRow={(row) => {
+                          const student = appointmentStudentLabel(row);
+                          return (
+                            <>
+                              <td className={PLACEMENT_TD}>{student.register}</td>
+                              <td className={PLACEMENT_TD}>
+                                {formatDriveDateTime(row.scheduled_start_at, timeZone)}
+                              </td>
+                              <td className={PLACEMENT_TD}>{row.supersede_reason ?? "—"}</td>
+                              <td className={PLACEMENT_TD}>
+                                <PlacementInterviewAppointmentStatusBadge status={row.status} />
+                              </td>
+                            </>
+                          );
+                        }}
+                      />
+                    </div>
                   ) : null}
                 </div>
               ) : null}

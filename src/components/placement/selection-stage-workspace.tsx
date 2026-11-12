@@ -25,16 +25,19 @@ import {
 } from "@/components/placement/placement-ui";
 import { PlacementSelectionStatusBadge } from "@/components/placement/placement-status-badge";
 import {
-  PlacementTable,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
-  PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import type { DriveRoundCount } from "@/lib/placement/drive-student-journey";
+
+function compareTextThenId(leftText: string, rightText: string, leftId: string, rightId: string) {
+  const primary = leftText.localeCompare(rightText, "en", { sensitivity: "base", numeric: true });
+  if (primary !== 0) return primary;
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? -1 : 1;
+}
 import {
   defaultRoundCandidateSource,
   eligibleHiringStudentIds,
@@ -267,6 +270,82 @@ export function SelectionStageWorkspace({
       finalSelection: student?.finalSelection ?? "NONE",
     };
   });
+  type RosterLine = (typeof rosterLines)[number];
+  const orderedPresentStudents = useMemo(
+    () =>
+      presentStudents
+        .slice()
+        .sort((left, right) =>
+          compareTextThenId(
+            `${left.registerNumber} ${left.name}`,
+            `${right.registerNumber} ${right.name}`,
+            left.studentId,
+            right.studentId,
+          ),
+        ),
+    [presentStudents],
+  );
+  const orderedRosterLines = rosterLines
+    .slice()
+    .sort((left, right) =>
+      compareTextThenId(
+        `${left.registerNumber} ${left.name}`,
+        `${right.registerNumber} ${right.name}`,
+        left.studentId,
+        right.studentId,
+      ),
+    );
+  const presentColumns = useMemo<IssmDataTableColumn<HiringPresentStudent>[]>(
+    () => [
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) => `${row.name} ${row.registerNumber}`,
+      },
+      { key: "campus", label: "Campus", getValue: (row) => row.campus ?? "" },
+      {
+        key: "specialization",
+        label: "Specialization",
+        getValue: (row) => row.specialization ?? "",
+      },
+      { key: "attendance", label: "Attendance", sortable: false, getValue: () => "Present" },
+      { key: "progress", label: "Hiring Progress", sortable: false, getValue: () => "" },
+      { key: "current", label: "Current Result", sortable: false, getValue: () => "Pending" },
+      {
+        key: "final",
+        label: "Final Result",
+        getValue: (row) => staffFinalResult(row.finalSelection),
+      },
+    ],
+    [],
+  );
+  const rosterColumns: IssmDataTableColumn<RosterLine>[] = [
+    { key: "select", label: "Select", sortable: false, getValue: () => "" },
+    {
+      key: "student",
+      label: "Student",
+      getValue: (row) => `${row.name} ${row.registerNumber}`,
+    },
+    { key: "campus", label: "Campus", getValue: (row) => row.campus },
+    { key: "specialization", label: "Specialization", getValue: (row) => row.specialization },
+    { key: "attendance", label: "Attendance", sortable: false, getValue: () => "Present" },
+    {
+      key: "progress",
+      label: "Hiring Progress",
+      getValue: () => selected?.display_name ?? "",
+    },
+    {
+      key: "current",
+      label: "Current Result",
+      getValue: (row) =>
+        selected ? roundResultLabel(selected.stage_type, row.decision) : "",
+    },
+    {
+      key: "final",
+      label: "Final Result",
+      getValue: (row) => staffFinalResult(row.finalSelection),
+    },
+  ];
   const enteredCount = candidates.filter((row) => eligibleIds.includes(row.student_id)).length;
   const canMarkStage =
     selected != null &&
@@ -429,37 +508,35 @@ export function SelectionStageWorkspace({
           {presentStudents.length === 0 ? (
             <p className="text-sm text-[var(--issm-muted)]">No present students.</p>
           ) : (
-            <PlacementTable minWidth={720}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Student</th>
-                  <th className={PLACEMENT_TH}>Campus</th>
-                  <th className={PLACEMENT_TH}>Specialization</th>
-                  <th className={PLACEMENT_TH}>Attendance</th>
-                  <th className={PLACEMENT_TH}>Hiring Progress</th>
-                  <th className={PLACEMENT_TH}>Current Result</th>
-                  <th className={PLACEMENT_TH_LAST}>Final Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {presentStudents.map((row) => (
-                  <tr key={row.studentId} className={PLACEMENT_TR_BODY}>
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-selection-present"
+                rows={orderedPresentStudents}
+                columns={presentColumns}
+                getRowKey={(row) => row.studentId}
+                emptyMessage="No present students."
+                searchPlaceholder="Search students…"
+                tableClassName="min-w-[720px]"
+                renderRow={(row) => (
+                  <>
                     <td className={PLACEMENT_TD}>
-                      <div className="font-medium text-[var(--issm-navy)]">{row.name || "Name unavailable"}</div>
-                      <div className="text-xs text-[var(--issm-muted)]">{row.registerNumber || "—"}</div>
+                      <div className="font-medium text-[var(--issm-navy)]">
+                        {row.name || "Name unavailable"}
+                      </div>
+                      <div className="text-xs text-[var(--issm-muted)]">
+                        {row.registerNumber || "—"}
+                      </div>
                     </td>
                     <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
                     <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
                     <td className={PLACEMENT_TD}>Present</td>
                     <td className={PLACEMENT_TD}>—</td>
                     <td className={PLACEMENT_TD}>Pending</td>
-                    <td className={PLACEMENT_TD_LAST}>
-                      {staffFinalResult(row.finalSelection)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </PlacementTable>
+                    <td className={PLACEMENT_TD}>{staffFinalResult(row.finalSelection)}</td>
+                  </>
+                )}
+              />
+            </div>
           )}
         </div>
       ) : null}
@@ -673,26 +750,19 @@ export function SelectionStageWorkspace({
                     : "No cleared students from the previous stage."}
                 </p>
               ) : (
-                <PlacementTable minWidth={720}>
-                  <thead>
-                    <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>
-                        <span className="sr-only">Select</span>
-                      </th>
-                      <th className={PLACEMENT_TH}>Student</th>
-                      <th className={PLACEMENT_TH}>Campus</th>
-                      <th className={PLACEMENT_TH}>Specialization</th>
-                      <th className={PLACEMENT_TH}>Attendance</th>
-                      <th className={PLACEMENT_TH}>Hiring Progress</th>
-                      <th className={PLACEMENT_TH}>Current Result</th>
-                      <th className={PLACEMENT_TH_LAST}>Final Result</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rosterLines.map((row) => {
+                <div className="issm-placements-directory">
+                  <IssmDataTable
+                    tableId="placement-selection-roster"
+                    rows={orderedRosterLines}
+                    columns={rosterColumns}
+                    getRowKey={(row) => row.studentId}
+                    emptyMessage="No cleared students from the previous stage."
+                    searchPlaceholder="Search students…"
+                    tableClassName="min-w-[720px]"
+                    renderRow={(row) => {
                       const finalLabel = staffFinalResult(row.finalSelection);
                       return (
-                        <tr key={row.studentId} className={PLACEMENT_TR_BODY}>
+                        <>
                           <td className={PLACEMENT_TD}>
                             <input
                               type="checkbox"
@@ -709,7 +779,9 @@ export function SelectionStageWorkspace({
                           </td>
                           <td className={PLACEMENT_TD}>
                             <div className="font-medium text-[var(--issm-navy)]">{row.name}</div>
-                            <div className="text-xs text-[var(--issm-muted)]">{row.registerNumber}</div>
+                            <div className="text-xs text-[var(--issm-muted)]">
+                              {row.registerNumber}
+                            </div>
                           </td>
                           <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
                           <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
@@ -718,12 +790,12 @@ export function SelectionStageWorkspace({
                           <td className={PLACEMENT_TD}>
                             {roundResultLabel(selected.stage_type, row.decision)}
                           </td>
-                          <td className={PLACEMENT_TD_LAST}>{finalLabel}</td>
-                        </tr>
+                          <td className={PLACEMENT_TD}>{finalLabel}</td>
+                        </>
                       );
-                    })}
-                  </tbody>
-                </PlacementTable>
+                    }}
+                  />
+                </div>
               )}
 
             </CardContent>

@@ -84,6 +84,21 @@ describe("placement + SA data-protection shared table UX", () => {
     expect(read("src/lib/placement/drive-student-journey.ts")).toContain("prepareDriveStudentRosterPage");
   });
 
+  it("interview, assessment, and selection-stage desks use the shared table", () => {
+    for (const file of [
+      "src/components/placement/interview-workspace.tsx",
+      "src/components/placement/assessment-workspace.tsx",
+      "src/components/placement/selection-stage-workspace.tsx",
+    ]) {
+      const src = read(file);
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
+      expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
+    }
+  });
+
   it("reports use shared pagination; filters stay in the report filter bar", () => {
     for (const file of PLACEMENT_REPORTS_LIST) {
       const src = read(file);

@@ -60,7 +60,9 @@ describe("placement interview staff workspace UI (Phase 8 Step 2)", () => {
 
   it("uses Academics-aligned Placement workspace primitives without copying Academics logic", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain("PlacementTable");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain("issm-placements-directory");
+    expect(workspace).not.toContain("<PlacementTable");
     expect(workspace).toContain("PlacementModal");
     expect(workspace).toContain("PlacementEmptyState");
     expect(workspace).toContain("PlacementFeedback");

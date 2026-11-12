@@ -7,6 +7,7 @@ function read(file: string) {
 }
 
 const TABLE_FILES = [
+  "src/components/placement/interview-workspace.tsx",
   "src/components/placement/assessment-workspace.tsx",
   "src/components/placement/selection-stage-workspace.tsx",
 ] as const;
@@ -59,10 +60,12 @@ describe("placement table visual standard", () => {
     expect(src).not.toContain("DataTablePagination");
   });
 
-  it("uses PlacementTable / issm-table-wrap across remaining P1–P7 operational lists", () => {
+  it("renders interview, assessment, and selection-stage lists on the shared IssmDataTable", () => {
     for (const file of TABLE_FILES) {
       const src = read(file);
-      expect(src, file).toContain("PlacementTable");
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("<PlacementTable");
       expect(src, file).not.toContain('className="overflow-x-auto"');
     }
   });
@@ -85,6 +88,7 @@ describe("placement table visual standard", () => {
       "src/components/placement/company-workspace.tsx",
       "src/components/placement/drive-workspace.tsx",
       "src/components/placement/attendance-workspace.tsx",
+      "src/components/placement/interview-workspace.tsx",
       "src/components/placement/assessment-workspace.tsx",
       "src/components/placement/selection-stage-workspace.tsx",
     ] as const;
