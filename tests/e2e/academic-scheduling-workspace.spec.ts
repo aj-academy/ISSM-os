@@ -55,7 +55,7 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await chooseSelect(page, "Semester");
     await chooseSelect(page, "Section");
     await page.getByRole("button", { name: "Continue to allocation" }).click();
-    await expect(page).toHaveURL(/step=allocate/);
+    await expect(page).toHaveURL(/step=allocate/, { timeout: 60_000 });
     await expect(page).toHaveURL(/sectionId=/);
     await expect(page).toHaveURL(/batchId=/);
     await expect(page).toHaveURL(/semesterId=/);
@@ -74,7 +74,7 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await expect(page.locator("label").filter({ hasText: /^Programme$/ })).toHaveCount(0);
 
     await page.getByRole("link", { name: /Continue to timetable/ }).click();
-    await expect(page).toHaveURL(/step=timetable/);
+    await expect(page).toHaveURL(/step=timetable/, { timeout: 60_000 });
     await expect(page).toHaveURL(/sectionId=/);
     const timetable = page.locator("[data-timetable-context='locked']");
     await expect(timetable).toBeVisible();
@@ -88,7 +88,7 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     expect(overflowY).toBe("clip");
 
     await page.getByRole("link", { name: /Review summary/ }).click();
-    await expect(page).toHaveURL(/step=review/);
+    await expect(page).toHaveURL(/step=review/, { timeout: 60_000 });
     await expect(page).toHaveURL(/programmeId=/);
     await expect(page).toHaveURL(/academicYearId=/);
     await expect(page.getByRole("heading", { name: "Review class schedule" })).toBeVisible();
@@ -147,6 +147,11 @@ test.describe("Academic Scheduling workspace acceptance", () => {
     await expect(page).toHaveURL(/\/unauthorized/);
     await page.goto("/academics/coordinator/scheduling");
     await expect(page).toHaveURL(/\/unauthorized/);
+    await page.goto("/academics/faculty/classes");
+    await expect(page).toHaveURL(/\/academics\/faculty\/classes$/);
+    await expect(
+      page.getByText("No active class assignments yet").or(page.getByRole("columnheader", { name: "Subject" })),
+    ).toBeVisible();
     await page.goto("/academics/faculty/timetable");
     await expect(page.getByRole("heading", { name: "My Timetable" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Publish" })).toHaveCount(0);

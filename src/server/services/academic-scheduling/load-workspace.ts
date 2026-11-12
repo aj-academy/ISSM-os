@@ -7,6 +7,8 @@ import {
   parseAcademicSchedulingContext,
   parseAcademicSchedulingStep,
   resolveSchedulingStep,
+  SCHEDULING_READ_PAGE_CAP,
+  shouldContinueBoundedRead,
   type AcademicSchedulingContext,
   type AcademicSchedulingStep,
 } from "@/lib/academic-scheduling";
@@ -18,7 +20,10 @@ import { isAcademicAdminSession } from "@/server/authz/academic-access";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { listCampusAcademicsFaculty } from "@/server/services/academic-mapping/campus-setup";
 import { listTeachingAssignments } from "@/server/services/academic-mapping/assignments";
-import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
+import {
+  listAcademicSelectOptions,
+  listSubjectsForSchedulingClass,
+} from "@/server/services/academic-mapping/options";
 import { listTimetableEntries } from "@/server/services/timetable/entries";
 import { listTimetableAssignmentOptions } from "@/server/services/timetable/options";
 import { resolveManagerWeek } from "@/server/services/timetable/resolve";
@@ -44,7 +49,9 @@ export async function loadAcademicSchedulingWorkspace(
   let timetableItems: Awaited<ReturnType<typeof listTimetableEntries>>["items"] = [];
   let assignments: Awaited<ReturnType<typeof listTimetableAssignmentOptions>>["assignments"] = [];
   let masters: Awaited<ReturnType<typeof listTimetableAssignmentOptions>>["masters"] | null = null;
-  let week: Awaited<ReturnType<typeof resolveManagerWeek>> = [];
+  let week: Awaited<ReturnType<typeof resolveManagerWeek>>["occurrences"] = [];
+  let readLimitNotice: string | undefined;
+  let classSubjects: Awaited<ReturnType<typeof listSubjectsForSchedulingClass>>["subjects"] = [];
 
   const mappingInput: Record<string, string | undefined> = {
     page: "1",
@@ -63,24 +70,35 @@ export async function loadAcademicSchedulingWorkspace(
 
   if (configured && contextReady) {
     try {
-      const [list, timetableOptions, campusFacultyRows] = await Promise.all([
-        listTeachingAssignments(mappingQuery),
-        listTimetableAssignmentOptions(),
-        canManageClassTeacher ? listCampusAcademicsFaculty() : Promise.resolve([]),
-      ]);
+      const subjectInput: Record<string, string | undefined> = {
+        ...mappingInput,
+        assignmentType: "SUBJECT",
+      };
+      delete subjectInput.academicYearId;
+      const [subjectRows, classTeacherRows, timetableOptions, campusFacultyRows, subjectList] =
+        await Promise.all([
+          collectAssignmentPages(subjectInput),
+          collectAssignmentPages({
+            status: "ACTIVE",
+            assignmentType: "CLASS_TEACHER",
+            sectionId: context.sectionId,
+          }),
+          listTimetableAssignmentOptions({ sectionId: context.sectionId }),
+          canManageClassTeacher ? listCampusAcademicsFaculty() : Promise.resolve([]),
+          listSubjectsForSchedulingClass(context.programmeId, context.semesterId),
+        ]);
+      classSubjects = subjectList.subjects;
 
-      assignmentItems = list.items;
-      assignmentTotal = list.total;
+      assignmentItems = [...subjectRows.items, ...classTeacherRows.items];
+      assignmentTotal = subjectRows.total + classTeacherRows.total;
       campusFaculty = campusFacultyRows;
       assignments = timetableOptions.assignments;
       masters = timetableOptions.masters;
 
       const timetableQuery = parseTimetableQuery(searchParams);
       const [listEntries, weekRows] = await Promise.all([
-        listTimetableEntries({
+        collectTimetablePages({
           ...timetableQuery,
-          page: 1,
-          pageSize: MAX_PAGE_SIZE,
           status: "ALL",
           scheduleType: "ALL",
           sectionId: context.sectionId || undefined,
@@ -91,7 +109,17 @@ export async function loadAcademicSchedulingWorkspace(
         }),
       ]);
       timetableItems = listEntries.items;
-      week = weekRows;
+      week = weekRows.occurrences;
+      const notices = [
+        subjectRows.truncated || subjectList.truncated
+          ? "Subject allocation reached the 500-row read limit for this class."
+          : "",
+        listEntries.truncated || timetableOptions.truncated
+          ? "Timetable records reached the 500-row read limit for this class."
+          : "",
+        weekRows.truncated ? "This week view reached its read limit for this class." : "",
+      ].filter(Boolean);
+      readLimitNotice = notices.length > 0 ? notices.join(" ") : undefined;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Academic scheduling could not be loaded.";
     }
@@ -114,6 +142,8 @@ export async function loadAcademicSchedulingWorkspace(
     week,
     weekStart,
     timetableView,
+    classSubjects,
+    readLimitNotice,
     loadError,
     labels: resolveContextLabels(context, options),
   };
@@ -132,6 +162,54 @@ function resolveContextLabels(
     semester: find(options.semesters, context.semesterId),
     section: find(options.sections, context.sectionId),
   };
+}
+
+async function collectAssignmentPages(input: Record<string, string | undefined>) {
+  const items: TeachingAssignmentRow[] = [];
+  let total = 0;
+  let truncated = false;
+  for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
+    const result = await listTeachingAssignments(
+      parseMappingQuery({ ...input, page: String(page), pageSize: String(MAX_PAGE_SIZE) }),
+    );
+    total = result.total;
+    items.push(...result.items);
+    const decision = shouldContinueBoundedRead({
+      page,
+      pageCap: SCHEDULING_READ_PAGE_CAP,
+      pageCount: result.items.length,
+      pageSize: MAX_PAGE_SIZE,
+      loaded: items.length,
+      total,
+    });
+    truncated = decision.truncated;
+    if (!decision.continue) break;
+  }
+  return { items, total, truncated };
+}
+
+async function collectTimetablePages(
+  query: Parameters<typeof listTimetableEntries>[0],
+) {
+  const items: Awaited<ReturnType<typeof listTimetableEntries>>["items"] = [];
+  let total = 0;
+  let truncated = false;
+  for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
+    const result = await listTimetableEntries({ ...query, page, pageSize: MAX_PAGE_SIZE });
+    total = result.total;
+    items.push(...result.items);
+    const decision = shouldContinueBoundedRead({
+      page,
+      pageCap: SCHEDULING_READ_PAGE_CAP,
+      pageCount: result.items.length,
+      pageSize: MAX_PAGE_SIZE,
+      loaded: items.length,
+      total,
+    });
+    truncated = decision.truncated;
+    if (!decision.continue) break;
+  }
+  return { items, total, truncated };
 }
 
 export type LoadedSchedulingWorkspace = Awaited<

@@ -38,16 +38,18 @@ export function AcademicSchedulingPageView({
     week,
     weekStart,
     timetableView,
+    classSubjects,
+    readLimitNotice,
     loadError,
   } = data;
 
-  const classSubjects = subjectsForSchedulingClass(options.subjects, context);
+  const allocationSubjects = classSubjects.length > 0 ? classSubjects : subjectsForSchedulingClass(options.subjects, context);
   const progress = deriveSchedulingProgress({
     contextComplete: hasCompleteClassContext(context),
     loadError: Boolean(loadError),
-    subjectCount: classSubjects.length,
+    subjectCount: allocationSubjects.length,
     assignedSubjectCount: countAssignedSchedulingSubjects(
-      classSubjects,
+      allocationSubjects,
       assignmentItems,
       context.sectionId,
     ),
@@ -69,6 +71,11 @@ export function AcademicSchedulingPageView({
     >
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+      {readLimitNotice ? (
+        <p className="text-[13px] text-destructive" role="status">
+          {readLimitNotice}
+        </p>
+      ) : null}
 
       {configured && step === "class" ? (
         <ClassContextStep
@@ -97,6 +104,7 @@ export function AcademicSchedulingPageView({
             options={options}
             campusFaculty={campusFaculty}
             classContext={context}
+            allocationSubjects={allocationSubjects}
             embedded
           />
           <SchedulingStepActions

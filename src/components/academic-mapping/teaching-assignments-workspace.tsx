@@ -48,6 +48,7 @@ export function TeachingAssignmentsWorkspace({
   campusFaculty,
   embedded = false,
   classContext,
+  allocationSubjects,
 }: {
   basePath:
     | "/academics/admin/mappings"
@@ -87,6 +88,8 @@ export function TeachingAssignmentsWorkspace({
   embedded?: boolean;
   /** Class already chosen in Academic Scheduling. Hides repeated class selectors. */
   classContext?: AcademicSchedulingContext;
+  /** Subjects for the selected class, loaded with bounded continuation. */
+  allocationSubjects?: Array<{ id: string; label: string; programmeId?: string; semesterId?: string | null }>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -159,7 +162,7 @@ export function TeachingAssignmentsWorkspace({
         ) : classContext ? (
           <SubjectAllocationGrid
             context={classContext}
-            subjects={options.subjects}
+            subjects={allocationSubjects ?? options.subjects}
             faculty={options.faculty}
             assignments={items}
           />

@@ -8,6 +8,7 @@ import {
   parseAcademicSchedulingStep,
   resolveSchedulingStep,
   schedulingHref,
+  shouldContinueBoundedRead,
   subjectsForSchedulingClass,
 } from "@/lib/academic-scheduling";
 import { academicsAdminNavLinks } from "@/lib/navigation/academics-admin-links";
@@ -113,8 +114,45 @@ describe("Unified Academic Scheduling workspace", () => {
     expect(manager).toContain("lockClassContext");
     expect(manager).toContain('data-timetable-context={lockClassContext ? "locked" : "standalone"}');
     expect(grid).toContain("createAssignmentAction");
-    expect(grid).toContain("endAssignmentAction");
+    expect(grid).toContain("EndAssignmentButton");
+    expect(grid).not.toContain("endAssignmentAction");
     expect(grid).not.toContain("bulkAssign");
+  });
+
+  it("adds faculty without ending other active assignments and continues bounded reads", () => {
+    expect(
+      shouldContinueBoundedRead({
+        page: 1,
+        pageCap: 5,
+        pageCount: 100,
+        pageSize: 100,
+        loaded: 100,
+        total: 250,
+      }).continue,
+    ).toBe(true);
+    expect(
+      shouldContinueBoundedRead({
+        page: 5,
+        pageCap: 5,
+        pageCount: 100,
+        pageSize: 100,
+        loaded: 500,
+        total: 800,
+      }),
+    ).toEqual({ continue: false, truncated: true });
+    expect(
+      shouldContinueBoundedRead({
+        page: 2,
+        pageCap: 5,
+        pageCount: 20,
+        pageSize: 100,
+        loaded: 120,
+        total: 120,
+      }).truncated,
+    ).toBe(false);
+    const entries = read("src/server/services/timetable/entries.ts");
+    expect(entries).toContain("faculty_assignments!inner");
+    expect(entries).toContain("faculty_assignments.section_id");
   });
 
   it("reports complete, incomplete, and error workflow states", () => {

@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
 import { Button } from "@/components/ui/button";
@@ -11,7 +10,7 @@ import {
   type AcademicSchedulingContext,
 } from "@/lib/academic-scheduling";
 import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
-import { createAssignmentAction, endAssignmentAction } from "@/server/actions/academic-mapping";
+import { createAssignmentAction } from "@/server/actions/academic-mapping";
 
 type SubjectOption = { id: string; label: string; programmeId?: string; semesterId?: string | null };
 type FacultyOption = { id: string; label: string };
@@ -96,9 +95,8 @@ function SubjectAllocationRow({
   const soleFacultyId = active.length === 1 ? (active[0]?.facultyProfileId ?? "") : "";
   const [facultyId, setFacultyId] = useState(soleFacultyId);
   const [error, setError] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const selectId = `faculty-${subject.id}`;
-  const unchanged = active.length === 1 && facultyId !== "" && facultyId === soleFacultyId;
+  const alreadyAssigned = Boolean(facultyId) && active.some((row) => row.facultyProfileId === facultyId);
   const status = active.length === 0 ? "Unassigned" : active.length === 1 ? "Assigned" : "Multiple";
 
   function save() {
@@ -106,12 +104,7 @@ function SubjectAllocationRow({
       setError("Select faculty.");
       return;
     }
-    if (unchanged) return;
-    const replacing = active.some((row) => row.facultyProfileId !== facultyId);
-    if (replacing) {
-      setConfirmOpen(true);
-      return;
-    }
+    if (alreadyAssigned) return;
     startTransition(async () => {
       await persist(facultyId);
     });
@@ -119,56 +112,24 @@ function SubjectAllocationRow({
 
   async function persist(nextFacultyId: string) {
     setError(null);
-    const today = todayIso();
-    const keep = active.find((row) => row.facultyProfileId === nextFacultyId);
-    const toEnd = active.filter((row) => row.facultyProfileId !== nextFacultyId);
-
-    if (!keep) {
-      const payload = new FormData();
-      payload.set("facultyProfileId", nextFacultyId);
-      payload.set("subjectId", subject.id);
-      payload.set("programmeId", context.programmeId);
-      payload.set("batchId", context.batchId);
-      payload.set("semesterId", context.semesterId);
-      payload.set("sectionId", context.sectionId);
-      payload.set("effectiveFrom", today);
-      const created = await createAssignmentAction(payload);
-      if (!created.ok) {
-        const message = academicFeedbackMessage(created.message, "Unable to save subject faculty.");
-        setError(message);
-        toast.error(message);
-        return;
-      }
+    const payload = new FormData();
+    payload.set("facultyProfileId", nextFacultyId);
+    payload.set("subjectId", subject.id);
+    payload.set("programmeId", context.programmeId);
+    payload.set("batchId", context.batchId);
+    payload.set("semesterId", context.semesterId);
+    payload.set("sectionId", context.sectionId);
+    payload.set("effectiveFrom", todayIso());
+    const created = await createAssignmentAction(payload);
+    if (!created.ok) {
+      const message = academicFeedbackMessage(created.message, "Unable to save subject faculty.");
+      setError(message);
+      toast.error(message);
+      return;
     }
-
-    for (const row of toEnd) {
-      const end = new FormData();
-      end.set("id", row.recordId);
-      end.set("effectiveTo", today);
-      const ended = await endAssignmentAction(end);
-      if (!ended.ok) {
-        const message = academicFeedbackMessage(
-          ended.message,
-          "The previous assignment could not be ended.",
-        );
-        setError(message);
-        toast.error(message);
-        router.refresh();
-        return;
-      }
-    }
-
     toast.success("Subject faculty saved.");
-    setConfirmOpen(false);
     router.refresh();
   }
-
-  const nextLabel = faculty.find((row) => row.id === facultyId)?.label ?? "the selected faculty";
-  const endingLabel = active
-    .filter((row) => row.facultyProfileId !== facultyId)
-    .map((row) => row.facultyName)
-    .join(", ");
-  const keeping = active.some((row) => row.facultyProfileId === facultyId);
 
   return (
     <li className="border-b border-[var(--issm-line)] px-3 py-3 last:border-b-0 md:py-2">
@@ -212,8 +173,8 @@ function SubjectAllocationRow({
               </option>
             ))}
           </select>
-          <Button type="button" size="compact" disabled={pending || !facultyId || unchanged} onClick={save}>
-            {pending ? "Saving…" : unchanged ? "Saved" : "Save"}
+          <Button type="button" size="compact" disabled={pending || !facultyId || alreadyAssigned} onClick={save}>
+            {pending ? "Saving…" : alreadyAssigned ? "Assigned" : "Assign"}
           </Button>
         </div>
         <p
@@ -230,24 +191,6 @@ function SubjectAllocationRow({
         <p className="mt-2 text-[12px] text-destructive" role="alert">
           {error}
         </p>
-      ) : null}
-      {confirmOpen ? (
-        <AcademicConfirmDialog
-          title="Change subject faculty"
-          message={
-            keeping
-              ? `End ${endingLabel} for ${subject.label}. ${nextLabel} stays assigned. History is kept.`
-              : `End ${endingLabel} for ${subject.label} and assign ${nextLabel}. The ended row stays in history.`
-          }
-          confirmLabel="Save faculty"
-          pending={pending}
-          onClose={() => setConfirmOpen(false)}
-          onConfirm={() => {
-            startTransition(async () => {
-              await persist(facultyId);
-            });
-          }}
-        />
       ) : null}
     </li>
   );

@@ -95,6 +95,26 @@ export function resolveSchedulingStep(
   return requested;
 }
 
+/** Bounded continuation for scheduling reads. Five pages of the max page size is 500 rows. */
+export const SCHEDULING_READ_PAGE_CAP = 5;
+
+export function shouldContinueBoundedRead(input: {
+  page: number;
+  pageCap: number;
+  pageCount: number;
+  pageSize: number;
+  loaded: number;
+  total: number | null;
+}) {
+  if (input.pageCount === 0) return { continue: false, truncated: false };
+  if (input.total != null && input.loaded >= input.total) return { continue: false, truncated: false };
+  if (input.pageCount < input.pageSize) return { continue: false, truncated: false };
+  if (input.page >= input.pageCap) {
+    return { continue: false, truncated: input.total == null || input.loaded < input.total };
+  }
+  return { continue: true, truncated: false };
+}
+
 export type SchedulingStepState = "complete" | "incomplete" | "error";
 
 export function subjectsForSchedulingClass<
