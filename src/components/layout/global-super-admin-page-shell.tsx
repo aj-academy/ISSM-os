@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { SectionHeader } from "@/components/dashboard/section-header";
 
 /**
  * Content-only Super Admin page chrome.
  * Shell is mounted once in `super-admin/layout.tsx` (Academics Admin pattern).
+ * Title lives in ShellPageChrome only — no duplicated SectionHeader/description.
  */
 export function GlobalSuperAdminPageShell({
   title,
-  description,
   children,
 }: {
   /** @deprecated Session is resolved in the persistent layout. Kept for call-site compatibility. */
@@ -16,13 +15,13 @@ export function GlobalSuperAdminPageShell({
   title: string;
   /** @deprecated Active nav is resolved from the URL. Kept for call-site compatibility. */
   sidebarCurrent?: string;
+  /** @deprecated Redundant chrome copy removed from premium UI. Kept for call-site compatibility. */
   description?: string;
   children?: ReactNode;
 }) {
   return (
     <div className="space-y-5">
-      <ShellPageChrome pageTitle={title} pageSubtitle={description} />
-      <SectionHeader title={title} description={description} />
+      <ShellPageChrome pageTitle={title} />
       {children}
     </div>
   );

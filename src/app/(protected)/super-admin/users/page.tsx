@@ -95,8 +95,7 @@ export default async function GlobalSuperAdminUsersPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Users"
-      sidebarCurrent="users"
-      description="People management: roles, campus, module access, and Module Admin assignments for the selected operational campus."
+      sidebarCurrent="users"
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading users…</p>}>
         <SuperAdminUsersWorkspace

@@ -173,10 +173,7 @@ export default async function AdmissionsWorkQueuePage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Follow-ups / My Work"
-        pageSubtitle="Overdue, today, upcoming & completed"
-      />
+      <ShellPageChrome pageTitle="Follow-ups / My Work" />
 
       <AdmissionsCrmWorkQueueWorkspace
         items={items}

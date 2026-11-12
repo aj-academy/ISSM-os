@@ -80,15 +80,11 @@ export default async function AdmissionsEligibilityQueuePage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Eligibility queue"
-        pageSubtitle="Operational review queues"
-      />
+      <ShellPageChrome pageTitle="Eligibility queue" />
 
 
       <OperationalQueueWorkspace
         title="Eligibility queue"
-        description="Applications pending eligibility decisions or waiting on additional information."
         basePath={ELIGIBILITY_QUEUE_HREF}
         activeQueue={queue}
         filters={[...FILTERS]}

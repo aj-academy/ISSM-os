@@ -1,6 +1,5 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsIntegrationHubWorkspace } from "@/components/admissions/integration-hub-workspace";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -31,15 +30,10 @@ export default async function AdmissionsIntegrationsPage() {
   return (
     <>
       <ShellPageChrome
-        pageTitle="Integrations"
-        pageSubtitle="Connect the six lead sources used by ISSM."
+        pageTitle="Integrations"
       />
 
       <div className="space-y-6">
-        <AdmissionsPageHeader
-          title="Integrations"
-          description="Meta Lead Ads, Google Ads, Google Sheets, your website, Shiksha, and Collegedunia."
-        />
         <AdmissionsIntegrationHubWorkspace
           integrations={integrations}
           canConfigure={ctx.canManageLeadOps}

@@ -542,7 +542,6 @@ export function AdmissionsLeadsWorkspace({
       <span className="sr-only">Lead Command Desk</span>
       <AdmissionsPageHeader
         title="Lead Desk"
-        description="Manage and follow up with prospective students"
         leading={<AdmissionsBackButton />}
         actions={
           <div className="flex flex-wrap items-center gap-2">

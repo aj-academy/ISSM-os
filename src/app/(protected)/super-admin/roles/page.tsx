@@ -79,8 +79,7 @@ export default async function GlobalSuperAdminRolesPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Roles & Permissions"
-      sidebarCurrent="roles"
-      description="Understand what each role is for, how broad its access is, which module it belongs to, and which modules users can be granted."
+      sidebarCurrent="roles"
     >
       <div
         className="mb-4 flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-1"

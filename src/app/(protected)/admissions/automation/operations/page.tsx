@@ -2,7 +2,6 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationNav } from "@/components/admissions/automation/automation-nav";
 import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { AutomationOperationsWorkspace } from "@/components/admissions/automation/operations-workspace";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
@@ -44,13 +43,8 @@ export default async function AdmissionsAutomationOperationsPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle="Automation" pageSubtitle="Operations" />
+      <ShellPageChrome pageTitle="Automation" />
       <AutomationShell>
-        <AdmissionsPageHeader
-          size="compact"
-          title="Communication Operations"
-          description="Outbound job history. SENT means the email service accepted — not mailbox proof."
-        />
         <AutomationNav current="operations" />
         {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
         <AutomationOperationsWorkspace

@@ -90,8 +90,7 @@ export default async function AdmissionsConfirmedPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Confirmed Admissions"
-        pageSubtitle="Confirm admissions and hand over students to Academics"
+        pageTitle="Confirmed Admissions"
       />
 
       <ConfirmedAdmissionsWorkspace

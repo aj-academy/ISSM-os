@@ -28,10 +28,7 @@ export default async function AdmissionsDesignSystemPage() {
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Design system"
-        pageSubtitle="Premium Admissions foundation preview"
-      />
+      <ShellPageChrome pageTitle="Design system" />
       <AdmissionsDesignSystemShowcase />
     </>
   );

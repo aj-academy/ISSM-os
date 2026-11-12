@@ -735,14 +735,6 @@ export function AdmissionsCommandCenter({
   const showPipelineOverview = !isReviewer && !isPanel;
   const institutionLine = `${institutionName}${institutionShortName ? ` (${institutionShortName})` : ""}`;
 
-  const subtitle = isReviewer
-    ? "Admissions performance and priorities · document & eligibility queues"
-    : isPanel
-      ? "Admissions performance and priorities · assigned interviews"
-      : isCounsellor
-        ? "Admissions performance and priorities · your work"
-        : "Admissions performance and priorities";
-
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
     : isPanel
@@ -1032,7 +1024,7 @@ export function AdmissionsCommandCenter({
       <AdmissionsPageHeader
         leading={<AdmissionsBackButton fallbackHref="/" />}
         title="Admissions Command Center"
-        description={`${subtitle}${scopeLabel ? ` · ${scopeLabel}` : ""}`}
+        description={scopeLabel || undefined}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button asChild size="sm" variant="outline" className="min-h-10">
