@@ -4,6 +4,8 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { useAcademicToast } from "@/components/academic/academic-toast";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
 import { PlacementEmptyState } from "@/components/placement/placement-ui";
 import { Button } from "@/components/ui/button";
@@ -34,7 +36,6 @@ export function PlacementTeamWorkspace({
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [revokeId, setRevokeId] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState("ALL");
@@ -42,18 +43,33 @@ export function PlacementTeamWorkspace({
   const [submitting, setSubmitting] = useState(false);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return members.filter((row) => {
       if (roleFilter !== "ALL" && row.role !== roleFilter) return false;
       if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        row.full_name.toLowerCase().includes(q) ||
-        row.email.toLowerCase().includes(q) ||
-        row.assigned_scope.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [members, query, roleFilter, statusFilter]);
+  }, [members, roleFilter, statusFilter]);
+
+  const columns = useMemo<IssmDataTableColumn<PlacementTeamMember>[]>(
+    () => [
+      { key: "full_name", label: "Name", getValue: (row) => row.full_name },
+      { key: "email", label: "Email", getValue: (row) => row.email },
+      { key: "role", label: "Role", sortable: false, getValue: () => "Placement Coordinator" },
+      { key: "assigned_scope", label: "Assigned Scope", getValue: (row) => row.assigned_scope },
+      {
+        key: "invitation_status",
+        label: "Invitation Status",
+        getValue: (row) => row.invitation_status,
+      },
+      {
+        key: "status",
+        label: "Account Status",
+        getValue: (row) => (row.status === "ACTIVE" ? "Active" : row.status),
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   function closeAdd(force = false) {
     if (!force && (pending || submitting)) return;
@@ -132,14 +148,6 @@ export function PlacementTeamWorkspace({
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-0 w-full flex-1 text-sm sm:min-w-[180px] sm:w-auto">
-              <span className="mb-1 block text-muted-foreground">Search</span>
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Name, email, or scope"
-              />
-            </label>
             <label className="text-sm">
               <span className="mb-1 block text-muted-foreground">Role</span>
               <select
@@ -169,63 +177,44 @@ export function PlacementTeamWorkspace({
             </Button>
           </div>
 
-          <div className="overflow-x-auto rounded-md border border-[var(--issm-line)] bg-white">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-[var(--issm-line)] bg-[#f7f8fb] text-[12px] text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Name</th>
-                  <th className="px-3 py-2 font-semibold">Email</th>
-                  <th className="px-3 py-2 font-semibold">Role</th>
-                  <th className="px-3 py-2 font-semibold">Assigned Scope</th>
-                  <th className="px-3 py-2 font-semibold">Invitation Status</th>
-                  <th className="px-3 py-2 font-semibold">Account Status</th>
-                  <th className="px-3 py-2 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-3 py-8">
-                      <PlacementEmptyState
-                        title="No Placement Coordinators yet"
-                        description="Use Add User to invite a new coordinator or assign an existing eligible user."
-                      />
+          {members.length === 0 ? (
+            <PlacementEmptyState
+              title="No Placement Coordinators yet"
+              description="Use Add User to invite a new coordinator or assign an existing eligible user."
+            />
+          ) : (
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-team"
+                rows={filtered}
+                columns={columns}
+                getRowKey={(row) => row.user_id}
+                emptyMessage="No coordinators match the current filters."
+                tableClassName="min-w-[720px]"
+                renderRow={(row) => (
+                  <>
+                    <td className="px-3 py-2 font-medium">{row.full_name}</td>
+                    <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
+                    <td className="px-3 py-2">Placement Coordinator</td>
+                    <td className="px-3 py-2">{row.assigned_scope}</td>
+                    <td className="px-3 py-2">{row.invitation_status}</td>
+                    <td className="px-3 py-2">{row.status === "ACTIVE" ? "Active" : row.status}</td>
+                    <td className="px-3 py-2">
+                      <Button
+                        type="button"
+                        size="row"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setRevokeId(row.user_id)}
+                      >
+                        Deactivate
+                      </Button>
                     </td>
-                  </tr>
-                ) : filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-3 py-6 text-muted-foreground">
-                      No coordinators match the current filters.
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((row) => (
-                    <tr key={row.user_id} className="border-b border-[var(--issm-line)]/70">
-                      <td className="px-3 py-2 font-medium">{row.full_name}</td>
-                      <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
-                      <td className="px-3 py-2">Placement Coordinator</td>
-                      <td className="px-3 py-2">{row.assigned_scope}</td>
-                      <td className="px-3 py-2">{row.invitation_status}</td>
-                      <td className="px-3 py-2">
-                        {row.status === "ACTIVE" ? "Active" : row.status}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => setRevokeId(row.user_id)}
-                        >
-                          Deactivate
-                        </Button>
-                      </td>
-                    </tr>
-                  ))
+                  </>
                 )}
-              </tbody>
-            </table>
-          </div>
+              />
+            </div>
+          )}
         </>
       )}
 

@@ -29,6 +29,7 @@ import {
   listLeadSourceAttributions,
   listLeadSources,
 } from "@/server/services/admissions/lead-sources";
+import { getWhatsAppComposerCapability } from "@/server/services/admissions/communications/channels";
 
 export const dynamic = "force-dynamic";
 
@@ -56,12 +57,7 @@ export default async function AdmissionsLeadDetailPage({
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
   let timeZone: string | null = null;
-
-  try {
-    timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
-  } catch {
-    timeZone = null;
-  }
+  let whatsAppProviderConfigured = false;
 
   try {
     lead = await getLead(leadId);
@@ -78,6 +74,8 @@ export default async function AdmissionsLeadDetailPage({
       receiptRows,
       attributionRows,
       catalogueSources,
+      zone,
+      whatsAppCapability,
     ] = await Promise.all([
         listLeadFollowups(leadId),
         listAssignableLeadStaff(),
@@ -94,6 +92,12 @@ export default async function AdmissionsLeadDetailPage({
         listIntakeReceiptsForLead(leadId),
         listLeadSourceAttributions(leadId).catch(() => []),
         listLeadSources({ activeOnly: false }).catch(() => []),
+        getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
+        getWhatsAppComposerCapability().catch(() => ({
+          channelEnabled: false,
+          secretsConfigured: false,
+          providerConfigured: false,
+        })),
       ]);
     followups = followupRows;
     staffOptions = staff;
@@ -107,6 +111,8 @@ export default async function AdmissionsLeadDetailPage({
     intakeReceipts = receiptRows;
     sourceAttributions = attributionRows;
     activeSources = catalogueSources;
+    timeZone = zone;
+    whatsAppProviderConfigured = whatsAppCapability.providerConfigured;
     if (ctx.studentCommunication.canViewStudentCommunicationHistory) {
       try {
         const { listStudentRecordCommunicationHistory } = await import(
@@ -170,6 +176,7 @@ export default async function AdmissionsLeadDetailPage({
         communicationJobs={communicationJobs}
         roleLabel={roleLabel}
         timeZone={timeZone}
+        whatsAppProviderConfigured={whatsAppProviderConfigured}
       />
     
     </>

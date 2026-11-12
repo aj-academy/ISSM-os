@@ -71,8 +71,7 @@ export default async function AdmissionsCallsPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Calls / Activities"
-        pageSubtitle="Track counsellor calls, outcomes and next actions"
+        pageTitle="Calls / Activities"
       />
 
       <AdmissionsCallsWorkspace

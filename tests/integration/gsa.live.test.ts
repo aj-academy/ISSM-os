@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import {
   assertIsolatedDevDatabaseWrite,
   isolatedDevDatabaseWriteAllowed,
 } from "../../scripts/lib/isolated-dev-write-target.mjs";
+import { liveSecurityLabOptIn } from "../helpers/live-supabase";
 
 function loadEnv() {
   const file = path.join(process.cwd(), ".env.local");
@@ -38,7 +39,7 @@ function client() {
   return createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-async function signIn(emailKeys: string[], passwordKeys: string[]) {
+async function signIn(emailKeys: string[], passwordKeys: string[]): Promise<SupabaseClient | null> {
   let email = "";
   let password = "";
   for (const key of emailKeys) {
@@ -60,16 +61,22 @@ async function signIn(emailKeys: string[], passwordKeys: string[]) {
   return sb;
 }
 
-describe.skipIf(!isolatedDevDatabaseWriteAllowed([url].filter((value) => value.trim() !== "")))(
-  "Phase 8F live GSA authorization",
-  () => {
-  it("AUTH-GSA helpers exist and GSA is recognized", async () => {
+/**
+ * Fail-closed: do not soft-pass when identities cannot sign in.
+ * These checks need the security/dev lab identities on the isolated DEV project.
+ */
+const suiteReady =
+  isolatedDevDatabaseWriteAllowed([url].filter((value) => value.trim() !== "")) &&
+  liveSecurityLabOptIn();
+
+describe.skipIf(!suiteReady)("Phase 8F live GSA authorization", () => {
+  it("AUTH-GSA helpers exist and GSA is recognized", async (ctx) => {
     const sb = await signIn(
       ["SECURITY_E2E_GSA_EMAIL", "DEV_GSA_EMAIL", "E2E_SUPER_ADMIN_EMAIL", "E2E_GLOBAL_SUPER_ADMIN_EMAIL"],
       ["SECURITY_E2E_GSA_PASSWORD", "DEV_GSA_PASSWORD", "E2E_SUPER_ADMIN_PASSWORD", "E2E_GLOBAL_SUPER_ADMIN_PASSWORD"],
     );
     if (!sb) {
-      expect(true).toBe(true);
+      ctx.skip(true, "GSA identity sign-in unavailable on this project");
       return;
     }
     const { data: isGsa, error } = await sb.rpc("is_global_super_admin");
@@ -77,13 +84,13 @@ describe.skipIf(!isolatedDevDatabaseWriteAllowed([url].filter((value) => value.t
     expect(isGsa).toBe(true);
   });
 
-  it("AUTH-GSA-05/10 academics admin is not global and cannot assign module admin", async () => {
+  it("AUTH-GSA-05/10 academics admin is not global and cannot assign module admin", async (ctx) => {
     const sb = await signIn(
       ["DEV_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_EMAIL"],
       ["DEV_ACADEMICS_ADMIN_PASSWORD", "E2E_ACADEMICS_ADMIN_PASSWORD"],
     );
     if (!sb) {
-      expect(true).toBe(true);
+      ctx.skip(true, "Academics Admin identity sign-in unavailable on this project");
       return;
     }
     const { data: isGsa } = await sb.rpc("is_global_super_admin");
@@ -98,13 +105,13 @@ describe.skipIf(!isolatedDevDatabaseWriteAllowed([url].filter((value) => value.t
     expect(error).toBeTruthy();
   });
 
-  it("AUTH-GSA-11/12 student cannot self-grant module access or module admin", async () => {
+  it("AUTH-GSA-11/12 student cannot self-grant module access or module admin", async (ctx) => {
     const sb = await signIn(
       ["SECURITY_E2E_STUDENT_A_EMAIL", "E2E_STUDENT_A_EMAIL"],
       ["SECURITY_E2E_STUDENT_A_PASSWORD", "E2E_STUDENT_A_PASSWORD"],
     );
     if (!sb) {
-      expect(true).toBe(true);
+      ctx.skip(true, "Student identity sign-in unavailable on this project");
       return;
     }
     const {
@@ -126,13 +133,13 @@ describe.skipIf(!isolatedDevDatabaseWriteAllowed([url].filter((value) => value.t
     expect(adminError).toBeTruthy();
   });
 
-  it("AUTH-GSA-06/07 academics admin is not admissions or placements admin", async () => {
+  it("AUTH-GSA-06/07 academics admin is not admissions or placements admin", async (ctx) => {
     const sb = await signIn(
       ["DEV_ACADEMICS_ADMIN_EMAIL", "E2E_ACADEMICS_ADMIN_EMAIL"],
       ["DEV_ACADEMICS_ADMIN_PASSWORD", "E2E_ACADEMICS_ADMIN_PASSWORD"],
     );
     if (!sb) {
-      expect(true).toBe(true);
+      ctx.skip(true, "Academics Admin identity sign-in unavailable on this project");
       return;
     }
     const { data: adm } = await sb.rpc("is_module_admin", { p_module: "ADMISSIONS" });

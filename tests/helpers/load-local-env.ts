@@ -39,6 +39,8 @@ export function loadLocalEnv(cwd = process.cwd()) {
   }
   applyEnvFile(path.resolve(cwd, ".env.local"));
   applyEnvFile(path.resolve(cwd, ".env.identities.local"));
+  // Approved non-production QA logins (gitignored). Never overrides existing keys.
+  applyEnvFile(path.resolve(cwd, ".env.qa-pr301-logins.local"));
 }
 
 loadLocalEnv();

@@ -42,8 +42,7 @@ export default async function GlobalSuperAdminDashboardPage() {
   return (
     <GlobalSuperAdminPageShell
       title="Dashboard"
-      sidebarCurrent="dashboard"
-      description="Campus operations and shared institution oversight."
+      sidebarCurrent="dashboard"
     >
       {loadError ? <DashboardError message={loadError} /> : null}
       {data ? (

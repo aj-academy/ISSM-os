@@ -7,6 +7,8 @@ function read(file: string) {
 }
 
 const workspace = read("src/components/admissions/leads-workspace.tsx");
+const contactActions = read("src/components/admissions/lead-list-contact-actions.tsx");
+const filterPanel = read("src/components/admissions/leads-filter-panel.tsx");
 const newLeadModal = read("src/components/admissions/new-lead-modal.tsx");
 const assignDialog = read("src/components/admissions/lead-assign-dialog.tsx");
 const detail = read("src/components/admissions/lead-crm-workspace.tsx");
@@ -29,7 +31,7 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("Overdue");
     expect(workspace).toContain("Unassigned");
     expect(workspace).toContain("NewLeadModal");
-    expect(workspace).toContain("AdmissionsField");
+    expect(filterPanel).toContain("AdmissionsField");
     expect(workspace).toContain("AdmissionsErrorState");
     expect(workspace).not.toMatch(/from \"@\/components\/ui\/card\"/);
     expect(workspace).not.toMatch(/dummy|mock lead|fake enquiry/i);
@@ -39,9 +41,11 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).not.toMatch(/>\s*Desk\s*</);
     expect(workspace).toContain("Open Lead Desk");
     expect(workspace).toContain("PanelRightOpen");
-    expect(workspace).toContain("MessageCircle");
-    expect(workspace).toContain("Mail");
-    expect(workspace).toContain("Phone");
+    expect(contactActions).toContain("MessageCircle");
+    expect(contactActions).toContain("Mail");
+    expect(contactActions).toContain("Phone");
+    expect(contactActions).toContain("tel:");
+    expect(workspace).toContain("LeadListContactActions");
     expect(workspace).toContain("LeadRowMoreMenu");
     const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
     expect(moreMenu).toContain("deleteLeadAction");
@@ -56,8 +60,8 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("formatLeadListSource");
     expect(workspace).toContain("stickyHeader");
     expect(workspace).toContain("No leads match these filters");
-    expect(workspace).toContain("md:hidden");
-    expect(workspace).toContain("WhatsApp");
+    expect(workspace).toContain("min-[1025px]:hidden");
+    expect(contactActions).toContain("WhatsApp");
     expect(workspace).not.toMatch(/title="Call"\s*>\s*Call\s*</);
     expect(workspace).not.toMatch(/title="WhatsApp"\s*>\s*WhatsApp\s*</);
   });

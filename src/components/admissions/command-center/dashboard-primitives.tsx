@@ -21,11 +21,13 @@ export function DashboardSection({
     <section className={cn("space-y-3", className)} aria-label={title}>
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="m-0 text-[16px] font-bold tracking-tight text-[var(--issm-ink)] sm:text-[17px]">
+          <h2 className="m-0 text-[length:var(--issm-adm-section)] font-bold tracking-tight text-[var(--issm-ink)]">
             {title}
           </h2>
           {description ? (
-            <p className="m-0 mt-0.5 text-[13px] text-[var(--issm-muted)]">{description}</p>
+            <p className="m-0 mt-0.5 max-w-3xl text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)]">
+              {description}
+            </p>
           ) : null}
         </div>
         {action}

@@ -5,14 +5,18 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import type { HrAttendanceImportPreview } from "@/lib/hr/attendance-import";
 import type { HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
+import type { HrDailySummaryImportPreview } from "@/lib/hr/essl-daily-summary-import";
 import type { HrAttendanceDayRow } from "@/lib/hr/attendance-dashboard";
 import {
+  approveHrVendorCompanyMap,
   commitHrAttendanceCsv,
   exportHrAttendanceDashboardCsv,
   listHrAttendanceDashboard,
   listHrEmployeePunchHistory,
+  listHrVendorCompanyMaps,
   previewHrAttendanceCsv,
   type HrPunchHistoryItem,
+  type HrVendorCompanyMapItem,
 } from "@/server/services/hr/attendance";
 
 const HR_PATH = "/super-admin/hr";
@@ -23,6 +27,7 @@ export type HrAttendanceActionResult =
       message: string;
       summary?: HrAttendanceImportSummary;
       preview?: HrAttendanceImportPreview | null;
+      dailyPreview?: HrDailySummaryImportPreview | null;
       batchId?: string;
       insertedCount?: number;
       csv?: string;
@@ -32,10 +37,13 @@ export type HrAttendanceActionResult =
       total?: number;
       totalPages?: number;
       departments?: string[];
+      campuses?: string[];
+      campusOptions?: { id: string; name: string }[];
+      companyMaps?: HrVendorCompanyMapItem[];
       history?: HrPunchHistoryItem[];
       schemaStatus?: string;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; schemaStatus?: string };
 
 function safeFail(error: unknown, context: string): HrAttendanceActionResult {
   const safe = toSafeClientError(error);
@@ -61,6 +69,7 @@ export async function previewHrAttendanceCsvAction(input: {
           : "Attendance CSV preview ready.",
       summary: result.summary,
       preview: result.preview,
+      dailyPreview: result.dailyPreview ?? null,
       schemaStatus: result.status,
     };
   } catch (error) {
@@ -94,6 +103,8 @@ export async function commitHrAttendanceCsvAction(input: {
 export async function listHrAttendanceDashboardAction(input?: {
   q?: string;
   department?: string;
+  campus?: string;
+  employeeId?: string;
   dateFrom?: string;
   dateTo?: string;
   page?: number;
@@ -110,6 +121,7 @@ export async function listHrAttendanceDashboardAction(input?: {
       total: result.total,
       totalPages: result.totalPages,
       departments: result.departments,
+      campuses: result.campuses,
       schemaStatus: result.status,
     };
   } catch (error) {
@@ -120,6 +132,8 @@ export async function listHrAttendanceDashboardAction(input?: {
 export async function exportHrAttendanceDashboardCsvAction(input?: {
   q?: string;
   department?: string;
+  campus?: string;
+  employeeId?: string;
   dateFrom?: string;
   dateTo?: string;
 }): Promise<HrAttendanceActionResult> {
@@ -149,5 +163,42 @@ export async function listHrEmployeePunchHistoryAction(input: {
     };
   } catch (error) {
     return safeFail(error, "HR punch history failed");
+  }
+}
+
+export async function listHrVendorCompanyMapsAction(): Promise<HrAttendanceActionResult> {
+  try {
+    const result = await listHrVendorCompanyMaps();
+    return {
+      ok: true,
+      message: result.message ?? "Vendor company maps loaded.",
+      companyMaps: result.items,
+      campusOptions: result.campuses,
+      schemaStatus: result.status,
+    };
+  } catch (error) {
+    return safeFail(error, "HR vendor company maps failed");
+  }
+}
+
+export async function approveHrVendorCompanyMapAction(input: {
+  vendorCompanyLabel: string;
+  campusId: string;
+  confirm: boolean;
+  notes?: string | null;
+}): Promise<HrAttendanceActionResult> {
+  try {
+    const result = await approveHrVendorCompanyMap(input);
+    if (result.status === "SAVED") {
+      revalidatePath(HR_PATH);
+    }
+    return {
+      ok: result.status === "SAVED",
+      message: result.message,
+      companyMaps: result.item ? [result.item] : undefined,
+      schemaStatus: result.status,
+    };
+  } catch (error) {
+    return safeFail(error, "HR vendor company map approve failed");
   }
 }

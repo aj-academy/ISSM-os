@@ -29,12 +29,11 @@ export default async function AdmissionsEmailDiagnosticsPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Automation" pageSubtitle="Email diagnostics" />
+      <ShellPageChrome pageTitle="Automation" />
       <AutomationShell>
         <AdmissionsPageHeader
           size="compact"
           title="Email Diagnostics"
-          description="Safely test institutional outbound email to approved Internal ISSM / Gmail QA mailboxes."
           status={<AdmissionsStatusBadge label="Internal QA" tone="warning" />}
         />
         <AutomationNav current="diagnostics" />

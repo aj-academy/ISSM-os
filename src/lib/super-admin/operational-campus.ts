@@ -63,15 +63,22 @@ export function combineOperationalStatuses(
   return { total: seen.size, active, inactive };
 }
 
-export function operationalPageBounds(page: number, pageSize: number) {
+export function operationalPageBounds(page: number, pageSize: number, maxPageSize = 50) {
   const safePage = Math.max(1, Math.floor(page) || 1);
-  const safeSize = Math.min(Math.max(Math.floor(pageSize) || 1, 1), 50);
+  const cap = Math.min(100, Math.max(1, Math.floor(maxPageSize) || 50));
+  const safeSize = Math.min(Math.max(Math.floor(pageSize) || 1, 1), cap);
   return { page: safePage, pageSize: safeSize, from: (safePage - 1) * safeSize };
 }
 
-export function pageOperationalRows<T>(rows: readonly T[], page: number, pageSize: number) {
+export function pageOperationalRows<T>(
+  rows: readonly T[],
+  page: number,
+  pageSize: number,
+  maxPageSize = 50,
+) {
   const safePage = Math.max(1, Math.floor(page) || 1);
-  const safeSize = Math.min(Math.max(Math.floor(pageSize) || 1, 1), 50);
+  const cap = Math.min(100, Math.max(1, Math.floor(maxPageSize) || 50));
+  const safeSize = Math.min(Math.max(Math.floor(pageSize) || 1, 1), cap);
   const total = rows.length;
   const totalPages = Math.max(1, Math.ceil(total / safeSize));
   const current = Math.min(safePage, totalPages);

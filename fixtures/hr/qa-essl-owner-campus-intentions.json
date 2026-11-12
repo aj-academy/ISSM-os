@@ -1,0 +1,39 @@
+{
+  "purpose": "Owner-confirmed eSSL vendor company → campus mapping intentions for synthetic QA prep.",
+  "status": "INTENTION_ONLY_NOT_APPLIED",
+  "rules": [
+    "Resolve campus IDs per environment at apply time; never hardcode IDs into application source.",
+    "Do not assume QA campus IDs match Production.",
+    "Do not create duplicate campus records.",
+    "Apply only via approveHrVendorCompanyMap (GSA + confirm) to preserve audit trail.",
+    "Keep Default unmapped until owner clarifies.",
+    "Do not apply Production migrations or import real attendance in this phase."
+  ],
+  "intentions": [
+    {
+      "vendorCompanyLabel": "ISSM C1",
+      "ownerCampusLabel": "Alagappa Campus",
+      "expectedExactCampusName": "Alagappa",
+      "expectedCampusCode": "ALU",
+      "mappingStatus": "READY_TO_APPROVE_AFTER_WRITE_AUTH",
+      "notes": "Owner said Alagappa Campus; QA DB exact name is Alagappa (seed ALU)."
+    },
+    {
+      "vendorCompanyLabel": "ISSM- C2",
+      "ownerCampusLabel": "Malaysian Campus",
+      "expectedExactCampusName": "Malaysian",
+      "expectedCampusCode": "MUST",
+      "mappingStatus": "READY_TO_APPROVE_AFTER_WRITE_AUTH",
+      "notes": "Owner said Malaysian Campus; QA DB exact name is Malaysian (seed MUST)."
+    },
+    {
+      "vendorCompanyLabel": "Default",
+      "ownerCampusLabel": null,
+      "expectedExactCampusName": null,
+      "mappingStatus": "UNMAPPED",
+      "notes": "Pending clarification. Rows with Company=Default must remain BLOCKED_MAPPING."
+    }
+  ],
+  "qaLookupRef": "tmp-qa-artifacts/qa-campus-lookup.json",
+  "databaseWrites": "NONE"
+}

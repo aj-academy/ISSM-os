@@ -247,7 +247,10 @@ describe("campus foundation security", () => {
   });
 
   it("shows the Global Super Admin selector and a read-only campus name for other roles", () => {
-    const dashboardView = functionBody(access, "export async function loadDashboardCampusView");
+    // Request-scoped React cache() wrapper; role routing below must stay fail-closed.
+    expect(access).toContain('import { cache } from "react"');
+    expect(access).toContain("export const loadDashboardCampusView = cache(");
+    const dashboardView = functionBody(access, "export const loadDashboardCampusView = cache(");
     const staffIndicator = functionBody(access, "export async function loadStaffCampusIndicator");
     const studentIndicator = functionBody(access, "export async function loadStudentCampusIndicator");
     expect(dashboard).toContain("loadDashboardCampusView");

@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
+import type { PlacementCompanyOrderColumn } from "@/lib/placement/company-directory";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
@@ -97,7 +98,13 @@ function toWriteRow(
   return row;
 }
 
-export async function listPlacementCompanies(query: ListQuery) {
+export async function listPlacementCompanies(
+  query: ListQuery,
+  order: { column: PlacementCompanyOrderColumn; ascending: boolean } = {
+    column: "updated_at",
+    ascending: false,
+  },
+) {
   const session = await requireManager();
   const supabase = await createAuthenticatedServerClient();
   const from = listOffset(query);
@@ -108,7 +115,8 @@ export async function listPlacementCompanies(query: ListQuery) {
       { count: "exact" },
     )
     .eq("institution_id", session.user.institution_id)
-    .order("updated_at", { ascending: false })
+    .order(order.column, { ascending: order.ascending })
+    .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
 
   if (query.status !== "ALL") {

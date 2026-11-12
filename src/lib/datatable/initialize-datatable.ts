@@ -53,6 +53,11 @@ function resolvePageSize(
   return fallback;
 }
 
+export function normalizeIssmDataTablePageSize(value: unknown): IssmDataTablePageSize {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return resolvePageSize(Number.isFinite(parsed) ? parsed : undefined, DEFAULT_ISSM_PAGE_SIZE);
+}
+
 type IssmDataTableInitOverrides = {
   pageSize?: number;
   pageSizeOptions?: readonly number[];
@@ -106,11 +111,37 @@ export function toggleIssmDataTableSort(
   return null;
 }
 
+/**
+ * Shared text order for client and server desks: case-insensitive, numeric-aware
+ * ("User 2" before "User 10"), empty/null-like values first on asc, unique id tie-break.
+ */
+export function compareIssmDataTableTextThenId(
+  leftText: string | null | undefined,
+  rightText: string | null | undefined,
+  leftId: string,
+  rightId: string,
+  direction: IssmDataTableSortDirection = "asc",
+): number {
+  const left = (leftText ?? "").trim();
+  const right = (rightText ?? "").trim();
+  const leftEmpty = left.length === 0;
+  const rightEmpty = right.length === 0;
+  if (leftEmpty !== rightEmpty) {
+    const emptyFirst = leftEmpty ? -1 : 1;
+    return direction === "asc" ? emptyFirst : -emptyFirst;
+  }
+  const cmp = left.localeCompare(right, undefined, { sensitivity: "base", numeric: true });
+  if (cmp !== 0) return direction === "asc" ? cmp : -cmp;
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? -1 : 1;
+}
+
 export function filterAndSortIssmDataTableRows<T>(
   rows: readonly T[],
   columns: readonly IssmDataTableColumn<T>[],
   search: string,
   sort: IssmDataTableSortState,
+  getRowKey?: (row: T) => string,
 ): T[] {
   const needle = search.trim().toLowerCase();
   const searchable = columns.filter((column) => column.sortable !== false);
@@ -128,14 +159,15 @@ export function filterAndSortIssmDataTableRows<T>(
     } else {
       const column = columns.find((item) => item.key === sort.key && item.sortable !== false);
       if (column) {
-        const direction = sort.direction === "asc" ? 1 : -1;
-        next.sort((a, b) => {
-          const left = column.getValue(a);
-          const right = column.getValue(b);
-          return (
-            left.localeCompare(right, undefined, { sensitivity: "base", numeric: true }) * direction
-          );
-        });
+        next.sort((a, b) =>
+          compareIssmDataTableTextThenId(
+            column.getValue(a),
+            column.getValue(b),
+            getRowKey?.(a) ?? "",
+            getRowKey?.(b) ?? "",
+            sort.direction,
+          ),
+        );
       }
     }
   }

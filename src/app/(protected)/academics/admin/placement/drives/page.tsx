@@ -24,6 +24,8 @@ export default async function PlacementDrivesPage({
     search: params.search,
     status: params.status,
     companyId: params.companyId,
+    sortKey: params.sortKey,
+    sortDirection: params.sortDirection,
   });
   const configured = isPublicSupabaseConfigured();
   let rows: Record<string, unknown>[] = [];
@@ -64,6 +66,7 @@ export default async function PlacementDrivesPage({
           page={query.page}
           pageSize={query.pageSize}
           search={query.search}
+          sort={query.sort}
           status={query.status}
           companyId={query.companyId ?? ""}
           companies={companies}

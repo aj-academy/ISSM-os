@@ -86,8 +86,7 @@ export default async function GlobalSuperAdminAuditPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Audit Trail"
-      sidebarCurrent="audit"
-      description="Review important activity across ISSM OS, including who performed an action, where it occurred, what record was affected, and when."
+      sidebarCurrent="audit"
     >
       <Suspense fallback={<p className="text-sm text-muted-foreground">Loading audit…</p>}>
         <SuperAdminAuditWorkspace initial={initial} loadError={loadError} />

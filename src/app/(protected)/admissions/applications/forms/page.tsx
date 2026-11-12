@@ -26,7 +26,7 @@ export default async function AdmissionsApplicationFormsPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Application forms" pageSubtitle="Admissions" />
+      <ShellPageChrome pageTitle="Application forms" />
       <AdmissionsApplicationFormsWorkspace
         forms={forms}
         institutionId={ctx.session.user.institution_id}

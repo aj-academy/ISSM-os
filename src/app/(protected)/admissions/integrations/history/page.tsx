@@ -1,6 +1,5 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsIntakeHistoryWorkspace } from "@/components/admissions/intake-history-workspace";
-import { AdmissionsPageHeader } from "@/components/admissions/ui";
 import {
   ADMISSION_DATE_RANGE_PRESETS,
   resolveDateRangePreset,
@@ -98,17 +97,10 @@ export default async function AdmissionsIntakeHistoryPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Intake Monitor"
-        pageSubtitle="Data Intake Monitor"
-      />
+      <ShellPageChrome pageTitle="Intake Monitor" />
 
 
       <div className="space-y-6">
-        <AdmissionsPageHeader
-          title="Data Intake Monitor"
-          description="Unified history of Meta, Google Ads, Sheets, Website API, and manual import intake attempts."
-        />
         <AdmissionsIntakeHistoryWorkspace
           events={events}
           filters={filters}

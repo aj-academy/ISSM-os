@@ -203,8 +203,7 @@ export default async function GlobalSuperAdminPlacementsDataPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Placements Data"
-      sidebarCurrent="data-placements"
-      description="Companies and drives are institution-wide. Candidates, registrations, and offers follow the selected campus."
+      sidebarCurrent="data-placements"
     >
       <div className="mb-4">
         <DataWorkspaceNav />

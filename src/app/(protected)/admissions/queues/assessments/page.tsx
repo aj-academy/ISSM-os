@@ -86,15 +86,11 @@ export default async function AdmissionsAssessmentsQueuePage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Assessment queue"
-        pageSubtitle="Operational review queues"
-      />
+      <ShellPageChrome pageTitle="Assessment queue" />
 
 
       <OperationalQueueWorkspace
         title="Assessment queue"
-        description="Eligible applications that need scheduling, upcoming attempts, results, or completed assessments."
         basePath={ASSESSMENT_QUEUE_HREF}
         activeQueue={queue}
         filters={[...FILTERS]}

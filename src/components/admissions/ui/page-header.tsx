@@ -57,7 +57,7 @@ export function AdmissionsPageHeader({
           <div className="min-w-0 space-y-1">
             {title ? <h1 className={titleClass}>{title}</h1> : null}
             {description ? (
-              <p className="m-0 max-w-3xl text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)] sm:text-[13px]">
+              <p className="m-0 max-w-3xl break-words text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)] sm:text-[13px]">
                 {description}
               </p>
             ) : null}
