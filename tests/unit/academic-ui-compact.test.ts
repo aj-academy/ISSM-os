@@ -123,9 +123,10 @@ describe("Academics strict compact UI contracts", () => {
     expect(css).toMatch(/--academic-body-size:\s*13px/);
   });
 
-  it("ACADEMIC-COMPACT-15 Admissions/Placements use shared table pagination", () => {
+  it("ACADEMIC-COMPACT-15 Admissions uses shared pagination; placement drives use IssmDataTable", () => {
     expect(admissionsTeam).toContain("DataTablePagination");
-    expect(placementDrive).toContain("DataTablePagination");
+    expect(placementDrive).toContain("IssmDataTable");
+    expect(placementDrive).toContain('mode="server"');
     expect(placementTable).toContain("PlacementTablePagination");
     expect(placementDrive).not.toContain("issm-shell-academics");
     expect(css).toMatch(/\.issm-table-wrap th,\s*\.issm-table-wrap td[\s\S]*font-size:\s*14px/);

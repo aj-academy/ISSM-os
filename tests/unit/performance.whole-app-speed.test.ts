@@ -89,13 +89,12 @@ describe("Performance whole-app speed — query shape", () => {
     expect(offers).toContain("DataTableSearch");
     expect(offers).not.toContain("useDeferredValue");
 
-    for (const file of [
-      "src/components/placement/joinings-workspace.tsx",
-      "src/components/placement/final-selection-workspace.tsx",
-    ]) {
-      const src = read(file);
-      expect(src).toContain("useDeferredValue");
-      expect(src).toContain("deferredSearch");
-    }
+    const joinings = read("src/components/placement/joinings-workspace.tsx");
+    expect(joinings).toContain("IssmDataTable");
+    expect(joinings).not.toContain("useDeferredValue");
+
+    const finalSelection = read("src/components/placement/final-selection-workspace.tsx");
+    expect(finalSelection).toContain("useDeferredValue");
+    expect(finalSelection).toContain("deferredSearch");
   });
 });

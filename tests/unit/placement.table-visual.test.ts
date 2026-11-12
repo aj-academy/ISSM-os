@@ -7,11 +7,6 @@ function read(file: string) {
 }
 
 const TABLE_FILES = [
-  "src/components/placement/company-workspace.tsx",
-  "src/components/placement/drive-workspace.tsx",
-  "src/components/placement/eligibility-workspace.tsx",
-  "src/components/placement/registration-workspace.tsx",
-  "src/components/placement/attendance-workspace.tsx",
   "src/components/placement/assessment-workspace.tsx",
   "src/components/placement/selection-stage-workspace.tsx",
 ] as const;
@@ -25,7 +20,46 @@ describe("placement table visual standard", () => {
     expect(helper).toContain('h-10 rounded-md border border-input');
   });
 
-  it("uses PlacementTable / issm-table-wrap across P1–P7 operational lists", () => {
+  it("renders the company directory on the shared IssmDataTable", () => {
+    const src = read("src/components/placement/company-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("issm-placements-directory");
+    expect(src).not.toContain("<PlacementTable");
+  });
+
+  it("renders the registration roster on the shared IssmDataTable", () => {
+    const src = read("src/components/placement/registration-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("issm-placements-directory");
+    expect(src).not.toContain("<PlacementTable");
+    expect(src).not.toContain("DataTablePagination");
+    expect(read("src/server/services/placement/registrations.ts")).toContain('.order("id", { ascending: true })');
+  });
+
+  it("renders the attendance roster on the shared IssmDataTable", () => {
+    const src = read("src/components/placement/attendance-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("issm-placements-directory");
+    expect(src).toContain("TableHeaderFilter");
+    expect(src).toContain("md:hidden");
+    expect(src).not.toContain("<PlacementTable");
+    expect(src).not.toContain("DataTablePagination");
+  });
+
+  it("renders the drive directory on the shared IssmDataTable", () => {
+    const src = read("src/components/placement/drive-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("issm-placements-directory");
+    expect(src).toContain("TableHeaderFilter");
+    expect(src).not.toContain("<PlacementTable");
+    expect(src).not.toContain("DataTablePagination");
+  });
+
+  it("uses PlacementTable / issm-table-wrap across remaining P1–P7 operational lists", () => {
     for (const file of TABLE_FILES) {
       const src = read(file);
       expect(src, file).toContain("PlacementTable");

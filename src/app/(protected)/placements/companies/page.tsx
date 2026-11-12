@@ -1,7 +1,7 @@
 import { CompanyWorkspace } from "@/components/placement/company-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { parseListQuery } from "@/lib/pagination";
+import { placementCompanyDirectoryParams } from "@/lib/placement/company-directory";
 import { PLACEMENTS_COMPANIES } from "@/lib/placement/paths";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import { listPlacementCompanies } from "@/server/services/placement/companies";
@@ -20,12 +20,7 @@ export default async function PlacementsCompaniesPage({
     "PLACEMENT_COORDINATOR",
   ]);
   const params = await searchParams;
-  const query = parseListQuery({
-    page: params.page,
-    pageSize: params.pageSize,
-    search: params.search,
-    status: params.status,
-  });
+  const query = placementCompanyDirectoryParams(params);
   const configured = isPublicSupabaseConfigured();
   let rows: Record<string, string | number | null>[] = [];
   let total = 0;
@@ -33,7 +28,10 @@ export default async function PlacementsCompaniesPage({
 
   if (configured) {
     try {
-      const list = await listPlacementCompanies(query);
+      const list = await listPlacementCompanies(query, {
+        column: query.orderColumn,
+        ascending: query.ascending,
+      });
       rows = list.items as unknown as Record<string, string | number | null>[];
       total = list.total;
     } catch (error) {
@@ -50,6 +48,7 @@ export default async function PlacementsCompaniesPage({
         page={query.page}
         pageSize={query.pageSize}
         search={query.search}
+        sort={query.sort}
         status={query.status}
         configured={configured}
         loadError={loadError}

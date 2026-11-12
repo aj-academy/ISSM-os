@@ -41,6 +41,7 @@ type IssmDataTableProps<T> = {
   className?: string;
   tableClassName?: string;
   emptyMessage?: string;
+  searchPlaceholder?: string;
   /** Defaults to Admissions-aligned DEFAULT_PAGE_SIZE (25). */
   defaultPageSize?: number;
   /**
@@ -78,6 +79,7 @@ export function IssmDataTable<T>({
   className,
   tableClassName,
   emptyMessage = "No records match the current search.",
+  searchPlaceholder,
   defaultPageSize = DEFAULT_PAGE_SIZE,
   mode = "client",
   serverTotal = 0,
@@ -95,8 +97,8 @@ export function IssmDataTable<T>({
   }, [isServer, serverPageSize, tableId, defaultPageSize]);
 
   const config = useMemo(
-    () => initializeIssmDataTable(tableId, { pageSize: preferredPageSize }),
-    [tableId, preferredPageSize],
+    () => initializeIssmDataTable(tableId, { pageSize: preferredPageSize, searchPlaceholder }),
+    [tableId, preferredPageSize, searchPlaceholder],
   );
 
   const [clientSearch, setClientSearch] = useState("");
@@ -160,7 +162,7 @@ export function IssmDataTable<T>({
     el.scrollTop = 0;
     el.scrollLeft = 0;
     // Users / Access: vertical owner is `.issm-content` (Admissions Data UX).
-    if (el.closest(".issm-users-directory")) {
+    if (el.closest(".issm-users-directory") || el.closest(".issm-placements-directory")) {
       const content = el.closest(".issm-content") as HTMLElement | null;
       if (content) content.scrollTop = 0;
     }
@@ -170,7 +172,7 @@ export function IssmDataTable<T>({
   // table never traps scrolling in a non-Y (or empty-Y) nested scrollport.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !el.closest(".issm-users-directory")) return;
+    if (!el || !(el.closest(".issm-users-directory") || el.closest(".issm-placements-directory"))) return;
 
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return; // allow pinch-zoom

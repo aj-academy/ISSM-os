@@ -7,12 +7,7 @@ function read(file: string) {
 }
 
 const PLACEMENT_OPERATIONAL_LISTS = [
-  "src/components/placement/company-workspace.tsx",
-  "src/components/placement/drive-workspace.tsx",
-  "src/components/placement/registration-workspace.tsx",
-  "src/components/placement/eligibility-workspace.tsx",
   "src/components/placement/drive-students-panel.tsx",
-  "src/components/placement/attendance-workspace.tsx",
   "src/components/placement/offers-workspace.tsx",
 ] as const;
 
@@ -30,6 +25,50 @@ const SUPER_ADMIN_DATA_PROTECTION = [
 ] as const;
 
 describe("placement + SA data-protection shared table UX", () => {
+  it("company and drive directories use the shared server table", () => {
+    for (const file of [
+      "src/components/placement/company-workspace.tsx",
+      "src/components/placement/drive-workspace.tsx",
+      "src/components/placement/registration-workspace.tsx",
+      "src/components/placement/eligibility-workspace.tsx",
+    ]) {
+      const src = read(file);
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain('mode="server"');
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
+      expect(src, file).not.toContain("PlacementTablePagination");
+    }
+    expect(read("src/server/services/placement/companies.ts")).toContain('.order("id", { ascending: true })');
+    expect(read("src/server/services/placement/drives.ts")).toContain('.order("id", { ascending: true })');
+    expect(read("src/server/services/placement/registrations.ts")).toContain('.order("id", { ascending: true })');
+    expect(read("src/server/services/placement/eligibility.ts")).toContain('.order("id", { ascending: true })');
+  });
+
+  it("drive directory uses the shared server table and a stable id tie-break", () => {
+    const src = read("src/components/placement/drive-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("TableHeaderFilter");
+    expect(src).not.toContain("DataTablePagination");
+    expect(src).not.toContain("DataTableSearch");
+    const service = read("src/server/services/placement/drives.ts");
+    expect(service).toContain('.order("id", { ascending: true })');
+    expect(service).toContain("query.orderColumn");
+  });
+
+  it("attendance roster uses the shared server table and a stable id tie-break", () => {
+    const src = read("src/components/placement/attendance-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("TableHeaderFilter");
+    expect(src).not.toContain("DataTablePagination");
+    expect(src).not.toContain("DataTableSearch");
+    const service = read("src/server/services/placement/attendance.ts");
+    expect(service).toContain('.order("id", { ascending: true })');
+    expect(service).toContain('.eq("institution_id", session.user.institution_id)');
+  });
+
   it("operational placement lists use DataTablePagination / Search / header filters", () => {
     for (const file of PLACEMENT_OPERATIONAL_LISTS) {
       const src = read(file);

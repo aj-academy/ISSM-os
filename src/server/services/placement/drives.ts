@@ -265,7 +265,8 @@ export async function listPlacementDrives(query: DriveListQuery) {
     .from("placement_drives")
     .select(DRIVE_SELECT, { count: "exact" })
     .eq("institution_id", session.user.institution_id)
-    .order("updated_at", { ascending: false })
+    .order(query.orderColumn, { ascending: query.ascending })
+    .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
 
   if (query.status !== "ALL") {

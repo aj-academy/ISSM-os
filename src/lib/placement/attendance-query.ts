@@ -1,3 +1,4 @@
+import { ISSM_DATA_TABLE_PAGE_SIZES } from "@/lib/datatable/initialize-datatable";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import { PLACEMENT_ATTENDANCE_STATUSES } from "@/types/placement";
 
@@ -42,7 +43,10 @@ export function parseAttendanceListQuery(input: {
   filter?: unknown;
 }): AttendanceListQuery {
   const page = toPositiveInt(input.page, DEFAULT_PAGE);
-  const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+  const requestedSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+  const pageSize = (ISSM_DATA_TABLE_PAGE_SIZES as readonly number[]).includes(requestedSize)
+    ? requestedSize
+    : DEFAULT_PAGE_SIZE;
   const search = typeof input.search === "string" ? input.search.trim() : "";
   const driveId =
     typeof input.driveId === "string" && input.driveId.length > 0 ? input.driveId.trim() : undefined;
