@@ -57,3 +57,7 @@ tmp-qa-artifacts/
 
 .tmp-phase4-db/
 
+
+# Local dirty-worktree preservation snapshots (never commit)
+.local-preserve/
+

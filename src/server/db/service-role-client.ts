@@ -2,7 +2,7 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 import { getServerEnv, isServiceRoleConfigured } from "@/lib/env/server";
-import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
+import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation.server";
 import { AppError } from "@/lib/errors/app-error";
 
 /**

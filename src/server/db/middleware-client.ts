@@ -1,7 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
-import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
+import { assertPublicSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 
 export type SessionCookie = {
   name: string;
@@ -34,7 +34,7 @@ export async function refreshSession(request: NextRequest) {
     return { response, user: null, cookiesToSet };
   }
 
-  assertSupabaseDeploymentIsolationFromEnv();
+  assertPublicSupabaseDeploymentIsolationFromEnv();
 
   const env = getPublicEnv();
   const supabase = createServerClient(

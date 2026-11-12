@@ -10,7 +10,7 @@ export async function register() {
   }
 
   const { assertSupabaseDeploymentIsolationFromEnv } = await import(
-    "@/lib/env/supabase-deployment-isolation"
+    "@/lib/env/supabase-deployment-isolation.server"
   );
 
   assertSupabaseDeploymentIsolationFromEnv({

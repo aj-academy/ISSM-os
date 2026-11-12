@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("server-only", () => ({}));
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
 
 import {
   PRODUCTION_SUPABASE_PROJECT_REF,
@@ -206,5 +206,20 @@ describe("supabase deployment isolation", () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.surface).toBe("preview");
+  });
+
+  it("keeps the shared isolation module browser-safe (no server-only / secret env reads)", () => {
+    const shared = readFileSync(
+      path.resolve(process.cwd(), "src/lib/env/supabase-deployment-isolation.ts"),
+      "utf8",
+    );
+    const server = readFileSync(
+      path.resolve(process.cwd(), "src/lib/env/supabase-deployment-isolation.server.ts"),
+      "utf8",
+    );
+    expect(shared).not.toContain('import "server-only"');
+    expect(shared).not.toMatch(/process\.env\.SUPABASE_SECRET_KEY/);
+    expect(server).toContain('import "server-only"');
+    expect(server).toMatch(/process\.env\.SUPABASE_SECRET_KEY/);
   });
 });

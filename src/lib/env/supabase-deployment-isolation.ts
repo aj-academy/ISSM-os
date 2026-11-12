@@ -1,7 +1,9 @@
-import "server-only";
-
 /**
- * Fail-closed Supabase project isolation for Vercel deployments.
+ * Browser-safe / shared Supabase project isolation for Vercel deployments.
+ *
+ * This module must remain importable from Client Components.
+ * It must never read privileged secrets (service-role, encryption keys, cron).
+ * Server-only secret pairing lives in `supabase-deployment-isolation.server.ts`.
  *
  * Production project: ulfpefapjpglqrqbmgxp
  * QA project:         wfjfqrhrvfxhtehipnwv
@@ -307,21 +309,17 @@ export function assertSupabaseDeploymentIsolation(input: SupabaseIsolationInput)
 }
 
 /**
- * Read process.env and assert.
- * Safe for Node instrumentation, server factories, and browser factories.
+ * Public/browser-safe env assert. Never reads service-role or other privileged secrets.
+ * For secret-key JWT pairing, use `assertSupabaseDeploymentIsolationFromEnv` in
+ * `supabase-deployment-isolation.server.ts`.
  *
  * Surface detection order:
  * 1. VERCEL_ENV (server / build)
  * 2. ISSM_DEPLOYMENT_SURFACE (inlined from next.config at build time for client bundles)
  * 3. NEXT_PUBLIC_VERCEL_ENV (optional operator-set)
  * 4. VERCEL=1 → treat as preview (fail closed)
- *
- * Expected ref: ISSM_EXPECTED_SUPABASE_REF (server) or
- * NEXT_PUBLIC_ISSM_EXPECTED_SUPABASE_REF (Preview client bundle; project ref only, not a secret).
  */
-export function assertSupabaseDeploymentIsolationFromEnv(options?: {
-  checkSecretKey?: boolean;
-}): void {
+export function assertPublicSupabaseDeploymentIsolationFromEnv(): void {
   const expectedProjectRef =
     process.env.ISSM_EXPECTED_SUPABASE_REF ||
     process.env.NEXT_PUBLIC_ISSM_EXPECTED_SUPABASE_REF ||
@@ -337,10 +335,14 @@ export function assertSupabaseDeploymentIsolationFromEnv(options?: {
   assertSupabaseDeploymentIsolation({
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
     publishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-    secretKey: process.env.SUPABASE_SECRET_KEY,
     expectedProjectRef,
     vercelEnv,
     vercel: process.env.VERCEL,
-    checkSecretKey: options?.checkSecretKey === true,
+    checkSecretKey: false,
   });
+}
+
+/** @deprecated Prefer assertPublicSupabaseDeploymentIsolationFromEnv in shared/browser code. */
+export function assertSupabaseDeploymentIsolationFromEnv(): void {
+  assertPublicSupabaseDeploymentIsolationFromEnv();
 }
