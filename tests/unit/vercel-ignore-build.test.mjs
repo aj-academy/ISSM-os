@@ -217,3 +217,44 @@ test("website CRM near-miss refs stay skipped on preview", () => {
   );
 });
 
+test("communications integration QA branch builds only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-communications-integration-qa",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-communications-integration-qa",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "development",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-communications-integration-qa",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-communications-integration-qa",
+    }),
+    0,
+  );
+});
+
+test("communications integration near-miss refs stay skipped on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-communications-integration-qa-extra",
+    }),
+    0,
+  );
+});
+
