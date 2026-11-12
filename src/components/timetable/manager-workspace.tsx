@@ -303,6 +303,11 @@ export function TimetableManagerWorkspace({
         <CardHeader className={lockClassContext ? "space-y-1 p-4 pb-2" : undefined}>
           <CardTitle className={lockClassContext ? "text-[16px]" : undefined}>Timetable</CardTitle>
           <CardDescription>{description}</CardDescription>
+          {lockClassContext ? (
+            <p className="text-[12px] text-[var(--issm-muted)]">
+              Click an empty cell to save one draft period. The selected class stays in place. Each save is checked for conflicts, and a published class is not replaced.
+            </p>
+          ) : null}
         </CardHeader>
         <CardContent className={lockClassContext ? "space-y-3 p-4 pt-0" : "space-y-4"}>
           <div className="issm-stack">
