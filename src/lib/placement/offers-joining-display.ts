@@ -7,6 +7,18 @@ import type {
 /** Canonical empty/not-applicable status label for Offers & Joining board. */
 export const OFFERS_JOINING_EMPTY_STATUS = "—";
 
+type OfferStatusFields = {
+  offer_id: string | null;
+  offer_status: PlacementOfferStatus | null;
+};
+
+type JoiningStatusFields = {
+  offer_status: PlacementOfferStatus | null;
+  joining_status: PlacementJoiningStatus | null;
+};
+
+export type OffersJoiningStatusTone = "neutral" | "ok" | "warn" | "danger" | "info";
+
 export function summarizeOffersJoiningBoard(rows: PlacementOffersJoiningBoardRow[]) {
   const actionable = rows.filter((row) => row.is_actionable);
   const issued = actionable.filter(
@@ -40,9 +52,10 @@ export function summarizeOffersJoiningBoard(rows: PlacementOffersJoiningBoardRow
   };
 }
 
-export function displayOfferStatus(row: PlacementOffersJoiningBoardRow): string {
+/** Fine-grained offer labels from offer_status — never collapse Draft/Ready into Issued. */
+export function displayOfferStatus(row: OfferStatusFields): string {
   if (!row.offer_id) return "Awaiting Offer";
-  switch (row.offer_status as PlacementOfferStatus | null) {
+  switch (row.offer_status) {
     case "DRAFT":
       return "Draft";
     case "READY_TO_PUBLISH":
@@ -62,7 +75,7 @@ export function displayOfferStatus(row: PlacementOffersJoiningBoardRow): string 
   }
 }
 
-export function displayAcceptanceStatus(row: PlacementOffersJoiningBoardRow): string {
+export function displayAcceptanceStatus(row: OfferStatusFields): string {
   if (!row.offer_id) return OFFERS_JOINING_EMPTY_STATUS;
   if (row.offer_status === "ACCEPTED") return "Accepted";
   if (row.offer_status === "DECLINED") return "Declined";
@@ -72,8 +85,8 @@ export function displayAcceptanceStatus(row: PlacementOffersJoiningBoardRow): st
   return OFFERS_JOINING_EMPTY_STATUS;
 }
 
-export function displayJoiningStatus(row: PlacementOffersJoiningBoardRow): string {
-  const status = row.joining_status as PlacementJoiningStatus | null;
+export function displayJoiningStatus(row: JoiningStatusFields): string {
+  const status = row.joining_status;
   if (!status) {
     if (row.offer_status === "ACCEPTED") return "Not started";
     return OFFERS_JOINING_EMPTY_STATUS;
@@ -82,6 +95,64 @@ export function displayJoiningStatus(row: PlacementOffersJoiningBoardRow): strin
   if (status === "JOINED") return "Joined";
   if (status === "NOT_JOINED") return "Not Joined";
   return OFFERS_JOINING_EMPTY_STATUS;
+}
+
+export function offerStatusTone(label: string): OffersJoiningStatusTone {
+  switch (label) {
+    case "Accepted":
+    case "Joined":
+      return "ok";
+    case "Issued":
+    case "Awaiting decision":
+    case "Awaiting Offer":
+    case "Awaiting Joining":
+    case "Not started":
+    case "Ready to publish":
+      return "warn";
+    case "Draft":
+      return "info";
+    case "Declined":
+    case "Withdrawn":
+    case "Expired":
+    case "Not Joined":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+export function formatOfferedPackage(value: number | string | null | undefined): string {
+  if (value == null || value === "") return OFFERS_JOINING_EMPTY_STATUS;
+  const numeric = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric)) return String(value);
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(numeric);
+}
+
+export function formatOffersJoiningDate(value: string | null | undefined): string {
+  if (!value) return OFFERS_JOINING_EMPTY_STATUS;
+  const day = value.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return value;
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(ms)) return value;
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(ms));
+}
+
+export function displayJoiningDate(row: {
+  joining_status: PlacementJoiningStatus | null;
+  actual_joining_date: string | null;
+  expected_joining_date: string | null;
+}): string {
+  if (row.joining_status === "JOINED" && row.actual_joining_date) {
+    return formatOffersJoiningDate(row.actual_joining_date);
+  }
+  return formatOffersJoiningDate(row.expected_joining_date);
 }
 
 export function offersBoardHref(resultId: string) {

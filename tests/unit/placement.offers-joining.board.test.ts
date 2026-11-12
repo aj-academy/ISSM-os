@@ -228,13 +228,12 @@ describe("placement Offers & Joining unified board", () => {
     expect(simplifiedWorkspace).toContain("Cleared");
     expect(simplifiedWorkspace).toContain("Not Cleared");
     expect(simplifiedWorkspace).toContain("Pending");
-    expect(simplifiedWorkspace).toContain("Student Name");
-    expect(simplifiedWorkspace).toContain("Register Number");
-    expect(simplifiedWorkspace).toContain("Department");
-    expect(simplifiedWorkspace).toContain("Final Result");
-    expect(simplifiedWorkspace).toContain("Offer Letter");
-    expect(simplifiedWorkspace).toContain("Acceptance");
-    expect(simplifiedWorkspace).toContain("Joining");
+    expect(simplifiedWorkspace).toContain('label: "Student"');
+    expect(simplifiedWorkspace).toContain("Company / Drive");
+    expect(simplifiedWorkspace).toContain("Offer status");
+    expect(simplifiedWorkspace).toContain("Joining status");
+    expect(simplifiedWorkspace).toContain("Current stage");
+    expect(simplifiedWorkspace).toContain("displayOfferStatus");
   });
 
   it("21. student My Offers has no Accept/Decline controls", () => {

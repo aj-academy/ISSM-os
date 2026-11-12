@@ -413,18 +413,21 @@ describe("source file contracts", () => {
     expect(src).toContain("All Students");
     expect(src).toContain("Not Cleared");
     expect(src).toContain("Pending");
-    expect(src).toContain("Student Name");
-    expect(src).toContain("Register Number");
-    expect(src).toContain("Department");
-    expect(src).toContain("Final Result");
-    expect(src).toContain("Offer Letter");
-    expect(src).toContain("Acceptance");
-    expect(src).toContain("Joining");
-    expect(src).toContain("Action");
+    expect(src).toContain('label: "Student"');
+    expect(src).toContain("Company / Drive");
+    expect(src).toContain("Offer status");
+    expect(src).toContain("Offered package");
+    expect(src).toContain("Offer date");
+    expect(src).toContain("Joining date");
+    expect(src).toContain("Joining status");
+    expect(src).toContain("Current stage");
+    expect(src).toContain("Actions");
+    expect(src).toContain("placementCurrentStage");
+    expect(src).toContain("displayOfferStatus");
     expect(src).toContain("PlacementStaffSurface");
     expect(src).toContain("PlacementToolbar");
     expect(src).toContain("PlacementPageHeader");
-    expect(src).toContain("Select a company and drive to view placement offers.");
+    expect(src).toContain("Select a company and drive to view placement offers and joining outcomes.");
     expect(src).not.toContain("Select a drive");
   });
 
@@ -455,7 +458,7 @@ describe("source file contracts", () => {
     const src = read(simplifiedWorkspacePath);
     // Manage button only shown when is_actionable + Cleared
     expect(src).toContain("isManageable");
-    expect(src).toContain("isManageable ? \"Manage\" : \"View\"");
+    expect(src).toContain('title={isManageable ? "Manage" : "View"}');
   });
 
   it("roster service tries RPC and falls back on PGRST202", () => {
@@ -479,7 +482,7 @@ describe("source file contracts", () => {
     expect(src).toContain("rosterFinalResultLabel");
     expect(src).toContain("isDraftClearedRosterRow");
     expect(src).toContain("Draft Cleared");
-    expect(src).toContain("isManageable ? \"Manage\" : \"View\"");
+    expect(src).toContain('title={isManageable ? "Manage" : "View"}');
   });
 
   it("offer-letter lib has path builder and validator", () => {
