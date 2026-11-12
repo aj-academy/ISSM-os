@@ -124,6 +124,92 @@ final class ISSM_FC_Outbox
         );
     }
 
+    /**
+     * Keep unmapped / mapping-failed leads safely queued for operator correction.
+     * Not auto-retried until released after programme map update.
+     */
+    public static function mark_held(string $request_id, string $error): void
+    {
+        global $wpdb;
+        $wpdb->update(
+            self::table_name(),
+            [
+                'status' => 'held_mapping',
+                'last_error' => substr($error, 0, 255),
+                // Far-future next attempt: held until release_held_mappings().
+                'next_attempt_at' => gmdate('Y-m-d H:i:s', time() + (86400 * 365)),
+                'updated_at' => gmdate('Y-m-d H:i:s'),
+            ],
+            ['request_id' => $request_id],
+            ['%s', '%s', '%s', '%s'],
+            ['%s']
+        );
+    }
+
+    /**
+     * Re-apply programme_value_map to held rows and requeue for delivery.
+     * Call after Admissions confirms Forminator value → programme_code mappings.
+     *
+     * @return array{released:int,still_held:int}
+     */
+    public static function release_held_mappings(): array
+    {
+        $settings = ISSM_FC_Settings::get();
+        if (empty($settings['enabled'])) {
+            return ['released' => 0, 'still_held' => 0];
+        }
+        global $wpdb;
+        $table = self::table_name();
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $rows = $wpdb->get_results(
+            $wpdb->prepare("SELECT * FROM {$table} WHERE status = %s ORDER BY id ASC LIMIT 100", 'held_mapping'),
+            ARRAY_A
+        );
+        $stats = ['released' => 0, 'still_held' => 0];
+        if (!is_array($rows)) {
+            return $stats;
+        }
+        $map = ISSM_FC_Settings::programme_map();
+        $default = trim((string) ($settings['default_programme_code'] ?? ''));
+        foreach ($rows as $row) {
+            $payload = json_decode((string) $row['payload'], true);
+            if (!is_array($payload)) {
+                $stats['still_held']++;
+                continue;
+            }
+            $raw = trim((string) ($payload['_programme_raw'] ?? ''));
+            $existing = trim((string) ($payload['programme_code'] ?? ''));
+            $code = '';
+            if ($raw !== '' && isset($map[$raw]) && trim((string) $map[$raw]) !== '') {
+                $code = trim((string) $map[$raw]);
+            } elseif ($existing !== '') {
+                $code = $existing;
+            } elseif ($default !== '') {
+                $code = $default;
+            }
+            if ($code === '') {
+                $stats['still_held']++;
+                continue;
+            }
+            $payload['programme_code'] = $code;
+            $wpdb->update(
+                $table,
+                [
+                    'payload' => wp_json_encode($payload),
+                    'status' => 'pending',
+                    'last_error' => null,
+                    'next_attempt_at' => gmdate('Y-m-d H:i:s'),
+                    'updated_at' => gmdate('Y-m-d H:i:s'),
+                ],
+                ['request_id' => (string) $row['request_id']],
+                ['%s', '%s', '%s', '%s', '%s'],
+                ['%s']
+            );
+            $stats['released']++;
+        }
+        return $stats;
+    }
+
     public static function process_due(): void
     {
         $settings = ISSM_FC_Settings::get();

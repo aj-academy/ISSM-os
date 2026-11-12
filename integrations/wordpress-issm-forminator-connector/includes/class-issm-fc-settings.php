@@ -23,10 +23,19 @@ final class ISSM_FC_Settings
             'institution_id' => '',
             'api_key' => '',
             'form_ids' => '2313,2255',
-            'programme_value_map' => "one=MBA\nMBA=MBA",
+            // Leave blank until Admissions confirms QA/prod programme codes.
+            // Example after confirmation: one=QA_REVIEW_PROG
+            'programme_value_map' => '',
+            'default_programme_code' => '',
+            'require_programme_code' => 1,
             'timeout_seconds' => 8,
             'require_https' => 1,
         ];
+    }
+
+    public static function require_programme_code(): bool
+    {
+        return !empty(self::get()['require_programme_code']);
     }
 
     public static function get(): array
@@ -76,6 +85,8 @@ final class ISSM_FC_Settings
         $out['api_key'] = $new_key !== '' ? $new_key : (string) ($current['api_key'] ?? '');
         $out['form_ids'] = sanitize_text_field((string) ($input['form_ids'] ?? ''));
         $out['programme_value_map'] = sanitize_textarea_field((string) ($input['programme_value_map'] ?? ''));
+        $out['default_programme_code'] = sanitize_text_field((string) ($input['default_programme_code'] ?? ''));
+        $out['require_programme_code'] = empty($input['require_programme_code']) ? 0 : 1;
         $timeout = (int) ($input['timeout_seconds'] ?? 8);
         $out['timeout_seconds'] = max(3, min(20, $timeout));
         $out['require_https'] = empty($input['require_https']) ? 0 : 1;
@@ -146,7 +157,16 @@ final class ISSM_FC_Settings
                     <tr>
                         <th scope="row">Programme value map</th>
                         <td><textarea class="large-text code" rows="4" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[programme_value_map]"><?php echo esc_textarea($s['programme_value_map']); ?></textarea>
-                        <p class="description">Maps Forminator option values to ISSM <code>programme_code</code> (one per line: <code>one=MBA</code>).</p></td>
+                        <p class="description">Maps Forminator option values to ISSM <code>programme_code</code> (one per line: <code>one=QA_REVIEW_PROG</code>). Leave empty until Admissions confirms — submissions are held, not discarded.</p></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Default programme code</th>
+                        <td><input type="text" class="regular-text" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[default_programme_code]" value="<?php echo esc_attr((string) ($s['default_programme_code'] ?? '')); ?>" />
+                        <p class="description">Optional fallback (e.g. brochure form 2255 with no select). Do not set until Admissions confirms.</p></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Require programme code</th>
+                        <td><label><input type="checkbox" name="<?php echo esc_attr(ISSM_FC_OPTION); ?>[require_programme_code]" value="1" <?php checked(!empty($s['require_programme_code']), true); ?> /> Hold submissions without a mapped programme (recommended)</label></td>
                     </tr>
                     <tr>
                         <th scope="row">HTTP timeout (seconds)</th>

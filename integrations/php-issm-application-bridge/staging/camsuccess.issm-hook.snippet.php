@@ -1,16 +1,13 @@
 <?php
 /**
- * STAGING-ONLY optional hook for camsuccess.php (RC111 path)
+ * DEPRECATED for current client scope (website LEAD capture only).
  * ---------------------------------------------------------------------------
- * DO NOT replace camsuccess.php with this file.
- * Paste after local applied_students UPDATE/INSERT succeeds on payment success.
+ * Do NOT install this on camsuccess.php for lead capture.
+ * Leads are forwarded once from applicationprocess.php (pre-pay) via
+ * integrations/php-issm-website-lead-bridge/ — payment callbacks must stay
+ * unchanged and must not create a second CRM lead.
  *
- * Purpose: idempotent Applications API forward using gateway trxnid
- * (= application_ref). Safe if applicationprocess.php already forwarded —
- * same Idempotency-Key / external_submission_id.
- *
- * Preserves: local DB upsert, receipt email, redirects/UI.
- * Does NOT: change fee amounts; run on failure; post to Leads API.
+ * Kept for historical Applications-API experiments only.
  */
 
 // === BEGIN ISSM BRIDGE HOOK (camsuccess staging, RC111 only) ================

@@ -56,9 +56,19 @@ describe("WordPress Forminator connector (install package)", () => {
     expect(hooks).toContain("ISSM_FC_Outbox::enqueue");
     expect(hooks).toContain("ISSM_FC_Client::post_lead");
     expect(hooks).toContain("mark_failure");
+    expect(hooks).toContain("mark_held");
+    expect(outbox).toContain("held_mapping");
+    expect(outbox).toContain("release_held_mappings");
     // No wp_send_json_error / response mutation on CRM failure.
     expect(hooks).not.toMatch(/wp_send_json_error|WP_Error|die\(/);
     expect(hooks).toContain("noop_keep_mail");
+  });
+
+  it("holds unmapped programmes instead of inventing codes", () => {
+    expect(settings).toContain("require_programme_code");
+    expect(settings).toContain("default_programme_code");
+    expect(mapper).toContain("_programme_raw");
+    expect(hooks).toContain("HELD_UNMAPPED_PROGRAMME");
   });
 
   it("documents not installed on production and staging-only activation", () => {

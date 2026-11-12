@@ -66,17 +66,41 @@ final class ISSM_FC_Hooks
 
         // Always enqueue first so a crash mid-request cannot silently lose the lead.
         ISSM_FC_Outbox::enqueue($payload, $form_id);
+        $request_id = (string) ($payload['request_id'] ?? '');
+
+        // Hold locally until Admissions confirms programme mappings — do not invent codes
+        // and do not mark delivery successful without a programme_code when required.
+        if (empty($payload['programme_code']) && ISSM_FC_Settings::require_programme_code()) {
+            ISSM_FC_Outbox::mark_held($request_id, 'HELD_UNMAPPED_PROGRAMME');
+            error_log(sprintf(
+                '[ISSM_FC] held_mapping form_id=%d request_id=%s reason=HELD_UNMAPPED_PROGRAMME',
+                $form_id,
+                $request_id
+            ));
+            return;
+        }
 
         $result = ISSM_FC_Client::post_lead($payload);
-        $request_id = (string) ($payload['request_id'] ?? '');
         if ($result['ok']) {
             ISSM_FC_Outbox::mark_delivered($request_id);
             return;
         }
 
+        $error = (string) ($result['error'] ?? 'UNKNOWN');
+        if (in_array($error, ['UNKNOWN_PROGRAMME', 'UNKNOWN_OFFERING', 'FAILED_MAPPING'], true)) {
+            ISSM_FC_Outbox::mark_held($request_id, $error);
+            error_log(sprintf(
+                '[ISSM_FC] held_mapping form_id=%d request_id=%s error=%s',
+                $form_id,
+                $request_id,
+                $error
+            ));
+            return;
+        }
+
         ISSM_FC_Outbox::mark_failure(
             $request_id,
-            (string) ($result['error'] ?? 'UNKNOWN'),
+            $error,
             !empty($result['retryable']),
             1
         );
@@ -85,7 +109,7 @@ final class ISSM_FC_Hooks
             $form_id,
             $request_id,
             (int) $result['status'],
-            (string) ($result['error'] ?? 'UNKNOWN'),
+            $error,
             !empty($result['retryable']) ? 'yes' : 'no'
         ));
     }

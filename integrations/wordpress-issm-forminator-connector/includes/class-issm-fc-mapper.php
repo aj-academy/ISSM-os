@@ -28,9 +28,20 @@ final class ISSM_FC_Mapper
 
         $programme_raw = $by_name['select-1'] ?? ($by_name['course'] ?? '');
         $map = ISSM_FC_Settings::programme_map();
-        $programme = $programme_raw !== '' && isset($map[$programme_raw])
-            ? $map[$programme_raw]
-            : $programme_raw;
+        $programme = '';
+        if ($programme_raw !== '' && isset($map[$programme_raw]) && trim((string) $map[$programme_raw]) !== '') {
+            $programme = trim((string) $map[$programme_raw]);
+        } elseif ($programme_raw !== '' && empty($map)) {
+            // No operator map yet — do not invent; leave empty so hooks can hold_mapping.
+            $programme = '';
+        } elseif ($programme_raw !== '' && !isset($map[$programme_raw])) {
+            // Unmapped raw value: keep empty for hold (avoid posting unknown codes as success).
+            $programme = '';
+        }
+        $default = trim((string) (ISSM_FC_Settings::get()['default_programme_code'] ?? ''));
+        if ($programme === '' && $default !== '') {
+            $programme = $default;
+        }
 
         $consent_raw = $by_name['checkbox-1'] ?? ($by_name['checkbox-1[]'] ?? null);
         $consent_given = null;
@@ -71,6 +82,7 @@ final class ISSM_FC_Mapper
             'email' => $by_name['email-1'] ?? ($by_name['email'] ?? ''),
             'mobile' => $by_name['phone-2'] ?? ($by_name['phone-1'] ?? ($by_name['phone'] ?? '')),
             'programme_code' => $programme,
+            '_programme_raw' => $programme_raw,
             'message' => $by_name['textarea-1'] ?? ($by_name['message'] ?? ''),
             'form_id' => (string) $form_id,
             'page_id' => isset($extra['page_id']) ? (string) $extra['page_id'] : ($by_name['page_id'] ?? ''),

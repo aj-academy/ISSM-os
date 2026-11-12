@@ -33,9 +33,11 @@ No live ISSM API call was present in public page HTML/JS at inspection time.
    - Institution UUID = QA institution (`6131c818-b55b-4ca1-9c48-0d885c32bc8d` for current Website QA)
    - Website API key from Admissions → Integrations → Website / API (**server-side only**)
    - Form IDs (`2313,2255` by default)
-   - Programme map: Production-like `one=MBA`, or for QA CRM masters use `one=QA_REVIEW_PROG`
+   - Programme map: leave empty until Admissions confirms (e.g. `one=QA_REVIEW_PROG`). Unmapped rows stay `held_mapping`.
+   - Optional default programme for brochure form 2255 (no select) — only after Admissions confirms.
 4. Enable forwarding only after QA credentials are confirmed.
 5. Submit a **staging/QA** test enquiry (never Production without approval).
+6. After mappings are confirmed, release held rows via `ISSM_FC_Outbox::release_held_mappings()` (WP-CLI/eval or future admin action).
 
 See also `ISSM-COMMUNICATION-AUDIT-2026-11-10/WEBSITE-COMPLETION/21_WORDPRESS_STAGING_SETUP.md`.
 
