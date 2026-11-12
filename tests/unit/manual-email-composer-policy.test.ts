@@ -73,7 +73,7 @@ describe("manual email composer policy", () => {
 });
 
 describe("enquiry acknowledgement defaults", () => {
-  it("ships LEAD_CREATED enquiry ack and MANUAL_CUSTOM_EMAIL shell", () => {
+  it("ships LEAD_CREATED enquiry ack, MANUAL_CUSTOM_EMAIL shell, and SMTP_LIVE_QA diagnostic", () => {
     expect(
       ADMISSION_DEFAULT_AUTOMATION_RULES.some(
         (rule) =>
@@ -84,9 +84,12 @@ describe("enquiry acknowledgement defaults", () => {
     ).toBe(true);
     const ack = ADMISSION_DEFAULT_TEMPLATES.find((t) => t.code === "ENQUIRY_ACKNOWLEDGEMENT");
     const custom = ADMISSION_DEFAULT_TEMPLATES.find((t) => t.code === "MANUAL_CUSTOM_EMAIL");
+    const diagnostic = ADMISSION_DEFAULT_TEMPLATES.find((t) => t.code === "SMTP_LIVE_QA");
     expect(ack).toBeTruthy();
     expect(custom).toBeTruthy();
+    expect(diagnostic).toBeTruthy();
     expect(unknownVariablesInDefaultTemplate(ack!)).toEqual([]);
     expect(unknownVariablesInDefaultTemplate(custom!)).toEqual([]);
+    expect(unknownVariablesInDefaultTemplate(diagnostic!)).toEqual([]);
   });
 });

@@ -25,6 +25,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
 import { redactRecipientAddress } from "@/server/services/admissions/communications/jobs";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
@@ -69,6 +70,9 @@ export async function getEmailDiagnosticsStatus(): Promise<EmailDiagnosticsStatu
     .select("id, name")
     .eq("id", institutionId)
     .maybeSingle();
+
+  // Seed SMTP_LIVE_QA (and other defaults) when missing — additive only.
+  await ensureDefaultAdmissionsTemplates(institutionId);
 
   const { data: template } = await supabase
     .from("admission_communication_templates")
@@ -162,6 +166,8 @@ export async function queueEmailDiagnosticJob(
       },
     });
   }
+
+  await ensureDefaultAdmissionsTemplates(institutionId);
 
   const supabase = await createAuthenticatedServerClient();
   const { data: template } = await supabase

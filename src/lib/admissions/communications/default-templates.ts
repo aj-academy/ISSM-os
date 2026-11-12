@@ -35,6 +35,8 @@ export const ADMISSION_DEFAULT_TEMPLATE_CODES = [
   "LEAD_ASSIGNED_COUNSELLOR",
   "ENQUIRY_ACKNOWLEDGEMENT",
   "MANUAL_CUSTOM_EMAIL",
+  /** Explicit SMTP/provider acceptance diagnostic — allowlisted recipients only. */
+  "SMTP_LIVE_QA",
 ] as const;
 export type AdmissionDefaultTemplateCode = (typeof ADMISSION_DEFAULT_TEMPLATE_CODES)[number];
 
@@ -270,6 +272,21 @@ export const ADMISSION_DEFAULT_TEMPLATES: readonly AdmissionDefaultTemplate[] = 
     subject: "Message from {{institution_name}}",
     bodyText:
       "{{institution_name}} Admissions sent you a message. Please contact the college if details are missing." +
+      SIGN_OFF,
+  },
+  {
+    /**
+     * Fixed diagnostic body for provider acceptance tests (code SMTP_LIVE_QA).
+     * Queued only via Lead Ops diagnostics with an exact allowlisted recipient.
+     * Wording avoids embedding provider/secret tokens (catalog safety checks).
+     */
+    code: "SMTP_LIVE_QA",
+    name: "Outbound email connectivity check",
+    subject: "Admissions outbound email check — {{institution_name}}",
+    bodyText:
+      "This is a controlled Admissions outbound email check from {{institution_name}}.\n\n" +
+      "It confirms the configured mail provider accepted a single operator-authorized test send.\n\n" +
+      "If you received this unexpectedly, contact Admissions." +
       SIGN_OFF,
   },
 ] as const;
