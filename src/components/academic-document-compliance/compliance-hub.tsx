@@ -9,32 +9,73 @@ import { complianceHubHref } from "@/lib/academic/document-compliance-query";
 import type { ComplianceHubPageData } from "@/server/services/academic-document-compliance/workspace";
 import type { AcademicComplianceHubTab } from "@/types/academic-document-compliance";
 
+type HubNavItem = {
+  id: AcademicComplianceHubTab | "archived";
+  label: string;
+  href: string;
+  visible: boolean;
+  active: boolean;
+};
+
 export function ComplianceHub(data: ComplianceHubPageData) {
-  const tabs: Array<{ id: AcademicComplianceHubTab; label: string; visible: boolean }> = [
-    { id: "repository", label: "Repository", visible: true },
+  const archivedActive =
+    data.tab === "repository" && data.repository.status === "ARCHIVED";
+  const allActive = data.tab === "repository" && !archivedActive;
+
+  const items: HubNavItem[] = [
     {
-      id: "requirements",
-      label: "Requirements",
-      visible: data.showRequirementsTab,
-    },
-    {
-      id: "tracker",
-      label: "Tracker",
-      visible: data.canViewTracker,
+      id: "repository",
+      label: "All",
+      href: complianceHubHref(data.listBasePath, "repository"),
+      visible: true,
+      active: allActive,
     },
     {
       id: "queue",
-      label: "Queue",
+      label: "Pending Review",
+      href: complianceHubHref(data.listBasePath, "queue", {
+        status: "UNDER_REVIEW",
+      }),
       visible: data.canReview,
+      active: data.tab === "queue",
+    },
+    {
+      id: "tracker",
+      label: "Approved / Published",
+      href: complianceHubHref(data.listBasePath, "tracker", {
+        status: "VERIFIED",
+      }),
+      visible: data.canViewTracker,
+      active: data.tab === "tracker",
+    },
+    {
+      id: "archived",
+      label: "Archived",
+      href: complianceHubHref(data.listBasePath, "repository", {
+        status: "ARCHIVED",
+      }),
+      visible: true,
+      active: archivedActive,
+    },
+    {
+      id: "requirements",
+      label: "Requirements",
+      href: complianceHubHref(data.listBasePath, "requirements"),
+      visible: data.showRequirementsTab,
+      active: data.tab === "requirements",
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Documents</h1>
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Personal academic files and student document compliance in one workspace.
+      <div className="space-y-1 border-b border-[var(--issm-line)] pb-3">
+        <h1 className="text-[20px] font-semibold tracking-tight text-[var(--issm-ink)]">
+          Documents
+        </h1>
+        <p className="max-w-2xl text-[13px] text-[var(--issm-muted)]">
+          Task-oriented hub for academic files: browse all documents, review pending student
+          submissions, confirm approved items, and open archived records. Storage links stay signed
+          and private.
         </p>
       </div>
 
@@ -42,25 +83,22 @@ export function ComplianceHub(data: ComplianceHubPageData) {
         aria-label="Documents workspace"
         className="flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-1"
       >
-        {tabs
-          .filter((tab) => tab.visible)
-          .map((tab) => {
-            const active = data.tab === tab.id;
-            return (
-              <Link
-                key={tab.id}
-                href={complianceHubHref(data.listBasePath, tab.id)}
-                aria-current={active ? "page" : undefined}
-                className={
-                  active
-                    ? "rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-foreground"
-                    : "rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary/50"
-                }
-              >
-                {tab.label}
-              </Link>
-            );
-          })}
+        {items
+          .filter((item) => item.visible)
+          .map((item) => (
+            <Link
+              key={`${item.id}:${item.label}`}
+              href={item.href}
+              aria-current={item.active ? "page" : undefined}
+              className={
+                item.active
+                  ? "rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-foreground"
+                  : "rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary/50"
+              }
+            >
+              {item.label}
+            </Link>
+          ))}
       </nav>
 
       {data.tab === "repository" ? <DocumentsWorkspace {...data.repository} /> : null}

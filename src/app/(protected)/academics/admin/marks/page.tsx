@@ -10,7 +10,7 @@ export default async function AdminMarksPage({
 }: {
   searchParams: Promise<{ bucket?: string }>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const data = await loadMarksListPage(session, "ACADEMIC_ADMIN");
   const { bucket } = await searchParams;
   const normalized =

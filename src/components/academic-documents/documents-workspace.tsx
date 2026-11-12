@@ -7,11 +7,8 @@ import {
   AcademicIconAction,
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
   documentsListHref,
   type DocumentsListQuery,
@@ -40,6 +37,8 @@ import {
   uploadAcademicDocumentAction,
 } from "@/server/actions/academic-documents";
 
+type DocumentRow = DocumentsPageData["items"][number];
+
 export function DocumentsWorkspace(
   data: DocumentsPageData & {
     initialOwnerKey?: string;
@@ -57,7 +56,6 @@ export function DocumentsWorkspace(
     ownerType: data.ownerType,
     ownerKey: data.ownerKey,
   };
-  const pageCount = Math.max(1, Math.ceil(data.total / data.pageSize));
   const hasListFilters =
     Boolean(data.q) ||
     data.category !== "ALL" ||
@@ -70,7 +68,7 @@ export function DocumentsWorkspace(
   }
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
-  const [viewItem, setViewItem] = useState<DocumentsPageData["items"][number] | null>(null);
+  const [viewItem, setViewItem] = useState<DocumentRow | null>(null);
   const ownerOptions = useMemo(() => data.ownerOptions ?? [], [data.ownerOptions]);
   const [ownerKey, setOwnerKey] = useState(String(data.initialOwnerKey ?? "").trim());
   const unavailable = data.persistence !== "READY";
@@ -80,6 +78,59 @@ export function DocumentsWorkspace(
     () => ownerOptions.find((row) => `${row.ownerType}:${row.ownerProfileId}` === ownerKey) ?? null,
     [ownerKey, ownerOptions],
   );
+  const columns = useMemo<IssmDataTableColumn<DocumentRow>[]>(
+    () => [
+      {
+        key: "title",
+        label: "Title",
+        sortable: true,
+        getValue: (row) => row.title,
+      },
+      {
+        key: "category",
+        label: "Type",
+        sortable: true,
+        getValue: (row) =>
+          ACADEMIC_DOCUMENT_CATEGORY_LABELS[row.category as AcademicDocumentCategory] ??
+          row.category,
+      },
+      {
+        key: "owner",
+        label: "Owner",
+        sortable: true,
+        getValue: (row) => row.ownerType,
+      },
+      {
+        key: "status",
+        label: "Status",
+        sortable: true,
+        getValue: (row) => ACADEMIC_DOCUMENT_STATUS_LABELS[row.status],
+      },
+      {
+        key: "actions",
+        label: "Actions",
+        getValue: () => "",
+      },
+    ],
+    [],
+  );
+
+  function onServerQueryChange(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    startTransition(() => {
+      router.push(
+        hrefFor({
+          page: next.page,
+          pageSize: next.pageSize,
+          q: next.search,
+        }),
+      );
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -223,160 +274,149 @@ export function DocumentsWorkspace(
       )}
 
       {!data.loadError ? (
-        <DataTableSearch
-          key={data.q}
-          value={data.q}
-          label="Search documents"
-          placeholder="Title or file name"
-          onChange={(next) => router.push(hrefFor({ q: next, page: 1 }))}
-          loading={pending}
-          className="max-w-md"
-        />
-      ) : null}
-
-      {!data.loadError && data.items.length === 0 ? (
-        <p className="py-6 text-[13px] text-muted-foreground" data-empty-state="none">
-          {hasListFilters
-            ? "No documents match this search or filter."
-            : data.uploadEnabled
-              ? selfUpload
-                ? "No documents yet. Upload a document above for your profile."
-                : "No documents yet. Upload a document above for the selected owner."
-              : "No academic documents in your scope yet."}
-        </p>
-      ) : null}
-
-      {!data.loadError && data.items.length > 0 ? (
-      <div className="academic-table-wrap issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-        <table className="academic-table w-full min-w-[720px] text-left text-[13px]">
-          <thead>
-            <tr className="border-b border-[var(--issm-line)] bg-white">
-              <th className="px-3 py-2 font-semibold">Title</th>
-              <th className="px-3 py-2 font-semibold">
-                <TableHeaderFilter
-                  label="Category"
-                  value={data.category}
-                  options={data.categories.map((category) => ({
-                    value: category.value,
-                    label: category.label,
-                  }))}
-                  onChange={(value) => {
-                    router.push(
-                      hrefFor({
-                        category: value as DocumentsListQuery["category"],
-                        page: 1,
-                      }),
-                    );
-                  }}
-                />
-              </th>
-              <th className="px-3 py-2 font-semibold">
-                {data.role === "ACADEMIC_ADMIN" || data.role === "FACULTY_COORDINATOR" ? (
-                  <TableHeaderFilter
-                    label="Owner type"
-                    value={data.ownerType}
-                    options={ACADEMIC_DOCUMENT_OWNER_TYPES.map((value) => ({
-                      value,
-                      label: value === "STUDENT" ? "Student" : "Faculty",
-                    }))}
-                    onChange={(value) => {
-                      router.push(
-                        hrefFor({
-                          ownerType: value as DocumentsListQuery["ownerType"],
-                          page: 1,
-                        }),
-                      );
-                    }}
-                  />
-                ) : (
-                  "Owner"
-                )}
-              </th>
-              <th className="px-3 py-2 font-semibold">
-                <TableHeaderFilter
-                  label="Status"
-                  value={data.status}
-                  options={ACADEMIC_DOCUMENT_STATUSES.map((value) => ({
-                    value,
-                    label: ACADEMIC_DOCUMENT_STATUS_LABELS[value],
-                  }))}
-                  onChange={(value) => {
-                    router.push(
-                      hrefFor({
-                        status: value as DocumentsListQuery["status"],
-                        page: 1,
-                      }),
-                    );
-                  }}
-                />
-              </th>
-              <th className="px-3 py-2 font-semibold text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-              {data.items.map((item) => (
-                <tr key={item.id} className="border-b border-[var(--issm-line)]">
-                  <td className="px-3 py-2">{item.title}</td>
-                  <td className="px-3 py-2">
-                    {ACADEMIC_DOCUMENT_CATEGORY_LABELS[item.category as AcademicDocumentCategory] ??
-                      item.category}
-                  </td>
-                  <td className="px-3 py-2">
-                    {item.ownerType}
-                    {selfOwner && item.ownerProfileId === selfOwner.ownerProfileId
-                      ? " · You"
-                      : ""}
-                  </td>
-                  <td className="px-3 py-2">{ACADEMIC_DOCUMENT_STATUS_LABELS[item.status]}</td>
-                  <td className="px-3 py-2 text-right">
-                    <AcademicIconActions>
-                      <AcademicIconAction
-                        label={`View ${item.title}`}
-                        icon="view"
-                        data-action="VIEW"
-                        onClick={() => setViewItem(item)}
-                      />
-                      <AcademicIconAction
-                        label={`Download ${item.title}`}
-                        icon="download"
-                        disabled={unavailable || pending}
-                        data-action="DOWNLOAD"
-                        onClick={() => {
-                          startTransition(async () => {
-                            const result = await getAcademicDocumentDownloadUrlAction(item.id);
-                            if (result.ok && result.url) {
-                              window.open(result.url, "_blank", "noopener,noreferrer");
-                            }
-                          });
-                        }}
-                      />
-                      {data.canArchive && item.status === "ACTIVE" ? (
-                        <AcademicIconAction
-                          label={`Archive ${item.title}`}
-                          icon="archive"
-                          disabled={pending}
-                          data-action="ARCHIVE"
-                          onClick={() => setArchiveId(item.id)}
-                        />
-                      ) : null}
-                    </AcademicIconActions>
-                  </td>
-                </tr>
+        <div className="flex flex-wrap gap-2">
+          <label className="grid gap-1 text-[12px]">
+            <span className="font-semibold text-[var(--issm-muted)]">Type</span>
+            <select
+              className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-2 text-[13px]"
+              value={data.category}
+              onChange={(event) =>
+                router.push(
+                  hrefFor({
+                    category: event.target.value as DocumentsListQuery["category"],
+                    page: 1,
+                  }),
+                )
+              }
+            >
+              <option value="ALL">All types</option>
+              {data.categories.map((category) => (
+                <option key={category.value} value={category.value}>
+                  {category.label}
+                </option>
               ))}
-          </tbody>
-        </table>
-      </div>
+            </select>
+          </label>
+          {data.role === "ACADEMIC_ADMIN" || data.role === "FACULTY_COORDINATOR" ? (
+            <label className="grid gap-1 text-[12px]">
+              <span className="font-semibold text-[var(--issm-muted)]">Owner</span>
+              <select
+                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-2 text-[13px]"
+                value={data.ownerType}
+                onChange={(event) =>
+                  router.push(
+                    hrefFor({
+                      ownerType: event.target.value as DocumentsListQuery["ownerType"],
+                      page: 1,
+                    }),
+                  )
+                }
+              >
+                <option value="ALL">All owners</option>
+                {ACADEMIC_DOCUMENT_OWNER_TYPES.map((value) => (
+                  <option key={value} value={value}>
+                    {value === "STUDENT" ? "Student" : "Faculty"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="grid gap-1 text-[12px]">
+            <span className="font-semibold text-[var(--issm-muted)]">Status</span>
+            <select
+              className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-2 text-[13px]"
+              value={data.status}
+              onChange={(event) =>
+                router.push(
+                  hrefFor({
+                    status: event.target.value as DocumentsListQuery["status"],
+                    page: 1,
+                  }),
+                )
+              }
+            >
+              <option value="ALL">All statuses</option>
+              {ACADEMIC_DOCUMENT_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {ACADEMIC_DOCUMENT_STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       ) : null}
 
       {!data.loadError ? (
-        <DataTablePagination
-          page={data.page}
-          totalPages={pageCount}
-          total={data.total}
-          pageSize={data.pageSize}
-          pending={pending}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
+        <IssmDataTable
+          tableId="academic-documents-repository"
+          mode="server"
+          rows={data.items}
+          columns={columns}
+          getRowKey={(row) => row.id}
+          serverTotal={data.total}
+          serverPage={data.page}
+          serverPageSize={data.pageSize}
+          serverSearch={data.q}
+          onServerQueryChange={onServerQueryChange}
+          loading={pending}
+          searchPlaceholder="Search title or file name"
+          emptyMessage={
+            hasListFilters
+              ? "No documents match this search or filter."
+              : data.uploadEnabled
+                ? selfUpload
+                  ? "No documents yet. Upload a document above for your profile."
+                  : "No documents yet. Upload a document above for the selected owner."
+                : "No academic documents in your scope yet."
+          }
+          tableClassName="min-w-[720px]"
+          renderRow={(item) => (
+            <>
+              <td className="px-3 py-2">{item.title}</td>
+              <td className="px-3 py-2">
+                {ACADEMIC_DOCUMENT_CATEGORY_LABELS[item.category as AcademicDocumentCategory] ??
+                  item.category}
+              </td>
+              <td className="px-3 py-2">
+                {item.ownerType}
+                {selfOwner && item.ownerProfileId === selfOwner.ownerProfileId ? " · You" : ""}
+              </td>
+              <td className="px-3 py-2">{ACADEMIC_DOCUMENT_STATUS_LABELS[item.status]}</td>
+              <td className="px-3 py-2 text-right">
+                <AcademicIconActions>
+                  <AcademicIconAction
+                    label={`View ${item.title}`}
+                    icon="view"
+                    data-action="VIEW"
+                    onClick={() => setViewItem(item)}
+                  />
+                  <AcademicIconAction
+                    label={`Download ${item.title}`}
+                    icon="download"
+                    disabled={unavailable || pending}
+                    data-action="DOWNLOAD"
+                    onClick={() => {
+                      startTransition(async () => {
+                        const result = await getAcademicDocumentDownloadUrlAction(item.id);
+                        if (result.ok && result.url) {
+                          window.open(result.url, "_blank", "noopener,noreferrer");
+                        }
+                      });
+                    }}
+                  />
+                  {data.canArchive && item.status === "ACTIVE" ? (
+                    <AcademicIconAction
+                      label={`Archive ${item.title}`}
+                      icon="archive"
+                      disabled={pending}
+                      data-action="ARCHIVE"
+                      onClick={() => setArchiveId(item.id)}
+                    />
+                  ) : null}
+                </AcademicIconActions>
+              </td>
+            </>
+          )}
         />
       ) : null}
 

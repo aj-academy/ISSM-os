@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { complianceHubHref } from "@/lib/academic/document-compliance-query";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("Academic Documents hub UX", () => {
+  it("exposes task-oriented hub labels without inventing statuses", () => {
+    const hub = read("src/components/academic-document-compliance/compliance-hub.tsx");
+    expect(hub).toContain("All");
+    expect(hub).toContain("Pending Review");
+    expect(hub).toContain("Approved / Published");
+    expect(hub).toContain("Archived");
+    expect(hub).toContain('status: "UNDER_REVIEW"');
+    expect(hub).toContain('status: "VERIFIED"');
+    expect(hub).toContain('status: "ARCHIVED"');
+    expect(hub).not.toMatch(/APPROVED_PENDING|PUBLISH_QUEUE|INVENTED/);
+  });
+
+  it("builds archived and review deep-links on existing tab ids", () => {
+    expect(complianceHubHref("/academics/admin/documents", "repository", { status: "ARCHIVED" })).toContain(
+      "tab=repository",
+    );
+    expect(complianceHubHref("/academics/admin/documents", "repository", { status: "ARCHIVED" })).toContain(
+      "status=ARCHIVED",
+    );
+    expect(complianceHubHref("/academics/admin/documents", "queue", { status: "UNDER_REVIEW" })).toContain(
+      "tab=queue",
+    );
+  });
+
+  it("uses IssmDataTable and accessible icon actions in the repository", () => {
+    const workspace = read("src/components/academic-documents/documents-workspace.tsx");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain('mode="server"');
+    expect(workspace).toContain("AcademicIconAction");
+    expect(workspace).toContain('data-action="VIEW"');
+    expect(workspace).toContain('data-action="DOWNLOAD"');
+    expect(workspace).toContain('data-action="ARCHIVE"');
+  });
+
+  it("lets MODULE_ADMIN open the admin documents page", () => {
+    const page = read("src/app/(protected)/academics/admin/documents/page.tsx");
+    expect(page).toContain("MODULE_ADMIN");
+    expect(page).toContain("ComplianceHub");
+  });
+});

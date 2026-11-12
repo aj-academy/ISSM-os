@@ -18,7 +18,7 @@ export default async function AdminDocumentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const params = await searchParams;
   const tab = parseComplianceHubTab(params, ACADEMIC_COMPLIANCE_HUB_TABS, "repository");
   const data = await loadComplianceHubPage({

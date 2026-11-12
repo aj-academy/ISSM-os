@@ -129,45 +129,65 @@ export function AssessmentListView({
   const monthAnchor = assessmentMonthAnchor(nowIso, timeZone, monthParam);
   const showCalendarSurface = layout === "month" || ops !== "all";
 
+  const marksHref =
+    role === "ACADEMIC_ADMIN"
+      ? "/academics/admin/marks"
+      : role === "FACULTY_COORDINATOR"
+        ? "/academics/coordinator/marks"
+        : "/academics/faculty/marks";
+
   return (
-    <div className="space-y-3">
-      <div
-        className="flex flex-wrap gap-2 border-b border-[var(--issm-line)] pb-2"
-        role="tablist"
-        aria-label="Assessment category"
-      >
-        <span className="rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground">
-          Academic
-        </span>
-        <Link
-          href="/placements/dashboard"
-          className="rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
-        >
-          Placement
-        </Link>
-      </div>
-      <p className="text-[12px] text-[var(--issm-muted)]">
-        Academic assessments are managed here. Placement / employability tests remain in the
-        Placements module (separate canonical engine). Question-bank authoring requires schema
-        before it can be enabled.
-      </p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
-        <div className="flex flex-wrap gap-2">
-          {!accessNotice ? (
-            <Button asChild size="compact" variant="outline">
-              <Link href={assessmentReportsPath(role)} data-nav="assessment-reports">
-                Reports
-              </Link>
-            </Button>
-          ) : null}
-          {canCreate && !accessNotice ? (
-            <Button asChild size="compact">
-              <Link href={createHref}>Create Assessment</Link>
-            </Button>
-          ) : null}
+    <div className="space-y-4">
+      <header className="space-y-2 border-b border-[var(--issm-line)] pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h1 className="text-[20px] font-semibold tracking-tight text-[var(--issm-ink)]">
+              Assessment Center
+            </h1>
+            <p className="max-w-2xl text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
+            <p className="text-[12px] text-[var(--issm-muted)]">
+              Create, schedule, and review academic assessments. Drafts stay private until scheduled;
+              published results appear for students only after marks are released.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {!accessNotice ? (
+              <>
+                <Button asChild size="compact" variant="outline">
+                  <Link href={marksHref} data-nav="assessment-marks">
+                    Marks
+                  </Link>
+                </Button>
+                <Button asChild size="compact" variant="outline">
+                  <Link href={assessmentReportsPath(role)} data-nav="assessment-reports">
+                    Results
+                  </Link>
+                </Button>
+              </>
+            ) : null}
+            {canCreate && !accessNotice ? (
+              <Button asChild size="compact">
+                <Link href={createHref}>Create Assessment</Link>
+              </Button>
+            ) : null}
+          </div>
         </div>
-      </div>
+        <div
+          className="flex flex-wrap gap-2"
+          role="tablist"
+          aria-label="Assessment category"
+        >
+          <span className="rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground">
+            Academic
+          </span>
+          <Link
+            href="/placements/dashboard"
+            className="rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
+          >
+            Placement
+          </Link>
+        </div>
+      </header>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
         <AssessmentErrorState message={loadError} action={<RetryLink href={currentHref} />} />
@@ -175,78 +195,95 @@ export function AssessmentListView({
         <AssessmentAccessNotice message={accessNotice} />
       ) : (
         <>
-          <AssessmentSummaryCards summary={list.summary} role={role} />
-          <AssessmentOpsTabs
-            basePath={basePath}
-            role={role}
-            ops={ops}
-            layout={layout}
-            counts={{
-              today: opsCounts.today,
-              week: opsCounts.week,
-              upcoming: opsCounts.upcoming,
-              pending: opsCounts.pending,
-              completed: opsCounts.completed,
-              cancelled: opsCounts.cancelled,
-            }}
-            filtersQuery={filtersAsQuery(filters)}
-          />
-          <AssessmentFilters
-            key={currentHref}
-            basePath={basePath}
-            filters={filters}
-            options={scopeOptions}
-            scopeFields={role === "FACULTY" ? FACULTY_FILTER_FIELDS : undefined}
-            preservedParams={{
-              ...(ops !== "all" ? { ops } : {}),
-              ...(layout !== "list" ? { layout } : {}),
-            }}
-          />
-          {filterError ? (
-            <p role="alert" className="text-[13px] text-destructive">
-              {filterError}
-            </p>
-          ) : null}
-          {list.items.length === 0 ? (
-            <AssessmentEmptyState
-              role={role}
-              createHref={createHref}
-              filtered={hasActiveAssessmentFilters(filters)}
-              canCreate={canCreate}
-            />
-          ) : showCalendarSurface ? (
-            <AssessmentCalendarPanel
-              items={filteredItems}
+          <section aria-labelledby="assessment-overview-heading" className="space-y-2">
+            <h2 id="assessment-overview-heading" className="text-[13px] font-semibold text-[var(--issm-ink)]">
+              Overview
+            </h2>
+            <AssessmentSummaryCards summary={list.summary} role={role} />
+          </section>
+          <section aria-labelledby="assessment-library-heading" className="space-y-2">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 id="assessment-library-heading" className="text-[13px] font-semibold text-[var(--issm-ink)]">
+                  Assessment library
+                </h2>
+                <p className="text-[12px] text-[var(--issm-muted)]">
+                  Draft, scheduled, and completed assessments for your academic scope.
+                </p>
+              </div>
+            </div>
+            <AssessmentOpsTabs
               basePath={basePath}
               role={role}
               ops={ops}
               layout={layout}
-              nowIso={nowIso}
-              timeZone={timeZone}
-              monthAnchor={monthAnchor}
+              counts={{
+                today: opsCounts.today,
+                week: opsCounts.week,
+                upcoming: opsCounts.upcoming,
+                pending: opsCounts.pending,
+                completed: opsCounts.completed,
+                cancelled: opsCounts.cancelled,
+              }}
+              filtersQuery={filtersAsQuery(filters)}
             />
-          ) : (
-            <div className="space-y-2">
-              <AcademicAssessmentTable
-                items={list.items}
+            <AssessmentFilters
+              key={currentHref}
+              basePath={basePath}
+              filters={filters}
+              options={scopeOptions}
+              scopeFields={role === "FACULTY" ? FACULTY_FILTER_FIELDS : undefined}
+              preservedParams={{
+                ...(ops !== "all" ? { ops } : {}),
+                ...(layout !== "list" ? { layout } : {}),
+              }}
+            />
+            {filterError ? (
+              <p role="alert" className="text-[13px] text-destructive">
+                {filterError}
+              </p>
+            ) : null}
+            {list.items.length === 0 ? (
+              <AssessmentEmptyState
+                role={role}
+                createHref={createHref}
+                filtered={hasActiveAssessmentFilters(filters)}
+                canCreate={canCreate}
+              />
+            ) : showCalendarSurface ? (
+              <AssessmentCalendarPanel
+                items={filteredItems}
                 basePath={basePath}
                 role={role}
+                ops={ops}
+                layout={layout}
+                nowIso={nowIso}
                 timeZone={timeZone}
+                monthAnchor={monthAnchor}
               />
-              <DataTablePagination
-                page={list.page}
-                totalPages={list.pageCount}
-                total={list.total}
-                pageSize={DEFAULT_PAGE_SIZE}
-                previousHref={assessmentListHref(basePath, filters, {
-                  page: Math.max(1, list.page - 1),
-                })}
-                nextHref={assessmentListHref(basePath, filters, {
-                  page: list.page + 1,
-                })}
-              />
-            </div>
-          )}
+            ) : (
+              <div className="space-y-2">
+                <AcademicAssessmentTable
+                  items={list.items}
+                  basePath={basePath}
+                  role={role}
+                  timeZone={timeZone}
+                />
+                <DataTablePagination
+                  page={list.page}
+                  totalPages={list.pageCount}
+                  total={list.total}
+                  pageSize={DEFAULT_PAGE_SIZE}
+                  previousHref={assessmentListHref(basePath, filters, {
+                    page: Math.max(1, list.page - 1),
+                  })}
+                  nextHref={assessmentListHref(basePath, filters, {
+                    page: list.page + 1,
+                  })}
+                />
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>
