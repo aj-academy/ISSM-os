@@ -19,6 +19,7 @@ import {
   ADMISSION_BUSINESS_ROUND_LABELS,
   ADMISSION_BUSINESS_ROUNDS,
   BUSINESS_ROUND_STATUS_FILTERS,
+  appendScopeToHref,
   type AdmissionBusinessRoundId,
   type AdmissionsPopulationScope,
   type BusinessFunnelStage,
@@ -140,6 +141,14 @@ function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
   );
 }
 
+function RoundStageChip({ label }: { label: string }) {
+  return (
+    <span className="inline-flex max-w-full items-center rounded-md border border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--issm-navy)]">
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
 function formatDate(value: string | null, timeZone?: string | null) {
   return formatAdmissionDate(value, timeZone);
 }
@@ -233,6 +242,13 @@ export function AdmissionsApplicationsWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const intakeRef = useRef<HTMLDivElement>(null);
+  const [draftScope, setDraftScope] = useState({
+    cycleId: filters.cycleId,
+    programmeId: filters.programmeId,
+    offeringId: filters.offeringId,
+    awardingUniversityId: filters.awardingUniversityId,
+    intakeId: filters.intakeId,
+  });
 
   useEffect(() => {
     if (!intakeOpen) return;
@@ -252,6 +268,25 @@ export function AdmissionsApplicationsWorkspace({
     };
   }, [intakeOpen]);
 
+  function syncDraftScopeFromFilters() {
+    setDraftScope({
+      cycleId: filters.cycleId,
+      programmeId: filters.programmeId,
+      offeringId: filters.offeringId,
+      awardingUniversityId: filters.awardingUniversityId,
+      intakeId: filters.intakeId,
+    });
+  }
+
+  function toggleFiltersOpen() {
+    if (filtersOpen) {
+      setFiltersOpen(false);
+      return;
+    }
+    syncDraftScopeFromFilters();
+    setFiltersOpen(true);
+  }
+
   const selectedProgramme = useMemo(
     () => programmes.find((programme) => programme.id === filters.programmeId) ?? null,
     [filters.programmeId, programmes],
@@ -261,15 +296,43 @@ export function AdmissionsApplicationsWorkspace({
     return openOfferings.filter((offering) => {
       if (filters.cycleId && offering.cycle_id !== filters.cycleId) return false;
       if (filters.intakeId && offering.intake_id !== filters.intakeId) return false;
-      if (
-        selectedProgramme &&
-        offering.programme_code !== selectedProgramme.code
-      ) {
+      if (selectedProgramme && offering.programme_code !== selectedProgramme.code) {
         return false;
       }
       return true;
     });
   }, [filters.cycleId, filters.intakeId, openOfferings, selectedProgramme]);
+
+  const draftProgramme = useMemo(
+    () => programmes.find((programme) => programme.id === draftScope.programmeId) ?? null,
+    [draftScope.programmeId, programmes],
+  );
+
+  const draftScopedOfferings = useMemo(() => {
+    return openOfferings.filter((offering) => {
+      if (draftScope.cycleId && offering.cycle_id !== draftScope.cycleId) return false;
+      if (draftScope.intakeId && offering.intake_id !== draftScope.intakeId) return false;
+      if (draftProgramme && offering.programme_code !== draftProgramme.code) return false;
+      return true;
+    });
+  }, [draftProgramme, draftScope.cycleId, draftScope.intakeId, openOfferings]);
+
+  const academicScope = useMemo<AdmissionsPopulationScope>(
+    () => ({
+      cycleId: filters.cycleId || undefined,
+      programmeId: filters.programmeId || undefined,
+      intakeId: filters.intakeId || undefined,
+      offeringId: filters.offeringId || undefined,
+      awardingUniversityId: filters.awardingUniversityId || undefined,
+    }),
+    [
+      filters.awardingUniversityId,
+      filters.cycleId,
+      filters.intakeId,
+      filters.offeringId,
+      filters.programmeId,
+    ],
+  );
 
   const [createApplicantResult, createApplicantFormAction, createApplicantPending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -340,12 +403,54 @@ export function AdmissionsApplicationsWorkspace({
     return qs ? `${BASE}?${qs}` : BASE;
   }
 
-  function pushScope(next: Partial<WorkspaceFilters>) {
-    router.push(hrefFor({ ...next, page: 1 }));
-  }
-
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<WorkspaceFilters> }> = [];
+    if (filters.cycleId) {
+      const cycle = cycles.find((row) => row.id === filters.cycleId);
+      chips.push({
+        key: "cycleId",
+        label: `Cycle: ${cycle?.code ?? "Selected"}`,
+        clear: { cycleId: "", offeringId: "", intakeId: "" },
+      });
+    }
+    if (filters.programmeId) {
+      const programme = programmes.find((row) => row.id === filters.programmeId);
+      chips.push({
+        key: "programmeId",
+        label: `Programme: ${programme?.code ?? "Selected"}`,
+        clear: { programmeId: "", offeringId: "" },
+      });
+    }
+    if (filters.offeringId) {
+      const offering = openOfferings.find((row) => row.id === filters.offeringId);
+      chips.push({
+        key: "offeringId",
+        label: `Offering: ${offering?.label ?? "Selected"}`,
+        clear: { offeringId: "", intakeId: "" },
+      });
+    }
+    if (filters.intakeId && !filters.offeringId) {
+      const intake = intakes.find((row) => row.id === filters.intakeId);
+      chips.push({
+        key: "intakeId",
+        label: `Intake: ${intake?.code ?? "Selected"}`,
+        clear: { intakeId: "" },
+      });
+    }
+    if (filters.awardingUniversityId) {
+      const university = awardingUniversities.find(
+        (row) => row.id === filters.awardingUniversityId,
+      );
+      chips.push({
+        key: "awardingUniversityId",
+        label: `University: ${
+          filters.awardingUniversityId === "NONE"
+            ? "University Not Set"
+            : (university?.name ?? "Selected")
+        }`,
+        clear: { awardingUniversityId: "" },
+      });
+    }
     if (filters.businessRound && filters.businessRound !== "ALL") {
       chips.push({
         key: "businessRound",
@@ -374,30 +479,21 @@ export function AdmissionsApplicationsWorkspace({
         clear: { status: "ALL" },
       });
     }
-    if (filters.intakeId && !filters.offeringId) {
-      const intake = intakes.find((row) => row.id === filters.intakeId);
-      chips.push({
-        key: "intakeId",
-        label: `Intake: ${intake?.code ?? "Selected"}`,
-        clear: { intakeId: "" },
-      });
-    }
-    if (filters.awardingUniversityId) {
-      const university = awardingUniversities.find(
-        (row) => row.id === filters.awardingUniversityId,
-      );
-      chips.push({
-        key: "awardingUniversityId",
-        label: `University: ${
-          filters.awardingUniversityId === "NONE"
-            ? "University Not Set"
-            : (university?.name ?? "Selected")
-        }`,
-        clear: { awardingUniversityId: "" },
-      });
-    }
     return chips;
-  }, [awardingUniversities, filters, intakes]);
+  }, [awardingUniversities, cycles, filters, intakes, openOfferings, programmes]);
+
+  const clearAllFiltersHref = hrefFor({
+    cycleId: "",
+    programmeId: "",
+    offeringId: "",
+    awardingUniversityId: "",
+    intakeId: "",
+    businessRound: "ALL",
+    reachedRound: "ALL",
+    roundStatus: "ALL",
+    status: "ALL",
+    page: 1,
+  });
 
   const filterBadgeCount = activeFilterChips.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -416,107 +512,116 @@ export function AdmissionsApplicationsWorkspace({
         meta={
           <span className="text-[11px] text-[var(--issm-muted)]">{roleLabel}</span>
         }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <form
-              className="relative min-w-0 w-full max-w-none flex-1 sm:w-auto sm:max-w-[16rem] sm:flex-none"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const formData = new FormData(event.currentTarget);
-                router.push(
-                  hrefFor({
-                    search: String(formData.get("search") ?? ""),
-                    page: 1,
-                    mode: "list",
-                  }),
-                );
-                setMode("list");
-              }}
-            >
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--issm-muted)]"
-                aria-hidden
-              />
-              <Input
-                id="header-search"
-                name="search"
-                defaultValue={filters.search}
-                placeholder="Search…"
-                className="h-8 pl-8 text-[12px]"
-              />
-            </form>
+      />
+
+      <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
+        <form
+          className="relative w-full"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+            router.push(
+              hrefFor({
+                search: String(formData.get("search") ?? ""),
+                page: 1,
+                mode: "list",
+              }),
+            );
+            setMode("list");
+          }}
+        >
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--issm-muted)]"
+            aria-hidden
+          />
+          <Input
+            id="header-search"
+            name="search"
+            defaultValue={filters.search}
+            placeholder="Search name, mobile, or application ID…"
+            className="h-9 w-full pl-8 text-[12px]"
+          />
+        </form>
+        <div
+          className={`grid gap-2 ${
+            canManageApplications ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant={filtersOpen || filterBadgeCount > 0 ? "default" : "outline"}
+            className="h-9 w-full justify-center"
+            onClick={toggleFiltersOpen}
+            aria-expanded={filtersOpen}
+          >
+            <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            Filters
+            {filterBadgeCount > 0 ? (
+              <span className="ml-1.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-white/90 px-1 text-[10px] font-bold text-[var(--issm-brand)]">
+                {filterBadgeCount}
+              </span>
+            ) : null}
+          </Button>
+          <div className="relative" ref={intakeRef}>
             <Button
               type="button"
               size="sm"
-              variant={filtersOpen ? "default" : "outline"}
-              onClick={() => setFiltersOpen(true)}
+              variant="outline"
+              className="h-9 w-full justify-center"
+              onClick={() => setIntakeOpen((open) => !open)}
+              aria-expanded={intakeOpen}
+              aria-haspopup="menu"
             >
-              <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Filters
-              {filterBadgeCount > 0 ? (
-                <span className="ml-1.5 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-[var(--issm-brand)] px-1 text-[10px] font-bold text-white">
-                  {filterBadgeCount}
-                </span>
-              ) : null}
+              <Inbox className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Intake
+              <ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
             </Button>
-            <div className="relative" ref={intakeRef}>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setIntakeOpen((open) => !open)}
-                aria-expanded={intakeOpen}
-                aria-haspopup="menu"
+            {intakeOpen ? (
+              <div
+                role="menu"
+                className="absolute right-0 z-40 mt-1 w-[min(16.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
               >
-                <Inbox className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                Intake
-                <ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
-              </Button>
-              {intakeOpen ? (
-                <div
-                  role="menu"
-                  className="absolute right-0 z-40 mt-1 w-[min(16.5rem,calc(100vw-2rem))] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
-                >
-                  {INTAKE_LINKS.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      role="menuitem"
-                      className="block rounded-md px-2.5 py-2 no-underline hover:bg-[var(--issm-brand-soft)]/50"
-                      onClick={() => setIntakeOpen(false)}
-                    >
-                      <span className="block text-[12px] font-semibold text-[var(--issm-ink)]">
-                        {item.label}
-                      </span>
-                      <span className="block text-[11px] text-[var(--issm-muted)]">{item.hint}</span>
-                    </Link>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            {canManageApplications ? (
-              <Button
-                type="button"
-                size="sm"
-                variant={creating ? "outline" : "default"}
-                onClick={() => {
-                  setSelectedApplicant(null);
-                  setCreateApplicantOpen(false);
-                  if (creating) {
-                    setMode("list");
-                    router.push(hrefFor({ mode: "list", applicantSearch: "" }));
-                  } else {
-                    setMode("new");
-                    router.push(hrefFor({ mode: "new" }));
-                  }
-                }}
-              >
-                {creating ? "Back to list" : "+ New Application"}
-              </Button>
+                {INTAKE_LINKS.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    role="menuitem"
+                    className="block rounded-md px-2.5 py-2 no-underline hover:bg-[var(--issm-brand-soft)]/50"
+                    onClick={() => setIntakeOpen(false)}
+                  >
+                    <span className="block text-[12px] font-semibold text-[var(--issm-ink)]">
+                      {item.label}
+                    </span>
+                    <span className="block text-[11px] text-[var(--issm-muted)]">{item.hint}</span>
+                  </Link>
+                ))}
+              </div>
             ) : null}
           </div>
-        }
-      />
+          {canManageApplications ? (
+            <Button
+              type="button"
+              size="sm"
+              variant={creating ? "outline" : "default"}
+              className="h-9 w-full justify-center"
+              onClick={() => {
+                setSelectedApplicant(null);
+                setCreateApplicantOpen(false);
+                if (creating) {
+                  setMode("list");
+                  router.push(hrefFor({ mode: "list", applicantSearch: "" }));
+                } else {
+                  setMode("new");
+                  router.push(hrefFor({ mode: "new" }));
+                }
+              }}
+            >
+              {creating ? "Back to list" : "+ New Application"}
+            </Button>
+          ) : null}
+        </div>
+      </div>
 
       {!configured ? (
         <AdmissionsErrorState
@@ -533,141 +638,50 @@ export function AdmissionsApplicationsWorkspace({
         />
       ) : null}
 
-      {!creating ? (
-        <div className="flex w-full min-w-0 flex-wrap items-end gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5">
-          <AdmissionsField id="scopeCycleId" label="Cycle" className="min-w-0 w-full basis-full sm:min-w-[10rem] sm:w-auto sm:flex-1">
-            <select
-              id="scopeCycleId"
-              className={admissionsControlClassName}
-              value={filters.cycleId}
-              onChange={(event) => {
-                const cycleId = event.target.value;
-                const offeringStillValid =
-                  filters.offeringId &&
-                  openOfferings.some(
-                    (offering) =>
-                      offering.id === filters.offeringId &&
-                      (!cycleId || offering.cycle_id === cycleId),
-                  );
-                pushScope({
-                  cycleId,
-                  offeringId: offeringStillValid ? filters.offeringId : "",
-                  intakeId: offeringStillValid ? filters.intakeId : "",
-                });
-              }}
-            >
-              <option value="">All cycles</option>
-              {cycles.map((cycle) => (
-                <option key={cycle.id} value={cycle.id}>
-                  {cycle.code} — {cycle.name}
-                </option>
-              ))}
-            </select>
-          </AdmissionsField>
-          <AdmissionsField id="scopeProgrammeId" label="Programme" className="min-w-0 w-full basis-full sm:min-w-[10rem] sm:w-auto sm:flex-1">
-            <select
-              id="scopeProgrammeId"
-              className={admissionsControlClassName}
-              value={filters.programmeId}
-              onChange={(event) => {
-                const programmeId = event.target.value;
-                const programme = programmes.find((row) => row.id === programmeId) ?? null;
-                const offeringStillValid =
-                  filters.offeringId &&
-                  openOfferings.some(
-                    (offering) =>
-                      offering.id === filters.offeringId &&
-                      (!programme || offering.programme_code === programme.code),
-                  );
-                pushScope({
-                  programmeId,
-                  offeringId: offeringStillValid ? filters.offeringId : "",
-                  intakeId: offeringStillValid ? filters.intakeId : "",
-                });
-              }}
-            >
-              <option value="">All programmes</option>
-              {programmes.map((programme) => (
-                <option key={programme.id} value={programme.id}>
-                  {programme.code} — {programme.name}
-                </option>
-              ))}
-            </select>
-          </AdmissionsField>
-          <AdmissionsField id="scopeOfferingId" label="Offering" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-[1.4]">
-            <select
-              id="scopeOfferingId"
-              className={admissionsControlClassName}
-              value={filters.offeringId}
-              onChange={(event) => {
-                const offeringId = event.target.value;
-                const offering = openOfferings.find((row) => row.id === offeringId) ?? null;
-                const programme =
-                  offering &&
-                  programmes.find((row) => row.code === offering.programme_code);
-                pushScope({
-                  offeringId,
-                  cycleId: offering?.cycle_id || filters.cycleId,
-                  intakeId: offering?.intake_id || "",
-                  programmeId: programme?.id || filters.programmeId,
-                });
-              }}
-            >
-              <option value="">All offerings</option>
-              {scopedOfferings.map((offering) => (
-                <option key={offering.id} value={offering.id}>
-                  {offering.label}
-                </option>
-              ))}
-            </select>
-          </AdmissionsField>
-          <AdmissionsField
-            id="scopeAwardingUniversityId"
-            label="Awarding University"
-            className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-[1.2]"
-          >
-            <select
-              id="scopeAwardingUniversityId"
-              className={admissionsControlClassName}
-              value={filters.awardingUniversityId}
-              onChange={(event) => {
-                pushScope({ awardingUniversityId: event.target.value });
-              }}
-            >
-              <option value="">All Universities</option>
-              <option value="NONE">University Not Set</option>
-              {awardingUniversities.map((university) => (
-                <option key={university.id} value={university.id}>
-                  {university.name}
-                </option>
-              ))}
-            </select>
-          </AdmissionsField>
-        </div>
-      ) : null}
-
       {!creating && analytics ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           <AdmissionsStatCard
             label="Applications"
             value={overview?.applications ?? 0}
+            href={hrefFor({
+              businessRound: "ALL",
+              reachedRound: "ALL",
+              roundStatus: "ALL",
+              status: "ALL",
+              page: 1,
+            })}
             tone="brand"
             className="!py-2.5"
           />
           <AdmissionsStatCard
             label="Active in journey"
             value={overview?.activeInJourney ?? 0}
+            href={hrefFor({
+              status: "SUBMITTED",
+              businessRound: "ALL",
+              reachedRound: "ALL",
+              roundStatus: "ALL",
+              page: 1,
+            })}
             className="!py-2.5"
           />
           <AdmissionsStatCard
             label="Confirmed"
             value={overview?.confirmed ?? 0}
+            href={hrefFor({
+              businessRound: "CONFIRMED",
+              status: "ALL",
+              reachedRound: "ALL",
+              roundStatus: "ALL",
+              page: 1,
+            })}
             tone="success"
             className="!py-2.5"
           />
           <AdmissionsStatCard
             label="Capacity"
             value={seatHealth?.seatCapacity ?? "—"}
+            href={appendScopeToHref("/admissions/confirmed", academicScope)}
             hint={
               filters.awardingUniversityId
                 ? `${seatHealth?.label ?? "Seat capacity"} · Offering-wide`
@@ -684,6 +698,7 @@ export function AdmissionsApplicationsWorkspace({
                   ? `Over by ${Math.max(0, seatHealth.confirmed - seatHealth.seatCapacity)}`
                   : (seatHealth.remaining ?? 0)
             }
+            href={appendScopeToHref("/admissions/confirmed", academicScope)}
             hint={filters.awardingUniversityId ? "Offering-wide" : undefined}
             tone={seatHealth?.overCapacity ? "danger" : "default"}
             className="!py-2.5"
@@ -691,6 +706,11 @@ export function AdmissionsApplicationsWorkspace({
           <AdmissionsStatCard
             label="App → Confirmed %"
             value={formatPct(overview?.conversionPercent)}
+            href={hrefFor({
+              businessRound: "CONFIRMED",
+              status: "ALL",
+              page: 1,
+            })}
             tone="brand"
             className="!py-2.5"
           />
@@ -1009,38 +1029,24 @@ export function AdmissionsApplicationsWorkspace({
       {!creating ? (
         <>
           {activeFilterChips.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-2.5 py-2">
               {activeFilterChips.map((chip) => (
                 <Link
                   key={chip.key}
                   href={hrefFor({ ...chip.clear, page: 1 })}
-                  className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 text-[11px] font-semibold text-[var(--issm-ink)] no-underline"
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-[var(--issm-surface)] px-2.5 text-[11px] font-semibold text-[var(--issm-ink)] no-underline"
                 >
                   {chip.label}
                   <span aria-hidden>×</span>
                 </Link>
               ))}
               <Button asChild size="sm" variant="ghost">
-                <Link
-                  href={hrefFor({
-                    businessRound: "ALL",
-                    reachedRound: "ALL",
-                    roundStatus: "ALL",
-                    status: "ALL",
-                    intakeId: filters.offeringId ? filters.intakeId : "",
-                    page: 1,
-                  })}
-                >
-                  Clear filters
-                </Link>
+                <Link href={clearAllFiltersHref}>Clear filters</Link>
               </Button>
             </div>
           ) : null}
 
-          <AdmissionsSectionCard
-            title="Applications"
-            description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages}`}
-          >
+          <AdmissionsSectionCard title="Applications">
             {applications.length === 0 ? (
               <AdmissionsEmptyState
                 title="No applications match these filters"
@@ -1069,36 +1075,65 @@ export function AdmissionsApplicationsWorkspace({
                     last_name: row.applicant_last_name,
                   });
                   return (
-                    <li key={row.id} className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3">
-                      <p className="m-0 truncate text-sm font-semibold text-[var(--issm-ink)]">{name}</p>
-                      <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
-                        {row.application_number}
-                      </p>
-                      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                    <li
+                      key={row.id}
+                      className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Programme</dt>
-                          <dd className="m-0 truncate">
-                            {row.programme_code} — {row.programme_name}
-                          </dd>
+                          <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
+                            {name}
+                          </p>
+                          <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
+                            {row.application_number}
+                          </p>
                         </div>
-                        <div className="min-w-0">
-                          <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Round</dt>
-                          <dd className="m-0 truncate">{stage.currentStage}</dd>
-                        </div>
-                        <div className="min-w-0 col-span-2">
-                          <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Next action</dt>
-                          <dd className="m-0">{stage.nextAction}</dd>
-                        </div>
-                      </dl>
-                      <div className="mt-2">
                         <StatusBadge status={row.status} />
                       </div>
+
+                      <div className="mt-3 space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/70 p-2.5">
+                        <div className="min-w-0">
+                          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                            Programme
+                          </p>
+                          <p className="m-0 mt-0.5 truncate text-[12px] font-medium text-[var(--issm-ink)]">
+                            {row.programme_code} — {row.programme_name}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                            Round
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <RoundStageChip label={stage.currentStage} />
+                            {stage.roundStatus !== "—" ? (
+                              <span className="inline-flex rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--issm-muted)]">
+                                {stage.roundStatus}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="min-w-0 rounded-md border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/50 px-2.5 py-2">
+                          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                            Next action
+                          </p>
+                          <p className="m-0 mt-0.5 text-[12px] font-semibold text-[var(--issm-navy)]">
+                            {stage.nextAction}
+                          </p>
+                        </div>
+                      </div>
+
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <Button asChild size="sm" variant="outline" className="h-11">
+                        <Button asChild size="sm" className="h-11 min-w-[5.5rem]">
                           <Link href={`${BASE}/${row.id}`}>Open</Link>
                         </Button>
                         {action ? (
-                          <Button asChild size="sm" variant="ghost" className="h-11">
+                          <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="h-11 border-[var(--issm-brand)]/30 bg-[var(--issm-brand-soft)]/40"
+                          >
                             <Link href={action.href}>{action.label}</Link>
                           </Button>
                         ) : null}
@@ -1168,26 +1203,33 @@ export function AdmissionsApplicationsWorkspace({
                         <td className="hidden text-[11px] text-[var(--issm-muted)] xl:table-cell">
                           —
                         </td>
-                        <td className="text-[11px] font-semibold">
-                          <div>{stage.currentStage}</div>
-                          <div className="mt-0.5 text-[10px] font-normal text-[var(--issm-muted)] sm:hidden">
+                        <td className="text-[11px]">
+                          <RoundStageChip label={stage.currentStage} />
+                          <div className="mt-1 text-[10px] font-normal text-[var(--issm-muted)] sm:hidden">
                             {stage.roundStatus}
                           </div>
                         </td>
                         <td className="hidden text-[11px] sm:table-cell">{stage.roundStatus}</td>
-                        <td className="hidden max-w-[9rem] truncate text-[11px] text-[var(--issm-muted)] lg:table-cell">
-                          {stage.nextAction}
+                        <td className="hidden max-w-[10rem] lg:table-cell">
+                          <span className="inline-flex rounded-md border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/45 px-2 py-1 text-[11px] font-medium text-[var(--issm-navy)]">
+                            {stage.nextAction}
+                          </span>
                         </td>
                         <td className="hidden whitespace-nowrap text-[11px] lg:table-cell">
                           {formatDate(row.updated_at ?? row.submitted_at ?? row.created_at, timeZone)}
                         </td>
                         <td>
                           <div className="flex flex-nowrap items-center gap-1">
-                            <Button asChild size="sm" variant="outline">
+                            <Button asChild size="sm">
                               <Link href={`${BASE}/${row.id}`}>Open</Link>
                             </Button>
                             {action ? (
-                              <Button asChild size="sm" variant="ghost">
+                              <Button
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                className="border-[var(--issm-brand)]/30 bg-[var(--issm-brand-soft)]/40"
+                              >
                                 <Link href={action.href}>{action.label}</Link>
                               </Button>
                             ) : null}
@@ -1215,7 +1257,7 @@ export function AdmissionsApplicationsWorkspace({
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         title="Filters"
-        description="Journey, academic scope, and outcome filters."
+        description="Academic scope, journey stage, and outcome filters."
         footer={
           <>
             <Button
@@ -1224,16 +1266,7 @@ export function AdmissionsApplicationsWorkspace({
               variant="outline"
               onClick={() => {
                 setFiltersOpen(false);
-                router.push(
-                  hrefFor({
-                    businessRound: "ALL",
-                    reachedRound: "ALL",
-                    roundStatus: "ALL",
-                    status: "ALL",
-                    intakeId: filters.offeringId ? filters.intakeId : "",
-                    page: 1,
-                  }),
-                );
+                router.push(clearAllFiltersHref);
               }}
             >
               Reset
@@ -1253,16 +1286,166 @@ export function AdmissionsApplicationsWorkspace({
             setFiltersOpen(false);
             router.push(
               hrefFor({
+                cycleId: draftScope.cycleId,
+                programmeId: draftScope.programmeId,
+                offeringId: draftScope.offeringId,
+                awardingUniversityId: draftScope.awardingUniversityId,
+                intakeId: draftScope.offeringId
+                  ? draftScope.intakeId
+                  : String(formData.get("intakeId") ?? draftScope.intakeId),
                 businessRound: String(formData.get("businessRound") ?? "ALL"),
                 reachedRound: String(formData.get("reachedRound") ?? "ALL"),
                 roundStatus: String(formData.get("roundStatus") ?? "ALL"),
                 status: String(formData.get("status") ?? "ALL"),
-                intakeId: String(formData.get("intakeId") ?? ""),
                 page: 1,
               }),
             );
           }}
         >
+          <div>
+            <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Academic
+            </p>
+            <div className="grid gap-3">
+              <AdmissionsField id="scopeCycleId" label="Cycle">
+                <select
+                  id="scopeCycleId"
+                  className={admissionsControlClassName}
+                  value={draftScope.cycleId}
+                  onChange={(event) => {
+                    const cycleId = event.target.value;
+                    const offeringStillValid =
+                      draftScope.offeringId &&
+                      openOfferings.some(
+                        (offering) =>
+                          offering.id === draftScope.offeringId &&
+                          (!cycleId || offering.cycle_id === cycleId),
+                      );
+                    setDraftScope((prev) => ({
+                      ...prev,
+                      cycleId,
+                      offeringId: offeringStillValid ? prev.offeringId : "",
+                      intakeId: offeringStillValid ? prev.intakeId : "",
+                    }));
+                  }}
+                >
+                  <option value="">All cycles</option>
+                  {cycles.map((cycle) => (
+                    <option key={cycle.id} value={cycle.id}>
+                      {cycle.code} — {cycle.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="scopeProgrammeId" label="Programme">
+                <select
+                  id="scopeProgrammeId"
+                  className={admissionsControlClassName}
+                  value={draftScope.programmeId}
+                  onChange={(event) => {
+                    const programmeId = event.target.value;
+                    const programme = programmes.find((row) => row.id === programmeId) ?? null;
+                    const offeringStillValid =
+                      draftScope.offeringId &&
+                      openOfferings.some(
+                        (offering) =>
+                          offering.id === draftScope.offeringId &&
+                          (!programme || offering.programme_code === programme.code),
+                      );
+                    setDraftScope((prev) => ({
+                      ...prev,
+                      programmeId,
+                      offeringId: offeringStillValid ? prev.offeringId : "",
+                      intakeId: offeringStillValid ? prev.intakeId : "",
+                    }));
+                  }}
+                >
+                  <option value="">All programmes</option>
+                  {programmes.map((programme) => (
+                    <option key={programme.id} value={programme.id}>
+                      {programme.code} — {programme.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="scopeOfferingId" label="Offering">
+                <select
+                  id="scopeOfferingId"
+                  className={admissionsControlClassName}
+                  value={draftScope.offeringId}
+                  onChange={(event) => {
+                    const offeringId = event.target.value;
+                    const offering = openOfferings.find((row) => row.id === offeringId) ?? null;
+                    const programme =
+                      offering &&
+                      programmes.find((row) => row.code === offering.programme_code);
+                    setDraftScope((prev) => ({
+                      ...prev,
+                      offeringId,
+                      cycleId: offering?.cycle_id || prev.cycleId,
+                      intakeId: offering?.intake_id || "",
+                      programmeId: programme?.id || prev.programmeId,
+                    }));
+                  }}
+                >
+                  <option value="">All offerings</option>
+                  {draftScopedOfferings.map((offering) => (
+                    <option key={offering.id} value={offering.id}>
+                      {offering.label}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="scopeAwardingUniversityId" label="Awarding University">
+                <select
+                  id="scopeAwardingUniversityId"
+                  className={admissionsControlClassName}
+                  value={draftScope.awardingUniversityId}
+                  onChange={(event) => {
+                    setDraftScope((prev) => ({
+                      ...prev,
+                      awardingUniversityId: event.target.value,
+                    }));
+                  }}
+                >
+                  <option value="">All Universities</option>
+                  <option value="NONE">University Not Set</option>
+                  {awardingUniversities.map((university) => (
+                    <option key={university.id} value={university.id}>
+                      {university.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+              <AdmissionsField id="intakeId" label="Intake">
+                <select
+                  id="intakeId"
+                  name="intakeId"
+                  value={draftScope.intakeId}
+                  className={admissionsControlClassName}
+                  disabled={Boolean(draftScope.offeringId)}
+                  onChange={(event) => {
+                    setDraftScope((prev) => ({
+                      ...prev,
+                      intakeId: event.target.value,
+                      offeringId: "",
+                    }));
+                  }}
+                >
+                  <option value="">All intakes</option>
+                  {(draftScope.cycleId
+                    ? intakes.filter((intake) => intake.admission_cycle_id === draftScope.cycleId)
+                    : intakes
+                  ).map((intake) => (
+                    <option key={intake.id} value={intake.id}>
+                      {intake.code} — {intake.name}
+                    </option>
+                  ))}
+                </select>
+              </AdmissionsField>
+            </div>
+          </div>
+
           <div>
             <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
               Journey
@@ -1316,35 +1499,6 @@ export function AdmissionsApplicationsWorkspace({
                 </select>
               </AdmissionsField>
             </div>
-          </div>
-
-          <div>
-            <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Academic
-            </p>
-            <p className="m-0 mb-2 text-[11px] text-[var(--issm-muted)]">
-              Cycle, programme, and offering are set in the page scope selectors. Optional intake
-              narrows further when no offering is selected.
-            </p>
-            <AdmissionsField id="intakeId" label="Intake (optional)">
-              <select
-                id="intakeId"
-                name="intakeId"
-                defaultValue={filters.intakeId}
-                className={admissionsControlClassName}
-                disabled={Boolean(filters.offeringId)}
-              >
-                <option value="">All intakes</option>
-                {(filters.cycleId
-                  ? intakes.filter((intake) => intake.admission_cycle_id === filters.cycleId)
-                  : intakes
-                ).map((intake) => (
-                  <option key={intake.id} value={intake.id}>
-                    {intake.code} — {intake.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
           </div>
 
           <div>

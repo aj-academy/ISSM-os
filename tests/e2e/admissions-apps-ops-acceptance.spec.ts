@@ -75,12 +75,20 @@ async function loginOfficer(page: Page) {
   throw lastError;
 }
 
+async function expectScopedFilterValues(page: Page) {
+  await page.getByRole("button", { name: /^Filters/i }).click();
+  await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId, { timeout: 60_000 });
+  await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
+  await page.keyboard.press("Escape");
+}
+
 async function gotoScopedApplications(page: Page, extra = "") {
   const qs = extra ? `${SCOPE_QS}&${extra}` : SCOPE_QS;
   await page.goto(`/admissions/applications?${qs}`);
   await expect(page.getByText("Reached funnel")).toBeVisible({ timeout: 90_000 });
-  await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId);
-  await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
+  await expect(page).toHaveURL(new RegExp(`cycleId=${SCOPE.cycleId}`));
+  await expect(page).toHaveURL(new RegExp(`offeringId=${SCOPE.offeringId}`));
+  await expectScopedFilterValues(page);
 }
 
 test.describe("admissions applications operations acceptance", () => {
@@ -118,8 +126,8 @@ test.describe("admissions applications operations acceptance", () => {
       await page.goto(stage.href);
       await expect(page).toHaveURL(new RegExp(`reachedRound=${stage.round}`), { timeout: 60_000 });
       expect(page.url()).not.toMatch(/businessRound=/);
-      await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId, { timeout: 60_000 });
-      await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
+      await expect(page).toHaveURL(new RegExp(`cycleId=${SCOPE.cycleId}`));
+      await expect(page).toHaveURL(new RegExp(`offeringId=${SCOPE.offeringId}`));
       reconciliation[stage.round] = {
         funnel: stage.count,
         urlOk: page.url().includes(`reachedRound=${stage.round}`),
@@ -142,31 +150,35 @@ test.describe("admissions applications operations acceptance", () => {
       await expect(page).toHaveURL(new RegExp(`businessRound=${item.round}`), {
         timeout: 60_000,
       });
-      await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId, { timeout: 60_000 });
-      await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
+      await expect(page).toHaveURL(new RegExp(`cycleId=${SCOPE.cycleId}`));
+      await expect(page).toHaveURL(new RegExp(`offeringId=${SCOPE.offeringId}`));
     }
 
     await gotoScopedApplications(page);
     await page.reload();
-    await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId, { timeout: 90_000 });
-    await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
+    await expect(page).toHaveURL(new RegExp(`cycleId=${SCOPE.cycleId}`), { timeout: 90_000 });
+    await expect(page).toHaveURL(new RegExp(`offeringId=${SCOPE.offeringId}`));
+    await expectScopedFilterValues(page);
 
     await page.getByRole("button", { name: /^Filters/i }).click();
     await expect(page.getByText("Journey", { exact: true })).toBeVisible();
     await expect(page.getByText("Academic", { exact: true })).toBeVisible();
     await expect(page.getByText("Outcome", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Application status")).toBeVisible();
+    await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId);
+    await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
     await page.locator("#businessRound").selectOption("ROUND_3_COUNSELLING");
     await page.locator("#roundStatus").selectOption("Pending");
     await page.getByRole("button", { name: /Apply filters/i }).click();
     await expect(page).toHaveURL(/businessRound=ROUND_3_COUNSELLING/);
     await expect(page).toHaveURL(/roundStatus=Pending/);
-    await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId);
-    await expect(page.locator("#scopeOfferingId")).toHaveValue(SCOPE.offeringId);
+    await expect(page).toHaveURL(new RegExp(`cycleId=${SCOPE.cycleId}`));
+    await expect(page).toHaveURL(new RegExp(`offeringId=${SCOPE.offeringId}`));
 
     await page.getByRole("button", { name: /^Filters/i }).click();
     await page.getByRole("button", { name: /^Reset$/i }).click();
-    await expect(page.locator("#scopeCycleId")).toHaveValue(SCOPE.cycleId);
+    await expect(page).not.toHaveURL(/cycleId=/);
+    await expect(page).not.toHaveURL(/businessRound=/);
 
     await gotoScopedApplications(page);
     await expect(
