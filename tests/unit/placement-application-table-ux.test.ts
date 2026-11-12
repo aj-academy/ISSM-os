@@ -99,11 +99,32 @@ describe("placement + SA data-protection shared table UX", () => {
     }
   });
 
-  it("reports use shared pagination; filters stay in the report filter bar", () => {
+  it("qualification pool and student-data desks use the shared client table", () => {
+    for (const file of [
+      "src/components/placement/qualification-candidate-pool.tsx",
+      "src/components/placement/placement-student-data-workspace.tsx",
+      "src/components/academic/placement-academic-readiness-table.tsx",
+    ]) {
+      const src = read(file);
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
+      expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
+    }
+  });
+
+  it("reports use the shared server table; filters and export stay in the report filter bar", () => {
     for (const file of PLACEMENT_REPORTS_LIST) {
       const src = read(file);
-      expect(src, file).toContain("DataTablePagination");
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain('mode="server"');
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
       expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
+      // Export href must not depend on the visible page window.
+      expect(src, file).toContain("placementReportExportHref");
     }
   });
 
