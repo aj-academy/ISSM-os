@@ -47,8 +47,7 @@ Production staff accounts are out of scope for automatic assignment. Recommend o
 - Reserved usernames (`admin`, `gsa`, `root`, …) rejected in app validation and DB check.
 - Global Super Admin login UI and server action reject username identifiers.
 - Auth failure messages stay generic; forgot-password remains email-only.
-- PR #334 recovery-callback / password-reset hardenings are included on overlapping auth files.
-  Vendor invite fail-closed changes from PR #334 are **not** fully merged; rebase/merge before Production if required.
+- PR #334 is integrated from `origin/main` (recovery callback, password reset, vendor invite fail-closed).
 
 ## Safe deployment sequence
 
