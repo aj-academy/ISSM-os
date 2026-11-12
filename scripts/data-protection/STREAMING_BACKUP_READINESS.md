@@ -87,13 +87,15 @@ Phase 6B `runWorkerBackupJob` supports an **opt-in** streaming database path:
 | Provider | `uploadEncryptedArtifactFromFile` | Notes |
 | --- | --- | --- |
 | LOCAL_STAGING | Yes | Lab/isolated only — not an off-device backup |
-| S3_COMPATIBLE | No | SigV4 single-PUT needs full payload hash/body; streaming mode fail-closes rather than buffering |
+| S3_COMPATIBLE | Yes | Disk-streamed single-PUT (≤64 MiB) with precomputed SHA-256; real multipart Create/Upload/Complete/Abort when `ISSM_BACKUP_S3_MULTIPART_ENABLED=1` for larger artifacts; Head + streamed Get verify |
 | GOOGLE_DRIVE | No | Unattended adapter not activated |
+
+Multipart remains **opt-in** (`ISSM_BACKUP_S3_MULTIPART_ENABLED`). When disabled, oversized artifacts fail closed.
 
 ### Remaining supervised Production blockers
 
 1. Version-matched PostgreSQL clients on the worker host
-2. Owner-approved off-device provider with true streaming/multipart upload (or accept size limits)
+2. Owner-approved S3-compatible credentials + IAM (Put/Head/Get; multipart APIs if `ISSM_BACKUP_S3_MULTIPART_ENABLED`)
 3. Explicit Production access authorization (deny-list stays fail-closed; do not weaken)
 4. Schedule remains OFF until separately authorized (`ISSM_BACKUP_SCHEDULE_ENABLED`)
 5. Auth/Storage coverage remains PARTIAL / UNSUPPORTED
