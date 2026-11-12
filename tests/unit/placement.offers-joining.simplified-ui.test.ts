@@ -408,27 +408,28 @@ describe("source file contracts", () => {
     expect(page).toContain("selectedDriveId");
   });
 
-  it("simplified workspace has correct tab labels and column headers", () => {
+  it("simplified workspace uses task-oriented Offers & Joining command center", () => {
     const src = read(simplifiedWorkspacePath);
-    expect(src).toContain("All Students");
-    expect(src).toContain("Not Cleared");
-    expect(src).toContain("Pending");
+    expect(src).toContain("All Offers");
+    expect(src).toContain("Awaiting Response");
+    expect(src).toContain("Joining Pending");
+    expect(src).toContain("Joined");
+    expect(src).toContain("Not Joined");
     expect(src).toContain('label: "Student"');
     expect(src).toContain("Company / Drive");
-    expect(src).toContain("Offer status");
-    expect(src).toContain("Offered package");
-    expect(src).toContain("Offer date");
-    expect(src).toContain("Joining date");
-    expect(src).toContain("Joining status");
-    expect(src).toContain("Current stage");
+    expect(src).toContain("Next step");
+    expect(src).toContain('label: "Offer"');
+    expect(src).toContain('label: "Joining"');
     expect(src).toContain("Actions");
-    expect(src).toContain("placementCurrentStage");
+    expect(src).toContain("summarizeOffersJoiningCommandCenter");
+    expect(src).toContain("resolveOffersJoiningDisplayState");
     expect(src).toContain("displayOfferStatus");
     expect(src).toContain("PlacementStaffSurface");
     expect(src).toContain("PlacementToolbar");
     expect(src).toContain("PlacementPageHeader");
-    expect(src).toContain("Select a company and drive to view placement offers and joining outcomes.");
-    expect(src).not.toContain("Select a drive");
+    expect(src).toContain("Choose a company and drive to begin");
+    expect(src).toContain("Offers Issued");
+    expect(src).not.toContain("All Students");
   });
 
   it("simplified workspace has manage/view modal sections A-D", () => {
@@ -458,7 +459,7 @@ describe("source file contracts", () => {
     const src = read(simplifiedWorkspacePath);
     // Manage button only shown when is_actionable + Cleared
     expect(src).toContain("isManageable");
-    expect(src).toContain('title={isManageable ? "Manage" : "View"}');
+    expect(src).toContain('title={isManageable ? "Manage offer and joining" : "View record"}');
   });
 
   it("roster service tries RPC and falls back on PGRST202", () => {
@@ -482,7 +483,7 @@ describe("source file contracts", () => {
     expect(src).toContain("rosterFinalResultLabel");
     expect(src).toContain("isDraftClearedRosterRow");
     expect(src).toContain("Draft Cleared");
-    expect(src).toContain('title={isManageable ? "Manage" : "View"}');
+    expect(src).toContain('title={isManageable ? "Manage offer and joining" : "View record"}');
   });
 
   it("offer-letter lib has path builder and validator", () => {

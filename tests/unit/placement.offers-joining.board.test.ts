@@ -224,15 +224,17 @@ describe("placement Offers & Joining unified board", () => {
     expect(simplifiedWorkspace).toContain("Create joining");
     expect(simplifiedWorkspace).toContain("Confirm Joining");
     expect(simplifiedWorkspace).toContain("Confirm Not Joined");
-    expect(simplifiedWorkspace).toContain("All Students");
-    expect(simplifiedWorkspace).toContain("Cleared");
-    expect(simplifiedWorkspace).toContain("Not Cleared");
-    expect(simplifiedWorkspace).toContain("Pending");
+    expect(simplifiedWorkspace).toContain("All Offers");
+    expect(simplifiedWorkspace).toContain("Awaiting Response");
+    expect(simplifiedWorkspace).toContain("Joining Pending");
+    expect(simplifiedWorkspace).toContain("Joined");
+    expect(simplifiedWorkspace).toContain("Not Joined");
     expect(simplifiedWorkspace).toContain('label: "Student"');
     expect(simplifiedWorkspace).toContain("Company / Drive");
-    expect(simplifiedWorkspace).toContain("Offer status");
-    expect(simplifiedWorkspace).toContain("Joining status");
-    expect(simplifiedWorkspace).toContain("Current stage");
+    expect(simplifiedWorkspace).toContain("Next step");
+    expect(simplifiedWorkspace).toContain('label: "Offer"');
+    expect(simplifiedWorkspace).toContain('label: "Joining"');
+    expect(simplifiedWorkspace).toContain("summarizeOffersJoiningCommandCenter");
     expect(simplifiedWorkspace).toContain("displayOfferStatus");
   });
 

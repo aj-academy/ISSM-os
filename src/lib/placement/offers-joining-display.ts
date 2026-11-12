@@ -1,11 +1,141 @@
 import type {
+  PlacementDriveOutcomeRosterRow,
   PlacementJoiningStatus,
   PlacementOfferStatus,
   PlacementOffersJoiningBoardRow,
 } from "@/types/placement";
+import { placementNextActionMessage, type PlacementWorkflowPermissions } from "@/lib/placement/offers-joining-workflow";
 
 /** Canonical empty/not-applicable status label for Offers & Joining board. */
 export const OFFERS_JOINING_EMPTY_STATUS = "—";
+
+/**
+ * Staff-facing task buckets for Offers & Joining.
+ * Mapped only from existing offer_status + joining_status — never invents acceptance.
+ */
+export const OFFERS_JOINING_TASK_VIEWS = [
+  "ALL_OFFERS",
+  "AWAITING_RESPONSE",
+  "JOINING_PENDING",
+  "JOINED",
+  "NOT_JOINED",
+] as const;
+
+export type OffersJoiningTaskView = (typeof OFFERS_JOINING_TASK_VIEWS)[number];
+
+export const OFFERS_JOINING_TASK_VIEW_LABELS: Record<OffersJoiningTaskView, string> = {
+  ALL_OFFERS: "All Offers",
+  AWAITING_RESPONSE: "Awaiting Response",
+  JOINING_PENDING: "Joining Pending",
+  JOINED: "Joined",
+  NOT_JOINED: "Not Joined",
+};
+
+export type OffersJoiningDisplayState =
+  | "needs_offer_action"
+  | "awaiting_response"
+  | "joining_pending"
+  | "joined"
+  | "not_joined"
+  | "closed"
+  | "not_in_offer_flow";
+
+/** Resolve a single display state from stored offer/joining fields only. */
+export function resolveOffersJoiningDisplayState(
+  row: Pick<
+    PlacementDriveOutcomeRosterRow,
+    "is_actionable" | "offer_id" | "offer_status" | "joining_status"
+  >,
+): OffersJoiningDisplayState {
+  if (!row.is_actionable) return "not_in_offer_flow";
+  if (row.joining_status === "JOINED") return "joined";
+  if (row.joining_status === "NOT_JOINED") return "not_joined";
+  if (row.offer_status === "ACCEPTED") return "joining_pending";
+  if (row.offer_status === "PUBLISHED") return "awaiting_response";
+  if (
+    row.offer_status === "DECLINED" ||
+    row.offer_status === "WITHDRAWN" ||
+    row.offer_status === "EXPIRED"
+  ) {
+    return "closed";
+  }
+  // No offer yet, Draft, or Ready to publish — staff still owns the next offer action.
+  return "needs_offer_action";
+}
+
+export function offersJoiningTaskViewMatches(
+  row: Pick<
+    PlacementDriveOutcomeRosterRow,
+    "is_actionable" | "offer_id" | "offer_status" | "joining_status"
+  >,
+  view: OffersJoiningTaskView,
+): boolean {
+  const state = resolveOffersJoiningDisplayState(row);
+  switch (view) {
+    case "ALL_OFFERS":
+      // Offer workflow queue: cleared students who are in (or ready for) the offer path.
+      return row.is_actionable;
+    case "AWAITING_RESPONSE":
+      return state === "awaiting_response";
+    case "JOINING_PENDING":
+      return state === "joining_pending";
+    case "JOINED":
+      return state === "joined";
+    case "NOT_JOINED":
+      return state === "not_joined";
+    default:
+      return false;
+  }
+}
+
+/** Operational summary for the redesigned Offers & Joining header cards. */
+export function summarizeOffersJoiningCommandCenter(rows: PlacementDriveOutcomeRosterRow[]) {
+  const actionable = rows.filter((row) => row.is_actionable);
+  const issued = actionable.filter((row) => {
+    const status = row.offer_status;
+    return (
+      status === "PUBLISHED" ||
+      status === "ACCEPTED" ||
+      status === "DECLINED" ||
+      status === "WITHDRAWN" ||
+      status === "EXPIRED"
+    );
+  });
+  const awaitingResponse = actionable.filter((row) => row.offer_status === "PUBLISHED");
+  const awaitingJoining = actionable.filter(
+    (row) =>
+      resolveOffersJoiningDisplayState(row) === "joining_pending" ||
+      row.joining_status === "AWAITING_JOINING",
+  );
+  const joined = actionable.filter((row) => row.joining_status === "JOINED");
+  const notJoined = actionable.filter((row) => row.joining_status === "NOT_JOINED");
+  const needsOfferAction = actionable.filter(
+    (row) => resolveOffersJoiningDisplayState(row) === "needs_offer_action",
+  );
+
+  return {
+    offersIssued: issued.length,
+    awaitingResponse: awaitingResponse.length,
+    awaitingJoining: awaitingJoining.length,
+    joined: joined.length,
+    notJoined: notJoined.length,
+    needsOfferAction: needsOfferAction.length,
+    actionableCleared: actionable.length,
+    uniqueStudentsIssued: new Set(issued.map((row) => row.student_id)).size,
+    uniqueStudentsJoined: new Set(joined.map((row) => row.student_id)).size,
+  };
+}
+
+export function offersJoiningNextStepLabel(
+  row: PlacementDriveOutcomeRosterRow,
+  permissions: PlacementWorkflowPermissions = {
+    canPublish: true,
+    canRecordDecision: true,
+    canFinalizeJoining: true,
+  },
+): string {
+  return placementNextActionMessage(row, permissions);
+}
 
 type OfferStatusFields = {
   offer_id: string | null;
