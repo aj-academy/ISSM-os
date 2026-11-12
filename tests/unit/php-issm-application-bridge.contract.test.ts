@@ -66,12 +66,25 @@ describe("PHP Application bridge — mapping contracts (JS harness)", () => {
   });
 
   it("accepts valid application with mapped university", () => {
-    const mapped = mapPayload(sampleValidPost(), "app-local-1", baseConfig);
+    const mapped = mapPayload(sampleValidPost(), "ISSMAPPREG202611121200001234", baseConfig);
     expect(mapped.error).toBeUndefined();
     expect(mapped.payload?.programme_code).toBe("QA_REVIEW_PROG");
-    expect(mapped.payload?.external_submission_id).toBe("app-local-1");
+    expect(mapped.payload?.external_submission_id).toBe("ISSMAPPREG202611121200001234");
+    expect(mapped.payload?.application_ref).toBe("ISSMAPPREG202611121200001234");
     expect(mapped.payload?.enquiry_type).toBe("formal_application");
     expect(mapped.payload?.form_id).toBe("Application.php");
+    expect(mapped.payload?.application_fee_hint).toBe("999.00");
+    expect(mapped.payload?.source_system).toBe("issm.in/applicationprocess.php");
+  });
+
+  it("sets Malaysia fee hint from source fee branch", () => {
+    const mapped = mapPayload(
+      sampleValidPost({ location2: "Malaysia" }),
+      "ISSMAPPREG-MY-1",
+      baseConfig,
+    );
+    expect(mapped.error).toBeUndefined();
+    expect(mapped.payload?.application_fee_hint).toBe("1199.00");
   });
 
   it("rejects missing name / invalid mobile / invalid email", () => {

@@ -16,7 +16,9 @@ No live ISSM API call was present in public page HTML/JS at inspection time.
 | Source | Why |
 | --- | --- |
 | `Application.php` → `applicationprocess.php` | Custom PHP formal application — use `integrations/php-issm-application-bridge/` + Application API |
-| `registeredapplicantlist.php` / `getintouch_copy.php` / `broucher_entry_list.php` | Login-walled **admin list pages**, not submit endpoints; writers unverified without PHP source |
+| `registeredapplicantlist.php` | Login-walled **reader** (`registeruserdataget.php` → `Registered_Student_List` ⟕ `applied_students`); not a submit writer |
+| `getintouch.php` / `getintouch_copy.php` | Login-walled **readers** of `getintouchlatest` via `getapplication.php` (+ missing `getapplication___copy.php`); **INSERT writer not in downloaded PHP set** |
+| `broucher_entry_list.php` | Login-walled **reader** of Forminator form **`2255`** (`frmt_form_entry*`) — confirms brochure list = Forminator; submit writer = WP Forminator → ISSM Lead API via this connector |
 | Historical rows already in those PHP lists | Needs authorized one-time import after schema confirmation |
 
 ## Install (WordPress **staging** admin required)

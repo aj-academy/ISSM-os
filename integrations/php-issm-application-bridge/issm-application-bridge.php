@@ -18,7 +18,7 @@ if (!defined('ISSM_APP_BRIDGE_LOADED')) {
 }
 
 if (!defined('ISSM_APP_BRIDGE_VERSION')) {
-    define('ISSM_APP_BRIDGE_VERSION', '1.1.0');
+    define('ISSM_APP_BRIDGE_VERSION', '1.1.1');
 }
 
 /**
@@ -166,9 +166,18 @@ function issm_application_bridge_map_payload(array $post, string $externalSubmis
         $id = 'applicationphp-' . substr(hash('sha256', $material), 0, 24);
     }
 
+    // Fee branch observed in applicationprocess.php (Camspay amount may still hard-code 999).
+    $feeHint = null;
+    if ($university === 'Malaysia') {
+        $feeHint = '1199.00';
+    } elseif ($university === 'Alagappa') {
+        $feeHint = '999.00';
+    }
+
     $payload = [
         'external_submission_id' => $id,
         'request_id' => $id,
+        'application_ref' => $id,
         'firstname' => $first,
         'admlstname' => $last,
         'first_name' => $first,
@@ -186,8 +195,12 @@ function issm_application_bridge_map_payload(array $post, string $externalSubmis
         'landing_page' => (string) ($config['landing_page'] ?? 'https://issm.in/Application.php'),
         'enquiry_type' => 'formal_application',
         'form_id' => 'Application.php',
+        'source_system' => 'issm.in/applicationprocess.php',
         'submitted_at' => gmdate('c'),
     ];
+    if ($feeHint !== null) {
+        $payload['application_fee_hint'] = $feeHint;
+    }
 
     // Optional consent from host page (not observed on Application.php by default).
     if (array_key_exists('consent_given', $post) || array_key_exists('consent', $post)) {

@@ -36,9 +36,14 @@ export function mapPayload(post, externalSubmissionId = "", config = {}) {
     id = `applicationphp-local-${email}-${mobile}`;
   }
 
+  let feeHint = null;
+  if (university === "Malaysia") feeHint = "1199.00";
+  else if (university === "Alagappa") feeHint = "999.00";
+
   const payload = {
     external_submission_id: id,
     request_id: id,
+    application_ref: id,
     firstname: first,
     admlstname: last,
     first_name: first,
@@ -56,7 +61,9 @@ export function mapPayload(post, externalSubmissionId = "", config = {}) {
     landing_page: config.landing_page ?? "https://issm.in/Application.php",
     enquiry_type: "formal_application",
     form_id: "Application.php",
+    source_system: "issm.in/applicationprocess.php",
   };
+  if (feeHint) payload.application_fee_hint = feeHint;
 
   if (university && programmeMap[university]) payload.programme_code = programmeMap[university];
   if (university && offeringMap[university]) payload.offering_code = offeringMap[university];

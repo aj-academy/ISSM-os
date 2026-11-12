@@ -23,15 +23,16 @@ return [
      */
     'allow_unmapped_university' => false,
     /**
-     * Map Application.php location2 values to ISSM programme_code or offering_code.
-     * Leave empty until Admissions confirms canonical codes for open offerings.
+     * Source location2 values are ONLY "Malaysia" | "Alagappa" (preferred university).
+     * They are NOT ISSM programme/offering codes. Fill ONLY after Admissions confirms
+     * open offering codes for QA staging. Leave empty → UNKNOWN_PROGRAMME (fail closed).
      */
     'university_to_programme_code' => [
-        // 'Malaysia' => 'QA_REVIEW_PROG',
-        // 'Alagappa' => 'QA_REVIEW_PROG',
+        // 'Malaysia' => 'CONFIRM_WITH_ADMISSIONS',
+        // 'Alagappa' => 'CONFIRM_WITH_ADMISSIONS',
     ],
     'university_to_offering_code' => [
-        // 'Malaysia' => 'MBA-MY-2026',
-        // 'Alagappa' => 'MBA-AL-2026',
+        // 'Malaysia' => 'CONFIRM_WITH_ADMISSIONS',
+        // 'Alagappa' => 'CONFIRM_WITH_ADMISSIONS',
     ],
 ];
