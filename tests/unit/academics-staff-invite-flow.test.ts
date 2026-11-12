@@ -49,17 +49,22 @@ describe("Academics staff invitation + access flow", () => {
     expect(wizard).toContain("disabled:cursor-not-allowed");
   });
 
-  it("reuses Supabase invite provisioning and never claims email was sent", () => {
+  it("reuses Supabase invite provisioning and never claims inbox delivery", () => {
     expect(service).toContain("provisionAuthUser");
     expect(service).toContain("requireAcademicAdmin");
     expect(service).toContain("assignCoordinatorScope");
     expect(service).toContain("ACADEMICS_STAFF_INVITATION_CREATED");
     expect(service).toContain("ACADEMICS_STAFF_INVITATION_MAIL_EVENT");
+    expect(service).toContain("maybeSendInstitutionStaffWelcomeEmail");
     expect(ACADEMICS_STAFF_INVITATION_MAIL_EVENT).toBe("academics_staff_invitation_created");
     expect(actions).toContain("Invitation created successfully.");
     expect(actions).toContain("Academics access assigned successfully.");
     expect(actions).not.toContain("Email sent successfully");
     expect(wizard).not.toContain("Email sent successfully");
+    expect(wizard).toContain("Supabase Auth will attempt to send a password-setup invitation");
+    expect(wizard).toContain("does not claim the message reached the inbox");
+    expect(wizard).not.toContain("when mail delivery");
+    expect(wizard).not.toContain("later ISSM mail integration");
     expect(workspace).toContain("Copy Setup Link is not available");
   });
 
