@@ -123,15 +123,16 @@ export default async function AdmissionsApplicationsPage({
       const drill = needsDrill ? await commandCenterDrillDownForParams(params) : null;
       if (drill) drillJourney = drill.journey;
 
-      // Critical path: paginated list + filter chrome only.
-      // Journey analytics + per-row snapshots load after paint (client actions).
+      // Critical path: paginated list + lightweight academic filter options.
+      // Heavy offerings/university/campus chrome + journey analytics load after paint.
+      const needsCreateChrome = initialMode === "new" || Boolean(applicantSearch);
       const [
         apps,
-        offerings,
         cycleRows,
         intakeRows,
         programmeRows,
         applicantRows,
+        offerings,
         offeringUnivRows,
         awardingUnivRows,
         campus,
@@ -148,7 +149,6 @@ export default async function AdmissionsApplicationsPage({
               }
             : null,
         ),
-        listOpenOfferingsForApplications(),
         supabase
           .from("admission_cycles")
           .select(
@@ -174,10 +174,21 @@ export default async function AdmissionsApplicationsPage({
         applicantSearch
           ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
           : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
-        listActiveOfferingUniversityOptions(),
-        listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
-        getOperationalCampus().catch(() => null),
-        getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
+        needsCreateChrome
+          ? listOpenOfferingsForApplications()
+          : Promise.resolve([] as Awaited<ReturnType<typeof listOpenOfferingsForApplications>>),
+        needsCreateChrome
+          ? listActiveOfferingUniversityOptions()
+          : Promise.resolve([] as Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>>),
+        needsCreateChrome
+          ? listAwardingUniversities({ status: "ACTIVE" }).catch(() => [])
+          : Promise.resolve([] as Awaited<ReturnType<typeof listAwardingUniversities>>),
+        needsCreateChrome
+          ? getOperationalCampus().catch(() => null)
+          : Promise.resolve(null),
+        needsCreateChrome
+          ? getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       applications = apps;
@@ -263,6 +274,7 @@ export default async function AdmissionsApplicationsPage({
         analytics={drillJourney}
         analyticsScope={scope}
         deferAnalytics={!drillJourney}
+        deferFilterChrome={initialMode !== "new" && !applicantSearch}
         initialMode={initialMode}
         timeZone={timeZone}
       />

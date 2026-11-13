@@ -24,6 +24,7 @@ import {
 } from "@/server/actions/admissions-application-intake";
 import { enrichApplicationsJourneyAction } from "@/server/actions/admissions-applications-journey-enrich";
 import { loadApplicationsOperationsAnalyticsAction } from "@/server/actions/admissions-applications-analytics";
+import { loadApplicationsFilterChromeAction } from "@/server/actions/admissions-applications-filter-chrome";
 import {
   ADMISSION_BUSINESS_ROUND_LABELS,
   ADMISSION_BUSINESS_ROUNDS,
@@ -196,12 +197,12 @@ export function AdmissionsApplicationsWorkspace({
   cycles,
   intakes,
   programmes,
-  openOfferings,
-  offeringUniversities = [],
-  awardingUniversities = [],
+  openOfferings: initialOpenOfferings,
+  offeringUniversities: initialOfferingUniversities = [],
+  awardingUniversities: initialAwardingUniversities = [],
   searchedApplicants,
   institutionId,
-  campusLabel = "",
+  campusLabel: initialCampusLabel = "",
   canManageApplications,
   configured,
   loadError,
@@ -210,8 +211,9 @@ export function AdmissionsApplicationsWorkspace({
   analytics,
   analyticsScope,
   deferAnalytics = false,
+  deferFilterChrome = false,
   initialMode = "list",
-  timeZone = null,
+  timeZone: initialTimeZone = null,
 }: {
   applications: AdmissionApplicationListItem[];
   total: number;
@@ -237,6 +239,8 @@ export function AdmissionsApplicationsWorkspace({
   /** Scope used when deferring ops analytics off the RSC critical path. */
   analyticsScope?: AdmissionsPopulationScope;
   deferAnalytics?: boolean;
+  /** Load offerings/university/campus chrome after paint on list/search/status paths. */
+  deferFilterChrome?: boolean;
   initialMode?: "list" | "new";
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
@@ -247,12 +251,26 @@ export function AdmissionsApplicationsWorkspace({
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );
+  const [liveOpenOfferings, setLiveOpenOfferings] = useState(initialOpenOfferings);
+  const [liveOfferingUniversities, setLiveOfferingUniversities] = useState(
+    initialOfferingUniversities,
+  );
+  const [liveAwardingUniversities, setLiveAwardingUniversities] = useState(
+    initialAwardingUniversities,
+  );
+  const [liveCampusLabel, setLiveCampusLabel] = useState(initialCampusLabel);
+  const [liveTimeZone, setLiveTimeZone] = useState(initialTimeZone);
+  const openOfferings = liveOpenOfferings;
+  const offeringUniversities = liveOfferingUniversities;
+  const awardingUniversities = liveAwardingUniversities;
+  const campusLabel = liveCampusLabel;
+  const timeZone = liveTimeZone;
   const [createOfferingId, setCreateOfferingId] = useState(filters.offeringId || "");
   const [selectedApplicant, setSelectedApplicant] = useState<AdmissionApplicant | null>(null);
   const createUniversityOptions = useMemo(
     () =>
-      offeringUniversities.filter((row) => row.offeringId === createOfferingId),
-    [createOfferingId, offeringUniversities],
+      liveOfferingUniversities.filter((row) => row.offeringId === createOfferingId),
+    [createOfferingId, liveOfferingUniversities],
   );
   const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -374,6 +392,43 @@ export function AdmissionsApplicationsWorkspace({
     analyticsScopeKey,
     configured,
     deferAnalytics,
+  ]);
+
+  useEffect(() => {
+    setLiveOpenOfferings(initialOpenOfferings);
+    setLiveOfferingUniversities(initialOfferingUniversities);
+    setLiveAwardingUniversities(initialAwardingUniversities);
+    setLiveCampusLabel(initialCampusLabel);
+    setLiveTimeZone(initialTimeZone);
+  }, [
+    initialOpenOfferings,
+    initialOfferingUniversities,
+    initialAwardingUniversities,
+    initialCampusLabel,
+    initialTimeZone,
+  ]);
+
+  useEffect(() => {
+    if (!deferFilterChrome || !configured) return;
+    if (liveOpenOfferings.length > 0 || liveAwardingUniversities.length > 0) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await loadApplicationsFilterChromeAction();
+      if (cancelled || !result.ok) return;
+      setLiveOpenOfferings(result.chrome.openOfferings);
+      setLiveOfferingUniversities(result.chrome.offeringUniversities);
+      setLiveAwardingUniversities(result.chrome.awardingUniversities);
+      setLiveCampusLabel(result.chrome.campusLabel);
+      setLiveTimeZone(result.chrome.timeZone);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    configured,
+    deferFilterChrome,
+    liveAwardingUniversities.length,
+    liveOpenOfferings.length,
   ]);
 
   function navigateWithFilters(href: string, optimistic?: { roundStatus?: string }) {
