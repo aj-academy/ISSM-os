@@ -166,6 +166,13 @@ export default async function AdmissionsLeadsPage({
     followUpFrom: first(params.followUpFrom),
     followUpTo: first(params.followUpTo),
   });
+  const listQuery = { ...query };
+  if (!ctx.canManageLeadOps) {
+    const queue = (listQuery.queue ?? "").trim();
+    if (!queue || queue === "ALL" || queue === "UNASSIGNED") {
+      listQuery.queue = "MY";
+    }
+  }
   const draftMobile = (first(params.draftMobile) ?? "").trim();
   const draftEmail = (first(params.draftEmail) ?? "").trim();
   const createMode = first(params.create) === "1";
@@ -212,7 +219,7 @@ export default async function AdmissionsLeadsPage({
       const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts, sources] =
         await Promise.all([
           listLeads(
-            query,
+            listQuery,
             drill
               ? {
                   leadIds: drill.leadIds,
@@ -298,7 +305,7 @@ export default async function AdmissionsLeadsPage({
           assignedToUserId: query.assignedToUserId,
           programmeId: query.programmeId,
           followUpDue: query.followUpDue,
-          queue: query.queue,
+          queue: listQuery.queue ?? query.queue,
           journey: query.journey,
           campaign: query.campaign,
           createdPreset: query.createdPreset,

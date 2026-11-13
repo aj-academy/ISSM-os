@@ -148,12 +148,14 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
-  it("counsellor may claim an unassigned lead for themselves", async () => {
+  it("counsellor cannot claim an unassigned lead (assignment isolation)", async () => {
     h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(null)] } });
     h.ctx = ctxFor(COUNSELLOR, false);
     const { assignLead } = await leads();
-    const row = await assignLead({ id: LEAD, assignedToUserId: COUNSELLOR }, INST);
-    expect(row.assigned_to_user_id).toBe(COUNSELLOR);
+    await expect(assignLead({ id: LEAD, assignedToUserId: COUNSELLOR }, INST)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBeNull();
   });
 
   it("manager / admin may reassign to eligible staff", async () => {

@@ -361,18 +361,32 @@ export function AdmissionsLeadsWorkspace({
     });
   }
 
-  const quickQueues = [
-    { key: "ALL", label: "All" },
-    { key: "MY", label: "My Leads" },
-    { key: "UNASSIGNED", label: "Unassigned" },
-  ] as const;
+  const quickQueues = useMemo(() => {
+    const allLabel = canManageLeadOps ? "All" : "My Assigned Leads";
+    const entries = [
+      { key: "ALL" as const, label: allLabel },
+      { key: "MY" as const, label: "My Leads" },
+    ];
+    if (canManageLeadOps) {
+      entries.push({ key: "UNASSIGNED" as const, label: "Unassigned" });
+    }
+    return entries;
+  }, [canManageLeadOps]);
 
-  const summaryCards = [
+  const summaryCards = useMemo(() => {
+    const cards: Array<{
+      key: string;
+      label: string;
+      count: number;
+      hint: string;
+      icon: typeof Inbox;
+      tone: "default" | "brand" | "warning" | "info" | "danger" | "success";
+    }> = [
     {
       key: "ALL",
-      label: "Total Leads",
+      label: canManageLeadOps ? "Total Leads" : "My Assigned Leads",
       count: queueCounts.ALL,
-      hint: "All enquiries",
+      hint: canManageLeadOps ? "All enquiries" : "Your portfolio",
       icon: Inbox,
       tone: "default" as const,
     },
@@ -384,14 +398,19 @@ export function AdmissionsLeadsWorkspace({
       icon: UserRound,
       tone: "brand" as const,
     },
-    {
+  ];
+    if (canManageLeadOps) {
+      cards.push({
       key: "UNASSIGNED",
       label: "Unassigned",
       count: queueCounts.UNASSIGNED,
       hint: "Needs assignment",
       icon: Users,
       tone: "warning" as const,
-    },
+    });
+    }
+    return [
+      ...cards,
     {
       key: "NEEDS_FOLLOW_UP",
       label: "Needs Follow-up",
@@ -417,6 +436,7 @@ export function AdmissionsLeadsWorkspace({
       tone: "success" as const,
     },
   ];
+  }, [canManageLeadOps, queueCounts]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -506,7 +526,7 @@ export function AdmissionsLeadsWorkspace({
         clear: { programmeId: "" },
       });
     }
-    if (filters.assignedToUserId) {
+    if (canManageLeadOps && filters.assignedToUserId) {
       const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
       chips.push({
         key: "assignedToUserId",
@@ -522,7 +542,7 @@ export function AdmissionsLeadsWorkspace({
       });
     }
     return chips;
-  }, [filters, programmes, staffOptions]);
+  }, [canManageLeadOps, filters, programmes, staffOptions]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -582,9 +602,14 @@ export function AdmissionsLeadsWorkspace({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canManageLeadOps ? (
-              <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/imports">Import Leads</Link>
-              </Button>
+              <>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/admissions/leads/inactive">Inactive leads</Link>
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/admissions/imports">Import Leads</Link>
+                </Button>
+              </>
             ) : null}
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/work">My Work</Link>
@@ -780,8 +805,9 @@ export function AdmissionsLeadsWorkspace({
           followUpTo: filters.followUpTo,
         })}
         activeSources={activeSources}
-        staffOptions={staffOptions}
+        staffOptions={canManageLeadOps ? staffOptions : []}
         programmes={programmes}
+        showStaffAssignmentFilter={canManageLeadOps}
         onReset={() => {
           setFiltersOpen(false);
           router.push(BASE);

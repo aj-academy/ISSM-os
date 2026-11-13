@@ -987,6 +987,11 @@ export const admissionLeadReassignSchema = z
     leadId: z.string().uuid("Select a valid lead."),
     newAssigneeUserId: z.string().uuid("Select a valid assignee."),
     reason: requiredTrimmed(1000, "Reason"),
+    adminRemarks: z
+      .union([z.string().trim().max(2000), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
+    expectedPreviousOwnerUserId: optionalUuid,
   })
   .strict();
 
@@ -1050,6 +1055,15 @@ export const admissionLeadBulkAssignSchema = z
   .object({
     leadIds: admissionLeadIdListSchema,
     assigneeUserId: optionalUuid,
+    fromCounsellorUserId: optionalUuid,
+    reason: z
+      .union([z.string().trim().max(1000), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
+    adminRemarks: z
+      .union([z.string().trim().max(2000), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
     useEngine: z
       .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
       .optional()

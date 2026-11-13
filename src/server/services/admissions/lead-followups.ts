@@ -20,6 +20,7 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { recordCrmEvent } from "@/server/services/admissions/crm-events";
+import { assertCanAccessAssignedLead } from "@/server/services/admissions/lead-access";
 import type { AdmissionLeadFollowupRecord } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -140,6 +141,23 @@ function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
+async function assertCanMutateLead(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  ctx: AdmissionsAccessContext,
+  leadId: string,
+) {
+  const { data: lead, error } = await supabase
+    .from("admission_leads")
+    .select("assigned_to_user_id")
+    .eq("id", leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
+}
+
 function startOfUtcDay(date = new Date()) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
@@ -188,13 +206,14 @@ export async function createScheduledFollowup(input: unknown, clientInstitutionI
 
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
-    .select("id, status, deleted_at")
+    .select("id, status, deleted_at, assigned_to_user_id")
     .eq("id", data.leadId)
     .eq("institution_id", ctx.session.user.institution_id)
     .is("deleted_at", null)
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
   if (["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
     throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be scheduled on terminal leads.");
   }
@@ -244,6 +263,16 @@ export async function completeFollowup(input: unknown) {
   const data = parseOrThrow(admissionLeadFollowupCompleteSchema, input);
   const supabase = await createAuthenticatedServerClient();
 
+  const { data: existing, error: existingError } = await supabase
+    .from("admission_lead_followups")
+    .select("lead_id")
+    .eq("id", data.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+  if (existingError) throw new AppError("INTERNAL_ERROR");
+  if (!existing) throw new AppError("NOT_FOUND", "Follow-up was not found.");
+  await assertCanMutateLead(supabase, ctx, existing.lead_id as string);
+
   const { data: row, error } = await supabase.rpc("admissions_complete_lead_followup", {
     p_followup_id: data.id,
     p_outcome: data.outcome,
@@ -290,6 +319,7 @@ export async function rescheduleFollowup(input: unknown, clientInstitutionId: st
   if (before.status !== "OPEN") {
     throw new AppError("VALIDATION_ERROR", "Only open follow-ups can be rescheduled.");
   }
+  await assertCanMutateLead(supabase, ctx, before.lead_id as string);
 
   const dueAt = new Date(data.dueAt).toISOString();
   const { data: row, error } = await supabase
@@ -339,6 +369,7 @@ export async function cancelFollowup(input: unknown, clientInstitutionId: string
   if (before.status !== "OPEN") {
     throw new AppError("VALIDATION_ERROR", "Only open follow-ups can be cancelled.");
   }
+  await assertCanMutateLead(supabase, ctx, before.lead_id as string);
 
   const { data: row, error } = await supabase
     .from("admission_lead_followups")
@@ -377,6 +408,7 @@ export async function listLeadFollowupsRecords(leadId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  await assertCanMutateLead(supabase, ctx, leadId);
   const { data, error } = await supabase
     .from("admission_lead_followups")
     .select("*, users!admission_lead_followups_created_by_fkey ( full_name )")
