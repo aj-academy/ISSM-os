@@ -12,6 +12,12 @@ export function normalizeEmail(value) {
   return String(value ?? "").trim().toLowerCase();
 }
 
+/**
+ * @param {Record<string, unknown>} post
+ * @param {string} [externalId]
+ * @param {Record<string, any>} [config]
+ * @returns {{ error?: string, hold?: string, payload?: Record<string, string> }}
+ */
 export function mapLeadPayload(post, externalId = "", config = {}) {
   let university = String(post.location2 ?? "").trim();
   if (university === "null") university = "";
@@ -64,6 +70,10 @@ export function mapLeadPayload(post, externalId = "", config = {}) {
   return { payload };
 }
 
+/**
+ * @param {Record<string, any>} config
+ * @param {(url: string, headers?: Record<string, string>, body?: string) => { status: number, raw: string }} transport
+ */
 export function createLeadMockBridge(config, transport) {
   const outbox = [];
   const maxAttempts = config.max_attempts ?? 8;

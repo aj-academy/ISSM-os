@@ -382,6 +382,7 @@ describe("assignment privilege failures do not unwind a created lead", () => {
             email: input.email,
             external_provider: input.externalProvider,
             external_lead_id: input.externalLeadId,
+            external_form_or_campaign: input.formOrCampaign ?? null,
             source: input.source ?? "WEBSITE",
             assigned_to_user_id: null as string | null,
             programme_id: input.programmeId,
