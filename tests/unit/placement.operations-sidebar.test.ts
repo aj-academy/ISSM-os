@@ -143,7 +143,7 @@ describe("placement operations sidebar", () => {
     expect(drives).toContain('label="Close registration"');
     expect(drives).toContain('label="Start"');
     expect(drives).toContain('label="Complete"');
-    expect(drives).toContain('label="Cancel"');
+    expect(drives).toContain('triggerContent="Cancel drive"');
   });
 
   it("shows company and drive names without demo prefixes", () => {

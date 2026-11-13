@@ -447,7 +447,7 @@ export function StudentAssessmentDetailView({
               </a>
               <span className="text-[var(--issm-muted)]">
                 {" "}
-                — opening this link does not submit or score the assessment in ISSM.
+                — opening this link does not submit the assessment in ISSM.
               </span>
             </p>
           ) : null}

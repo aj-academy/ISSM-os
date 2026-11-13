@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AcademicIconAction,
@@ -63,13 +63,13 @@ export function RequirementsWorkspace({
   const [pending, startTransition] = useTransition();
   const query = data.requirements.query;
   const pageCount = Math.max(1, Math.ceil(data.requirements.total / query.pageSize));
-  const [editor, setEditor] = useState<AcademicDocumentRequirement | "new" | null>(null);
   const searchParams = useSearchParams();
-  useEffect(() => {
-    if (searchParams.get("compose") === "1" && data.canManageRequirements) {
-      setEditor("new");
-    }
-  }, [data.canManageRequirements, searchParams]);
+  const composeRequested =
+    searchParams.get("compose") === "1" && data.canManageRequirements;
+  const [editorChoice, setEditor] = useState<
+    AcademicDocumentRequirement | "new" | null | undefined
+  >(undefined);
+  const editor = editorChoice !== undefined ? editorChoice : composeRequested ? "new" : null;
   const [deactivateId, setDeactivateId] = useState<string | null>(null);
 
   const [programmeId, setProgrammeId] = useState("");

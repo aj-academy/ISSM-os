@@ -558,6 +558,44 @@ export function TimetableManagerWorkspace({
                 </label>
               </>
             )}
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Timetable week">
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() =>
+                  navigate(
+                    buildHref({
+                      week: shiftWeek(weekStart, view === "month" ? -28 : -7),
+                    }),
+                  )
+                }
+              >
+                Previous
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() => navigate(buildHref({ week: shiftWeek(null, 0) }))}
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() =>
+                  navigate(
+                    buildHref({
+                      week: shiftWeek(weekStart, view === "month" ? 28 : 7),
+                    }),
+                  )
+                }
+              >
+                Next
+              </Button>
+            </div>
             <div className="flex flex-wrap gap-1" role="toolbar" aria-label="Timetable view">
               {(["day", "week", "month", "calendar"] as const).map((mode) => {
                 const active =

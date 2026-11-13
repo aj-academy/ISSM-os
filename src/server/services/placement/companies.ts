@@ -47,12 +47,36 @@ function parseCompanyInput(input: unknown) {
   return parsed.data;
 }
 
-function mapCompanyWriteError(error: { code?: string }) {
+function mapCompanyWriteError(error: { code?: string; message?: string }) {
+  if (isMissingCompanyAddressColumn(error)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Company address cannot be saved until the placement company address update is applied. Other company details were not changed.",
+    );
+  }
   if (error.code === "23505") {
     throw new AppError("CONFLICT", "A company with this code or name already exists.");
   }
   throw new AppError("INTERNAL_ERROR");
 }
+
+/** PostgREST/Postgres signal that company_address is not on this database yet. */
+export function isMissingCompanyAddressColumn(error: { code?: string; message?: string } | null) {
+  const message = error?.message ?? "";
+  return (
+    error?.code === "42703" ||
+    error?.code === "PGRST204" ||
+    (/company_address/i.test(message) &&
+      /does not exist|schema cache|could not find/i.test(message))
+  );
+}
+
+const COMPANY_COLUMNS_WITH_ADDRESS =
+  "id, institution_id, company_code, company_name, industry, website, company_address, contact_person_name, contact_person_role, contact_person_email, contact_person_mobile, internal_notes, status, created_at, updated_at";
+const COMPANY_COLUMNS_WITHOUT_ADDRESS = COMPANY_COLUMNS_WITH_ADDRESS.replace(
+  "website, company_address, ",
+  "website, ",
+);
 
 async function audit(
   session: SessionUser,
@@ -83,13 +107,13 @@ function toWriteRow(
     company_name: data.companyName,
     industry: data.industry,
     website: data.website,
-    company_address: data.companyAddress,
     status: data.status,
     contact_person_name: data.contactPersonName,
     contact_person_role: data.contactPersonRole,
     contact_person_email: data.contactPersonEmail,
     contact_person_mobile: data.contactPersonMobile,
     internal_notes: data.internalNotes,
+    company_address: data.companyAddress,
     updated_by: actorUserId,
   };
   if (mode === "insert") {
@@ -109,35 +133,36 @@ export async function listPlacementCompanies(
   const session = await requireManager();
   const supabase = await createAuthenticatedServerClient();
   const from = listOffset(query);
-  let request = supabase
-    .from("placement_companies")
-    .select(
-      "id, institution_id, company_code, company_name, industry, website, company_address, contact_person_name, contact_person_role, contact_person_email, contact_person_mobile, internal_notes, status, created_at, updated_at",
-      { count: "exact" },
-    )
-    .eq("institution_id", session.user.institution_id)
-    .order(order.column, { ascending: order.ascending })
-    .order("id", { ascending: true })
-    .range(from, from + query.pageSize - 1);
+  const buildRequest = (columns: string) => {
+    let request = supabase
+      .from("placement_companies")
+      .select(columns, { count: "exact" })
+      .eq("institution_id", session.user.institution_id)
+      .order(order.column, { ascending: order.ascending })
+      .order("id", { ascending: true })
+      .range(from, from + query.pageSize - 1);
+    if (query.status !== "ALL") request = request.eq("status", query.status);
+    if (query.search) {
+      const term = sanitizeSearchTerm(query.search);
+      const filters = postgrestIlikeOr(["company_code", "company_name", "industry"], term);
+      if (filters) request = request.or(filters);
+    }
+    return request;
+  };
+  const request = buildRequest(COMPANY_COLUMNS_WITH_ADDRESS);
 
-  if (query.status !== "ALL") {
-    request = request.eq("status", query.status);
+  let { data, error, count } = await request;
+  if (error && isMissingCompanyAddressColumn(error)) {
+    const fallback = await buildRequest(COMPANY_COLUMNS_WITHOUT_ADDRESS);
+    data = fallback.data;
+    error = fallback.error;
+    count = fallback.count;
   }
-  if (query.search) {
-    const term = sanitizeSearchTerm(query.search);
-    const filters = postgrestIlikeOr(
-      ["company_code", "company_name", "industry"],
-      term,
-    );
-    if (filters) request = request.or(filters);
-  }
-
-  const { data, error, count } = await request;
   if (error) {
     logger.error("Placement company list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return { items: (data ?? []) as PlacementCompanyListItem[], total: count ?? 0 };
+  return { items: (data ?? []) as unknown as PlacementCompanyListItem[], total: count ?? 0 };
 }
 
 export async function getPlacementCompany(id: string) {
@@ -164,11 +189,22 @@ export async function createPlacementCompany(input: unknown, requestedInstitutio
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const data = parseCompanyInput(input);
   const supabase = await createAuthenticatedServerClient();
-  const { data: row, error } = await supabase
+  const payload = toWriteRow(institutionId, session.user.id, data, "insert");
+  let { data: row, error } = await supabase
     .from("placement_companies")
-    .insert(toWriteRow(institutionId, session.user.id, data, "insert"))
+    .insert(payload)
     .select("id, company_code, company_name, status, industry")
     .single();
+  if (error && isMissingCompanyAddressColumn(error) && !data.companyAddress) {
+    const { company_address: _address, ...withoutAddress } = payload;
+    const retry = await supabase
+      .from("placement_companies")
+      .insert(withoutAddress)
+      .select("id, company_code, company_name, status, industry")
+      .single();
+    row = retry.data;
+    error = retry.error;
+  }
   if (error) mapCompanyWriteError(error);
   await audit(session, "PLACEMENT_COMPANY_CREATED", row!.id, null, companyAuditSnapshot(row!));
   return row;
@@ -187,13 +223,26 @@ export async function updatePlacementCompany(id: string, input: unknown) {
   if (!before) {
     throw new AppError("NOT_FOUND", "Company was not found.");
   }
-  const { data: row, error } = await supabase
+  const payload = toWriteRow(session.user.institution_id, session.user.id, data, "update");
+  let { data: row, error } = await supabase
     .from("placement_companies")
-    .update(toWriteRow(session.user.institution_id, session.user.id, data, "update"))
+    .update(payload)
     .eq("id", id)
     .eq("institution_id", session.user.institution_id)
     .select("id, company_code, company_name, status, industry")
     .single();
+  if (error && isMissingCompanyAddressColumn(error) && !data.companyAddress) {
+    const { company_address: _address, ...withoutAddress } = payload;
+    const retry = await supabase
+      .from("placement_companies")
+      .update(withoutAddress)
+      .eq("id", id)
+      .eq("institution_id", session.user.institution_id)
+      .select("id, company_code, company_name, status, industry")
+      .single();
+    row = retry.data;
+    error = retry.error;
+  }
   if (error) mapCompanyWriteError(error);
   await audit(
     session,

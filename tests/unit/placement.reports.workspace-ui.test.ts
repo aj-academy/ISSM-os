@@ -35,9 +35,11 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(page).toContain("PLACEMENT_COORDINATOR");
     expect(page).toContain("MODULE_ADMIN");
     expect(page).toContain("GLOBAL_SUPER_ADMIN");
-    expect(page).toContain("listPlacementCompanyReport");
-    expect(page).toContain("listPlacementDriveReport");
-    expect(page).toContain("listPlacementStudentJourneyReport");
+    expect(page).toContain("loadPlacementReportsScreen");
+    const reports = read("src/server/services/placement/reports.ts");
+    expect(reports).toContain("listPlacementCompanyReport");
+    expect(reports).toContain("listPlacementDriveReport");
+    expect(reports).toContain("listPlacementStudentJourneyReport");
     expect(canViewPlacementReports(["MODULE_ADMIN"])).toBe(true);
     expect(canViewPlacementReports(["PLACEMENT_COORDINATOR"])).toBe(true);
     expect(canViewPlacementReports(["GLOBAL_SUPER_ADMIN"])).toBe(true);
@@ -91,8 +93,10 @@ describe("placement phase 12 step 3 reports workspace", () => {
   });
 
   it("renders company/drive/student tables from canonical services without UI aggregation", () => {
-    expect(page).toContain('query.report === "companies"');
-    expect(page).toContain('query.report === "drives"');
+    const reports = read("src/server/services/placement/reports.ts");
+    expect(page).toContain("loadPlacementReportsScreen");
+    expect(reports).toContain('input.report === "companies"');
+    expect(reports).toContain('input.report === "drives"');
     expect(workspace).toContain("Company-wise report");
     expect(workspace).toContain("Drive-wise report");
     expect(workspace).toContain("Student Journey report");
