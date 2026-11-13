@@ -34,7 +34,7 @@ export default async function AdmissionsApplicationIntakeInboxPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Intake inbox" pageSubtitle="Admissions" />
+      <ShellPageChrome pageTitle="Intake inbox" />
       <AdmissionsApplicationIntakeInbox
         items={items}
         offerings={offerings}

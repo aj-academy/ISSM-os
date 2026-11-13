@@ -86,8 +86,7 @@ export default async function AdmissionsDeletionRequestsPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Deletion Requests"
-        pageSubtitle="Request Global Super Admin review for soft-deleted Admissions leads. Permanent deletion is not available."
+        pageTitle="Deletion Requests"
       />
       <AdmissionsDeletionRequestsWorkspace
         dateGroups={dateGroups}

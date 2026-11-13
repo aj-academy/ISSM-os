@@ -239,6 +239,29 @@ function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
       if (error) throw new Error(`RECEIPT_LOOKUP_FAILED:${error.code ?? "UNKNOWN"}`);
       return (data ?? []).length > 0;
     },
+
+    async enrichReceiptAttribution(institutionId, eventId, patch, fence) {
+      const current = await this.getReceipt(institutionId, eventId);
+      if (!current) return false;
+      if (current.result !== fence.result || current.attempt_number !== fence.attemptNumber) {
+        return false;
+      }
+      const nextRef = { ...(current.receipt_ref ?? {}), ...(patch.receiptRef ?? {}) };
+      const update: Record<string, unknown> = { receipt_ref: nextRef };
+      if (patch.formOrCampaign !== undefined && patch.formOrCampaign !== null && patch.formOrCampaign !== "") {
+        update.form_or_campaign = patch.formOrCampaign;
+      }
+      const { data, error } = await supabase
+        .from(INTAKE_EVENTS)
+        .update(update)
+        .eq("id", eventId)
+        .eq("institution_id", institutionId)
+        .eq("result", fence.result)
+        .eq("attempt_number", fence.attemptNumber)
+        .select("id");
+      if (error) throw new Error(`RECEIPT_ENRICH_FAILED:${error.code ?? "UNKNOWN"}`);
+      return (data ?? []).length > 0;
+    },
   };
 }
 

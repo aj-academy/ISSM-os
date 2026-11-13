@@ -67,6 +67,7 @@ afterEach(async () => {
   delete process.env.ISSM_BACKUP_STORAGE_ENABLED;
   delete process.env.ISSM_BACKUP_PG_DUMP_PATH;
   delete process.env.ISSM_BACKUP_DATABASE_URL;
+  delete process.env.ISSM_BACKUP_STREAMING_DATABASE;
   delete process.env.VERCEL;
 });
 
@@ -442,5 +443,108 @@ describe("Phase 6B backup worker & offsite", () => {
       expect(body).not.toContain(secretPlain);
       expect(body).not.toContain("DUMP");
     }
+  });
+
+  it("runs streaming database path with local staging (issm-bak-stream-v1)", async () => {
+    const dir = await staging();
+    const streamRoot = await staging();
+    const key = toBackupKeyMaterial(randomBytes(32));
+    const plain = Buffer.from("STREAMING-SYNTHETIC-PG-DUMP-PAYLOAD");
+    const job = await runWorkerBackupJob({
+      backupType: "DATABASE",
+      idempotencyKey: "lab-stream-db-1",
+      deps: {
+        workerId: "worker-stream-1",
+        keyMaterial: key,
+        databaseAdapter: createSyntheticDatabaseBackupAdapter(plain),
+        storageAdapter: createRealStorageBackupAdapter(null),
+        offsiteProvider: createLocalStagingProvider(dir),
+        streamingDatabase: {
+          enabled: true,
+          stagingRoot: streamRoot,
+          preferDiskBackedDump: false,
+        },
+      },
+    });
+    expect(job.status).toBe("COMPLETED");
+    expect(job.pipelinePhase).toBe("COMPLETE");
+    expect(job.verificationStatus).toBe("OFFSITE_VERIFIED");
+    expect(job.databaseExportStatus).toBe("OK");
+    expect(job.artifacts.some((a) => a.name === "database.dump.enc")).toBe(true);
+    expect(job.storageCoverageNotes.join(" ")).toMatch(/issm-bak-stream-v1/);
+
+    const artifact = job.artifacts.find((a) => a.name === "database.dump.enc")!;
+    const cipher = await readFile(path.join(dir, artifact.remotePath!));
+    expect(cipher.subarray(0, 4).toString("utf8")).toBe("ISBM");
+    expect(cipher.toString("utf8")).not.toContain("STREAMING-SYNTHETIC-PG-DUMP-PAYLOAD");
+  });
+
+  it("fails closed when streaming mode lacks file-based offsite upload", async () => {
+    const streamRoot = await staging();
+    const key = toBackupKeyMaterial(randomBytes(32));
+    const provider = createNotConfiguredProvider("S3_COMPATIBLE");
+    // Pretend configured but omit uploadEncryptedArtifactFromFile.
+    const fake = {
+      ...provider,
+      kind: "S3_COMPATIBLE" as const,
+      isConfigured: () => true,
+      async uploadEncryptedArtifact() {
+        return {
+          code: "OK" as const,
+          provider: "S3_COMPATIBLE" as const,
+          remotePath: "x",
+          bytes: 1,
+          sha256: "a".repeat(64),
+        };
+      },
+      async listArtifacts() {
+        return { code: "OK" as const, items: [] };
+      },
+      async verifyArtifact() {
+        return { code: "OK" as const };
+      },
+    };
+    const job = await runWorkerBackupJob({
+      backupType: "DATABASE",
+      idempotencyKey: "lab-stream-no-file-upload",
+      deps: {
+        workerId: "worker-stream-2",
+        keyMaterial: key,
+        databaseAdapter: createSyntheticDatabaseBackupAdapter(Buffer.from("x")),
+        storageAdapter: createRealStorageBackupAdapter(null),
+        offsiteProvider: fake,
+        streamingDatabase: {
+          enabled: true,
+          stagingRoot: streamRoot,
+          preferDiskBackedDump: false,
+        },
+      },
+    });
+    expect(job.status).toBe("FAILED");
+    expect(job.errorClass).toBe("STREAMING_OFFSITE_UNSUPPORTED");
+    expect(job.verificationStatus).toBe("NOT_VERIFIED");
+  });
+
+  it("rejects staging path escape for streaming root", async () => {
+    const dir = await staging();
+    const key = toBackupKeyMaterial(randomBytes(32));
+    const job = await runWorkerBackupJob({
+      backupType: "DATABASE",
+      idempotencyKey: "lab-stream-escape",
+      deps: {
+        workerId: "worker-stream-3",
+        keyMaterial: key,
+        databaseAdapter: createSyntheticDatabaseBackupAdapter(Buffer.from("x")),
+        storageAdapter: createRealStorageBackupAdapter(null),
+        offsiteProvider: createLocalStagingProvider(dir),
+        streamingDatabase: {
+          enabled: true,
+          stagingRoot: "   ",
+          preferDiskBackedDump: false,
+        },
+      },
+    });
+    expect(job.status).toBe("FAILED");
+    expect(job.errorClass).toBe("ENGINE_EXCEPTION");
   });
 });

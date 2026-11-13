@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { cookies } from "next/headers";
 import {
   CAMPUS_COOKIE,
@@ -184,22 +185,24 @@ export async function loadStudentCampusIndicator(): Promise<CampusView | null> {
 }
 
 /**
- * Dashboard campus chrome.
+ * Dashboard campus chrome (request-scoped).
  * Global Super Admin keeps the cookie selector. Students use their profile campus.
  * Every other role gets the read-only staff assignment. Campus is not an awarding university.
  */
-export async function loadDashboardCampusView(roleLabel: string): Promise<CampusView | null> {
-  try {
-    if (roleLabel === "Global Super Admin") return await loadSuperAdminCampusView();
-    if (roleLabel === "Student") return await loadStudentCampusIndicator();
-    return await loadStaffCampusIndicator();
-  } catch (error) {
-    logger.error("Failed to load dashboard campus view", {
-      code: isAppError(error) ? error.code : "unknown",
-    });
-    return null;
-  }
-}
+export const loadDashboardCampusView = cache(
+  async (roleLabel: string): Promise<CampusView | null> => {
+    try {
+      if (roleLabel === "Global Super Admin") return await loadSuperAdminCampusView();
+      if (roleLabel === "Student") return await loadStudentCampusIndicator();
+      return await loadStaffCampusIndicator();
+    } catch (error) {
+      logger.error("Failed to load dashboard campus view", {
+        code: isAppError(error) ? error.code : "unknown",
+      });
+      return null;
+    }
+  },
+);
 
 function mapCampusGrantError(message: string | undefined) {
   if (message?.includes("CAMPUS_MISMATCH") || message?.includes("CAMPUS_FORBIDDEN")) {

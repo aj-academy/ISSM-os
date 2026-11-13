@@ -22,6 +22,7 @@ export default async function GlobalSuperAdminHrPage() {
     total: 0,
     totalPages: 1,
     departments: [],
+    campuses: [],
     message: schemaMessage,
   };
 
@@ -48,6 +49,7 @@ export default async function GlobalSuperAdminHrPage() {
       total: 0,
       totalPages: 1,
       departments: [],
+      campuses: [],
       message: isAppError(error)
         ? error.safeMessage
         : "HR attendance dashboard could not be loaded.",

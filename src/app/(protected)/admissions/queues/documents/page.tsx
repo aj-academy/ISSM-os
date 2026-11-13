@@ -80,15 +80,11 @@ export default async function AdmissionsDocumentsQueuePage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Documents queue"
-        pageSubtitle="Operational review queues"
-      />
+      <ShellPageChrome pageTitle="Documents queue" />
 
 
       <OperationalQueueWorkspace
         title="Documents queue"
-        description="Applications waiting on document review, resubmission, or missing required uploads."
         basePath={DOCUMENT_QUEUE_HREF}
         activeQueue={queue}
         filters={[...FILTERS]}

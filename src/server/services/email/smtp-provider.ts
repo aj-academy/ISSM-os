@@ -129,9 +129,13 @@ export class SmtpProvider implements EmailProvider {
           },
         } satisfies SMTPTransport.Options);
 
+      const cc = (message.cc ?? []).map((value) => value.trim()).filter(Boolean);
+      const bcc = (message.bcc ?? []).map((value) => value.trim()).filter(Boolean);
       const info = await transporter.sendMail({
         from,
         to: message.to.trim(),
+        ...(cc.length ? { cc } : {}),
+        ...(bcc.length ? { bcc } : {}),
         subject: message.subject,
         text: message.text,
         html: message.html,

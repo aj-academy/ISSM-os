@@ -22,8 +22,10 @@ export function ModuleLoginPage({
 
   const subcopy =
     module === "SMART"
-      ? "Sign in with your college email and password. Your workspace opens automatically from your authorized roles."
-      : "Sign in with your college account. Accounts are created by administrators only.";
+      ? "Sign in with your college email or short username and password. Your workspace opens automatically from your authorized roles."
+      : module === "GLOBAL"
+        ? "Sign in with your Global Super Admin email and password. Accounts are created by administrators only."
+        : "Sign in with your college email or short username and password. Accounts are created by administrators only.";
 
   return (
     <main className="issm-login">

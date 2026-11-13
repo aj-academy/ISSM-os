@@ -52,26 +52,96 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - name: Install PostgreSQL 16 client tools
+      - name: Install PostgreSQL 16 client tools (match postgres:16 lab)
         run: |
+          set -euo pipefail
+          # Runners ship a newer default client in /usr/bin (currently 18.x).
+          # Lab service remains postgres:16 — install matching clients via PGDG
+          # and prefer /usr/lib/postgresql/16/bin over /usr/bin.
+          PG16_BIN=/usr/lib/postgresql/16/bin
           sudo apt-get update
+          sudo apt-get install -y ca-certificates postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-16
-          pg_dump --version
-          pg_restore --version
+
+          test -x "${PG16_BIN}/pg_dump" || {
+            echo "MISSING: ${PG16_BIN}/pg_dump after postgresql-client-16 install"
+            dpkg -L postgresql-client-16 | head -n 80 || true
+            exit 1
+          }
+          test -x "${PG16_BIN}/pg_restore" || {
+            echo "MISSING: ${PG16_BIN}/pg_restore after postgresql-client-16 install"
+            exit 1
+          }
+          test -x "${PG16_BIN}/psql" || {
+            echo "MISSING: ${PG16_BIN}/psql after postgresql-client-16 install"
+            exit 1
+          }
+
+          # Prefer PG16 for subsequent steps that resolve bare command names.
+          echo "${PG16_BIN}" >> "${GITHUB_PATH}"
+
+          echo "PG16_BIN=${PG16_BIN}" >> "${GITHUB_ENV}"
+          echo "ISSM_BACKUP_PG_DUMP_PATH=${PG16_BIN}/pg_dump" >> "${GITHUB_ENV}"
+          echo "ISSM_BACKUP_PG_RESTORE_PATH=${PG16_BIN}/pg_restore" >> "${GITHUB_ENV}"
+
+          echo "Default PATH pg_dump (may be newer runner client): $(command -v pg_dump || true)"
+          echo "Selected PG16 pg_dump: ${PG16_BIN}/pg_dump"
+          "${PG16_BIN}/pg_dump" --version
+          "${PG16_BIN}/pg_restore" --version
+          "${PG16_BIN}/psql" --version
+
+          # Fail closed unless the version-matched PG16 binaries report major 16.
+          "${PG16_BIN}/pg_dump" --version | grep -E 'pg_dump \(PostgreSQL\) 16\.'
+          "${PG16_BIN}/pg_restore" --version | grep -E 'pg_restore \(PostgreSQL\) 16\.'
+          "${PG16_BIN}/psql" --version | grep -E 'psql \(PostgreSQL\) 16\.'
       - run: npm ci
+      - name: Assert PostgreSQL 16 clients for adapters
+        run: |
+          set -euo pipefail
+          PG16_BIN="${PG16_BIN:-/usr/lib/postgresql/16/bin}"
+          DUMP_BIN="${ISSM_BACKUP_PG_DUMP_PATH:-${PG16_BIN}/pg_dump}"
+          RESTORE_BIN="${ISSM_BACKUP_PG_RESTORE_PATH:-${PG16_BIN}/pg_restore}"
+          PSQL_BIN="${PG16_BIN}/psql"
+
+          echo "DUMP_BIN=${DUMP_BIN}"
+          echo "RESTORE_BIN=${RESTORE_BIN}"
+          echo "PSQL_BIN=${PSQL_BIN}"
+          echo "PATH=${PATH}"
+
+          test -x "${DUMP_BIN}" || { echo "Adapter dump binary missing: ${DUMP_BIN}"; exit 1; }
+          test -x "${RESTORE_BIN}" || { echo "Adapter restore binary missing: ${RESTORE_BIN}"; exit 1; }
+          test -x "${PSQL_BIN}" || { echo "psql binary missing: ${PSQL_BIN}"; exit 1; }
+
+          "${DUMP_BIN}" --version | tee /tmp/pg_dump_version.txt
+          "${RESTORE_BIN}" --version | tee /tmp/pg_restore_version.txt
+          "${PSQL_BIN}" --version | tee /tmp/psql_version.txt
+
+          grep -E 'pg_dump \(PostgreSQL\) 16\.' /tmp/pg_dump_version.txt
+          grep -E 'pg_restore \(PostgreSQL\) 16\.' /tmp/pg_restore_version.txt
+          grep -E 'psql \(PostgreSQL\) 16\.' /tmp/psql_version.txt
+
+          case "${DUMP_BIN}" in
+            */postgresql/16/bin/pg_dump) ;;
+            *) echo "DUMP_BIN must be the PG16 absolute path, got: ${DUMP_BIN}"; exit 1 ;;
+          esac
+          case "${RESTORE_BIN}" in
+            */postgresql/16/bin/pg_restore) ;;
+            *) echo "RESTORE_BIN must be the PG16 absolute path, got: ${RESTORE_BIN}"; exit 1 ;;
+          esac
       - name: Real pg_dump / encrypt / pg_restore lab (Phase 6B)
         env:
           ISSM_BACKUP_INTEGRATION: "1"
-          ISSM_BACKUP_PG_DUMP_PATH: pg_dump
-          ISSM_BACKUP_PG_RESTORE_PATH: pg_restore
+          ISSM_BACKUP_PG_DUMP_PATH: /usr/lib/postgresql/16/bin/pg_dump
+          ISSM_BACKUP_PG_RESTORE_PATH: /usr/lib/postgresql/16/bin/pg_restore
           ISSM_BACKUP_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
           ISSM_BACKUP_RESTORE_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
         run: npx vitest run tests/integration/phase6b-postgres-dump-restore.test.ts
       - name: Phase 6C restore-verification engine lab
         env:
           ISSM_BACKUP_INTEGRATION: "1"
-          ISSM_BACKUP_PG_DUMP_PATH: pg_dump
-          ISSM_BACKUP_PG_RESTORE_PATH: pg_restore
+          ISSM_BACKUP_PG_DUMP_PATH: /usr/lib/postgresql/16/bin/pg_dump
+          ISSM_BACKUP_PG_RESTORE_PATH: /usr/lib/postgresql/16/bin/pg_restore
           ISSM_BACKUP_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
           ISSM_BACKUP_RESTORE_DATABASE_URL: postgresql://issm_lab:issm_lab_pass@localhost:5432/issm_backup_lab
           ISSM_DR_CENTER_ENABLED: ""

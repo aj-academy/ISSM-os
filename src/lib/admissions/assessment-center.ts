@@ -99,6 +99,17 @@ export type AssessmentAttemptSnapshot = {
   score_verification: "SERVER" | "PENDING_REVIEW" | "UNVERIFIED" | null;
 };
 
+/** Staff-facing attempt row for Assessment Center Assigned / Results tabs. */
+export type AssessmentCenterAttemptRow = AssessmentAttemptSnapshot & {
+  applicant_name: string;
+  application_number: string;
+  programme_name: string;
+  test_title: string;
+  test_code: string;
+  score: number | null;
+  max_score: number | null;
+};
+
 export type AssessmentTestSnapshot = {
   id: string;
   code: string;
@@ -185,4 +196,21 @@ export function candidateAssessmentStatus(status: string) {
     return CANDIDATE_STATUS_LABELS[status as keyof typeof CANDIDATE_STATUS_LABELS];
   }
   return "Under Review";
+}
+
+export function assignedAttemptRows(attempts: AssessmentCenterAttemptRow[]) {
+  return attempts.filter((attempt) => attempt.status !== "CANCELLED");
+}
+
+export function resultAttemptRows(attempts: AssessmentCenterAttemptRow[]) {
+  return attempts.filter((attempt) => COMPLETED.has(attempt.status));
+}
+
+export function formatAttemptMarks(attempt: Pick<AssessmentCenterAttemptRow, "score" | "max_score" | "status" | "score_verification">) {
+  if (attempt.status === "PENDING_REVIEW" || attempt.score_verification === "PENDING_REVIEW") {
+    return "Pending review";
+  }
+  if (attempt.score == null) return "—";
+  if (attempt.max_score == null) return String(attempt.score);
+  return `${attempt.score} / ${attempt.max_score}`;
 }

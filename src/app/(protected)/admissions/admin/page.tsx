@@ -1,6 +1,6 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import Link from "next/link";
-import { AdmissionsPageHeader, AdmissionsSectionCard } from "@/components/admissions/ui";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 
 export const dynamic = "force-dynamic";
@@ -76,18 +76,9 @@ export default async function AdmissionsAdminPage() {
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Admissions Admin"
-        pageSubtitle="Admissions module administration"
-      />
-
+      <ShellPageChrome pageTitle="Admissions Admin" />
 
       <div className="space-y-6">
-        <AdmissionsPageHeader
-          title="Admissions Admin"
-          description="Module Admin landing for Admissions. Jump to any workspace below."
-        />
-
         <AdmissionsSectionCard title="Workspaces">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {ADMIN_LINKS.map((link) => (
@@ -97,7 +88,6 @@ export default async function AdmissionsAdminPage() {
                 className="block rounded-lg border border-[var(--issm-line)] bg-white p-4 transition hover:border-[var(--issm-blue)]/40 hover:shadow-[0_1px_2px_rgba(16,24,40,0.06)]"
               >
                 <p className="m-0 text-sm font-bold text-[var(--issm-ink)]">{link.title}</p>
-                <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">{link.description}</p>
               </Link>
             ))}
           </div>

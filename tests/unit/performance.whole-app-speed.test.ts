@@ -86,16 +86,17 @@ describe("Performance whole-app speed — query shape", () => {
 
   it("client placement workspaces defer search filtering", () => {
     const offers = read("src/components/placement/offers-workspace.tsx");
-    expect(offers).toContain("DataTableSearch");
+    expect(offers).toContain("IssmDataTable");
+    expect(offers).toContain("setTimeout(run, 250)");
     expect(offers).not.toContain("useDeferredValue");
 
-    for (const file of [
-      "src/components/placement/joinings-workspace.tsx",
-      "src/components/placement/final-selection-workspace.tsx",
-    ]) {
-      const src = read(file);
-      expect(src).toContain("useDeferredValue");
-      expect(src).toContain("deferredSearch");
-    }
+    const joinings = read("src/components/placement/joinings-workspace.tsx");
+    expect(joinings).toContain("IssmDataTable");
+    expect(joinings).not.toContain("useDeferredValue");
+
+    const finalSelection = read("src/components/placement/final-selection-workspace.tsx");
+    expect(finalSelection).toContain("IssmDataTable");
+    expect(finalSelection).toContain("checkedIds");
+    expect(finalSelection).not.toContain("useDeferredValue");
   });
 });

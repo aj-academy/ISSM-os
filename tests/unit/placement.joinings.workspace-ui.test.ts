@@ -112,7 +112,8 @@ describe("placement joinings staff workspace UI (Phase 11 Step 3)", () => {
 
   it("renders compact table, filters, and Academics-aligned primitives", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain("PlacementTable");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain("issm-placements-directory");
     expect(workspace).toContain("academic-filter-row");
     expect(workspace).toContain("PlacementModal");
     expect(workspace).toContain("PlacementJoiningStatusBadge");

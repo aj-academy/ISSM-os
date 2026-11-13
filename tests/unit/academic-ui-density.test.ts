@@ -96,9 +96,10 @@ describe("Academics UI density standardization contracts", () => {
     expect(layout).toContain("suppressPageTitle");
   });
 
-  it("ACADEMIC-UI-15 Admissions/Placements use shared DataTablePagination", () => {
+  it("ACADEMIC-UI-15 Admissions uses shared pagination; placement drives use IssmDataTable", () => {
     expect(admissionsTeam).toContain("DataTablePagination");
-    expect(placementDrive).toContain("DataTablePagination");
+    expect(placementDrive).toContain("IssmDataTable");
+    expect(placementDrive).toContain('mode="server"');
     expect(read("src/components/data-table/data-table-pagination.tsx")).toContain("Next ›");
     expect(placementPagination).toContain("PlacementTablePagination");
     expect(admissionsTeam).not.toContain("AcademicPagination");

@@ -163,7 +163,7 @@ export default async function AdmissionsDashboardPage({
   if (!configured) {
     return (
       <>
-        <ShellPageChrome pageSubtitle="Admission Command Center" />
+        <ShellPageChrome />
         <AdmissionsEmptyState
           title="Database is not configured"
           description="Connect the development Supabase project before using the Admissions Command Center."
@@ -175,7 +175,7 @@ export default async function AdmissionsDashboardPage({
   if (contextError) {
     return (
       <>
-        <ShellPageChrome pageSubtitle="Admission Command Center" />
+        <ShellPageChrome />
         <AdmissionsEmptyState title="Unable to load Command Center" description={contextError} />
       </>
     );
@@ -184,7 +184,6 @@ export default async function AdmissionsDashboardPage({
   return (
     <>
       <ShellPageChrome
-        pageSubtitle="Admission Command Center"
         institutionLabel={context?.institutionName}
       />
 

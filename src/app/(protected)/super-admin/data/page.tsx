@@ -34,8 +34,7 @@ export default async function GlobalSuperAdminDataOverviewPage() {
     <GlobalSuperAdminPageShell
       session={session}
       title="Data Oversight"
-      sidebarCurrent="data"
-      description="Review operational and institution-wide records across ISSM modules."
+      sidebarCurrent="data"
     >
       <div className="mb-4 space-y-3">
         <DataWorkspaceNav />

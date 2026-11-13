@@ -16,6 +16,10 @@ export type EmailMessage = {
   /** Overrides EMAIL_FROM (e.g. an institution's configured sender). */
   from?: string;
   replyTo?: string;
+  /** Optional CC recipients (validated upstream). */
+  cc?: string[];
+  /** Optional BCC recipients (validated upstream). */
+  bcc?: string[];
   /** Prefer CID logo attachments for reliable client rendering. */
   attachments?: EmailInlineAttachment[];
 };

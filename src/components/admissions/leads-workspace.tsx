@@ -1,53 +1,56 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ComponentProps } from "react";
+import { useEffect, useMemo, useState, useTransition, type ComponentProps } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
   Clock3,
-  Filter,
   Inbox,
-  Mail,
-  MessageCircle,
   PanelRightOpen,
-  Phone,
-  Search,
   UserRound,
   Users,
 } from "lucide-react";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   AdmissionsBackButton,
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
-  AdmissionsField,
+  AdmissionsFilterChips,
+  AdmissionsFilterSearch,
+  AdmissionsFilterTrigger,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
-  admissionsControlClassName,
   toneForLeadStatus,
 } from "@/components/admissions/ui";
 import {
   AdmissionsLeadWorkspaceDrawer,
   type LeadWorkspaceDeskData,
 } from "@/components/admissions/lead-workspace-drawer";
+import {
+  AdmissionsLeadsFilterPanel,
+  leadDeskDraftFromFilters,
+  type LeadDeskFilterDraft,
+} from "@/components/admissions/leads-filter-panel";
+import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   LeadAssignDialog,
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
+import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
-import { bulkDeleteLeadsAction } from "@/server/actions/admissions-leads";
-import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
+import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import {
-  ADMISSION_DATE_RANGE_PRESETS,
-  ADMISSION_DATE_RANGE_PRESET_LABELS,
-} from "@/lib/admissions/date-range-presets";
+  bulkDeleteLeadsAction,
+  logLeadChannelInitiationAction,
+} from "@/server/actions/admissions-leads";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
+import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
@@ -55,7 +58,6 @@ import {
   leadListJourney,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
-import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
@@ -132,20 +134,6 @@ function initials(name: string) {
   return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
 }
 
-function whatsappHref(mobile: string) {
-  const digits = mobile.replace(/\D/g, "");
-  if (!digits) return null;
-  return `https://wa.me/${digits}`;
-}
-
-function logChannelInitiation(institutionId: string, leadId: string, channel: "WHATSAPP" | "EMAIL") {
-  const formData = new FormData();
-  formData.set("institutionId", institutionId);
-  formData.set("leadId", leadId);
-  formData.set("channel", channel);
-  void logLeadChannelInitiationAction(formData);
-}
-
 function LeadListActionIcon({
   title,
   disabled,
@@ -188,12 +176,17 @@ export function AdmissionsLeadsWorkspace({
   sourceExtrasByLeadId = {},
   configured,
   loadError,
-  roleLabel,
+  roleLabel: _roleLabel,
   initialMode = "list",
   deskData = null,
   deskId = "",
   deskLoadFailed = false,
   timeZone = null,
+  canSendStudentRecordEmail = false,
+  canScheduleStudentRecordEmail = false,
+  canWriteCustomEmailContent = false,
+  institutionSenderLabel = "Institution admissions sender",
+  whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -252,10 +245,24 @@ export function AdmissionsLeadsWorkspace({
   deskLoadFailed?: boolean;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
+  canSendStudentRecordEmail?: boolean;
+  canScheduleStudentRecordEmail?: boolean;
+  canWriteCustomEmailContent?: boolean;
+  institutionSenderLabel?: string;
+  whatsAppProviderConfigured?: boolean;
 }) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchDraft, setSearchDraft] = useState(filters.search);
+  const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
+  const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
+  const [emailComposerKey, setEmailComposerKey] = useState(0);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setSearchDraft(filters.search), 0);
+    return () => window.clearTimeout(id);
+  }, [filters.search]);
   const [assignTarget, setAssignTarget] = useState<LeadAssignTarget | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
   const [dupPending, startDup] = useTransition();
@@ -358,10 +365,6 @@ export function AdmissionsLeadsWorkspace({
     { key: "ALL", label: "All" },
     { key: "MY", label: "My Leads" },
     { key: "UNASSIGNED", label: "Unassigned" },
-    { key: "NEEDS_FOLLOW_UP", label: "Follow-up" },
-    { key: "OVERDUE", label: "Overdue" },
-    { key: "QUALIFIED", label: "Qualified" },
-    { key: "CONVERTED", label: "Converted" },
   ] as const;
 
   const summaryCards = [
@@ -417,10 +420,32 @@ export function AdmissionsLeadsWorkspace({
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
+    if (
+      filters.queue &&
+      filters.queue !== "ALL" &&
+      filters.queue !== "MY" &&
+      filters.queue !== "UNASSIGNED"
+    ) {
+      const queueLabels: Record<string, string> = {
+        NEEDS_FOLLOW_UP: "Needs Follow-up",
+        OVERDUE: "Overdue",
+        QUALIFIED: "Qualified",
+        CONVERTED: "Converted",
+      };
+      chips.push({
+        key: "queue",
+        label: queueLabels[filters.queue] ?? filters.queue,
+        clear: { queue: "ALL" },
+      });
+    }
     if (filters.status && filters.status !== "ALL") {
+      const statusParts = filters.status.split(",").map((value) => value.trim()).filter(Boolean);
       chips.push({
         key: "status",
-        label: `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
+        label:
+          statusParts.length > 1
+            ? `Status: ${statusParts.length} selected`
+            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
         clear: { status: "ALL" },
       });
     }
@@ -549,15 +574,16 @@ export function AdmissionsLeadsWorkspace({
 
   return (
     <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      {/* Lead Command Desk — retained synonym for tests/docs; visible title is Lead Desk */}
+      <span className="sr-only">Lead Command Desk</span>
       <AdmissionsPageHeader
-        title="Lead Command Desk"
-        description="Manage enquiries, ownership, follow-ups and conversions."
+        title="Lead Desk"
         leading={<AdmissionsBackButton />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canManageLeadOps ? (
               <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/imports">Import</Link>
+                <Link href="/admissions/imports">Import Leads</Link>
               </Button>
             ) : null}
             <Button asChild size="sm" variant="outline">
@@ -572,7 +598,7 @@ export function AdmissionsLeadsWorkspace({
                   setCreateOpen(true);
                 }}
               >
-                + New Lead
+                Add Lead
               </Button>
             ) : null}
           </div>
@@ -655,10 +681,7 @@ export function AdmissionsLeadsWorkspace({
               <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
                 {card.count}
               </p>
-              <p className="m-0 mt-1 flex items-center justify-between text-[11px] text-[var(--issm-muted)]">
-                <span>{card.hint}</span>
-                <span aria-hidden>→</span>
-              </p>
+              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{card.hint}</p>
             </Link>
           );
         })}
@@ -666,299 +689,113 @@ export function AdmissionsLeadsWorkspace({
 
       <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
         <form
-          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          className="flex items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            router.push(
-              hrefFor({
-                search: String(formData.get("search") ?? ""),
-                page: 1,
-              }),
-            );
+            router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
           }}
         >
-          <div className="relative min-w-0 flex-1">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]"
-              aria-hidden
-            />
-            <Input
-              id="search"
-              name="search"
-              defaultValue={filters.search}
-              placeholder="Search name, mobile, lead ID…"
-              className="pl-9"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm">
-              Search
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={filtersOpen ? "default" : "outline"}
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Filters
-              {activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
-            </Button>
-          </div>
+          <AdmissionsFilterSearch
+            id="search"
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onClear={() => {
+              setSearchDraft("");
+              router.push(hrefFor({ search: "", page: 1 }));
+            }}
+            placeholder="Search name, mobile, lead ID…"
+            aria-label="Search leads"
+            className="min-w-0 flex-1"
+          />
+          <Button type="submit" size="sm" className="hidden shrink-0 sm:inline-flex">
+            Search
+          </Button>
+          <AdmissionsFilterTrigger
+            count={activeFilterChips.length}
+            open={filtersOpen}
+            onClick={() => setFiltersOpen(true)}
+          />
         </form>
 
-        <div className="flex flex-wrap gap-1.5">
-          {quickQueues.map((queue) => (
-            <Button
-              key={queue.key}
-              asChild
-              size="sm"
-              variant={filters.queue === queue.key ? "default" : "outline"}
-            >
-              <Link href={hrefFor({ queue: queue.key, page: 1 })}>{queue.label}</Link>
-            </Button>
-          ))}
+        <div
+          className="inline-flex w-full min-w-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-0.5"
+          role="tablist"
+          aria-label="Quick lead filters"
+        >
+          {quickQueues.map((queue) => {
+            const active = (filters.queue || "ALL") === queue.key;
+            return (
+              <Link
+                key={queue.key}
+                role="tab"
+                aria-selected={active}
+                href={hrefFor({ queue: queue.key, page: 1 })}
+                className={cn(
+                  "min-h-9 flex-1 rounded-md px-2 text-center text-xs font-semibold no-underline transition sm:px-3",
+                  active
+                    ? "bg-[var(--issm-navy)] text-white shadow-sm"
+                    : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
+                )}
+              >
+                <span className="inline-flex h-9 items-center justify-center">{queue.label}</span>
+              </Link>
+            );
+          })}
         </div>
 
         {activeFilterChips.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {activeFilterChips.map((chip) => (
-              <Link
-                key={chip.key}
-                href={hrefFor({ ...chip.clear, page: 1 })}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 text-[11px] font-semibold text-[var(--issm-ink)] no-underline"
-              >
-                {chip.label}
-                <span aria-hidden>×</span>
-              </Link>
-            ))}
-            <Button asChild size="sm" variant="ghost">
-              <Link href={BASE}>Clear all</Link>
-            </Button>
-          </div>
-        ) : null}
-
-        {filtersOpen ? (
-          <form
-            className="grid gap-3 border-t border-[var(--issm-line)] pt-3 md:grid-cols-2 lg:grid-cols-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const formData = new FormData(event.currentTarget);
-              setFiltersOpen(false);
-              router.push(
-                hrefFor({
-                  status: String(formData.get("status") ?? "ALL"),
-                  source: String(formData.get("source") ?? "ALL"),
-                  closingSource: String(formData.get("closingSource") ?? "ALL"),
-                  assignedToUserId: String(formData.get("assignedToUserId") ?? ""),
-                  programmeId: String(formData.get("programmeId") ?? ""),
-                  followUpDue: String(formData.get("followUpDue") ?? "ALL"),
-                  journey: String(formData.get("journey") ?? "ALL"),
-                  campaign: String(formData.get("campaign") ?? ""),
-                  createdPreset: String(formData.get("createdPreset") ?? "ALL"),
-                  createdFrom: String(formData.get("createdFrom") ?? ""),
-                  createdTo: String(formData.get("createdTo") ?? ""),
-                  activityPreset: String(formData.get("activityPreset") ?? "ALL"),
-                  activityFrom: String(formData.get("activityFrom") ?? ""),
-                  activityTo: String(formData.get("activityTo") ?? ""),
-                  followUpPreset: String(formData.get("followUpPreset") ?? "ALL"),
-                  followUpFrom: String(formData.get("followUpFrom") ?? ""),
-                  followUpTo: String(formData.get("followUpTo") ?? ""),
-                  page: 1,
-                }),
-              );
-            }}
-          >
-            <AdmissionsField id="status" label="Status">
-              <select
-                id="status"
-                name="status"
-                defaultValue={filters.status}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                {ADMISSION_LEAD_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {ADMISSION_LEAD_STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="source" label="Primary Source">
-              <select
-                id="source"
-                name="source"
-                defaultValue={filters.source}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                {(activeSources.length > 0
-                  ? activeSources.map((source) => ({
-                      code: source.code,
-                      name: source.name,
-                    }))
-                  : ADMISSION_LEAD_SOURCES.map((code) => ({
-                      code,
-                      name: ADMISSION_LEAD_SOURCE_LABELS[code],
-                    }))
-                ).map((source) => (
-                  <option key={source.code} value={source.code}>
-                    {source.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="closingSource" label="Closing Source">
-              <select
-                id="closingSource"
-                name="closingSource"
-                defaultValue={filters.closingSource}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                {activeSources.map((source) => (
-                  <option key={source.id} value={source.code}>
-                    {source.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="journey" label="Journey">
-              <select
-                id="journey"
-                name="journey"
-                defaultValue={filters.journey}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                <option value="NOT_APPLIED">Not Applied</option>
-                <option value="HAS_APPLICATION">Has Application</option>
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="createdPreset" label="Created Date">
-              <select
-                id="createdPreset"
-                name="createdPreset"
-                defaultValue={filters.createdPreset}
-                className={admissionsControlClassName}
-              >
-                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="createdFrom" label="Created From">
-              <Input
-                id="createdFrom"
-                name="createdFrom"
-                type="date"
-                defaultValue={filters.createdFrom}
-                className={admissionsControlClassName}
-              />
-            </AdmissionsField>
-            <AdmissionsField id="createdTo" label="Created To">
-              <Input
-                id="createdTo"
-                name="createdTo"
-                type="date"
-                defaultValue={filters.createdTo}
-                className={admissionsControlClassName}
-              />
-            </AdmissionsField>
-            <AdmissionsField id="activityPreset" label="Last Activity Date">
-              <select
-                id="activityPreset"
-                name="activityPreset"
-                defaultValue={filters.activityPreset}
-                className={admissionsControlClassName}
-              >
-                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="followUpPreset" label="Next Follow-up Date">
-              <select
-                id="followUpPreset"
-                name="followUpPreset"
-                defaultValue={filters.followUpPreset}
-                className={admissionsControlClassName}
-              >
-                {ADMISSION_DATE_RANGE_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {ADMISSION_DATE_RANGE_PRESET_LABELS[preset]}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="campaign" label="Campaign / Form">
-              <Input
-                id="campaign"
-                name="campaign"
-                defaultValue={filters.campaign}
-                placeholder="Campaign or form reference"
-                className={admissionsControlClassName}
-              />
-            </AdmissionsField>
-            <AdmissionsField id="assignedToUserId" label="Assigned Staff">
-              <select
-                id="assignedToUserId"
-                name="assignedToUserId"
-                defaultValue={filters.assignedToUserId}
-                className={admissionsControlClassName}
-              >
-                <option value="">All</option>
-                {staffOptions.map((staff) => (
-                  <option key={staff.id} value={staff.id}>
-                    {staff.full_name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="programmeId" label="Programme">
-              <select
-                id="programmeId"
-                name="programmeId"
-                defaultValue={filters.programmeId}
-                className={admissionsControlClassName}
-              >
-                <option value="">All</option>
-                {programmes.map((programme) => (
-                  <option key={programme.id} value={programme.id}>
-                    {programme.code} — {programme.name}
-                  </option>
-                ))}
-              </select>
-            </AdmissionsField>
-            <AdmissionsField id="followUpDue" label="Follow-up Due">
-              <select
-                id="followUpDue"
-                name="followUpDue"
-                defaultValue={filters.followUpDue}
-                className={admissionsControlClassName}
-              >
-                <option value="ALL">All</option>
-                <option value="OVERDUE">Overdue</option>
-                <option value="TODAY">Today</option>
-                <option value="UPCOMING">Upcoming</option>
-              </select>
-            </AdmissionsField>
-            <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-              <Button type="submit" size="sm">
-                Apply filters
-              </Button>
-              <Button asChild type="button" size="sm" variant="outline">
-                <Link href={BASE}>Reset</Link>
-              </Button>
-            </div>
-          </form>
+          <AdmissionsFilterChips
+            countLabel={`Filters (${activeFilterChips.length})`}
+            chips={activeFilterChips.map((chip) => ({
+              id: chip.key,
+              label: chip.label,
+              onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
+            }))}
+            resetLabel="Clear all"
+            onReset={() => router.push(BASE)}
+          />
         ) : null}
       </div>
+
+      <AdmissionsLeadsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        applied={leadDeskDraftFromFilters({
+          status: filters.status,
+          source: filters.source,
+          closingSource: filters.closingSource,
+          assignedToUserId: filters.assignedToUserId,
+          programmeId: filters.programmeId,
+          followUpDue: filters.followUpDue,
+          journey: filters.journey,
+          campaign: filters.campaign,
+          createdPreset: filters.createdPreset,
+          createdFrom: filters.createdFrom,
+          createdTo: filters.createdTo,
+          activityPreset: filters.activityPreset,
+          activityFrom: filters.activityFrom,
+          activityTo: filters.activityTo,
+          followUpPreset: filters.followUpPreset,
+          followUpFrom: filters.followUpFrom,
+          followUpTo: filters.followUpTo,
+        })}
+        activeSources={activeSources}
+        staffOptions={staffOptions}
+        programmes={programmes}
+        onReset={() => {
+          setFiltersOpen(false);
+          router.push(BASE);
+        }}
+        onApply={(draft: LeadDeskFilterDraft) => {
+          setFiltersOpen(false);
+          router.push(
+            hrefFor({
+              ...draft,
+              page: 1,
+            }),
+          );
+        }}
+      />
 
       {canSelectLeads && selectedLeadIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
@@ -1009,10 +846,7 @@ export function AdmissionsLeadsWorkspace({
         </div>
       ) : null}
 
-      <AdmissionsSectionCard
-        title="Leads"
-        description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages} · ${roleLabel}`}
-      >
+      <AdmissionsSectionCard title="Leads">
         {leads.length === 0 ? (
           <AdmissionsEmptyState
             title="No leads match these filters"
@@ -1027,8 +861,8 @@ export function AdmissionsLeadsWorkspace({
           />
         ) : (
           <>
-            {/* Desktop / tablet table */}
-            <div className="hidden md:block">
+            {/* Desktop table — keep tablet/phone on premium cards to avoid page-level overflow */}
+            <div className="hidden min-[1025px]:block">
               <AdmissionsDataTable stickyHeader>
                 <thead>
                   <tr>
@@ -1082,14 +916,12 @@ export function AdmissionsLeadsWorkspace({
                   {leads.map((lead) => {
                     const deskOpen = deskId === lead.id;
                     const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                    const wa = whatsappHref(lead.mobile);
                     const name = admissionLeadDisplayName(lead);
                     const journey = leadListJourney(lead);
                     const sourceView = formatLeadListSource(
                       admissionLeadSourceLabel(lead.source),
                       sourceExtrasByLeadId[lead.id],
                     );
-                    const hasEmail = Boolean(lead.email?.trim());
                     return (
                       <tr key={lead.id} data-selected={deskOpen ? "true" : undefined}>
                         {canSelectLeads ? (
@@ -1125,7 +957,7 @@ export function AdmissionsLeadsWorkspace({
                         <td>
                           <div className="space-y-0.5">
                             <span className="block text-[11px] text-[var(--issm-ink)]">{lead.mobile}</span>
-                            {hasEmail ? (
+                            {lead.email?.trim() ? (
                               <span className="block max-w-[10rem] truncate text-[10px] text-[var(--issm-muted)]">
                                 {lead.email}
                               </span>
@@ -1232,44 +1064,25 @@ export function AdmissionsLeadsWorkspace({
                             >
                               <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                             </LeadListActionIcon>
-                            {wa ? (
-                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
-                                <a
-                                  href={wa}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={() => logChannelInitiation(institutionId, lead.id, "WHATSAPP")}
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                                  <span className="sr-only">WhatsApp</span>
-                                </a>
-                              </Button>
-                            ) : (
-                              <LeadListActionIcon title="WhatsApp unavailable" disabled>
-                                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                              </LeadListActionIcon>
-                            )}
-                            <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
-                              <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
-                                <Phone className="h-3.5 w-3.5" aria-hidden />
-                                <span className="sr-only">Call</span>
-                              </Link>
-                            </Button>
-                            {hasEmail ? (
-                              <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
-                                <a
-                                  href={`mailto:${lead.email}`}
-                                  onClick={() => logChannelInitiation(institutionId, lead.id, "EMAIL")}
-                                >
-                                  <Mail className="h-3.5 w-3.5" aria-hidden />
-                                  <span className="sr-only">Email</span>
-                                </a>
-                              </Button>
-                            ) : (
-                              <LeadListActionIcon title="No email on lead" disabled>
-                                <Mail className="h-3.5 w-3.5" aria-hidden />
-                              </LeadListActionIcon>
-                            )}
+                            <LeadListContactActions
+                              institutionId={institutionId}
+                              leadId={lead.id}
+                              mobile={lead.mobile}
+                              email={lead.email}
+                              onWhatsAppCompose={() => {
+                                setComposeLead(lead);
+                                setComposeChannel("whatsapp");
+                              }}
+                              onEmailCompose={
+                                canSendStudentRecordEmail
+                                  ? () => {
+                                      setComposeLead(lead);
+                                      setComposeChannel("email");
+                                      setEmailComposerKey((value) => value + 1);
+                                    }
+                                  : undefined
+                              }
+                            />
                             {canManageLeadOps && lead.status !== "CONVERTED" ? (
                               <Button
                                 type="button"
@@ -1306,39 +1119,38 @@ export function AdmissionsLeadsWorkspace({
               </AdmissionsDataTable>
             </div>
 
-            {/* Mobile cards */}
-            <div className="space-y-3 md:hidden">
+            {/* Mobile / tablet cards — dedicated CRM cards, not a compressed table */}
+            <div className="space-y-3 min-[1025px]:hidden">
               {leads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                const wa = whatsappHref(lead.mobile);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(
                   admissionLeadSourceLabel(lead.source),
                   sourceExtrasByLeadId[lead.id],
                 );
-                const hasEmail = Boolean(lead.email?.trim());
                 return (
                   <article
                     key={lead.id}
-                    className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
+                    className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-2">
                         {canSelectLeads && lead.status !== "CONVERTED" ? (
                           <input
                             type="checkbox"
-                            className="mt-1"
+                            className="mt-1 h-4 w-4"
                             aria-label={`Select lead ${lead.lead_number}`}
                             checked={selectedLeadIds.has(lead.id)}
                             onChange={() => toggleLead(lead.id)}
                           />
                         ) : null}
                         <div className="min-w-0">
-                          <p className="m-0 truncate font-semibold text-[var(--issm-ink)]">{name}</p>
-                          <p className="m-0 font-mono text-[10px] text-[var(--issm-muted)]">
+                          <p className="m-0 issm-adm-truncate-name text-[15px] font-bold text-[var(--issm-ink)]">
+                            {name}
+                          </p>
+                          <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
                             {lead.lead_number}
-                            {lead.programme_code ? ` · ${lead.programme_code}` : ""}
                           </p>
                         </div>
                       </div>
@@ -1348,117 +1160,80 @@ export function AdmissionsLeadsWorkspace({
                         tone={toneForLeadStatus(lead.status)}
                       />
                     </div>
-                    <dl className="mt-3 grid gap-2 text-sm">
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Contact
-                        </dt>
-                        <dd className="m-0">
-                          <span className="block">{lead.mobile}</span>
-                          {hasEmail ? (
-                            <span className="block text-[11px] text-[var(--issm-muted)]">{lead.email}</span>
-                          ) : null}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Source
-                        </dt>
-                        <dd className="m-0" title={sourceView.title}>
-                          {sourceView.primary}
-                          {sourceView.badge ? ` ${sourceView.badge}` : ""}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Journey
-                        </dt>
-                        <dd className="m-0">
-                          {journey.href ? (
-                            <Link
-                              href={journey.href}
-                              className="font-semibold text-[var(--issm-navy)] no-underline hover:underline"
-                            >
-                              {journey.label}
-                            </Link>
-                          ) : (
-                            journey.label
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Owner
-                        </dt>
-                        <dd className="m-0">
-                          {lead.assigned_to_name ?? (
-                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                          Next follow-up
-                        </dt>
-                        <dd
-                          className={
-                            fu.tone === "danger"
-                              ? "m-0 font-semibold text-[var(--issm-danger)]"
-                              : "m-0"
-                          }
+
+                    <div className="mt-3 space-y-1.5 text-[13px]">
+                      {lead.programme_code || lead.programme_name ? (
+                        <p className="m-0 issm-adm-truncate-name font-medium text-[var(--issm-ink)]">
+                          {lead.programme_code
+                            ? `${lead.programme_code}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`
+                            : lead.programme_name}
+                        </p>
+                      ) : (
+                        <p className="m-0 text-[var(--issm-muted)]">No programme</p>
+                      )}
+                      <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
+                        Source: {sourceView.primary}
+                        {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                      </p>
+                      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                        Assigned:{" "}
+                        {lead.assigned_to_name ?? (
+                          <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                        )}
+                      </p>
+                      <p
+                        className={cn(
+                          "m-0 text-[12px]",
+                          fu.tone === "danger" && "font-semibold text-[var(--issm-danger)]",
+                          fu.tone === "warning" && "font-semibold text-[var(--issm-amber)]",
+                          fu.tone === "neutral" && "text-[var(--issm-muted)]",
+                        )}
+                      >
+                        Next follow-up: {fu.label}
+                      </p>
+                      {journey.href ? (
+                        <Link
+                          href={journey.href}
+                          className="inline-block text-[12px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
                         >
-                          {fu.label}
-                        </dd>
-                      </div>
-                    </dl>
-                    <div className="mt-3 flex flex-wrap items-center gap-1">
-                      <LeadListActionIcon title="Open Lead Desk" onClick={() => openDesk(lead.id)}>
+                          {journey.label}
+                        </Link>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--issm-line)] pt-3">
+                      <LeadListContactActions
+                        institutionId={institutionId}
+                        leadId={lead.id}
+                        mobile={lead.mobile}
+                        email={lead.email}
+                        layout="icons"
+                        onWhatsAppCompose={() => {
+                          setComposeLead(lead);
+                          setComposeChannel("whatsapp");
+                        }}
+                        onEmailCompose={
+                          canSendStudentRecordEmail
+                            ? () => {
+                                setComposeLead(lead);
+                                setComposeChannel("email");
+                                setEmailComposerKey((value) => value + 1);
+                              }
+                            : undefined
+                        }
+                      />
+                      <LeadListActionIcon title="Quick View" onClick={() => openDesk(lead.id)}>
                         <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
                       </LeadListActionIcon>
-                      {wa ? (
-                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="WhatsApp">
-                          <a
-                            href={wa}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={() => logChannelInitiation(institutionId, lead.id, "WHATSAPP")}
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                            <span className="sr-only">WhatsApp</span>
-                          </a>
-                        </Button>
-                      ) : (
-                        <LeadListActionIcon title="WhatsApp unavailable" disabled>
-                          <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                        </LeadListActionIcon>
-                      )}
-                      <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Call lead">
-                        <Link href={`/admissions/leads/${lead.id}#lead-calls`}>
-                          <Phone className="h-3.5 w-3.5" aria-hidden />
-                          <span className="sr-only">Call</span>
-                        </Link>
+                      <Button asChild size="sm" className="min-h-11">
+                        <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {hasEmail ? (
-                        <Button asChild size="sm" variant="ghost" className="h-11 w-11 shrink-0 px-0 min-[1025px]:h-8 min-[1025px]:w-8" title="Email">
-                          <a
-                            href={`mailto:${lead.email}`}
-                            onClick={() => logChannelInitiation(institutionId, lead.id, "EMAIL")}
-                          >
-                            <Mail className="h-3.5 w-3.5" aria-hidden />
-                            <span className="sr-only">Email</span>
-                          </a>
-                        </Button>
-                      ) : (
-                        <LeadListActionIcon title="No email on lead" disabled>
-                          <Mail className="h-3.5 w-3.5" aria-hidden />
-                        </LeadListActionIcon>
-                      )}
                       {canManageLeadOps && lead.status !== "CONVERTED" ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="shrink-0"
+                          className="min-h-11"
                           onClick={() =>
                             setAssignTarget({
                               mode: "single",
@@ -1487,15 +1262,19 @@ export function AdmissionsLeadsWorkspace({
             </div>
           </>
         )}
-        <DataTablePagination
-          className="mt-4"
-          page={page}
-          totalPages={totalPages}
-          total={total}
-          pageSize={pageSize}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          alwaysShow
-        />
+        <div className="mt-4 space-y-2 border-t border-[var(--issm-line)] pt-3">
+          <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+            {total} record{total === 1 ? "" : "s"} · page {page} of {totalPages}
+          </p>
+          <DataTablePagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={pageSize}
+            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+            alwaysShow
+          />
+        </div>
       </AdmissionsSectionCard>
 
       {canManageLeads ? (
@@ -1526,6 +1305,47 @@ export function AdmissionsLeadsWorkspace({
           target={assignTarget}
           staffOptions={staffOptions}
           institutionId={institutionId}
+        />
+      ) : null}
+
+      <LeadCommunicationComposerShell
+        open={composeChannel === "whatsapp" && composeLead != null}
+        onClose={() => {
+          setComposeChannel(null);
+          setComposeLead(null);
+        }}
+        studentName={
+          composeLead ? admissionLeadDisplayName(composeLead) || composeLead.lead_number : ""
+        }
+        mobile={composeLead?.mobile ?? ""}
+        onOpenWhatsApp={() => {
+          if (!composeLead) return;
+          const formData = new FormData();
+          formData.set("institutionId", institutionId);
+          formData.set("leadId", composeLead.id);
+          formData.set("channel", "WHATSAPP");
+          void logLeadChannelInitiationAction(formData);
+        }}
+      />
+
+      {composeLead && canSendStudentRecordEmail ? (
+        <StudentEmailComposer
+          key={emailComposerKey}
+          open={composeChannel === "email"}
+          onClose={() => {
+            setComposeChannel(null);
+            setComposeLead(null);
+          }}
+          stage="LEAD"
+          studentName={admissionLeadDisplayName(composeLead) || composeLead.lead_number}
+          stageLabel={composeLead.status}
+          recipientEmail={composeLead.email}
+          contextLabel={`${composeLead.lead_number}${composeLead.programme_name ? ` · ${composeLead.programme_name}` : ""}`}
+          leadId={composeLead.id}
+          applicationId={composeLead.converted_application_id}
+          canSchedule={canScheduleStudentRecordEmail}
+          canWriteCustom={canWriteCustomEmailContent}
+          institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
     </div>

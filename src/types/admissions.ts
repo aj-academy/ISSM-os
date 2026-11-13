@@ -1608,6 +1608,8 @@ export type AdmissionInterview = {
   interview_type?: AdmissionInterviewType;
   application_number?: string;
   applicant_name?: string;
+  /** Active panel member display names for list cards. */
+  interviewer_names?: string[];
 };
 
 export type AdmissionInterviewPanelAssignment = {

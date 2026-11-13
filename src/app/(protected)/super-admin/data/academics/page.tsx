@@ -353,8 +353,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Academics Data"
-      sidebarCurrent="data-academics"
-      description="Students, faculty, batches, sections, enrolments, attendance, and assessments follow the selected campus. Shared masters are institution-wide."
+      sidebarCurrent="data-academics"
     >
       <div className="mb-4">
         <DataWorkspaceNav />

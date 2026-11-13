@@ -102,7 +102,7 @@ export function AdmissionsDrawer({
         </header>
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">{children}</div>
         {footer ? (
-          <footer className="shrink-0 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3">
+          <footer className="issm-adm-sticky-actions shrink-0 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3">
             <div className="flex flex-wrap items-center justify-end gap-2">{footer}</div>
           </footer>
         ) : null}

@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { TableHeaderFilter } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PlacementStudentFilters } from "@/components/placement/placement-student-filters";
 import { DriveAttendanceMark } from "@/components/placement/drive-attendance-mark";
 import {
@@ -24,15 +23,10 @@ import { PlacementStatusBadge } from "@/components/placement/placement-status-ba
 import {
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
-  PlacementTable,
 } from "@/components/placement/placement-table";
 import {
   CheckCircle2,
   Plus,
-  Search,
   UserCheck,
   Users,
   UserRound,
@@ -70,12 +64,27 @@ import type { PlacementDriveStatus } from "@/types/placement";
 function studentsHref(
   driveId: string,
   basePath: string,
-  input: { filter: DriveStudentFilter; q: string; page: number },
+  input: {
+    filter: DriveStudentFilter;
+    q: string;
+    page: number;
+    pageSize: number;
+    campus: string;
+    specialization: string;
+    sort: IssmDataTableSortState;
+  },
 ) {
   const params = new URLSearchParams();
   if (input.filter !== "ALL") params.set("studentsFilter", input.filter);
   if (input.q) params.set("studentsQ", input.q);
   if (input.page > 1) params.set("studentsPage", String(input.page));
+  if (input.pageSize !== DEFAULT_PAGE_SIZE) params.set("studentsPageSize", String(input.pageSize));
+  if (input.campus) params.set("studentsCampus", input.campus);
+  if (input.specialization) params.set("studentsSpec", input.specialization);
+  if (input.sort) {
+    params.set("studentsSortKey", input.sort.key);
+    params.set("studentsSortDirection", input.sort.direction);
+  }
   const query = params.toString();
   return `${basePath}/${driveId}/registrations${query ? `?${query}` : ""}`;
 }
@@ -109,14 +118,19 @@ export function DriveStudentsPanel({
   driveId,
   driveStatus,
   rows,
+  rosterIds = [],
   attendanceRows = [],
   rounds,
   programmes = {},
   total,
   page,
-  pageCount,
+  pageSize,
   filter,
   search,
+  campus,
+  specialization,
+  sortKey,
+  sortDirection,
   metrics,
   eligibleIds = [],
   manualIds = [],
@@ -129,16 +143,21 @@ export function DriveStudentsPanel({
   driveId: string;
   driveStatus: PlacementDriveStatus | string;
   rows: PlacementStudentJourneyRow[];
+  rosterIds?: string[];
   attendanceRows?: PlacementStudentJourneyRow[];
   rounds: StudentRoundContext[];
   programmes?: Record<string, string>;
   total: number;
   page: number;
-  pageCount: number;
+  pageSize: number;
   applicationMethod?: string;
   companyFormOpenedStudentIds?: string[];
   filter: DriveStudentFilter;
   search: string;
+  campus: string;
+  specialization: string;
+  sortKey: string;
+  sortDirection: "asc" | "desc";
   metrics?: { candidates: number; participating: number; present: number; selected: number };
   eligibleIds?: string[];
   manualIds?: string[];
@@ -173,38 +192,30 @@ export function DriveStudentsPanel({
   };
   const [addPicked, setAddPicked] = useState<string[]>([]);
   const [addFilter, setAddFilter] = useState<QualificationFilter>(emptyQualificationFilter());
-  const [addQuery, setAddQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [rosterCampus, setRosterCampus] = useState("");
-  const [rosterSpec, setRosterSpec] = useState("");
   const [actionNotice, setActionNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sort = useMemo<IssmDataTableSortState>(
+    () => (sortKey && sortDirection ? { key: sortKey, direction: sortDirection } : null),
+    [sortKey, sortDirection],
+  );
 
   const roundByStudent = new Map(rounds.map((round) => [round.studentId, round]));
   const eligible = useMemo(() => new Set(eligibleIds), [eligibleIds]);
   const manual = useMemo(() => new Set(manualIds), [manualIds]);
   const formOpened = useMemo(() => new Set(companyFormOpenedStudentIds), [companyFormOpenedStudentIds]);
   const datasetById = useMemo(() => new Map(dataset.map((student) => [student.studentId, student])), [dataset]);
-  const onRosterIds = useMemo(() => new Set(rows.map((row) => row.student_id)), [rows]);
+  const onRosterIds = useMemo(
+    () => new Set(rosterIds.length > 0 ? rosterIds : rows.map((row) => row.student_id)),
+    [rosterIds, rows],
+  );
   const canAdd = driveStatus === "OPEN";
   const canMarkParticipating = driveStatus === "OPEN";
   const canMarkAttendance = driveStatus === "IN_PROGRESS";
 
-  const visibleRows = useMemo(() => {
-    return rows.filter((row) => {
-      const profile = datasetById.get(row.student_id);
-      if (rosterCampus === "NOT_SET") {
-        if (profile?.campus) return false;
-      } else if (rosterCampus && profile?.campus !== rosterCampus) {
-        return false;
-      }
-      if (rosterSpec && (profile?.specialization || programmes[row.student_id]) !== rosterSpec) {
-        return false;
-      }
-      return true;
-    });
-  }, [datasetById, programmes, rosterCampus, rosterSpec, rows]);
+  const visibleRows = rows;
 
   const candidateIds = useMemo(
     () =>
@@ -228,12 +239,10 @@ export function DriveStudentsPanel({
   }, [someEligibleSelected]);
 
   const addHits = useMemo(() => {
-    const filterWithName = { ...addFilter, name: addQuery };
     return dataset.filter(
-      (student) =>
-        !onRosterIds.has(student.studentId) && matchesQualificationFilter(student, filterWithName),
+      (student) => !onRosterIds.has(student.studentId) && matchesQualificationFilter(student, addFilter),
     );
-  }, [addFilter, addQuery, dataset, onRosterIds]);
+  }, [addFilter, dataset, onRosterIds]);
 
   function toggleSelectAll(checked: boolean) {
     setPicked((current) => {
@@ -273,24 +282,138 @@ export function DriveStudentsPanel({
     }
   }
 
-  const hrefFor = (next: Partial<{ filter: DriveStudentFilter; q: string; page: number }>) =>
-    studentsHref(driveId, basePath, {
+  function rosterQuery(next: {
+    filter?: DriveStudentFilter;
+    q?: string;
+    page?: number;
+    pageSize?: number;
+    campus?: string;
+    specialization?: string;
+    sort?: IssmDataTableSortState;
+  }) {
+    return studentsHref(driveId, basePath, {
       filter: next.filter ?? filter,
       q: next.q ?? search,
       page: next.page ?? page,
-    });
-
-  function navigate(next: Partial<{ filter: DriveStudentFilter; q: string; page: number }>) {
-    startTransition(() => {
-      router.push(
-        studentsHref(driveId, basePath, {
-          filter: next.filter ?? filter,
-          q: next.q ?? search,
-          page: next.page ?? 1,
-        }),
-      );
+      pageSize: next.pageSize ?? pageSize,
+      campus: next.campus ?? campus,
+      specialization: next.specialization ?? specialization,
+      sort: "sort" in next ? (next.sort ?? null) : sort,
     });
   }
+
+  function navigate(next: {
+    filter?: DriveStudentFilter;
+    q?: string;
+    page?: number;
+    pageSize?: number;
+    campus?: string;
+    specialization?: string;
+    sort?: IssmDataTableSortState;
+  }) {
+    startTransition(() => {
+      router.push(rosterQuery({ ...next, page: next.page ?? 1 }));
+    });
+  }
+
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () =>
+      navigate({
+        page: query.page,
+        pageSize: query.pageSize,
+        q: query.search,
+        sort: query.sort,
+        filter,
+        campus,
+        specialization,
+      });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
+  }
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+
+  const columns = useMemo<IssmDataTableColumn<PlacementStudentJourneyRow>[]>(
+    () => [
+      { key: "select", label: "Select", sortable: false, getValue: () => "" },
+      {
+        key: "full_name",
+        label: "Student",
+        getValue: (row) => `${row.full_name} ${row.register_number}`,
+      },
+      {
+        key: "campus",
+        label: "Campus",
+        getValue: (row) => datasetById.get(row.student_id)?.campus ?? "",
+      },
+      {
+        key: "year",
+        label: "Year",
+        getValue: (row) => datasetById.get(row.student_id)?.year ?? "",
+      },
+      {
+        key: "specialization",
+        label: "Specialization",
+        getValue: (row) =>
+          datasetById.get(row.student_id)?.specialization || programmes[row.student_id] || "",
+      },
+      {
+        key: "participation",
+        label: "Participation",
+        getValue: (row) => driveRosterStatus(row),
+      },
+      {
+        key: "attendance",
+        label: "Attendance",
+        getValue: (row) => (row.attendance === "NONE" ? "" : row.attendance),
+      },
+      {
+        key: "final_selection",
+        label: "Final Result",
+        getValue: (row) => (row.final_selection === "NONE" ? "" : row.final_selection),
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [datasetById, programmes],
+  );
+  const narrowed = Boolean(search) || filter !== "ALL" || Boolean(campus) || Boolean(specialization);
+  const addColumns = useMemo<IssmDataTableColumn<ConsolidatedStudent>[]>(
+    () => [
+      { key: "select", label: "Select", sortable: false, getValue: () => "" },
+      { key: "name", label: "Student", getValue: (student) => student.name },
+      {
+        key: "campus",
+        label: "Campus",
+        getValue: (student) => (student.campus ? placementCampusLabel(student.campus) : ""),
+      },
+      {
+        key: "year",
+        label: "Year",
+        getValue: (student) => placementDisplayValue(student.year),
+      },
+      {
+        key: "specialization",
+        label: "Specialization",
+        getValue: (student) => placementDisplayValue(student.specialization),
+      },
+    ],
+    [],
+  );
 
   return (
     <section className="space-y-4">
@@ -328,7 +451,6 @@ export function DriveStudentsPanel({
                   setAdding(true);
                   setAddPicked([]);
                   setAddFilter(emptyQualificationFilter());
-                  setAddQuery("");
                   setShowAdvanced(false);
                 }}
               >
@@ -354,26 +476,18 @@ export function DriveStudentsPanel({
       {actionNotice ? <PlacementFeedback ok={actionNotice.ok} message={actionNotice.message} /> : null}
 
       <PlacementStaffSurface className="space-y-4">
-        <DataTableSearch
-          key={`drive-students-search-${search}-${filter}`}
-          value={search}
-          loading={pending}
-          label="Search students"
-          placeholder="Search students…"
-          onChange={(value) => navigate({ page: 1, q: value, filter })}
-        />
-        <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.2fr)] lg:items-end">
+        <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.2fr)_auto] lg:items-end">
           <label className="block min-w-0">
             <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">Campus</span>
             <select
               className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-              value={rosterCampus}
-              onChange={(event) => setRosterCampus(event.target.value)}
+              value={campus}
+              onChange={(event) => navigate({ page: 1, campus: event.target.value })}
             >
               <option value="">All</option>
-              {PLACEMENT_CAMPUSES.map((campus) => (
-                <option key={campus} value={campus}>
-                  {campus}
+              {PLACEMENT_CAMPUSES.map((option) => (
+                <option key={option} value={option}>
+                  {option}
                 </option>
               ))}
               <option value="NOT_SET">Not Set</option>
@@ -385,8 +499,8 @@ export function DriveStudentsPanel({
             </span>
             <select
               className={`${PLACEMENT_FILTER_SELECT} h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white`}
-              value={rosterSpec}
-              onChange={(event) => setRosterSpec(event.target.value)}
+              value={specialization}
+              onChange={(event) => navigate({ page: 1, specialization: event.target.value })}
             >
               <option value="">All</option>
               {PLACEMENT_SPECIALIZATIONS.map((item) => (
@@ -396,13 +510,33 @@ export function DriveStudentsPanel({
               ))}
             </select>
           </label>
+          <TableHeaderFilter
+            label="Participation"
+            value={filter}
+            options={participationFilterOptions}
+            onChange={(value) => navigate({ page: 1, filter: value as DriveStudentFilter })}
+          />
+          {canMarkParticipating ? (
+            <label className="flex items-center gap-2 text-sm text-[var(--issm-ink)]">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allEligibleSelected}
+                disabled={candidateIds.length === 0 || actionPending || !canMarkParticipating}
+                aria-label="Select all eligible candidates on this page"
+                className="h-4 w-4"
+                onChange={(event) => toggleSelectAll(event.target.checked)}
+              />
+              Select page
+            </label>
+          ) : null}
         </PlacementToolbar>
 
         {loadError ? (
           <PlacementEmptyState icon={Users} title="Unable to load students" description={loadError} />
         ) : null}
 
-        {!loadError && visibleRows.length === 0 ? (
+        {!loadError && total === 0 && !narrowed ? (
           <PlacementEmptyState
             icon={Users}
             title="No students added to this drive yet."
@@ -418,237 +552,137 @@ export function DriveStudentsPanel({
           />
         ) : null}
 
-        {visibleRows.length > 0 ? (
-          <>
-            <div className="hidden lg:block">
-              <PlacementTable minWidth={880}>
-                <thead>
-                  <tr className={PLACEMENT_TR_HEAD}>
-                    <th className={PLACEMENT_TH}>
-                      <input
-                        ref={selectAllRef}
-                        type="checkbox"
-                        checked={allEligibleSelected}
-                        disabled={candidateIds.length === 0 || actionPending || !canMarkParticipating}
-                        aria-label="Select all eligible candidates on this page"
-                        className="h-4 w-4"
-                        onChange={(event) => toggleSelectAll(event.target.checked)}
-                      />
-                    </th>
-                    <th className={PLACEMENT_TH}>Student</th>
-                    <th className={PLACEMENT_TH}>Campus</th>
-                    <th className={PLACEMENT_TH}>Year</th>
-                    <th className={PLACEMENT_TH}>Specialization</th>
-                    <th className={PLACEMENT_TH}>
-                      <TableHeaderFilter
-                        label="Participation"
-                        value={filter}
-                        options={participationFilterOptions}
-                        onChange={(value) =>
-                          navigate({ page: 1, q: search, filter: value as DriveStudentFilter })
-                        }
-                      />
-                    </th>
-                    <th className={PLACEMENT_TH}>Attendance</th>
-                    <th className={PLACEMENT_TH}>Final Result</th>
-                    <th className={`${PLACEMENT_TH} text-right`}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRows.map((row) => {
-                    const round = roundByStudent.get(row.student_id) ?? null;
-                    const action = studentNextAction(row, { driveId, driveStatus, round, basePath });
-                    const status = driveRosterStatus(row);
-                    const baseSource =
-                      driveRosterSource(
-                        row.student_id,
-                        { eligibleIds: eligible, manualIds: manual },
-                        row.registration,
-                      ) ?? "";
-                    const source = rosterApplicationSource({
-                      applicationMethod,
-                      registration: row.registration,
-                      baseSource,
-                      formOpened: formOpened.has(row.student_id),
-                    });
-                    const profile = datasetById.get(row.student_id);
-                    const candidate = status === "Candidate";
-                    return (
-                      <tr key={row.student_id} className={PLACEMENT_TR_BODY}>
-                        <td className={PLACEMENT_TD}>
-                          {candidate ? (
-                            <input
-                              type="checkbox"
-                              checked={picked.includes(row.student_id)}
-                              disabled={!canMarkParticipating || actionPending}
-                              aria-label={`Select ${row.full_name || "student"}`}
-                              className="h-4 w-4"
-                              onChange={(event) => {
-                                setPicked((current) =>
-                                  event.target.checked
-                                    ? [...current, row.student_id]
-                                    : current.filter((id) => id !== row.student_id),
-                                );
-                              }}
-                            />
-                          ) : null}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <p className="font-semibold text-[#102A43]">
-                            {row.full_name.trim() || "Name unavailable"}
-                          </p>
-                          <p className="text-xs text-[var(--issm-muted)]">
-                            {row.register_number || "—"}
-                          </p>
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          {profile?.campus ? placementCampusLabel(profile.campus as PlacementCampus) : "—"}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          {placementDisplayValue(profile?.year ?? null)}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          {profile?.specialization || programmes[row.student_id] || "—"}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <PlacementStatusBadge label={status} tone={statusTone(status)} />
-                          {source ? (
-                            <p className="mt-1 text-[11px] text-[var(--issm-muted)]">{source}</p>
-                          ) : null}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          {row.attendance === "PRESENT" || row.attendance === "ABSENT" ? (
-                            <PlacementStatusBadge
-                              label={row.attendance === "PRESENT" ? "Present" : "Absent"}
-                              tone={row.attendance === "PRESENT" ? "success" : "warning"}
-                            />
-                          ) : (
-                            <span className="text-sm text-[var(--issm-muted)]">—</span>
-                          )}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          {row.final_selection === "SELECTED" ? (
-                            <PlacementStatusBadge label="Final Cleared" tone="success" />
-                          ) : row.final_selection === "NOT_SELECTED" ? (
-                            <PlacementStatusBadge label="Not Cleared" tone="warning" />
-                          ) : row.final_selection === "WAITLISTED" ? (
-                            <PlacementStatusBadge label="Waitlisted" tone="info" />
-                          ) : (
-                            <span className="text-sm text-[var(--issm-muted)]">—</span>
-                          )}
-                        </td>
-                        <td className={`${PLACEMENT_TD} text-right`}>
-                          <div className="flex items-center justify-end gap-2">
-                            {candidate && canMarkParticipating ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={actionPending}
-                                onClick={() => markParticipating([row.student_id])}
-                              >
-                                Mark Participating
-                              </Button>
-                            ) : null}
-                            {action ? (
-                              <PlacementMoreMenu label={`Actions for ${row.full_name || "student"}`}>
-                                <Link
-                                  href={action.href}
-                                  className="rounded-md px-2 py-2 text-sm hover:bg-[var(--issm-bg)]"
-                                >
-                                  {action.label}
-                                </Link>
-                              </PlacementMoreMenu>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </PlacementTable>
-            </div>
-
-            <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] lg:hidden">
-              {visibleRows.map((row) => {
+        {!loadError && (total > 0 || narrowed) ? (
+          <div className="issm-placements-directory">
+            <IssmDataTable
+              tableId="placement-drive-students"
+              mode="server"
+              rows={visibleRows}
+              columns={columns}
+              getRowKey={(row) => row.student_id}
+              serverTotal={total}
+              serverPage={page}
+              serverPageSize={pageSize}
+              serverSearch={search}
+              serverSort={sort}
+              onServerQueryChange={onServerQueryChange}
+              loading={pending}
+              emptyMessage="No students match these filters."
+              searchPlaceholder="Search students…"
+              tableClassName="min-w-[880px]"
+              renderRow={(row) => {
                 const round = roundByStudent.get(row.student_id) ?? null;
                 const action = studentNextAction(row, { driveId, driveStatus, round, basePath });
                 const status = driveRosterStatus(row);
+                const baseSource =
+                  driveRosterSource(
+                    row.student_id,
+                    { eligibleIds: eligible, manualIds: manual },
+                    row.registration,
+                  ) ?? "";
+                const source = rosterApplicationSource({
+                  applicationMethod,
+                  registration: row.registration,
+                  baseSource,
+                  formOpened: formOpened.has(row.student_id),
+                });
                 const profile = datasetById.get(row.student_id);
                 const candidate = status === "Candidate";
                 return (
-                  <li key={row.student_id} className="space-y-2 px-3 py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        {candidate ? (
-                          <input
-                            type="checkbox"
-                            checked={picked.includes(row.student_id)}
-                            disabled={!canMarkParticipating || actionPending}
-                            aria-label={`Select ${row.full_name || "student"}`}
-                            className="mt-1 h-4 w-4"
-                            onChange={(event) => {
-                              setPicked((current) =>
-                                event.target.checked
-                                  ? [...current, row.student_id]
-                                  : current.filter((id) => id !== row.student_id),
-                              );
-                            }}
-                          />
-                        ) : null}
-                        <div>
-                          <p className="text-sm font-semibold text-[#102A43]">
-                            {row.full_name.trim() || "Name unavailable"}
-                          </p>
-                          <p className="text-xs text-[var(--issm-muted)]">
-                            {row.register_number || "—"}
-                          </p>
-                        </div>
-                      </div>
+                  <>
+                    <td className={PLACEMENT_TD}>
+                      {candidate ? (
+                        <input
+                          type="checkbox"
+                          checked={picked.includes(row.student_id)}
+                          disabled={!canMarkParticipating || actionPending}
+                          aria-label={`Select ${row.full_name || "student"}`}
+                          className="h-4 w-4"
+                          onChange={(event) => {
+                            setPicked((current) =>
+                              event.target.checked
+                                ? [...current, row.student_id]
+                                : current.filter((id) => id !== row.student_id),
+                            );
+                          }}
+                        />
+                      ) : null}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <p className="font-semibold text-[#102A43]">
+                        {row.full_name.trim() || "Name unavailable"}
+                      </p>
+                      <p className="text-xs text-[var(--issm-muted)]">
+                        {row.register_number || "—"}
+                      </p>
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {profile?.campus ? placementCampusLabel(profile.campus as PlacementCampus) : "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {placementDisplayValue(profile?.year ?? null)}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {profile?.specialization || programmes[row.student_id] || "—"}
+                    </td>
+                    <td className={PLACEMENT_TD}>
                       <PlacementStatusBadge label={status} tone={statusTone(status)} />
-                    </div>
-                    <dl className="grid grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <dt className="text-[var(--issm-muted)]">Campus</dt>
-                        <dd>{profile?.campus || "—"}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[var(--issm-muted)]">Specialization</dt>
-                        <dd>{profile?.specialization || programmes[row.student_id] || "—"}</dd>
-                      </div>
-                    </dl>
-                    <div className="flex flex-wrap gap-2">
-                      {candidate && canMarkParticipating ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={actionPending}
-                          onClick={() => markParticipating([row.student_id])}
-                        >
-                          Mark Participating
-                        </Button>
+                      {source ? (
+                        <p className="mt-1 text-[11px] text-[var(--issm-muted)]">{source}</p>
                       ) : null}
-                      {action ? (
-                        <Button asChild size="sm" variant="outline">
-                          <Link href={action.href}>{action.label}</Link>
-                        </Button>
-                      ) : null}
-                    </div>
-                  </li>
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {row.attendance === "PRESENT" || row.attendance === "ABSENT" ? (
+                        <PlacementStatusBadge
+                          label={row.attendance === "PRESENT" ? "Present" : "Absent"}
+                          tone={row.attendance === "PRESENT" ? "success" : "warning"}
+                        />
+                      ) : (
+                        <span className="text-sm text-[var(--issm-muted)]">—</span>
+                      )}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      {row.final_selection === "SELECTED" ? (
+                        <PlacementStatusBadge label="Final Cleared" tone="success" />
+                      ) : row.final_selection === "NOT_SELECTED" ? (
+                        <PlacementStatusBadge label="Not Cleared" tone="warning" />
+                      ) : row.final_selection === "WAITLISTED" ? (
+                        <PlacementStatusBadge label="Waitlisted" tone="info" />
+                      ) : (
+                        <span className="text-sm text-[var(--issm-muted)]">—</span>
+                      )}
+                    </td>
+                    <td className={`${PLACEMENT_TD} text-right`}>
+                      <div className="flex items-center justify-end gap-2">
+                        {candidate && canMarkParticipating ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={actionPending}
+                            onClick={() => markParticipating([row.student_id])}
+                          >
+                            Mark Participating
+                          </Button>
+                        ) : null}
+                        {action ? (
+                          <PlacementMoreMenu label={`Actions for ${row.full_name || "student"}`}>
+                            <Link
+                              href={action.href}
+                              className="rounded-md px-2 py-2 text-sm hover:bg-[var(--issm-bg)]"
+                            >
+                              {action.label}
+                            </Link>
+                          </PlacementMoreMenu>
+                        ) : null}
+                      </div>
+                    </td>
+                  </>
                 );
-              })}
-            </ul>
-          </>
+              }}
+            />
+          </div>
         ) : null}
-
-        <DataTablePagination
-          page={page}
-          totalPages={pageCount}
-          total={total}
-          pending={pending}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-        />
       </PlacementStaffSurface>
 
       {attendanceOpen ? (
@@ -675,16 +709,6 @@ export function DriveStudentsPanel({
               </p>
               <p>{addPicked.length} selected</p>
             </div>
-            <label className="relative block">
-              <span className="sr-only">Search students</span>
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--issm-muted)]" />
-              <input
-                className="h-10 w-full rounded-[10px] border border-[#E5E7EB] bg-white pl-9 pr-3 text-sm"
-                placeholder="Search by name"
-                value={addQuery}
-                onChange={(event) => setAddQuery(event.target.value)}
-              />
-            </label>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="space-y-1 text-sm">
                 <span>Campus</span>
@@ -765,14 +789,11 @@ export function DriveStudentsPanel({
               <Button type="button" variant="outline" onClick={() => setShowAdvanced((open) => !open)}>
                 {showAdvanced ? "Hide Advanced Filters" : "Advanced Filters"}
               </Button>
-              {qualificationFilterIsActive({ ...addFilter, name: addQuery }) || addQuery ? (
+              {qualificationFilterIsActive(addFilter) ? (
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => {
-                    setAddFilter(emptyQualificationFilter());
-                    setAddQuery("");
-                  }}
+                  onClick={() => setAddFilter(emptyQualificationFilter())}
                 >
                   Clear
                 </Button>
@@ -784,54 +805,40 @@ export function DriveStudentsPanel({
                 onChange={(next) => setAddFilter({ ...next, name: "" })}
               />
             ) : null}
-            <div className="min-h-0 flex-1 overflow-y-auto rounded-[12px] border border-[#E5E7EB]">
-              {addHits.length === 0 ? (
-                <p className="px-4 py-6 text-sm text-[var(--issm-muted)]">
-                  No students match these filters.
-                </p>
-              ) : (
-                <PlacementTable>
-                  <thead>
-                    <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>
-                        <span className="sr-only">Select</span>
-                      </th>
-                      <th className={PLACEMENT_TH}>Student</th>
-                      <th className={PLACEMENT_TH}>Campus</th>
-                      <th className={PLACEMENT_TH}>Year</th>
-                      <th className={PLACEMENT_TH}>Specialization</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {addHits.map((student) => (
-                      <tr key={student.studentId} className={PLACEMENT_TR_BODY}>
-                        <td className={PLACEMENT_TD}>
-                          <input
-                            type="checkbox"
-                            checked={addPicked.includes(student.studentId)}
-                            aria-label={`Select ${student.name}`}
-                            onChange={(event) =>
-                              setAddPicked((current) =>
-                                event.target.checked
-                                  ? [...current, student.studentId]
-                                  : current.filter((id) => id !== student.studentId),
-                              )
-                            }
-                          />
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <p className="font-medium text-[#102A43]">{student.name}</p>
-                        </td>
-                        <td className={PLACEMENT_TD}>{placementCampusLabel(student.campus)}</td>
-                        <td className={PLACEMENT_TD}>{placementDisplayValue(student.year)}</td>
-                        <td className={PLACEMENT_TD}>
-                          {placementDisplayValue(student.specialization)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </PlacementTable>
-              )}
+            <div className="issm-placements-directory min-h-0 flex-1">
+              <IssmDataTable
+                tableId="placement-drive-student-picker"
+                rows={addHits}
+                columns={addColumns}
+                getRowKey={(student) => student.studentId}
+                emptyMessage="No students match these filters."
+                searchPlaceholder="Search by name"
+                tableClassName="min-w-[640px]"
+                renderRow={(student) => (
+                  <>
+                    <td className={PLACEMENT_TD}>
+                      <input
+                        type="checkbox"
+                        checked={addPicked.includes(student.studentId)}
+                        aria-label={`Select ${student.name}`}
+                        onChange={(event) =>
+                          setAddPicked((current) =>
+                            event.target.checked
+                              ? [...current, student.studentId]
+                              : current.filter((id) => id !== student.studentId),
+                          )
+                        }
+                      />
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <p className="font-medium text-[#102A43]">{student.name}</p>
+                    </td>
+                    <td className={PLACEMENT_TD}>{placementCampusLabel(student.campus)}</td>
+                    <td className={PLACEMENT_TD}>{placementDisplayValue(student.year)}</td>
+                    <td className={PLACEMENT_TD}>{placementDisplayValue(student.specialization)}</td>
+                  </>
+                )}
+              />
             </div>
             <PlacementModalFooter sticky className="shrink-0">
               <Button type="button" variant="outline" onClick={() => setAdding(false)}>

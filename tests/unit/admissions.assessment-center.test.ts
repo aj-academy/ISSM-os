@@ -11,11 +11,15 @@ import {
 } from "@/lib/admissions/assessment-evaluation";
 import {
   applyQuestionKind,
+  assignedAttemptRows,
   candidateAssessmentStatus,
+  formatAttemptMarks,
   isOfficialPass,
   questionKindOf,
+  resultAttemptRows,
   summarizeAssessmentCenter,
   type AssessmentAttemptSnapshot,
+  type AssessmentCenterAttemptRow,
   type AssessmentTestSnapshot,
 } from "@/lib/admissions/assessment-center";
 import { redactApplicantAssessmentResult } from "@/lib/admissions/met-runner";
@@ -82,6 +86,38 @@ describe("assessment center stats", () => {
         attempt({ status: "PENDING_REVIEW", result: "PASS", score_verification: "UNVERIFIED" }),
       ),
     ).toBe(false);
+  });
+});
+
+describe("assessment center assigned and results rows", () => {
+  const row = (overrides: Partial<AssessmentCenterAttemptRow> = {}): AssessmentCenterAttemptRow => ({
+    ...attempt(),
+    applicant_name: "Ada Lovelace",
+    application_number: "APP-1",
+    programme_name: "MBA",
+    test_title: "MET",
+    test_code: "MET-1",
+    score: 8,
+    max_score: 10,
+    ...overrides,
+  });
+
+  it("lists non-cancelled assignments and completed results only", () => {
+    const rows = [
+      row(),
+      row({ id: "a2", status: "SCHEDULED", score: null, max_score: null, result: null }),
+      row({ id: "a3", status: "CANCELLED", score: null, max_score: null, result: null }),
+      row({ id: "a4", status: "PENDING_REVIEW", score: null, max_score: null, result: null }),
+    ];
+    expect(assignedAttemptRows(rows).map((item) => item.id)).toEqual(["a1", "a2", "a4"]);
+    expect(resultAttemptRows(rows).map((item) => item.id)).toEqual(["a1", "a4"]);
+  });
+
+  it("formats recorded marks without inventing scores", () => {
+    expect(formatAttemptMarks(row())).toBe("8 / 10");
+    expect(formatAttemptMarks(row({ score: 7, max_score: null }))).toBe("7");
+    expect(formatAttemptMarks(row({ status: "PENDING_REVIEW", score: null }))).toBe("Pending review");
+    expect(formatAttemptMarks(row({ score: null, max_score: null, status: "SUBMITTED" }))).toBe("—");
   });
 });
 

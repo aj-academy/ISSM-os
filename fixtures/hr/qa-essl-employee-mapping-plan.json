@@ -1,0 +1,43 @@
+{
+  "purpose": "Synthetic QA biometric mapping plan for eSSL daily-summary acceptance.",
+  "status": "PLAN_ONLY_NOT_APPLIED",
+  "institution": "ISSM (resolve id in target env; do not hardcode across environments)",
+  "rules": [
+    "Use synthetic employees only — never real October client codes/names.",
+    "Create or select employees in QA, then ACTIVE hr_employee_biometric_maps.",
+    "Leave QA-UNKNOWN unmapped to exercise UNMATCHED path.",
+    "Do not approve vendor company Default."
+  ],
+  "requiredMaps": [
+    {
+      "vendorEmployeeCode": "QA-1001",
+      "fixtureRole": "accepted / weekly-off / absent / duplicate",
+      "preferredCampusName": "Alagappa"
+    },
+    {
+      "vendorEmployeeCode": "QA-1002",
+      "fixtureRole": "missing OUT",
+      "preferredCampusName": "Malaysian"
+    },
+    {
+      "vendorEmployeeCode": "QA-1003",
+      "fixtureRole": "SE marker + Default-blocked row",
+      "preferredCampusName": "Alagappa"
+    },
+    {
+      "vendorEmployeeCode": "QA-1004",
+      "fixtureRole": "ambiguous punch tokens",
+      "preferredCampusName": "Alagappa"
+    },
+    {
+      "vendorEmployeeCode": "QA-1005",
+      "fixtureRole": "comma-delimited punch records",
+      "preferredCampusName": "Alagappa"
+    }
+  ],
+  "explicitUnmatched": ["QA-UNKNOWN"],
+  "companyMapsToApproveAfterSchema": ["ISSM C1", "ISSM- C2"],
+  "companyMapsToKeepUnmapped": ["Default"],
+  "qaReadOnlyNote": "As of lookup: HR daily-summary tables absent on shared QA; three prior QA-HR-* synthetic employees exist but no QA-100x biometric maps. Prefer creating dedicated QA-1001..QA-1005 employees or remapping unused synthetics after write approval.",
+  "databaseWrites": "NONE"
+}
