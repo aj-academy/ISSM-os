@@ -70,7 +70,7 @@ describe("decidePostLoginLanding", () => {
     });
   });
 
-  it("CASE D — multi-module shows chooser, never arbitrary order pick", () => {
+  it("CASE D — multi-module opens the catalog-order workspace, never the retired chooser", () => {
     const decision = decidePostLoginLanding({
       isGlobalSuperAdmin: false,
       authorizedModules: ["ACADEMICS", "PLACEMENTS"],
@@ -83,8 +83,8 @@ describe("decidePostLoginLanding", () => {
     });
     expect(decision).toEqual({
       kind: "redirect",
-      path: "/",
-      reason: "multi-module-chooser",
+      path: "/academics/admin",
+      reason: "primary-authorized-module",
     });
   });
 

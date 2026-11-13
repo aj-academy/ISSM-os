@@ -299,18 +299,20 @@ describe("vendor portal submit P0", () => {
     ).rejects.toThrow(/NEXT_REDIRECT/);
   });
 
-  it("guardVendorPortalRoute only redirects UNAUTHENTICATED/FORBIDDEN (source contract)", () => {
+  it("guardVendorPortalRoute sends only a missing session to vendor login", () => {
     const source = readFileSync(
       join(process.cwd(), "src/server/authz/vendor-portal.ts"),
       "utf8",
     );
-    expect(source).toMatch(/error\.code === "UNAUTHENTICATED"/);
-    expect(source).toMatch(/error\.code === "FORBIDDEN"/);
-    expect(source).toMatch(/throw error/);
-    // Must not fall through every error into login redirect.
-    expect(source).not.toMatch(
-      /UNAUTHENTICATED[\s\S]*redirect\("\/vendor\/login"\);\s*\}\s*redirect\("\/vendor\/login"\)/,
+    const settle = readFileSync(
+      join(process.cwd(), "src/server/authz/settle-auth-failure.ts"),
+      "utf8",
     );
+    expect(source).toContain('settleRouteAuthFailure(error, "VENDOR")');
+    expect(source).not.toMatch(/redirect\("\/vendor\/login"\)/);
+    expect(settle).toMatch(/error\.code === "UNAUTHENTICATED"/);
+    expect(settle).toMatch(/throw error/);
+    expect(settle).toContain("ACCESS_DENIED_PATH");
   });
 
   it("submit action coerces FormData via admissionsFormPayload (source contract)", () => {

@@ -1,9 +1,9 @@
-import { AcademicSchedulingPageView } from "@/components/academic-scheduling/academic-scheduling-page";
+import { redirect } from "next/navigation";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { loadAcademicSchedulingWorkspace } from "@/server/services/academic-scheduling/load-workspace";
 
 export const dynamic = "force-dynamic";
 
+/** Historical Academic Scheduling entry — subject/faculty allocation lives on Timetable. */
 export default async function AcademicsAdminSchedulingPage({
   searchParams,
 }: {
@@ -11,6 +11,12 @@ export default async function AcademicsAdminSchedulingPage({
 }) {
   await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const params = await searchParams;
-  const data = await loadAcademicSchedulingWorkspace(params);
-  return <AcademicSchedulingPageView basePath="/academics/admin/scheduling" data={data} />;
+  const next = new URLSearchParams();
+  for (const key of ["programmeId", "academicYearId", "sectionId", "week", "batchId", "semesterId"] as const) {
+    const value = params[key];
+    const raw = Array.isArray(value) ? value[0] : value;
+    if (raw) next.set(key, raw);
+  }
+  const qs = next.toString();
+  redirect(qs ? `/academics/admin/timetable?${qs}` : "/academics/admin/timetable");
 }

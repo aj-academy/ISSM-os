@@ -94,7 +94,7 @@ describe("placement row action menu", () => {
     expect(menu).toContain("buttonRef.current?.focus()");
     expect(workspace).toContain("PlacementMoreMenu");
     expect(workspace).toContain("View");
-    expect(workspace).toContain("openEdit(student)");
+    expect(workspace).toContain("openEdit(student.studentId)");
     const dataset = read("src/server/services/placement/student-dataset.ts");
     expect(dataset).toContain("updateQualificationByStudentKey");
     expect(dataset).toContain("placement_identity_id");

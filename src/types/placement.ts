@@ -20,6 +20,7 @@ export type PlacementCompany = {
   company_name: string;
   industry: string | null;
   website: string | null;
+  company_address: string | null;
   status: PlacementCompanyStatus;
   contact_person_name: string | null;
   contact_person_role: string | null;
@@ -40,8 +41,12 @@ export type PlacementCompanyListItem = Pick<
   | "company_name"
   | "industry"
   | "website"
+  | "company_address"
+  | "contact_person_name"
+  | "contact_person_role"
   | "contact_person_email"
   | "contact_person_mobile"
+  | "internal_notes"
   | "status"
   | "created_at"
   | "updated_at"

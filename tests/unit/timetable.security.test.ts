@@ -17,15 +17,16 @@ const publicEnv = read("src/lib/env/public.ts");
 const actions = read("src/server/actions/timetable.ts");
 
 describe("timetable security and publication rules", () => {
-  it("TT-PUB-01 / TT-PUB-02 drafts are not used on student or faculty resolve", () => {
-    // Student/faculty call resolvePublishedWeek without statuses override → default PUBLISHED only.
+  it("TT-PUB-01 / TT-PUB-02 students stay PUBLISHED-only; faculty see own DRAFT+PUBLISHED", () => {
+    // Default resolve window is PUBLISHED-only; students keep that default.
     expect(studentResolve).toContain('(["PUBLISHED"] as const)');
     expect(studentResolve).toContain('.in("status", [...statuses])');
     expect(studentResolve).toMatch(
       /resolveOwnStudentWeek\([\s\S]*?resolvePublishedWeek\(weekStartOrDate, \{ sectionId: enrolment\.section_id \}\)/,
     );
+    // Faculty My Timetable includes own assigned drafts without auto-publish/emails.
     expect(studentResolve).toMatch(
-      /resolveOwnFacultyWeek\([\s\S]*?resolvePublishedWeek\(weekStartOrDate, \{ facultyAssignmentIds \}\)/,
+      /resolveOwnFacultyWeek\([\s\S]*?statuses:\s*\["DRAFT",\s*"PUBLISHED"\]/,
     );
     expect(studentPage).toContain("resolveOwnStudentWeek");
     expect(facultyPage).toContain("resolveOwnFacultyWeek");

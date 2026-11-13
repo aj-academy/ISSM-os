@@ -45,7 +45,7 @@ export function ModuleLoginPage({
             href="/"
             className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline"
           >
-            {module === "SMART" ? "Back to home" : "Back to Module Selection"}
+            Back to home
           </Link>
         </p>
       </div>

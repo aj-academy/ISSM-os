@@ -94,8 +94,13 @@ export function decidePostLoginLanding(
   }
 
   if (facts.destinations.length > 1) {
-    // Stable chooser — never pick by DB row order.
-    return { kind: "redirect", path: "/", reason: "multi-module-chooser" };
+    // Catalog order (Academics, Admissions, Placements), never the retired three-card chooser.
+    const primary = facts.destinations[0]!;
+    return {
+      kind: "redirect",
+      path: primary.path,
+      reason: "primary-authorized-module",
+    };
   }
 
   return {

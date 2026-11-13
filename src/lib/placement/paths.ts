@@ -23,6 +23,17 @@ export function placementDrivesPaths() {
   return [ACADEMICS_PLACEMENT_DRIVES, PLACEMENTS_DRIVES];
 }
 
+/**
+ * Manage/overview href from a drives list. Academics admin has no drive overview
+ * route, so those list rows open the placements shell instead.
+ */
+export function placementDriveManageHref(driveId: string, listBasePath: string = PLACEMENTS_DRIVES) {
+  if (listBasePath === ACADEMICS_PLACEMENT_DRIVES) {
+    return `${PLACEMENTS_DRIVES}/${driveId}`;
+  }
+  return `${listBasePath}/${driveId}`;
+}
+
 export function placementDriveChildPaths(
   driveId: string,
   child:

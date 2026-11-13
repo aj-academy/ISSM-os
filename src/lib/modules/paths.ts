@@ -84,14 +84,62 @@ export function moduleFromPathname(pathname: string): OsModule | null {
   return parseOsModule(new URLSearchParams(pathname.split("?")[1] ?? "").get("module"));
 }
 
+export const SMART_LOGIN = "/login";
+export const VENDOR_LOGIN = "/vendor/login";
+export const GLOBAL_LOGIN = "/super-admin/login";
+export const ACCESS_DENIED_PATH = "/unauthorized";
+
+export function isVendorAppPath(pathname: string) {
+  return pathname === "/vendor" || pathname.startsWith("/vendor/");
+}
+
+export function isVendorPublicPath(pathname: string) {
+  return pathname === "/vendor/login" || pathname === "/vendor/forgot-password";
+}
+
 export function loginPathForNext(nextPath: string | null | undefined) {
-  if (!nextPath) return "/login";
+  if (!nextPath) return SMART_LOGIN;
   const pathname = nextPath.split("?")[0] ?? nextPath;
-  if (isGlobalSuperAdminPath(pathname)) return "/super-admin/login";
+  if (isGlobalSuperAdminPath(pathname)) return GLOBAL_LOGIN;
+  if (isVendorAppPath(pathname)) return VENDOR_LOGIN;
   const moduleCode = moduleFromPathname(pathname);
   // Deep links keep module login URLs for return-to-module familiarity;
   // those pages use the same smart login (email/password only).
-  return moduleCode ? MODULE_LOGIN[moduleCode] : "/login";
+  return moduleCode ? MODULE_LOGIN[moduleCode] : SMART_LOGIN;
+}
+
+/**
+ * Relative return path safe to place in a login `next` query.
+ * Rejects open redirects and routes that would bounce through the retired home chooser.
+ */
+export function safeReturnPath(value: string | null | undefined) {
+  const safe = safeAppPath(value, "");
+  if (!safe || safe === "/" || safe.length > 1024) return "";
+  const pathname = safe.split("?")[0] ?? "";
+  if (
+    pathname === ACCESS_DENIED_PATH ||
+    pathname === MODULE_DENIED ||
+    pathname === "/access-pending" ||
+    pathname === "/offline" ||
+    isModuleLoginPath(pathname) ||
+    isVendorPublicPath(pathname) ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password"
+  ) {
+    return "";
+  }
+  return safe;
+}
+
+export function loginHrefWithReturn(
+  nextPath: string | null | undefined,
+  fallbackLogin = SMART_LOGIN,
+) {
+  const raw = safeAppPath(nextPath, "");
+  const login = raw ? loginPathForNext(raw) : fallbackLogin;
+  const safe = safeReturnPath(nextPath);
+  if (!safe || safe.split("?")[0] === login) return login;
+  return `${login}?next=${encodeURIComponent(safe)}`;
 }
 
 export function isModuleLoginPath(pathname: string) {
@@ -101,7 +149,8 @@ export function isModuleLoginPath(pathname: string) {
     pathname === "/academics/login" ||
     pathname === "/admissions/login" ||
     pathname === "/placements/login" ||
-    pathname === "/super-admin/login"
+    pathname === "/super-admin/login" ||
+    isVendorPublicPath(pathname)
   );
 }
 
@@ -111,6 +160,7 @@ export function isGlobalSuperAdminPath(pathname: string) {
 
 export function isProtectedModulePath(pathname: string) {
   if (isModuleLoginPath(pathname)) return false;
+  if (isVendorAppPath(pathname)) return !isVendorPublicPath(pathname);
   if (isGlobalSuperAdminPath(pathname)) return true;
   return Boolean(moduleFromPathname(pathname));
 }

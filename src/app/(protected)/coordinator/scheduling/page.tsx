@@ -1,16 +1,22 @@
-import { AcademicSchedulingPageView } from "@/components/academic-scheduling/academic-scheduling-page";
+import { redirect } from "next/navigation";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { loadAcademicSchedulingWorkspace } from "@/server/services/academic-scheduling/load-workspace";
 
 export const dynamic = "force-dynamic";
 
-export default async function CoordinatorSchedulingPage({
+/** Historical Academic Scheduling entry — allocation lives on Timetable. */
+export default async function CoordinatorSchedulingRedirectPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const params = await searchParams;
-  const data = await loadAcademicSchedulingWorkspace(params);
-  return <AcademicSchedulingPageView basePath="/academics/coordinator/scheduling" data={data} />;
+  const next = new URLSearchParams();
+  for (const key of ["programmeId", "academicYearId", "sectionId", "week", "batchId", "semesterId"] as const) {
+    const value = params[key];
+    const raw = Array.isArray(value) ? value[0] : value;
+    if (raw) next.set(key, raw);
+  }
+  const qs = next.toString();
+  redirect(qs ? `/academics/coordinator/timetable?${qs}` : "/academics/coordinator/timetable");
 }

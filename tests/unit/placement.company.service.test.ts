@@ -46,4 +46,24 @@ describe("placement company service contracts", () => {
     expect(service).toContain("23505");
     expect(service).toContain("A company with this code or name already exists.");
   });
+
+  it("keeps company list and empty-address writes working when company_address is absent", () => {
+    expect(service).toContain("function isMissingCompanyAddressColumn");
+    expect(service).toContain("COMPANY_COLUMNS_WITHOUT_ADDRESS");
+    expect(service).toContain("!data.companyAddress");
+    expect(service).toContain(
+      "Company address cannot be saved until the placement company address update is applied. Other company details were not changed.",
+    );
+  });
+
+  it("lists edit fields so address, contact, and notes survive list-to-edit", () => {
+    expect(service).toContain(
+      "id, institution_id, company_code, company_name, industry, website, company_address, contact_person_name, contact_person_role, contact_person_email, contact_person_mobile, internal_notes, status, created_at, updated_at",
+    );
+    expect(service).toContain("company_address: data.companyAddress");
+    expect(workspace).toContain("companyAddress: String(row.company_address ?? \"\")");
+    expect(workspace).toContain("contactPersonName: String(row.contact_person_name ?? \"\")");
+    expect(workspace).toContain("contactPersonRole: String(row.contact_person_role ?? \"\")");
+    expect(workspace).toContain("internalNotes: String(row.internal_notes ?? \"\")");
+  });
 });

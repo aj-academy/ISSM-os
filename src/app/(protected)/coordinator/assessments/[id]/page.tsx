@@ -32,6 +32,7 @@ export default async function CoordinatorAssessmentDetailPage({
         basePath={COORDINATOR_ASSESSMENTS_PATH}
         id={id}
         editRequested={query.mode === "edit"}
+        buildStep={query.step === "build"}
         initialDialog={parseAssessmentDialogAction(query.action)}
         onSubmit={submitAcademicAssessmentFormAction}
         handlers={academicAssessmentActionHandlers}

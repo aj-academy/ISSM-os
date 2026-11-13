@@ -104,21 +104,18 @@ export async function DriveWorkspaceChrome({
   const drives = options.drives.some((item) => item.id === driveId)
     ? options.drives
     : [{ id: driveId, label: driveLabel }, ...options.drives];
-  const showRecordBack = !placementsShell || activeTab === "overview";
   const iconClass = "h-3.5 w-3.5 shrink-0 text-[var(--issm-muted)]";
 
   return (
     <div className="space-y-3">
       <header className="space-y-2">
-        {showRecordBack ? (
-          <Link
-            href={basePath}
-            className="inline-flex items-center gap-1.5 text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)]"
-          >
-            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
-            Back to drives
-          </Link>
-        ) : null}
+        <Link
+          href={basePath}
+          className="inline-flex items-center gap-1.5 text-sm text-[var(--issm-muted)] hover:text-[var(--issm-navy)]"
+        >
+          <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
+          Back to Drives
+        </Link>
 
         {placementsShell ? (
           <PlacementDriveContextBar

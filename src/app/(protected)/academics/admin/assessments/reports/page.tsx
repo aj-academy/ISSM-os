@@ -9,7 +9,7 @@ export default async function AdminAssessmentReportsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const data = await loadAssessmentReportsPage(session, "ACADEMIC_ADMIN", await searchParams);
 
   return (

@@ -1,5 +1,7 @@
 "use server";
 
+import { isLocalDemoRecordId } from "@/lib/academic/local-demo";
+import { isMarksDemoId } from "@/lib/academic/marks-demo-fixtures";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import type { AssessmentDetail, AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
 import type { MarksWorkspaceRole } from "@/lib/academic/marks-ui";
@@ -125,6 +127,12 @@ function resolveMarksRole(roles: RoleCode[]): MarksWorkspaceRole | null {
 
 export async function loadMarksWorkspaceModalAction(assessmentId: string) {
   try {
+    if (isLocalDemoRecordId(assessmentId) || isMarksDemoId(assessmentId)) {
+      return {
+        ok: false as const,
+        message: "Demo rows are display-only. Marks mutations are blocked in local preview.",
+      };
+    }
     const session = await requireActiveUser();
     const role = resolveMarksRole(session.roles);
     if (!role) {

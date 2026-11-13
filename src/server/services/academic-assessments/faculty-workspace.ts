@@ -19,6 +19,7 @@ import {
   type AssessmentCalendarMode,
   type AssessmentOpsView,
 } from "@/lib/academic/assessment-calendar";
+import type { AcademicAssessmentQuestion } from "@/lib/academic/assessment-questions";
 import type {
   AssessmentDetailResult,
   AssessmentListResult,
@@ -35,6 +36,7 @@ import { AppError, isAppError } from "@/lib/errors/app-error";
 import { civilTodayInTimeZone } from "@/lib/timetable/day-of-week";
 import type { SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { listAcademicAssessmentQuestions } from "@/server/services/academic-assessments/questions";
 import { getFacultyAssessmentService } from "@/server/services/academic-assessments/service";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
@@ -203,6 +205,7 @@ export type FacultyAssessmentDetailPageData = {
   access: FacultyAssessmentAccess | null;
   detail: AssessmentDetailResult;
   timeZone: string | null;
+  questions: AcademicAssessmentQuestion[];
 };
 
 export async function loadFacultyAssessmentDetailPage(
@@ -215,6 +218,7 @@ export async function loadFacultyAssessmentDetailPage(
     access: null,
     detail: { persistence: "UNAVAILABLE", assessment: null },
     timeZone: null,
+    questions: [],
   };
   if (!data.configured) return data;
   try {
@@ -228,6 +232,13 @@ export async function loadFacultyAssessmentDetailPage(
       findFacultyAssignmentForScope(access.assignments, detail.assessment) !== null;
     // An assessment outside the caller's assignments is reported exactly like a missing one.
     data.detail = covered ? detail : { persistence: detail.persistence, assessment: null };
+    if (data.detail.assessment?.status === "DRAFT") {
+      try {
+        data.questions = await listAcademicAssessmentQuestions(id);
+      } catch {
+        data.questions = [];
+      }
+    }
   } catch (error) {
     data.loadError = safeMessage(error, "This assessment could not be loaded.");
   }

@@ -32,6 +32,11 @@ function blockColor(subjectName: string) {
   return palette[hash % palette.length];
 }
 
+export type CalendarOccurrence = EffectiveOccurrence & {
+  /** Client-only pending allocation awaiting Assign Timetable. */
+  pending?: boolean;
+};
+
 export function WeekCalendarGrid({
   occurrences,
   weekStart,
@@ -40,7 +45,7 @@ export function WeekCalendarGrid({
   onClassClick,
   showFaculty = true,
 }: {
-  occurrences: EffectiveOccurrence[];
+  occurrences: CalendarOccurrence[];
   weekStart: string | null;
   days?: IsoWeekday[];
   onEmptySlot?: (input: {
@@ -49,7 +54,7 @@ export function WeekCalendarGrid({
     startTime: string;
     endTime: string;
   }) => void;
-  onClassClick?: (occurrence: EffectiveOccurrence) => void;
+  onClassClick?: (occurrence: CalendarOccurrence) => void;
   showFaculty?: boolean;
 }) {
   const range = useMemo(
@@ -63,7 +68,7 @@ export function WeekCalendarGrid({
   const gridHeight = labels.length * PX_PER_PERIOD;
 
   const byWeekday = useMemo(() => {
-    const map = new Map<IsoWeekday, EffectiveOccurrence[]>();
+    const map = new Map<IsoWeekday, CalendarOccurrence[]>();
     for (const day of days) map.set(day, []);
     for (const row of occurrences) {
       const weekday = isoWeekdayFromCivilDate(row.date);
@@ -135,7 +140,11 @@ export function WeekCalendarGrid({
               style={{ height: gridHeight }}
               role={onEmptySlot ? "button" : undefined}
               tabIndex={onEmptySlot ? 0 : undefined}
-              aria-label={onEmptySlot ? `Add class on ${ISO_WEEKDAY_LABELS[day]}` : undefined}
+              aria-label={
+                onEmptySlot
+                  ? `Empty timetable slot on ${ISO_WEEKDAY_LABELS[day]}. Activate to assign a class.`
+                  : undefined
+              }
               onClick={(event) => {
                 if (!onEmptySlot || !date) return;
                 const rect = event.currentTarget.getBoundingClientRect();
@@ -178,11 +187,17 @@ export function WeekCalendarGrid({
                 const top = ((start - range.startMinutes) / PERIOD_MINUTES) * PX_PER_PERIOD;
                 const height = Math.max(28, ((end - start) / PERIOD_MINUTES) * PX_PER_PERIOD - 4);
                 const cancelled = row.status === "CANCELLED";
+                const pending = Boolean(row.pending);
                 return (
                   <button
                     key={`${row.entryId}-${row.date}`}
                     type="button"
-                    className={`absolute left-1 right-1 cursor-pointer overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${blockColor(row.subjectName)} ${cancelled ? "opacity-60 line-through" : ""}`}
+                    data-pending={pending ? "true" : undefined}
+                    className={`absolute left-1 right-1 cursor-pointer overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${
+                      pending
+                        ? "border-amber-400 bg-amber-50 text-amber-950"
+                        : blockColor(row.subjectName)
+                    } ${cancelled ? "opacity-60 line-through" : ""}`}
                     style={{ top, height }}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -192,6 +207,7 @@ export function WeekCalendarGrid({
                     <p className="font-semibold leading-tight">{row.subjectName}</p>
                     <p className="leading-tight opacity-90">
                       {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)}
+                      {pending ? " · Pending" : ""}
                     </p>
                     {showFaculty ? (
                       <p className="leading-tight opacity-80">{row.facultyName}</p>
