@@ -20,6 +20,7 @@ import {
   saveAcademicAssessmentQuestionsAction,
   type AcademicAssessmentQuestionsActionResult,
 } from "@/server/actions/academic-assessment-questions";
+import { AssessmentQuestionSources } from "@/components/academic-assessments/assessment-question-sources";
 
 function blankQuestion(index: number): AcademicAssessmentQuestion {
   return {
@@ -151,6 +152,16 @@ export function AcademicQuestionBuilder({
           {error}
         </p>
       ) : null}
+
+      <AssessmentQuestionSources
+        assessmentId={assessmentId}
+        canManage={canManage}
+        onImport={(imported) => {
+          setQuestions(imported.length > 0 ? imported : [blankQuestion(0)]);
+          setMessage(`${imported.length} questions imported into the builder. Save the question bank to keep them.`);
+          setError(null);
+        }}
+      />
 
       <div className="space-y-3">
         {questions.map((question, index) => (

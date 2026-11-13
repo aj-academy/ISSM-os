@@ -43,9 +43,10 @@ test.describe("Academics workflow localhost acceptance", () => {
     await expect(viewToolbar.getByRole("button", { name: "Week", exact: true })).toBeVisible();
     await expect(viewToolbar.getByRole("button", { name: "Month", exact: true })).toBeVisible();
     await expect(viewToolbar.getByRole("button", { name: "Calendar", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Today", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Next", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clear", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Previous", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Today", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Next", exact: true })).toHaveCount(0);
     await expect(page.locator('[data-action="ASSIGN_TIMETABLE"]')).toBeVisible();
     await expect(page.locator('[data-action="ASSIGN_TIMETABLE"]')).toBeDisabled();
     await expect(page.getByText("Click to assign")).toHaveCount(0);
@@ -114,6 +115,7 @@ test.describe("Academics workflow localhost acceptance", () => {
     await expect(page.getByRole("heading", { name: /Assessment Center|Assessments/i })).toBeVisible({
       timeout: 60_000,
     });
+    await expect(page.getByRole("tablist", { name: "Assessment category" })).toHaveCount(0);
     const create = page.getByRole("link", { name: /Create Assessment/i });
     await expect(create).toBeVisible();
     await create.click();

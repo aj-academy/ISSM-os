@@ -178,21 +178,6 @@ export function AssessmentListView({
             ) : null}
           </div>
         </div>
-        <div
-          className="flex flex-wrap gap-2"
-          role="tablist"
-          aria-label="Assessment category"
-        >
-          <span className="rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground">
-            Academic
-          </span>
-          <Link
-            href="/placements/dashboard"
-            className="rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
-          >
-            Placement
-          </Link>
-        </div>
       </header>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
@@ -445,8 +430,8 @@ export function AssessmentDetailView({
             </>
           ) : (
             <p className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-[13px]">
-              Build the native question bank for this draft, save, then return to schedule details when
-              ready.
+            Build questions for this draft: upload Excel/CSV, attach a PDF paper, add a Google Form, or use the
+            native builder. Save the question bank before scheduling.
             </p>
           )}
           {showBuilder ? (

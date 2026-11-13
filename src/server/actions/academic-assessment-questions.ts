@@ -15,7 +15,9 @@ import { logger } from "@/lib/logger/logger";
 import {
   listAcademicAssessmentQuestions,
   saveAcademicAssessmentQuestions,
+  saveLocalDemoAssessmentDelivery,
 } from "@/server/services/academic-assessments/questions";
+import { validateGoogleFormsUrl } from "@/lib/academic/assessment-question-import";
 
 export type AcademicAssessmentQuestionsActionResult =
   | { ok: true; message: string; questions: AcademicAssessmentQuestion[]; id?: string }
@@ -76,5 +78,35 @@ export async function saveAcademicAssessmentQuestionsAction(
     return { ok: true, message: "Questions saved.", questions: saved, id: assessmentId };
   } catch (error) {
     return fromThrown(error);
+  }
+}
+
+export async function saveAcademicAssessmentDeliveryAction(input: {
+  assessmentId: string;
+  googleFormUrl?: string;
+  pdfFileName?: string;
+}): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  try {
+    let googleFormUrl: string | null = null;
+    if (input.googleFormUrl?.trim()) {
+      const checked = validateGoogleFormsUrl(input.googleFormUrl);
+      if (!checked.ok) return { ok: false, message: checked.message };
+      googleFormUrl = checked.url;
+    }
+    const pdfFileName = input.pdfFileName?.trim() || null;
+    if (pdfFileName && !pdfFileName.toLowerCase().endsWith(".pdf")) {
+      return { ok: false, message: "Question papers must be PDF files." };
+    }
+    await saveLocalDemoAssessmentDelivery(input.assessmentId, { googleFormUrl, pdfFileName });
+    revalidateQuestionPaths(input.assessmentId);
+    return {
+      ok: true,
+      message: googleFormUrl
+        ? "Google Form link saved for local preview. Opening it is not a completed attempt."
+        : "PDF paper reference saved for local preview. PDFs are not auto-graded.",
+    };
+  } catch (error) {
+    const failed = fromThrown(error);
+    return { ok: false, message: failed.message };
   }
 }

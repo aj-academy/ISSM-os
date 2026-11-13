@@ -21,6 +21,11 @@ import { getAcademicAssessmentService } from "@/server/services/academic-assessm
 const LOCAL_DEMO_DIR = path.join(process.cwd(), "data", "local-demo");
 const LOCAL_DEMO_FILE = path.join(LOCAL_DEMO_DIR, "academic-assessment-questions.json");
 
+type LocalDemoDelivery = {
+  googleFormUrl?: string | null;
+  pdfFileName?: string | null;
+};
+
 type LocalDemoStore = {
   byAssessmentId: Record<
     string,
@@ -28,6 +33,7 @@ type LocalDemoStore = {
       institutionId: string;
       questions: AcademicAssessmentQuestion[];
       updatedAt: string;
+      delivery?: LocalDemoDelivery;
     }
   >;
 };
@@ -211,8 +217,39 @@ export async function saveAcademicAssessmentQuestions(
   store.byAssessmentId[assessmentId] = {
     institutionId,
     questions: ready,
+    delivery: store.byAssessmentId[assessmentId]?.delivery,
     updatedAt: new Date().toISOString(),
   };
   await writeLocalDemoStore(store);
   return ready;
+}
+
+/** Local-preview only. Never writes Supabase. Google Forms clicks are not scores. */
+export async function saveLocalDemoAssessmentDelivery(
+  assessmentId: string,
+  delivery: LocalDemoDelivery,
+) {
+  if (!isLocalDemoPreviewEnabled()) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Google Forms and PDF paper references are kept in local preview only. This database has no delivery columns yet.",
+    );
+  }
+  const { institutionId } = await authorizeAssessmentAccess(assessmentId, "UPDATE_DRAFT");
+  const store = await readLocalDemoStore();
+  const current = store.byAssessmentId[assessmentId];
+  store.byAssessmentId[assessmentId] = {
+    institutionId,
+    questions: current?.institutionId === institutionId ? current.questions : [],
+    delivery,
+    updatedAt: new Date().toISOString(),
+  };
+  await writeLocalDemoStore(store);
+  return delivery;
+}
+
+export async function readLocalDemoAssessmentDelivery(assessmentId: string) {
+  if (!isLocalDemoPreviewEnabled()) return null;
+  const store = await readLocalDemoStore();
+  return store.byAssessmentId[assessmentId]?.delivery ?? null;
 }
