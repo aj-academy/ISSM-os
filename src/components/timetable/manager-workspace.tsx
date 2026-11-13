@@ -357,19 +357,6 @@ export function TimetableManagerWorkspace({
     );
   }
 
-  function clearContext() {
-    if (
-      !confirmDiscardPending("Clearing the academic context discards pending allocations. Continue?")
-    ) {
-      return;
-    }
-    clearPending();
-    setDraftProgrammeId("");
-    setDraftAcademicYearId("");
-    setDraftSectionId("");
-    navigate(buildHref({ programmeId: "", academicYearId: "", sectionId: "", week: weekStart, view }));
-  }
-
   async function openHistory(entryId: string) {
     setHistoryOpen(true);
     setHistoryError(null);
@@ -569,15 +556,6 @@ export function TimetableManagerWorkspace({
                     ))}
                   </select>
                 </label>
-                <Button
-                  type="button"
-                  size="compact"
-                  variant="outline"
-                  disabled={pendingNav}
-                  onClick={clearContext}
-                >
-                  Clear
-                </Button>
               </>
             )}
             <div className="flex flex-wrap gap-1" role="toolbar" aria-label="Timetable view">
@@ -605,44 +583,6 @@ export function TimetableManagerWorkspace({
                   </Button>
                 );
               })}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                onClick={() =>
-                  navigate(
-                    buildHref({
-                      week: shiftWeek(weekStart, view === "month" ? -28 : -7),
-                    }),
-                  )
-                }
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                onClick={() => navigate(buildHref({ week: shiftWeek(null, 0) }))}
-              >
-                Today
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                onClick={() =>
-                  navigate(
-                    buildHref({
-                      week: shiftWeek(weekStart, view === "month" ? 28 : 7),
-                    }),
-                  )
-                }
-              >
-                Next
-              </Button>
             </div>
           </div>
 
