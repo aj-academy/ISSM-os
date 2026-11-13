@@ -20,6 +20,7 @@ export type MarksHubSheetRow = {
   sectionLabel: string;
   subjectLabel: string;
   assessmentTitle: string;
+  assessmentType: string;
   assessmentId: string;
   facultyLabel: string;
   marksObtained: number | null;
@@ -58,8 +59,8 @@ export function buildMarksDemoBoardRows(): MarksDemoBoardRow[] {
       programmeLabel: mba ? "MBA" : "PGPM",
       sectionLabel: mba ? "A" : "P1",
       subjectLabel: mba ? "Financial Accounting" : "Strategic Leadership",
-      assessmentTitle: mba ? "Internal Test 1" : "Module Quiz 2",
-      assessmentType: mba ? "INTERNAL_TEST" : "QUIZ",
+      assessmentTitle: mba ? "Monthly Test 1" : "PGPM Examination",
+      assessmentType: mba ? "INTERNAL_TEST" : "INTERNAL_TEST",
       facultyName: mba ? "Dr. Anita Bose" : "Prof. David Chen",
       marksObtained: !present ? null : !evaluated ? null : 55 + ((i * 7) % 40),
       maximumMarks: 100,
@@ -78,8 +79,8 @@ export function buildMarksDemoBoardRows(): MarksDemoBoardRow[] {
       programmeLabel: "MBA",
       sectionLabel: "B",
       subjectLabel: "Marketing Management",
-      assessmentTitle: "Assignment 1",
-      assessmentType: "ASSIGNMENT",
+      assessmentTitle: "MBA Semester Examination",
+      assessmentType: "PROJECT",
       facultyName: "Dr. Anita Bose",
       marksObtained: null,
       maximumMarks: 50,
@@ -181,8 +182,9 @@ export const MARKS_DEMO_FIXTURES: MarksHubSheetRow[] = buildMarksDemoBoardRows()
   programmeLabel: row.programmeLabel,
   sectionLabel: row.sectionLabel,
   subjectLabel: row.subjectLabel,
-  assessmentTitle: row.assessmentTitle,
-  assessmentId: `${MARKS_DEMO_ID_PREFIX}asmt-${row.assessmentType}`,
+    assessmentTitle: row.assessmentTitle,
+    assessmentType: row.assessmentType,
+    assessmentId: `${MARKS_DEMO_ID_PREFIX}asmt-${row.assessmentType}`,
   facultyLabel: row.facultyName,
   marksObtained: row.marksObtained,
   maximumMarks: row.maximumMarks,

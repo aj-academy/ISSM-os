@@ -11,6 +11,7 @@ import { marksReportsPath } from "@/lib/academic/marks-reports";
 import {
   filterMarksByBucket,
   marksBasePathForRole,
+  marksRowMatchesCategory,
   type MarksBucket,
   type MarksEligibleAssessmentRow,
   type MarksWorkspaceRole,
@@ -34,6 +35,7 @@ export function MarksHubView({
   demoPreview = false,
   configured,
   loadError,
+  liveLoadNotice = null,
   bucket,
 }: {
   role: MarksWorkspaceRole;
@@ -42,31 +44,39 @@ export function MarksHubView({
   demoPreview?: boolean;
   configured: boolean;
   loadError: string | null;
+  liveLoadNotice?: string | null;
   bucket?: MarksBucket | null;
 }) {
   const basePath = marksBasePathForRole(role);
+  const [category, setCategory] = useState<MarksBucket>(bucket ?? "internal");
   const [programme, setProgramme] = useState(ALL);
   const [section, setSection] = useState(ALL);
   const [subject, setSubject] = useState(ALL);
   const [faculty, setFaculty] = useState(ALL);
   const [assessment, setAssessment] = useState(ALL);
   const [status, setStatus] = useState(ALL);
-  const [showAssessmentWorkflow, setShowAssessmentWorkflow] = useState(Boolean(bucket));
+  const [showAssessmentWorkflow, setShowAssessmentWorkflow] = useState(false);
+  const [selected, setSelected] = useState<MarksHubSheetRow | null>(null);
+
+  const categoryRows = useMemo(
+    () => sheetRows.filter((row) => marksRowMatchesCategory(row, category)),
+    [category, sheetRows],
+  );
 
   const filterOptions = useMemo(
     () => ({
-      programmes: uniqueSorted(sheetRows.map((r) => r.programmeLabel)),
-      sections: uniqueSorted(sheetRows.map((r) => r.sectionLabel)),
-      subjects: uniqueSorted(sheetRows.map((r) => r.subjectLabel)),
-      faculty: uniqueSorted(sheetRows.map((r) => r.facultyLabel)),
-      assessments: uniqueSorted(sheetRows.map((r) => r.assessmentTitle)),
-      statuses: uniqueSorted(sheetRows.map((r) => r.entryStatus)),
+      programmes: uniqueSorted(categoryRows.map((r) => r.programmeLabel)),
+      sections: uniqueSorted(categoryRows.map((r) => r.sectionLabel)),
+      subjects: uniqueSorted(categoryRows.map((r) => r.subjectLabel)),
+      faculty: uniqueSorted(categoryRows.map((r) => r.facultyLabel)),
+      assessments: uniqueSorted(categoryRows.map((r) => r.assessmentTitle)),
+      statuses: uniqueSorted(categoryRows.map((r) => r.entryStatus)),
     }),
-    [sheetRows],
+    [categoryRows],
   );
 
   const filteredRows = useMemo(() => {
-    return sheetRows.filter((row) => {
+    return categoryRows.filter((row) => {
       if (programme !== ALL && row.programmeLabel !== programme) return false;
       if (section !== ALL && row.sectionLabel !== section) return false;
       if (subject !== ALL && row.subjectLabel !== subject) return false;
@@ -75,7 +85,7 @@ export function MarksHubView({
       if (status !== ALL && row.entryStatus !== status) return false;
       return true;
     });
-  }, [sheetRows, programme, section, subject, faculty, assessment, status]);
+  }, [categoryRows, programme, section, subject, faculty, assessment, status]);
 
   const columns = useMemo<IssmDataTableColumn<MarksHubSheetRow>[]>(
     () => [
@@ -103,12 +113,13 @@ export function MarksHubView({
         sortable: true,
         getValue: (r) => ACADEMIC_MARK_ENTRY_STATUS_LABELS[r.entryStatus] ?? r.entryStatus,
       },
+      { key: "view", label: "", getValue: () => "" },
     ],
     [],
   );
 
-  if (showAssessmentWorkflow || bucket) {
-    const active = bucket && ["internal", "pgpm", "assessment"].includes(bucket) ? bucket : null;
+  if (showAssessmentWorkflow) {
+    const active = bucket && ["internal", "pgpm", "mba"].includes(bucket) ? bucket : null;
     const filtered = active ? filterMarksByBucket(items, active) : items;
     return (
       <div className="space-y-4">
@@ -139,23 +150,36 @@ export function MarksHubView({
         <div>
           <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Marks</h1>
           <p className="text-[13px] text-[var(--issm-muted)]">
-            Student marks across programmes, subjects and assessments. Filter to find a class or
-            entry status quickly.
+            Physical examination marks entered by faculty. Online assessments stay in Assessment Center.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="compact" variant="outline">
-            <Link href={marksReportsPath(role)}>Reports</Link>
-          </Button>
+        <Button asChild size="compact" variant="outline">
+          <Link href={marksReportsPath(role)}>Reports</Link>
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Marks category">
+        {(
+          [
+            ["internal", "Internal"],
+            ["pgpm", "PGPM"],
+            ["mba", "MBA"],
+          ] as const
+        ).map(([id, label]) => (
           <Button
+            key={id}
             type="button"
             size="compact"
-            variant="outline"
-            onClick={() => setShowAssessmentWorkflow(true)}
+            variant={category === id ? "default" : "outline"}
+            aria-pressed={category === id}
+            onClick={() => {
+              setCategory(id);
+              setSelected(null);
+            }}
           >
-            Assessment workflow
+            {label}
           </Button>
-        </div>
+        ))}
       </div>
 
       {demoPreview ? (
@@ -165,6 +189,16 @@ export function MarksHubView({
           className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-950"
         >
           {LOCAL_DEMO_BANNER}
+        </div>
+      ) : null}
+
+      {liveLoadNotice ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive"
+        >
+          Live marks could not be loaded: {liveLoadNotice} The table below is local preview only and
+          was not saved.
         </div>
       ) : null}
 
@@ -185,7 +219,7 @@ export function MarksHubView({
               ["Section", section, setSection, filterOptions.sections],
               ["Subject", subject, setSubject, filterOptions.subjects],
               ["Faculty", faculty, setFaculty, filterOptions.faculty],
-              ["Assessment", assessment, setAssessment, filterOptions.assessments],
+              ["Examination", assessment, setAssessment, filterOptions.assessments],
               ["Status", status, setStatus, filterOptions.statuses],
             ] as const
           ).map(([label, value, onChange, options]) => (
@@ -255,9 +289,37 @@ export function MarksHubView({
                   {ACADEMIC_MARK_ENTRY_STATUS_LABELS[row.entryStatus]}
                 </span>
               </td>
+              <td className="px-3 py-2">
+                <Button type="button" size="compact" variant="outline" onClick={() => setSelected(row)}>
+                  View
+                </Button>
+              </td>
             </>
           )}
         />
+      ) : null}
+
+      {selected ? (
+        <div className="rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]" data-marks-detail="true">
+          <p className="font-semibold">{selected.studentName}</p>
+          <p>
+            {selected.registerNumber} · {selected.programmeLabel} · Section {selected.sectionLabel}
+          </p>
+          <p>
+            {selected.assessmentTitle} · {selected.subjectLabel} · {selected.facultyLabel}
+          </p>
+          <p>
+            Marks {selected.marksObtained == null ? "not entered" : selected.marksObtained} /{" "}
+            {selected.maximumMarks} · {ACADEMIC_MARK_ENTRY_STATUS_LABELS[selected.entryStatus]}
+          </p>
+          <p className="text-[12px] text-[var(--issm-muted)]">
+            {selected.entryStatus === "ABSENT"
+              ? "Absent is not a score of zero."
+              : selected.marksObtained == null
+                ? "Unentered marks stay blank."
+                : "Recorded from the faculty marks row."}
+          </p>
+        </div>
       ) : null}
 
       {!demoPreview && items.length > 0 ? (

@@ -49,6 +49,7 @@ function toHubSheetRows(rows: MarksReportSheetRow[]): MarksHubSheetRow[] {
     sectionLabel: row.sectionLabel,
     subjectLabel: row.subjectLabel,
     assessmentTitle: row.assessmentTitle,
+    assessmentType: row.assessmentType,
     assessmentId: row.assessmentId,
     facultyLabel: "—",
     marksObtained: row.marksObtained,
@@ -64,6 +65,8 @@ export type MarksListPageData = {
   items: MarksEligibleAssessmentRow[];
   sheetRows: MarksHubSheetRow[];
   demoPreview: boolean;
+  /** Live query failed; local preview is shown and is not a successful fetch. */
+  liveLoadNotice: string | null;
   role: MarksWorkspaceRole;
 };
 
@@ -77,6 +80,7 @@ export async function loadMarksListPage(
     items: [],
     sheetRows: [],
     demoPreview: false,
+    liveLoadNotice: null,
     role,
   };
 
@@ -89,7 +93,12 @@ export async function loadMarksListPage(
       data.items = items;
       data.sheetRows = toHubSheetRows(sheetRows);
     } catch (error) {
-      data.loadError = safeMessage(error, "Marks assessments could not be loaded.");
+      const message = safeMessage(error, "Marks assessments could not be loaded.");
+      if (!isLocalDemoPreviewEnabled()) {
+        data.loadError = message;
+      } else {
+        data.liveLoadNotice = message;
+      }
     }
   }
 
@@ -101,7 +110,6 @@ export async function loadMarksListPage(
     data.sheetRows = MARKS_DEMO_FIXTURES;
     data.items = buildMarksDemoEligibleAssessments();
     data.demoPreview = true;
-    // Allow the hub table to render even when Supabase is not configured locally.
     data.configured = true;
   }
 

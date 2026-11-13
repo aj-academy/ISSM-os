@@ -132,12 +132,20 @@ test.describe("Academics workflow localhost acceptance", () => {
     });
     await page.goto("/academics/admin/marks");
     await expect(page.getByRole("heading", { name: "Marks" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("tablist", { name: "Marks category" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Internal" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "PGPM" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "MBA" })).toBeVisible();
     const demo = page.getByText(/Demo Data — Local Preview Only/i);
     if ((await demo.count()) > 0) {
       await expect(demo.first()).toBeVisible();
       await expect(page.getByText(/DEMO25/i).first()).toBeVisible();
+      await page.getByRole("button", { name: "PGPM" }).click();
+      await expect(page.getByText(/PGPM/i).first()).toBeVisible();
+      await page.getByRole("button", { name: "MBA" }).click();
+      await expect(page.getByText(/MBA/i).first()).toBeVisible();
     } else {
-      await expect(page.getByText(/assessment/i).first()).toBeVisible();
+      await expect(page.getByRole("tablist", { name: "Marks category" })).toBeVisible();
     }
     await assertNoOverflow(page);
   });

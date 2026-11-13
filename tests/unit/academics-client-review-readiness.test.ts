@@ -37,11 +37,12 @@ describe("Academics client-review readiness", () => {
     expect(specializationHelperText(false)).toContain("Semesters 1–2");
   });
 
-  it("marks hub exposes Internal / PGPM / Assessment buckets", () => {
+  it("marks hub exposes Internal / PGPM / MBA physical exam categories", () => {
     const hub = read("src/components/academic-marks/marks-hub-view.tsx");
-    expect(hub).toContain("Internal Marks");
-    expect(hub).toContain("PGPM Marks");
-    expect(hub).toContain("Assessment Marks");
+    expect(hub).toContain("Internal");
+    expect(hub).toContain("PGPM");
+    expect(hub).toContain("MBA");
+    expect(hub).toContain('aria-label="Marks category"');
     expect(
       marksBucketForRow({
         assessmentType: "INTERNAL_TEST",
@@ -61,8 +62,8 @@ describe("Academics client-review readiness", () => {
         [
           {
             id: "1",
-            title: "Quiz",
-            assessmentType: "QUIZ",
+            title: "MBA Semester Examination",
+            assessmentType: "PROJECT",
             subjectLabel: "S",
             sectionLabel: "A",
             programmeLabel: "MBA",
@@ -75,7 +76,7 @@ describe("Academics client-review readiness", () => {
             resultsPublishedAt: null,
           },
         ],
-        "assessment",
+        "mba",
       ),
     ).toHaveLength(1);
   });
