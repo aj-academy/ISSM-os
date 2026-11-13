@@ -83,7 +83,7 @@ describe("auth error routing", () => {
     expect(decision).toEqual({
       kind: "redirect",
       path: "/admissions/admin",
-      reason: "primary-authorized-module",
+      reason: "preferred-module",
     });
     expect(decision.kind === "redirect" ? decision.path : "").not.toBe("/");
   });

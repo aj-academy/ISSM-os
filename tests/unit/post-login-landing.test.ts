@@ -70,13 +70,13 @@ describe("decidePostLoginLanding", () => {
     });
   });
 
-  it("CASE D — multi-module opens the catalog-order workspace, never the retired chooser", () => {
+  it("CASE D — multi-module uses Academics before Admissions and Placements", () => {
     const decision = decidePostLoginLanding({
       isGlobalSuperAdmin: false,
       authorizedModules: ["ACADEMICS", "PLACEMENTS"],
       destinations: [
-        destinationForModuleRole("ACADEMICS", "MODULE_ADMIN"),
         destinationForModuleRole("PLACEMENTS", "PLACEMENT_COORDINATOR"),
+        destinationForModuleRole("ACADEMICS", "MODULE_ADMIN"),
       ],
       nextPath: null,
       entryModule: "SMART",
@@ -84,8 +84,9 @@ describe("decidePostLoginLanding", () => {
     expect(decision).toEqual({
       kind: "redirect",
       path: "/academics/admin",
-      reason: "primary-authorized-module",
+      reason: "preferred-module",
     });
+    expect(decision.kind === "redirect" ? decision.path : "").not.toBe("/");
   });
 
   it("CASE G — no assignments → access-pending", () => {
