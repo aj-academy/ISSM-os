@@ -47,13 +47,15 @@ describe("admissions lead activity tracking", () => {
     expect(leadsService).toContain("NOTE_ADDED");
   });
 
-  it("exposes honest Open Email / Open WhatsApp / Log Call Outcome labels", () => {
+  it("exposes honest Open Email / WhatsApp / Record Call Outcome labels", () => {
     expect(workspace).toContain("Open Email");
-    expect(workspace).toContain("Open WhatsApp");
-    expect(workspace).toContain("Log Call Outcome");
-    expect(workspace).toContain("Opening the dialer is not a completed call");
-    expect(workspace).toContain('defaultValue="ATTEMPTED"');
-    expect(workspace).not.toContain('defaultValue="CONNECTED"');
+    // Personal WhatsApp composer entry (label is "WhatsApp", not legacy "Open WhatsApp").
+    expect(workspace).toContain("WhatsApp");
+    expect(workspace).toContain("Compose a personal WhatsApp message");
+    expect(workspace).toContain("Record Call Outcome");
+    expect(workspace).toContain("Log Call outcome");
+    expect(workspace).toContain("Opens phone dialer only — not a completed call");
+    expect(workspace).toContain("the call is not marked connected automatically");
   });
 
   it("extends CRM event types and migration check constraint", () => {

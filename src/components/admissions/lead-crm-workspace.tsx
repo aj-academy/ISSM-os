@@ -420,13 +420,22 @@ function MetaItem({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Key/value row for Contact + Lead details.
+ * Mobile (<=640px): stacked label above value, left-aligned, wrap long emails/IDs.
+ * Desktop: two-column label | value.
+ * Inline overflowWrap beats prior flex+truncate clipping on long tokens.
+ */
 function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-1.5 text-sm">
-      <dt className="m-0 shrink-0 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+    <div className="flex min-w-0 max-w-full flex-col items-stretch gap-0.5 py-2 text-sm sm:flex-row sm:items-start sm:gap-4 sm:py-1.5">
+      <dt className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:w-28 sm:shrink-0 sm:pt-0.5 sm:text-xs">
         {label}
       </dt>
-      <dd className="m-0 min-w-0 break-words text-right font-medium text-[var(--issm-ink)]">
+      <dd
+        className="m-0 min-w-0 flex-1 text-left font-medium text-[var(--issm-ink)] sm:text-right [&_a]:inline [&_a]:max-w-full"
+        style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+      >
         {value}
       </dd>
     </div>
@@ -2335,7 +2344,7 @@ export function LeadCrmWorkspace({
           </h2>
 
           <AdmissionsSectionCard title="Contact">
-            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+            <dl className="m-0 min-w-0 max-w-full divide-y divide-[var(--issm-line)]">
               <InfoRow
                 label="Mobile"
                 value={
@@ -2361,7 +2370,7 @@ export function LeadCrmWorkspace({
           </AdmissionsSectionCard>
 
           <AdmissionsSectionCard title="Lead details">
-            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+            <dl className="m-0 min-w-0 max-w-full divide-y divide-[var(--issm-line)]">
               <InfoRow label="Programme" value={programmeLabel} />
               <InfoRow label="Offering" value={lead.offering_label ?? "—"} />
               <InfoRow
