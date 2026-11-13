@@ -46,12 +46,21 @@ const navigationFiltersPerfPreview =
   vercelEnv === "preview" &&
   ref === "perf/issm-navigation-filters-20261113";
 
+/**
+ * Temporary: Phase 4 performance integration rehearsal Preview only.
+ * Stack tip (#345) and phase2 heads stay ignored; this branch is main + full stack.
+ */
+const performanceIntegrationPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/issm-performance-integration-phase4-20261113";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
     securityPreview ||
     authEmailReliabilityPreview ||
-    navigationFiltersPerfPreview
+    navigationFiltersPerfPreview ||
+    performanceIntegrationPreview
     ? 1
     : 0,
 );

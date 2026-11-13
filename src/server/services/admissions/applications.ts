@@ -752,8 +752,8 @@ export async function listApplications(
     mapApplicationRow(row),
   );
 
-  // Default list path: return the page immediately. Journey satellite fan-out
-  // (~15 PostgREST reads) is deferred to enrichApplicationsJourneyAction.
+  // Deferred enrichment: default list path returns the page immediately.
+  // Journey satellite fan-out (~15 PostgREST reads) runs via enrichApplicationsJourneyAction.
   return {
     rows: withDeferredJourney(mapped),
     total: count ?? 0,

@@ -233,3 +233,44 @@ test("near-miss navigation filters perf refs stay skipped", () => {
     0,
   );
 });
+
+test("performance integration phase4 preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-performance-integration-phase4-20261113",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-performance-integration-phase4-20261113",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-performance-integration-phase4-20261113",
+    }),
+    0,
+  );
+});
+
+test("near-miss performance integration phase4 refs stay skipped", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-performance-integration-phase4-20261113-extra",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-performance-integration-phase4",
+    }),
+    0,
+  );
+});
