@@ -63,4 +63,18 @@ describe("lead profile call outcome and follow-up sync", () => {
     expect(workspace).toContain("[overflow-wrap:anywhere]");
     expect(workspace).toContain('setModal({ kind: "call" })');
   });
+
+  it("stacks Contact/Lead-details InfoRow label above value on mobile", () => {
+    const workspace = read("src/components/admissions/lead-crm-workspace.tsx");
+    expect(workspace).toContain("function InfoRow");
+    expect(workspace).toContain("flex-col items-stretch");
+    expect(workspace).toContain("sm:flex-row");
+    expect(workspace).toContain("flex-1");
+    expect(workspace).toContain("text-left");
+    expect(workspace).toContain("sm:text-right");
+    expect(workspace).toContain('overflowWrap: "anywhere"');
+    expect(workspace).not.toMatch(
+      /function InfoRow\([\s\S]*?flex items-start justify-between gap-3 py-1\.5/,
+    );
+  });
 });

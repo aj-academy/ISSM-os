@@ -370,7 +370,7 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(detail).not.toContain("Coming in CRM Operations Phase");
     expect(detail).toContain("SourceIntelligenceCard");
     expect(detail).toContain("buildSourceIntelligenceView");
-    expect(detail).toContain("Log call");
+    expect(detail).toContain("Record Call Outcome");
     expect(detail).toContain("#lead-followups");
     expect(detail).toContain("#lead-calls");
     expect(detail).toContain("#lead-convert");
