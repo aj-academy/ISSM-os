@@ -56,6 +56,10 @@ function ctxFor(userId: string, canManageLeadOps: boolean) {
     },
     canManageLeadOps,
     admissionsRole: canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR",
+  } as {
+    session: { user: { id: string; institution_id: string }; roles: string[] };
+    canManageLeadOps: boolean;
+    admissionsRole: string;
   };
 }
 
@@ -111,8 +115,9 @@ describe("counsellor lead access helpers", () => {
       isCounsellorLeadScoped,
     } = await import("@/server/services/admissions/lead-access");
 
-    const counsellor = ctxFor(COUNSELLOR_A, false);
-    const manager = ctxFor(MANAGER, true);
+    type ScopeCtx = Parameters<typeof canAccessAssignedLead>[0];
+    const counsellor = ctxFor(COUNSELLOR_A, false) as unknown as ScopeCtx;
+    const manager = ctxFor(MANAGER, true) as unknown as ScopeCtx;
 
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_A)).toBe(true);
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_B)).toBe(false);

@@ -363,12 +363,12 @@ export function AdmissionsLeadsWorkspace({
 
   const quickQueues = useMemo(() => {
     const allLabel = canManageLeadOps ? "All" : "My Assigned Leads";
-    const entries = [
-      { key: "ALL" as const, label: allLabel },
-      { key: "MY" as const, label: "My Leads" },
+    const entries: Array<{ key: "ALL" | "MY" | "UNASSIGNED"; label: string }> = [
+      { key: "ALL", label: allLabel },
+      { key: "MY", label: "My Leads" },
     ];
     if (canManageLeadOps) {
-      entries.push({ key: "UNASSIGNED" as const, label: "Unassigned" });
+      entries.push({ key: "UNASSIGNED", label: "Unassigned" });
     }
     return entries;
   }, [canManageLeadOps]);

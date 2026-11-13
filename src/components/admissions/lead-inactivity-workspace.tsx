@@ -88,10 +88,16 @@ export function LeadInactivityWorkspace({
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  function hrefFor(patch: Record<string, string | number | null | undefined>) {
+  function hrefFor(patch: {
+    days?: number;
+    counsellorUserId?: string | null;
+    page?: number;
+    pageSize?: number;
+  }) {
     const params = new URLSearchParams();
     params.set("days", String(patch.days ?? days));
-    const counsellor = patch.counsellorUserId ?? counsellorUserId;
+    const counsellor =
+      patch.counsellorUserId === undefined ? counsellorUserId : patch.counsellorUserId;
     if (counsellor) params.set("counsellorUserId", counsellor);
     params.set("page", String(patch.page ?? page));
     params.set("pageSize", String(patch.pageSize ?? pageSize));
@@ -123,7 +129,7 @@ export function LeadInactivityWorkspace({
     <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden px-3 pb-6 sm:px-0">
       <AdmissionsPageHeader
         title="Inactive assigned leads"
-        leading={<AdmissionsBackButton href="/admissions/leads" />}
+        leading={<AdmissionsBackButton fallbackHref="/admissions/leads" />}
         meta={
           <p className="m-0 text-[11px] text-[var(--issm-muted)]">
             Manual review only — nothing is auto-reassigned from this view.
@@ -173,7 +179,7 @@ export function LeadInactivityWorkspace({
           title="Workload by counsellor"
           description="Inactive lead counts for the current threshold (actionable rows only)."
         >
-          <motion className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <Link
               href={hrefFor({ counsellorUserId: null, page: 1 })}
               className={cn(
@@ -212,7 +218,7 @@ export function LeadInactivityWorkspace({
                 </Link>
               );
             })}
-          </motion>
+          </div>
         </AdmissionsSectionCard>
       ) : null}
 
