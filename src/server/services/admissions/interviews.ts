@@ -319,7 +319,7 @@ export async function listInterviews(
       applyUniversity(
         supabase
           .from("admission_interviews")
-          .select(INTERVIEW_LIST_SELECT, { count: "exact", head: true })
+          .select("id", { count: "exact", head: true })
           .eq("institution_id", institutionId),
       ),
     );

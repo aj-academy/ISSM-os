@@ -775,11 +775,18 @@ export async function getAssessmentCenterSnapshot() {
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const tests = await listMetTests();
-  const extendedAttempts = await supabase
-    .from("admission_met_attempts")
-    .select(ATTEMPT_CENTER_COLUMNS as "id, met_test_id, application_id, status, result")
-    .eq("institution_id", institutionId);
+  // Parallel catalog + attempts + marks — previously sequential (~3 round-trips).
+  const [tests, extendedAttempts, questionQuery] = await Promise.all([
+    listMetTests(),
+    supabase
+      .from("admission_met_attempts")
+      .select(ATTEMPT_CENTER_COLUMNS as "id, met_test_id, application_id, status, result")
+      .eq("institution_id", institutionId),
+    supabase
+      .from("admission_met_questions")
+      .select("test_id, marks")
+      .eq("institution_id", institutionId),
+  ]);
   const attemptQuery =
     extendedAttempts.error && isMissingColumn(extendedAttempts.error)
       ? await supabase
@@ -788,11 +795,6 @@ export async function getAssessmentCenterSnapshot() {
           .eq("institution_id", institutionId)
       : extendedAttempts;
   if (attemptQuery.error) throw new AppError("INTERNAL_ERROR");
-
-  const questionQuery = await supabase
-    .from("admission_met_questions")
-    .select("test_id, marks")
-    .eq("institution_id", institutionId);
   if (questionQuery.error) throw new AppError("INTERNAL_ERROR");
   const maxMarks = new Map<string, number>();
   for (const row of questionQuery.data ?? []) {

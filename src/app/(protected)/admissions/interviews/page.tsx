@@ -38,18 +38,18 @@ export default async function AdmissionsInterviewsPage({
 
   if (configured) {
     try {
-      universities = await listAwardingUniversities({ status: "ACTIVE" });
-    } catch {
-      universities = [];
-    }
-    try {
-      const drill = await commandCenterDrillDownForParams(params);
-      interviews = retainAllowedIds(
-        await listInterviews({
+      const [univRows, drill, interviewRows] = await Promise.all([
+        listAwardingUniversities({ status: "ACTIVE" }).catch(() => [] as typeof universities),
+        commandCenterDrillDownForParams(params),
+        listInterviews({
           mineOnly: filter === "mine",
           upcomingOnly: filter === "upcoming",
           awardingUniversityId,
         }),
+      ]);
+      universities = univRows.map((row) => ({ id: row.id, name: row.name }));
+      interviews = retainAllowedIds(
+        interviewRows,
         (row) => row.application_id,
         drill ? drill.applicationIds : null,
       );
