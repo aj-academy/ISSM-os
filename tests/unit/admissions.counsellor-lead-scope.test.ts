@@ -240,7 +240,7 @@ describe("reassignment authorization", () => {
 describe("migration + UI contracts", () => {
   it("RLS migration scopes counsellor visibility to assigned_to_user_id", () => {
     const sql = readFileSync(
-      "supabase/migrations/20261113120000_admissions_counsellor_lead_assignment_scope.sql",
+      "supabase/migrations/20261113130000_admissions_counsellor_lead_assignment_scope.sql",
       "utf8",
     );
     expect(sql).toContain("admissions_lead_row_visible");
