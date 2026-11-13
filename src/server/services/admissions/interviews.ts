@@ -430,11 +430,56 @@ export async function listInterviews(
     rows = await fetchInterviewPages((request) => request);
   }
 
+  rows = await attachInterviewerNames(supabase, institutionId, rows);
+
   if (input.upcomingOnly) {
     return rows.filter((row) => row.status === "SCHEDULED" || row.status === "IN_PROGRESS");
   }
 
   return rows;
+}
+
+async function attachInterviewerNames(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  interviews: AdmissionInterview[],
+): Promise<AdmissionInterview[]> {
+  if (interviews.length === 0) return interviews;
+  const namesByInterview = new Map<string, string[]>();
+  for (const ids of chunkIds(
+    interviews.map((row) => row.id),
+    APPLICATION_SEARCH_ID_CHUNK,
+  )) {
+    const { data, error } = await supabase
+      .from("admission_interview_panel_assignments")
+      .select(
+        `interview_id, status, users!admission_interview_panel_assignments_user_id_fkey (full_name)`,
+      )
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("interview_id", ids);
+    if (error) {
+      logger.error("Admissions interview panel name hydrate failed", {
+        code: error.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    for (const row of data ?? []) {
+      const interviewId = row.interview_id as string;
+      const user = one(
+        row.users as { full_name?: string | null } | { full_name?: string | null }[] | null,
+      );
+      const name = user?.full_name?.trim();
+      if (!name) continue;
+      const list = namesByInterview.get(interviewId) ?? [];
+      if (!list.includes(name)) list.push(name);
+      namesByInterview.set(interviewId, list);
+    }
+  }
+  return interviews.map((interview) => ({
+    ...interview,
+    interviewer_names: namesByInterview.get(interview.id) ?? [],
+  }));
 }
 
 export type AdmissionInterviewDetail = {

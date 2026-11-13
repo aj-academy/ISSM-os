@@ -58,6 +58,7 @@ export function IntegrationProviderGuide({
             "Save those three values below. ISSM stores them encrypted and does not display them after saving.",
             `In Meta, set the callback URL to ${metaUrl} and subscribe to leadgen.`,
             "Map any custom form questions, run Test, then turn the connection on.",
+            "ISSM stores Meta lead, page, form, ad, ad set, and campaign ids from the webhook and Graph response when Meta provides them. Campaign reporting and Conversions API stay off until separately approved.",
           ]}
         />
         <div className="mt-3">

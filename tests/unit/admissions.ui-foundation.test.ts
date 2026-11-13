@@ -383,7 +383,8 @@ describe("admissions UI foundation — lists and detail", () => {
     const offers = read("src/components/admissions/offers-workspace.tsx");
     const confirmed = read("src/components/admissions/confirmed-admissions-workspace.tsx");
     expect(interviews).toContain("AdmissionsDataTable");
-    expect(interviews).toContain("final_score");
+    expect(interviews).toContain("interviewer_names");
+    expect(interviews).toContain("Interviewer");
     expect(offers).toContain("AdmissionsDataTable");
     expect(offers).toContain("offer_number");
     expect(confirmed).toContain("AdmissionsDataTable");
