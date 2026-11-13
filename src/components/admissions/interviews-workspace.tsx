@@ -51,6 +51,9 @@ function interviewerLabel(interview: AdmissionInterview) {
 
 export function InterviewsWorkspace({
   interviews,
+  total = interviews.length,
+  page = 1,
+  pageSize = 50,
   filter,
   universities,
   awardingUniversityId = "",
@@ -59,6 +62,9 @@ export function InterviewsWorkspace({
   roleLabel,
 }: {
   interviews: AdmissionInterview[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
   filter: "all" | "mine" | "upcoming";
   universities?: Array<{ id: string; name: string }>;
   awardingUniversityId?: string;
@@ -67,6 +73,7 @@ export function InterviewsWorkspace({
   roleLabel: string;
 }) {
   const router = useRouter();
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const setFilter = (next: "all" | "mine" | "upcoming") => {
     const url = new URL(window.location.href);
@@ -75,6 +82,7 @@ export function InterviewsWorkspace({
     } else {
       url.searchParams.set("filter", next);
     }
+    url.searchParams.delete("page");
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   };
 
@@ -82,6 +90,14 @@ export function InterviewsWorkspace({
     const url = new URL(window.location.href);
     if (value) url.searchParams.set("awardingUniversityId", value);
     else url.searchParams.delete("awardingUniversityId");
+    url.searchParams.delete("page");
+    router.push(`${url.pathname}?${url.searchParams.toString()}`);
+  };
+
+  const setPage = (next: number) => {
+    const url = new URL(window.location.href);
+    if (next <= 1) url.searchParams.delete("page");
+    else url.searchParams.set("page", String(next));
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   };
 
@@ -267,6 +283,34 @@ export function InterviewsWorkspace({
             </tbody>
           </AdmissionsDataTable>
         )}
+        {total > pageSize ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--issm-muted)]">
+            <p className="m-0">
+              Showing {(page - 1) * pageSize + (interviews.length ? 1 : 0)}–
+              {(page - 1) * pageSize + interviews.length} of {total}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={page <= 1}
+                onClick={() => setPage(page - 1)}
+              >
+                Previous
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={page >= totalPages}
+                onClick={() => setPage(page + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </AdmissionsSectionCard>
     </div>
   );

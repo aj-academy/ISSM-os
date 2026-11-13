@@ -1,6 +1,8 @@
 import { applicationMatchesOperationalQueueUniversity } from "@/lib/admissions/operational-queue";
 
 export const INTERVIEW_LIST_BATCH_SIZE = 500;
+/** Default page size for Interviews listing (database-backed pagination). */
+export const INTERVIEW_LIST_PAGE_SIZE = 50;
 
 export type InterviewListRow = {
   id: string;
