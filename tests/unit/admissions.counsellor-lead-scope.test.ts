@@ -250,6 +250,35 @@ describe("migration + UI contracts", () => {
     expect(sql).toContain("inactivity_threshold_days");
   });
 
+  it("fail-closed RLS migration removes institution-wide else-true for non-ops readers", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261113140000_admissions_lead_visibility_fail_closed.sql",
+      "utf8",
+    );
+    expect(sql).toContain("admissions_lead_row_visible");
+    expect(sql).toContain("is_admissions_lead_ops_manager()");
+    expect(sql).toContain("p_assigned_to_user_id = auth.uid()");
+    expect(sql).not.toMatch(/\belse\s+true\b/i);
+    expect(sql).toMatch(/else\s*\(\s*p_assigned_to_user_id is not null/i);
+    expect(sql).toContain("set search_path = public");
+  });
+
+  it("COUNSELLOR staff role forces assignment scope even when canManageLeadOps is wrongly true", async () => {
+    const { canAccessAssignedLead, isCounsellorLeadScoped } = await import(
+      "@/server/services/admissions/lead-access"
+    );
+    type ScopeCtx = Parameters<typeof canAccessAssignedLead>[0];
+    const misTagged = {
+      ...ctxFor(COUNSELLOR_A, true),
+      admissionsRole: "COUNSELLOR",
+      canManageLeadOps: true,
+    } as unknown as ScopeCtx;
+    expect(isCounsellorLeadScoped(misTagged)).toBe(true);
+    expect(canAccessAssignedLead(misTagged, COUNSELLOR_A)).toBe(true);
+    expect(canAccessAssignedLead(misTagged, COUNSELLOR_B)).toBe(false);
+    expect(canAccessAssignedLead(misTagged, null)).toBe(false);
+  });
+
   it("leads workspace hides unassigned queue for non–lead-ops", () => {
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
     expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');

@@ -194,9 +194,6 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     true,
     session.moduleRoles,
   );
-  if (isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
-    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
-  }
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -212,6 +209,21 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
   if (error) {
     throw new AppError("INTERNAL_ERROR");
   }
+
+  // Fail closed for lead portfolio isolation: an active COUNSELLOR staff
+  // membership always wins over MODULE_ADMIN / GSA platform roles. Otherwise a
+  // mis-tagged counsellor could inherit institution-wide lead ops via the
+  // admin short-circuit below and see every college lead.
+  const forceCounsellorLeadScope =
+    Boolean(data) &&
+    data!.status === "ACTIVE" &&
+    data!.role_code === "COUNSELLOR" &&
+    data!.institution_id === session.user.institution_id;
+
+  if (!forceCounsellorLeadScope && isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
+    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
+  }
+
   if (!data || data.status !== "ACTIVE") {
     throw new AppError("FORBIDDEN", "You do not have an active Admissions staff membership.");
   }
@@ -222,12 +234,14 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
 
-  const canManageLeadOps = canManageAdmissionsLeadOps(
-    session.roles,
-    true,
-    session.moduleRoles,
-    data.role_code,
-  );
+  const canManageLeadOps = forceCounsellorLeadScope
+    ? false
+    : canManageAdmissionsLeadOps(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
 
   const staff: AdmissionsAccessContext = {
     session,
