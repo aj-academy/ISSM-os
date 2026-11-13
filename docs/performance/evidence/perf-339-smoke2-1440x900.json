@@ -1,0 +1,279 @@
+{
+  "label": "smoke2",
+  "environment": "local-production-mode",
+  "baseUrl": "http://127.0.0.1:3391",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "commit": "c8dbe8ae",
+  "loginMs": 12888,
+  "generatedAt": "2026-11-13T04:47:39.767Z",
+  "scenarios": [
+    {
+      "name": "soft_nav_dashboard_to_applications",
+      "trialsRequested": 2,
+      "trialsOk": 0,
+      "feedbackMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "usefulContentMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "requestCount": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "samples": [
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/applications\"]').first()\n    - locator resolved to <a href=\"/admissions/applications\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center"
+        },
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/applications\"]').first()\n    - locator resolved to <a href=\"/admissions/applications\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center"
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_applications_to_leads",
+      "trialsRequested": 2,
+      "trialsOk": 0,
+      "feedbackMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "usefulContentMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "requestCount": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "samples": [
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/leads\"]').first()\n    - locator resolved to <a href=\"/admissions/leads\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center gap-2.5 round"
+        },
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/leads\"]').first()\n    - locator resolved to <a href=\"/admissions/leads\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center gap-2.5 round"
+        }
+      ]
+    },
+    {
+      "name": "filter_applications_status_submitted",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 16,
+        "p95": 16,
+        "min": 16,
+        "max": 16
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 12070,
+        "p95": 14612,
+        "min": 12070,
+        "max": 14612
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 57,
+        "p95": 59,
+        "min": 57,
+        "max": 59
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 12070,
+          "requestCount": 57
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 14612,
+          "requestCount": 59
+        }
+      ]
+    },
+    {
+      "name": "search_applications_no_match",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 50,
+        "p95": 50,
+        "min": 50,
+        "max": 50
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 10657,
+        "p95": 17251,
+        "min": 10657,
+        "max": 17251
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 17,
+        "p95": 21,
+        "min": 17,
+        "max": 21
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 10657,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 17251,
+          "requestCount": 17
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_assessments",
+      "trialsRequested": 2,
+      "trialsOk": 0,
+      "feedbackMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "usefulContentMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "requestCount": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "samples": [
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/assessments\"]').first()\n    - locator resolved to <a href=\"/admissions/assessments\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center g"
+        },
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/assessments\"]').first()\n    - locator resolved to <a href=\"/admissions/assessments\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center g"
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_interviews",
+      "trialsRequested": 2,
+      "trialsOk": 0,
+      "feedbackMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "usefulContentMs": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "requestCount": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "min": null,
+        "max": null
+      },
+      "samples": [
+        {
+          "ok": false,
+          "error": "locator.click: Element is not visible\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n    - locator resolved to <a href=\"/admissions/interviews\" class=\"issm-adm-focus-ring flex min-h-11 w-full items-center gap"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        }
+      ]
+    },
+    {
+      "name": "hard_nav_applications",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 16,
+        "p95": 16,
+        "min": 16,
+        "max": 16
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 174,
+        "p95": 184,
+        "min": 174,
+        "max": 184
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 19,
+        "p95": 20,
+        "min": 19,
+        "max": 20
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 184,
+          "requestCount": 19
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 174,
+          "requestCount": 20
+        }
+      ]
+    }
+  ]
+}

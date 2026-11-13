@@ -1,0 +1,581 @@
+{
+  "label": "phase2",
+  "environment": "local-production-mode",
+  "baseUrl": "http://127.0.0.1:3392",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "commit": "phase2-chrome-defer",
+  "loginMs": 8384,
+  "generatedAt": "2026-11-13T16:34:58.754Z",
+  "scenarios": [
+    {
+      "name": "filter_applications_status_submitted",
+      "trialsRequested": 20,
+      "trialsOk": 18,
+      "feedbackMs": {
+        "n": 18,
+        "p50": 16,
+        "p95": 16,
+        "min": 16,
+        "max": 16
+      },
+      "usefulContentMs": {
+        "n": 18,
+        "p50": 3176,
+        "p95": 11732,
+        "min": 2728,
+        "max": 11732
+      },
+      "requestCount": {
+        "n": 18,
+        "p50": 48,
+        "p95": 57,
+        "min": 35,
+        "max": 57
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3176,
+          "requestCount": 48
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3167,
+          "requestCount": 49
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3549,
+          "requestCount": 53
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2728,
+          "requestCount": 48
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3499,
+          "requestCount": 48
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 11727,
+          "requestCount": 35
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2916,
+          "requestCount": 47
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3505,
+          "requestCount": 52
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 11732,
+          "requestCount": 47
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4029,
+          "requestCount": 47
+        },
+        {
+          "ok": false,
+          "error": "page.waitForSelector: Timeout 45000ms exceeded.\nCall log:\n  - waiting for locator('main, nav') to be visible\n"
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4368,
+          "requestCount": 53
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4357,
+          "requestCount": 48
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3438,
+          "requestCount": 57
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2793,
+          "requestCount": 49
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2836,
+          "requestCount": 52
+        },
+        {
+          "ok": false,
+          "error": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:3392/admissions/applications\", waiting until \"domcontentloaded\"\n"
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2822,
+          "requestCount": 51
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3127,
+          "requestCount": 48
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2853,
+          "requestCount": 43
+        }
+      ]
+    },
+    {
+      "name": "search_applications_no_match",
+      "trialsRequested": 20,
+      "trialsOk": 20,
+      "feedbackMs": {
+        "n": 20,
+        "p50": 50,
+        "p95": 50,
+        "min": 50,
+        "max": 50
+      },
+      "usefulContentMs": {
+        "n": 20,
+        "p50": 3123,
+        "p95": 6704,
+        "min": 2803,
+        "max": 12613
+      },
+      "requestCount": {
+        "n": 20,
+        "p50": 20,
+        "p95": 23,
+        "min": 4,
+        "max": 26
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3000,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3123,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2868,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2803,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2837,
+          "requestCount": 26
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2899,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3124,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2827,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 12613,
+          "requestCount": 17
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 6704,
+          "requestCount": 15
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 4674,
+          "requestCount": 4
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 4632,
+          "requestCount": 10
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 5072,
+          "requestCount": 15
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3447,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3326,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2996,
+          "requestCount": 19
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3321,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3061,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3018,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3223,
+          "requestCount": 23
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_assessments",
+      "trialsRequested": 20,
+      "trialsOk": 19,
+      "feedbackMs": {
+        "n": 19,
+        "p50": 2.399999976158142,
+        "p95": 11.5,
+        "min": 1.399999976158142,
+        "max": 11.5
+      },
+      "usefulContentMs": {
+        "n": 19,
+        "p50": 8417,
+        "p95": 8633,
+        "min": 8350,
+        "max": 8633
+      },
+      "requestCount": {
+        "n": 19,
+        "p50": 22,
+        "p95": 23,
+        "min": 21,
+        "max": 23
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 2.8000000715255737,
+          "usefulContentMs": 8417,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.399999976158142,
+          "usefulContentMs": 8445,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.3000000715255737,
+          "usefulContentMs": 8633,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 11.5,
+          "usefulContentMs": 8350,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.200000047683716,
+          "usefulContentMs": 8380,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.399999976158142,
+          "usefulContentMs": 8484,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.399999976158142,
+          "usefulContentMs": 8418,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.399999976158142,
+          "usefulContentMs": 8448,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 10.5,
+          "usefulContentMs": 8421,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.5,
+          "usefulContentMs": 8383,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.700000047683716,
+          "usefulContentMs": 8355,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.899999976158142,
+          "usefulContentMs": 8394,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.7000000476837158,
+          "usefulContentMs": 8485,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3,
+          "usefulContentMs": 8394,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.899999976158142,
+          "usefulContentMs": 8364,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.8000000715255737,
+          "usefulContentMs": 8441,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.899999976158142,
+          "usefulContentMs": 8366,
+          "requestCount": 22
+        },
+        {
+          "ok": false,
+          "error": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:3392/admissions/dashboard\", waiting until \"domcontentloaded\"\n"
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.600000023841858,
+          "usefulContentMs": 8359,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.3000000715255737,
+          "usefulContentMs": 8587,
+          "requestCount": 22
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_interviews",
+      "trialsRequested": 20,
+      "trialsOk": 10,
+      "feedbackMs": {
+        "n": 10,
+        "p50": 2.600000023841858,
+        "p95": 12.299999952316284,
+        "min": 1.5999999046325684,
+        "max": 12.299999952316284
+      },
+      "usefulContentMs": {
+        "n": 10,
+        "p50": 8435,
+        "p95": 8660,
+        "min": 8351,
+        "max": 8660
+      },
+      "requestCount": {
+        "n": 10,
+        "p50": 21,
+        "p95": 22,
+        "min": 20,
+        "max": 22
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 1.5999999046325684,
+          "usefulContentMs": 8653,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 9.700000047683716,
+          "usefulContentMs": 8351,
+          "requestCount": 20
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.8000000715255737,
+          "usefulContentMs": 8360,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.5,
+          "usefulContentMs": 8414,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 12.299999952316284,
+          "usefulContentMs": 8537,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 4.399999976158142,
+          "usefulContentMs": 8458,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.3000000715255737,
+          "usefulContentMs": 8599,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 7.399999976158142,
+          "usefulContentMs": 8430,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.600000023841858,
+          "usefulContentMs": 8435,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.600000023841858,
+          "usefulContentMs": 8660,
+          "requestCount": 21
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        },
+        {
+          "ok": false,
+          "error": "locator.waitFor: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('a[href*=\"/admissions/interviews\"]').first()\n"
+        }
+      ]
+    }
+  ]
+}

@@ -471,6 +471,7 @@ export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
   } catch (error) {
+    // Prefer main's settle helper: transient failures must not look like denial.
     return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }

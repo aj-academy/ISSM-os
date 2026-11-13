@@ -1,0 +1,607 @@
+{
+  "label": "phase2",
+  "environment": "local-production-mode",
+  "baseUrl": "http://127.0.0.1:3392",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "commit": "phase2-chrome-defer",
+  "loginMs": 11534,
+  "generatedAt": "2026-11-13T16:15:48.824Z",
+  "scenarios": [
+    {
+      "name": "filter_applications_status_submitted",
+      "trialsRequested": 20,
+      "trialsOk": 20,
+      "feedbackMs": {
+        "n": 20,
+        "p50": 16,
+        "p95": 16,
+        "min": 16,
+        "max": 16
+      },
+      "usefulContentMs": {
+        "n": 20,
+        "p50": 2854,
+        "p95": 6204,
+        "min": 2557,
+        "max": 6811
+      },
+      "requestCount": {
+        "n": 20,
+        "p50": 57,
+        "p95": 67,
+        "min": 52,
+        "max": 68
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3454,
+          "requestCount": 57
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2570,
+          "requestCount": 52
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2645,
+          "requestCount": 54
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2792,
+          "requestCount": 60
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2644,
+          "requestCount": 56
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2915,
+          "requestCount": 52
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2884,
+          "requestCount": 57
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2703,
+          "requestCount": 59
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2854,
+          "requestCount": 57
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2649,
+          "requestCount": 57
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2753,
+          "requestCount": 55
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2557,
+          "requestCount": 58
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 2757,
+          "requestCount": 59
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4584,
+          "requestCount": 55
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4520,
+          "requestCount": 56
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 6204,
+          "requestCount": 68
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4217,
+          "requestCount": 56
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 6811,
+          "requestCount": 64
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 5325,
+          "requestCount": 67
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 5878,
+          "requestCount": 60
+        }
+      ]
+    },
+    {
+      "name": "search_applications_no_match",
+      "trialsRequested": 20,
+      "trialsOk": 20,
+      "feedbackMs": {
+        "n": 20,
+        "p50": 50,
+        "p95": 50,
+        "min": 50,
+        "max": 50
+      },
+      "usefulContentMs": {
+        "n": 20,
+        "p50": 3097,
+        "p95": 3893,
+        "min": 2689,
+        "max": 5084
+      },
+      "requestCount": {
+        "n": 20,
+        "p50": 30,
+        "p95": 31,
+        "min": 11,
+        "max": 35
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 5084,
+          "requestCount": 11
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3603,
+          "requestCount": 11
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3066,
+          "requestCount": 27
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3186,
+          "requestCount": 35
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2997,
+          "requestCount": 27
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3111,
+          "requestCount": 31
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3069,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3097,
+          "requestCount": 27
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2890,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3123,
+          "requestCount": 27
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2689,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2804,
+          "requestCount": 25
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3255,
+          "requestCount": 31
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3108,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2975,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3893,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3118,
+          "requestCount": 30
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3008,
+          "requestCount": 27
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 3230,
+          "requestCount": 31
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 2974,
+          "requestCount": 27
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_assessments",
+      "trialsRequested": 20,
+      "trialsOk": 20,
+      "feedbackMs": {
+        "n": 20,
+        "p50": 2.5,
+        "p95": 4,
+        "min": 1.5,
+        "max": 8.299999952316284
+      },
+      "usefulContentMs": {
+        "n": 20,
+        "p50": 8375,
+        "p95": 8625,
+        "min": 8313,
+        "max": 8644
+      },
+      "requestCount": {
+        "n": 20,
+        "p50": 23,
+        "p95": 24,
+        "min": 22,
+        "max": 24
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 2.9000000953674316,
+          "usefulContentMs": 8412,
+          "requestCount": 24
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.5,
+          "usefulContentMs": 8410,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.899999976158142,
+          "usefulContentMs": 8339,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.6999999284744263,
+          "usefulContentMs": 8375,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.7999999523162842,
+          "usefulContentMs": 8378,
+          "requestCount": 24
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.7999999523162842,
+          "usefulContentMs": 8344,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.6999999284744263,
+          "usefulContentMs": 8644,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.100000023841858,
+          "usefulContentMs": 8625,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.5,
+          "usefulContentMs": 8314,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.700000047683716,
+          "usefulContentMs": 8371,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.5,
+          "usefulContentMs": 8361,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.600000023841858,
+          "usefulContentMs": 8383,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 8.299999952316284,
+          "usefulContentMs": 8313,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.100000023841858,
+          "usefulContentMs": 8384,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.899999976158142,
+          "usefulContentMs": 8364,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.100000023841858,
+          "usefulContentMs": 8394,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 4,
+          "usefulContentMs": 8445,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.200000047683716,
+          "usefulContentMs": 8338,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.600000023841858,
+          "usefulContentMs": 8335,
+          "requestCount": 24
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.7999999523162842,
+          "usefulContentMs": 8443,
+          "requestCount": 23
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_interviews",
+      "trialsRequested": 20,
+      "trialsOk": 20,
+      "feedbackMs": {
+        "n": 20,
+        "p50": 2.700000047683716,
+        "p95": 10.800000071525574,
+        "min": 0.30000007152557373,
+        "max": 11.900000095367432
+      },
+      "usefulContentMs": {
+        "n": 20,
+        "p50": 8406,
+        "p95": 8549,
+        "min": 8339,
+        "max": 8667
+      },
+      "requestCount": {
+        "n": 20,
+        "p50": 21,
+        "p95": 22,
+        "min": 21,
+        "max": 23
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 3.299999952316284,
+          "usefulContentMs": 8395,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.600000023841858,
+          "usefulContentMs": 8497,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3,
+          "usefulContentMs": 8380,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.700000047683716,
+          "usefulContentMs": 8667,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.700000047683716,
+          "usefulContentMs": 8451,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.1999999284744263,
+          "usefulContentMs": 8389,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3,
+          "usefulContentMs": 8411,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 11.900000095367432,
+          "usefulContentMs": 8549,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.9000000953674316,
+          "usefulContentMs": 8379,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.899999976158142,
+          "usefulContentMs": 8432,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2,
+          "usefulContentMs": 8339,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.799999952316284,
+          "usefulContentMs": 8469,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.3000000715255737,
+          "usefulContentMs": 8417,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 10.800000071525574,
+          "usefulContentMs": 8339,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 0.30000007152557373,
+          "usefulContentMs": 8504,
+          "requestCount": 23
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.200000047683716,
+          "usefulContentMs": 8462,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.899999976158142,
+          "usefulContentMs": 8385,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.6999999284744263,
+          "usefulContentMs": 8406,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2.700000047683716,
+          "usefulContentMs": 8389,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.7999999523162842,
+          "usefulContentMs": 8369,
+          "requestCount": 22
+        }
+      ]
+    }
+  ]
+}

@@ -69,9 +69,9 @@ function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }
         href = `/admissions/leads?search=${encodeURIComponent(q)}`;
       }
     }
-    // Soft navigation; refresh so same-path query updates (leads?search=A → B) re-fetch.
+    // Soft navigation only. Avoid full-tree refresh(); URL searchParams already
+    // re-render the destination RSC. Same-path query changes still re-fetch via push.
     router.push(href);
-    router.refresh();
   }
 
   return (
