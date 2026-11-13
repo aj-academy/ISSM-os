@@ -3,6 +3,7 @@ import {
   previewQuestionImport,
   questionImportCsvTemplate,
   scoreObjectiveAnswers,
+  validateCreateQuestionDraft,
   validateGoogleFormsUrl,
 } from "@/lib/academic/assessment-question-import";
 
@@ -72,6 +73,56 @@ describe("academic question import", () => {
     expect(validateGoogleFormsUrl("javascript:alert(1)").ok).toBe(false);
     expect(validateGoogleFormsUrl("http://docs.google.com/forms/d/abc").ok).toBe(false);
     expect(validateGoogleFormsUrl("https://example.com/forms/1").ok).toBe(false);
+  });
+
+  it("blocks scheduling until a question source is valid and marks reconcile", () => {
+    expect(
+      validateCreateQuestionDraft(
+        {
+          method: "native",
+          questions: [],
+          googleFormUrl: "",
+          pdfFileName: null,
+          importIssueCount: 0,
+        },
+        "schedule",
+        10,
+      ),
+    ).toMatch(/at least one question/i);
+    expect(
+      validateCreateQuestionDraft(
+        {
+          method: "google",
+          questions: [],
+          googleFormUrl: "javascript:alert(1)",
+          pdfFileName: null,
+          importIssueCount: 0,
+        },
+        "draft",
+        10,
+      ),
+    ).toBeTruthy();
+    expect(
+      validateCreateQuestionDraft(
+        {
+          method: "native",
+          questions: [
+            {
+              question_type: "SINGLE_CHOICE",
+              prompt: "Sum",
+              options: ["3", "4"],
+              correct_answer: ["4"],
+              marks: 2,
+            },
+          ],
+          googleFormUrl: "",
+          pdfFileName: null,
+          importIssueCount: 0,
+        },
+        "schedule",
+        10,
+      ),
+    ).toMatch(/Question marks total 2/);
   });
 
   it("scores objective answers and leaves descriptive items for manual marking", () => {

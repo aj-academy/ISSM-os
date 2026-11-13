@@ -5,6 +5,7 @@
 
 import { parseCsv, toCsv } from "@/lib/imports/csv";
 import {
+  questionsReadyToSave,
   validateAcademicAssessmentQuestionPayload,
   type AcademicAssessmentQuestion,
 } from "@/lib/academic/assessment-questions";
@@ -208,4 +209,61 @@ export function scoreObjectiveAnswers(
     if (expected.length === 1 && given === expected[0]) obtained += marks;
   });
   return { obtained, maximum, pendingManual };
+}
+
+export type CreateQuestionMethod = "upload" | "google" | "native";
+
+export type CreateQuestionDraft = {
+  method: CreateQuestionMethod;
+  questions: AcademicAssessmentQuestion[];
+  googleFormUrl: string;
+  pdfFileName: string | null;
+  importIssueCount: number;
+};
+
+export function questionMarksTotal(questions: AcademicAssessmentQuestion[]) {
+  return questions.reduce((sum, question) => sum + Number(question.marks ?? 0), 0);
+}
+
+/** Blocks schedule of a questionless assessment. Draft keeps invalid rows on the form. */
+export function validateCreateQuestionDraft(
+  draft: CreateQuestionDraft,
+  intent: "draft" | "schedule",
+  maximumMarks: number,
+): string | null {
+  const ready = questionsReadyToSave(draft.questions);
+  if (draft.method === "google") {
+    if (!draft.googleFormUrl.trim()) {
+      return intent === "schedule" ? "Enter a Google Forms link before scheduling." : null;
+    }
+    const checked = validateGoogleFormsUrl(draft.googleFormUrl);
+    return checked.ok ? null : checked.message;
+  }
+  if (draft.method === "upload") {
+    if (draft.importIssueCount > 0) {
+      return "Fix the question file errors before saving. Nothing was imported.";
+    }
+    if (draft.pdfFileName && ready.length === 0) {
+      return null;
+    }
+    if (ready.length === 0) {
+      return intent === "schedule"
+        ? "Import a valid question file or attach a PDF paper before scheduling."
+        : null;
+    }
+  }
+  if (draft.method === "native") {
+    if (ready.length === 0) {
+      return intent === "schedule" ? "Add at least one question before scheduling." : null;
+    }
+  }
+  if (ready.length > 0) {
+    const validated = validateAcademicAssessmentQuestionPayload(ready);
+    if (!validated.ok) return validated.message;
+    const total = questionMarksTotal(validated.questions);
+    if (Number.isFinite(maximumMarks) && Math.abs(total - maximumMarks) > 0.01) {
+      return `Question marks total ${total}. Assessment maximum is ${maximumMarks}. Reconcile them before saving.`;
+    }
+  }
+  return null;
 }

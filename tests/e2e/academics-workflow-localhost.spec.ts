@@ -120,6 +120,22 @@ test.describe("Academics workflow localhost acceptance", () => {
     await expect(create).toBeVisible();
     await create.click();
     await expect(page).toHaveURL(/\/assessments\/new/, { timeout: 30_000 });
+    await expect(page.getByText("Questions & Assessment Method")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Upload Questions" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Google Forms Link" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Questions Manually" })).toBeVisible();
+    await page.getByRole("button", { name: "Upload Questions" }).click();
+    await expect(page.locator("[data-question-file='spreadsheet']")).toBeVisible();
+    await expect(page.locator("[data-question-file='pdf']")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Download CSV template" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Download Excel template" })).toBeVisible();
+    await page.getByRole("button", { name: "Google Forms Link" }).click();
+    await expect(page.locator("#google-form-url")).toBeVisible();
+    await page.locator("#google-form-url").fill("not a url");
+    await expect(page.getByRole("alert").first()).toBeVisible();
+    await page.getByRole("button", { name: "Create Questions Manually" }).click();
+    await page.getByRole("button", { name: "Add Question" }).click();
+    await expect(page.locator("#create-prompt-1")).toBeVisible();
     await assertNoOverflow(page);
   });
 
