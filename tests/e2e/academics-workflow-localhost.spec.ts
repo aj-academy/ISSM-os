@@ -23,7 +23,7 @@ test.describe("Academics workflow localhost acceptance", () => {
     expect(overflow).toBeLessThanOrEqual(8);
   }
 
-  test("timetable shows Assign periods grid after section context", async ({ page }) => {
+  test("timetable is calendar-first with blank cells and Assign Timetable", async ({ page }) => {
     await moduleLogin(page, {
       path: "/academics/login",
       email: admin.email!,
@@ -33,8 +33,22 @@ test.describe("Academics workflow localhost acceptance", () => {
     await expect(page).toHaveURL(/\/academics\//, { timeout: 60_000 });
     await page.goto("/academics/admin/timetable");
     await expect(page.locator("[data-timetable-context]")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-timetable-surface="calendar"]')).toBeVisible();
     await expect(page.getByText("Timetable").first()).toBeVisible();
     await expect(page.locator("nav").getByText("Academic Scheduling")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Assign periods" })).toHaveCount(0);
+    await expect(page.getByText("Assign periods")).toHaveCount(0);
+    const viewToolbar = page.getByRole("toolbar", { name: "Timetable view" });
+    await expect(viewToolbar.getByRole("button", { name: "Day", exact: true })).toBeVisible();
+    await expect(viewToolbar.getByRole("button", { name: "Week", exact: true })).toBeVisible();
+    await expect(viewToolbar.getByRole("button", { name: "Month", exact: true })).toBeVisible();
+    await expect(viewToolbar.getByRole("button", { name: "Calendar", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Today", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Next", exact: true })).toBeVisible();
+    await expect(page.locator('[data-action="ASSIGN_TIMETABLE"]')).toBeVisible();
+    await expect(page.locator('[data-action="ASSIGN_TIMETABLE"]')).toBeDisabled();
+    await expect(page.getByText("Click to assign")).toHaveCount(0);
 
     const programme = page.locator("label", { hasText: /^Programme/ }).locator("select");
     if ((await programme.count()) > 0 && (await programme.locator("option").count()) > 1) {
@@ -53,22 +67,41 @@ test.describe("Academics workflow localhost acceptance", () => {
       await page.waitForURL(/sectionId=/, { timeout: 30_000 }).catch(() => undefined);
     }
 
-    if (await page.getByRole("tab", { name: "Assign periods" }).count()) {
-      await page.getByRole("tab", { name: "Assign periods" }).click();
-    }
-    const grid = page.locator("[data-weekly-draft-grid]");
-    if ((await grid.count()) > 0) {
-      await expect(grid).toBeVisible();
-      const cell = grid.getByRole("button").first();
-      await expect(cell).toBeVisible();
-      await cell.click();
-      await expect(page.getByText("Subject")).toBeVisible();
-      await expect(page.getByText("Faculty")).toBeVisible();
+    const emptySlot = page.getByRole("button", { name: /Empty timetable slot/i }).first();
+    if ((await emptySlot.count()) > 0) {
+      await emptySlot.click();
+      await expect(page.getByText(/Assign class|Edit pending allocation/i)).toBeVisible();
+      await expect(page.locator("#subjectId")).toBeVisible();
+      await expect(page.locator("#facultyAssignmentId")).toBeVisible();
+      await expect(page.locator("#duration")).toBeVisible();
+      const durationOptions = await page.locator("#duration option").allTextContents();
+      expect(durationOptions.some((label) => /90 minutes|120 minutes/.test(label))).toBe(true);
+      await page.getByRole("button", { name: "Cancel" }).click();
     } else {
-      await expect(page.getByText(/Select Academic Year|No subject–faculty|Open timetable/i)).toBeVisible();
+      await expect(
+        page.getByText(/Select Programme|No subject–faculty|No classes scheduled/i).first(),
+      ).toBeVisible();
     }
     await assertNoOverflow(page);
   });
+
+  for (const width of [390, 768, 1366, 1440] as const) {
+    test(`timetable viewport ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await moduleLogin(page, {
+        path: "/academics/login",
+        email: admin.email!,
+        password: admin.password!,
+        role: "MODULE_ADMIN",
+      });
+      await page.goto("/academics/admin/timetable");
+      await expect(page.locator('[data-timetable-surface="calendar"]')).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(page.locator('[data-action="ASSIGN_TIMETABLE"]')).toBeVisible();
+      await assertNoOverflow(page);
+    });
+  }
 
   test("assessments expose Assessment Center and question builder path", async ({ page }) => {
     await moduleLogin(page, {

@@ -39,9 +39,8 @@ export default async function CoordinatorTimetablePage({
           semesters={masters?.semesters ?? []}
           sections={masters?.sections ?? []}
           specializations={masters?.specializations ?? []}
-          description="Choose Programme, Academic Year, and Section, then click an empty period to assign Subject and Faculty."
+          description="Choose Programme, Academic Year, and Section, then click an empty calendar cell to assign Subject and Faculty."
           lockClassContext={false}
-          allowBatchPrepare
         />
       ) : null}
     </div>

@@ -146,7 +146,12 @@ export async function resolveOwnFacultyWeek(weekStartOrDate: string) {
   if (facultyAssignmentIds.length === 0) {
     return [];
   }
-  return resolvePublishedWeek(weekStartOrDate, { facultyAssignmentIds });
+  // Faculty My Timetable shows own DRAFT (assigned, not yet published) and PUBLISHED classes.
+  // Students remain PUBLISHED-only. Assign Timetable does not auto-publish (avoids emails).
+  return resolvePublishedWeek(weekStartOrDate, {
+    facultyAssignmentIds,
+    statuses: ["DRAFT", "PUBLISHED"],
+  });
 }
 
 export async function resolveOwnStudentWeek(weekStartOrDate: string) {
