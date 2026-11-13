@@ -261,7 +261,6 @@ export function AdmissionsApplicationsWorkspace({
   const [liveCampusLabel, setLiveCampusLabel] = useState(initialCampusLabel);
   const [liveTimeZone, setLiveTimeZone] = useState(initialTimeZone);
   const openOfferings = liveOpenOfferings;
-  const offeringUniversities = liveOfferingUniversities;
   const awardingUniversities = liveAwardingUniversities;
   const campusLabel = liveCampusLabel;
   const timeZone = liveTimeZone;
@@ -272,6 +271,40 @@ export function AdmissionsApplicationsWorkspace({
       liveOfferingUniversities.filter((row) => row.offeringId === createOfferingId),
     [createOfferingId, liveOfferingUniversities],
   );
+  // Sync server-provided chrome after soft navigation without wiping deferred client fills.
+  const [chromePropEpoch, setChromePropEpoch] = useState({
+    openOfferings: initialOpenOfferings,
+    offeringUniversities: initialOfferingUniversities,
+    awardingUniversities: initialAwardingUniversities,
+    campusLabel: initialCampusLabel,
+    timeZone: initialTimeZone,
+  });
+  const hasServerChrome =
+    initialOpenOfferings.length > 0 ||
+    initialOfferingUniversities.length > 0 ||
+    initialAwardingUniversities.length > 0 ||
+    Boolean(initialCampusLabel);
+  if (
+    hasServerChrome &&
+    (initialOpenOfferings !== chromePropEpoch.openOfferings ||
+      initialOfferingUniversities !== chromePropEpoch.offeringUniversities ||
+      initialAwardingUniversities !== chromePropEpoch.awardingUniversities ||
+      initialCampusLabel !== chromePropEpoch.campusLabel ||
+      initialTimeZone !== chromePropEpoch.timeZone)
+  ) {
+    setChromePropEpoch({
+      openOfferings: initialOpenOfferings,
+      offeringUniversities: initialOfferingUniversities,
+      awardingUniversities: initialAwardingUniversities,
+      campusLabel: initialCampusLabel,
+      timeZone: initialTimeZone,
+    });
+    setLiveOpenOfferings(initialOpenOfferings);
+    setLiveOfferingUniversities(initialOfferingUniversities);
+    setLiveAwardingUniversities(initialAwardingUniversities);
+    setLiveCampusLabel(initialCampusLabel);
+    setLiveTimeZone(initialTimeZone);
+  }
   const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -392,20 +425,6 @@ export function AdmissionsApplicationsWorkspace({
     analyticsScopeKey,
     configured,
     deferAnalytics,
-  ]);
-
-  useEffect(() => {
-    setLiveOpenOfferings(initialOpenOfferings);
-    setLiveOfferingUniversities(initialOfferingUniversities);
-    setLiveAwardingUniversities(initialAwardingUniversities);
-    setLiveCampusLabel(initialCampusLabel);
-    setLiveTimeZone(initialTimeZone);
-  }, [
-    initialOpenOfferings,
-    initialOfferingUniversities,
-    initialAwardingUniversities,
-    initialCampusLabel,
-    initialTimeZone,
   ]);
 
   useEffect(() => {
