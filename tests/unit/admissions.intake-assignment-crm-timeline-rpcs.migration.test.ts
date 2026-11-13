@@ -53,18 +53,22 @@ describe("Intake assignment + CRM timeline RPC migration", () => {
     );
   });
 
-  it("re-locks assign-once PUBLIC access and does not expose round-robin to API roles", () => {
+  it("re-locks assign-once PUBLIC access and keeps round-robin service_role EXECUTE (expand)", () => {
     expect(body).toContain(
       "revoke all on function public.admissions_intake_assign_lead_once(uuid, uuid, uuid, text, text, text)\n  from public, anon, authenticated;",
     );
     expect(body).toContain(
       "grant execute on function public.admissions_intake_assign_lead_once(",
     );
-    expect(body).toContain(
-      "revoke all on function public.admissions_next_round_robin_assignee_intake(uuid, uuid[])\n  from public, anon, authenticated, service_role;",
-    );
+    // Expand must NOT revoke service_role from round-robin (Production main still calls it).
     expect(body).not.toMatch(
-      /grant\s+execute\s+on\s+function\s+public\.admissions_next_round_robin_assignee_intake/i,
+      /revoke\s+all\s+on\s+function\s+public\.admissions_next_round_robin_assignee_intake\(uuid,\s*uuid\[\]\)\s+from\s+public,\s*anon,\s*authenticated,\s*service_role/i,
+    );
+    expect(body).toContain(
+      "revoke all on function public.admissions_next_round_robin_assignee_intake(uuid, uuid[])\n  from public, anon, authenticated;",
+    );
+    expect(body).toContain(
+      "grant execute on function public.admissions_next_round_robin_assignee_intake(uuid, uuid[])\n  to service_role;",
     );
   });
 

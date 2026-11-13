@@ -9,14 +9,18 @@
 --   Existing admissions_intake_assign_lead_once already validates assignee
 --   membership for the lead's institution before claiming the lead.
 --
--- Scope (narrow / verified for Website → CRM completion):
+-- Scope (narrow / verified for Website → CRM completion) — EXPAND phase:
 --   1) admissions_resolve_intake_assignee — institution-scoped settings +
 --      eligible ACTIVE staff + ROUND_ROBIN / LOAD_BALANCED / PROGRAMME_BASED
 --   2) admissions_record_intake_crm_event — insert whitelisted intake CRM
 --      timeline types only when the lead belongs to p_institution_id
 --   3) EXECUTE grants to service_role for those RPCs and for the existing
 --      admissions_intake_assign_lead_once (re-assert revoke from PUBLIC/anon/
---      authenticated). Round-robin stays callable only by definer/owner path.
+--      authenticated).
+--   4) Preserve service_role EXECUTE on admissions_next_round_robin_assignee_intake
+--      so current Production main (pre-#324) ROUND_ROBIN assignment keeps working
+--      during the Vercel deploy window. Contract that privilege in a later
+--      migration after #324 is live and rollback compatibility is verified.
 --
 -- Explicitly out of scope:
 --   - GRANT SELECT on admissions_staff_memberships to service_role
@@ -26,6 +30,7 @@
 --   - Re-granting admission_integrations / secret tables (manual QA grants
 --     already applied; migration ledger reconciliation is a separate task)
 --   - Migration ledger repair
+--   - Revoking service_role EXECUTE from round-robin-intake (contract migration)
 --
 -- Authorization note:
 --   Callers MUST already have authorized the institution (path + API key /
@@ -274,8 +279,8 @@ comment on function public.admissions_record_intake_crm_event(uuid, uuid, text, 
   'Intake CRM timeline writer. Verifies lead belongs to institution; whitelisted event types only. service_role EXECUTE only.';
 
 -- ---------------------------------------------------------------------------
--- 3. Existing assign-once / round-robin: re-assert PUBLIC lockdown; grant
---    service_role EXECUTE only where the app invokes the RPC directly.
+-- 3. Existing assign-once / round-robin: re-assert PUBLIC lockdown; keep
+--    service_role EXECUTE on both RPCs the current Production app still calls.
 -- ---------------------------------------------------------------------------
 revoke all on function public.admissions_intake_assign_lead_once(uuid, uuid, uuid, text, text, text)
   from public, anon, authenticated;
@@ -283,10 +288,12 @@ grant execute on function public.admissions_intake_assign_lead_once(
   uuid, uuid, uuid, text, text, text
 ) to service_role;
 
--- Round-robin is invoked only from admissions_resolve_intake_assignee (definer /
--- owner). Lock down API roles including service_role so PostgREST cannot expose
--- a caller-supplied eligible-id list. Owner retain EXECUTE by definition.
+-- Expand: lock browser/JWT roles off round-robin, but KEEP service_role EXECUTE
+-- so pre-#324 Production main ROUND_ROBIN intake does not break mid-deploy.
+-- Contract migration later revokes service_role after #324 is verified live.
 revoke all on function public.admissions_next_round_robin_assignee_intake(uuid, uuid[])
-  from public, anon, authenticated, service_role;
+  from public, anon, authenticated;
+grant execute on function public.admissions_next_round_robin_assignee_intake(uuid, uuid[])
+  to service_role;
 
 commit;
