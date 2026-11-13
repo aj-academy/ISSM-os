@@ -9,17 +9,18 @@ function read(file: string) {
 }
 
 describe("Academic Documents hub UX", () => {
-  it("keeps the library primary and maps secondary links to existing statuses", () => {
+  it("keeps document requests primary and the file library secondary", () => {
     const hub = read("src/components/academic-document-compliance/compliance-hub.tsx");
-    expect(hub).toContain("data-documents-library");
-    expect(hub).toContain("DocumentsWorkspace");
+    const page = read("src/app/(protected)/academics/admin/documents/page.tsx");
+    expect(page).toContain('"tracker"');
+    expect(hub).toContain("Request Document");
     expect(hub).toContain("Pending Review");
-    expect(hub).toContain("Approved / Published");
-    expect(hub).toContain("Archived");
+    expect(hub).toContain("Verified");
+    expect(hub).toContain("Rejected");
     expect(hub).toContain('status: "UNDER_REVIEW"');
     expect(hub).toContain('status: "VERIFIED"');
-    expect(hub).toContain('status: "ARCHIVED"');
     expect(hub).not.toMatch(/APPROVED_PENDING|PUBLISH_QUEUE|INVENTED/);
+    expect(hub).toContain("Personal file library");
   });
 
   it("exposes library group labels from existing categories only", () => {

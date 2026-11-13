@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AcademicIconAction,
   AcademicIconActions,
@@ -64,6 +64,12 @@ export function RequirementsWorkspace({
   const query = data.requirements.query;
   const pageCount = Math.max(1, Math.ceil(data.requirements.total / query.pageSize));
   const [editor, setEditor] = useState<AcademicDocumentRequirement | "new" | null>(null);
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("compose") === "1" && data.canManageRequirements) {
+      setEditor("new");
+    }
+  }, [data.canManageRequirements, searchParams]);
   const [deactivateId, setDeactivateId] = useState<string | null>(null);
 
   const [programmeId, setProgrammeId] = useState("");
@@ -123,14 +129,15 @@ export function RequirementsWorkspace({
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">Document requirements</h2>
+          <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">Request Document</h2>
           <p className="text-[13px] text-[var(--issm-muted)]">
-            Define targeted student document obligations. Students see matching items on their checklist.
+            Ask students in an authorized programme or section to submit a document. Faculty personal
+            files stay in their own documents area; compliance requests are issued to students.
           </p>
         </div>
         {data.canManageRequirements ? (
           <Button type="button" size="compact" onClick={openCreate} disabled={data.persistence !== "READY"}>
-            Create requirement
+            Request Document
           </Button>
         ) : null}
       </div>
@@ -277,7 +284,7 @@ export function RequirementsWorkspace({
 
       {editor ? (
         <AcademicsLargeModal
-          title={editor === "new" ? "Create requirement" : "Edit requirement"}
+          title={editor === "new" ? "Request Document" : "Edit requirement"}
           subtitle="Target by campus / programme / year / batch / semester / section (blank = any)."
           onClose={() => setEditor(null)}
           footer={

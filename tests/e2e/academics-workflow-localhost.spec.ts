@@ -175,8 +175,19 @@ test.describe("Academics workflow localhost acceptance", () => {
     });
     await page.goto("/academics/admin/documents");
     await expect(page.getByRole("heading", { name: "Documents" })).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByRole("tab", { name: /All|Teaching|Student/i }).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: /Upload Document/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Request Document" }).or(page.getByRole("button", { name: "Request Document" }))).toBeVisible();
+    await expect(page.getByRole("tablist", { name: "Document status" })).toBeVisible();
+    await expect(page.getByText(/Teaching Materials/i)).toHaveCount(0);
+    const demo = page.locator("[data-documents-collection='demo']");
+    if ((await demo.count()) > 0) {
+      await page.getByRole("button", { name: "Request Document" }).click();
+      await page.getByRole("button", { name: "Create request" }).click();
+      await expect(page.getByText("DEMO25004")).toBeVisible();
+      await page.getByRole("button", { name: "Preview recipient upload" }).click();
+      await page.getByRole("button", { name: "Upload requested file" }).first().click();
+      await page.getByRole("button", { name: "Received" }).click();
+      await expect(page.getByText("RECEIVED").first()).toBeVisible();
+    }
     await assertNoOverflow(page);
   });
 
