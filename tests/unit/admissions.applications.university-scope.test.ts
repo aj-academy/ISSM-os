@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   chunkIds,
   mergeRowsById,
+  buildApplicationSearchOrClause,
   APPLICATION_SEARCH_APPLICANT_BATCH,
   APPLICATION_SEARCH_ID_CHUNK,
+  APPLICATION_SEARCH_IN_OR_LIMIT,
 } from "@/lib/admissions/application-search";
 import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
 import {
@@ -315,6 +317,7 @@ describe("applications university retrieval", () => {
     expect(chunks[0]).toHaveLength(APPLICATION_SEARCH_ID_CHUNK);
     expect(chunks.flat()).toHaveLength(201);
     expect(APPLICATION_SEARCH_APPLICANT_BATCH).toBeGreaterThan(50);
+    expect(APPLICATION_SEARCH_IN_OR_LIMIT).toBeGreaterThan(APPLICATION_SEARCH_ID_CHUNK);
     const merged = mergeRowsById([
       { id: "id-00002", created_at: "2026-01-03T00:00:00.000Z" },
       { id: "id-00001", created_at: "2026-01-03T00:00:00.000Z" },
@@ -322,6 +325,20 @@ describe("applications university retrieval", () => {
       { id: "id-00000", created_at: "2026-01-01T00:00:00.000Z" },
     ]);
     expect(merged.map((row) => row.id)).toEqual(["id-00002", "id-00001", "id-00000"]);
+  });
+
+  it("builds a single PostgREST or-clause for application-number and applicant ids", () => {
+    expect(buildApplicationSearchOrClause(null, [])).toBeNull();
+    expect(buildApplicationSearchOrClause('application_number.ilike."%abc%"', [])).toBe(
+      'application_number.ilike."%abc%"',
+    );
+    expect(buildApplicationSearchOrClause(null, ["a", "b"])).toBe("applicant_id.in.(a,b)");
+    expect(
+      buildApplicationSearchOrClause('application_number.ilike."%abc%"', ["a", "b"]),
+    ).toBe('application_number.ilike."%abc%",applicant_id.in.(a,b)');
+    expect(listSource).toContain("fetchSearchPage");
+    expect(listSource).toContain("APPLICATION_LIST_STUB_SELECT");
+    expect(listSource).toContain("hydrateApplicationsByIds");
   });
 });
 
