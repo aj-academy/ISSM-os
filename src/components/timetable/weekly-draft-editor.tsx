@@ -109,7 +109,11 @@ export function WeeklyDraftEditor({
   function place() {
     if (!activeKey || !facultyAssignmentId || !subjectId) return;
     const saved = savedByKey.get(activeKey);
-    if (saved?.status === "PUBLISHED" || saved?.status === "DRAFT") return;
+    if (saved?.status === "PUBLISHED") {
+      setSummary("Published periods are locked. Unpublish or reschedule from the calendar detail.");
+      return;
+    }
+    // DRAFT cells can be replaced in the pending batch (server validators enforce conflicts).
     setPendingCells((current) => ({
       ...current,
       [activeKey]: { facultyAssignmentId, subjectId },
@@ -233,7 +237,12 @@ export function WeeklyDraftEditor({
             ))}
           </select>
         </label>
-        <Button type="button" size="compact" disabled={!activeKey || !facultyAssignmentId || Boolean(activeSaved)} onClick={place}>
+        <Button
+          type="button"
+          size="compact"
+          disabled={!activeKey || !facultyAssignmentId || activeSaved?.status === "PUBLISHED"}
+          onClick={place}
+        >
           Place in cell
         </Button>
         <Button type="button" size="compact" variant="outline" disabled={!activePending} onClick={clearActive}>
@@ -290,17 +299,41 @@ export function WeeklyDraftEditor({
                       : saved
                         ? "border-[#b7d7c7] bg-[#e9f5ef]"
                         : "border-[var(--issm-line)] bg-white";
+                const locked = published;
                 return (
                   <button
                     key={key}
                     type="button"
-                    disabled={published || saved?.status === "DRAFT"}
-                    onClick={() => setActiveKey(key)}
-                    className={`m-1 min-h-[52px] rounded-md border px-1.5 py-1 text-left text-[11px] ${tone} ${activeKey === key ? "ring-2 ring-ring" : ""} disabled:cursor-default`}
+                    disabled={locked}
+                    aria-label={`${ISO_WEEKDAY_LABELS[day]} ${start}: ${label}. ${locked ? "Published and locked" : "Press to assign subject and faculty"}`}
+                    onClick={() => {
+                      if (locked) return;
+                      setActiveKey(key);
+                      if (saved?.status === "DRAFT" && assignment?.subjectId) {
+                        setSubjectId(assignment.subjectId);
+                        setFacultyAssignmentId(saved.faculty_assignment_id);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (locked) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setActiveKey(key);
+                      }
+                    }}
+                    className={`m-1 min-h-[52px] rounded-md border px-1.5 py-1 text-left text-[11px] ${tone} ${activeKey === key ? "ring-2 ring-ring" : ""} disabled:cursor-not-allowed disabled:opacity-80`}
                   >
                     <span className="block truncate font-medium">{label}</span>
                     <span className="block text-[10px] text-[var(--issm-muted)]">
-                      {issue ? "Error" : placed ? "Pending" : published ? "Published" : saved ? "Saved" : "Open"}
+                      {issue
+                        ? "Error"
+                        : placed
+                          ? "Pending"
+                          : published
+                            ? "Published"
+                            : saved
+                              ? "Saved — click to replace pending"
+                              : "Click to assign"}
                     </span>
                   </button>
                 );

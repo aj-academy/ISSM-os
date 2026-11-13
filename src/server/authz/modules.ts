@@ -67,7 +67,7 @@ export async function userHasModule(userId: string, moduleCode: OsModule) {
   return modules.includes(moduleCode);
 }
 
-export async function requireModule(moduleCode: OsModule): Promise<SessionUser> {
+export const requireModule = cache(async (moduleCode: OsModule): Promise<SessionUser> => {
   const session = await requireActiveUser();
   if (isGlobalSuperAdminRole(session.roles)) {
     return session;
@@ -77,7 +77,7 @@ export async function requireModule(moduleCode: OsModule): Promise<SessionUser> 
     throw new AppError("FORBIDDEN", "You do not have access to this ISSM module.");
   }
   return session;
-}
+});
 
 export async function requireModuleRole(
   moduleCode: OsModule,

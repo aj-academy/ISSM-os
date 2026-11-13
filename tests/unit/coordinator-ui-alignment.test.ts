@@ -71,7 +71,10 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   it("COORD-UI-07 Coordinator table body = 13px", () => {
     expect(css).toMatch(/--academic-table-size:\s*13px/);
     expect(enrolments).toContain("academic-table");
-    expect(scheduling).toContain("AcademicSchedulingPageView");
+    expect(scheduling).toContain("/academics/coordinator/timetable");
+    expect(read("src/app/(protected)/coordinator/timetable/page.tsx")).toContain(
+      "TimetableManagerWorkspace",
+    );
     expect(schedulingView).toContain("TeachingAssignmentsWorkspace");
     expect(mappings).toContain("Compatibility redirect");
     expect(teachingWorkspace).toContain("Teaching Assignments");

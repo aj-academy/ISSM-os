@@ -49,6 +49,7 @@ describe("admissions lead activity tracking", () => {
 
   it("exposes honest Open Email / WhatsApp / Record Call Outcome labels", () => {
     expect(workspace).toContain("Open Email");
+    // Personal WhatsApp composer entry (label is "WhatsApp", not legacy "Open WhatsApp").
     expect(workspace).toContain("WhatsApp");
     expect(workspace).toContain("Compose a personal WhatsApp message");
     expect(workspace).toContain("Record Call Outcome");

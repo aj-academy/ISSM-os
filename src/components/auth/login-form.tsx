@@ -20,6 +20,12 @@ export function LoginForm({ module }: { module: LoginModule }) {
     initialState,
   );
 
+  const requestedNext = searchParams.get("next") ?? "";
+  const next =
+    requestedNext.startsWith("/") && !requestedNext.startsWith("//") && !requestedNext.includes("\\")
+      ? requestedNext
+      : "";
+
   const forgotHref =
     module === "GLOBAL" || module === "SMART"
       ? "/forgot-password?module=ACADEMICS"
@@ -31,7 +37,7 @@ export function LoginForm({ module }: { module: LoginModule }) {
   return (
     <form action={formAction} className="text-left">
       <input type="hidden" name="module" value={module} />
-      <input type="hidden" name="next" value={searchParams.get("next") ?? ""} />
+      <input type="hidden" name="next" value={next} />
       <div className="issm-field">
         <label htmlFor="email">{emailOnly ? "Official email" : "Email or username"}</label>
         <Input

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isLocalDemoRecordId } from "@/lib/academic/local-demo";
 import { getAcademicDocumentsService, uploadAcademicDocument } from "@/server/services/academic-documents/service";
 import {
   ADMIN_DOCUMENTS_PATH,
@@ -47,6 +48,12 @@ export async function uploadAcademicDocumentAction(formData: FormData) {
 }
 
 export async function archiveAcademicDocumentAction(documentId: string) {
+  if (isLocalDemoRecordId(documentId)) {
+    return {
+      ok: false as const,
+      message: "Demo rows are display-only. Archive is blocked in local preview.",
+    };
+  }
   const service = getAcademicDocumentsService();
   const result = await service.archiveDocument("ACADEMIC_ADMIN", documentId);
   if (!result.ok) return { ok: false as const, message: result.message };
@@ -55,6 +62,12 @@ export async function archiveAcademicDocumentAction(documentId: string) {
 }
 
 export async function getAcademicDocumentDownloadUrlAction(documentId: string) {
+  if (isLocalDemoRecordId(documentId)) {
+    return {
+      ok: false as const,
+      message: "Demo rows have no storage file. Download is disabled.",
+    };
+  }
   const service = getAcademicDocumentsService();
   const result = await service.getDownloadUrl("ACADEMIC_ADMIN", documentId);
   if (!result.ok) return { ok: false as const, message: result.message };

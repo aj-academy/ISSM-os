@@ -1,10 +1,10 @@
 import "server-only";
 
-import { redirect } from "next/navigation";
-import { AppError, isAppError } from "@/lib/errors/app-error";
+import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { requireAuthenticatedUser, type SessionUser } from "@/server/authz/require-user";
+import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 import type {
   AdmissionVendor,
   AdmissionVendorMembership,
@@ -181,12 +181,9 @@ export async function guardVendorPortalRoute(): Promise<VendorPortalContext> {
   try {
     return await requireVendorPortalUser();
   } catch (error) {
-    // Only authz failures send browsers to login. Other errors must surface,
-    // not be misreported as a lost session (and must not swallow NEXT_REDIRECT).
-    if (isAppError(error) && (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")) {
-      redirect("/vendor/login");
-    }
-    throw error;
+    // Missing sessions go to the vendor login. Permission failures stay on
+    // Access Denied. Data errors surface on the current page.
+    return settleRouteAuthFailure(error, "VENDOR");
   }
 }
 

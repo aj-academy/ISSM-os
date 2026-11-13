@@ -10,14 +10,18 @@ describe("smart login landing UI cleanup", () => {
   const page = read("src/app/page.tsx");
   const css = read("src/app/globals.css");
 
-  it("root route redirects and never renders the retired module cards", () => {
-    expect(page).toContain('redirect("/login")');
-    expect(page).toContain("resolvePostLoginLanding");
+  it("signed-out landing keeps logo, title, and Sign in without module cards", () => {
+    expect(page).toContain('href={SMART_LOGIN}');
+    expect(page).toContain(">Sign in<");
+    expect(page).toContain("ISSM College OS");
+    expect(page).toContain("issm-login--public");
+    expect(page).toContain("issm-login-hero");
+    expect(page).not.toContain(
+      "Sign in with your college email. Your workspace opens from your authorized roles — no role selection required.",
+    );
     expect(page).not.toContain("Choose an authorized module to continue.");
     expect(page).not.toContain("MODULE_DASHBOARD");
-    expect(page).not.toContain("Academic Operations");
     expect(page).not.toContain("Enter Academics");
-    expect(page).not.toContain("issm-login--public");
   });
 
   it("does not force body overflow hidden for login viewport control", () => {

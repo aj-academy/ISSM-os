@@ -59,27 +59,47 @@ export type MarksEligibleAssessmentRow = {
   resultsPublishedAt: string | null;
 };
 
-export type MarksBucket = "internal" | "pgpm" | "assessment";
+export type MarksBucket = "internal" | "pgpm" | "mba";
 
 const INTERNAL_MARKS_TYPES = new Set(["INTERNAL_TEST", "MODEL_EXAM", "SEMESTER_EXAM"]);
-const ASSESSMENT_MARKS_TYPES = new Set(["ASSIGNMENT", "QUIZ", "PRACTICAL", "PROJECT"]);
 
 export function isPgpmProgramme(codeOrLabel: string | null | undefined) {
   const value = String(codeOrLabel ?? "").trim().toUpperCase();
   return value === "PGPM" || value.includes("PGPM");
 }
 
+export function isMbaProgramme(codeOrLabel: string | null | undefined) {
+  const value = String(codeOrLabel ?? "").trim().toUpperCase();
+  return value === "MBA" || value.includes("MBA");
+}
+
+/**
+ * Physical exam categories.
+ * PGPM programme rows stay on PGPM.
+ * Internal / model / semester papers stay on Internal (including MBA internals).
+ * Remaining MBA papers stay on MBA.
+ */
 export function marksBucketForRow(row: Pick<MarksEligibleAssessmentRow, "assessmentType" | "programmeCode" | "programmeLabel">): MarksBucket {
   if (isPgpmProgramme(row.programmeCode) || isPgpmProgramme(row.programmeLabel)) {
     return "pgpm";
   }
   if (INTERNAL_MARKS_TYPES.has(row.assessmentType)) return "internal";
-  if (ASSESSMENT_MARKS_TYPES.has(row.assessmentType)) return "assessment";
-  return "assessment";
+  if (isMbaProgramme(row.programmeCode) || isMbaProgramme(row.programmeLabel)) return "mba";
+  return "mba";
 }
 
 export function filterMarksByBucket(items: MarksEligibleAssessmentRow[], bucket: MarksBucket) {
   return items.filter((item) => marksBucketForRow(item) === bucket);
+}
+
+/** Tab filter. Internal is exam kind. PGPM and MBA are programme scopes. */
+export function marksRowMatchesCategory(
+  row: { assessmentType?: string; programmeLabel?: string; programmeCode?: string },
+  category: MarksBucket,
+) {
+  if (category === "pgpm") return isPgpmProgramme(row.programmeCode) || isPgpmProgramme(row.programmeLabel);
+  if (category === "mba") return isMbaProgramme(row.programmeCode) || isMbaProgramme(row.programmeLabel);
+  return INTERNAL_MARKS_TYPES.has(String(row.assessmentType ?? ""));
 }
 
 export type MarksWorkspaceAssessment = MarksEligibleAssessmentRow & {

@@ -43,8 +43,9 @@ import type {
   PlacementReportPeriodSummary,
   PlacementStudentJourneyRow,
 } from "@/lib/placement/reports-types";
+import type { PlacementReportType } from "@/lib/placement/reports-page-query";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { AppError } from "@/lib/errors/app-error";
+import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { assertCanViewPlacementReports } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
@@ -704,10 +705,25 @@ export async function collectPlacementStudentJourneyReportRows(
   });
 }
 
-/** Company/drive choices for report filters, scoped to the caller's institution. */
-export async function listPlacementReportFilterOptions(): Promise<PlacementReportFilterOptions> {
-  const session = await requireReporter();
-  const institutionId = session.user.institution_id;
+/**
+ * Drive SQL filters that change which rows loadInstitutionFacts reads.
+ * Search, offer, joining, and dates are applied in memory, so a matching key
+ * can build both the table and the period summary from one fact load.
+ */
+export function placementReportFactsCanBeShared(
+  list: Pick<PlacementReportFilters, "companyId" | "driveId" | "driveStatus">,
+  period: Pick<PlacementReportFilters, "companyId" | "driveId" | "driveStatus">,
+) {
+  return (
+    (list.companyId ?? null) === (period.companyId ?? null) &&
+    (list.driveId ?? null) === (period.driveId ?? null) &&
+    list.driveStatus === period.driveStatus
+  );
+}
+
+const EMPTY_REPORT_FILTER_OPTIONS: PlacementReportFilterOptions = { companies: [], drives: [] };
+
+async function loadFilterOptions(institutionId: string): Promise<PlacementReportFilterOptions> {
   const supabase = await createAuthenticatedServerClient();
   const [companiesResult, drivesResult] = await Promise.all([
     supabase
@@ -742,6 +758,115 @@ export async function listPlacementReportFilterOptions(): Promise<PlacementRepor
       company_id: String(row.company_id),
     })),
   };
+}
+
+/** Company/drive choices for report filters, scoped to the caller's institution. */
+export async function listPlacementReportFilterOptions(): Promise<PlacementReportFilterOptions> {
+  const session = await requireReporter();
+  return loadFilterOptions(session.user.institution_id);
+}
+
+export type PlacementReportsScreen = {
+  companyRows: PlacementCompanyReportRow[];
+  driveRows: PlacementDriveReportRow[];
+  studentRows: PlacementStudentJourneyRow[];
+  total: number;
+  summary: PlacementReportPeriodSummary | null;
+  filterOptions: PlacementReportFilterOptions;
+  loadError?: string;
+};
+
+/**
+ * One screen load for /placements/reports.
+ * The table and the period summary share a fact read when their drive SQL
+ * filters match. Otherwise those reads run together, not one after the other.
+ */
+export async function loadPlacementReportsScreen(input: {
+  report: PlacementReportType;
+  listInput: unknown;
+  periodInput: unknown;
+  needsOptions: boolean;
+}): Promise<PlacementReportsScreen> {
+  const session = await requireReporter();
+  const institutionId = session.user.institution_id;
+  const emptyRows = {
+    companyRows: [] as PlacementCompanyReportRow[],
+    driveRows: [] as PlacementDriveReportRow[],
+    studentRows: [] as PlacementStudentJourneyRow[],
+    total: 0,
+  };
+
+  let listFilters: PlacementReportFilters;
+  let periodFilters: PlacementReportFilters;
+  try {
+    [listFilters, periodFilters] = await Promise.all([
+      resolveReportDateBounds(parseFilters(input.listInput), institutionId),
+      resolveReportDateBounds(parseFilters(input.periodInput), institutionId),
+    ]);
+  } catch (error) {
+    return {
+      ...emptyRows,
+      summary: null,
+      filterOptions: input.needsOptions
+        ? await loadFilterOptions(institutionId).catch(() => EMPTY_REPORT_FILTER_OPTIONS)
+        : EMPTY_REPORT_FILTER_OPTIONS,
+      loadError: isAppError(error) ? error.safeMessage : "Placement report could not be loaded.",
+    };
+  }
+
+  const includeJourney = input.report === "students";
+  const share = placementReportFactsCanBeShared(listFilters, periodFilters);
+  const listFacts = loadInstitutionFacts(institutionId, listFilters, {
+    includeJourneyDetails: includeJourney,
+  });
+  const summaryFacts = share
+    ? listFacts
+    : loadInstitutionFacts(institutionId, periodFilters, { includeJourneyDetails: false });
+  const optionsTask = input.needsOptions
+    ? loadFilterOptions(institutionId).catch(() => EMPTY_REPORT_FILTER_OPTIONS)
+    : Promise.resolve(EMPTY_REPORT_FILTER_OPTIONS);
+
+  const [listResult, summaryResult, filterOptions] = await Promise.all([
+    listFacts.then(
+      (facts) => ({ ok: true as const, facts }),
+      (error: unknown) => ({ ok: false as const, error }),
+    ),
+    summaryFacts.then(
+      (facts) => ({ ok: true as const, facts }),
+      (error: unknown) => ({ ok: false as const, error }),
+    ),
+    optionsTask,
+  ]);
+
+  if (!listResult.ok) {
+    return {
+      ...emptyRows,
+      summary: null,
+      filterOptions,
+      loadError: isAppError(listResult.error)
+        ? listResult.error.safeMessage
+        : "Placement report could not be loaded.",
+    };
+  }
+
+  const summary = summaryResult.ok
+    ? summarizePlacementDriveReport(buildDriveReportRows(summaryResult.facts, periodFilters))
+    : null;
+
+  if (input.report === "companies") {
+    const page = paginateRows(buildCompanyReportRows(listResult.facts, listFilters), listFilters.page, listFilters.pageSize);
+    return { ...emptyRows, companyRows: page.items, total: page.total, summary, filterOptions };
+  }
+  if (input.report === "drives") {
+    const page = paginateRows(buildDriveReportRows(listResult.facts, listFilters), listFilters.page, listFilters.pageSize);
+    return { ...emptyRows, driveRows: page.items, total: page.total, summary, filterOptions };
+  }
+  const page = paginateRows(
+    buildStudentJourneyRows(listResult.facts, listFilters),
+    listFilters.page,
+    listFilters.pageSize,
+  );
+  return { ...emptyRows, studentRows: page.items, total: page.total, summary, filterOptions };
 }
 
 /** Exported for Step 5 CSV reuse — same filters, no UI. */

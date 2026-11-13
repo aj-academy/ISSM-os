@@ -112,7 +112,8 @@ describe("placement sidebar collapse and company quick actions", () => {
     expect(form).toContain('name="contactPersonEmail"');
     expect(form).toContain('name="contactPersonMobile"');
     expect(form).toContain('name="website"');
-    expect(form).toContain('label="Contact Person"');
+    expect(form).toContain('label="HR / Contact Person Name"');
+    expect(form).toContain('label="Contact Phone Number"');
     expect(form).toContain('label="Role"');
   });
 });

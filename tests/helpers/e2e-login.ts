@@ -34,21 +34,28 @@ export async function moduleLogin(
   },
 ) {
   await page.goto(opts.path);
-  const emailField = page.getByLabel(/Email or username|Official email/);
+  const emailField = page.getByLabel(/Official email|Email or username|Email/i).first();
   if (!(await emailField.isVisible().catch(() => false))) {
     const signOut = page.getByRole("button", { name: "Sign out" });
     if (await signOut.isVisible().catch(() => false)) {
       await signOut.click();
-      await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible({
+      await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible({
         timeout: 30_000,
       });
     }
     await page.goto(opts.path);
   }
-  await page.getByLabel(/Email or username|Official email/).fill(opts.email);
+  await page.getByRole("textbox", { name: /Email or username|Official email|Email/i }).fill(opts.email);
   await page.getByLabel("Password").fill(opts.password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await page
+    .waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 45_000 })
+    .catch(async () => {
+      const alert = page.getByRole("alert");
+      const message = (await alert.textContent().catch(() => null)) ?? "Sign-in did not leave the login page.";
+      throw new Error(message);
+    });
 }
 
 export async function globalSuperAdminLogin(
@@ -59,7 +66,7 @@ export async function globalSuperAdminLogin(
 ) {
   const next = encodeURIComponent(nextPath);
   await page.goto(`/super-admin/login?next=${next}`);
-  await page.getByLabel(/Email or username|Official email/).fill(email);
+  await page.getByLabel("Official email").fill(email);
   await page.getByLabel("Password").fill(password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -72,7 +79,7 @@ export async function smartLogin(
 ) {
   const qs = opts.next ? `?next=${encodeURIComponent(opts.next)}` : "";
   await page.goto(`/login${qs}`);
-  await page.getByLabel(/Email or username|Official email/).fill(opts.email);
+  await page.getByLabel("Official email").fill(opts.email);
   await page.getByLabel("Password").fill(opts.password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();

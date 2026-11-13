@@ -70,15 +70,21 @@ export default async function AcademicMastersPage({
 
   if (configured) {
     try {
-      options = await listMasterOptions();
-      try {
-        setupCampus = await resolveSetupCampus();
-        options = await scopeSetupMasterOptions(options);
-      } catch (error) {
+      const [loadedOptions, campusResult] = await Promise.all([
+        listMasterOptions(),
+        resolveSetupCampus()
+          .then((campus) => ({ campus, error: null as unknown }))
+          .catch((error: unknown) => ({ campus: null, error })),
+      ]);
+      options = loadedOptions;
+      if (campusResult.error) {
         options = { ...options, batches: [], sections: [] };
         if (tab === "houses" || tab === "mentors" || tab === "sections") {
-          loadError = safeLoadMessage(error, "Select a campus before campus-sensitive changes.");
+          loadError = safeLoadMessage(campusResult.error, "Select a campus before campus-sensitive changes.");
         }
+      } else {
+        setupCampus = campusResult.campus;
+        options = await scopeSetupMasterOptions(options);
       }
 
       if (!loadError && (tab === "houses" || tab === "mentors")) {

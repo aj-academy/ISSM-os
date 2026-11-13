@@ -89,15 +89,15 @@ describe("Super Admin Phase 3 — governance closure", () => {
   it("supports secure invite/provision without inventing passwords", () => {
     expect(usersUi).toContain('data-action="INVITE_USER"');
     expect(usersUi).toContain("InviteUserWizard");
-    expect(inviteUi).toContain("Module access");
-    expect(inviteUi).toContain("Module role");
+    expect(inviteUi).toContain("Assign Module Admin");
+    expect(inviteUi).toContain("Create & Invite");
     expect(inviteUi).toContain("Passwords are never");
     expect(inviteSvc).toContain("ensureAuthAppUser");
     expect(inviteSvc).toContain("grantModuleAccessForUser");
     expect(inviteSvc).toContain("assignModuleAdmin");
     expect(inviteSvc).toContain("requireGlobalSuperAdmin");
     expect(inviteSvc).not.toContain("password:");
-    expect(actions).toContain("invitePlatformUserAction");
+    expect(actions).toContain("inviteModuleAdminAction");
   });
 
   it("user detail includes profile, platform, access, and recent access audit summary", () => {

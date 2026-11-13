@@ -216,6 +216,7 @@ describe("admissions communication overrides vs authorization", () => {
     expect(studentEmail).toContain("assertCanSendStudentRecordEmail");
     expect(admissionsAuthz).toContain("loadStaffCommunicationOverrides");
     expect(guard).toContain("guardAdmissionsStaffRoute");
-    expect(guard).toContain('redirect("/unauthorized")');
+    expect(guard).toContain('settleRouteAuthFailure(error, "ADMISSIONS")');
+    expect(read("src/server/authz/settle-auth-failure.ts")).toContain("ACCESS_DENIED_PATH");
   });
 });

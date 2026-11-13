@@ -26,6 +26,8 @@ export function redirectWithSessionCookies(
 export async function refreshSession(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-issm-pathname", request.nextUrl.pathname);
+  const search = request.nextUrl.search;
+  requestHeaders.set("x-issm-search", search.length <= 512 ? search : "");
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });

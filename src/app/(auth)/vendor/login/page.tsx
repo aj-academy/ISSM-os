@@ -18,8 +18,8 @@ export default function VendorLoginPage() {
         </p>
         <VendorLoginForm />
         <p className="issm-login-credit mt-5 text-[10px] text-[#98a2b3]">
-          <Link href="/login" className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline">
-            Return to sign in
+          <Link href="/" className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline">
+            Back to home
           </Link>
         </p>
       </div>

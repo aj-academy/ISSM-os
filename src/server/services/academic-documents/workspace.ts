@@ -1,6 +1,12 @@
 import "server-only";
 
+import {
+  documentMatchesLibraryGroup,
+  type DocumentLibraryGroup,
+} from "@/lib/academic/documents-category-groups";
+import { DOCUMENTS_DEMO_FIXTURES } from "@/lib/academic/documents-demo-fixtures";
 import type { DocumentsListQuery } from "@/lib/academic/documents-list-query";
+import { isLocalDemoPreviewEnabled, isLocalDemoRecordId } from "@/lib/academic/local-demo";
 import { isAppError } from "@/lib/errors/app-error";
 import type {
   AcademicDocumentsListResult,
@@ -41,6 +47,8 @@ export type DocumentsPageData = {
   pageSize: number;
   q: string;
   category: DocumentsListQuery["category"];
+  group: DocumentLibraryGroup;
+  sort: DocumentsListQuery["sort"];
   status: DocumentsListQuery["status"];
   ownerType: DocumentsListQuery["ownerType"];
   ownerKey: string;
@@ -55,7 +63,44 @@ export type DocumentsPageData = {
   selfOwner: DocumentsSelfOwner | null;
   /** Admin/coordinator selectable owners (labeled — no raw UUID typing). */
   ownerOptions: DocumentsOwnerOption[];
+  /** Localhost-only synthetic rows — never written to QA storage. */
+  demoPreview: boolean;
 };
+
+/** Shell used when the personal file library is not the active Documents tab. */
+export function emptyDocumentsPageData(
+  role: AcademicDocumentAccessRole,
+  listBasePath: string,
+  query: DocumentsListQuery,
+): DocumentsPageData {
+  return {
+    role,
+    persistence: "NOT_CONFIGURED",
+    items: [],
+    total: 0,
+    page: query.page,
+    pageSize: query.pageSize,
+    q: query.q,
+    category: query.category,
+    group: query.group,
+    sort: query.sort,
+    status: query.status,
+    ownerType: query.ownerType,
+    ownerKey: query.ownerKey,
+    listBasePath,
+    message: null,
+    canUpload: false,
+    canArchive: false,
+    uploadEnabled: false,
+    categories: ACADEMIC_DOCUMENT_CATEGORIES.map((value) => ({
+      value,
+      label: ACADEMIC_DOCUMENT_CATEGORY_LABELS[value],
+    })),
+    selfOwner: null,
+    ownerOptions: [],
+    demoPreview: false,
+  };
+}
 
 function listFiltersFromQuery(query: DocumentsListQuery): AcademicDocumentListFilters {
   const filters: AcademicDocumentListFilters = {
@@ -63,7 +108,8 @@ function listFiltersFromQuery(query: DocumentsListQuery): AcademicDocumentListFi
     pageSize: query.pageSize,
     q: query.q || undefined,
   };
-  if (query.category !== "ALL") filters.category = query.category;
+  // Library groups span multiple categories — filter after list when group is set.
+  if (query.category !== "ALL" && query.group === "ALL") filters.category = query.category;
   if (query.status !== "ALL") filters.status = query.status;
   if (query.ownerType !== "ALL") filters.ownerType = query.ownerType;
   if (query.ownerKey) {
@@ -74,6 +120,29 @@ function listFiltersFromQuery(query: DocumentsListQuery): AcademicDocumentListFi
     }
   }
   return filters;
+}
+
+function filterAndSortDocuments(
+  items: AcademicDocumentMetadata[],
+  query: DocumentsListQuery,
+): AcademicDocumentMetadata[] {
+  let next = items.filter((item) => {
+    if (query.category !== "ALL" && item.category !== query.category) return false;
+    if (!documentMatchesLibraryGroup(item.category, query.group)) return false;
+    if (query.status !== "ALL" && item.status !== query.status) return false;
+    if (query.ownerType !== "ALL" && item.ownerType !== query.ownerType) return false;
+    if (query.q) {
+      const hay = `${item.title} ${item.fileName}`.toLowerCase();
+      if (!hay.includes(query.q.toLowerCase())) return false;
+    }
+    return true;
+  });
+  next = [...next].sort((a, b) => {
+    const left = new Date(a.createdAt).getTime();
+    const right = new Date(b.createdAt).getTime();
+    return query.sort === "uploaded_asc" ? left - right : right - left;
+  });
+  return next;
 }
 
 async function resolveSelfDocumentOwner(
@@ -170,15 +239,40 @@ export async function loadDocumentsListPage(
     };
   }
 
+  let items = listed.items;
+  let total = listed.total;
+  let demoPreview = false;
+  let persistence = listed.persistence;
+
+  if (!loadError && items.length === 0 && isLocalDemoPreviewEnabled()) {
+    const demoAll = filterAndSortDocuments(DOCUMENTS_DEMO_FIXTURES, {
+      ...query,
+      page: 1,
+      pageSize: DOCUMENTS_DEMO_FIXTURES.length,
+    });
+    const start = Math.max(0, (query.page - 1) * query.pageSize);
+    items = demoAll.slice(start, start + query.pageSize);
+    total = demoAll.length;
+    demoPreview = true;
+    persistence = "READY";
+  } else if (!loadError && (query.group !== "ALL" || query.sort !== "uploaded_desc")) {
+    const filtered = filterAndSortDocuments(items, query);
+    total = filtered.length;
+    const start = Math.max(0, (query.page - 1) * query.pageSize);
+    items = filtered.slice(start, start + query.pageSize);
+  }
+
   return {
     role,
-    persistence: listed.persistence,
-    items: listed.items,
-    total: listed.total,
+    persistence,
+    items,
+    total,
     page: query.page,
     pageSize: query.pageSize,
     q: query.q,
     category: query.category,
+    group: query.group,
+    sort: query.sort,
     status: query.status,
     ownerType: query.ownerType,
     ownerKey: query.ownerKey,
@@ -187,12 +281,17 @@ export async function loadDocumentsListPage(
     loadError,
     canUpload,
     canArchive,
-    uploadEnabled: listed.persistence === "READY" && canUpload && !loadError,
+    uploadEnabled: persistence === "READY" && canUpload && !loadError && !demoPreview,
     categories: ACADEMIC_DOCUMENT_CATEGORIES.map((value) => ({
       value,
       label: ACADEMIC_DOCUMENT_CATEGORY_LABELS[value],
     })),
     selfOwner,
     ownerOptions,
+    demoPreview,
   };
+}
+
+export function isDemoDocumentId(documentId: string) {
+  return isLocalDemoRecordId(documentId);
 }

@@ -20,6 +20,7 @@ import {
   listStudentComplianceChecklist,
 } from "@/server/services/academic-document-compliance/submissions";
 import {
+  emptyDocumentsPageData,
   loadDocumentsListPage,
   type DocumentsPageData,
 } from "@/server/services/academic-documents/workspace";
@@ -113,12 +114,12 @@ export async function loadComplianceHubPage(input: {
   const canViewTracker = canViewAcademicComplianceTracker(input.role);
 
   const documentsQuery = parseDocumentsListQuery(input.searchParams);
-  const repository = await loadDocumentsListPage(
-    input.session,
-    input.role,
-    documentsQuery,
-    input.listBasePath,
-  );
+  // The tracker is the Documents home. The personal file library is a separate query
+  // (owner lists plus document rows) and is loaded only when that tab is open.
+  const repositoryPromise: Promise<DocumentsPageData> =
+    input.tab === "repository"
+      ? loadDocumentsListPage(input.session, input.role, documentsQuery, input.listBasePath)
+      : Promise.resolve(emptyDocumentsPageData(input.role, input.listBasePath, documentsQuery));
 
   let loadError: string | undefined;
   let persistence: "READY" | "NOT_CONFIGURED" = isPublicSupabaseConfigured()
@@ -144,13 +145,27 @@ export async function loadComplianceHubPage(input: {
   };
   let options = emptyOptions;
 
+  let repository = emptyDocumentsPageData(input.role, input.listBasePath, documentsQuery);
+
   try {
-    if (persistence === "READY") {
-      const campuses = await listActiveCampuses().catch(() => []);
-      const academicOptions =
-        showRequirementsTab
-          ? await listAcademicSelectOptions().catch(() => null)
-          : null;
+    const ready = persistence === "READY";
+    const tabList = !ready
+      ? Promise.resolve(null)
+      : showRequirementsTab && input.tab === "requirements"
+        ? listAcademicDocumentRequirements(input.role, input.requirementsQuery)
+        : canViewTracker && input.tab === "tracker"
+          ? listAcademicDocumentComplianceTracker(input.role, input.trackerQuery)
+          : canReview && input.tab === "queue"
+            ? listAcademicDocumentVerificationQueue(input.role, input.queueQuery)
+            : Promise.resolve(null);
+    const [campuses, academicOptions, listed, loadedRepository] = await Promise.all([
+      ready ? listActiveCampuses().catch(() => []) : Promise.resolve([]),
+      ready && showRequirementsTab ? listAcademicSelectOptions().catch(() => null) : Promise.resolve(null),
+      tabList,
+      repositoryPromise,
+    ]);
+    repository = loadedRepository;
+    if (ready) {
       options = {
         campuses: campuses.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
         programmes: academicOptions?.programmes ?? [],
@@ -160,21 +175,18 @@ export async function loadComplianceHubPage(input: {
         sections: academicOptions?.sections ?? [],
       };
 
-      if (showRequirementsTab && input.tab === "requirements") {
-        const listed = await listAcademicDocumentRequirements(input.role, input.requirementsQuery);
-        requirementsItems = listed.items;
+      if (listed && "items" in listed && input.tab === "requirements") {
+        requirementsItems = listed.items as AcademicDocumentRequirement[];
         requirementsTotal = listed.total;
         persistence = listed.persistence;
       }
-      if (canViewTracker && input.tab === "tracker") {
-        const listed = await listAcademicDocumentComplianceTracker(input.role, input.trackerQuery);
-        trackerItems = listed.items;
+      if (listed && input.tab === "tracker") {
+        trackerItems = listed.items as AcademicComplianceTrackerRow[];
         trackerTotal = listed.total;
         persistence = listed.persistence;
       }
-      if (canReview && input.tab === "queue") {
-        const listed = await listAcademicDocumentVerificationQueue(input.role, input.queueQuery);
-        queueItems = listed.items;
+      if (listed && input.tab === "queue") {
+        queueItems = listed.items as AcademicComplianceQueueRow[];
         queueTotal = listed.total;
         persistence = listed.persistence;
       }
@@ -228,7 +240,7 @@ export async function loadStudentCompliancePage(input: {
   checklistQuery: ComplianceChecklistQuery;
 }): Promise<StudentCompliancePageData> {
   const documentsQuery = parseDocumentsListQuery(input.searchParams);
-  const repository = await loadDocumentsListPage(
+  const repositoryPromise = loadDocumentsListPage(
     input.session,
     "STUDENT",
     documentsQuery,
@@ -243,17 +255,23 @@ export async function loadStudentCompliancePage(input: {
     ? "READY"
     : "NOT_CONFIGURED";
 
-  try {
-    const listed = await listStudentComplianceChecklist(
-      "STUDENT",
-      input.session.user.id,
-      input.checklistQuery,
-    );
-    items = listed.items;
-    total = listed.total;
-    persistence = listed.persistence;
-    message = listed.message;
-  } catch (error) {
+  const checklistPromise = listStudentComplianceChecklist(
+    "STUDENT",
+    input.session.user.id,
+    input.checklistQuery,
+  ).then(
+    (listed) => ({ ok: true as const, listed }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+
+  const [repository, checklist] = await Promise.all([repositoryPromise, checklistPromise]);
+  if (checklist.ok) {
+    items = checklist.listed.items;
+    total = checklist.listed.total;
+    persistence = checklist.listed.persistence;
+    message = checklist.listed.message;
+  } else {
+    const error = checklist.error;
     if (isAppError(error)) {
       const cause =
         error.cause instanceof Error

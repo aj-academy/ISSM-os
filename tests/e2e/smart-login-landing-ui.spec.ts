@@ -45,8 +45,8 @@ test.describe("SMART LOGIN landing UI", () => {
     test(`public landing ${viewport.name}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/");
-      await expect(page).toHaveURL(/\/login$/);
-      await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible();
+      await expect(page.getByRole("link", { name: /^Sign in$/i })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Academic Operations" })).toHaveCount(0);
       await expect(page.getByText(/Academic Operations/i)).toHaveCount(0);
       await expect(page.getByText(/^Admissions$/i)).toHaveCount(0);
@@ -79,11 +79,12 @@ test.describe("SMART LOGIN landing UI", () => {
     });
   }
 
-  test("root opens unified /login without a module chooser", async ({ page }) => {
+  test("main Sign in opens unified /login without a module chooser", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto("/");
+    await page.getByRole("link", { name: /^Sign in$/i }).click();
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
-    await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
+    await expect(page.getByLabel("Email or username")).toBeVisible();
     await expect(page.getByLabel("Sign in as")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Academic Operations" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Admissions" })).toHaveCount(0);

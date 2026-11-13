@@ -35,6 +35,10 @@ export function CompanyProfile({
           <h2 className="text-xl font-semibold text-[var(--issm-navy)]">{company.company_name}</h2>
           <dl className="mt-3 space-y-1 text-sm">
             <div>
+              <dt className="text-[var(--issm-muted)]">Company ID</dt>
+              <dd className="font-medium">{text(company.company_code)}</dd>
+            </div>
+            <div>
               <dt className="text-[var(--issm-muted)]">Industry</dt>
               <dd>{text(company.industry)}</dd>
             </div>
@@ -43,16 +47,20 @@ export function CompanyProfile({
               <dd>{text(company.website)}</dd>
             </div>
             <div>
+              <dt className="text-[var(--issm-muted)]">Company address</dt>
+              <dd className="whitespace-pre-wrap">{text(company.company_address)}</dd>
+            </div>
+            <div>
               <dt className="text-[var(--issm-muted)]">Status</dt>
               <dd>{company.status === "ACTIVE" ? "Active" : "Inactive"}</dd>
             </div>
           </dl>
         </div>
         <div>
-          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Contact</h2>
+          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">HR / Contact</h2>
           <dl className="mt-2 space-y-1 text-sm">
             <div>
-              <dt className="text-[var(--issm-muted)]">Contact person</dt>
+              <dt className="text-[var(--issm-muted)]">HR / Contact person name</dt>
               <dd>{text(company.contact_person_name)}</dd>
             </div>
             <div>
@@ -64,7 +72,7 @@ export function CompanyProfile({
               <dd>{text(company.contact_person_email)}</dd>
             </div>
             <div>
-              <dt className="text-[var(--issm-muted)]">Mobile</dt>
+              <dt className="text-[var(--issm-muted)]">Contact phone number</dt>
               <dd>{text(company.contact_person_mobile)}</dd>
             </div>
           </dl>

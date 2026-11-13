@@ -208,6 +208,7 @@ export function TrackerWorkspace({
                         label={`View ${row.requirementTitle} for ${row.studentName}`}
                         icon="view"
                         disabled={pending}
+                        data-record-id={`${row.requirementId}:${row.studentProfileId}:${row.submissionId ?? ""}`}
                         onClick={() => openDetail(row)}
                       />
                     </AcademicIconActions>

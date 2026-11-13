@@ -96,8 +96,8 @@ describe("legacy module selector cannot be a login destination", () => {
       entryModule: "SMART",
     });
     expect(deepLink).toMatchObject({ path: "/academics/student/timetable" });
-    expect(safeAppPath("https://evil.example")).toBe("/login");
-    expect(safeAppPath("//evil.example")).toBe("/login");
+    expect(safeAppPath("https://evil.example")).toBe("/");
+    expect(safeAppPath("//evil.example")).toBe("/");
     expect(safeAppPath("/academics/student")).toBe("/academics/student");
   });
 
@@ -124,9 +124,10 @@ describe("legacy module selector cannot be a login destination", () => {
     expect(root).not.toContain("Choose an authorized module");
     expect(root).not.toContain("Academic Operations");
     expect(root).not.toContain("Enter Academics");
-    expect(root).toContain('redirect("/login")');
+    expect(root).toContain("SMART_LOGIN");
+    expect(root).toContain("resolvePostLoginLanding");
     expect(denied).not.toContain("Back to Module Selection");
-    expect(denied).toContain("Go to your workspace");
+    expect(denied).toContain("AccessRecovery");
     expect(signOut).toContain('router.replace("/login")');
     expect(signOut).not.toContain('router.replace("/")');
   });
@@ -141,9 +142,9 @@ describe("legacy module selector cannot be a login destination", () => {
     expect(loginPathForNext("/academics/student/timetable")).toBe("/academics/login");
     expect(loginPathForNext("/placements/dashboard")).toBe("/placements/login");
     expect(loginPathForNext("/super-admin/users")).toBe("/super-admin/login");
-    expect(layout).toContain("loginPathForNext");
+    expect(layout).toContain('settleRouteAuthFailure(error, "SMART")');
     expect(layout).not.toContain('redirect("/")');
-    expect(layout).toContain("/unauthorized");
+    expect(layout).not.toContain("Choose an authorized module");
   });
 
   it("assessment data errors do not mention the module selector", () => {

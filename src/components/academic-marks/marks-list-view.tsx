@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AcademicIconAction,
   type AcademicActionIcon,
@@ -14,6 +14,9 @@ import {
   COORDINATOR_ASSESSMENTS_PATH,
   FACULTY_ASSESSMENTS_PATH,
 } from "@/lib/academic/assessment-ui";
+import { isLocalDemoRecordId, LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
+import { createRecordRequestGate } from "@/lib/academic/record-request";
+import { isMarksDemoId } from "@/lib/academic/marks-demo-fixtures";
 import {
   marksListDisplayLabel,
   marksListDisplayStatus,
@@ -93,14 +96,17 @@ export function MarksListView({
   items,
   configured,
   loadError,
+  demoPreview = false,
 }: {
   role: MarksWorkspaceRole;
   items: MarksEligibleAssessmentRow[];
   configured: boolean;
   loadError: string | null;
+  demoPreview?: boolean;
 }) {
   const [filter, setFilter] = useState<MarksFilter>("ALL");
   const [openId, setOpenId] = useState<string | null>(null);
+  const requests = useRef(createRecordRequestGate());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Awaited<
@@ -108,10 +114,19 @@ export function MarksListView({
   > | null>(null);
 
   function openMarks(id: string) {
+    const token = requests.current.begin();
+    if (isLocalDemoRecordId(id) || isMarksDemoId(id) || demoPreview) {
+      setOpenId(id);
+      setWorkspace(null);
+      setLoading(false);
+      setError("Demo rows are display-only. Marks mutations are blocked in local preview.");
+      return;
+    }
     setOpenId(id);
     setLoading(true);
     setError(null);
     void loadMarksWorkspaceModalAction(id).then((result) => {
+      if (!requests.current.isCurrent(token)) return;
       setWorkspace(result);
       setLoading(false);
       if (!result.ok) setError(result.message);
@@ -119,6 +134,7 @@ export function MarksListView({
   }
 
   function closeMarks() {
+    requests.current.begin();
     setOpenId(null);
     setWorkspace(null);
     setError(null);
@@ -185,6 +201,15 @@ export function MarksListView({
           <Link href={marksReportsPath(role)}>Reports</Link>
         </Button>
       </div>
+      {demoPreview ? (
+        <div
+          role="status"
+          data-demo-banner="marks-workflow"
+          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] font-medium text-amber-950"
+        >
+          {LOCAL_DEMO_BANNER}
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter marks by status">
         {FILTERS.map((chip) => {
           const active = filter === chip.key;
@@ -250,6 +275,7 @@ export function MarksListView({
                         label={primaryActionLabel(role, display)}
                         icon={primaryActionIcon(role, display)}
                         data-action="OPEN_MARKS"
+                        data-record-id={item.id}
                         variant={display === "NOT_STARTED" || display === "DRAFT" ? "default" : "outline"}
                         onClick={() => openMarks(item.id)}
                       />

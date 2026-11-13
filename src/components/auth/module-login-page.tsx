@@ -40,16 +40,14 @@ export function ModuleLoginPage({
         <Suspense>
           <LoginForm module={module} />
         </Suspense>
-        {module === "SMART" ? null : (
-          <p className="issm-login-credit mt-5 text-[10px] text-[#98a2b3]">
-            <Link
-              href="/login"
-              className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline"
-            >
-              Main sign-in
-            </Link>
-          </p>
-        )}
+        <p className="issm-login-credit mt-5 text-[10px] text-[#98a2b3]">
+          <Link
+            href="/"
+            className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline"
+          >
+            Back to home
+          </Link>
+        </p>
       </div>
     </main>
   );
