@@ -52,12 +52,13 @@ describe("leads premium UI corrections", () => {
     expect(workspace).toContain('href={hrefFor({ queue: card.key, page: 1 })}');
     expect(workspace).not.toContain("aria-hidden>→</span>");
     expect(workspace).toContain('aria-label="Quick lead filters"');
-    expect(workspace).toContain('label: "All"');
+    // Counselors see "My Assigned Leads"; admins retain All + Unassigned.
+    expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');
     expect(workspace).toContain('label: "My Leads"');
+    expect(workspace).toContain('key: "UNASSIGNED"');
     expect(workspace).toContain('label: "Unassigned"');
-    expect(workspace).toMatch(
-      /const quickQueues = \[[\s\S]*\{ key: "UNASSIGNED", label: "Unassigned" \},\s*\] as const/,
-    );
+    expect(workspace).toContain("if (canManageLeadOps)");
+    expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
     expect(workspace).toContain('layout="icons"');
     expect(workspace).toContain("LeadCommunicationComposerShell");
     expect(workspace).toContain("StudentEmailComposer");

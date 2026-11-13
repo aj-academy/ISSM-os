@@ -41,11 +41,17 @@ const authEmailReliabilityPreview =
   vercelEnv === "preview" &&
   ref === "fix/application-wide-auth-email-reliability";
 
+/** Temporary: PR #342 counsellor lead isolation Preview only — do not broaden. */
+const counsellorScopePreview =
+  vercelEnv === "preview" &&
+  ref === "fix/admissions-counselor-scope-reassignment-20261113";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
     securityPreview ||
-    authEmailReliabilityPreview
+    authEmailReliabilityPreview ||
+    counsellorScopePreview
     ? 1
     : 0,
 );

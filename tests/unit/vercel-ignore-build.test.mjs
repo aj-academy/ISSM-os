@@ -152,6 +152,30 @@ test("an empty ref is skipped", () => {
   assert.equal(exitCode({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "" }), 0);
 });
 
+test("counsellor scope reassignment preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/admissions-counselor-scope-reassignment-20261113",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "fix/admissions-counselor-scope-reassignment-20261113",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/admissions-counselor-scope-reassignment-20261113-extra",
+    }),
+    0,
+  );
+});
+
 test("auth email reliability preview branch is allowed only on preview", () => {
   assert.equal(
     exitCode({
