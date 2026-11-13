@@ -1,19 +1,33 @@
 /**
  * Pure Meta Lead Ads payload helpers (webhook parsing, Graph field_data
- * flattening, Graph error classification). Safe to import from unit tests.
+ * flattening, Graph error classification, attribution refs). Safe to import
+ * from unit tests. Never invents attribution ids.
  */
 
 import {
   classifyProviderHttpFailure,
   type AdmissionIntakeProviderFailure,
 } from "@/lib/admissions/intake-policy";
+import type { AdmissionIntakeReceiptRef } from "@/types/admissions";
 
 export type MetaLeadgenReference = {
   leadgenId: string;
   pageId: string | null;
   formId: string | null;
   adId: string | null;
+  adsetId: string | null;
+  campaignId: string | null;
   createdTime: number | null;
+};
+
+/** Graph lead fields used for CRM attribution (ids only; no PII). */
+export type MetaGraphLeadAttribution = {
+  leadgenId: string | null;
+  formId: string | null;
+  adId: string | null;
+  adsetId: string | null;
+  campaignId: string | null;
+  createdTime: string | null;
 };
 
 export const DEFAULT_META_FIELD_MAPPINGS = [
@@ -25,6 +39,10 @@ export const DEFAULT_META_FIELD_MAPPINGS = [
 ];
 
 export const META_GRAPH_VERSION_DEFAULT = "v21.0";
+
+/** Fields requested from Graph lead nodes for intake + attribution. */
+export const META_GRAPH_LEAD_FIELDS =
+  "field_data,created_time,form_id,ad_id,adset_id,campaign_id";
 
 export function resolveMetaGraphVersion(configured: unknown) {
   return typeof configured === "string" && /^v\d{1,2}\.\d$/.test(configured.trim())
@@ -58,8 +76,95 @@ export function extractMetaLeadgenReferences(payload: unknown): MetaLeadgenRefer
         pageId: asId(c.value.page_id),
         formId: asId(c.value.form_id),
         adId: asId(c.value.ad_id),
+        adsetId: asId(c.value.adset_id),
+        campaignId: asId(c.value.campaign_id),
         createdTime: typeof created === "number" && Number.isFinite(created) ? created : null,
       });
+    }
+  }
+  return out;
+}
+
+/** Builds a non-PII receipt_ref from a webhook leadgen reference. */
+export function buildMetaWebhookReceiptRef(item: MetaLeadgenReference): AdmissionIntakeReceiptRef {
+  return {
+    leadgen_id: item.leadgenId,
+    page_id: item.pageId,
+    form_id: item.formId,
+    ad_id: item.adId,
+    adset_id: item.adsetId,
+    campaign_id: item.campaignId,
+  };
+}
+
+/**
+ * Reads attribution ids from a Graph lead JSON body. Missing fields stay null;
+ * values are never invented.
+ */
+export function extractMetaGraphLeadAttribution(
+  body: unknown,
+  fallbackLeadgenId?: string | null,
+): MetaGraphLeadAttribution {
+  const lead = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const created = lead.created_time;
+  return {
+    leadgenId: asId(lead.id) ?? (fallbackLeadgenId?.trim() || null),
+    formId: asId(lead.form_id),
+    adId: asId(lead.ad_id),
+    adsetId: asId(lead.adset_id),
+    campaignId: asId(lead.campaign_id),
+    createdTime: typeof created === "string" && created.trim() ? created.trim() : null,
+  };
+}
+
+/** Prefer campaign id for form_or_campaign labels; fall back to form id. */
+export function resolveMetaFormOrCampaign(input: {
+  campaignId?: string | null;
+  formId?: string | null;
+  existing?: string | null;
+}): string | null {
+  return input.campaignId?.trim() || input.formId?.trim() || input.existing?.trim() || null;
+}
+
+/** Merge Graph attribution into an existing receipt_ref without inventing ids. */
+export function mergeMetaReceiptRef(
+  existing: AdmissionIntakeReceiptRef | null | undefined,
+  graph: MetaGraphLeadAttribution,
+  pageId?: string | null,
+): AdmissionIntakeReceiptRef {
+  const base: AdmissionIntakeReceiptRef = { ...(existing ?? {}) };
+  const put = (key: string, value: string | null | undefined) => {
+    if (value && value.trim()) base[key] = value.trim();
+  };
+  put("leadgen_id", graph.leadgenId);
+  put("form_id", graph.formId);
+  put("ad_id", graph.adId);
+  put("adset_id", graph.adsetId);
+  put("campaign_id", graph.campaignId);
+  put("page_id", pageId ?? (typeof base.page_id === "string" ? base.page_id : null));
+  if (graph.createdTime) base.graph_created_time = graph.createdTime;
+  return base;
+}
+
+/** Non-PII metadata bag for intake (safe for logs / retry payload mirrors). */
+export function metaAttributionMetadata(
+  ref: AdmissionIntakeReceiptRef,
+): Record<string, string | number | boolean | null> {
+  const keys = [
+    "leadgen_id",
+    "page_id",
+    "form_id",
+    "ad_id",
+    "adset_id",
+    "campaign_id",
+    "graph_created_time",
+  ] as const;
+  const out: Record<string, string | number | boolean | null> = {};
+  for (const key of keys) {
+    const value = ref[key];
+    if (value === null || value === undefined) continue;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      out[key] = value;
     }
   }
   return out;

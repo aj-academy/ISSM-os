@@ -11,9 +11,15 @@ import {
 import { applyFieldMappings } from "@/lib/admissions/lead-intake-helpers";
 import {
   DEFAULT_META_FIELD_MAPPINGS,
+  META_GRAPH_LEAD_FIELDS,
+  buildMetaWebhookReceiptRef,
   classifyMetaGraphFailure,
+  extractMetaGraphLeadAttribution,
   extractMetaLeadgenReferences,
+  mergeMetaReceiptRef,
+  metaAttributionMetadata,
   metaFieldDataToRecord,
+  resolveMetaFormOrCampaign,
   resolveMetaGraphVersion,
 } from "@/lib/admissions/meta-lead-payload";
 import { logger } from "@/lib/logger/logger";
@@ -79,22 +85,21 @@ export async function processMetaLeadAdsWebhook(input: {
   const receiptIds: string[] = [];
   try {
     for (const item of leadgens) {
+      const receiptRef = buildMetaWebhookReceiptRef(item);
       const { receipt } = await engine.recordReceipt({
         institutionId: input.institutionId,
         provider: "META_LEAD_ADS",
         integrationId: integration.id,
         idempotencyKey: `meta:${item.leadgenId}`,
         externalLeadId: item.leadgenId,
-        formOrCampaign: item.formId,
+        formOrCampaign: resolveMetaFormOrCampaign({
+          campaignId: item.campaignId,
+          formId: item.formId,
+        }),
         receivedAt: item.createdTime
           ? new Date(item.createdTime * 1000).toISOString()
           : new Date().toISOString(),
-        receiptRef: {
-          leadgen_id: item.leadgenId,
-          page_id: item.pageId,
-          form_id: item.formId,
-          ad_id: item.adId,
-        },
+        receiptRef,
         isTest: false,
       });
       receiptIds.push(receipt.id);
@@ -186,7 +191,7 @@ export async function processMetaLeadReceipt(
   const version = resolveMetaGraphVersion(
     (integration.config as Record<string, unknown> | null)?.graph_api_version,
   );
-  const url = `https://graph.facebook.com/${version}/${encodeURIComponent(leadgenId)}?fields=field_data,created_time,form_id,ad_id,campaign_id`;
+  const url = `https://graph.facebook.com/${version}/${encodeURIComponent(leadgenId)}?fields=${META_GRAPH_LEAD_FIELDS}`;
   const fetchImpl: MetaGraphFetch = deps.fetchImpl ?? ((u, init) => fetch(u, { method: "GET", ...init }));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? ADMISSION_INTAKE_PROVIDER_TIMEOUT_MS);
@@ -209,8 +214,30 @@ export async function processMetaLeadReceipt(
     clearTimeout(timer);
   }
 
-  const lead = (body ?? {}) as { field_data?: unknown; form_id?: unknown; campaign_id?: unknown };
-  const rawFields = metaFieldDataToRecord(lead.field_data);
+  const graphAttribution = extractMetaGraphLeadAttribution(body, leadgenId);
+  const pageId =
+    typeof claimed.receipt_ref?.page_id === "string" ? claimed.receipt_ref.page_id : null;
+  const enrichedRef = mergeMetaReceiptRef(claimed.receipt_ref, graphAttribution, pageId);
+  const formOrCampaign = resolveMetaFormOrCampaign({
+    campaignId: graphAttribution.campaignId,
+    formId: graphAttribution.formId,
+    existing: claimed.form_or_campaign,
+  });
+
+  try {
+    await engine.enrichClaimedAttribution(claimed, {
+      receiptRef: enrichedRef,
+      formOrCampaign,
+    });
+  } catch (error) {
+    logger.warn("Meta receipt attribution enrich skipped", {
+      message: error instanceof Error ? error.message.slice(0, 80) : "unknown",
+    });
+  }
+
+  const rawFields = metaFieldDataToRecord(
+    (body as { field_data?: unknown } | null)?.field_data,
+  );
   if (!rawFields) {
     return engine.failClaimed(claimed, {
       result: "PROVIDER_ERROR",
@@ -224,14 +251,13 @@ export async function processMetaLeadReceipt(
     rawFields,
     configured.length > 0 ? configured : DEFAULT_META_FIELD_MAPPINGS,
   );
-  const formId = typeof lead.form_id === "string" ? lead.form_id : null;
   return engine.runClaimed(claimed, {
     institutionId: input.institutionId,
     provider: "META_LEAD_ADS",
     integrationId: integration.id,
     idempotencyKey: claimed.idempotency_key,
     externalLeadId: leadgenId,
-    formOrCampaign: claimed.form_or_campaign ?? formId ?? mapped.formOrCampaign ?? null,
+    formOrCampaign,
     // Stable primary source: always the provider, never a free-text field.
     source: defaultSourceForProvider("META_LEAD_ADS"),
     firstName: mapped.firstName ?? "",
@@ -243,5 +269,7 @@ export async function processMetaLeadReceipt(
     offeringCode: mapped.offeringCode,
     enquirySummary: mapped.enquirySummary,
     receivedAt: claimed.received_at,
+    metadata: metaAttributionMetadata(enrichedRef),
+    receiptRef: enrichedRef,
   });
 }
