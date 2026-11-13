@@ -67,6 +67,41 @@ export type DocumentsPageData = {
   demoPreview: boolean;
 };
 
+/** Shell used when the personal file library is not the active Documents tab. */
+export function emptyDocumentsPageData(
+  role: AcademicDocumentAccessRole,
+  listBasePath: string,
+  query: DocumentsListQuery,
+): DocumentsPageData {
+  return {
+    role,
+    persistence: "NOT_CONFIGURED",
+    items: [],
+    total: 0,
+    page: query.page,
+    pageSize: query.pageSize,
+    q: query.q,
+    category: query.category,
+    group: query.group,
+    sort: query.sort,
+    status: query.status,
+    ownerType: query.ownerType,
+    ownerKey: query.ownerKey,
+    listBasePath,
+    message: null,
+    canUpload: false,
+    canArchive: false,
+    uploadEnabled: false,
+    categories: ACADEMIC_DOCUMENT_CATEGORIES.map((value) => ({
+      value,
+      label: ACADEMIC_DOCUMENT_CATEGORY_LABELS[value],
+    })),
+    selfOwner: null,
+    ownerOptions: [],
+    demoPreview: false,
+  };
+}
+
 function listFiltersFromQuery(query: DocumentsListQuery): AcademicDocumentListFilters {
   const filters: AcademicDocumentListFilters = {
     page: query.page,
