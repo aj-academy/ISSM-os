@@ -35,6 +35,10 @@ import {
 import { copyMetAttemptLinkAction } from "@/server/actions/admissions-met-runner";
 import { listTestAttemptMonitoringSummariesAction } from "@/server/actions/admissions-assessment-monitoring";
 import {
+  loadAssessmentCenterAttemptsAction,
+  loadAssessmentCodesReadyAction,
+} from "@/server/actions/admissions-assessment-center";
+import {
   assignedAttemptRows,
   formatAttemptMarks,
   resultAttemptRows,
@@ -63,13 +67,14 @@ function attemptStatusLabel(status: string) {
 
 export function AssessmentCenterWorkspace({
   tests,
-  attempts = [],
+  attempts: initialAttempts = [],
   stats,
   institutionId,
   canManage,
   loadError,
   assessmentSchemaReady = true,
-  assessmentCodesReady = false,
+  assessmentCodesReady: initialCodesReady = false,
+  deferAttempts = false,
 }: {
   tests: AssessmentCenterRow[];
   attempts?: AssessmentCenterAttemptRow[];
@@ -81,9 +86,14 @@ export function AssessmentCenterWorkspace({
   assessmentSchemaReady?: boolean;
   /** False when the code allocator is not on this database yet. */
   assessmentCodesReady?: boolean;
+  /** When true, Assigned/Results hydrate after paint via server action. */
+  deferAttempts?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState(initialAttempts);
+  const [attemptsPending, setAttemptsPending] = useState(deferAttempts && initialAttempts.length === 0);
+  const [assessmentCodesReady, setAssessmentCodesReady] = useState(initialCodesReady);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return tests;
@@ -93,6 +103,38 @@ export function AssessmentCenterWorkspace({
   }, [query, tests]);
   const assignedRows = useMemo(() => assignedAttemptRows(attempts), [attempts]);
   const resultRows = useMemo(() => resultAttemptRows(attempts), [attempts]);
+
+  useEffect(() => {
+    setAttempts(initialAttempts);
+  }, [initialAttempts]);
+
+  useEffect(() => {
+    if (!deferAttempts) return;
+    let cancelled = false;
+    setAttemptsPending(true);
+    void (async () => {
+      const result = await loadAssessmentCenterAttemptsAction();
+      if (cancelled) return;
+      if (result.ok) setAttempts(result.attempts);
+      setAttemptsPending(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [deferAttempts]);
+
+  useEffect(() => {
+    if (!canManage || initialCodesReady) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await loadAssessmentCodesReadyAction();
+      if (cancelled || !result.ok) return;
+      setAssessmentCodesReady(result.ready);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canManage, initialCodesReady]);
 
   const create = async (formData: FormData) => {
     const result = await createMetTestAction(formData);
@@ -186,12 +228,14 @@ export function AssessmentCenterWorkspace({
           {
             id: "assigned",
             label: "Assigned",
-            content: <AssignedAttemptsPanel rows={assignedRows} />,
+            content: (
+              <AssignedAttemptsPanel rows={assignedRows} pending={attemptsPending} />
+            ),
           },
           {
             id: "results",
             label: "Results",
-            content: <ResultsAttemptsPanel rows={resultRows} />,
+            content: <ResultsAttemptsPanel rows={resultRows} pending={attemptsPending} />,
           },
           {
             id: "interviews",
@@ -703,7 +747,16 @@ function MethodCard({
   );
 }
 
-function AssignedAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] }) {
+function AssignedAttemptsPanel({
+  rows,
+  pending = false,
+}: {
+  rows: AssessmentCenterAttemptRow[];
+  pending?: boolean;
+}) {
+  if (pending && rows.length === 0) {
+    return <p className="text-sm text-[var(--issm-muted)]">Loading assignments…</p>;
+  }
   if (rows.length === 0) {
     return (
       <AdmissionsEmptyState
@@ -791,7 +844,16 @@ function AssignedAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] })
   );
 }
 
-function ResultsAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] }) {
+function ResultsAttemptsPanel({
+  rows,
+  pending = false,
+}: {
+  rows: AssessmentCenterAttemptRow[];
+  pending?: boolean;
+}) {
+  if (pending && rows.length === 0) {
+    return <p className="text-sm text-[var(--issm-muted)]">Loading results…</p>;
+  }
   if (rows.length === 0) {
     return (
       <AdmissionsEmptyState
