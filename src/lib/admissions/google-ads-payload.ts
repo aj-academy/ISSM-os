@@ -4,14 +4,16 @@
  * Google POSTs JSON with: lead_id, user_column_data[{column_id, column_name,
  * string_value}], google_key (the shared webhook key configured in Google
  * Ads), is_test, form_id, campaign_id, adgroup_id, creative_id, gcl_id,
- * api_version. `google_key` is an authentication secret — it is never used as
- * an identifier and never stored. `lead_id` is the external lead id.
+ * optional gbraid/wbraid, api_version. `google_key` is an authentication
+ * secret — it is never used as an identifier and never stored. `lead_id` is
+ * the external lead id. Attribution ids are never invented.
  */
 
 import {
   applyFieldMappings,
   type MappedIntakeFields,
 } from "@/lib/admissions/lead-intake-helpers";
+import type { AdmissionIntakeReceiptRef } from "@/types/admissions";
 
 type FieldMapping = { external_field: string; issm_field: string };
 
@@ -42,6 +44,13 @@ export type ParsedGoogleAdsLead =
       adGroupId: string | null;
       creativeId: string | null;
       gclId: string | null;
+      gbraid: string | null;
+      wbraid: string | null;
+      utmSource: string | null;
+      utmMedium: string | null;
+      utmCampaign: string | null;
+      utmTerm: string | null;
+      utmContent: string | null;
       submittedAt: string | null;
       /** column_id (lower-case) and normalized column_name → string_value. */
       record: Record<string, string>;
@@ -62,6 +71,50 @@ export function normalizeGoogleColumnKey(value: string) {
 export function isGoogleAdsTestLead(payload: Record<string, unknown>) {
   const flag = payload.is_test;
   return flag === true || flag === "true" || flag === 1 || flag === "1";
+}
+
+/** Prefer campaign id for form_or_campaign labels; fall back to form id. */
+export function resolveGoogleAdsFormOrCampaign(input: {
+  campaignId?: string | null;
+  formId?: string | null;
+  mapped?: string | null;
+}): string | null {
+  return input.campaignId?.trim() || input.formId?.trim() || input.mapped?.trim() || null;
+}
+
+/** Non-PII receipt_ref from a parsed Google lead (never includes google_key). */
+export function buildGoogleAdsReceiptRef(
+  parsed: Extract<ParsedGoogleAdsLead, { ok: true }>,
+): AdmissionIntakeReceiptRef {
+  return {
+    lead_id: parsed.leadId,
+    form_id: parsed.formId,
+    campaign_id: parsed.campaignId,
+    adgroup_id: parsed.adGroupId,
+    creative_id: parsed.creativeId,
+    gcl_id: parsed.gclId,
+    gbraid: parsed.gbraid,
+    wbraid: parsed.wbraid,
+    utm_source: parsed.utmSource,
+    utm_medium: parsed.utmMedium,
+    utm_campaign: parsed.utmCampaign,
+    utm_term: parsed.utmTerm,
+    utm_content: parsed.utmContent,
+  };
+}
+
+/** Safe metadata bag for intake (ids/utm only). */
+export function googleAdsAttributionMetadata(
+  ref: AdmissionIntakeReceiptRef,
+): Record<string, string | number | boolean | null> {
+  const out: Record<string, string | number | boolean | null> = {};
+  for (const [key, value] of Object.entries(ref)) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 export function parseGoogleAdsLeadPayload(
@@ -120,6 +173,13 @@ export function parseGoogleAdsLeadPayload(
     adGroupId: asText(payload.adgroup_id),
     creativeId: asText(payload.creative_id),
     gclId: asText(payload.gcl_id),
+    gbraid: asText(payload.gbraid),
+    wbraid: asText(payload.wbraid),
+    utmSource: asText(payload.utm_source) ?? asText(record.utm_source),
+    utmMedium: asText(payload.utm_medium) ?? asText(record.utm_medium),
+    utmCampaign: asText(payload.utm_campaign) ?? asText(record.utm_campaign),
+    utmTerm: asText(payload.utm_term) ?? asText(record.utm_term),
+    utmContent: asText(payload.utm_content) ?? asText(record.utm_content),
     submittedAt: asText(payload.lead_submit_time),
     record,
     mapped,
