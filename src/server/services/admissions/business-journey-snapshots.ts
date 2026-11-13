@@ -9,9 +9,33 @@ import {
   type CounsellorDiscussionStatus,
   type FeeDiscussionStatus,
 } from "@/lib/admissions/business-journey";
+import { chunkIds } from "@/lib/admissions/application-search";
 import { activeStageWaivers, isStageExceptionStage } from "@/lib/admissions/stage-administration";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { AdmissionApplicationStatus, AdmissionDocumentCompleteness } from "@/types/admissions";
+
+/** Keep PostgREST `.in()` URL/body size bounded on large Command Center populations. */
+const SNAPSHOT_IN_CHUNK = 150;
+
+type QueryResult<T> = { data: T[] | null; error: unknown };
+
+async function selectInChunks<T>(
+  ids: readonly string[],
+  run: (chunk: string[]) => PromiseLike<QueryResult<T>>,
+): Promise<QueryResult<T>> {
+  const chunks = chunkIds(ids, SNAPSHOT_IN_CHUNK);
+  if (chunks.length === 0) return { data: [], error: null };
+  if (chunks.length === 1) {
+    const result = await run(chunks[0]!);
+    return { data: result.data ?? [], error: result.error };
+  }
+  const results = await Promise.all(chunks.map((chunk) => run(chunk)));
+  const error = results.find((row) => row.error)?.error ?? null;
+  return {
+    data: results.flatMap((row) => row.data ?? []),
+    error,
+  };
+}
 
 export type BusinessJourneySnapshotApplication = {
   id: string;
@@ -79,103 +103,135 @@ export async function loadBusinessJourneySnapshots(input: {
     r1Decisions,
     stageEvents,
   ] = await Promise.all([
-    supabase
-      .from("admission_application_documents")
-      .select("application_id, document_status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_eligibility_reviews")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_assessment_attempts")
-      .select(
-        "application_id, program_assessment_id, attempt_number, attempt_status, result, score, evaluated_at, pass_marks",
-      )
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_interviews")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_counsellor_discussions")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_selection_decisions")
-      .select("application_id, decision")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_fee_discussions")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_offers")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_confirmations")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_student_handovers")
-      .select("application_id, status")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_application_documents")
+        .select("application_id, document_status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_eligibility_reviews")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_assessment_attempts")
+        .select(
+          "application_id, program_assessment_id, attempt_number, attempt_status, result, score, evaluated_at, pass_marks",
+        )
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_interviews")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_counsellor_discussions")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_selection_decisions")
+        .select("application_id, decision")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_fee_discussions")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_offers")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_confirmations")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_student_handovers")
+        .select("application_id, status")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
     offeringIds.length === 0
       ? Promise.resolve({
           data: [] as Array<{ id: string; admission_program_offering_id: string }>,
           error: null,
         })
-      : supabase
-          .from("admission_program_assessments")
-          .select("id, admission_program_offering_id")
-          .eq("institution_id", inst)
-          .in("admission_program_offering_id", offeringIds)
-          .eq("status", "ACTIVE")
-          .eq("requirement_level", "REQUIRED"),
+      : selectInChunks(offeringIds, (chunk) =>
+          supabase
+            .from("admission_program_assessments")
+            .select("id, admission_program_offering_id")
+            .eq("institution_id", inst)
+            .in("admission_program_offering_id", chunk)
+            .eq("status", "ACTIVE")
+            .eq("requirement_level", "REQUIRED"),
+        ),
     offeringIds.length === 0
       ? Promise.resolve({ data: [] as Array<{ admission_program_offering_id: string }>, error: null })
-      : supabase
-          .from("admission_interview_rounds")
-          .select("admission_program_offering_id")
-          .eq("institution_id", inst)
-          .in("admission_program_offering_id", offeringIds)
-          .eq("status", "ACTIVE")
-          .eq("is_required", true),
+      : selectInChunks(offeringIds, (chunk) =>
+          supabase
+            .from("admission_interview_rounds")
+            .select("admission_program_offering_id")
+            .eq("institution_id", inst)
+            .in("admission_program_offering_id", chunk)
+            .eq("status", "ACTIVE")
+            .eq("is_required", true),
+        ),
     offeringIds.length === 0
       ? Promise.resolve({ data: [] as Array<{ admission_program_offering_id: string }>, error: null })
-      : supabase
-          .from("admission_document_requirements")
-          .select("admission_program_offering_id")
-          .eq("institution_id", inst)
-          .in("admission_program_offering_id", offeringIds)
-          .eq("status", "ACTIVE")
-          .eq("requirement_level", "REQUIRED"),
-    supabase
-      .from("admission_met_attempts")
-      .select("application_id, status, result, score, percentage, submitted_at")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_r1_decisions")
-      .select("application_id, decision")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
-    supabase
-      .from("admission_journey_stage_events")
-      .select("application_id, stage_id, action, performed_at")
-      .eq("institution_id", inst)
-      .in("application_id", ids),
+      : selectInChunks(offeringIds, (chunk) =>
+          supabase
+            .from("admission_document_requirements")
+            .select("admission_program_offering_id")
+            .eq("institution_id", inst)
+            .in("admission_program_offering_id", chunk)
+            .eq("status", "ACTIVE")
+            .eq("requirement_level", "REQUIRED"),
+        ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_met_attempts")
+        .select("application_id, status, result, score, percentage, submitted_at")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_r1_decisions")
+        .select("application_id, decision")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
+    selectInChunks(ids, (chunk) =>
+      supabase
+        .from("admission_journey_stage_events")
+        .select("application_id, stage_id, action, performed_at")
+        .eq("institution_id", inst)
+        .in("application_id", chunk),
+    ),
   ]);
 
   const requiredAssessmentsByOffering = new Map<string, string[]>();

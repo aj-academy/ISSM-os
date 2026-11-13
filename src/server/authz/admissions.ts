@@ -468,17 +468,25 @@ export async function requireAdmissionsReportsViewer(): Promise<AdmissionsAccess
   return ctx;
 }
 
+function redirectAdmissionsGuardFailure(error: unknown): never {
+  if (isAppError(error) && error.code === "UNAUTHENTICATED") {
+    redirect(MODULE_LOGIN.ADMISSIONS);
+  }
+  if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
+    redirect(moduleDeniedPath("ADMISSIONS"));
+  }
+  if (isAppError(error) && error.code === "FORBIDDEN") {
+    redirect("/unauthorized");
+  }
+  // Transient / unexpected failures must not look like access denial.
+  throw error;
+}
+
 export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    redirectAdmissionsGuardFailure(error);
   }
 }
 
@@ -486,13 +494,7 @@ export async function guardAdmissionsStaffRoute() {
   try {
     return await requireAdmissionsUser();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    redirectAdmissionsGuardFailure(error);
   }
 }
 
@@ -500,13 +502,7 @@ export async function guardAdmissionsApplicationsWriterRoute() {
   try {
     return await requireAdmissionsApplicationsWriter();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    redirectAdmissionsGuardFailure(error);
   }
 }
 
@@ -514,13 +510,7 @@ export async function guardAdmissionsSuperAdminRoute() {
   try {
     return await requireAdmissionsSuperAdmin();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    redirectAdmissionsGuardFailure(error);
   }
 }
 
@@ -532,12 +522,6 @@ export async function guardAdmissionsReportsRoute() {
   try {
     return await requireAdmissionsReportsViewer();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    redirectAdmissionsGuardFailure(error);
   }
 }

@@ -35,7 +35,10 @@ export function AdmissionsSidebarSection({
           aria-hidden
         />
       </button>
-      {open ? <div className="space-y-0.5">{children}</div> : null}
+      {/* Keep links mounted when collapsed so Next can prefetch closed groups. */}
+      <div className={cn("space-y-0.5", !open && "hidden")} hidden={!open} inert={!open ? true : undefined}>
+        {children}
+      </div>
     </div>
   );
 }

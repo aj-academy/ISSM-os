@@ -303,8 +303,23 @@ function mapApplicationRow(row: Record<string, unknown>): AdmissionApplicationLi
 const APPLICATION_LIST_BATCH_SIZE = 500;
 const APPLICATION_UNIVERSITY_UNSET = "NONE";
 
+/** List columns only — avoid `*` payload bloat on every Applications soft-nav. */
 const APPLICATION_LIST_SELECT = `
-  *,
+  id,
+  institution_id,
+  applicant_id,
+  admission_program_offering_id,
+  awarding_university_id,
+  campus_id,
+  application_number,
+  status,
+  application_channel,
+  started_at,
+  submitted_at,
+  created_at,
+  updated_at,
+  created_by,
+  updated_by,
   admission_applicants!admission_applications_applicant_id_fkey!inner (
     first_name, middle_name, last_name, email, mobile
   ),
@@ -576,32 +591,14 @@ export async function listApplications(
     const matched = await fetchSearchMatches();
     const pageRows = matched.slice(from, from + query.pageSize);
     const mapped = pageRows.map((row) => mapApplicationRow(row));
-    const snapshots = await loadBusinessJourneySnapshots({
-      institutionId,
-      applications: mapped.map((row: AdmissionApplicationListItem) => ({
-        id: row.id,
-        status: row.status,
-        offeringId: row.admission_program_offering_id,
-      })),
-    });
-    const rows: AdmissionApplicationListItem[] = mapped.map((row: AdmissionApplicationListItem) => {
-      const snap = snapshots.get(row.id);
-      const presentation = snap
-        ? presentBusinessJourneyForList(snap)
-        : {
-            currentStage: "—",
-            nextAction: "Open application",
-            roundId: null,
-            roundStatus: "—",
-          };
-      return {
-        ...row,
-        business_round_label: presentation.currentStage,
-        business_round_id: presentation.roundId,
-        business_next_action: presentation.nextAction,
-        business_round_status: presentation.roundStatus,
-      };
-    });
+    // Deferred enrichment: paint search hits before ~15 journey satellite reads.
+    const rows: AdmissionApplicationListItem[] = mapped.map((row: AdmissionApplicationListItem) => ({
+      ...row,
+      business_round_label: row.business_round_label ?? "—",
+      business_round_id: row.business_round_id ?? null,
+      business_next_action: row.business_next_action ?? "Open application",
+      business_round_status: row.business_round_status ?? "—",
+    }));
     return { rows, total: matched.length, page: query.page, pageSize: query.pageSize };
   }
 
@@ -625,33 +622,16 @@ export async function listApplications(
   const mapped = ((data ?? []) as Record<string, unknown>[]).map((row) =>
     mapApplicationRow(row),
   );
-  const snapshots = await loadBusinessJourneySnapshots({
-    institutionId,
-    applications: mapped.map((row: AdmissionApplicationListItem) => ({
-      id: row.id,
-      status: row.status,
-      offeringId: row.admission_program_offering_id,
-    })),
-  });
 
-  const rows: AdmissionApplicationListItem[] = mapped.map((row: AdmissionApplicationListItem) => {
-    const snap = snapshots.get(row.id);
-    const presentation = snap
-      ? presentBusinessJourneyForList(snap)
-      : {
-          currentStage: "—",
-          nextAction: "Open application",
-          roundId: null,
-          roundStatus: "—",
-        };
-    return {
-      ...row,
-      business_round_label: presentation.currentStage,
-      business_round_id: presentation.roundId,
-      business_next_action: presentation.nextAction,
-      business_round_status: presentation.roundStatus,
-    };
-  });
+  // Default list path: return the page immediately. Journey satellite fan-out
+  // (~15 PostgREST reads) is deferred to enrichApplicationsJourneyAction.
+  const rows: AdmissionApplicationListItem[] = mapped.map((row: AdmissionApplicationListItem) => ({
+    ...row,
+    business_round_label: row.business_round_label ?? "—",
+    business_round_id: row.business_round_id ?? null,
+    business_next_action: row.business_next_action ?? "Open application",
+    business_round_status: row.business_round_status ?? "—",
+  }));
 
   return {
     rows,
