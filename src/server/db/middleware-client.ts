@@ -24,8 +24,10 @@ export function redirectWithSessionCookies(
 }
 
 export async function refreshSession(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-issm-pathname", request.nextUrl.pathname);
   const response = NextResponse.next({
-    request,
+    request: { headers: requestHeaders },
   });
   const cookiesToSet: SessionCookie[] = [];
 

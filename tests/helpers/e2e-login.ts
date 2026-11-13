@@ -34,18 +34,18 @@ export async function moduleLogin(
   },
 ) {
   await page.goto(opts.path);
-  const emailField = page.getByLabel("Official email");
+  const emailField = page.getByLabel(/Email or username|Official email/);
   if (!(await emailField.isVisible().catch(() => false))) {
     const signOut = page.getByRole("button", { name: "Sign out" });
     if (await signOut.isVisible().catch(() => false)) {
       await signOut.click();
-      await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible({
+      await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible({
         timeout: 30_000,
       });
     }
     await page.goto(opts.path);
   }
-  await page.getByLabel("Official email").fill(opts.email);
+  await page.getByLabel(/Email or username|Official email/).fill(opts.email);
   await page.getByLabel("Password").fill(opts.password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -59,7 +59,7 @@ export async function globalSuperAdminLogin(
 ) {
   const next = encodeURIComponent(nextPath);
   await page.goto(`/super-admin/login?next=${next}`);
-  await page.getByLabel("Official email").fill(email);
+  await page.getByLabel(/Email or username|Official email/).fill(email);
   await page.getByLabel("Password").fill(password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -72,7 +72,7 @@ export async function smartLogin(
 ) {
   const qs = opts.next ? `?next=${encodeURIComponent(opts.next)}` : "";
   await page.goto(`/login${qs}`);
-  await page.getByLabel("Official email").fill(opts.email);
+  await page.getByLabel(/Email or username|Official email/).fill(opts.email);
   await page.getByLabel("Password").fill(opts.password);
   await expect(page.getByLabel("Sign in as")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in" }).click();

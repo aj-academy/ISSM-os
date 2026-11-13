@@ -123,7 +123,7 @@ export function moduleDeniedPath(moduleCode: OsModule) {
   return `${MODULE_DENIED}?module=${moduleCode}`;
 }
 
-export function safeAppPath(value: string | null | undefined, fallback = "/") {
+export function safeAppPath(value: string | null | undefined, fallback = "/login") {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
     return fallback;
   }

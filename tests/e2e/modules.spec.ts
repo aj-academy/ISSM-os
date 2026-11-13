@@ -6,47 +6,47 @@ import {
 } from "../helpers/live-supabase";
 import { moduleLogin } from "../helpers/e2e-login";
 
-test("MOD-01 root displays Academics, Admissions, Placements", async ({ page }) => {
+test("MOD-01 root never renders the retired module cards", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Academic Operations" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Admissions" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Placements" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Enter Academics" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Enter Admissions" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Enter Placements" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Enter Attendance/i })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Academic Operations" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Admissions" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Placements" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Enter Academics" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Enter Admissions" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Enter Placements" })).toHaveCount(0);
+  await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
 });
 
-test("MOD-02 Academic card leads to Academic login", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("link", { name: "Enter Academics" }).click();
+test("MOD-02 Academic login stays on its own form", async ({ page }) => {
+  await page.goto("/academics/login");
   await expect(page).toHaveURL(/\/academics\/login/);
   await expect(page.getByRole("heading", { name: "Academic Operations" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to Module Selection" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Module Selection" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Main sign-in" })).toBeVisible();
 });
 
-test("MOD-03 Admissions card leads to Admissions login", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("link", { name: "Enter Admissions" }).click();
+test("MOD-03 Admissions login is directly reachable", async ({ page }) => {
+  await page.goto("/admissions/login");
   await expect(page).toHaveURL(/\/admissions\/login/);
   await expect(page.getByRole("heading", { name: "Admissions" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Module Selection" })).toHaveCount(0);
 });
 
-test("MOD-04 Placements card leads to Placements login", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("link", { name: "Enter Placements" }).click();
+test("MOD-04 Placements login is directly reachable", async ({ page }) => {
+  await page.goto("/placements/login");
   await expect(page).toHaveURL(/\/placements\/login/);
   await expect(page.getByRole("heading", { name: "Placements" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Module Selection" })).toHaveCount(0);
 });
 
 test("MOD-05 all three module logins share the same credential fields", async ({ page }) => {
   for (const route of ["/academics/login", "/admissions/login", "/placements/login"]) {
     await page.goto(route);
-    await expect(page.getByLabel("Official email")).toBeVisible();
+    await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
     await expect(page.getByLabel("Password")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Forgot password" })).toBeVisible();
@@ -65,7 +65,7 @@ test("LOGIN-PUBLIC four module login pages remain publicly reachable", async ({ 
     await expect(page).toHaveURL(new RegExp(`${route.replace(/\//g, "\\/")}$`));
     await expect(page).not.toHaveURL(/modules\/denied|unauthorized/i);
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByLabel("Official email")).toBeVisible();
+    await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
     await expect(page.getByLabel("Password")).toBeVisible();
   }
 });
@@ -86,7 +86,7 @@ test("MOD-12 / MOD-13 password recovery and academic timetable bookmark stay rea
 }) => {
   await page.goto("/forgot-password?module=ACADEMICS");
   await expect(page.getByRole("heading", { name: /forgot|reset/i })).toBeVisible();
-  await expect(page.getByLabel("Official email")).toBeVisible();
+  await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
   await page.goto("/student/timetable");
   await expect(page).toHaveURL(/\/academics\/(login|student\/timetable)/);
 });
@@ -111,7 +111,7 @@ test.describe("authenticated module boundaries", () => {
     await expect(page).toHaveURL(/\/admissions\/login/);
     await expect(page).not.toHaveURL(/modules\/denied|unauthorized/i);
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByLabel("Official email")).toBeVisible();
+    await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
   });
 
   test("MOD-06 / MOD-07 / SEC-MOD-01 / SEC-MOD-03 academic student cannot enter Admissions or Placements admin", async ({
@@ -130,7 +130,8 @@ test.describe("authenticated module boundaries", () => {
     await expect(page.getByRole("heading", { name: /You do not have access to this ISSM module/i })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByRole("link", { name: "Back to Module Selection" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Go to your workspace" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Back to Module Selection" })).toHaveCount(0);
 
     await page.goto("/placements/companies");
     await expect(page).toHaveURL(/unauthorized|login|denied|placements\/login/i, { timeout: 30_000 });

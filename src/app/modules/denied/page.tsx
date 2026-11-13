@@ -27,7 +27,7 @@ export default async function ModuleDeniedPage({
         </p>
         <div className="mt-6">
           <Button asChild>
-            <Link href="/">Back to Module Selection</Link>
+            <Link href="/">Go to your workspace</Link>
           </Button>
         </div>
         {moduleCode ? (

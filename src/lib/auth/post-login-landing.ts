@@ -1,4 +1,4 @@
-import type { OsModule } from "@/lib/modules/catalog";
+import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
   loginRolesForModule,
   workspaceForModuleRole,
@@ -40,6 +40,12 @@ export type PostLoginLandingFacts = {
  * Authorization facts must already be verified by the caller.
  */
 export function decidePostLoginLanding(
+  facts: PostLoginLandingFacts,
+): PostLoginLandingDecision {
+  return assertNotLegacyGateway(resolvePostLoginLanding(facts));
+}
+
+function resolvePostLoginLanding(
   facts: PostLoginLandingFacts,
 ): PostLoginLandingDecision {
   const next = facts.nextPath ? safeAppPath(facts.nextPath, "") : "";
@@ -85,17 +91,13 @@ export function decidePostLoginLanding(
     };
   }
 
-  if (facts.destinations.length === 1) {
+  if (facts.destinations.length >= 1) {
+    const chosen = preferredDestination(facts.destinations);
     return {
       kind: "redirect",
-      path: facts.destinations[0]!.path,
-      reason: "single-module",
+      path: chosen.path,
+      reason: facts.destinations.length === 1 ? "single-module" : "preferred-module",
     };
-  }
-
-  if (facts.destinations.length > 1) {
-    // Stable chooser — never pick by DB row order.
-    return { kind: "redirect", path: "/", reason: "multi-module-chooser" };
   }
 
   return {
@@ -103,6 +105,24 @@ export function decidePostLoginLanding(
     path: "/access-pending",
     reason: "no-assignments",
   };
+}
+
+/** Academics, then Admissions, then Placements. Never the retired module-card page. */
+function preferredDestination(destinations: LandingDestination[]): LandingDestination {
+  return [...destinations].sort(
+    (left, right) => OS_MODULES.indexOf(left.module) - OS_MODULES.indexOf(right.module),
+  )[0]!;
+}
+
+function assertNotLegacyGateway(decision: PostLoginLandingDecision): PostLoginLandingDecision {
+  if (decision.kind === "redirect" && (decision.path === "/" || decision.path.startsWith("/?"))) {
+    return {
+      kind: "redirect",
+      path: "/unauthorized",
+      reason: "blocked-legacy-gateway",
+    };
+  }
+  return decision;
 }
 
 export function pickBestLoginRole(

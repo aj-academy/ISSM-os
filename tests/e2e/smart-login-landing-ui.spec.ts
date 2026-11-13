@@ -45,8 +45,9 @@ test.describe("SMART LOGIN landing UI", () => {
     test(`public landing ${viewport.name}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/");
-      await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible();
-      await expect(page.getByRole("link", { name: /^Sign in$/i })).toBeVisible();
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Academic Operations" })).toHaveCount(0);
       await expect(page.getByText(/Academic Operations/i)).toHaveCount(0);
       await expect(page.getByText(/^Admissions$/i)).toHaveCount(0);
       await expect(page.getByText(/^Placements$/i)).toHaveCount(0);
@@ -63,7 +64,7 @@ test.describe("SMART LOGIN landing UI", () => {
     test(`login ${viewport.name}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto("/login");
-      await expect(page.getByLabel("Official email")).toBeVisible();
+      await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
       await expect(page.getByLabel("Password")).toBeVisible();
       await expect(page.getByLabel("Sign in as")).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Show|Hide/i })).toBeVisible();
@@ -78,19 +79,21 @@ test.describe("SMART LOGIN landing UI", () => {
     });
   }
 
-  test("main Sign in opens unified /login", async ({ page }) => {
+  test("root opens unified /login without a module chooser", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto("/");
-    await page.getByRole("link", { name: /^Sign in$/i }).click();
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
-    await expect(page.getByLabel("Official email")).toBeVisible();
+    await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible();
     await expect(page.getByLabel("Sign in as")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Academic Operations" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Admissions" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Placements" })).toHaveCount(0);
   });
 
   test("password show/hide and keyboard reach Sign in", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/login");
-    await page.getByLabel("Official email").fill("demo@issm.test");
+    await page.getByLabel(/Email or username|Official email/).fill("demo@issm.test");
     await page.getByLabel("Password").fill("not-a-real-password");
     await page.getByRole("button", { name: /^Show$/i }).click();
     await expect(page.getByLabel("Password")).toHaveAttribute("type", "text");
