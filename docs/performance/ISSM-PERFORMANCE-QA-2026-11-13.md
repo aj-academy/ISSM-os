@@ -43,8 +43,11 @@ Methodology notes:
 | Soft-nav → Interviews | NOT MEASURED | p50 **8360 ms** / p95 **8430 ms** (req p50 21) | NOT COMPARABLE | FAIL vs target |
 | Hard-nav Applications | NOT MEASURED | p50 **3283 ms** / p95 **4381 ms** (req p50 56) | NOT COMPARABLE | PARTIAL |
 | Click-to-feedback (soft-nav) | NOT MEASURED | p50 **~2–4 ms** / p95 **~7–11 ms** | Meets &lt;100 ms feedback proxy | PASS |
-| Mobile 390px | NOT MEASURED | in progress / see evidence when written | — | PENDING |
-| Vercel QA Preview | N/A | NOT MEASURED (build was ignored until allowlist) | — | BLOCKED until Preview URL verified |
+| Mobile soft-nav Dashboard→Applications | NOT MEASURED | p50 **128 ms** / p95 **162 ms** | NOT COMPARABLE | PASS (20/20) |
+| Mobile status filter | NOT MEASURED | p50 **11025 ms** / p95 **20433 ms** | NOT COMPARABLE | FAIL vs targets |
+| Mobile search | NOT MEASURED | p50 **8547 ms** / p95 **15799 ms** | NOT COMPARABLE | FAIL vs targets |
+| Mobile Assessments / Interviews | NOT MEASURED | p50 **~8.4 s** | NOT COMPARABLE | FAIL vs targets |
+| Vercel QA Preview | Initially Ignored | Deployed **Ready** after allowlist | URL Ready; automated login/measurement blocked (password field not found in 30s) | PARTIAL — deploy OK, Preview timings NOT MEASURED |
 
 Code-level before/after (not wall-clock):
 
@@ -66,8 +69,9 @@ Code-level before/after (not wall-clock):
 | ESLint (touched + CI failure file) | PASS after deleting unused panel |
 | `next build` (production) | PASS |
 | Playwright local QA (desktop n=20) | PASS harness; speed targets PARTIAL/FAIL on filter/search/assessments |
-| Playwright mobile 390 | RUNNING / see evidence |
-| Deployed Preview timings | NOT MEASURED |
+| Playwright mobile 390 (n=20) | PASS harness; filter/search/assessments miss targets — evidence JSON committed |
+| Deployed Preview timings | Preview Ready; automated login blocked — timings NOT MEASURED |
+| CI `quality` unit suite | FAIL — 3 unrelated tests (`lead-activity-tracking`, `student-communication-permissions`, `crm-persistent-shell`→`lead-list-contact-actions.tsx`); all three PASS locally; PR does not touch those files |
 
 ---
 

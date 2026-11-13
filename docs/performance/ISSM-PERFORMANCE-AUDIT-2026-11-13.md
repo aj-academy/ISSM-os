@@ -57,7 +57,8 @@
 - Desktop viewport 1440×900, **n=20** successful trials per scenario
 - Evidence: `docs/performance/evidence/perf-339-optimized-1440x900.json`
 - Pre-optimization parent baseline (same harness): **NOT MEASURED**
-- Deployed Vercel Preview timings: **NOT MEASURED** (PR Preview was Ignored until allowlist)
+- Deployed Vercel Preview: allowlisted and **Ready** at `https://issm-os-git-perf-issm-navigation-fil-bdbf45-ajacademys-projects.vercel.app`; automated login/measurement **blocked** (login password field not found) — Preview wall-clock timings remain **NOT MEASURED**
+- Mobile 390×844 (n=20): evidence `docs/performance/evidence/perf-339-optimized-390x844.json`
 
 | Interaction | Baseline | Optimized p50 | Optimized p95 | Notes |
 |---|---|---|---|---|
