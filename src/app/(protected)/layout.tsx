@@ -1,6 +1,5 @@
-import { redirect } from "next/navigation";
-import { isAppError } from "@/lib/errors/app-error";
 import { requireActiveUser } from "@/server/authz/require-user";
+import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +11,7 @@ export default async function ProtectedLayout({
   try {
     await requireActiveUser();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect("/");
-    }
-    redirect("/unauthorized");
+    await settleRouteAuthFailure(error, "SMART");
   }
 
   return children;

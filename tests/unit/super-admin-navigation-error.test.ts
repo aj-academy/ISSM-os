@@ -140,8 +140,10 @@ describe("Super Admin navigation and error resilience", () => {
 
   it("sends unauthenticated callers to login and other callers to unauthorized", () => {
     const guard = read("src/server/authz/guard-route.ts");
-    expect(guard).toContain('redirect("/super-admin/login")');
-    expect(guard).toContain('redirect("/unauthorized")');
+    const settle = read("src/server/authz/settle-auth-failure.ts");
+    expect(guard).toContain('settleRouteAuthFailure(error, "GLOBAL")');
+    expect(settle).toContain('redirect(ACCESS_DENIED_PATH)');
+    expect(settle).toContain("GLOBAL_LOGIN");
     expect(guard).not.toContain("redirect(request.url)");
   });
 
