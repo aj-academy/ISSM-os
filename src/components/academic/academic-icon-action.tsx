@@ -43,6 +43,8 @@ type SharedProps = {
   disabled?: boolean;
   /** Machine-readable action key for tests / analytics (e.g. VIEW, SCHEDULE). */
   "data-action"?: string;
+  /** Immutable record identity. Never a table index. */
+  "data-record-id"?: string;
 };
 
 export function AcademicIconAction({
@@ -54,6 +56,7 @@ export function AcademicIconAction({
   variant = "outline",
   type = "button",
   "data-action": dataAction,
+  "data-record-id": recordId,
 }: SharedProps & {
   onClick?: () => void;
   variant?: ComponentProps<typeof Button>["variant"];
@@ -70,6 +73,7 @@ export function AcademicIconAction({
       aria-label={label}
       title={label}
       data-action={dataAction}
+      data-record-id={recordId}
       className={cn("h-8 w-8 px-0", className)}
     >
       <Icon className="h-3.5 w-3.5" aria-hidden />
@@ -85,6 +89,7 @@ export function AcademicIconLink({
   className,
   variant = "outline",
   "data-action": dataAction,
+  "data-record-id": recordId,
 }: SharedProps & {
   href: string;
   variant?: ComponentProps<typeof Button>["variant"];
@@ -92,7 +97,7 @@ export function AcademicIconLink({
   const Icon = ICONS[icon];
   return (
     <Button asChild size="row" variant={variant} className={cn("h-8 w-8 px-0", className)}>
-      <Link href={href} aria-label={label} title={label} data-action={dataAction}>
+      <Link href={href} aria-label={label} title={label} data-action={dataAction} data-record-id={recordId}>
         <Icon className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">{label}</span>
       </Link>

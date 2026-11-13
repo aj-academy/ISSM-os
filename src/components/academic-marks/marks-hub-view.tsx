@@ -290,7 +290,14 @@ export function MarksHubView({
                 </span>
               </td>
               <td className="px-3 py-2">
-                <Button type="button" size="compact" variant="outline" onClick={() => setSelected(row)}>
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  data-record-id={row.id}
+                  aria-label={`View marks for ${row.studentName}, ${row.registerNumber}, ${row.assessmentTitle}`}
+                  onClick={() => setSelected(row)}
+                >
                   View
                 </Button>
               </td>
@@ -300,7 +307,11 @@ export function MarksHubView({
       ) : null}
 
       {selected ? (
-        <div className="rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]" data-marks-detail="true">
+        <div
+          className="rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]"
+          data-marks-detail="true"
+          data-record-id={selected.id}
+        >
           <p className="font-semibold">{selected.studentName}</p>
           <p>
             {selected.registerNumber} · {selected.programmeLabel} · Section {selected.sectionLabel}

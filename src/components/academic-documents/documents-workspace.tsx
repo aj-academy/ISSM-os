@@ -313,6 +313,7 @@ export function DocumentsWorkspace(
                       label={`View ${item.title}`}
                       icon="view"
                       data-action="VIEW"
+                      data-record-id={item.id}
                       onClick={() => setViewItem(item)}
                     />
                     <AcademicIconAction
@@ -324,6 +325,7 @@ export function DocumentsWorkspace(
                       icon="download"
                       disabled={unavailable || pending || isDemo}
                       data-action="DOWNLOAD"
+                      data-record-id={item.id}
                       onClick={() => {
                         if (isDemo) {
                           toast.error("Demo rows have no storage file. Download is disabled.");
@@ -343,6 +345,7 @@ export function DocumentsWorkspace(
                         icon="archive"
                         disabled={pending}
                         data-action="ARCHIVE"
+                        data-record-id={item.id}
                         onClick={() => setArchiveId(item.id)}
                       />
                     ) : null}

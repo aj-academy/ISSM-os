@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AcademicIconAction,
@@ -18,6 +18,7 @@ import {
   type AssessmentRowAction,
   type AssessmentWorkspaceRole,
 } from "@/lib/academic/assessment-ui";
+import { createRecordRequestGate } from "@/lib/academic/record-request";
 import { loadAssessmentDetailModalAction } from "@/server/actions/academic-action-modals";
 import {
   cancelAcademicAssessmentAction,
@@ -56,6 +57,7 @@ export function AssessmentTableRowActions({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const requests = useRef(createRecordRequestGate());
   const [panel, setPanel] = useState<"VIEW" | "UPDATE_DRAFT" | AssessmentDialogAction | null>(null);
   const [confirmAction, setConfirmAction] = useState<"SCHEDULE" | "COMPLETE" | null>(null);
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof loadAssessmentDetailModalAction>> | null>(
@@ -65,10 +67,12 @@ export function AssessmentTableRowActions({
   const [error, setError] = useState<string | null>(null);
 
   function openPanel(next: "VIEW" | "UPDATE_DRAFT" | AssessmentDialogAction) {
+    const token = requests.current.begin();
     setPanel(next);
     setLoading(true);
     setError(null);
     void loadAssessmentDetailModalAction(item.id).then((result) => {
+      if (!requests.current.isCurrent(token)) return;
       setDetail(result);
       setLoading(false);
       if (!result.ok) setError(result.message);
@@ -90,6 +94,7 @@ export function AssessmentTableRowActions({
   }
 
   function closePanel() {
+    requests.current.begin();
     setPanel(null);
     setDetail(null);
     setError(null);
@@ -116,6 +121,7 @@ export function AssessmentTableRowActions({
             label={`${ASSESSMENT_ACTION_LABELS[action]} ${item.title}`}
             icon={ASSESSMENT_ACTION_ICONS[action]}
             data-action={action}
+            data-record-id={item.id}
             variant={action === "VIEW" ? "outline" : "ghost"}
             className={action === "CANCEL" ? "text-destructive hover:text-destructive" : undefined}
             disabled={pending}
