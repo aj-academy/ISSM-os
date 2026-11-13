@@ -31,7 +31,7 @@ export function AdmissionsStatCard({
   const body = (
     <div
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)]",
+        "flex h-full min-h-[5.25rem] flex-col rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)]",
         toneBorder,
         href && "transition hover:border-[var(--issm-brand)]/40",
         className,
@@ -43,17 +43,20 @@ export function AdmissionsStatCard({
       <p className="m-0 mt-1 text-[length:var(--issm-adm-kpi)] font-bold tabular-nums leading-none text-[var(--issm-ink)]">
         {value}
       </p>
-      {hint ? (
-        <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-muted)]">
-          {hint}
-        </p>
-      ) : null}
+      <p
+        className={cn(
+          "m-0 mt-auto pt-1 text-[length:var(--issm-adm-micro)]",
+          hint ? "text-[var(--issm-muted)]" : "invisible",
+        )}
+      >
+        {hint || "—"}
+      </p>
     </div>
   );
 
   if (href) {
     return (
-      <Link href={href} className="block no-underline">
+      <Link href={href} className="block h-full no-underline">
         {body}
       </Link>
     );
