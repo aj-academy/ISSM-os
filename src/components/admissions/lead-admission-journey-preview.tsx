@@ -1,5 +1,13 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
-import { AdmissionsSectionCard, AdmissionsStatusBadge } from "@/components/admissions/ui";
+import { Button } from "@/components/ui/button";
+import {
+  AdmissionsModal,
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+} from "@/components/admissions/ui";
 import { cn } from "@/lib/utils";
 
 export type LeadAdmissionJourneyStep = {
@@ -8,9 +16,22 @@ export type LeadAdmissionJourneyStep = {
   state: "complete" | "current" | "upcoming" | "not_started";
 };
 
+function stateLabel(state: LeadAdmissionJourneyStep["state"]) {
+  if (state === "complete") return "Done";
+  if (state === "current") return "Current";
+  if (state === "upcoming") return "Upcoming";
+  return "Not started";
+}
+
+function stateTone(state: LeadAdmissionJourneyStep["state"]) {
+  if (state === "complete") return "success" as const;
+  if (state === "current") return "info" as const;
+  return "neutral" as const;
+}
+
 /**
- * Read-only contextual admissions journey for a lead.
- * Does not enforce R1 rules or invent progress — parent supplies actual states.
+ * Compact Admission Journey summary; full stepper opens in a modal/sheet.
+ * Parent supplies actual states — does not invent completion.
  */
 export function LeadAdmissionJourneyPreview({
   steps,
@@ -23,59 +44,89 @@ export function LeadAdmissionJourneyPreview({
   canConvert?: boolean;
   onConvert?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const current =
+    steps.find((step) => step.state === "current") ??
+    steps.find((step) => step.state === "complete" && step.id === "application") ??
+    steps.find((step) => step.state === "complete") ??
+    steps[0];
+  const statusStep =
+    steps.find((step) => step.state === "current") ??
+    [...steps].reverse().find((step) => step.state === "complete") ??
+    current;
+
   return (
-    <AdmissionsSectionCard
-      title="Admission journey"
-      description="Contextual overview of this enquiry. Stages may be optional depending on programme rules."
-    >
-      <ol className="m-0 space-y-2 p-0">
-        {steps.map((step) => (
-          <li key={step.id} className="list-none">
-            <div className="flex items-center justify-between gap-2 rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] px-3 py-2">
-              <span className="text-[13px] font-medium text-[var(--issm-ink)]">{step.label}</span>
+    <>
+      <AdmissionsSectionCard title="Admission Journey">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Current Stage
+            </p>
+            <p className="m-0 break-words text-sm font-semibold text-[var(--issm-ink)]">
+              {current?.label ?? "Lead"}
+            </p>
+            <div className="pt-0.5">
               <AdmissionsStatusBadge
-                label={
-                  step.state === "complete"
-                    ? "Done"
-                    : step.state === "current"
-                      ? "Current"
-                      : step.state === "upcoming"
-                        ? "Upcoming"
-                        : "Not started"
-                }
-                    tone={
-                      step.state === "complete"
-                        ? "success"
-                        : step.state === "current"
-                          ? "info"
-                          : "neutral"
-                    }
+                label={statusStep ? stateLabel(statusStep.state) : "Not started"}
+                tone={statusStep ? stateTone(statusStep.state) : "neutral"}
               />
             </div>
-          </li>
-        ))}
-      </ol>
-      <div className={cn("mt-3 flex flex-wrap gap-2")}>
-        {applicationHref ? (
-          <Link
-            href={applicationHref}
-            className="text-[13px] font-semibold text-[var(--issm-brand)] no-underline hover:underline"
-          >
-            Open Application
-          </Link>
-        ) : canConvert && onConvert ? (
-          <button
-            type="button"
-            className="issm-adm-focus-ring cursor-pointer text-[13px] font-semibold text-[var(--issm-brand)]"
-            onClick={onConvert}
-          >
-            Convert to application
-          </button>
-        ) : (
-          <p className="m-0 text-[12px] text-[var(--issm-muted)]">No application started yet.</p>
-        )}
-      </div>
-    </AdmissionsSectionCard>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
+            View Journey
+          </Button>
+        </div>
+      </AdmissionsSectionCard>
+
+      <AdmissionsModal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Admission Journey"
+        size="md"
+        footer={
+          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <ol className="m-0 space-y-2 p-0">
+          {steps.map((step) => (
+            <li key={step.id} className="list-none">
+              <div className="flex min-w-0 items-center justify-between gap-2 rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] px-3 py-2">
+                <span className="min-w-0 break-words text-[13px] font-medium text-[var(--issm-ink)]">
+                  {step.label}
+                </span>
+                <AdmissionsStatusBadge label={stateLabel(step.state)} tone={stateTone(step.state)} />
+              </div>
+            </li>
+          ))}
+        </ol>
+        <div className={cn("mt-3 flex flex-wrap gap-2")}>
+          {applicationHref ? (
+            <Link
+              href={applicationHref}
+              className="text-[13px] font-semibold text-[var(--issm-brand)] no-underline hover:underline"
+            >
+              Open Application
+            </Link>
+          ) : canConvert && onConvert ? (
+            <button
+              type="button"
+              className="issm-adm-focus-ring cursor-pointer text-[13px] font-semibold text-[var(--issm-brand)]"
+              onClick={() => {
+                setOpen(false);
+                onConvert();
+              }}
+            >
+              Convert to application
+            </button>
+          ) : (
+            <p className="m-0 text-[12px] text-[var(--issm-muted)]">No application started yet.</p>
+          )}
+        </div>
+      </AdmissionsModal>
+    </>
   );
 }
 
