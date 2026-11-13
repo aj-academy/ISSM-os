@@ -18,6 +18,7 @@ export const WHATSAPP_PERMANENT_ERROR_CATEGORIES = [
   "CONFIG_ERROR",
   "TEMPLATE_REQUIRED",
   "SESSION_WINDOW_CLOSED",
+  "QA_DIAGNOSTIC_ONLY_BLOCKED",
 ] as const;
 
 export type WhatsAppPermanentErrorCategory =

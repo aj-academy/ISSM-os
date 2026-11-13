@@ -30,6 +30,12 @@ const serverEnvSchema = z.object({
    * Never use wildcards. Server-only. Empty = diagnostics cannot send.
    */
   ADMISSIONS_WHATSAPP_DIAGNOSTIC_ALLOWLIST: z.string().optional().default(""),
+  /**
+   * QA-only: when true AND deployment identity is conclusively QA Preview/local,
+   * block all non-diagnostic WhatsApp Cloud API sends. Default off.
+   * Never activates on Vercel Production. Server-only.
+   */
+  ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE: z.string().optional().default(""),
   /** Phase 4 document quarantine/restore. Default off; explicit true required. */
   ISSM_DOCUMENT_RECOVERY_ENABLED: z.string().optional().default(""),
   /**
@@ -71,6 +77,8 @@ export function getServerEnv() {
       ADMISSIONS_EMAIL_DIAGNOSTIC_ALLOWLIST: process.env.ADMISSIONS_EMAIL_DIAGNOSTIC_ALLOWLIST,
       ADMISSIONS_WHATSAPP_DIAGNOSTIC_ALLOWLIST:
         process.env.ADMISSIONS_WHATSAPP_DIAGNOSTIC_ALLOWLIST,
+      ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE:
+        process.env.ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE,
       ISSM_DOCUMENT_RECOVERY_ENABLED: process.env.ISSM_DOCUMENT_RECOVERY_ENABLED,
       ISSM_DOCUMENT_RECOVERY_DATABASE_URL: process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
       ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,

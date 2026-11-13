@@ -348,6 +348,25 @@ export async function createManualJob(input: {
       secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
     const phoneNumberId =
       security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+    const { evaluateWhatsAppQaDiagnosticOnlyOutbound } = await import(
+      "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only"
+    );
+    const { data: waTemplateMeta } = await service
+      .from("admission_communication_templates")
+      .select("code")
+      .eq("id", input.templateId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+      isSessionMessage: false,
+      triggerSource: "MANUAL",
+      templateCode: (waTemplateMeta?.code as string | null) ?? null,
+      phoneNumberId,
+      recipientMobile: recipient.address,
+    });
+    if (!qaGate.allowed) {
+      throw new AppError("FORBIDDEN", qaGate.message);
+    }
     const consentStatus = await loadWhatsAppConsentStatus({
       institutionId,
       leadId: recipient.leadId,

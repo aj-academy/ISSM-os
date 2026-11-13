@@ -209,6 +209,7 @@ export function isPermanentCommunicationFailure(category: string) {
     "CONSENT_REQUIRED",
     "CONSENT_DENIED",
     "OPTED_OUT",
+    "QA_DIAGNOSTIC_ONLY_BLOCKED",
   ].includes(category);
 }
 

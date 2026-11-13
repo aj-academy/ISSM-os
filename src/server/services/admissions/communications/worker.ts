@@ -38,7 +38,12 @@ import {
   sendWhatsAppTemplate,
 } from "@/server/services/admissions/communications/whatsapp";
 import { persistWhatsAppOutboundMessage } from "@/server/services/admissions/communications/whatsapp-outbound-persist";
-import type { WhatsAppSessionMediaType } from "@/lib/admissions/communications/whatsapp-security";
+import { evaluateWhatsAppQaDiagnosticOnlyOutbound } from "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only";
+import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
+import {
+  parseWhatsAppChannelSecurityConfig,
+  type WhatsAppSessionMediaType,
+} from "@/lib/admissions/communications/whatsapp-security";
 import {
   formatInterviewSchedule,
   interviewAccessInstruction,
@@ -723,6 +728,19 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
   }
 
   if (job.channel === "WHATSAPP" && isWhatsAppSessionJob(job)) {
+    // Final worker boundary: session jobs never pass QA diagnostic-only mode.
+    const { config } = await loadCommunicationChannelSecrets(job.institution_id, "WHATSAPP");
+    const security = parseWhatsAppChannelSecurityConfig(config);
+    const qaSessionGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+      isSessionMessage: true,
+      triggerSource: job.trigger_source,
+      templateCode: null,
+      phoneNumberId: security.phoneNumberId,
+      recipientMobile: address,
+    });
+    if (!qaSessionGate.allowed) {
+      return failPermanently(job, "INVALID_DATA", qaSessionGate.message);
+    }
     return processWhatsAppSessionJob(job, address);
   }
 
@@ -760,6 +778,19 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
       return "failed" as const;
     }
     const diagnostic = isWhatsAppDiagnosticCommunicationJob(job);
+    const { config } = await loadCommunicationChannelSecrets(job.institution_id, "WHATSAPP");
+    const security = parseWhatsAppChannelSecurityConfig(config);
+    // Final worker/send boundary: re-check allowlist + diagnostic-only constraints.
+    const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+      isSessionMessage: false,
+      triggerSource: job.trigger_source,
+      templateCode: template.code ?? null,
+      phoneNumberId: security.phoneNumberId,
+      recipientMobile: address,
+    });
+    if (!qaGate.allowed) {
+      return failPermanently(job, "INVALID_DATA", qaGate.message);
+    }
     const bodyParams = Object.values(template.variable_map ?? {})
       .map((key) => renderTemplate(`{{${key}}}`, vars))
       .filter(Boolean);
@@ -772,6 +803,8 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
       leadId: job.lead_id,
       diagnosticExplicitConsent: diagnostic,
       consentStatus: diagnostic ? "GRANTED" : undefined,
+      triggerSource: job.trigger_source,
+      templateCode: template.code ?? null,
     });
     if (result.ok) {
       await recordCommunicationAttempt({

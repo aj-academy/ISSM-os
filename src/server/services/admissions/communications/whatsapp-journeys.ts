@@ -624,6 +624,19 @@ export async function evaluateWhatsAppAutomationEnqueue(input: {
     secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
   const phoneNumberId =
     security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+  const { evaluateWhatsAppQaDiagnosticOnlyOutbound } = await import(
+    "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only"
+  );
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: false,
+    triggerSource: "AUTOMATION",
+    templateCode: null,
+    phoneNumberId,
+    recipientMobile: null,
+  });
+  if (!qaGate.allowed) {
+    return { ok: false, reason: qaGate.message };
+  }
   const consentStatus = await loadWhatsAppConsentStatus({
     institutionId: input.institutionId,
     leadId: input.leadId ?? null,

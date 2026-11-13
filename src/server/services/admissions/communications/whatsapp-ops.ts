@@ -691,6 +691,40 @@ export async function retryWhatsAppJobWithOpsGates(jobId: string) {
     secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
   const phoneNumberId =
     security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+  const service = createServiceRoleClient();
+  let templateCode: string | null = null;
+  if (existing.template_id) {
+    const { data: template } = await service
+      .from("admission_communication_templates")
+      .select("id, active, channel, whatsapp_template_name, code")
+      .eq("id", existing.template_id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (!template || template.channel !== "WHATSAPP" || !template.active) {
+      throw new AppError("VALIDATION_ERROR", "WhatsApp template is missing or inactive.");
+    }
+    if (!isApprovedWhatsAppTemplateName(template.whatsapp_template_name)) {
+      throw new AppError("VALIDATION_ERROR", "WhatsApp template name is not approved.");
+    }
+    templateCode = (template.code as string | null) ?? null;
+  }
+  const { evaluateWhatsAppQaDiagnosticOnlyOutbound } = await import(
+    "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only"
+  );
+  const recipientKey = String(existing.recipient_key ?? "");
+  const customMatch = recipientKey.match(/^custom:\+?(\d{8,15})$/i);
+  const leadMobileMatch = recipientKey.match(/:(\d{8,15})$/);
+  const recipientMobile = customMatch?.[1] ?? leadMobileMatch?.[1] ?? null;
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: !existing.template_id,
+    triggerSource: String(existing.trigger_source ?? ""),
+    templateCode,
+    phoneNumberId,
+    recipientMobile,
+  });
+  if (!qaGate.allowed) {
+    throw new AppError("FORBIDDEN", qaGate.message);
+  }
   const consentStatus = await loadWhatsAppConsentStatus({
     institutionId,
     leadId: existing.lead_id as string | null,
@@ -706,21 +740,7 @@ export async function retryWhatsAppJobWithOpsGates(jobId: string) {
     throw new AppError("VALIDATION_ERROR", gate.message);
   }
 
-  if (existing.template_id) {
-    const service = createServiceRoleClient();
-    const { data: template } = await service
-      .from("admission_communication_templates")
-      .select("id, active, channel, whatsapp_template_name")
-      .eq("id", existing.template_id)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
-    if (!template || template.channel !== "WHATSAPP" || !template.active) {
-      throw new AppError("VALIDATION_ERROR", "WhatsApp template is missing or inactive.");
-    }
-    if (!isApprovedWhatsAppTemplateName(template.whatsapp_template_name)) {
-      throw new AppError("VALIDATION_ERROR", "WhatsApp template name is not approved.");
-    }
-  } else {
+  if (!existing.template_id) {
     // Session message — require open CS window
     const { loadWhatsAppCustomerServiceWindow } = await import(
       "@/server/services/admissions/communications/whatsapp-inbound"

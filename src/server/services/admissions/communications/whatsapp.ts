@@ -17,6 +17,7 @@ import {
 } from "@/lib/admissions/communications/whatsapp-security";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
+import { evaluateWhatsAppQaDiagnosticOnlyOutbound } from "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only";
 
 export type WhatsAppSendResult =
   | { ok: true; providerMessageId: string | null }
@@ -93,6 +94,11 @@ async function enforceCommonGates(input: {
   consentStatus?: WhatsAppConsentStatus | null;
   diagnosticExplicitConsent?: boolean;
   to: string;
+  /** Session text/media — always blocked in QA diagnostic-only mode. */
+  isSessionMessage?: boolean;
+  /** Required for template sends when QA diagnostic-only mode is active. */
+  triggerSource?: string | null;
+  templateCode?: string | null;
 }): Promise<{ channel: LoadedChannel; to: string } | WhatsAppSendResult> {
   const channel = await loadWhatsAppChannel(input.institutionId);
   const consentStatus = await resolveConsent(input);
@@ -118,6 +124,23 @@ async function enforceCommonGates(input: {
       gateReason: "INVALID_RECIPIENT",
     };
   }
+
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: input.isSessionMessage === true,
+    triggerSource: input.triggerSource,
+    templateCode: input.templateCode,
+    phoneNumberId: channel.phoneNumberId,
+    recipientMobile: to,
+  });
+  if (!qaGate.allowed) {
+    return {
+      ok: false,
+      retryable: false,
+      category: qaGate.category,
+      message: qaGate.message,
+    };
+  }
+
   return { channel, to };
 }
 
@@ -198,6 +221,9 @@ export async function preflightWhatsAppSend(input: {
   consentStatus?: WhatsAppConsentStatus | null;
   diagnosticExplicitConsent?: boolean;
   to?: string | null;
+  isSessionMessage?: boolean;
+  triggerSource?: string | null;
+  templateCode?: string | null;
 }): Promise<WhatsAppSendResult | { ok: true; ready: true; rateLimitPerHour: number }> {
   const channel = await loadWhatsAppChannel(input.institutionId);
   const consentStatus = await resolveConsent(input);
@@ -212,8 +238,10 @@ export async function preflightWhatsAppSend(input: {
     }),
   );
   if (blocked) return blocked;
+  let normalizedTo: string | null = null;
   if (input.to != null && input.to !== "") {
-    if (!normalizeWhatsAppE164(input.to)) {
+    normalizedTo = normalizeWhatsAppE164(input.to);
+    if (!normalizedTo) {
       return {
         ok: false,
         retryable: false,
@@ -222,6 +250,21 @@ export async function preflightWhatsAppSend(input: {
         gateReason: "INVALID_RECIPIENT",
       };
     }
+  }
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: input.isSessionMessage === true,
+    triggerSource: input.triggerSource,
+    templateCode: input.templateCode,
+    phoneNumberId: channel.phoneNumberId,
+    recipientMobile: normalizedTo,
+  });
+  if (!qaGate.allowed) {
+    return {
+      ok: false,
+      retryable: false,
+      category: qaGate.category,
+      message: qaGate.message,
+    };
   }
   return { ok: true, ready: true, rateLimitPerHour: channel.rateLimitPerHour };
 }
@@ -241,9 +284,18 @@ export async function sendWhatsAppTemplate(input: {
   consentStatus?: WhatsAppConsentStatus | null;
   /** Staff diagnostic allowlist path only — see evaluateWhatsAppSendGate. */
   diagnosticExplicitConsent?: boolean;
+  /** Job trigger — required under QA diagnostic-only mode. */
+  triggerSource?: string | null;
+  /** Internal template code (e.g. WHATSAPP_LIVE_QA) — not the Meta name. */
+  templateCode?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<WhatsAppSendResult> {
-  const gated = await enforceCommonGates(input);
+  const gated = await enforceCommonGates({
+    ...input,
+    isSessionMessage: false,
+    triggerSource: input.triggerSource,
+    templateCode: input.templateCode,
+  });
   if ("ok" in gated && gated.ok === false) return gated;
   const { channel, to } = gated as { channel: LoadedChannel; to: string };
 
@@ -323,7 +375,12 @@ export async function sendWhatsAppSessionText(input: {
     };
   }
 
-  const gated = await enforceCommonGates(input);
+  const gated = await enforceCommonGates({
+    ...input,
+    isSessionMessage: true,
+    triggerSource: "MANUAL",
+    templateCode: null,
+  });
   if ("ok" in gated && gated.ok === false) return gated;
   const { channel, to } = gated as { channel: LoadedChannel; to: string };
 
@@ -380,7 +437,12 @@ export async function sendWhatsAppSessionMedia(input: {
     };
   }
 
-  const gated = await enforceCommonGates(input);
+  const gated = await enforceCommonGates({
+    ...input,
+    isSessionMessage: true,
+    triggerSource: "MANUAL",
+    templateCode: null,
+  });
   if ("ok" in gated && gated.ok === false) return gated;
   const { channel, to } = gated as { channel: LoadedChannel; to: string };
 

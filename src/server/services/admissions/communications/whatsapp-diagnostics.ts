@@ -207,6 +207,20 @@ export async function queueWhatsAppDiagnosticJob(
     );
   }
 
+  const { evaluateWhatsAppQaDiagnosticOnlyOutbound } = await import(
+    "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only"
+  );
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: false,
+    triggerSource: "DIAGNOSTIC",
+    templateCode: template.code ?? ADMISSION_WHATSAPP_DIAGNOSTIC_TEMPLATE_CODE,
+    phoneNumberId,
+    recipientMobile: recipient,
+  });
+  if (!qaGate.allowed) {
+    throw new AppError("FORBIDDEN", qaGate.message);
+  }
+
   const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { count: recentCount, error: countError } = await supabase
     .from("admission_communication_jobs")

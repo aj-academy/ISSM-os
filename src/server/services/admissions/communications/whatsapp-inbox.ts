@@ -921,6 +921,19 @@ export async function queueWhatsAppSessionReply(input: {
     secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
   const phoneNumberId =
     security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+  const { evaluateWhatsAppQaDiagnosticOnlyOutbound } = await import(
+    "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only"
+  );
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: true,
+    triggerSource: "MANUAL",
+    templateCode: null,
+    phoneNumberId,
+    recipientMobile: mobile,
+  });
+  if (!qaGate.allowed) {
+    throw new AppError("FORBIDDEN", qaGate.message);
+  }
   const consentStatus = await loadWhatsAppConsentStatus({
     institutionId,
     leadId,
@@ -1069,6 +1082,17 @@ export async function queueWhatsAppSessionMediaReply(input: {
     secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
   const phoneNumberId =
     security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+  const { evaluateWhatsAppQaDiagnosticOnlyOutbound } = await import(
+    "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only"
+  );
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: true,
+    triggerSource: "MANUAL",
+    templateCode: null,
+    phoneNumberId,
+    recipientMobile: mobile,
+  });
+  if (!qaGate.allowed) throw new AppError("FORBIDDEN", qaGate.message);
   const consentStatus = await loadWhatsAppConsentStatus({
     institutionId,
     leadId,
