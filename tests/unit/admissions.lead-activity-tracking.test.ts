@@ -47,9 +47,11 @@ describe("admissions lead activity tracking", () => {
     expect(leadsService).toContain("NOTE_ADDED");
   });
 
-  it("exposes honest Open Email / Open WhatsApp / Log Call Outcome labels", () => {
+  it("exposes honest Open Email / WhatsApp / Log Call Outcome labels", () => {
     expect(workspace).toContain("Open Email");
-    expect(workspace).toContain("Open WhatsApp");
+    // Personal WhatsApp composer entry (label is "WhatsApp", not legacy "Open WhatsApp").
+    expect(workspace).toContain("WhatsApp");
+    expect(workspace).toContain("Compose a personal WhatsApp message");
     expect(workspace).toContain("Log Call Outcome");
     expect(workspace).toContain("Opening the dialer is not a completed call");
     expect(workspace).toContain('defaultValue="ATTEMPTED"');
