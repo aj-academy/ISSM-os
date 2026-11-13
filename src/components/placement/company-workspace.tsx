@@ -7,7 +7,6 @@ import { Building2, Globe, Mail, Pencil, Plus, Search } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
   PlacementConfirmActionButton,
@@ -299,6 +298,7 @@ export function CompanyWorkspace({
                         className={PLACEMENT_ROW_ACTION}
                         title="Edit"
                         aria-label={`Edit ${String(row.company_name ?? "company")}`}
+                        data-record-id={String(row.id)}
                         onClick={(event) => {
                           event.stopPropagation();
                           setNotice(null);
@@ -307,7 +307,11 @@ export function CompanyWorkspace({
                       >
                         <Pencil className="h-4 w-4" aria-hidden />
                       </Button>
-                      <StatusButton id={String(row.id)} current={String(row.status)} />
+                      <StatusButton
+                        id={String(row.id)}
+                        name={placementReadableLabel(String(row.company_name ?? "company"))}
+                        current={String(row.status)}
+                      />
                     </div>
                   </td>
                 </>
@@ -377,22 +381,22 @@ function CompanyFormModal({
   );
 }
 
-function StatusButton({ id, current }: { id: string; current: string }) {
+function StatusButton({ id, name, current }: { id: string; name: string; current: string }) {
   if (current === "ACTIVE") {
     return (
-      <PlacementMoreMenu label="More company actions">
-        <PlacementConfirmActionButton
-          label="Deactivate"
-          title="Deactivate company"
-          message="Deactivate this company? History will be kept and the company can be reactivated later."
-          fields={{ id, status: "INACTIVE" }}
-          action={setPlacementCompanyStatusAction}
-          submitLabel="Deactivate"
-          destructive
-          triggerVariant="ghost"
-          triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
-        />
-      </PlacementMoreMenu>
+      <PlacementConfirmActionButton
+        label={`Deactivate ${name}`}
+        triggerContent="Deactivate"
+        title="Deactivate company"
+        message={`Deactivate ${name}? Drives, offers, and history stay on record. The company can be reactivated later.`}
+        fields={{ id, status: "INACTIVE" }}
+        recordId={id}
+        action={setPlacementCompanyStatusAction}
+        submitLabel="Deactivate"
+        destructive
+        triggerVariant="ghost"
+        triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
+      />
     );
   }
   return <ActivateButton id={id} />;

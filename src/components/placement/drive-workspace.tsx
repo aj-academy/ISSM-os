@@ -26,7 +26,6 @@ import { TableHeaderFilter } from "@/components/data-table";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { DriveForm } from "@/components/placement/drive-form";
 import {
   PlacementConfirmActionButton,
@@ -160,12 +159,12 @@ export function DriveWorkspace({
       },
       {
         key: "registration_deadline",
-        label: "Deadline",
+        label: "Registration Deadline",
         getValue: (row) => String(row.registration_deadline ?? ""),
       },
       {
         key: "drive_start_at",
-        label: "Drive date",
+        label: "Drive Date",
         getValue: (row) => String(row.drive_start_at ?? ""),
       },
       { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
@@ -339,13 +338,13 @@ export function DriveWorkspace({
                         <dd className="m-0">{formatRegistrationOpens(row.registration_opens_at, timeZone)}</dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--issm-muted)]">Deadline</dt>
+                        <dt className="text-[var(--issm-muted)]">Registration Deadline</dt>
                         <dd className="m-0">
                           {formatDriveDateTime(asOptionalString(row.registration_deadline), timeZone)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--issm-muted)]">Drive date</dt>
+                        <dt className="text-[var(--issm-muted)]">Drive Date</dt>
                         <dd className="m-0">
                           {formatDriveDateTime(asOptionalString(row.drive_start_at), timeZone)}
                         </dd>
@@ -396,13 +395,13 @@ export function DriveWorkspace({
                 const method = String(row.application_method ?? "ISSM");
                 return (
                   <>
-                    <td className={PLACEMENT_TD}>
+                    <td className={cn(PLACEMENT_TD, "max-w-[16rem] whitespace-normal break-words align-top")}>
                       <p className="text-sm font-semibold text-[#102A43]">{companyLabel(row)}</p>
                       <p className="mt-0.5 text-xs text-[var(--issm-muted)]">
                         {placementReadableLabel(String(row.title))}
                       </p>
                     </td>
-                    <td className={PLACEMENT_TD}>
+                    <td className={cn(PLACEMENT_TD, "max-w-[12rem] whitespace-normal break-words align-top")}>
                       <span className="text-sm text-[#102A43]">{String(row.job_role)}</span>
                     </td>
                     <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
@@ -638,9 +637,7 @@ function DriveActions({
         />
       ) : null}
       {status !== "COMPLETED" && status !== "CANCELLED" ? (
-        <PlacementMoreMenu label={`More actions for ${driveTitle}`}>
-          <CancelButton id={id} expectedStatus={status} />
-        </PlacementMoreMenu>
+        <CancelButton id={id} expectedStatus={status} driveTitle={driveTitle} />
       ) : null}
     </div>
   );
@@ -681,16 +678,20 @@ function TransitionButton({
 function CancelButton({
   id,
   expectedStatus,
+  driveTitle,
 }: {
   id: string;
   expectedStatus: PlacementDriveStatus;
+  driveTitle: string;
 }) {
   return (
     <PlacementConfirmActionButton
-      label="Cancel"
+      label={`Cancel drive ${driveTitle}`}
+      triggerContent="Cancel drive"
       title="Cancel drive"
-      message="Cancelling permanently stops this drive. Provide a reason for the record."
+      message={`Cancel ${driveTitle}? Registrations and reports stay. This does not delete the drive. Provide a reason for the record.`}
       fields={{ id, expectedStatus }}
+      recordId={id}
       action={cancelPlacementDriveAction}
       submitLabel="Confirm cancellation"
       destructive

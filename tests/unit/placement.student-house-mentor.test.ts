@@ -184,8 +184,9 @@ describe("placement student house + mentor application", () => {
     const service = read("src/server/services/placement/student-dataset.ts");
     const actions = read("src/server/actions/placement.ts");
     expect(workspace).toContain("Manage Mentors");
-    expect(workspace).toContain("Assign House");
-    expect(workspace).toContain("Assign Mentor");
+    expect(workspace).toContain("Export Selected");
+    expect(workspace).not.toContain("Assign House");
+    expect(workspace).not.toContain("Assign Mentor");
     expect(workspace).toContain("Not Assigned");
     expect(workspace).toContain("House");
     expect(workspace).toContain("Mentor");
