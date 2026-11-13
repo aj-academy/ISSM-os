@@ -367,8 +367,3 @@ export function LeadInactivityWorkspace({
     </div>
   );
 }
-
-/** Layout wrapper — keeps className typo-free for responsive grids */
-function motion({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={className}>{children}</div>;
-}
