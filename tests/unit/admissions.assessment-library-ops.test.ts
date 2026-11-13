@@ -23,6 +23,10 @@ const libraryUi = readFileSync(
   path.resolve(process.cwd(), "src/components/admissions/assessment-center-workspace.tsx"),
   "utf8",
 );
+const libraryMenu = readFileSync(
+  path.resolve(process.cwd(), "src/components/admissions/assessment-library-more-menu.tsx"),
+  "utf8",
+);
 
 describe("assessment library ops", () => {
   it("adds INACTIVE without dropping DRAFT/PUBLISHED/ARCHIVED", () => {
@@ -55,12 +59,20 @@ describe("assessment library ops", () => {
 
   it("exposes library confirmations and copy-link controls in the UI", () => {
     expect(libraryUi).toContain("Copy Link");
-    expect(libraryUi).toContain("Deactivate");
-    expect(libraryUi).toContain("Activate");
-    expect(libraryUi).toContain("Duplicate");
-    expect(libraryUi).toContain("Archive");
-    expect(libraryUi).toContain("Delete");
     expect(libraryUi).toContain("copyMetAttemptLinkAction");
+    expect(libraryUi).toContain("AssessmentLibraryMoreMenu");
+    expect(libraryUi).toContain("cards=");
+    expect(libraryUi).toContain("AssignedAttemptsPanel");
+    expect(libraryUi).toContain("ResultsAttemptsPanel");
+    expect(libraryUi).toContain("View Result");
+    expect(libraryMenu).toContain("MoreHorizontal");
+    expect(libraryMenu).toContain("About");
+    expect(libraryMenu).toContain("Deactivate");
+    expect(libraryMenu).toContain("Activate");
+    expect(libraryMenu).toContain("Duplicate");
+    expect(libraryMenu).toContain("Archive");
+    expect(libraryMenu).toContain("Delete");
+    expect(libraryMenu).toContain("Assign");
   });
 
   it("keeps migration version unique", () => {

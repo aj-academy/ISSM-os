@@ -19,6 +19,10 @@ import {
 } from "@/components/admissions/ui";
 import { AssessmentMonitoringModal } from "@/components/admissions/assessment-monitoring-modal";
 import {
+  AssessmentLibraryMoreMenu,
+  type AssessmentLibraryMenuAction,
+} from "@/components/admissions/assessment-library-more-menu";
+import {
   activateMetTestAction,
   archiveMetTestAction,
   createMetTestAction,
@@ -30,7 +34,14 @@ import {
 } from "@/server/actions/admissions-met-tests";
 import { copyMetAttemptLinkAction } from "@/server/actions/admissions-met-runner";
 import { listTestAttemptMonitoringSummariesAction } from "@/server/actions/admissions-assessment-monitoring";
-import type { AssessmentCenterStats } from "@/lib/admissions/assessment-center";
+import {
+  assignedAttemptRows,
+  formatAttemptMarks,
+  resultAttemptRows,
+  type AssessmentCenterAttemptRow,
+  type AssessmentCenterStats,
+} from "@/lib/admissions/assessment-center";
+import { MET_ATTEMPT_STATUS_LABELS, type MetAttemptStatus } from "@/lib/admissions/met-runner";
 import {
   ADMISSION_MET_TEST_STATUS_LABELS,
   type AdmissionMetTestListItem,
@@ -43,8 +54,16 @@ export type AssessmentCenterRow = AdmissionMetTestListItem & {
   completed: number;
 };
 
+function attemptStatusLabel(status: string) {
+  if (status in MET_ATTEMPT_STATUS_LABELS) {
+    return MET_ATTEMPT_STATUS_LABELS[status as MetAttemptStatus];
+  }
+  return status;
+}
+
 export function AssessmentCenterWorkspace({
   tests,
+  attempts = [],
   stats,
   institutionId,
   canManage,
@@ -53,6 +72,7 @@ export function AssessmentCenterWorkspace({
   assessmentCodesReady = false,
 }: {
   tests: AssessmentCenterRow[];
+  attempts?: AssessmentCenterAttemptRow[];
   stats: AssessmentCenterStats;
   institutionId: string;
   canManage: boolean;
@@ -71,6 +91,8 @@ export function AssessmentCenterWorkspace({
       `${test.title} ${test.code} ${test.status} ${test.delivery_mode}`.toLowerCase().includes(needle),
     );
   }, [query, tests]);
+  const assignedRows = useMemo(() => assignedAttemptRows(attempts), [attempts]);
+  const resultRows = useMemo(() => resultAttemptRows(attempts), [attempts]);
 
   const create = async (formData: FormData) => {
     const result = await createMetTestAction(formData);
@@ -164,39 +186,12 @@ export function AssessmentCenterWorkspace({
           {
             id: "assigned",
             label: "Assigned",
-            content: (
-              <AdmissionsSectionCard
-                title="Assigned candidates"
-                description="Assignments stay on the applicant file so a test cannot cross institutions."
-              >
-                <p className="m-0 text-sm text-[var(--issm-muted)]">
-                  Open the application, then use Send assessment. {stats.assigned} candidate
-                  {stats.assigned === 1 ? "" : "s"} currently have an attempt. {stats.pendingAttempts} are
-                  still open.
-                </p>
-                <Button asChild size="sm" className="mt-3" variant="outline">
-                  <Link href="/admissions/applications">Open applications</Link>
-                </Button>
-              </AdmissionsSectionCard>
-            ),
+            content: <AssignedAttemptsPanel rows={assignedRows} />,
           },
           {
             id: "results",
             label: "Results",
-            content: (
-              <AdmissionsSectionCard
-                title="Submissions and results"
-                description="Official marks are visible here and on the applicant file. Unverified HTML scores are not passes."
-              >
-                <p className="m-0 text-sm text-[var(--issm-muted)]">
-                  {stats.completed} submitted attempts. {stats.pendingEvaluations} still need evaluation or
-                  verification. {stats.passed} official passes and {stats.failed} official fails.
-                </p>
-                <Button asChild size="sm" className="mt-3" variant="outline">
-                  <Link href="/admissions/applications">Review on the applicant file</Link>
-                </Button>
-              </AdmissionsSectionCard>
-            ),
+            content: <ResultsAttemptsPanel rows={resultRows} />,
           },
           {
             id: "interviews",
@@ -708,6 +703,188 @@ function MethodCard({
   );
 }
 
+function AssignedAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] }) {
+  if (rows.length === 0) {
+    return (
+      <AdmissionsEmptyState
+        title="No assignments yet"
+        description="Send an assessment from an application file. Assignments stay on the applicant record."
+      />
+    );
+  }
+
+  return (
+    <AdmissionsSectionCard title="Assigned candidates">
+      <AdmissionsDataTable
+        stickyHeader
+        cards={rows.map((row) => (
+          <li
+            key={row.id}
+            className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
+                  {row.applicant_name}
+                </p>
+                <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
+                  {row.application_number}
+                </p>
+              </div>
+              <AdmissionsStatusBadge label={attemptStatusLabel(row.status)} />
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Programme
+                </dt>
+                <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">{row.programme_name}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Test
+                </dt>
+                <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">{row.test_title}</dd>
+              </div>
+            </dl>
+            <Button asChild size="sm" variant="outline" className="mt-3 h-11">
+              <Link href={`/admissions/applications/${row.application_id}?tab=assessment`}>Details</Link>
+            </Button>
+          </li>
+        ))}
+      >
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Application ID</th>
+            <th>Programme</th>
+            <th>Test</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td className="font-semibold">{row.applicant_name}</td>
+              <td className="font-mono text-xs">{row.application_number}</td>
+              <td>{row.programme_name}</td>
+              <td>
+                <div className="font-medium">{row.test_title}</div>
+                {row.test_code ? (
+                  <div className="font-mono text-[11px] text-[var(--issm-muted)]">{row.test_code}</div>
+                ) : null}
+              </td>
+              <td>
+                <AdmissionsStatusBadge label={attemptStatusLabel(row.status)} />
+              </td>
+              <td>
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/admissions/applications/${row.application_id}?tab=assessment`}>Details</Link>
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </AdmissionsDataTable>
+    </AdmissionsSectionCard>
+  );
+}
+
+function ResultsAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] }) {
+  if (rows.length === 0) {
+    return (
+      <AdmissionsEmptyState
+        title="No results yet"
+        description="Submitted attempts appear here with recorded marks. Official results also stay on the applicant file."
+      />
+    );
+  }
+
+  return (
+    <AdmissionsSectionCard title="Results">
+      <AdmissionsDataTable
+        stickyHeader
+        cards={rows.map((row) => (
+          <li
+            key={row.id}
+            className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
+                  {row.applicant_name}
+                </p>
+                <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
+                  {row.application_number}
+                </p>
+              </div>
+              <AdmissionsStatusBadge
+                label={row.result === "PASS" || row.result === "FAIL" ? row.result : attemptStatusLabel(row.status)}
+              />
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Test
+                </dt>
+                <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">{row.test_title}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Marks
+                </dt>
+                <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">{formatAttemptMarks(row)}</dd>
+              </div>
+            </dl>
+            <Button asChild size="sm" variant="outline" className="mt-3 h-11">
+              <Link href={`/admissions/assessments/attempts/${row.id}`}>View Result</Link>
+            </Button>
+          </li>
+        ))}
+      >
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Application ID</th>
+            <th>Programme</th>
+            <th>Test</th>
+            <th>Marks</th>
+            <th>Result</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td className="font-semibold">{row.applicant_name}</td>
+              <td className="font-mono text-xs">{row.application_number}</td>
+              <td>{row.programme_name}</td>
+              <td>
+                <div className="font-medium">{row.test_title}</div>
+                {row.test_code ? (
+                  <div className="font-mono text-[11px] text-[var(--issm-muted)]">{row.test_code}</div>
+                ) : null}
+              </td>
+              <td>{formatAttemptMarks(row)}</td>
+              <td>
+                <AdmissionsStatusBadge
+                  label={row.result === "PASS" || row.result === "FAIL" ? row.result : attemptStatusLabel(row.status)}
+                />
+              </td>
+              <td>
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/admissions/assessments/attempts/${row.id}`}>View Result</Link>
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </AdmissionsDataTable>
+    </AdmissionsSectionCard>
+  );
+}
+
 type LibraryConfirm =
   | { kind: "activate" | "deactivate" | "archive" | "duplicate" | "delete"; test: AssessmentCenterRow }
   | null;
@@ -817,9 +994,65 @@ function LibraryTable({
   const statusLabel = (status: AdmissionMetTestStatus) =>
     ADMISSION_MET_TEST_STATUS_LABELS[status] ?? status;
 
+  const onMenuAction = (test: AssessmentCenterRow, action: AssessmentLibraryMenuAction) => {
+    if (action === "about") {
+      openAbout(test);
+      return;
+    }
+    setConfirm({ kind: action, test });
+  };
+
   return (
     <>
-      <AdmissionsDataTable stickyHeader>
+      <AdmissionsDataTable
+        stickyHeader
+        cards={tests.map((test) => (
+          <li
+            key={test.id}
+            className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
+                  {test.title}
+                </p>
+                <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
+                  {test.code}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <AdmissionsStatusBadge label={statusLabel(test.status)} />
+                <AssessmentLibraryMoreMenu
+                  testId={test.id}
+                  title={test.title}
+                  status={test.status}
+                  assigned={test.assigned}
+                  canManage={canManage}
+                  onAction={(action) => onMenuAction(test, action)}
+                />
+              </div>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Type
+                </dt>
+                <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
+                  {test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Duration
+                </dt>
+                <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
+                  {test.duration_minutes} min
+                </dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      >
         <thead>
           <tr>
             <th>Assessment</th>
@@ -850,83 +1083,14 @@ function LibraryTable({
                 <AdmissionsStatusBadge label={statusLabel(test.status)} />
               </td>
               <td>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => openAbout(test)}>
-                    About
-                  </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={`/admissions/applications/met-tests/${test.id}`}>
-                      {test.status === "DRAFT" ? "Edit draft" : "Preview"}
-                    </Link>
-                  </Button>
-                  {test.status === "PUBLISHED" ? (
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/admissions/applications">Assign</Link>
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled
-                      title="Activate or publish before assigning"
-                    >
-                      Assign
-                    </Button>
-                  )}
-                  {canManage ? (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setConfirm({ kind: "duplicate", test })}
-                      >
-                        Duplicate
-                      </Button>
-                      {test.status === "PUBLISHED" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setConfirm({ kind: "deactivate", test })}
-                        >
-                          Deactivate
-                        </Button>
-                      ) : null}
-                      {test.status === "INACTIVE" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setConfirm({ kind: "activate", test })}
-                        >
-                          Activate
-                        </Button>
-                      ) : null}
-                      {test.status !== "ARCHIVED" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setConfirm({ kind: "archive", test })}
-                        >
-                          Archive
-                        </Button>
-                      ) : null}
-                      {test.status === "DRAFT" && test.assigned === 0 ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setConfirm({ kind: "delete", test })}
-                        >
-                          Delete
-                        </Button>
-                      ) : null}
-                    </>
-                  ) : null}
-                </div>
+                <AssessmentLibraryMoreMenu
+                  testId={test.id}
+                  title={test.title}
+                  status={test.status}
+                  assigned={test.assigned}
+                  canManage={canManage}
+                  onAction={(action) => onMenuAction(test, action)}
+                />
               </td>
             </tr>
           ))}

@@ -8,10 +8,12 @@ import type {
   AdmissionMetTestListItem,
 } from "@/lib/admissions/met-tests";
 import { htmlAssessmentPublishErrors } from "@/lib/admissions/html-assessment";
+import { chunkIds, APPLICATION_SEARCH_ID_CHUNK } from "@/lib/admissions/application-search";
 import {
   summarizeAssessmentCenter,
   countsForTest,
   type AssessmentAttemptSnapshot,
+  type AssessmentCenterAttemptRow,
   type AssessmentTestSnapshot,
 } from "@/lib/admissions/assessment-center";
 import { sortMetAnswerKeyByOptions } from "@/lib/admissions/met-runner";
@@ -21,6 +23,7 @@ import { requireAdmissionsApplicationsWriter } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { admissionApplicantDisplayName } from "@/types/admissions";
 
 export {
   MET_RUNNER_READY,
@@ -704,22 +707,84 @@ export async function duplicateMetTest(
   return created;
 }
 
+const ATTEMPT_CENTER_COLUMNS =
+  "id, met_test_id, application_id, status, result, score_verification, score, max_score";
+const ATTEMPT_CENTER_FALLBACK = "id, met_test_id, application_id, status, result";
+
+const APPLICATION_ENRICH_SELECT = `
+  id,
+  application_number,
+  admission_applicants!admission_applications_applicant_id_fkey!inner (
+    first_name, middle_name, last_name
+  ),
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+    programmes!admission_program_offerings_programme_id_fkey!inner ( name )
+  )
+`;
+
+function oneJoin<T>(value: T | T[] | null | undefined): T | null {
+  if (!value) return null;
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+async function hydrateAttemptApplications(
+  institutionId: string,
+  applicationIds: string[],
+): Promise<Map<string, { application_number: string; applicant_name: string; programme_name: string }>> {
+  const map = new Map<string, { application_number: string; applicant_name: string; programme_name: string }>();
+  const unique = [...new Set(applicationIds.filter(Boolean))];
+  if (unique.length === 0) return map;
+  const supabase = await createAuthenticatedServerClient();
+  for (const ids of chunkIds(unique, APPLICATION_SEARCH_ID_CHUNK)) {
+    const { data, error } = await supabase
+      .from("admission_applications")
+      .select(APPLICATION_ENRICH_SELECT)
+      .eq("institution_id", institutionId)
+      .in("id", ids);
+    if (error) {
+      logger.error("Assessment center application hydrate failed", { code: error.code ?? "UNKNOWN" });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    for (const row of data ?? []) {
+      const record = row as Record<string, unknown>;
+      const applicant = oneJoin(
+        record.admission_applicants as
+          | { first_name: string; middle_name: string | null; last_name: string }
+          | { first_name: string; middle_name: string | null; last_name: string }[]
+          | null,
+      );
+      const offering = oneJoin(
+        record.admission_program_offerings as
+          | { programmes: { name: string } | { name: string }[] | null }
+          | { programmes: { name: string } | { name: string }[] | null }[]
+          | null,
+      );
+      const programme = oneJoin(offering?.programmes ?? null);
+      map.set(record.id as string, {
+        application_number: (record.application_number as string) ?? "",
+        applicant_name: applicant ? admissionApplicantDisplayName(applicant) : "Applicant",
+        programme_name: programme?.name ?? "—",
+      });
+    }
+  }
+  return map;
+}
+
 export async function getAssessmentCenterSnapshot() {
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
   const tests = await listMetTests();
-  const attemptColumns = "id, met_test_id, application_id, status, result, score_verification";
   const extendedAttempts = await supabase
     .from("admission_met_attempts")
-    .select(attemptColumns as "id, met_test_id, application_id, status, result")
+    .select(ATTEMPT_CENTER_COLUMNS as "id, met_test_id, application_id, status, result")
     .eq("institution_id", institutionId);
   const attemptQuery =
     extendedAttempts.error && isMissingColumn(extendedAttempts.error)
       ? await supabase
           .from("admission_met_attempts")
-          .select("id, met_test_id, application_id, status, result")
+          .select(ATTEMPT_CENTER_FALLBACK)
           .eq("institution_id", institutionId)
       : extendedAttempts;
   if (attemptQuery.error) throw new AppError("INTERNAL_ERROR");
@@ -735,18 +800,52 @@ export async function getAssessmentCenterSnapshot() {
     maxMarks.set(id, (maxMarks.get(id) ?? 0) + Number(row.marks ?? 0));
   }
 
-  const attempts: AssessmentAttemptSnapshot[] = ((attemptQuery.data ?? []) as unknown as Record<string, unknown>[]).map(
-    (row) => ({
+  const baseAttempts: AssessmentAttemptSnapshot[] = (
+    (attemptQuery.data ?? []) as unknown as Record<string, unknown>[]
+  ).map((row) => ({
+    id: row.id as string,
+    met_test_id: row.met_test_id as string,
+    application_id: row.application_id as string,
+    status: row.status as string,
+    result: (row.result as "PASS" | "FAIL" | null) ?? null,
+    score_verification:
+      (row.score_verification as AssessmentAttemptSnapshot["score_verification"]) ??
+      (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
+  }));
+
+  const applicationMeta = await hydrateAttemptApplications(
+    institutionId,
+    baseAttempts.map((attempt) => attempt.application_id),
+  );
+  const testById = new Map(tests.map((test) => [test.id, test]));
+
+  const attempts: AssessmentCenterAttemptRow[] = (
+    (attemptQuery.data ?? []) as unknown as Record<string, unknown>[]
+  ).map((row) => {
+    const applicationId = row.application_id as string;
+    const test = testById.get(row.met_test_id as string);
+    const app = applicationMeta.get(applicationId);
+    const scoreRaw = row.score;
+    const maxRaw = row.max_score;
+    return {
       id: row.id as string,
       met_test_id: row.met_test_id as string,
-      application_id: row.application_id as string,
+      application_id: applicationId,
       status: row.status as string,
       result: (row.result as "PASS" | "FAIL" | null) ?? null,
       score_verification:
         (row.score_verification as AssessmentAttemptSnapshot["score_verification"]) ??
         (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
-    }),
-  );
+      applicant_name: app?.applicant_name ?? "Applicant",
+      application_number: app?.application_number || "—",
+      programme_name: app?.programme_name ?? "—",
+      test_title: test?.title ?? "Assessment",
+      test_code: test?.code ?? "",
+      score: scoreRaw == null || scoreRaw === "" ? null : Number(scoreRaw),
+      max_score: maxRaw == null || maxRaw === "" ? null : Number(maxRaw),
+    };
+  });
+
   const catalog: AssessmentTestSnapshot[] = tests.map((item) => ({
     id: item.id,
     code: item.code,
@@ -776,10 +875,10 @@ export async function getAssessmentCenterSnapshot() {
     tests: tests.map((item) => ({
       ...item,
       max_marks: item.delivery_mode === "HTML" ? null : (maxMarks.get(item.id) ?? 0),
-      ...countsForTest(item.id, attempts),
+      ...countsForTest(item.id, baseAttempts),
     })),
     attempts,
-    stats: summarizeAssessmentCenter(catalog, attempts),
+    stats: summarizeAssessmentCenter(catalog, baseAttempts),
     assessmentSchemaReady,
     assessmentCodesReady,
   };
