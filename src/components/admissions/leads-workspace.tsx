@@ -42,7 +42,9 @@ import {
   LeadAssignDialog,
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
+import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
+import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import { bulkDeleteLeadsAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
@@ -171,12 +173,15 @@ export function AdmissionsLeadsWorkspace({
   sourceExtrasByLeadId = {},
   configured,
   loadError,
-  roleLabel,
+  roleLabel: _roleLabel,
   initialMode = "list",
   deskData = null,
   deskId = "",
   deskLoadFailed = false,
   timeZone = null,
+  canSendStudentRecordEmail = false,
+  canScheduleStudentRecordEmail = false,
+  whatsAppProviderConfigured = false,
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -235,11 +240,17 @@ export function AdmissionsLeadsWorkspace({
   deskLoadFailed?: boolean;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
+  canSendStudentRecordEmail?: boolean;
+  canScheduleStudentRecordEmail?: boolean;
+  whatsAppProviderConfigured?: boolean;
 }) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState(filters.search);
+  const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
+  const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
+  const [emailComposerKey, setEmailComposerKey] = useState(0);
 
   useEffect(() => {
     const id = window.setTimeout(() => setSearchDraft(filters.search), 0);
@@ -347,10 +358,6 @@ export function AdmissionsLeadsWorkspace({
     { key: "ALL", label: "All" },
     { key: "MY", label: "My Leads" },
     { key: "UNASSIGNED", label: "Unassigned" },
-    { key: "NEEDS_FOLLOW_UP", label: "Follow-up" },
-    { key: "OVERDUE", label: "Overdue" },
-    { key: "QUALIFIED", label: "Qualified" },
-    { key: "CONVERTED", label: "Converted" },
   ] as const;
 
   const summaryCards = [
@@ -406,10 +413,32 @@ export function AdmissionsLeadsWorkspace({
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
+    if (
+      filters.queue &&
+      filters.queue !== "ALL" &&
+      filters.queue !== "MY" &&
+      filters.queue !== "UNASSIGNED"
+    ) {
+      const queueLabels: Record<string, string> = {
+        NEEDS_FOLLOW_UP: "Needs Follow-up",
+        OVERDUE: "Overdue",
+        QUALIFIED: "Qualified",
+        CONVERTED: "Converted",
+      };
+      chips.push({
+        key: "queue",
+        label: queueLabels[filters.queue] ?? filters.queue,
+        clear: { queue: "ALL" },
+      });
+    }
     if (filters.status && filters.status !== "ALL") {
+      const statusParts = filters.status.split(",").map((value) => value.trim()).filter(Boolean);
       chips.push({
         key: "status",
-        label: `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
+        label:
+          statusParts.length > 1
+            ? `Status: ${statusParts.length} selected`
+            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
         clear: { status: "ALL" },
       });
     }
@@ -645,10 +674,7 @@ export function AdmissionsLeadsWorkspace({
               <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
                 {card.count}
               </p>
-              <p className="m-0 mt-1 flex items-center justify-between text-[11px] text-[var(--issm-muted)]">
-                <span>{card.hint}</span>
-                <span aria-hidden>→</span>
-              </p>
+              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{card.hint}</p>
             </Link>
           );
         })}
@@ -656,7 +682,7 @@ export function AdmissionsLeadsWorkspace({
 
       <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
         <form
-          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          className="flex items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
@@ -672,45 +698,56 @@ export function AdmissionsLeadsWorkspace({
             }}
             placeholder="Search name, mobile, lead ID…"
             aria-label="Search leads"
-            className="flex-1"
+            className="min-w-0 flex-1"
           />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm">
-              Search
-            </Button>
-            <AdmissionsFilterTrigger
-              count={activeFilterChips.length}
-              open={filtersOpen}
-              onClick={() => setFiltersOpen(true)}
-            />
-          </div>
+          <Button type="submit" size="sm" className="hidden shrink-0 sm:inline-flex">
+            Search
+          </Button>
+          <AdmissionsFilterTrigger
+            count={activeFilterChips.length}
+            open={filtersOpen}
+            onClick={() => setFiltersOpen(true)}
+          />
         </form>
 
-        <div className="flex flex-wrap gap-1.5">
-          {quickQueues.map((queue) => (
-            <Button
-              key={queue.key}
-              asChild
-              size="sm"
-              variant={filters.queue === queue.key ? "default" : "outline"}
-            >
-              <Link href={hrefFor({ queue: queue.key, page: 1 })}>{queue.label}</Link>
-            </Button>
-          ))}
+        <div
+          className="inline-flex w-full min-w-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-0.5"
+          role="tablist"
+          aria-label="Quick lead filters"
+        >
+          {quickQueues.map((queue) => {
+            const active = (filters.queue || "ALL") === queue.key;
+            return (
+              <Link
+                key={queue.key}
+                role="tab"
+                aria-selected={active}
+                href={hrefFor({ queue: queue.key, page: 1 })}
+                className={cn(
+                  "min-h-9 flex-1 rounded-md px-2 text-center text-xs font-semibold no-underline transition sm:px-3",
+                  active
+                    ? "bg-[var(--issm-navy)] text-white shadow-sm"
+                    : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
+                )}
+              >
+                <span className="inline-flex h-9 items-center justify-center">{queue.label}</span>
+              </Link>
+            );
+          })}
         </div>
 
-        <AdmissionsFilterChips
-          countLabel={
-            activeFilterChips.length > 0 ? `Filters (${activeFilterChips.length})` : undefined
-          }
-          chips={activeFilterChips.map((chip) => ({
-            id: chip.key,
-            label: chip.label,
-            onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
-          }))}
-          resetLabel="Clear all"
-          onReset={activeFilterChips.length > 0 ? () => router.push(BASE) : undefined}
-        />
+        {activeFilterChips.length > 0 ? (
+          <AdmissionsFilterChips
+            countLabel={`Filters (${activeFilterChips.length})`}
+            chips={activeFilterChips.map((chip) => ({
+              id: chip.key,
+              label: chip.label,
+              onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
+            }))}
+            resetLabel="Clear all"
+            onReset={() => router.push(BASE)}
+          />
+        ) : null}
       </div>
 
       <AdmissionsLeadsFilterPanel
@@ -802,10 +839,7 @@ export function AdmissionsLeadsWorkspace({
         </div>
       ) : null}
 
-      <AdmissionsSectionCard
-        title="Leads"
-        description={`${total} record${total === 1 ? "" : "s"} · page ${page} of ${totalPages} · ${roleLabel}`}
-      >
+      <AdmissionsSectionCard title="Leads">
         {leads.length === 0 ? (
           <AdmissionsEmptyState
             title="No leads match these filters"
@@ -1028,6 +1062,19 @@ export function AdmissionsLeadsWorkspace({
                               leadId={lead.id}
                               mobile={lead.mobile}
                               email={lead.email}
+                              onWhatsAppCompose={() => {
+                                setComposeLead(lead);
+                                setComposeChannel("whatsapp");
+                              }}
+                              onEmailCompose={
+                                canSendStudentRecordEmail
+                                  ? () => {
+                                      setComposeLead(lead);
+                                      setComposeChannel("email");
+                                      setEmailComposerKey((value) => value + 1);
+                                    }
+                                  : undefined
+                              }
                             />
                             {canManageLeadOps && lead.status !== "CONVERTED" ? (
                               <Button
@@ -1147,56 +1194,60 @@ export function AdmissionsLeadsWorkspace({
                       ) : null}
                     </div>
 
-                    <div className="mt-3 space-y-2 border-t border-[var(--issm-line)] pt-3">
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--issm-line)] pt-3">
                       <LeadListContactActions
                         institutionId={institutionId}
                         leadId={lead.id}
                         mobile={lead.mobile}
                         email={lead.email}
-                        layout="mobile-priority"
+                        layout="icons"
+                        onWhatsAppCompose={() => {
+                          setComposeLead(lead);
+                          setComposeChannel("whatsapp");
+                        }}
+                        onEmailCompose={
+                          canSendStudentRecordEmail
+                            ? () => {
+                                setComposeLead(lead);
+                                setComposeChannel("email");
+                                setEmailComposerKey((value) => value + 1);
+                              }
+                            : undefined
+                        }
                       />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <LeadListActionIcon title="Quick View" onClick={() => openDesk(lead.id)}>
+                        <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
+                      </LeadListActionIcon>
+                      <Button asChild size="sm" className="min-h-11">
+                        <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
+                      </Button>
+                      {canManageLeadOps && lead.status !== "CONVERTED" ? (
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
                           className="min-h-11"
-                          onClick={() => openDesk(lead.id)}
+                          onClick={() =>
+                            setAssignTarget({
+                              mode: "single",
+                              leadId: lead.id,
+                              leadLabel: `${name} · ${lead.lead_number}`,
+                              currentOwnerId: lead.assigned_to_user_id,
+                              currentOwnerName: lead.assigned_to_name,
+                            })
+                          }
                         >
-                          <PanelRightOpen className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                          View
+                          Assign
                         </Button>
-                        <Button asChild size="sm" variant="ghost" className="min-h-11">
-                          <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
-                        </Button>
-                        {canManageLeadOps && lead.status !== "CONVERTED" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="min-h-11"
-                            onClick={() =>
-                              setAssignTarget({
-                                mode: "single",
-                                leadId: lead.id,
-                                leadLabel: `${name} · ${lead.lead_number}`,
-                                currentOwnerId: lead.assigned_to_user_id,
-                                currentOwnerName: lead.assigned_to_name,
-                              })
-                            }
-                          >
-                            Assign
-                          </Button>
-                        ) : null}
-                        <LeadRowMoreMenu
-                          leadId={lead.id}
-                          leadLabel={`${name} · ${lead.lead_number}`}
-                          institutionId={institutionId}
-                          status={lead.status}
-                          canManageLeads={canManageLeads}
-                          convertedApplicationId={lead.converted_application_id}
-                        />
-                      </div>
+                      ) : null}
+                      <LeadRowMoreMenu
+                        leadId={lead.id}
+                        leadLabel={`${name} · ${lead.lead_number}`}
+                        institutionId={institutionId}
+                        status={lead.status}
+                        canManageLeads={canManageLeads}
+                        convertedApplicationId={lead.converted_application_id}
+                      />
                     </div>
                   </article>
                 );
@@ -1204,15 +1255,19 @@ export function AdmissionsLeadsWorkspace({
             </div>
           </>
         )}
-        <DataTablePagination
-          className="mt-4"
-          page={page}
-          totalPages={totalPages}
-          total={total}
-          pageSize={pageSize}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          alwaysShow
-        />
+        <div className="mt-4 space-y-2 border-t border-[var(--issm-line)] pt-3">
+          <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+            {total} record{total === 1 ? "" : "s"} · page {page} of {totalPages}
+          </p>
+          <DataTablePagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={pageSize}
+            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+            alwaysShow
+          />
+        </div>
       </AdmissionsSectionCard>
 
       {canManageLeads ? (
@@ -1243,6 +1298,38 @@ export function AdmissionsLeadsWorkspace({
           target={assignTarget}
           staffOptions={staffOptions}
           institutionId={institutionId}
+        />
+      ) : null}
+
+      <LeadCommunicationComposerShell
+        open={composeChannel === "whatsapp" && composeLead != null}
+        onClose={() => {
+          setComposeChannel(null);
+          setComposeLead(null);
+        }}
+        studentName={
+          composeLead ? admissionLeadDisplayName(composeLead) || composeLead.lead_number : ""
+        }
+        channelLabel="WhatsApp"
+        providerConfigured={whatsAppProviderConfigured}
+      />
+
+      {composeLead && canSendStudentRecordEmail ? (
+        <StudentEmailComposer
+          key={emailComposerKey}
+          open={composeChannel === "email"}
+          onClose={() => {
+            setComposeChannel(null);
+            setComposeLead(null);
+          }}
+          stage="LEAD"
+          studentName={admissionLeadDisplayName(composeLead) || composeLead.lead_number}
+          stageLabel={composeLead.status}
+          recipientEmail={composeLead.email}
+          contextLabel={`${composeLead.lead_number}${composeLead.programme_name ? ` · ${composeLead.programme_name}` : ""}`}
+          leadId={composeLead.id}
+          applicationId={composeLead.converted_application_id}
+          canSchedule={canScheduleStudentRecordEmail}
         />
       ) : null}
     </div>

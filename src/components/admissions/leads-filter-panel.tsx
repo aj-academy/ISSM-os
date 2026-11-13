@@ -3,8 +3,8 @@
 import { Input } from "@/components/ui/input";
 import {
   AdmissionsFilterDateRange,
+  AdmissionsFilterMultiSelect,
   AdmissionsFilterPanel,
-  AdmissionsFilterSearchableSelect,
   AdmissionsFilterSection,
   AdmissionsFilterSelect,
   AdmissionsField,
@@ -15,6 +15,7 @@ import {
   ADMISSION_DATE_RANGE_PRESETS,
   ADMISSION_DATE_RANGE_PRESET_LABELS,
 } from "@/lib/admissions/date-range-presets";
+import { encodeFilterCsv, splitFilterCsv } from "@/lib/admissions/lead-filter-multi";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   ADMISSION_LEAD_SOURCE_LABELS,
@@ -52,7 +53,7 @@ export function leadDeskDraftFromFilters(filters: LeadDeskFilterDraft): LeadDesk
 
 /**
  * Premium Lead Desk filter sheet/drawer.
- * Apply commits via onApply — does not change query semantics.
+ * Apply commits via onApply — multi-select values encode as CSV for listLeads.
  */
 export function AdmissionsLeadsFilterPanel({
   open,
@@ -88,12 +89,17 @@ export function AdmissionsLeadsFilterPanel({
     label: source.name,
   }));
 
+  const statusValues = splitFilterCsv(draft.status === "ALL" ? "" : draft.status);
+  const sourceValues = splitFilterCsv(draft.source === "ALL" ? "" : draft.source);
+  const assignedValues = splitFilterCsv(draft.assignedToUserId);
+  const programmeValues = splitFilterCsv(draft.programmeId);
+
   return (
     <AdmissionsFilterPanel
       open={open}
       onClose={onClose}
       title="Filter leads"
-      description="Changes apply when you confirm. Cancel discards drafts."
+      description="Select one or more values, then apply. Cancel discards drafts."
       desktopVariant="drawer"
       onCancel={onClose}
       onReset={onReset}
@@ -109,28 +115,36 @@ export function AdmissionsLeadsFilterPanel({
         onApply(draft);
       }}
     >
-      <div className="space-y-3">
+      <div className="space-y-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <AdmissionsFilterSection title="Lead criteria">
-          <AdmissionsFilterSelect
+          <AdmissionsFilterMultiSelect
             id="lead-filter-status"
-            label="Status"
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
+            label="Lead status"
+            values={statusValues}
+            onChange={(values) =>
+              setDraft({
+                ...draft,
+                status: values.length ? encodeFilterCsv(values) : "ALL",
+              })
+            }
             options={ADMISSION_LEAD_STATUSES.map((status) => ({
               value: status,
               label: ADMISSION_LEAD_STATUS_LABELS[status],
             }))}
-            emptyValue="ALL"
-            placeholder="All"
+            searchPlaceholder="Search statuses…"
           />
-          <AdmissionsFilterSelect
+          <AdmissionsFilterMultiSelect
             id="lead-filter-source"
-            label="Primary source"
-            value={draft.source}
-            onChange={(source) => setDraft({ ...draft, source })}
+            label="Lead source"
+            values={sourceValues}
+            onChange={(values) =>
+              setDraft({
+                ...draft,
+                source: values.length ? encodeFilterCsv(values) : "ALL",
+              })
+            }
             options={sourceOptions}
-            emptyValue="ALL"
-            placeholder="All"
+            searchPlaceholder="Search sources…"
           />
           <AdmissionsFilterSelect
             id="lead-filter-closing"
@@ -143,7 +157,7 @@ export function AdmissionsLeadsFilterPanel({
           />
           <AdmissionsFilterSelect
             id="lead-filter-journey"
-            label="Journey"
+            label="Qualified / converted state"
             value={draft.journey}
             onChange={(journey) => setDraft({ ...draft, journey })}
             options={[
@@ -231,31 +245,37 @@ export function AdmissionsLeadsFilterPanel({
         </AdmissionsFilterSection>
 
         <AdmissionsFilterSection title="Assignment & programme">
-          <AdmissionsFilterSearchableSelect
+          <AdmissionsFilterMultiSelect
             id="lead-filter-staff"
             label="Assigned staff"
-            value={draft.assignedToUserId}
-            onChange={(assignedToUserId) => setDraft({ ...draft, assignedToUserId })}
+            values={assignedValues}
+            onChange={(values) =>
+              setDraft({
+                ...draft,
+                assignedToUserId: values.length ? encodeFilterCsv(values) : "",
+              })
+            }
             options={staffOptions.map((staff) => ({
               value: staff.id,
               label: staff.full_name,
             }))}
             searchPlaceholder="Search staff…"
-            placeholder="All"
-            emptyValue=""
           />
-          <AdmissionsFilterSearchableSelect
+          <AdmissionsFilterMultiSelect
             id="lead-filter-programme"
             label="Programme"
-            value={draft.programmeId}
-            onChange={(programmeId) => setDraft({ ...draft, programmeId })}
+            values={programmeValues}
+            onChange={(values) =>
+              setDraft({
+                ...draft,
+                programmeId: values.length ? encodeFilterCsv(values) : "",
+              })
+            }
             options={programmes.map((programme) => ({
               value: programme.id,
               label: `${programme.code} — ${programme.name}`,
             }))}
             searchPlaceholder="Search programmes…"
-            placeholder="All"
-            emptyValue=""
           />
           <AdmissionsField id="lead-filter-campaign" label="Campaign / form">
             <Input

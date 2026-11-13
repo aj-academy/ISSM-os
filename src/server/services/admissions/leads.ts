@@ -312,8 +312,10 @@ export async function listLeads(
     applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
   } else if (query.queue === "UNASSIGNED") {
     applyBoth((q) => q.is("assigned_to_user_id", null));
+  } else if (query.assignedToUserIds?.length > 1) {
+    applyBoth((q) => q.in("assigned_to_user_id", query.assignedToUserIds));
   } else if (query.assignedToUserId) {
-    applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId));
+    applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
   }
 
   const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
@@ -323,12 +325,32 @@ export async function listLeads(
     applyBoth((q) => q.eq("status", "CONVERTED"));
   } else if (query.queue === "UNASSIGNED") {
     applyBoth((q) => q.in("status", openStatusesForQueue));
-  } else if (query.status !== "ALL" && !drillDown?.suppressStatus) {
-    applyBoth((q) => q.eq("status", query.status));
+  } else if (!drillDown?.suppressStatus) {
+    const statusValues =
+      query.statusValues?.length > 0
+        ? query.statusValues
+        : query.status !== "ALL"
+          ? query.status.split(",").map((value) => value.trim()).filter(Boolean)
+          : [];
+    if (statusValues.length === 1) {
+      applyBoth((q) => q.eq("status", statusValues[0]));
+    } else if (statusValues.length > 1) {
+      applyBoth((q) => q.in("status", statusValues));
+    }
   }
 
-  if (query.source !== "ALL" && !drillDown?.suppressSource) {
-    applyBoth((q) => q.eq("source", query.source));
+  if (!drillDown?.suppressSource) {
+    const sourceValues =
+      query.sourceValues?.length > 0
+        ? query.sourceValues
+        : query.source !== "ALL"
+          ? query.source.split(",").map((value) => value.trim()).filter(Boolean)
+          : [];
+    if (sourceValues.length === 1) {
+      applyBoth((q) => q.eq("source", sourceValues[0]));
+    } else if (sourceValues.length > 1) {
+      applyBoth((q) => q.in("source", sourceValues));
+    }
   }
   if (query.closingSource && query.closingSource !== "ALL") {
     const { data: closingSourceRow } = await supabase
@@ -341,8 +363,18 @@ export async function listLeads(
       applyBoth((q) => q.eq("closing_source_id", closingSourceRow.id));
     }
   }
-  if (query.programmeId && !drillDown?.suppressProgramme) {
-    applyBoth((q) => q.eq("programme_id", query.programmeId));
+  if (!drillDown?.suppressProgramme) {
+    const programmeIds =
+      query.programmeIds?.length > 0
+        ? query.programmeIds
+        : query.programmeId
+          ? query.programmeId.split(",").map((value) => value.trim()).filter(Boolean)
+          : [];
+    if (programmeIds.length === 1) {
+      applyBoth((q) => q.eq("programme_id", programmeIds[0]));
+    } else if (programmeIds.length > 1) {
+      applyBoth((q) => q.in("programme_id", programmeIds));
+    }
   }
   if (query.journey === "NOT_APPLIED") {
     applyBoth((q) => q.is("converted_application_id", null));

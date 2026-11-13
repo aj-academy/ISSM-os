@@ -31,16 +31,19 @@ describe("admissions premium Lead Desk", () => {
   });
 
   it("preserves WhatsApp and email open logging without fake send", () => {
-    expect(contacts).toContain("wa.me");
+    expect(contacts).toContain("whatsappHref");
     expect(contacts).toContain("mailto:");
     expect(contacts).toContain("WHATSAPP");
     expect(contacts).toContain("EMAIL");
+    expect(contacts).toContain("onWhatsAppCompose");
     expect(contacts).not.toMatch(/Send WhatsApp message|Message sent/i);
+    expect(whatsappHref("+91 98765 43210")).toContain("wa.me");
   });
 
-  it("ships dedicated mobile cards with View and Call priority", () => {
-    expect(workspace).toContain('layout="mobile-priority"');
+  it("ships dedicated mobile cards with icon actions and Open Profile", () => {
+    expect(workspace).toContain('layout="icons"');
     expect(workspace).toContain("Open Profile");
+    expect(workspace).toContain("Quick View");
     expect(workspace).toContain("min-[1025px]:hidden");
     expect(workspace).toContain("Next follow-up:");
   });

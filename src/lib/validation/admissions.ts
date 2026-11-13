@@ -6,6 +6,12 @@ import {
 } from "@/lib/admissions/discussion-notes";
 import { isSafeHttpsMeetingUrl } from "@/lib/admissions/meeting-url";
 import { ADMISSION_DATE_RANGE_PRESETS } from "@/lib/admissions/date-range-presets";
+import {
+  encodeFilterCsv,
+  parseLeadSourceFilter,
+  parseLeadStatusFilter,
+  parseUuidFilterList,
+} from "@/lib/admissions/lead-filter-multi";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
@@ -841,11 +847,11 @@ export const admissionsLeadsListQuerySchema = z
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
     const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
     const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
+    const statusFilter = parseLeadStatusFilter(input.status);
     const status =
-      typeof input.status === "string" &&
-      (ADMISSION_LEAD_STATUSES as readonly string[]).includes(input.status)
-        ? (input.status as AdmissionLeadStatus)
-        : "ALL";
+      statusFilter.statusValues.length <= 1
+        ? statusFilter.status
+        : (encodeFilterCsv(statusFilter.statusValues) as AdmissionLeadStatus | "ALL");
     const normalizeSource = (value: unknown) => {
       const raw = typeof value === "string" ? value.trim() : "";
       if (!raw || raw === "ALL") return "ALL";
@@ -856,17 +862,22 @@ export const admissionsLeadsListQuerySchema = z
           .replace(/^_|_$/g, "") || "ALL"
       );
     };
-    const source = normalizeSource(input.source);
+    const sourceFilter = parseLeadSourceFilter(input.source);
+    const source =
+      sourceFilter.sourceValues.length <= 1
+        ? sourceFilter.source
+        : encodeFilterCsv(sourceFilter.sourceValues);
     const closingSource = normalizeSource(input.closingSource);
+    const assignedFilter = parseUuidFilterList(input.assignedToUserId);
     const assignedToUserId =
-      typeof input.assignedToUserId === "string" &&
-      z.string().uuid().safeParse(input.assignedToUserId).success
-        ? input.assignedToUserId
-        : "";
+      assignedFilter.values.length <= 1
+        ? assignedFilter.value
+        : encodeFilterCsv(assignedFilter.values);
+    const programmeFilter = parseUuidFilterList(input.programmeId);
     const programmeId =
-      typeof input.programmeId === "string" && z.string().uuid().safeParse(input.programmeId).success
-        ? input.programmeId
-        : "";
+      programmeFilter.values.length <= 1
+        ? programmeFilter.value
+        : encodeFilterCsv(programmeFilter.values);
     const followUpDue =
       typeof input.followUpDue === "string" &&
       (ADMISSION_LEAD_FOLLOWUP_DUE_FILTERS as readonly string[]).includes(input.followUpDue)
@@ -902,11 +913,15 @@ export const admissionsLeadsListQuerySchema = z
       page,
       pageSize,
       search: rawSearch.slice(0, MAX_SEARCH),
-      status: status as AdmissionLeadStatus | "ALL",
-      source: source as AdmissionLeadSource | "ALL",
+      status: status as AdmissionLeadStatus | "ALL" | string,
+      statusValues: statusFilter.statusValues,
+      source: source as AdmissionLeadSource | "ALL" | string,
+      sourceValues: sourceFilter.sourceValues,
       closingSource,
       assignedToUserId,
+      assignedToUserIds: assignedFilter.values,
       programmeId,
+      programmeIds: programmeFilter.values,
       followUpDue,
       mine,
       queue,

@@ -325,6 +325,9 @@ export default async function AdmissionsLeadsPage({
         deskId={deskId}
         deskLoadFailed={deskLoadFailed}
         timeZone={timeZone}
+        canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
+        canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+        whatsAppProviderConfigured={false}
       />
     
     </>

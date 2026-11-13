@@ -1,3 +1,4 @@
+import { formatInstitutionDisplayLabel } from "@/lib/admissions/institution-display";
 import { cn } from "@/lib/utils";
 
 /**
@@ -16,14 +17,13 @@ export function AdmissionsInstitutionContext({
   compact?: boolean;
   className?: string;
 }) {
-  if (!institutionLabel) return null;
-
-  const full = institutionShortName
-    ? `${institutionLabel} (${institutionShortName})`
-    : institutionLabel;
+  const full = formatInstitutionDisplayLabel(institutionLabel, institutionShortName);
+  if (!full) return null;
 
   if (compact) {
-    const initials = institutionShortName?.slice(0, 3)?.toUpperCase() || institutionLabel.slice(0, 1).toUpperCase();
+    const initials =
+      institutionShortName?.trim()?.slice(0, 3)?.toUpperCase() ||
+      full.slice(0, 1).toUpperCase();
     return (
       <div
         className={cn(

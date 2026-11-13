@@ -26,6 +26,7 @@ import { SignOutButton } from "@/components/layout/sign-out-button";
 import { CampusSelector, CampusViewingBadge } from "@/components/layout/campus-selector";
 import { prominentCampusName } from "@/lib/campus/view-context";
 import type { CampusView } from "@/lib/campus/view-context";
+import { formatInstitutionDisplayLabel } from "@/lib/admissions/institution-display";
 import type { OsModule } from "@/lib/modules/catalog";
 import type { NavLink } from "@/lib/navigation/types";
 
@@ -472,11 +473,10 @@ function IssmAppShellInner({
     </button>
   );
 
-  const institutionText = resolvedInstitutionLabel
-    ? resolvedInstitutionShortName
-      ? `${resolvedInstitutionLabel} (${resolvedInstitutionShortName})`
-      : resolvedInstitutionLabel
-    : null;
+  const institutionText = formatInstitutionDisplayLabel(
+    resolvedInstitutionLabel,
+    resolvedInstitutionShortName,
+  );
 
   const shellClass = academicsShell
     ? "issm-shell issm-shell-academics scrollbar-hidden"

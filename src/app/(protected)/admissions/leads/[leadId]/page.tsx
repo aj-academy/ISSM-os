@@ -143,9 +143,8 @@ export default async function AdmissionsLeadDetailPage({
     <>
       <ShellPageChrome
         pageTitle={leadName || lead.lead_number}
-        pageSubtitle={`${lead.lead_number}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`}
         breadcrumbs={[
-          { label: "Lead Management", href: "/admissions/leads" },
+          { label: "Leads", href: "/admissions/leads" },
           { label: lead.lead_number },
         ]}
       />

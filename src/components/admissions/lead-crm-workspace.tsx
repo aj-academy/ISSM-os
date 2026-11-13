@@ -5,7 +5,6 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   useTransition,
   type ReactNode,
@@ -500,51 +499,35 @@ function MoreMenu({
   items: Array<{ key: string; label: string; onSelect?: () => void; href?: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: MouseEvent) {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   const itemClass =
-    "block w-full cursor-pointer rounded-md px-3 py-2.5 text-left text-sm font-medium text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]";
+    "block w-full cursor-pointer rounded-md px-3 py-3 text-left text-sm font-medium text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]";
 
   return (
-    <div ref={rootRef} className="relative">
+    <>
       <Button
         type="button"
         variant="outline"
         size="sm"
         className="min-h-10 gap-1"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(true)}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
         More
         <ChevronDown className="h-3.5 w-3.5" aria-hidden />
       </Button>
-      {open ? (
-        <div
-          id={menuId}
-          role="menu"
-          className="absolute right-0 z-50 mt-1 min-w-[13rem] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
-        >
+      <AdmissionsModal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Lead actions"
+        description="Secondary actions for this lead."
+        size="sm"
+      >
+        <div id={menuId} role="menu" className="space-y-1">
           {items.map((item) =>
             item.href ? (
               <Link
@@ -572,8 +555,8 @@ function MoreMenu({
             ),
           )}
         </div>
-      ) : null}
-    </div>
+      </AdmissionsModal>
+    </>
   );
 }
 
@@ -1438,7 +1421,7 @@ export function LeadCrmWorkspace({
   activeSources = [],
   communicationJobs = [],
   canViewCommunicationHistory = false,
-  roleLabel,
+  roleLabel: _roleLabel,
   timeZone = null,
   whatsAppProviderConfigured = false,
 }: LeadCrmWorkspaceProps) {
@@ -1683,7 +1666,6 @@ export function LeadCrmWorkspace({
               <MetaItem label="Mobile">{lead.mobile?.trim() ? lead.mobile : "Restricted / not available"}</MetaItem>
               <MetaItem label="Email">{lead.email?.trim() ? lead.email : "Restricted / not available"}</MetaItem>
               <MetaItem label="Primary source">{primarySourceLabel}</MetaItem>
-              <MetaItem label="Your role">{roleLabel}</MetaItem>
             </div>
           </div>
 
@@ -2517,24 +2499,18 @@ export function LeadCrmWorkspace({
             Call
           </span>
         )}
-        {waHref ? (
-          <a
-            href={waHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(sheetBtn, "text-[var(--issm-green)]")}
-            onClick={() => logChannel("WHATSAPP")}
-            title="Opens WhatsApp — not marked sent by CRM"
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden />
-            Open WhatsApp
-          </a>
-        ) : (
-          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
-            <MessageCircle className="h-5 w-5" aria-hidden />
-            Open WhatsApp
-          </span>
-        )}
+        <button
+          type="button"
+          className={cn(sheetBtn, "cursor-pointer text-[var(--issm-green)]")}
+          onClick={() => {
+            logChannel("WHATSAPP");
+            setWhatsAppComposerOpen(true);
+          }}
+          title="Opens in-app WhatsApp composer (send gated until provider-ready)"
+        >
+          <MessageCircle className="h-5 w-5" aria-hidden />
+          WhatsApp
+        </button>
         {canSendStudentRecordEmail && hasEmail ? (
           <button
             type="button"

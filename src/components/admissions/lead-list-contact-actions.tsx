@@ -26,8 +26,8 @@ const iconBtn =
 
 /**
  * Lead Desk contact actions.
- * Call uses tel: (does not mark the call completed). WhatsApp uses wa.me until the
- * in-app Business API composer ships. Email uses mailto until an in-app composer ships.
+ * Prefer in-app WhatsApp/email composers when callbacks are provided.
+ * Call uses tel: (does not mark the call completed).
  */
 export function LeadListContactActions({
   institutionId,
@@ -36,6 +36,8 @@ export function LeadListContactActions({
   email,
   layout = "icons",
   className,
+  onWhatsAppCompose,
+  onEmailCompose,
 }: {
   institutionId: string;
   leadId: string;
@@ -43,6 +45,8 @@ export function LeadListContactActions({
   email?: string | null;
   layout?: "icons" | "mobile-priority";
   className?: string;
+  onWhatsAppCompose?: () => void;
+  onEmailCompose?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const tel = telHref(mobile);
@@ -57,6 +61,24 @@ export function LeadListContactActions({
     } catch {
       setCopied(false);
     }
+  }
+
+  function handleWhatsApp() {
+    logChannelInitiation(institutionId, leadId, "WHATSAPP");
+    if (onWhatsAppCompose) {
+      onWhatsAppCompose();
+      return;
+    }
+    if (wa) window.open(wa, "_blank", "noopener,noreferrer");
+  }
+
+  function handleEmail() {
+    logChannelInitiation(institutionId, leadId, "EMAIL");
+    if (onEmailCompose) {
+      onEmailCompose();
+      return;
+    }
+    if (hasEmail) window.location.href = `mailto:${email}`;
   }
 
   if (layout === "mobile-priority") {
@@ -89,28 +111,29 @@ export function LeadListContactActions({
           <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           {copied ? "Copied" : "Copy"}
         </Button>
-        {wa ? (
-          <Button asChild size="sm" variant="outline" className="min-h-11">
-            <a
-              href={wa}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => logChannelInitiation(institutionId, leadId, "WHATSAPP")}
-            >
-              <MessageCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              WhatsApp
-            </a>
+        {wa || onWhatsAppCompose ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            onClick={handleWhatsApp}
+          >
+            <MessageCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            WhatsApp
           </Button>
         ) : null}
-        {hasEmail ? (
-          <Button asChild size="sm" variant="outline" className="min-h-11">
-            <a
-              href={`mailto:${email}`}
-              onClick={() => logChannelInitiation(institutionId, leadId, "EMAIL")}
-            >
-              <Mail className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Email
-            </a>
+        {hasEmail || onEmailCompose ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            onClick={handleEmail}
+            disabled={!hasEmail && !onEmailCompose}
+          >
+            <Mail className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            Email
           </Button>
         ) : null}
       </div>
@@ -119,24 +142,18 @@ export function LeadListContactActions({
 
   return (
     <div className={cn("flex flex-nowrap items-center gap-0.5", className)}>
-      {wa ? (
-        <Button asChild size="sm" variant="ghost" className={iconBtn} title="WhatsApp (opens external chat)">
-          <a
-            href={wa}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => logChannelInitiation(institutionId, leadId, "WHATSAPP")}
-          >
-            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-            <span className="sr-only">WhatsApp</span>
-          </a>
-        </Button>
-      ) : (
-        <Button type="button" size="sm" variant="ghost" className={iconBtn} title="WhatsApp unavailable" disabled>
-          <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">WhatsApp unavailable</span>
-        </Button>
-      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className={iconBtn}
+        title={onWhatsAppCompose ? "Compose WhatsApp in ISSM" : "WhatsApp"}
+        disabled={!wa && !onWhatsAppCompose}
+        onClick={handleWhatsApp}
+      >
+        <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+        <span className="sr-only">WhatsApp</span>
+      </Button>
       {tel ? (
         <Button asChild size="sm" variant="ghost" className={iconBtn} title="Call (opens phone dialer)">
           <a
@@ -165,22 +182,18 @@ export function LeadListContactActions({
         <Copy className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">{copied ? "Number copied" : "Copy phone number"}</span>
       </Button>
-      {hasEmail ? (
-        <Button asChild size="sm" variant="ghost" className={iconBtn} title="Email">
-          <a
-            href={`mailto:${email}`}
-            onClick={() => logChannelInitiation(institutionId, leadId, "EMAIL")}
-          >
-            <Mail className="h-3.5 w-3.5" aria-hidden />
-            <span className="sr-only">Email</span>
-          </a>
-        </Button>
-      ) : (
-        <Button type="button" size="sm" variant="ghost" className={iconBtn} title="No email on lead" disabled>
-          <Mail className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">No email on lead</span>
-        </Button>
-      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className={iconBtn}
+        title={onEmailCompose ? "Compose email in ISSM" : "Email"}
+        disabled={!hasEmail && !onEmailCompose}
+        onClick={handleEmail}
+      >
+        <Mail className="h-3.5 w-3.5" aria-hidden />
+        <span className="sr-only">Email</span>
+      </Button>
     </div>
   );
 }
