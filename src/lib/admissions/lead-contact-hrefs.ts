@@ -1,9 +1,16 @@
 /** Pure contact URL helpers for Lead Desk (no server imports). */
 
-export function whatsappHref(mobile: string) {
+/**
+ * Official WhatsApp click-to-chat link.
+ * Optional `text` is encoded as `?text=` — files cannot be attached via wa.me.
+ */
+export function whatsappHref(mobile: string, text?: string | null) {
   const digits = mobile.replace(/\D/g, "");
   if (!digits) return null;
-  return `https://wa.me/${digits}`;
+  const base = `https://wa.me/${digits}`;
+  const message = (text ?? "").trim();
+  if (!message) return base;
+  return `${base}?text=${encodeURIComponent(message)}`;
 }
 
 /** Native dialer href from an authorized visible mobile value. */

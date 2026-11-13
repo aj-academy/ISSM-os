@@ -37,12 +37,12 @@ describe("admissions premium Lead Profile", () => {
     expect(sourceCard).toContain("setLeadClosingSourceAction");
   });
 
-  it("gates in-app WhatsApp composer without simulated send success", () => {
+  it("opens personal WhatsApp composer without Cloud API or fake delivery claims", () => {
     expect(workspace).toContain("LeadCommunicationComposerShell");
-    expect(workspace).toContain("providerConfigured={whatsAppProviderConfigured}");
-    expect(composer).toContain("Send unavailable");
-    expect(composer).toContain("will not simulate delivery");
-    expect(composer).toContain("Draft only");
+    expect(workspace).toContain("mobile={lead.mobile}");
+    expect(composer).toContain("Open WhatsApp");
+    expect(composer).toContain("not Cloud API send");
+    expect(composer).not.toContain("Business messaging is not configured");
     expect(composer).not.toMatch(/Message sent|Delivery confirmed|Send successful/i);
   });
 

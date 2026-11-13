@@ -55,7 +55,7 @@ describe("admissions lead CRM workspace UI contract", () => {
     expect(workspace).toContain("telHref");
     expect(workspace).toContain("mailto:");
     expect(workspace).toContain("Open Email");
-    expect(workspace).toContain("Open WhatsApp");
+    expect(workspace).toContain("WhatsApp");
     expect(workspace).toContain("issm-adm-lead-sticky-actions");
     expect(workspace).toContain("lg:hidden");
     expect(workspace).toContain("Not Applied");

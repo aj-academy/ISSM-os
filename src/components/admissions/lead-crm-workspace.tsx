@@ -124,6 +124,8 @@ export type LeadCrmWorkspaceProps = {
   /** Deny-by-default student-record email (server still enforces). */
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
+  canWriteCustomEmailContent?: boolean;
+  institutionSenderLabel?: string;
   canManageLeadSources?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
@@ -1413,6 +1415,8 @@ export function LeadCrmWorkspace({
   canManageLeadOps = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
+  canWriteCustomEmailContent = false,
+  institutionSenderLabel = "Institution admissions sender",
   canManageLeadSources = false,
   assignmentEvents = [],
   crmEvents = [],
@@ -1423,7 +1427,7 @@ export function LeadCrmWorkspace({
   canViewCommunicationHistory = false,
   roleLabel: _roleLabel,
   timeZone = null,
-  whatsAppProviderConfigured = false,
+  whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
 }: LeadCrmWorkspaceProps) {
   const router = useRouter();
   const [tab, setTab] = useState<CrmTab>("activity");
@@ -1608,7 +1612,7 @@ export function LeadCrmWorkspace({
   }
   moreItems.push({
     key: "compose-whatsapp",
-    label: "Compose WhatsApp in ISSM",
+    label: "WhatsApp message",
     onSelect: () => setWhatsAppComposerOpen(true),
   });
   moreItems.push({ key: "work", label: "My Work", href: "/admissions/work" });
@@ -1689,32 +1693,21 @@ export function LeadCrmWorkspace({
                 </span>
               )}
               {waHref ? (
-                <a
-                  href={waHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  onClick={() => logChannel("WHATSAPP")}
-                  title="Opens WhatsApp — not marked sent by CRM"
+                <button
+                  type="button"
+                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
+                  onClick={() => setWhatsAppComposerOpen(true)}
+                  title="Compose a personal WhatsApp message"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  Open WhatsApp
-                </a>
+                  WhatsApp
+                </button>
               ) : (
                 <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  Open WhatsApp
+                  WhatsApp
                 </span>
               )}
-              <button
-                type="button"
-                className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
-                onClick={() => setWhatsAppComposerOpen(true)}
-                title="In-app WhatsApp Business composer (gated until provider is configured)"
-              >
-                <MessageCircle className="h-4 w-4" aria-hidden />
-                Compose in ISSM
-              </button>
               {canLogCall ? (
                 <button
                   type="button"
@@ -2502,11 +2495,9 @@ export function LeadCrmWorkspace({
         <button
           type="button"
           className={cn(sheetBtn, "cursor-pointer text-[var(--issm-green)]")}
-          onClick={() => {
-            logChannel("WHATSAPP");
-            setWhatsAppComposerOpen(true);
-          }}
-          title="Opens in-app WhatsApp composer (send gated until provider-ready)"
+          onClick={() => setWhatsAppComposerOpen(true)}
+          title="Compose a personal WhatsApp message"
+          disabled={!waHref}
         >
           <MessageCircle className="h-5 w-5" aria-hidden />
           WhatsApp
@@ -2563,14 +2554,16 @@ export function LeadCrmWorkspace({
         leadId={lead.id}
         applicationId={lead.converted_application_id}
         canSchedule={canScheduleStudentRecordEmail}
+        canWriteCustom={canWriteCustomEmailContent}
+        institutionSenderLabel={institutionSenderLabel}
       />
 
       <LeadCommunicationComposerShell
         open={whatsAppComposerOpen}
         onClose={() => setWhatsAppComposerOpen(false)}
         studentName={admissionLeadDisplayName(lead) || lead.lead_number}
-        channelLabel="WhatsApp"
-        providerConfigured={whatsAppProviderConfigured}
+        mobile={lead.mobile}
+        onOpenWhatsApp={() => logChannel("WHATSAPP")}
       />
 
       {/* ------------------------------------------------------------------ */}

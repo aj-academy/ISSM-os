@@ -2,6 +2,7 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
 import { AdmissionsLeadDetail } from "@/components/admissions/lead-detail";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { getServerEnv } from "@/lib/env/server";
 import { isAppError } from "@/lib/errors/app-error";
 import {
   ADMISSIONS_STAFF_ROLE_LABELS,
@@ -165,6 +166,11 @@ export default async function AdmissionsLeadDetailPage({
         canManageLeadOps={ctx.canManageLeadOps}
         canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
         canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+        canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
+        institutionSenderLabel={(() => {
+          const emailFrom = getServerEnv().EMAIL_FROM?.trim() ?? "";
+          return emailFrom.includes("@") ? emailFrom : "Institution admissions sender";
+        })()}
         canViewCommunicationHistory={ctx.studentCommunication.canViewStudentCommunicationHistory}
         canManageLeadSources={ctx.canManageLeadSources}
         assignmentEvents={assignmentEvents}

@@ -3,6 +3,7 @@ import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspac
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { getServerEnv } from "@/lib/env/server";
 import { isAppError } from "@/lib/errors/app-error";
 import {
   commandCenterListSuppressions,
@@ -275,6 +276,10 @@ export default async function AdmissionsLeadsPage({
       : ctx.admissionsRole === "MODULE_ADMIN"
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
+  const emailFrom = getServerEnv().EMAIL_FROM?.trim() ?? "";
+  const institutionSenderLabel = emailFrom.includes("@")
+    ? emailFrom
+    : "Institution admissions sender";
 
   return (
     <>
@@ -327,6 +332,8 @@ export default async function AdmissionsLeadsPage({
         timeZone={timeZone}
         canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
         canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+        canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
+        institutionSenderLabel={institutionSenderLabel}
         whatsAppProviderConfigured={false}
       />
     

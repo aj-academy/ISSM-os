@@ -22,15 +22,17 @@ describe("WhatsApp composer capability (no simulated send)", () => {
     );
   });
 
-  it("wires Lead Profile composer from server capability and keeps Send unavailable", () => {
+  it("keeps Cloud API capability helper for automation while personal composer uses wa.me", () => {
     const page = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
     const workspace = read("src/components/admissions/lead-crm-workspace.tsx");
     const composer = read("src/components/admissions/lead-communication-composer-shell.tsx");
     expect(page).toContain("getWhatsAppComposerCapability");
     expect(page).toContain("whatsAppProviderConfigured={whatsAppProviderConfigured}");
-    expect(workspace).toContain("providerConfigured={whatsAppProviderConfigured}");
-    expect(composer).toContain("Send unavailable");
-    expect(composer).toContain("Draft only");
+    expect(workspace).toContain("mobile={lead.mobile}");
+    expect(composer).toContain("Open WhatsApp");
+    expect(composer).toContain("whatsappHref");
+    expect(composer).not.toContain("Send unavailable");
+    expect(composer).not.toContain("Business messaging is not configured");
   });
 
   it("documents My Work route loading skeleton", () => {

@@ -3,9 +3,19 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsField, AdmissionsModal } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsModal,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
+import {
+  MANUAL_EMAIL_ATTACHMENT_MAX_COUNT,
+  MANUAL_EMAIL_ALLOWED_ATTACHMENT_TYPES,
+} from "@/lib/email/manual-composer-policy";
 import {
   listStudentRecordEmailTemplatesAction,
+  queueManualStudentRecordEmailAction,
   queueStudentRecordEmailAction,
   type QueueStudentRecordEmailActionResult,
 } from "@/server/actions/admissions-communications";
@@ -27,13 +37,6 @@ type TemplateOption = {
   restricted: boolean;
 };
 
-function maskEmail(email: string) {
-  const value = email.trim();
-  const at = value.indexOf("@");
-  if (at <= 1) return "On record";
-  return `${value.slice(0, 1)}***${value.slice(at)}`;
-}
-
 function newRequestId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID().replace(/-/g, "");
@@ -42,8 +45,8 @@ function newRequestId() {
 }
 
 /**
- * In-context individual student email composer.
- * Recipient is never editable — the server resolves it from the lead/application.
+ * In-context student email composer.
+ * Template mode uses approved templates. Compose mode is freeform (write_custom).
  */
 export function StudentEmailComposer({
   open,
@@ -56,6 +59,8 @@ export function StudentEmailComposer({
   leadId,
   applicationId,
   canSchedule,
+  canWriteCustom = false,
+  institutionSenderLabel = "Institution admissions sender",
 }: {
   open: boolean;
   onClose: () => void;
@@ -67,13 +72,68 @@ export function StudentEmailComposer({
   leadId?: string | null;
   applicationId?: string | null;
   canSchedule: boolean;
+  canWriteCustom?: boolean;
+  /** Authorized From identity shown to staff (server-configured). */
+  institutionSenderLabel?: string;
+}) {
+  if (!open) return null;
+  return (
+    <StudentEmailComposerSession
+      key={`${stage}:${leadId ?? ""}:${applicationId ?? ""}:${recipientEmail ?? ""}`}
+      onClose={onClose}
+      stage={stage}
+      studentName={studentName}
+      stageLabel={stageLabel}
+      recipientEmail={recipientEmail}
+      contextLabel={contextLabel}
+      leadId={leadId}
+      applicationId={applicationId}
+      canSchedule={canSchedule}
+      canWriteCustom={canWriteCustom}
+      institutionSenderLabel={institutionSenderLabel}
+    />
+  );
+}
+
+function StudentEmailComposerSession({
+  onClose,
+  stage,
+  studentName,
+  stageLabel,
+  recipientEmail,
+  contextLabel,
+  leadId,
+  applicationId,
+  canSchedule,
+  canWriteCustom,
+  institutionSenderLabel,
+}: {
+  onClose: () => void;
+  stage: StudentEmailComposerStage;
+  studentName: string;
+  stageLabel: string;
+  recipientEmail: string | null;
+  contextLabel: string;
+  leadId?: string | null;
+  applicationId?: string | null;
+  canSchedule: boolean;
+  canWriteCustom: boolean;
+  institutionSenderLabel: string;
 }) {
   const router = useRouter();
   const formId = useId();
+  const [composeMode, setComposeMode] = useState<"TEMPLATE" | "MANUAL">("TEMPLATE");
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [templateId, setTemplateId] = useState("");
+  const [to, setTo] = useState(recipientEmail ?? "");
+  const [cc, setCc] = useState("");
+  const [bcc, setBcc] = useState("");
+  const [showCcBcc, setShowCcBcc] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [bodyText, setBodyText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [mode, setMode] = useState<"SEND_NOW" | "SCHEDULE">("SEND_NOW");
   const [scheduledLocal, setScheduledLocal] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -82,7 +142,6 @@ export function StudentEmailComposer({
   const [requestId] = useState(newRequestId);
 
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
     void listStudentRecordEmailTemplatesAction(stage)
       .then((rows) => {
@@ -101,15 +160,52 @@ export function StudentEmailComposer({
     return () => {
       cancelled = true;
     };
-  }, [open, stage]);
+  }, [stage]);
 
   const selected = templates.find((row) => row.id === templateId) ?? null;
+  const sendDisabled =
+    pending ||
+    loading ||
+    !confirmed ||
+    (composeMode === "TEMPLATE"
+      ? !templateId || !recipientEmail
+      : !canWriteCustom || !to.trim() || !subject.trim() || !bodyText.trim());
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !confirmed || !templateId) return;
+    if (pending || sendDisabled) return;
     setPending(true);
     setResult(null);
+
+    if (composeMode === "MANUAL") {
+      if (!canWriteCustom) {
+        setResult({
+          ok: false,
+          message: "Custom compose is not enabled for your role. Ask Lead Ops for the write_custom grant.",
+        });
+        setPending(false);
+        return;
+      }
+      const formData = new FormData();
+      formData.set("leadId", leadId ?? "");
+      formData.set("applicationId", applicationId ?? "");
+      formData.set("stage", stage);
+      formData.set("to", to);
+      formData.set("cc", cc);
+      formData.set("bcc", bcc);
+      formData.set("subject", subject);
+      formData.set("bodyText", bodyText);
+      formData.set("clientRequestId", requestId);
+      formData.set("mode", mode === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW");
+      if (mode === "SCHEDULE") formData.set("scheduledFor", scheduledLocal);
+      for (const file of files) formData.append("attachments", file);
+      const next = await queueManualStudentRecordEmailAction(formData);
+      setResult(next);
+      setPending(false);
+      if (next.ok) router.refresh();
+      return;
+    }
+
     const formData = new FormData();
     formData.set("leadId", leadId ?? "");
     formData.set("applicationId", applicationId ?? "");
@@ -145,22 +241,22 @@ export function StudentEmailComposer({
 
   return (
     <AdmissionsModal
-      open={open}
+      open
       onClose={onClose}
       title="Email student"
-      description="Sends through Admissions communication jobs. Queued does not mean the mailbox received it."
+      description="Sends through Admissions mail queue / SMTP. Queued or provider-accepted is not mailbox proof."
       size="lg"
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
-            Close
+            Cancel
           </Button>
-          <Button
-            type="submit"
-            form={formId}
-            disabled={pending || loading || !templateId || !confirmed || !recipientEmail}
-          >
-            {pending ? "Submitting…" : mode === "SCHEDULE" ? "Schedule email" : "Send now"}
+          <Button type="submit" form={formId} disabled={sendDisabled}>
+            {pending
+              ? "Submitting…"
+              : mode === "SCHEDULE"
+                ? "Schedule email"
+                : "Send Email"}
           </Button>
         </div>
       }
@@ -176,46 +272,181 @@ export function StudentEmailComposer({
             <dd className="m-0">{stageLabel}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Recipient</dt>
-            <dd className="m-0">{recipientEmail ? maskEmail(recipientEmail) : "Missing on record"}</dd>
-          </div>
-          <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Context</dt>
             <dd className="m-0">{contextLabel}</dd>
           </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">From</dt>
+            <dd className="m-0 break-all">{institutionSenderLabel}</dd>
+          </div>
         </dl>
-        <p className="m-0 text-xs text-[var(--issm-muted)]">
-          The recipient address is taken from the student record on the server. It cannot be replaced here.
-        </p>
-        {loadError ? (
-          <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">
-            {loadError}
+
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Email compose mode">
+          <Button
+            type="button"
+            size="sm"
+            variant={composeMode === "TEMPLATE" ? "default" : "outline"}
+            onClick={() => setComposeMode("TEMPLATE")}
+            disabled={pending}
+          >
+            Approved template
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={composeMode === "MANUAL" ? "default" : "outline"}
+            onClick={() => setComposeMode("MANUAL")}
+            disabled={pending || !canWriteCustom}
+            title={
+              canWriteCustom
+                ? "Write a freeform message"
+                : "Requires write_custom communication grant"
+            }
+          >
+            Compose email
+          </Button>
+        </div>
+
+        {composeMode === "MANUAL" && !canWriteCustom ? (
+          <p className="m-0 text-sm text-[var(--issm-muted)]" role="status">
+            Custom compose needs the write_custom staff communication grant from Lead Ops.
           </p>
         ) : null}
-        <AdmissionsField id={`${formId}-template`} label="Approved template">
-          <select
-            id={`${formId}-template`}
-            className="min-h-10 w-full rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-2 text-sm"
-            value={templateId}
-            disabled={loading || pending}
-            onChange={(event) => setTemplateId(event.target.value)}
-          >
-            {templates.length === 0 ? <option value="">No approved templates</option> : null}
-            {templates.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name}
-                {row.restricted ? " (official)" : ""}
-              </option>
-            ))}
-          </select>
-        </AdmissionsField>
-        {selected ? (
-          <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3 text-sm">
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Preview</p>
-            <p className="m-0 mt-1 font-medium">{selected.subject || "(No subject)"}</p>
-            <p className="m-0 mt-2 whitespace-pre-wrap text-[var(--issm-ink)]">{selected.bodyPreview}</p>
-          </div>
-        ) : null}
+
+        {composeMode === "TEMPLATE" ? (
+          <>
+            <p className="m-0 text-xs text-[var(--issm-muted)]">
+              Recipient is resolved from the student record on the server.
+            </p>
+            {loadError ? (
+              <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">
+                {loadError}
+              </p>
+            ) : null}
+            <AdmissionsField id={`${formId}-template`} label="Approved template">
+              <select
+                id={`${formId}-template`}
+                className={admissionsControlClassName}
+                value={templateId}
+                disabled={loading || pending}
+                onChange={(event) => setTemplateId(event.target.value)}
+              >
+                {templates.length === 0 ? <option value="">No approved templates</option> : null}
+                {templates.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                    {row.restricted ? " (official)" : ""}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            {selected ? (
+              <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3 text-sm">
+                <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Preview</p>
+                <p className="m-0 mt-1 font-medium">{selected.subject || "(No subject)"}</p>
+                <p className="m-0 mt-2 whitespace-pre-wrap text-[var(--issm-ink)]">{selected.bodyPreview}</p>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <AdmissionsField id={`${formId}-to`} label="To" required>
+              <input
+                id={`${formId}-to`}
+                className={admissionsControlClassName}
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+                autoComplete="email"
+                inputMode="email"
+                disabled={pending}
+              />
+            </AdmissionsField>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setShowCcBcc((value) => !value)}
+              >
+                {showCcBcc ? "Hide CC / BCC" : "Add CC / BCC"}
+              </Button>
+            </div>
+            {showCcBcc ? (
+              <>
+                <AdmissionsField id={`${formId}-cc`} label="CC">
+                  <input
+                    id={`${formId}-cc`}
+                    className={admissionsControlClassName}
+                    value={cc}
+                    onChange={(event) => setCc(event.target.value)}
+                    placeholder="comma-separated addresses"
+                    disabled={pending}
+                  />
+                </AdmissionsField>
+                <AdmissionsField id={`${formId}-bcc`} label="BCC">
+                  <input
+                    id={`${formId}-bcc`}
+                    className={admissionsControlClassName}
+                    value={bcc}
+                    onChange={(event) => setBcc(event.target.value)}
+                    placeholder="comma-separated addresses"
+                    disabled={pending}
+                  />
+                </AdmissionsField>
+              </>
+            ) : null}
+            <AdmissionsField id={`${formId}-subject`} label="Subject" required>
+              <input
+                id={`${formId}-subject`}
+                className={admissionsControlClassName}
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+                disabled={pending}
+              />
+            </AdmissionsField>
+            <AdmissionsField id={`${formId}-body`} label="Message body" required>
+              <textarea
+                id={`${formId}-body`}
+                className={admissionsTextareaClassName}
+                rows={8}
+                value={bodyText}
+                onChange={(event) => setBodyText(event.target.value)}
+                placeholder="Payment reminder, admission follow-up, or other staff message"
+                disabled={pending}
+              />
+            </AdmissionsField>
+            <AdmissionsField id={`${formId}-files`} label="File attachments">
+              <input
+                id={`${formId}-files`}
+                type="file"
+                multiple
+                accept={MANUAL_EMAIL_ALLOWED_ATTACHMENT_TYPES.join(",")}
+                className="block w-full max-w-full text-[13px] text-[var(--issm-muted)]"
+                disabled={pending}
+                onChange={(event) => {
+                  const next = Array.from(event.target.files ?? []).slice(
+                    0,
+                    MANUAL_EMAIL_ATTACHMENT_MAX_COUNT,
+                  );
+                  setFiles(next);
+                }}
+              />
+              {files.length > 0 ? (
+                <ul className="m-0 mt-2 list-disc pl-5 text-xs text-[var(--issm-ink)]">
+                  {files.map((file) => (
+                    <li key={`${file.name}-${file.size}`}>{file.name}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                  Up to {MANUAL_EMAIL_ATTACHMENT_MAX_COUNT} files. PDF, images, Word, or plain text.
+                  Attachments send immediately (not scheduled).
+                </p>
+              )}
+            </AdmissionsField>
+          </>
+        )}
+
         {canSchedule ? (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">When to send</legend>
@@ -234,6 +465,7 @@ export function StudentEmailComposer({
                 name={`${formId}-mode`}
                 checked={mode === "SCHEDULE"}
                 onChange={() => setMode("SCHEDULE")}
+                disabled={composeMode === "MANUAL" && files.length > 0}
               />
               Schedule later
             </label>
@@ -243,7 +475,7 @@ export function StudentEmailComposer({
                   id={`${formId}-when`}
                   type="datetime-local"
                   required
-                  className="min-h-10 w-full rounded-md border border-[var(--issm-line)] px-2 text-sm"
+                  className={admissionsControlClassName}
                   value={scheduledLocal}
                   onChange={(event) => setScheduledLocal(event.target.value)}
                 />
@@ -260,7 +492,7 @@ export function StudentEmailComposer({
             checked={confirmed}
             onChange={(event) => setConfirmed(event.target.checked)}
           />
-          <span>I confirm this message should be queued for the student on this record.</span>
+          <span>I confirm this message should be queued or sent for the student on this record.</span>
         </label>
         {result ? (
           <p

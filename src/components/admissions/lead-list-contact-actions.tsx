@@ -64,11 +64,12 @@ export function LeadListContactActions({
   }
 
   function handleWhatsApp() {
-    logChannelInitiation(institutionId, leadId, "WHATSAPP");
     if (onWhatsAppCompose) {
+      // Channel initiation is recorded when staff opens WhatsApp from the composer.
       onWhatsAppCompose();
       return;
     }
+    logChannelInitiation(institutionId, leadId, "WHATSAPP");
     if (wa) window.open(wa, "_blank", "noopener,noreferrer");
   }
 

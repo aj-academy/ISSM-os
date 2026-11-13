@@ -52,6 +52,7 @@ describe("admissions premium Lead Desk", () => {
     expect(telHref("+91 98765 43210")).toBe("tel:+919876543210");
     expect(telHref("")).toBeNull();
     expect(whatsappHref("+91 98765 43210")).toBe("https://wa.me/919876543210");
+    expect(whatsappHref("+91 98765 43210", "Hi")).toBe("https://wa.me/919876543210?text=Hi");
     expect(whatsappHref("abc")).toBeNull();
   });
 

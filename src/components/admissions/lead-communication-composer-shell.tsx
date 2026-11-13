@@ -1,105 +1,236 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AdmissionsModal } from "@/components/admissions/ui";
 import {
   AdmissionsField,
+  admissionsControlClassName,
   admissionsTextareaClassName,
 } from "@/components/admissions/ui/field";
+import { whatsappHref } from "@/lib/admissions/lead-contact-hrefs";
+
+const WHATSAPP_DRAFTS = [
+  {
+    id: "follow-up",
+    label: "Admission follow-up",
+    text: "Hello {{name}}, this is a follow-up from Admissions regarding your enquiry. Please reply when convenient.",
+  },
+  {
+    id: "payment",
+    label: "Payment reminder",
+    text: "Hello {{name}}, a friendly reminder from Admissions about the pending payment for your admission process. Reply here if you need help.",
+  },
+  {
+    id: "documents",
+    label: "Documents pending",
+    text: "Hello {{name}}, Admissions still needs a few documents to continue your application. Please share them on WhatsApp or through the admissions portal.",
+  },
+] as const;
+
+function applyDraft(template: string, studentName: string) {
+  const name = studentName.trim() || "there";
+  return template.replaceAll("{{name}}", name);
+}
 
 /**
- * Gated in-app messaging shell for WhatsApp Business Platform preparation.
- * Does not claim delivery. Free-text Send stays disabled even when the
- * institution channel is configured — server send today is template-only via
- * Automation. wa.me remains the staff fallback and is not a CRM “sent” event.
+ * Personal WhatsApp composer for Lead Desk / Lead Profile.
+ * Opens the official wa.me click-to-chat link with encoded text.
+ * Does not use Meta Cloud API and does not claim SENT / DELIVERED.
  */
 export function LeadCommunicationComposerShell({
   open,
   onClose,
   studentName,
-  channelLabel = "WhatsApp",
-  providerConfigured = false,
+  mobile,
+  onOpenWhatsApp,
 }: {
   open: boolean;
   onClose: () => void;
   studentName: string;
-  channelLabel?: string;
+  /** Authorized lead mobile shown to staff (pre-filled recipient). */
+  mobile: string;
   /**
-   * True when Automation → Channels has WHATSAPP enabled with secrets present.
-   * Does not unlock free-text Graph send from this shell.
+   * Called when staff opens WhatsApp from this composer (channel initiation only).
+   * Do not treat as delivery confirmation.
    */
-  providerConfigured?: boolean;
+  onOpenWhatsApp?: () => void;
 }) {
-  const [body, setBody] = useState("");
   if (!open) return null;
+  return (
+    <LeadWhatsAppComposerSession
+      key={`${mobile}:${studentName}`}
+      onClose={onClose}
+      studentName={studentName}
+      mobile={mobile}
+      onOpenWhatsApp={onOpenWhatsApp}
+    />
+  );
+}
+
+function LeadWhatsAppComposerSession({
+  onClose,
+  studentName,
+  mobile,
+  onOpenWhatsApp,
+}: {
+  onClose: () => void;
+  studentName: string;
+  mobile: string;
+  onOpenWhatsApp?: () => void;
+}) {
+  const draftId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [body, setBody] = useState("");
+  const [draftKey, setDraftKey] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileHint, setFileHint] = useState<string | null>(null);
+  const shareSupported =
+    typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+  const href = whatsappHref(mobile, body);
+  const phoneLabel = mobile.trim() || "No authorized mobile on this lead";
+
+  function applySelectedDraft(value: string) {
+    setDraftKey(value);
+    const draft = WHATSAPP_DRAFTS.find((row) => row.id === value);
+    if (!draft) return;
+    setBody(applyDraft(draft.text, studentName));
+  }
+
+  function onFileChange(next: File | null) {
+    setFile(next);
+    setFileHint(
+      next
+        ? "WhatsApp click-to-chat cannot attach files. Download a copy or use Share, then attach manually in WhatsApp."
+        : null,
+    );
+  }
+
+  function downloadSelectedFile() {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
+
+  async function shareSelectedFile() {
+    if (!file || typeof navigator === "undefined" || typeof navigator.share !== "function") {
+      setFileHint("Native sharing is not available on this device. Download the file and attach it in WhatsApp.");
+      return;
+    }
+    try {
+      const payload: ShareData = { files: [file], title: file.name };
+      if (navigator.canShare && !navigator.canShare(payload)) {
+        setFileHint("This file type cannot be shared from the browser. Download it and attach it in WhatsApp.");
+        return;
+      }
+      await navigator.share(payload);
+      setFileHint("Share sheet opened. Select WhatsApp yourself — the recipient is not chosen automatically.");
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setFileHint("Sharing was cancelled or unavailable. Download the file and attach it in WhatsApp.");
+    }
+  }
+
+  function openWhatsApp() {
+    if (!href) return;
+    onOpenWhatsApp?.();
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
 
   return (
     <AdmissionsModal
-      open={open}
+      open
       onClose={onClose}
-      title={`Compose ${channelLabel}`}
-      description={
-        providerConfigured
-          ? `Draft for ${studentName}. Channel credentials are present; in-app free-text send is not enabled yet.`
-          : `In-app ${channelLabel} Business messaging is not configured for this institution yet.`
-      }
+      title="WhatsApp message"
+      description={`Personal chat for ${studentName}. Opens WhatsApp on this device — not Cloud API send.`}
+      size="md"
       footer={
         <>
           <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-            Close
+            Cancel
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled
-            title={
-              providerConfigured
-                ? "Free-text Business send is not wired — use Automation templates or Open WhatsApp"
-                : "Provider send is not available"
-            }
-          >
-            Send unavailable
+          <Button type="button" size="sm" disabled={!href} onClick={openWhatsApp}>
+            Open WhatsApp
           </Button>
         </>
       }
     >
       <div className="space-y-3">
-        <p
-          className="m-0 rounded-[var(--issm-radius-control)] border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-[13px] text-[var(--issm-ink)]"
-          role="status"
-        >
-          {providerConfigured ? (
-            <>
-              Business channel is configured. Template sends run through Automation workers — this
-              composer will not mark messages as delivered. Use <strong>Open WhatsApp</strong> for
-              the personal chat fallback.
-            </>
-          ) : (
-            <>
-              Use <strong>Open WhatsApp</strong> for the external chat fallback. Configure Meta
-              credentials under Automation → Channels (Lead Ops) before Business Platform send is
-              available. This composer will not simulate delivery.
-            </>
-          )}
-        </p>
-        <AdmissionsField id="lead-composer-body" label="Message draft">
-          <textarea
-            id="lead-composer-body"
-            className={admissionsTextareaClassName}
-            rows={5}
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            placeholder="Draft only — not sent from this shell"
+        <AdmissionsField id={`${draftId}-to`} label="To (authorized mobile)">
+          <input
+            id={`${draftId}-to`}
+            className={admissionsControlClassName}
+            value={phoneLabel}
+            readOnly
+            aria-readonly="true"
           />
         </AdmissionsField>
-        <AdmissionsField id="lead-composer-attach" label="Attachment (draft only)">
-          <input
-            id="lead-composer-attach"
-            type="file"
-            disabled={!providerConfigured}
-            className="block w-full text-[13px] text-[var(--issm-muted)]"
+
+        <AdmissionsField id={`${draftId}-draft`} label="Optional text draft">
+          <select
+            id={`${draftId}-draft`}
+            className={admissionsControlClassName}
+            value={draftKey}
+            onChange={(event) => applySelectedDraft(event.target.value)}
+          >
+            <option value="">Start from blank</option>
+            {WHATSAPP_DRAFTS.map((draft) => (
+              <option key={draft.id} value={draft.id}>
+                {draft.label}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+
+        <AdmissionsField id={`${draftId}-body`} label="Message">
+          <textarea
+            id={`${draftId}-body`}
+            className={admissionsTextareaClassName}
+            rows={6}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            placeholder="Type the message staff will open in WhatsApp"
           />
+        </AdmissionsField>
+
+        <AdmissionsField id={`${draftId}-file`} label="File (manual attach in WhatsApp)">
+          <input
+            ref={fileInputRef}
+            id={`${draftId}-file`}
+            type="file"
+            className="block w-full max-w-full text-[13px] text-[var(--issm-muted)]"
+            onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
+          />
+          {file ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <p className="m-0 w-full text-xs text-[var(--issm-ink)]">{file.name}</p>
+              <Button type="button" size="sm" variant="outline" onClick={downloadSelectedFile}>
+                Download copy
+              </Button>
+              {shareSupported ? (
+                <Button type="button" size="sm" variant="outline" onClick={() => void shareSelectedFile()}>
+                  Share file…
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {fileHint ? (
+            <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]" role="status">
+              {fileHint}
+            </p>
+          ) : (
+            <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
+              Files are not sent through wa.me. Download or share the file, then attach it yourself in WhatsApp.
+            </p>
+          )}
         </AdmissionsField>
       </div>
     </AdmissionsModal>

@@ -45,7 +45,10 @@ import {
 import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
-import { bulkDeleteLeadsAction } from "@/server/actions/admissions-leads";
+import {
+  bulkDeleteLeadsAction,
+  logLeadChannelInitiationAction,
+} from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
@@ -181,7 +184,9 @@ export function AdmissionsLeadsWorkspace({
   timeZone = null,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
-  whatsAppProviderConfigured = false,
+  canWriteCustomEmailContent = false,
+  institutionSenderLabel = "Institution admissions sender",
+  whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -242,6 +247,8 @@ export function AdmissionsLeadsWorkspace({
   timeZone?: string | null;
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
+  canWriteCustomEmailContent?: boolean;
+  institutionSenderLabel?: string;
   whatsAppProviderConfigured?: boolean;
 }) {
   const router = useRouter();
@@ -1310,8 +1317,15 @@ export function AdmissionsLeadsWorkspace({
         studentName={
           composeLead ? admissionLeadDisplayName(composeLead) || composeLead.lead_number : ""
         }
-        channelLabel="WhatsApp"
-        providerConfigured={whatsAppProviderConfigured}
+        mobile={composeLead?.mobile ?? ""}
+        onOpenWhatsApp={() => {
+          if (!composeLead) return;
+          const formData = new FormData();
+          formData.set("institutionId", institutionId);
+          formData.set("leadId", composeLead.id);
+          formData.set("channel", "WHATSAPP");
+          void logLeadChannelInitiationAction(formData);
+        }}
       />
 
       {composeLead && canSendStudentRecordEmail ? (
@@ -1330,6 +1344,8 @@ export function AdmissionsLeadsWorkspace({
           leadId={composeLead.id}
           applicationId={composeLead.converted_application_id}
           canSchedule={canScheduleStudentRecordEmail}
+          canWriteCustom={canWriteCustomEmailContent}
+          institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
     </div>
