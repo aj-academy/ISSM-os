@@ -50,17 +50,29 @@
 
 ## 4. Measured timings
 
-Browser cold/warm navigation and filter timings against QA Preview / Production were **not collected in this run** (no live authenticated browser session). Do not treat local `next dev` as Production proof.
+### 4.1 Local production-mode (authorized QA Supabase) — optimized build
 
-| Interaction | Before | After | Notes |
-|---|---|---|---|
-| Applications soft-nav click-to-feedback | NOT MEASURED | NOT MEASURED | Pending nav affordance added; visual target &lt;100 ms |
-| Applications soft-nav click-to-useful-table | NOT MEASURED | NOT MEASURED | Critical-path journey fan-out removed (~15 queries deferred) |
-| Applications filter Apply | NOT MEASURED | NOT MEASURED | `startTransition` + optimistic Round Status |
-| Topbar search | NOT MEASURED | NOT MEASURED | Removed redundant `router.refresh()` |
-| Assessment Library ops tabs | NOT MEASURED | NOT MEASURED | Remaining bottleneck (page-local filter) |
+- Host: `next start` @ `http://127.0.0.1:3391`
+- Commit measured: `c8dbe8ae`
+- Desktop viewport 1440×900, **n=20** successful trials per scenario
+- Evidence: `docs/performance/evidence/perf-339-optimized-1440x900.json`
+- Pre-optimization parent baseline (same harness): **NOT MEASURED**
+- Deployed Vercel Preview timings: **NOT MEASURED** (PR Preview was Ignored until allowlist)
 
-Prior isolated phase2 soft-nav notes (separate branch, not this base) cited ~3–4 s true Applications soft-nav after deferral vs an inflated ~20 s accordion/Playwright artifact. Those numbers are **historical reference only** and are not re-validated here.
+| Interaction | Baseline | Optimized p50 | Optimized p95 | Notes |
+|---|---|---|---|---|
+| Soft-nav feedback (Dashboard→Applications) | NOT MEASURED | 3.9 ms | 9.1 ms | rAF proxy; meets &lt;100 ms |
+| Soft-nav useful (Dashboard→Applications) | NOT MEASURED | 134 ms | 195 ms | Persistent shell; low document request count |
+| Soft-nav useful (Applications→Leads) | NOT MEASURED | 356 ms | 1798 ms | |
+| Status filter useful (`SUBMITTED`) | NOT MEASURED | 7407 ms | 20659 ms | Misses 800 ms / 1.5 s targets |
+| Search useful (no match) | NOT MEASURED | 12993 ms | 18678 ms | Search path still expensive |
+| Soft-nav Assessments | NOT MEASURED | 8348 ms | 8417 ms | |
+| Soft-nav Interviews | NOT MEASURED | 8360 ms | 8430 ms | |
+| Hard-nav Applications | NOT MEASURED | 3283 ms | 4381 ms | |
+
+### 4.2 Production-mode build
+
+`npm run build` **PASS** on the performance worktree after replacing the invalid `node_modules` junction with `npm ci`.
 
 ---
 

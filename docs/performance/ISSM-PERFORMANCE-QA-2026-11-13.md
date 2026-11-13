@@ -2,72 +2,99 @@
 
 **Branch:** `perf/issm-navigation-filters-20261113`  
 **Worktree:** `D:\ISSM ADMISSION\ISSM-os-performance-qa`  
-**Base:** `origin/main` @ `93eb5a40`  
+**PR:** [#339](https://github.com/aj-academy/ISSM-os/pull/339) (Draft)  
+**Measured commit:** `c8dbe8ae` (+ validation follow-up commits)  
 **Production changes:** **NONE**
 
 ---
 
-## Comparison table
+## Environments
 
-| Module | Before | After | Improvement | Validation |
-|---|---|---|---|---|
-| Navigation (pending affordance / no search refresh) | Dead click + full-tree refresh on search | Immediate pending style; search `push` only | Code-level: 1 refresh eliminated; feedback path local | PASS (unit + lint) |
-| Admissions Applications filters | Bare `router.push`; no optimistic Round Status | `startTransition` + optimistic Round Status | Perceived filter feedback improved | PASS (lint/typecheck) |
-| Applications list critical path | ~15 journey reads + analytics before paint | Journey + analytics deferred after paint | ~15 blocking reads + 1 analytics fan-out deferred | PASS (unit contracts) |
-| Assessment Library | Page-local ops filter; no segment loader | Segment `loading.tsx` only | Partial — ops predicates still open | PARTIAL |
-| Student / applicant search | Over-fetch joins on search path | List select narrowed; journey deferred | Payload + blocking reads reduced | PASS (unit) |
-| Mobile (390px) | NOT MEASURED | NOT MEASURED | — | NOT MEASURED |
-| Desktop browser timings | NOT MEASURED | NOT MEASURED | — | NOT MEASURED |
+| Layer | Status |
+|---|---|
+| Isolated worktree clean vs remote | VERIFIED at `c8dbe8ae` before validation edits |
+| CI `quality` on PR head | FAILED initially (lint on unused analytics panel) → fixed by removing dead file + Preview allowlist |
+| Vercel Preview for PR #339 | Initially **Ignored Build Step**; allowlisted `perf/issm-navigation-filters-20261113` for Preview-only |
+| Local production-mode build | **PASS** (`next build`, Next.js 16.4.3) |
+| Local measurement host | `http://127.0.0.1:3391` (`next start`) against QA Supabase `wfjfqrhrvfxhtehipnwv` |
+| Deployed Preview browser timings | Pending after allowlist push redeploy |
+| Equivalent pre-optimization local baseline (20 trials) | **NOT MEASURED** in this gate (no second local prod build of parent `30afd37d`) |
+
+Harness: `scripts/qa/perf-339-navigation-filters.mjs`  
+Evidence: `docs/performance/evidence/perf-339-optimized-1440x900.json`
 
 ---
 
-## Automated checks run
+## Comparison table (local production-mode, desktop 1440×900, n=20)
+
+Methodology notes:
+
+- **feedbackMs** = rAF after click (proxy for immediate visual scheduling; pending nav class is client-side).
+- **usefulContentMs** = click/navigation start → URL committed + `main` available. Soft-nav benefits from persistent Admissions shell; hard-nav and filter/search include full RSC document work.
+- Filter/search use URL-driven RSC updates (same production path staff hit).
+
+| Module | Baseline (pre-#339) | Optimized (#339 local prod) | Improvement | Validation |
+|---|---|---|---|---|
+| Soft-nav Dashboard → Applications | NOT MEASURED | p50 **134 ms** / p95 **195 ms** (req p50 3) | NOT COMPARABLE (no baseline) | PASS (20/20) |
+| Soft-nav Applications → Leads | NOT MEASURED | p50 **356 ms** / p95 **1798 ms** (req p50 5) | NOT COMPARABLE | PASS (20/20) |
+| Applications status filter (`SUBMITTED`) | NOT MEASURED | p50 **7407 ms** / p95 **20659 ms** (req p50 56) | NOT COMPARABLE | FAIL vs 800 ms / 1.5 s targets |
+| Applications search (no match) | NOT MEASURED | p50 **12993 ms** / p95 **18678 ms** (req p50 16) | NOT COMPARABLE | FAIL vs targets |
+| Soft-nav → Assessments | NOT MEASURED | p50 **8348 ms** / p95 **8417 ms** (req p50 23) | NOT COMPARABLE | FAIL vs 500 ms cached-nav target |
+| Soft-nav → Interviews | NOT MEASURED | p50 **8360 ms** / p95 **8430 ms** (req p50 21) | NOT COMPARABLE | FAIL vs target |
+| Hard-nav Applications | NOT MEASURED | p50 **3283 ms** / p95 **4381 ms** (req p50 56) | NOT COMPARABLE | PARTIAL |
+| Click-to-feedback (soft-nav) | NOT MEASURED | p50 **~2–4 ms** / p95 **~7–11 ms** | Meets &lt;100 ms feedback proxy | PASS |
+| Mobile 390px | NOT MEASURED | in progress / see evidence when written | — | PENDING |
+| Vercel QA Preview | N/A | NOT MEASURED (build was ignored until allowlist) | — | BLOCKED until Preview URL verified |
+
+Code-level before/after (not wall-clock):
+
+| Path | Before | After | Validation |
+|---|---|---|---|
+| Default Applications list journey satellites | ~15 blocking PostgREST reads | 0 on RSC critical path | PASS (unit) |
+| Ops analytics on Applications RSC | blocking | deferred client action | PASS (code) |
+| Topbar search | `push` + `refresh` | `push` only | PASS (unit) |
+
+---
+
+## Automated checks
 
 | Check | Result |
 |---|---|
-| `vitest` `tests/unit/admissions.applications-list-perf.test.ts` | PASS (4) |
-| `vitest` `tests/unit/post-login-landing.test.ts` | PASS (15) |
+| `vitest` applications list perf contracts | PASS |
+| `node --test` vercel-ignore-build | PASS (14) including perf branch allowlist |
 | `tsc --noEmit` | PASS |
-| ESLint on touched UI/nav/applications files | PASS after pending-state lint fixes |
-| Production-mode `next build` | NOT RUN (deferred; use before Preview ship) |
-| Playwright / live Preview browser | NOT RUN — no authorized QA Preview session in this assignment |
+| ESLint (touched + CI failure file) | PASS after deleting unused panel |
+| `next build` (production) | PASS |
+| Playwright local QA (desktop n=20) | PASS harness; speed targets PARTIAL/FAIL on filter/search/assessments |
+| Playwright mobile 390 | RUNNING / see evidence |
+| Deployed Preview timings | NOT MEASURED |
 
 ---
 
-## Functional regression checklist
+## Functional / security checks
 
 | Scenario | Status |
 |---|---|
-| Rapid repeated filter clicks | Code: `startTransition` + cancelled enrich/analytics effects — **logic review PASS**; live browser NOT MEASURED |
-| Changing filters while prior request running | Cancel flags on deferred effects — review PASS; live NOT MEASURED |
-| Clearing filters | `navigateWithFilters(clearAllFiltersHref)` — review PASS |
-| Search with no matches | Unchanged empty state path — review PASS |
-| Journey filters still server-enriched | Preserved `needsJourneyEnrich` path — unit asserts presence |
-| Browser back/forward with filters | URL-driven filters unchanged — review PASS |
-| Refresh with active filters | searchParams parse unchanged — review PASS |
-| Expired session / permission | Guards retained; transient errors no longer fake `/unauthorized` |
-| Cross-institution isolation | No RLS/bypass changes; institution_id filters retained |
-| Desktop / 390px layouts | NOT MEASURED in browser |
+| Login against QA only | PASS (ref gate in harness) |
+| Applications list loads | PASS |
+| Status filter returns page | PASS (slow) |
+| Search no-match | PASS (slow) |
+| Soft-nav Applications / Leads / Assessments / Interviews | PASS (Assessments/Interviews slow) |
+| Journey filter server path preserved | PASS (unit) |
+| Auth / institution scope | PRESERVED |
+| Cross-institution leakage | No RLS changes |
+| WhatsApp / Email / Meta / HR | Untouched in this PR |
+| Secrets in reports | NONE |
 
 ---
 
-## Security
+## Speed gate verdict
 
-| Control | Status |
-|---|---|
-| Auth required on Applications | PRESERVED |
-| Admissions module gate | PRESERVED |
-| Institution scoping on list/enrich/analytics | PRESERVED (`requireAdmissionsUser` + institution_id) |
-| RLS disabled / bypass | **NONE** |
-| Secrets in logs/reports | **NONE** |
+**LIVE_SPEED_GATE: PARTIAL / BLOCKED for Production claim**
 
----
+- Local optimized production-mode timings are measured (desktop n=20).
+- Equivalent baseline timings for parent commit: **NOT MEASURED**.
+- Deployed QA Preview timings: **NOT MEASURED** until allowlisted Preview finishes deploying.
+- Filter/search/Assessments/Interviews still miss CTO targets under local QA conditions.
 
-## Remaining blockers for Production claim
-
-1. Authenticated QA Preview browser measurement (cold/warm nav, filter p50/p95).
-2. Production-mode build + smoke on Preview.
-3. Follow-up work for Selected/Confirmed/Interviews pagination and Assessment ops server filters.
-4. Explicit authorization before any DB index/migration work.
-
-**Do not treat this branch as a Production fix until a separately authorized Preview deployment is verified.**
+**Do not ship as a Production performance fix yet.**

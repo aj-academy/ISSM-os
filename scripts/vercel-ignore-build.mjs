@@ -41,11 +41,17 @@ const authEmailReliabilityPreview =
   vercelEnv === "preview" &&
   ref === "fix/application-wide-auth-email-reliability";
 
+/** Temporary: PR #339 navigation/filter performance QA Preview only — do not broaden. */
+const navigationFiltersPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/issm-navigation-filters-20261113";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
     securityPreview ||
-    authEmailReliabilityPreview
+    authEmailReliabilityPreview ||
+    navigationFiltersPerfPreview
     ? 1
     : 0,
 );

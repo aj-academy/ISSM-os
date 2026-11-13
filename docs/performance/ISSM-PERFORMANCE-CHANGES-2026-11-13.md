@@ -40,7 +40,6 @@
 |---|---|
 | `src/components/admissions/applications-workspace.tsx` | Deferred enrich/analytics; `startTransition` filters; optimistic Round Status |
 | `src/components/admissions/applications-ops-analytics-view.tsx` | **New** — shared analytics view model (for deferred action typing) |
-| `src/components/admissions/applications-analytics-panel.tsx` | **New** — alternate deferred panel (available; workspace loads via action) |
 | `src/components/layout/issm-app-shell.tsx` | Search: `router.push` only |
 | `src/components/layout/issm-sidebar-nav.tsx` | Pending nav + keep accordion links mounted |
 | `src/components/admissions/nav/sidebar-nav-item.tsx` | Immediate pending active styling |
@@ -68,10 +67,21 @@
 
 ---
 
+## Validation follow-up (this gate)
+
+- Removed unused `applications-analytics-panel.tsx` (CI lint failure on PR #339).
+- Allowlisted `perf/issm-navigation-filters-20261113` for Vercel Preview-only builds.
+- Added `scripts/qa/perf-339-navigation-filters.mjs` + desktop evidence JSON.
+- Production `next build` verified PASS locally.
+
 ## Intentionally not changed (higher risk / needs follow-up)
 
 - SQL-backed journey round columns / materialized view
 - Selected / Confirmed / Interviews full-set pagination rewrite
 - Assessment Library ops tab server predicates
+- Applications **search** collect-all-then-join redesign (measured p50 ~13 s local QA)
+- Status-filter RSC cost reduction beyond current deferrals (measured p50 ~7.4 s)
+- Assessments / Interviews list critical-path slim (measured p50 ~8.3 s)
 - Removing `force-dynamic` from shared layouts
 - Lazy-loading communication overrides inside `requireAdmissionsUser`
+- Equivalent parent-commit baseline rebuild for wall-clock before/after

@@ -192,3 +192,44 @@ test("near-miss auth email reliability refs stay skipped", () => {
     0,
   );
 });
+
+test("navigation filters perf preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-navigation-filters-20261113",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-navigation-filters-20261113",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-navigation-filters-20261113",
+    }),
+    0,
+  );
+});
+
+test("near-miss navigation filters perf refs stay skipped", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-navigation-filters-20261113-extra",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/issm-navigation-filters",
+    }),
+    0,
+  );
+});
