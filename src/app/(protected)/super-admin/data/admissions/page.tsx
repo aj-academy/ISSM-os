@@ -205,8 +205,7 @@ export default async function GlobalSuperAdminAdmissionsDataPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Admissions Data"
-      sidebarCurrent="data-admissions"
-      description="Review leads, applications, confirmations, and handovers. Leads are institution-wide; the rest follow the selected campus."
+      sidebarCurrent="data-admissions"
     >
       <div className="mb-4">
         <DataWorkspaceNav />

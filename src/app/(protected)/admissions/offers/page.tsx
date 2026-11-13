@@ -71,8 +71,7 @@ export default async function AdmissionsOffersPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Offers"
-        pageSubtitle="Issue, accept, and manage admission offers"
+        pageTitle="Offers"
       />
 
 

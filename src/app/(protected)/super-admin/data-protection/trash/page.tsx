@@ -96,8 +96,7 @@ export default async function DataProtectionTrashPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Trash & Recovery"
-      sidebarCurrent="data-protection-trash"
-      description="Centralized recovery for supported soft-deleted records. Permanent deletion is not available."
+      sidebarCurrent="data-protection-trash"
     >
       <Suspense
         fallback={

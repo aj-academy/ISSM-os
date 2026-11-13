@@ -31,8 +31,7 @@ export default async function GlobalSuperAdminOrganizationPage() {
     <GlobalSuperAdminPageShell
       session={session}
       title="Organization"
-      sidebarCurrent="organization"
-      description="Organization defines the operational structure of ISSM OS. Campuses determine where staff, students and campus-owned activity belong."
+      sidebarCurrent="organization"
     >
       <SuperAdminOrganizationWorkspace initial={initial} loadError={loadError} />
     </GlobalSuperAdminPageShell>

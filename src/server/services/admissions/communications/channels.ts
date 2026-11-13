@@ -13,7 +13,10 @@ import {
   legacyPlaintextSecrets,
   parseSecretsEncryptionKey,
 } from "@/lib/admissions/secret-encryption";
-import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
+import {
+  requireAdmissionsLeadOpsManager,
+  requireAdmissionsUser,
+} from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type {
@@ -236,6 +239,38 @@ export async function upsertCommunicationChannelSecrets(input: {
     .eq("institution_id", institutionId);
 
   return { secretsConfigured: true };
+}
+
+/**
+ * Public-safe WhatsApp Business readiness for Lead Profile composer.
+ * Never returns secrets. Uses authenticated RLS (Lead Ops managers see channel
+ * rows; other staff get providerConfigured=false without error).
+ * Free-text in-app send remains unavailable even when configured — only template
+ * automation via Graph API is implemented server-side.
+ */
+export async function getWhatsAppComposerCapability(): Promise<{
+  channelEnabled: boolean;
+  secretsConfigured: boolean;
+  providerConfigured: boolean;
+}> {
+  requireConfigured();
+  await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_communication_channels")
+    .select("enabled, secrets_configured")
+    .eq("channel", "WHATSAPP")
+    .maybeSingle();
+  if (error || !data) {
+    return { channelEnabled: false, secretsConfigured: false, providerConfigured: false };
+  }
+  const channelEnabled = Boolean(data.enabled);
+  const secretsConfigured = Boolean(data.secrets_configured);
+  return {
+    channelEnabled,
+    secretsConfigured,
+    providerConfigured: channelEnabled && secretsConfigured,
+  };
 }
 
 /** Service-role secret fetch for workers — never return to clients. */

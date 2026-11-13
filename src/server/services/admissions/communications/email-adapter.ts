@@ -7,15 +7,37 @@ import {
   renderTemplateHtml,
   safeCommunicationErrorMessage,
 } from "@/lib/admissions/communications/policy";
+import { parseRecipientList } from "@/lib/email/manual-composer-policy";
 import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-policy";
 import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
 import { createEmailProvider } from "@/server/services/email/create-email-provider";
-import type { EmailProvider } from "@/server/services/email/provider";
+import type {
+  EmailInlineAttachment,
+  EmailProvider,
+} from "@/server/services/email/provider";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
 export type EmailSendResult =
   | { ok: true; providerMessageId: string | null }
   | { ok: false; retryable: boolean; category: string; message: string };
+
+function staffComposeFromVars(vars: Record<string, string | null | undefined>): {
+  subject: string;
+  text: string;
+  cc: string[];
+  bcc: string[];
+} | null {
+  if (String(vars.staff_compose ?? "").trim() !== "1") return null;
+  const subject = String(vars.staff_subject ?? "").trim();
+  const text = String(vars.staff_body ?? "").trim();
+  if (!subject || !text) return null;
+  return {
+    subject,
+    text,
+    cc: parseRecipientList(String(vars.staff_cc ?? "")),
+    bcc: parseRecipientList(String(vars.staff_bcc ?? "")),
+  };
+}
 
 export async function sendCommunicationEmail(
   input: {
@@ -23,17 +45,26 @@ export async function sendCommunicationEmail(
     template: AdmissionCommunicationTemplate;
     vars: Record<string, string | null | undefined>;
     idempotencyKey: string;
+    /** Extra file attachments for manual compose (same-request send). */
+    extraAttachments?: EmailInlineAttachment[];
   },
   provider: EmailProvider = createEmailProvider(),
 ): Promise<EmailSendResult> {
-  const subject = renderTemplate(input.template.subject ?? "Admissions update", input.vars);
-  const text = renderTemplate(input.template.body_text ?? "", input.vars);
-  const bodyHtml = renderTemplateHtml(
-    input.template.body_html?.trim()
-      ? input.template.body_html
-      : plainTextToHtmlTemplate(input.template.body_text ?? ""),
-    input.vars,
-  );
+  const staff = staffComposeFromVars(input.vars);
+  const subject = staff
+    ? staff.subject
+    : renderTemplate(input.template.subject ?? "Admissions update", input.vars);
+  const text = staff
+    ? staff.text
+    : renderTemplate(input.template.body_text ?? "", input.vars);
+  const bodyHtml = staff
+    ? plainTextToHtmlTemplate(staff.text)
+    : renderTemplateHtml(
+        input.template.body_html?.trim()
+          ? input.template.body_html
+          : plainTextToHtmlTemplate(input.template.body_text ?? ""),
+        input.vars,
+      );
   const institutionName = input.vars.institution_name?.trim() || null;
   const supportEmail = input.vars.support_email?.trim() || null;
   const prepared = prepareInstitutionEmail({
@@ -54,13 +85,22 @@ export async function sendCommunicationEmail(
     };
   }
 
+  const cc = (staff?.cc ?? []).filter((email) => !isNonDeliverableOutboundEmail(email));
+  const bcc = (staff?.bcc ?? []).filter((email) => !isNonDeliverableOutboundEmail(email));
+  const attachments = [
+    ...(prepared.logoAttachment ? [prepared.logoAttachment] : []),
+    ...(input.extraAttachments ?? []),
+  ];
+
   const result = await provider.send({
     to: input.to.trim(),
+    ...(cc.length ? { cc } : {}),
+    ...(bcc.length ? { bcc } : {}),
     subject,
     text,
     html: prepared.html,
     idempotencyKey: input.idempotencyKey,
-    attachments: prepared.logoAttachment ? [prepared.logoAttachment] : undefined,
+    attachments: attachments.length ? attachments : undefined,
   });
 
   if (result.ok) {

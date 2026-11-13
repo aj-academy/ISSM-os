@@ -24,12 +24,13 @@ describe("track C mobile operations contract", () => {
     expect(table).toContain("max-[1024px]:[contain:inline-size]");
   });
 
-  it("shows counselling, applications, interviews, and confirmed records as cards on small screens", () => {
+  it("shows counselling, applications, interviews, confirmed, and assessment center records as cards on small screens", () => {
     for (const file of [
       "src/components/admissions/counselling-workspace.tsx",
       "src/components/admissions/applications-workspace.tsx",
       "src/components/admissions/interviews-workspace.tsx",
       "src/components/admissions/confirmed-admissions-workspace.tsx",
+      "src/components/admissions/assessment-center-workspace.tsx",
     ]) {
       const src = read(file);
       expect(src, file).toContain("cards=");

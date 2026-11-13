@@ -58,6 +58,7 @@ export function IntegrationProviderGuide({
             "Save those three values below. ISSM stores them encrypted and does not display them after saving.",
             `In Meta, set the callback URL to ${metaUrl} and subscribe to leadgen.`,
             "Map any custom form questions, run Test, then turn the connection on.",
+            "ISSM stores Meta lead, page, form, ad, ad set, and campaign ids from the webhook and Graph response when Meta provides them. Campaign reporting and Conversions API stay off until separately approved.",
           ]}
         />
         <div className="mt-3">
@@ -80,6 +81,7 @@ export function IntegrationProviderGuide({
             "Choose a lead form key in Google Ads, then save the same key below. ISSM never shows it again.",
             "Map extra questions if the form asks for a programme. Standard name, email, and phone are recognized.",
             "Use Google’s send-test action. ISSM records that as a test and does not create a lead. Turn the connection on before live leads.",
+            "ISSM stores Google lead, form, campaign, ad group, creative, and click ids (gclid/gbraid/wbraid) when Google sends them. Ads API reporting and conversion feedback stay off until separately approved.",
           ]}
         />
         <div className="mt-3">

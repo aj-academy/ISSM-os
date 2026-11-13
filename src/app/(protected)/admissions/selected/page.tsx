@@ -108,8 +108,7 @@ export default async function AdmissionsSelectedStudentsPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Selected Students"
-        pageSubtitle="Track selected applicants awaiting admission confirmation."
+        pageTitle="Selected Students"
       />
 
       <AdmissionsSelectedStudentsWorkspace

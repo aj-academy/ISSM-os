@@ -109,7 +109,7 @@ export default async function AdmissionsIntegrationProviderPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle={provider.name} pageSubtitle="Connection, mapping, test, and health" />
+      <ShellPageChrome pageTitle={provider.name} />
 
       <div className="space-y-6">
         <AdmissionsPageHeader

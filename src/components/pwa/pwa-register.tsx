@@ -108,7 +108,7 @@ export function PwaRegister() {
         type="button"
         onClick={onUpdateReady}
         style={{
-          background: "#283068",
+          background: "#18265B",
           color: "#ffffff",
           border: 0,
           borderRadius: 10,

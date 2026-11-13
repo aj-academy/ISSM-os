@@ -1,27 +1,38 @@
 @import "tailwindcss";
 
 /*
- * ISSM brand tokens — sampled from public/issm-logo.png
- * Primary (logo red): #e81848 · Secondary (logo navy): #283068
+ * ISSM premium brand tokens (Prompt 02 foundation).
+ * Action accent is reserved for primary CTAs / active emphasis — not decorative chrome.
+ * Contrast-checked pairings live in src/lib/admissions/design-system/tokens.ts.
  */
 :root {
-  --issm-brand: #e81848;
-  --issm-brand-dark: #c4123c;
-  --issm-brand-soft: #fff0f4;
-  --issm-navy: #283068;
+  --issm-brand: #d91d52;
+  --issm-brand-dark: #b81745;
+  --issm-brand-soft: #fdf0f4;
+  --issm-navy: #18265b;
   --issm-ink: #172033;
-  --issm-muted: #687386;
-  --issm-line: #e7eaf0;
+  --issm-muted: #667085;
+  --issm-line: #e4e8f0;
   --issm-border: var(--issm-line);
-  --issm-bg: #f6f8fb;
+  --issm-bg: #f6f8fc;
   --issm-surface: #ffffff;
-  --issm-green: #118347;
-  --issm-amber: #a95d00;
+  --issm-green: #15805d;
+  --issm-amber: #9a6410;
+  --issm-amber-border: #c68827;
   --issm-blue: #2557a7;
-  --issm-danger: #b42318;
+  --issm-danger: #c43d4b;
   --issm-info: #2557a7;
-  --issm-shadow: 0 8px 24px rgba(40, 48, 104, 0.07);
+  --issm-shadow: 0 8px 24px rgba(24, 38, 91, 0.07);
   --issm-radius: 10px;
+  --issm-radius-control: 8px;
+  --issm-radius-pill: 999px;
+  --issm-focus-ring: rgba(217, 29, 82, 0.28);
+  --issm-disabled-fg: #98a2b3;
+  --issm-disabled-bg: #f2f4f7;
+  --issm-success-soft: #e8f6f0;
+  --issm-warning-soft: #fff6e8;
+  --issm-danger-soft: #fcecee;
+  --issm-info-soft: #eaf1fb;
 
   /* Canonical aliases used across Admissions CRM */
   --brand-primary: var(--issm-brand);
@@ -40,19 +51,21 @@
   /* Compatibility aliases used by some Admissions workspaces */
   --issm-primary: var(--issm-brand);
   --issm-fg: var(--issm-ink);
-  --issm-surface-muted: #f1f3f6;
+  --issm-surface-muted: #eef1f7;
 
   /*
-   * Admissions premium UI foundation tokens (Group A).
+   * Admissions premium UI foundation tokens (Group A + Prompt 02).
    * Minimal semantic additions — do not fork a second design system.
    */
   --issm-shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.04);
   --issm-adm-title: 22px;
-  --issm-adm-title-compact: 16px;
+  --issm-adm-title-compact: 18px;
   --issm-adm-section: 16px;
-  --issm-adm-body: 13px;
-  --issm-adm-meta: 12px;
-  --issm-adm-micro: 11px;
+  --issm-adm-kpi: 28px;
+  --issm-adm-body: 14px;
+  --issm-adm-meta: 13px;
+  --issm-adm-micro: 12px;
+  --issm-adm-label: 12px;
   --issm-adm-space-1: 4px;
   --issm-adm-space-2: 8px;
   --issm-adm-space-3: 12px;
@@ -60,7 +73,17 @@
   --issm-adm-space-5: 20px;
   --issm-adm-space-6: 24px;
   --issm-adm-space-7: 32px;
-  --issm-adm-control-h: 36px;
+  --issm-adm-space-8: 48px;
+  --issm-adm-control-h: 40px;
+  --issm-adm-control-h-lg: 44px;
+  --issm-adm-touch: 44px;
+  --issm-adm-sidebar-w: 232px;
+  --issm-adm-drawer-w: 36rem;
+  --issm-adm-drawer-w-wide: 42rem;
+  --issm-adm-modal-sm: 28rem;
+  --issm-adm-modal-md: 36rem;
+  --issm-adm-modal-lg: 42rem;
+  --issm-adm-content-max: 72rem;
   --issm-adm-skeleton: #e8ecf2;
   --issm-adm-skeleton-soft: #f1f3f7;
 
@@ -69,7 +92,7 @@
   --card-foreground: var(--issm-ink);
   --primary: var(--issm-brand);
   --primary-foreground: #ffffff;
-  --secondary: #f1f3f6;
+  --secondary: #eef1f7;
   --secondary-foreground: var(--issm-ink);
   --muted: #eceef2;
   --muted-foreground: var(--issm-muted);
@@ -108,7 +131,78 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--issm-adm-body);
+  line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Prompt 02 — reusable layout primitives (additive; Wave 0 shell CSS merges separately). */
+.issm-adm-kpi-grid {
+  display: grid;
+  gap: var(--issm-adm-space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 768px) {
+  .issm-adm-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--issm-adm-space-4);
+  }
+}
+
+@media (min-width: 1024px) {
+  .issm-adm-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1440px) {
+  .issm-adm-kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.issm-adm-form-grid {
+  display: grid;
+  gap: var(--issm-adm-space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 768px) {
+  .issm-adm-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--issm-adm-space-4);
+  }
+}
+
+.issm-adm-content-frame {
+  width: 100%;
+  max-width: min(100%, var(--issm-adm-content-max));
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.issm-adm-truncate-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issm-adm-wrap-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .scrollbar-hidden {
@@ -402,6 +496,8 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   max-height: 100%;
   min-height: 0;
   min-width: 0;
+  position: sticky;
+  top: 0;
   align-self: stretch;
   /* Shell stays fixed; only the nav flex child scrolls. */
   overflow: hidden;
@@ -562,6 +658,13 @@ body:has(.issm-shell-admissions) {
   padding: 12px 14px;
   font-size: var(--issm-adm-body);
   line-height: 1.45;
+  overflow-x: clip;
+}
+
+.issm-shell-admissions .issm-table-wrap {
+  max-width: 100%;
+  min-width: 0;
+  contain: inline-size;
 }
 
 /* Sidebar fills the locked shell track; only the nav flex child scrolls. */
@@ -632,6 +735,31 @@ body:has(.issm-shell-admissions) {
   height: auto;
   min-height: 52px;
   padding: 8px 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  /* Keep title/actions from crushing each other into single-word columns. */
+  row-gap: 6px;
+}
+
+.issm-shell-admissions .issm-topbar-primary,
+.issm-shell-admissions .issm-topbar-actions {
+  min-width: 0;
+}
+
+.issm-shell-admissions .issm-topbar-primary {
+  flex: 1 1 12rem;
+}
+
+.issm-shell-admissions .issm-topbar-actions {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.issm-shell-admissions .issm-topbar-institution {
+  display: none;
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .issm-brand-admissions {
@@ -1438,7 +1566,37 @@ body:has(.issm-shell-admissions) {
     padding: 8px 12px;
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
+    padding-top: max(8px, env(safe-area-inset-top));
     gap: 8px;
+  }
+
+  /* Compact Admissions chrome: title row + institution context; search as icon/expand. */
+  .issm-shell-admissions .issm-topbar {
+    align-items: flex-start;
+  }
+
+  .issm-shell-admissions .issm-topbar-primary {
+    flex: 1 1 calc(100% - 3.5rem);
+    max-width: 100%;
+  }
+
+  .issm-shell-admissions .issm-topbar-actions {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+
+  .issm-shell-admissions .issm-topbar-institution {
+    display: block;
+  }
+
+  .issm-shell-admissions .issm-adm-search {
+    max-width: 100%;
+  }
+
+  /* Expanded mobile search claims a full topbar row instead of crushing the title. */
+  .issm-shell-admissions .issm-topbar-actions:has(#issm-admissions-search-panel:not(.hidden)) {
+    flex: 1 0 100%;
   }
 
   .issm-mobile-topbar {
@@ -1466,14 +1624,44 @@ body:has(.issm-shell-admissions) {
   }
 
   .issm-drawer-close {
-    display: inline-flex;
+    display: inline-flex !important;
+    position: absolute;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(10px, env(safe-area-inset-right));
+    z-index: 60;
+    margin: 0;
   }
 
   .issm-brand,
   .issm-brand-logo-only {
-    justify-content: space-between;
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
     align-items: center;
     gap: 8px;
+    overflow: visible;
+    padding-right: 48px;
+  }
+
+  .issm-brand-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: calc(100% - 8px);
+  }
+
+  /* Keep the drawer close control on-screen even when desktop collapse state is sticky. */
+  .issm-shell-admissions[data-sidebar-collapsed="true"] .issm-brand-logo-frame,
+  .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo-frame {
+    max-width: min(148px, calc(100% - 48px));
+  }
+
+  .issm-shell[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-admissions[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-academics[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo,
+  .issm-shell-placements[data-nav-open="true"][data-sidebar-collapsed="true"] .issm-brand-logo {
+    width: min(120px, calc(100% - 48px)) !important;
+    max-width: min(120px, calc(100% - 48px));
   }
 
   .issm-sidebar,
@@ -1680,6 +1868,11 @@ body:has(.issm-shell-admissions) {
   .issm-table-scroll {
     max-width: 100%;
   }
+
+  /* Sticky action footers (drawers/modals) keep clear of the home indicator. */
+  .issm-adm-sticky-actions {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
 }
 
 @media (min-width: 1025px) {
@@ -1727,6 +1920,73 @@ textarea:disabled,
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="range"]):not([type="color"]):not(:disabled),
 textarea:not(:disabled) {
   cursor: text;
+}
+
+
+
+/* Prompt 03 + integration QA — Admissions mobile bottom navigation.
+   Single mobile nav system: hide shell hamburger/drawer while bottom nav is active. */
+.issm-adm-frame-with-mobile-nav {
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
+.issm-adm-mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-content {
+    padding-bottom: max(5.75rem, calc(env(safe-area-inset-bottom) + 4.75rem));
+  }
+
+  /* One mobile navigation: bottom nav + More drawer only (no shell hamburger). */
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-nav-toggle,
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions .issm-drawer-close {
+    display: none !important;
+  }
+
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions[data-nav-open="true"] .issm-sidebar,
+  .issm-adm-frame-with-mobile-nav .issm-shell-admissions[data-nav-open="true"] .issm-nav-backdrop {
+    display: none !important;
+  }
+
+  .issm-adm-mobile-bottom-nav {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    border-top: 1px solid var(--issm-line);
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(8px);
+    padding: 6px 8px;
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+
+  /* Lead Profile contact sheet sits above bottom navigation, not on top of it. */
+  .issm-adm-lead-sticky-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: max(4.75rem, calc(env(safe-area-inset-bottom) + 3.75rem));
+    z-index: 40;
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 1025px) {
+  .issm-adm-mobile-bottom-nav {
+    display: none !important;
+  }
+
+  .issm-adm-lead-sticky-actions {
+    display: none !important;
+  }
 }
 
 /* Shared IssmDataTable - mild outline, red headers, striped rows, bounded scroll (PR #311 pattern) */
@@ -1908,5 +2168,11 @@ textarea:not(:disabled) {
 @media (max-width: 767px) {
   .issm-datatable__scroll {
     max-height: none;
+  }
+
+  .issm-datatable__search {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
   }
 }
