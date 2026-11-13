@@ -79,7 +79,8 @@ export function LeadListContactActions({
       onEmailCompose();
       return;
     }
-    if (hasEmail) window.location.href = `mailto:${email}`;
+    // Prefer window.open so CRM shells never hard-navigate via location.href assignment.
+    if (hasEmail) window.open(`mailto:${email}`, "_blank", "noopener,noreferrer");
   }
 
   if (layout === "mobile-priority") {

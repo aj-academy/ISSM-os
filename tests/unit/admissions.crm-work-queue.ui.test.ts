@@ -95,7 +95,7 @@ describe("admissions CRM work queue UI contracts", () => {
 
   it("removes the CRM Operations placeholder from lead detail and shows real calls", () => {
     expect(leadDetail).not.toContain("Coming in CRM Operations Phase");
-    expect(leadDetail).toContain("Log call");
+    expect(leadDetail).toContain("Log Call outcome");
     expect(leadDetail).toContain("Schedule follow-up");
     expect(leadDetail).toContain("Create task");
   });
