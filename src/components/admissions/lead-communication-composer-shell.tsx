@@ -8,7 +8,10 @@ import {
   admissionsControlClassName,
   admissionsTextareaClassName,
 } from "@/components/admissions/ui/field";
-import { whatsappHref } from "@/lib/admissions/lead-contact-hrefs";
+import {
+  formatWhatsAppRecipientDisplay,
+  whatsappHref,
+} from "@/lib/admissions/lead-contact-hrefs";
 
 const WHATSAPP_DRAFTS = [
   {
@@ -81,6 +84,7 @@ function LeadWhatsAppComposerSession({
 }) {
   const draftId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [recipient, setRecipient] = useState(() => formatWhatsAppRecipientDisplay(mobile));
   const [body, setBody] = useState("");
   const [draftKey, setDraftKey] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -88,8 +92,8 @@ function LeadWhatsAppComposerSession({
   const shareSupported =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-  const href = whatsappHref(mobile, body);
-  const phoneLabel = mobile.trim() || "No authorized mobile on this lead";
+  const href = whatsappHref(recipient, body);
+  const recipientValid = Boolean(href);
 
   function applySelectedDraft(value: string) {
     setDraftKey(value);
@@ -157,20 +161,26 @@ function LeadWhatsAppComposerSession({
           <Button type="button" size="sm" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" size="sm" disabled={!href} onClick={openWhatsApp}>
+          <Button type="button" size="sm" disabled={!recipientValid} onClick={openWhatsApp}>
             Open WhatsApp
           </Button>
         </>
       }
     >
       <div className="space-y-3">
-        <AdmissionsField id={`${draftId}-to`} label="To (authorized mobile)">
+        <AdmissionsField
+          id={`${draftId}-to`}
+          label="To (WhatsApp number)"
+          help="Indian 10-digit numbers default to +91. Correct country code if needed."
+          error={recipient.trim() && !recipientValid ? "Enter a valid WhatsApp number" : undefined}
+        >
           <input
             id={`${draftId}-to`}
             className={admissionsControlClassName}
-            value={phoneLabel}
-            readOnly
-            aria-readonly="true"
+            value={recipient}
+            onChange={(event) => setRecipient(event.target.value)}
+            inputMode="tel"
+            autoComplete="tel"
           />
         </AdmissionsField>
 

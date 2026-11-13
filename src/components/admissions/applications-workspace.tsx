@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Filter, Inbox, Search } from "lucide-react";
+import { ChevronDown, Filter, Inbox, Plus, Search } from "lucide-react";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -604,7 +604,8 @@ export function AdmissionsApplicationsWorkspace({
               type="button"
               size="sm"
               variant={creating ? "outline" : "default"}
-              className="h-9 w-full justify-center"
+              className="h-9 w-full justify-center px-2"
+              aria-label={creating ? "Back to list" : "New application"}
               onClick={() => {
                 setSelectedApplicant(null);
                 setCreateApplicantOpen(false);
@@ -617,7 +618,14 @@ export function AdmissionsApplicationsWorkspace({
                 }
               }}
             >
-              {creating ? "Back to list" : "+ New Application"}
+              {creating ? (
+                "Back"
+              ) : (
+                <>
+                  <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="ml-1 hidden min-[380px]:inline">New</span>
+                </>
+              )}
             </Button>
           ) : null}
         </div>
@@ -639,7 +647,7 @@ export function AdmissionsApplicationsWorkspace({
       ) : null}
 
       {!creating && analytics ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 items-stretch gap-2 sm:grid-cols-3 xl:grid-cols-6">
           <AdmissionsStatCard
             label="Applications"
             value={overview?.applications ?? 0}
@@ -685,7 +693,7 @@ export function AdmissionsApplicationsWorkspace({
             hint={
               filters.awardingUniversityId
                 ? `${seatHealth?.label ?? "Seat capacity"} · Offering-wide`
-                : seatHealth?.label
+                : (seatHealth?.label ?? "Seat capacity")
             }
             className="!py-2.5"
           />
@@ -699,7 +707,7 @@ export function AdmissionsApplicationsWorkspace({
                   : (seatHealth.remaining ?? 0)
             }
             href={appendScopeToHref("/admissions/confirmed", academicScope)}
-            hint={filters.awardingUniversityId ? "Offering-wide" : undefined}
+            hint={filters.awardingUniversityId ? "Offering-wide" : "Seats left"}
             tone={seatHealth?.overCapacity ? "danger" : "default"}
             className="!py-2.5"
           />

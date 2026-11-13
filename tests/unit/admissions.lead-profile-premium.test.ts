@@ -26,15 +26,15 @@ describe("admissions premium Lead Profile", () => {
     expect(workspace).toContain("logLeadChannelInitiationAction");
   });
 
-  it("ships First → Latest → Closing source journey without conflating dimensions", () => {
-    expect(sourceCard).toContain("LeadSourceJourney");
-    expect(sourceCard).toContain('label: "First Source"');
-    expect(sourceCard).toContain('label: "Latest Source"');
-    expect(sourceCard).toContain('label: "Closing Source"');
+  it("ships First → Latest → Closing source details in Source Intelligence popup", () => {
+    expect(sourceCard).toContain("View Details");
+    expect(sourceCard).toContain("First source");
+    expect(sourceCard).toContain("Latest source");
+    expect(sourceCard).toContain("Closing / conversion source");
+    expect(sourceCard).toContain("Application channel");
+    expect(sourceCard).toContain("setLeadClosingSourceAction");
     expect(journey).toContain("Not yet defined");
     expect(journey).toContain("Source attribution journey");
-    expect(sourceCard).toContain("Application Channel");
-    expect(sourceCard).toContain("setLeadClosingSourceAction");
   });
 
   it("opens personal WhatsApp composer without Cloud API or fake delivery claims", () => {
@@ -42,6 +42,7 @@ describe("admissions premium Lead Profile", () => {
     expect(workspace).toContain("mobile={lead.mobile}");
     expect(composer).toContain("Open WhatsApp");
     expect(composer).toContain("not Cloud API send");
+    expect(composer).toContain("formatWhatsAppRecipientDisplay");
     expect(composer).not.toContain("Business messaging is not configured");
     expect(composer).not.toMatch(/Message sent|Delivery confirmed|Send successful/i);
   });

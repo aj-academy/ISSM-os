@@ -29,7 +29,7 @@ describe("admissions lead CRM workspace UI contract", () => {
   });
 
   it("opens forms from modal CTAs instead of permanent forms", () => {
-    for (const cta of ["Add Follow-up", "Log Call", "Log Call Outcome", "Create Task", "Add Note"]) {
+    for (const cta of ["Add Follow-up", "Log Call", "Record Call Outcome", "Create Task", "Add Note"]) {
       expect(workspace).toContain(cta);
     }
     expect(workspace).toContain("AdmissionsModal");
