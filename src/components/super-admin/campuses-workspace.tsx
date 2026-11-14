@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { useDirtyNavigationGuard } from "@/components/drafts/use-dirty-navigation-guard";
 import { useRouter } from "next/navigation";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -224,6 +225,19 @@ export function SuperAdminCampusesWorkspace({
   const [drafts, setDrafts] = useState<Record<string, CampusDraft>>(() =>
     Object.fromEntries(campuses.map((campus) => [campus.id, draftFor(campus)])),
   );
+  const campusesDirty = useMemo(() => {
+    return campuses.some((campus) => {
+      const draft = drafts[campus.id];
+      if (!draft) return false;
+      const baseline = draftFor(campus);
+      return (
+        draft.name !== baseline.name ||
+        draft.displayOrder !== baseline.displayOrder ||
+        draft.status !== baseline.status
+      );
+    });
+  }, [campuses, drafts]);
+  useDirtyNavigationGuard(campusesDirty);
 
   function save(campus: CampusOption) {
     const decision = planCampusSave(campus, drafts[campus.id]);

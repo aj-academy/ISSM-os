@@ -22,9 +22,11 @@ import {
 } from "@/lib/session/policy";
 import { loginHrefWithReturn } from "@/lib/modules/paths";
 import { withAuthReason } from "@/lib/session/auth-reasons";
+import type { SessionUiPhase } from "@/lib/session/phases";
 
 type SessionContinuityState = {
   expiresAtMs: number | null;
+  phase: SessionUiPhase;
   warningVisible: boolean;
   secondsRemaining: number | null;
   online: boolean;
@@ -56,7 +58,6 @@ export function SessionContinuityProvider({
   platformRoles?: string[];
   admissionsRole?: string | null;
   isVendor?: boolean;
-  /** Used when forcing re-login after refresh failure. */
   loginScopePath?: string;
 }) {
   const router = useRouter();
@@ -66,11 +67,14 @@ export function SessionContinuityProvider({
     [platformRoles, admissionsRole, isVendor],
   );
   const [expiresAtMs, setExpiresAtMs] = useState<number | null>(null);
+  const [phase, setPhase] = useState<SessionUiPhase>("OK");
   const [warningVisible, setWarningVisible] = useState(false);
-  const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
+  const [clockMs, setClockMs] = useState(() => Date.now());
   const [online, setOnline] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const clientRef = useRef<ReturnType<typeof createBrowserSupabaseClient> | null>(null);
+  const refreshInFlight = useRef(false);
+  const dismissedUntilMs = useRef(0);
 
   const ensureClient = useCallback(() => {
     if (!isPublicSupabaseConfigured()) return null;
@@ -83,36 +87,39 @@ export function SessionContinuityProvider({
   const applySessionExpiry = useCallback((expiresAt: number | undefined | null) => {
     if (!expiresAt || !Number.isFinite(expiresAt)) {
       setExpiresAtMs(null);
-      setWarningVisible(false);
-      setSecondsRemaining(null);
       return;
     }
-    const ms = expiresAt * 1000;
-    setExpiresAtMs(ms);
+    setExpiresAtMs(expiresAt * 1000);
   }, []);
 
   const continueSession = useCallback(async () => {
     const client = ensureClient();
     if (!client) return false;
+    if (refreshInFlight.current) return false;
+    refreshInFlight.current = true;
     setRefreshing(true);
+    setPhase("REFRESHING");
     try {
       const { data, error } = await client.auth.refreshSession();
       if (error || !data.session) {
+        setPhase("REFRESH_FAILED");
+        setWarningVisible(true);
         const next = loginScopePath || pathname || "/";
-        const href = withAuthReason(
-          loginHrefWithReturn(next),
-          "session_expired",
-        );
+        const href = withAuthReason(loginHrefWithReturn(next), "session_expired");
         router.replace(href);
         return false;
       }
       applySessionExpiry(data.session.expires_at ?? null);
+      setPhase("OK");
       setWarningVisible(false);
       router.refresh();
       return true;
     } catch {
+      setPhase("REFRESH_FAILED");
+      setWarningVisible(true);
       return false;
     } finally {
+      refreshInFlight.current = false;
       setRefreshing(false);
     }
   }, [applySessionExpiry, ensureClient, loginScopePath, pathname, router]);
@@ -121,12 +128,17 @@ export function SessionContinuityProvider({
     const maybeClient = ensureClient();
     if (!maybeClient) return;
     const supabase = maybeClient;
-
     let cancelled = false;
 
     void supabase.auth.getSession().then(({ data }) => {
       if (cancelled) return;
       applySessionExpiry(data.session?.expires_at ?? null);
+      if (!data.session) {
+        setPhase("REFRESH_FAILED");
+        setWarningVisible(true);
+      } else {
+        setPhase("OK");
+      }
     });
 
     const {
@@ -135,21 +147,22 @@ export function SessionContinuityProvider({
       if (cancelled) return;
       if (event === "SIGNED_OUT") {
         setExpiresAtMs(null);
+        setPhase("SIGNED_OUT");
         setWarningVisible(false);
         return;
       }
       applySessionExpiry(session?.expires_at ?? null);
+      if (session) setPhase("OK");
     });
 
     async function syncFromClient(active: typeof supabase) {
       const { data } = await active.auth.getSession();
       if (cancelled) return;
       applySessionExpiry(data.session?.expires_at ?? null);
-      // Supabase browser client refreshes when the access token is near expiry.
-      // If the refresh token is dead, surface expiry UX without a fake idle timer.
       if (!data.session) {
+        // No recoverable refresh path — true session end, not token countdown.
+        setPhase("REFRESH_FAILED");
         setWarningVisible(true);
-        setSecondsRemaining(0);
       }
     }
 
@@ -177,7 +190,18 @@ export function SessionContinuityProvider({
 
   useEffect(() => {
     function syncOnline() {
-      setOnline(navigator.onLine);
+      const next = navigator.onLine;
+      setOnline(next);
+      if (!next) {
+        setPhase("OFFLINE");
+        setWarningVisible(true);
+        return;
+      }
+      setPhase((prev) => {
+        if (prev !== "OFFLINE") return prev;
+        setWarningVisible(false);
+        return "OK";
+      });
     }
     syncOnline();
     window.addEventListener("online", syncOnline);
@@ -189,45 +213,67 @@ export function SessionContinuityProvider({
   }, []);
 
   useEffect(() => {
-    if (expiresAtMs == null) {
-      setSecondsRemaining(null);
-      setWarningVisible(false);
-      return;
-    }
-
-    const tick = () => {
-      const remainingMs = expiresAtMs - Date.now();
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setClockMs(now);
+      if (expiresAtMs == null) return;
+      if (phase === "REFRESH_FAILED" || phase === "SIGNED_OUT" || phase === "OFFLINE") return;
+      const remainingMs = expiresAtMs - now;
       if (remainingMs <= 0) {
-        setSecondsRemaining(0);
-        setWarningVisible(true);
+        // Access token clock hit zero — attempt silent renew; do NOT claim logout yet.
+        setPhase("ACCESS_TOKEN_EXPIRING");
+        if (!refreshInFlight.current) {
+          void continueSession().then((ok) => {
+            if (!ok) setPhase("REFRESH_FAILED");
+          });
+        }
         return;
       }
-      setSecondsRemaining(Math.ceil(remainingMs / 1000));
-      // Only show a real countdown when a real JWT deadline is known.
-      setWarningVisible(remainingMs <= SESSION_WARNING_LEAD_MS);
-    };
-
-    tick();
-    const id = window.setInterval(tick, 1000);
+      if (remainingMs <= SESSION_WARNING_LEAD_MS) {
+        setPhase("ACCESS_TOKEN_EXPIRING");
+        if (now >= dismissedUntilMs.current) setWarningVisible(true);
+        if (remainingMs <= SESSION_WARNING_LEAD_MS / 2 && !refreshInFlight.current) {
+          void continueSession();
+        }
+      } else if (phase === "ACCESS_TOKEN_EXPIRING") {
+        setPhase("OK");
+        setWarningVisible(false);
+      }
+    }, 1000);
     return () => window.clearInterval(id);
-  }, [expiresAtMs]);
+  }, [continueSession, expiresAtMs, phase]);
+
+  const secondsRemaining =
+    expiresAtMs == null ? null : Math.max(0, Math.ceil((expiresAtMs - clockMs) / 1000));
 
   const value = useMemo<SessionContinuityState>(
     () => ({
       expiresAtMs,
-      warningVisible,
+      phase,
+      warningVisible:
+        phase === "REFRESH_FAILED" ||
+        phase === "OFFLINE" ||
+        (phase === "ACCESS_TOKEN_EXPIRING" && warningVisible) ||
+        (phase === "REFRESHING" && warningVisible),
       secondsRemaining,
       online,
       refreshing,
       policy,
       idleEnforced: isIdlePolicyEnforced(),
       continueSession,
-      dismissWarning: () => setWarningVisible(false),
+      dismissWarning: () => {
+        // Dismiss only the access-token reminder — never hide a failed renew.
+        if (phase === "ACCESS_TOKEN_EXPIRING" || phase === "REFRESHING") {
+          dismissedUntilMs.current = Date.now() + SESSION_WARNING_LEAD_MS;
+          setWarningVisible(false);
+        }
+      },
     }),
     [
       continueSession,
       expiresAtMs,
       online,
+      phase,
       policy,
       refreshing,
       secondsRemaining,

@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DiscussionInterestSelect } from "@/components/admissions/discussion-interest-select";
+import { useFormElementDirty } from "@/components/drafts/use-form-element-dirty";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AdmissionsField, AdmissionsSectionCard } from "@/components/admissions/ui";
@@ -34,11 +35,13 @@ export function ApplicationFeePanel({
   const [error, setError] = useState<string | null>(null);
   const discussion = panel.discussion;
   const completed = discussion?.status === "COMPLETED";
+  const dirtyForm = useFormElementDirty(canManage && selectionSelected && !completed);
 
   const [result, action, pending] = useActionState(
     async (_prev: AdmissionsDiscussionActionResult | null, formData: FormData) => {
       const next = await saveFeeDiscussionAction(formData);
       if (next.ok) {
+        dirtyForm.clearDirty();
         setError(null);
         setMessage(next.message);
         router.refresh();
@@ -77,7 +80,11 @@ export function ApplicationFeePanel({
       )}
 
       {canManage && selectionSelected && !completed ? (
-        <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form
+          action={action}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          {...dirtyForm.formProps}
+        >
           <input type="hidden" name="applicationId" value={applicationId} />
           <input type="hidden" name="institutionId" value={institutionId} />
           <h3 className="text-sm font-semibold text-[var(--issm-ink)] sm:col-span-2">Discussion notes</h3>
