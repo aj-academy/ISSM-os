@@ -4,6 +4,8 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LayoutList, Mail, Route, UserRound } from "lucide-react";
+import { useDirtyNavigationGuard } from "@/components/drafts/use-dirty-navigation-guard";
+import { useFormElementDirty } from "@/components/drafts/use-form-element-dirty";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsApplicationProgress,
@@ -272,6 +274,8 @@ export function AdmissionsApplicationDetail({
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const draftEditDirty = useFormElementDirty(editing);
+  useDirtyNavigationGuard(editing && draftEditDirty.dirty);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [emailStage, setEmailStage] = useState<StudentEmailComposerStage>("APPLICATION");
@@ -367,6 +371,7 @@ export function AdmissionsApplicationDetail({
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
       const result = await updateDraftApplicationAction(formData);
       if (result.ok) {
+        draftEditDirty.clearDirty();
         setEditing(false);
         router.refresh();
       }
@@ -516,7 +521,7 @@ export function AdmissionsApplicationDetail({
                     Edit draft
                   </Button>
                 ) : (
-                  <form action={updateAction} className="space-y-3">
+                  <form action={updateAction} className="space-y-3" {...draftEditDirty.formProps}>
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="id" value={application.id} />
                     <p className="text-xs font-semibold uppercase">Campus</p>

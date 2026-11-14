@@ -38,10 +38,7 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
     expect(read("src/lib/auth/recovery-callback.ts")).toContain("recovery_link_invalid");
   });
 
-  it("LOGIN-SESSION custom app session timeout is not present", () => {
-    expect(authActions).not.toMatch(/setTimeout\s*\(/);
-    expect(authActions).not.toMatch(/inactivity/i);
-    expect(authActions).not.toMatch(/sessionTimeout/i);
+  it("LOGIN-SESSION proxy/browser do not invent cookie maxAge overrides", () => {
     expect(browserClient).not.toMatch(/maxAge\s*:/);
     expect(middleware).not.toMatch(/maxAge\s*:\s*\d+/);
     expect(proxy).not.toMatch(/maxAge\s*:\s*\d+/);
@@ -57,15 +54,15 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
     // Ordinary Sign out must stay local — not global revoke.
     expect(read("src/components/layout/sign-out-button.tsx")).toContain('scope: "local"');
     expect(authActions).toContain('options?.scope === "global" ? "global" : "local"');
+    expect(authActions).toContain("signOutAllDevicesAction");
   });
 
-  it("LOGIN-SESSION resilience mounts browser refresh + expiry reason routing", () => {
-    expect(read("src/app/(protected)/layout.tsx")).toContain("PlatformResilienceRoot");
-    expect(read("src/components/session/session-continuity-provider.tsx")).toContain(
-      "createBrowserSupabaseClient",
-    );
+  it("LOGIN-SESSION resilience mounts server session guard + expiry reason routing", () => {
+    // Integration prefers main #347 SessionInactivityGuard over Batch-1 PlatformResilienceRoot shell.
+    expect(read("src/app/(protected)/layout.tsx")).toContain("SessionInactivityGuard");
+    expect(read("src/app/(protected)/layout.tsx")).toContain("SessionResumeNotice");
     expect(read("src/server/authz/settle-auth-failure.ts")).toContain("session_expired");
     expect(read("src/lib/session/policy.ts")).toContain("isIdlePolicyEnforced");
-    expect(read("src/lib/session/policy.ts")).toContain("return false");
+    expect(read("src/lib/auth/session-policy.ts")).toContain("isSessionPolicyEnabled");
   });
 });

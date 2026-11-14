@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useFormElementDirty } from "@/components/drafts/use-form-element-dirty";
 import { Button } from "@/components/ui/button";
 import {
   saveStudentApplyDraftAction,
@@ -31,18 +32,8 @@ export function StudentApplyWorkspace({
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<StudentApplyActionResult | null>(null);
   const [session, setSession] = useState(initialSession);
-
-  if (session?.status === "SUBMITTED" || session?.readOnly) {
-    return (
-      <div className="rounded-lg border p-6">
-        <h2 className="text-lg font-medium">Application submitted successfully</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Reference: <span className="font-medium text-foreground">{session.applicationNumber}</span>
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">Current status: Submitted</p>
-      </div>
-    );
-  }
+  const submitted = session?.status === "SUBMITTED" || Boolean(session?.readOnly);
+  const dirtyForm = useFormElementDirty(!submitted);
 
   function run(action: (fd: FormData) => Promise<StudentApplyActionResult>, form: HTMLFormElement) {
     const fd = new FormData(form);
@@ -52,6 +43,7 @@ export function StudentApplyWorkspace({
     startTransition(async () => {
       const next = await action(fd);
       setResult(next);
+      if (next.ok) dirtyForm.clearDirty();
       if (next.ok && next.applicationId && next.applicationNumber) {
         setSession({
           applicationId: next.applicationId,
@@ -63,9 +55,22 @@ export function StudentApplyWorkspace({
     });
   }
 
+  if (submitted && session) {
+    return (
+      <div className="rounded-lg border p-6">
+        <h2 className="text-lg font-medium">Application submitted successfully</h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Reference: <span className="font-medium text-foreground">{session.applicationNumber}</span>
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">Current status: Submitted</p>
+      </div>
+    );
+  }
+
   return (
     <form
       className="space-y-5 rounded-lg border p-6"
+      {...dirtyForm.formProps}
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;

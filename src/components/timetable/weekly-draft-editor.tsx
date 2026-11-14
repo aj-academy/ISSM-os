@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useDirtyNavigationGuard } from "@/components/drafts/use-dirty-navigation-guard";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PERIOD_MINUTES, addMinutesToTime, periodLabels } from "@/lib/timetable/periods";
@@ -58,6 +59,7 @@ export function WeeklyDraftEditor({
   const [pendingCells, setPendingCells] = useState<Record<string, PendingCell>>({});
   const [issues, setIssues] = useState<WeeklyDraftIssue[]>([]);
   const [summary, setSummary] = useState<string | null>(null);
+  useDirtyNavigationGuard(Object.keys(pendingCells).length > 0);
   const slots = useMemo(() => periodLabels(), []);
   const sectionAssignments = useMemo(
     () => assignments.filter((row) => row.sectionId === sectionId && row.subjectId && row.facultyProfileId),
