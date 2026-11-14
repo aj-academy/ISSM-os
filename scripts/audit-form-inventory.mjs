@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const APP_DIR = path.join(ROOT, "src", "app");
-const COMP_DIR = path.join(ROOT, "src", "components");
 
 const MODULE_PREFIX = [
   [/^\/admissions/, "Admissions"],
@@ -1057,7 +1056,7 @@ function classifyDefault(compPath, analysis) {
   return null;
 }
 
-function domainHint(compPath, route) {
+function domainHint(compPath, _route) {
   const n = compPath.replace(/\\/g, "/");
   if (/marks-workspace|marks-workspace-view/.test(n)) return "academics.marks.grid";
   if (/faculty-attendance-marking/.test(n)) return "academics.attendance.roster";
@@ -1109,7 +1108,7 @@ function buildRows() {
   for (const [route, pagePath] of routeToPage) {
     const pageSrc = fs.readFileSync(pagePath, "utf8");
     const imports = extractComponentImports(pageSrc);
-    const module = inferModule(route);
+    const moduleName = inferModule(route);
 
     const rootComponents = imports.map((i) => resolveComponent(i)).filter(Boolean);
 
@@ -1139,7 +1138,6 @@ function buildRows() {
     for (const fp of formComponents) {
       const rel = path.relative(ROOT, fp).replace(/\\/g, "/");
       const bn = path.basename(fp);
-      const regKey = `${route}|${bn}`;
       if ([...usedRegistry].some((k) => k.endsWith(`|${bn}`) && k.startsWith(route))) continue;
 
       const analysis = analyzeComponent(fp);
@@ -1164,7 +1162,7 @@ function buildRows() {
       }
 
       rows.push({
-        module,
+        module: moduleName,
         route,
         component: rel,
         class: row.class,
