@@ -10,7 +10,13 @@ import { assignLeadAction } from "@/server/actions/admissions-leads";
 import { bulkAssignLeadsAction, reassignLeadAction } from "@/server/actions/admissions-lead-assignment";
 import { ADMISSIONS_STAFF_ROLE_LABELS, type AdmissionsStaffRole } from "@/types/admissions";
 
-type StaffOption = { id: string; full_name: string; email: string; role_code: string };
+type StaffOption = {
+  id: string;
+  full_name: string;
+  email: string;
+  role_code: string;
+  assigned_lead_count?: number;
+};
 
 type SingleTarget = {
   mode: "single";
@@ -285,6 +291,9 @@ function LeadAssignDialogBody({
                     </span>
                     <span className="block truncate text-[11px] text-[var(--issm-muted)]">
                       {roleLabel(staff.role_code)} · {staff.email}
+                      {typeof staff.assigned_lead_count === "number"
+                        ? ` · ${staff.assigned_lead_count} active`
+                        : ""}
                     </span>
                   </span>
                 </label>

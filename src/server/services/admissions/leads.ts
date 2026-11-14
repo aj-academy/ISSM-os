@@ -39,6 +39,7 @@ import {
   resolveCounsellorListOwnerFilter,
 } from "@/server/services/admissions/lead-access";
 import {
+  ACTIVE_WORKLOAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
   isAdmissionLeadConvertibleStatus,
@@ -218,16 +219,17 @@ export async function listAssignableLeadStaff() {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
   const { data, error } = await supabase
     .from("admissions_staff_memberships")
     .select(
       "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, full_name, email, status )",
     )
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]);
   if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? [])
+  const staff = (data ?? [])
     .map((row) => {
       const user = one(
         row.users as
@@ -241,6 +243,7 @@ export async function listAssignableLeadStaff() {
         full_name: user.full_name,
         email: user.email,
         role_code: row.role_code as string,
+        assigned_lead_count: 0,
       };
     })
     .filter(Boolean) as Array<{
@@ -248,7 +251,53 @@ export async function listAssignableLeadStaff() {
     full_name: string;
     email: string;
     role_code: string;
+    assigned_lead_count: number;
   }>;
+
+  // Deduplicate by user id (defensive — unique membership constraint should already enforce this).
+  const byId = new Map<string, (typeof staff)[number]>();
+  for (const row of staff) {
+    const existing = byId.get(row.id);
+    if (!existing) {
+      byId.set(row.id, row);
+      continue;
+    }
+    // Prefer COUNSELLOR label when a user somehow has dual rows.
+    if (row.role_code === "COUNSELLOR") byId.set(row.id, row);
+  }
+  const unique = [...byId.values()];
+  const ids = unique.map((row) => row.id);
+  if (ids.length > 0) {
+    const { data: leadRows, error: leadError } = await supabase
+      .from("admission_leads")
+      .select("assigned_to_user_id")
+      .eq("institution_id", institutionId)
+      .in("assigned_to_user_id", ids)
+      .is("deleted_at", null)
+      .in("status", [...ACTIVE_WORKLOAD_STATUSES]);
+    if (!leadError) {
+      const counts = new Map<string, number>();
+      for (const row of leadRows ?? []) {
+        const owner = row.assigned_to_user_id as string | null;
+        if (!owner) continue;
+        counts.set(owner, (counts.get(owner) ?? 0) + 1);
+      }
+      for (const row of unique) {
+        row.assigned_lead_count = counts.get(row.id) ?? 0;
+      }
+    }
+  }
+
+  const roleRank = (code: string) =>
+    code === "COUNSELLOR" ? 0 : code === "ADMISSIONS_MANAGER" ? 1 : 2;
+  unique.sort((a, b) => {
+    const rankDiff = roleRank(a.role_code) - roleRank(b.role_code);
+    if (rankDiff !== 0) return rankDiff;
+    const nameDiff = a.full_name.localeCompare(b.full_name);
+    if (nameDiff !== 0) return nameDiff;
+    return a.id.localeCompare(b.id);
+  });
+  return unique;
 }
 
 function assertNotVendorCrmReader(role: string | null | undefined) {

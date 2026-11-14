@@ -165,6 +165,24 @@ describe("admissions lead assignment engine — validation & authz", () => {
     expect(service).toContain("ELIGIBLE_ROLE_CODES");
   });
 
+  it("assignable staff listing includes COUNSELLOR and relies on lead-ops directory RLS", () => {
+    const leadsService = read("src/server/services/admissions/leads.ts");
+    const core = read("src/server/services/admissions/lead-assignment-core.ts");
+    const migration = read(
+      "supabase/migrations/20261114150000_admissions_staff_assignee_directory_lead_ops.sql",
+    );
+    expect(leadsService).toContain("listAssignableLeadStaff");
+    expect(leadsService).toContain('"COUNSELLOR"');
+    expect(leadsService).toContain("assigned_lead_count");
+    expect(core).toContain("ASSIGNMENT_ELIGIBLE_ROLE_CODES");
+    expect(core).toContain("COUNSELLOR");
+    expect(migration).toContain("admissions_staff_memberships_select_lead_ops");
+    expect(migration).toContain("users_select_admissions_lead_ops_staff");
+    expect(migration).toContain("is_admissions_lead_ops_manager()");
+    expect(migration).toContain("status = 'ACTIVE'");
+    expect(migration).toContain("institution_id = public.current_app_user_institution_id()");
+  });
+
   it("never hard-deletes assignment history and audits mutations", () => {
     expect(service).not.toMatch(/\.delete\(/);
     expect(service).toContain("writeAuditLog");
