@@ -98,8 +98,30 @@ export function liveIdentityConfigured(key: LiveIdentityKey) {
   return firstEnv(spec.email).length > 0 && firstEnv(spec.password).length > 0;
 }
 
+/**
+ * SECURITY_E2E_* identities belong to the dedicated multi-institution security
+ * lab, not the admissions QA project alone. Require an explicit opt-in so
+ * leftover credentials in `.env.identities.local` cannot mark the suite
+ * "configured" against the wrong Supabase project (which yields 55 false
+ * invalid_credentials failures).
+ *
+ * Set ISSM_LIVE_SECURITY_LAB=1 only when NEXT_PUBLIC_SUPABASE_URL points at the
+ * lab that actually hosts those users. This is fail-closed targeting, not a
+ * product-test mute.
+ */
+export function liveSecurityLabOptIn() {
+  const flag = String(process.env.ISSM_LIVE_SECURITY_LAB ?? "")
+    .trim()
+    .toLowerCase();
+  return flag === "1" || flag === "true" || flag === "yes";
+}
+
 export function liveIdentitiesConfigured() {
-  return liveSupabaseConfigured() && LIVE_IDENTITY_KEYS.every(liveIdentityConfigured);
+  return (
+    liveSecurityLabOptIn() &&
+    liveSupabaseConfigured() &&
+    LIVE_IDENTITY_KEYS.every(liveIdentityConfigured)
+  );
 }
 
 export function identityCredentials(key: LiveIdentityKey) {
@@ -145,9 +167,18 @@ export async function signInIdentity(key: LiveIdentityKey): Promise<SupabaseClie
   const pending = (async () => {
     const client = createLiveUserClient();
     const { email, password } = identityCredentials(key);
+    if (!email || !password) {
+      throw new Error(`Live sign-in failed for ${key}: credentials missing in env`);
+    }
     const { error } = await client.auth.signInWithPassword({ email, password });
     if (error) {
-      throw new Error(`Live sign-in failed for ${key}`);
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+      const ref = (url.match(/https:\/\/([a-z0-9]{20})\.supabase/) || [])[1] || "unknown";
+      throw new Error(
+        `Live sign-in failed for ${key} on project ${ref}: ${error.message}` +
+          ` (code=${error.code ?? "n/a"}). Confirm ISSM_LIVE_SECURITY_LAB=1 and that` +
+          ` SECURITY_E2E_* users exist on this project — admissions QA alone is not the security lab.`,
+      );
     }
     return client;
   })();

@@ -1,5 +1,11 @@
 import "server-only";
 
+import { isLocalDemoPreviewEnabled } from "@/lib/academic/local-demo";
+import {
+  buildMarksDemoEligibleAssessments,
+  MARKS_DEMO_FIXTURES,
+  type MarksHubSheetRow,
+} from "@/lib/academic/marks-demo-fixtures";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { isAssessmentRecordId } from "@/lib/academic/assessment-ui";
@@ -34,10 +40,33 @@ function safeMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
 }
 
+function toHubSheetRows(rows: MarksReportSheetRow[]): MarksHubSheetRow[] {
+  return rows.map((row) => ({
+    id: `${row.assessmentId}:${row.studentProfileId}`,
+    studentName: row.studentName,
+    registerNumber: row.registerNumber,
+    programmeLabel: "—",
+    sectionLabel: row.sectionLabel,
+    subjectLabel: row.subjectLabel,
+    assessmentTitle: row.assessmentTitle,
+    assessmentType: row.assessmentType,
+    assessmentId: row.assessmentId,
+    facultyLabel: "—",
+    marksObtained: row.marksObtained,
+    maximumMarks: row.maximumMarks,
+    entryStatus: row.entryStatus,
+    isDemo: false,
+  }));
+}
+
 export type MarksListPageData = {
   configured: boolean;
   loadError: string | null;
   items: MarksEligibleAssessmentRow[];
+  sheetRows: MarksHubSheetRow[];
+  demoPreview: boolean;
+  /** Live query failed; local preview is shown and is not a successful fetch. */
+  liveLoadNotice: string | null;
   role: MarksWorkspaceRole;
 };
 
@@ -49,14 +78,41 @@ export async function loadMarksListPage(
     configured: isPublicSupabaseConfigured(),
     loadError: null,
     items: [],
+    sheetRows: [],
+    demoPreview: false,
+    liveLoadNotice: null,
     role,
   };
-  if (!data.configured) return data;
-  try {
-    data.items = await listEligibleMarksAssessments();
-  } catch (error) {
-    data.loadError = safeMessage(error, "Marks assessments could not be loaded.");
+
+  if (data.configured) {
+    try {
+      const [items, sheetRows] = await Promise.all([
+        listEligibleMarksAssessments(),
+        listMarksReportSheetRows(),
+      ]);
+      data.items = items;
+      data.sheetRows = toHubSheetRows(sheetRows);
+    } catch (error) {
+      const message = safeMessage(error, "Marks assessments could not be loaded.");
+      if (!isLocalDemoPreviewEnabled()) {
+        data.loadError = message;
+      } else {
+        data.liveLoadNotice = message;
+      }
+    }
   }
+
+  if (
+    !data.loadError &&
+    data.sheetRows.length === 0 &&
+    isLocalDemoPreviewEnabled()
+  ) {
+    data.sheetRows = MARKS_DEMO_FIXTURES;
+    data.items = buildMarksDemoEligibleAssessments();
+    data.demoPreview = true;
+    data.configured = true;
+  }
+
   return data;
 }
 

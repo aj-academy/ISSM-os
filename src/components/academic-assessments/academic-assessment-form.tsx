@@ -16,6 +16,10 @@ import {
 } from "@/components/academic-assessments/assessment-scope-fields";
 import { Button } from "@/components/ui/button";
 import {
+  CreateAssessmentQuestionSection,
+  emptyCreateQuestionDraft,
+} from "@/components/academic-assessments/create-assessment-questions";
+import {
   facultyAssignmentScope,
   findFacultyAssignmentForScope,
   validateFacultyCreateAssessmentForm,
@@ -42,10 +46,23 @@ import type {
 } from "@/lib/academic/assessment-service-contract";
 import {
   assessmentActionHref,
+  assessmentBuildHref,
   formatAssessmentMaximumMarks,
   type AssessmentDetail,
 } from "@/lib/academic/assessment-ui";
 import { ACADEMIC_ASSESSMENT_MAX_MARKS_LIMIT } from "@/lib/validation/academic-assessments";
+import {
+  questionsReadyToSave,
+} from "@/lib/academic/assessment-questions";
+import {
+  validateCreateQuestionDraft,
+  type CreateQuestionDraft,
+} from "@/lib/academic/assessment-question-import";
+import { scheduleAcademicAssessmentAction } from "@/server/actions/academic-assessments";
+import {
+  saveAcademicAssessmentDeliveryAction,
+  saveAcademicAssessmentQuestionsAction,
+} from "@/server/actions/academic-assessment-questions";
 import {
   ACADEMIC_ASSESSMENT_TYPE_LABELS,
   ACADEMIC_ASSESSMENT_TYPES,
@@ -102,6 +119,8 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
   const router = useRouter();
   const idPrefix = useId();
   const [values, setValues] = useState<AssessmentFormValues>(() => initialValues(props));
+  const [questionDraft, setQuestionDraft] = useState<CreateQuestionDraft>(() => emptyCreateQuestionDraft());
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [errors, setErrors] = useState<AssessmentFormErrors>({});
   const [pending, startTransition] = useTransition();
   const wired = typeof onSubmit === "function";
@@ -126,18 +145,57 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
     }));
   }
 
-  function applyResult(result: AssessmentMutationResult) {
+  function applyResult(result: AssessmentMutationResult, intent: SubmitIntent = "draft") {
     if (result.ok) {
-      router.push(assessmentActionHref(basePath, result.id, "VIEW"));
+      if (mode === "create" && intent === "draft") {
+        router.push(assessmentBuildHref(basePath, result.id));
+      } else {
+        router.push(assessmentActionHref(basePath, result.id, "VIEW"));
+      }
       router.refresh();
       return;
     }
     setErrors({ ...(result.fieldErrors ?? {}), form: result.message });
   }
 
+  async function attachQuestions(assessmentId: string, draft: CreateQuestionDraft) {
+    const ready = questionsReadyToSave(draft.questions);
+    if (ready.length > 0) {
+      const formData = new FormData();
+      formData.set("assessmentId", assessmentId);
+      formData.set("questionsJson", JSON.stringify(ready));
+      const saved = await saveAcademicAssessmentQuestionsAction(formData);
+      if (!saved.ok) return saved.message;
+    }
+    if (draft.method === "google" && draft.googleFormUrl.trim()) {
+      const saved = await saveAcademicAssessmentDeliveryAction({
+        assessmentId,
+        googleFormUrl: draft.googleFormUrl,
+      });
+      if (!saved.ok) return saved.message;
+    }
+    if (draft.method === "upload" && draft.pdfFileName) {
+      const saved = await saveAcademicAssessmentDeliveryAction({
+        assessmentId,
+        pdfFileName: draft.pdfFileName,
+      });
+      if (!saved.ok) return saved.message;
+    }
+    return null;
+  }
+
   function submit(intent: SubmitIntent) {
     if (!onSubmit) return;
     if (mode === "create") {
+      const questionError = validateCreateQuestionDraft(
+        questionDraft,
+        intent,
+        Number(values.maximumMarks),
+      );
+      if (questionError) {
+        setErrors({ form: questionError });
+        return;
+      }
       const validated = facultyAssignments
         ? validateFacultyCreateAssessmentForm(values, facultyAssignments)
         : validateCreateAssessmentForm(values);
@@ -147,12 +205,37 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
       }
       setErrors({});
       startTransition(async () => {
-        applyResult(
-          await onSubmit({
+        let assessmentId = createdId;
+        if (!assessmentId) {
+          const created = await onSubmit({
             mode: "create",
-            input: { ...validated.data, scheduleOnCreate: intent === "schedule" },
-          }),
-        );
+            input: { ...validated.data, scheduleOnCreate: false },
+          });
+          if (!created.ok) {
+            setErrors({ ...(created.fieldErrors ?? {}), form: created.message });
+            return;
+          }
+          assessmentId = created.id;
+          setCreatedId(created.id);
+        }
+        const attachError = await attachQuestions(assessmentId, questionDraft);
+        if (attachError) {
+          setErrors({
+            form: `${attachError} The assessment draft exists, and the questions are still on this form.`,
+          });
+          return;
+        }
+        if (intent === "schedule") {
+          const scheduled = await scheduleAcademicAssessmentAction({ id: assessmentId });
+          if (!scheduled.ok) {
+            setErrors({
+              ...(scheduled.fieldErrors ?? {}),
+              form: `${scheduled.message} Questions stay on this form. The assessment was not scheduled.`,
+            });
+            return;
+          }
+        }
+        applyResult({ ok: true, id: assessmentId }, intent);
       });
       return;
     }
@@ -308,6 +391,15 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
           {...assessmentFieldA11y(fieldId("instructions"), errors.instructions)}
         />
       </AssessmentField>
+
+      {mode === "create" ? (
+        <CreateAssessmentQuestionSection
+          disabled={pending}
+          maximumMarks={values.maximumMarks}
+          value={questionDraft}
+          onChange={setQuestionDraft}
+        />
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] pt-3">
         <Button asChild size="compact" variant="ghost">

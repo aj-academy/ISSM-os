@@ -22,9 +22,24 @@ function connectionTargets() {
   );
 }
 
+/**
+ * Opt-in for mutating attribution fixtures. Requires a service-role key that
+ * can read/write institutions and leads — not the restricted QA secret alone.
+ */
+function liveAdmissionsDataLabOptIn() {
+  const flag = String(process.env.ISSM_LIVE_ADMISSIONS_DATA_LAB ?? "")
+    .trim()
+    .toLowerCase();
+  return flag === "1" || flag === "true" || flag === "yes";
+}
+
 function liveReady() {
   const secret = process.env.SUPABASE_SECRET_KEY ?? "";
-  return secret.length > 0 && isolatedDevDatabaseWriteAllowed(connectionTargets());
+  return (
+    liveAdmissionsDataLabOptIn() &&
+    secret.length > 0 &&
+    isolatedDevDatabaseWriteAllowed(connectionTargets())
+  );
 }
 
 function adminClient() {

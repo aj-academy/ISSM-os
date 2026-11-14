@@ -106,13 +106,14 @@ describe("Super Admin Phase A — user management redesign", () => {
     expect(platformAccess).toContain("campusFilter");
   });
 
-  it("invite flow is five steps with campus from active master and partial failure handling", () => {
-    expect(inviteUi).toContain("Personal details");
-    expect(inviteUi).toContain("Role");
-    expect(inviteUi).toContain("Campus");
-    expect(inviteUi).toContain("Module access");
-    expect(inviteUi).toContain("Review & invite");
-    expect(inviteUi).toContain("active campus master");
+  it("invite flow is a single form with campus from active master and partial failure handling", () => {
+    expect(inviteUi).toContain("Full name");
+    expect(inviteUi).toContain("Email address");
+    expect(inviteUi).toContain("Mobile number");
+    expect(inviteUi).toContain("Assign Module Admin");
+    expect(inviteUi).toContain("Create & Invite");
+    expect(inviteUi).toContain("resolveInviteCampus");
+    expect(inviteUi).not.toContain("Review & invite");
     expect(inviteService).toContain("partial");
     expect(inviteService).toContain("failedModules");
     expect(inviteService).toContain("Partial failure");

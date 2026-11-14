@@ -36,9 +36,9 @@ describe("Academics user-friendly workflow UX", () => {
 
   it("marks list surfaces workflow filters and status-aware primary actions", () => {
     const hub = read("src/components/academic-marks/marks-hub-view.tsx");
-    expect(hub).toContain("Internal Marks");
-    expect(hub).toContain("PGPM Marks");
-    expect(hub).toContain("Assessment Marks");
+    expect(hub).toContain("Internal");
+    expect(hub).toContain("PGPM");
+    expect(hub).toContain("MBA");
 
     const marks = read("src/components/academic-marks/marks-list-view.tsx");
     expect(marks).toContain('"use client"');

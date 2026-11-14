@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
@@ -11,7 +11,13 @@ import {
 } from "@/components/super-admin/super-admin-icon-action";
 import { InviteUserWizard } from "@/components/super-admin/invite-user-wizard";
 import { Button } from "@/components/ui/button";
-import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import {
+  applyUsersDirectoryQueryToSearchParams,
+  canonicalUsersDirectoryQuery,
+} from "@/lib/super-admin/users-directory-page";
+import { readTablePageSizePreference } from "@/lib/ui/table-preferences";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
   moduleAccessLabel,
@@ -67,11 +73,21 @@ function campusSummary(row: PlatformUserDirectoryRow) {
 }
 
 export function SuperAdminUsersWorkspace({
-  initialUsers,
+  users,
+  total,
+  page,
+  pageSize,
+  search,
+  sort,
   campuses,
   loadError,
 }: {
-  initialUsers: PlatformUserDirectoryRow[];
+  users: PlatformUserDirectoryRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  search: string;
+  sort: IssmDataTableSortState;
   campuses: CampusOption[];
   loadError?: string;
 }) {
@@ -81,16 +97,35 @@ export function SuperAdminUsersWorkspace({
   const [pending, startTransition] = useTransition();
   const [panel, setPanel] = useState<Panel>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedRow, setSelectedRow] = useState<PlatformUserDirectoryRow | null>(null);
   const [detail, setDetail] = useState<PlatformUserDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [queryDraft, setQueryDraft] = useState<{ qs: string; base: string } | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitParamsRef = useRef<
+    ((patch: Parameters<typeof applyUsersDirectoryQueryToSearchParams>[1]) => void) | null
+  >(null);
 
-  const statusFilter = searchParams.get("status") ?? "ALL";
-  const moduleFilter = searchParams.get("module") ?? "ALL";
-  const roleFilter = searchParams.get("role") ?? "ALL";
-  const selected = initialUsers.find((row) => row.id === selectedId) ?? null;
+  const serverCanonical = canonicalUsersDirectoryQuery(searchParams);
+  const draftCanonical =
+    queryDraft == null ? null : canonicalUsersDirectoryQuery(new URLSearchParams(queryDraft.qs));
+  const draftBaseCanonical =
+    queryDraft == null ? null : canonicalUsersDirectoryQuery(new URLSearchParams(queryDraft.base));
+  const navPending =
+    queryDraft != null && draftBaseCanonical === serverCanonical && draftCanonical !== serverCanonical;
+  const activeParams = useMemo(() => {
+    if (!navPending || queryDraft == null) return searchParams;
+    return new URLSearchParams(queryDraft.qs);
+  }, [navPending, queryDraft, searchParams]);
+
+  const statusFilter = activeParams.get("status") ?? "ALL";
+  const moduleFilter = activeParams.get("module") ?? "ALL";
+  const roleFilter = activeParams.get("role") ?? "ALL";
+  const pageRow = users.find((row) => row.id === selectedId) ?? null;
+  const selected = pageRow ?? (selectedRow?.id === selectedId ? selectedRow : null);
 
   const columns = useMemo<IssmDataTableColumn<PlatformUserDirectoryRow>[]>(
     () => [
@@ -112,21 +147,25 @@ export function SuperAdminUsersWorkspace({
       {
         key: "platform_roles",
         label: "Platform Role",
+        sortable: false,
         getValue: (row) => platformRolesSummary(row.platform_roles),
       },
       {
         key: "module_access",
         label: "Module Access",
+        sortable: false,
         getValue: (row) => moduleAccessSummary(row.module_access),
       },
       {
         key: "module_roles",
         label: "Module Roles",
+        sortable: false,
         getValue: (row) => moduleRolesSummary(row),
       },
       {
         key: "campus",
         label: "Campus",
+        sortable: false,
         getValue: (row) => campusSummary(row),
       },
       {
@@ -139,22 +178,76 @@ export function SuperAdminUsersWorkspace({
     [],
   );
 
-  function updateParams(patch: Record<string, string>) {
-    const next = new URLSearchParams(searchParams.toString());
-    for (const [key, value] of Object.entries(patch)) {
-      if (!value || value === "ALL") next.delete(key);
-      else next.set(key, value);
-    }
-    next.delete("page");
-    next.delete("q");
+  function commitParams(
+    patch: Parameters<typeof applyUsersDirectoryQueryToSearchParams>[1],
+    base?: URLSearchParams,
+  ) {
+    commitParamsRef.current = commitParams;
+    const next = applyUsersDirectoryQueryToSearchParams(base ?? activeParams, patch);
     const qs = next.toString();
-    startTransition(() => {
-      router.replace(qs ? `${pathname}?${qs}` : pathname);
+    setQueryDraft({ qs, base: searchParams.toString() });
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
+
+  function updateParams(patch: Record<string, string>) {
+    commitParams({
+      status: patch.status,
+      module: patch.module,
+      role: patch.role,
+      resetPage: true,
     });
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("pageSize")) return;
+    const stored = readTablePageSizePreference(USERS_ACCESS_TABLE_ID, pageSize);
+    if (stored === pageSize) return;
+    const next = applyUsersDirectoryQueryToSearchParams(params, {
+      page: 1,
+      pageSize: stored,
+      search,
+      sort: sort ?? null,
+    });
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    // Saved page size is a browser preference. Shared links that already set pageSize win.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    commitParamsRef.current = commitParams;
+    const run = () =>
+      commitParamsRef.current?.({
+        page: query.page,
+        pageSize: query.pageSize,
+        search: query.search,
+        sort: query.sort,
+      });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
   }
 
   function openPanel(next: Panel, userId: string) {
     setSelectedId(userId);
+    setSelectedRow(users.find((row) => row.id === userId) ?? null);
     setPanel(next);
     setError(null);
     setDetail(null);
@@ -172,6 +265,7 @@ export function SuperAdminUsersWorkspace({
   function closePanel() {
     setPanel(null);
     setSelectedId(null);
+    setSelectedRow(null);
     setDetail(null);
     setError(null);
     setConfirmRevoke(null);
@@ -224,7 +318,7 @@ export function SuperAdminUsersWorkspace({
   }
 
   return (
-    <div className="issm-table-workspace" data-issm-table-workspace="users">
+    <div className="issm-users-directory" data-issm-users-directory="users">
       {loadError ? <p className="shrink-0 text-sm text-destructive">{loadError}</p> : null}
 
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
@@ -285,17 +379,24 @@ export function SuperAdminUsersWorkspace({
         </label>
       </div>
 
-      {!loadError && initialUsers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No users match the current filters.</p>
-      ) : null}
-
-      {initialUsers.length > 0 ? (
+      {!loadError ? (
         <IssmDataTable
+          mode="server"
           tableId={USERS_ACCESS_TABLE_ID}
-          rows={initialUsers}
+          rows={users}
           columns={columns}
           getRowKey={(row) => row.id}
-          emptyMessage="No users match the current search."
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          serverTotal={total}
+          serverPage={page}
+          serverPageSize={pageSize}
+          serverSearch={search}
+          serverSort={sort}
+          onServerQueryChange={onServerQueryChange}
+          loading={navPending}
+          emptyMessage={
+            search ? "No users match the current search." : "No users match the current filters."
+          }
           renderRow={(row) => (
             <>
               <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">{row.full_name}</td>

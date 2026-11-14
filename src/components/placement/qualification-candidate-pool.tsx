@@ -12,15 +12,10 @@ import {
   PlacementSummaryStats,
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
-import {
-  PLACEMENT_FILTER_SELECT,
-  PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
-  PlacementTable,
-} from "@/components/placement/placement-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import { PLACEMENT_FILTER_SELECT, PLACEMENT_TD } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import {
   PLACEMENT_CAMPUSES,
   PLACEMENT_SECTIONS,
@@ -144,6 +139,64 @@ export function QualificationCandidatePool({
   );
   const detailStudent = dataset.find((student) => student.studentId === detailId) ?? null;
   const summary = applied ? qualificationCriteriaSummary(applied) : "";
+
+  // Non-memoized (selection-dependent getValue closures), same as selection-stage-workspace.
+  const poolColumns: IssmDataTableColumn<ConsolidatedStudent>[] = [
+    {
+      key: "student",
+      label: "Student",
+      getValue: (student) => `${student.name} ${placementDisplayValue(student.section)}`,
+    },
+    {
+      key: "campus",
+      label: "Campus",
+      getValue: (student) => placementCampusLabel(student.campus),
+    },
+    { key: "year", label: "Year", getValue: (student) => placementDisplayValue(student.year) },
+    {
+      key: "specialization",
+      label: "Specialization",
+      getValue: (student) => placementDisplayValue(student.specialization),
+    },
+    {
+      key: "qualification",
+      label: "Qualification",
+      getValue: (student) =>
+        generatedIds.has(student.studentId)
+          ? "Qualified"
+          : manualIds.has(student.studentId)
+            ? "Manual"
+            : "Candidate",
+    },
+    { key: "status", label: "Candidate Status", getValue: () => "Selected" },
+  ];
+
+  const pickerColumns: IssmDataTableColumn<ConsolidatedStudent>[] = [
+    { key: "select", label: "Select", sortable: false, getValue: () => "" },
+    { key: "name", label: "Name", getValue: (student) => student.name },
+    {
+      key: "campus",
+      label: "Campus",
+      getValue: (student) => placementCampusLabel(student.campus),
+    },
+    { key: "year", label: "Year", getValue: (student) => placementDisplayValue(student.year) },
+    {
+      key: "specialization",
+      label: "Specialization",
+      getValue: (student) => placementDisplayValue(student.specialization),
+    },
+    {
+      key: "section",
+      label: "Section",
+      getValue: (student) => placementDisplayValue(student.section),
+    },
+    {
+      key: "status",
+      label: "Status",
+      getValue: (student) => (addedIds.has(student.studentId) ? "Added" : ""),
+    },
+    { key: "details", label: "Details", sortable: false, getValue: () => "" },
+  ];
 
   function applyCriteria() {
     setApplied({ ...draft, name: "" });
@@ -442,24 +495,20 @@ export function QualificationCandidatePool({
               description="Try clearing search or filters."
             />
           ) : (
-            <PlacementTable minWidth={800}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  {["Student", "Campus", "Year", "Specialization", "Qualification", "Candidate Status"].map(
-                    (label) => (
-                      <th key={label} className={PLACEMENT_TH}>
-                        {label}
-                      </th>
-                    ),
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((student) => {
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-qualification-pool"
+                rows={visible}
+                columns={poolColumns}
+                getRowKey={(student) => student.studentId}
+                emptyMessage="No candidates match these filters."
+                searchPlaceholder="Search candidates…"
+                tableClassName="min-w-[800px]"
+                renderRow={(student) => {
                   const byCriteria = generatedIds.has(student.studentId);
                   const byManual = manualIds.has(student.studentId);
                   return (
-                    <tr key={student.studentId} className={PLACEMENT_TR_BODY}>
+                    <>
                       <td className={PLACEMENT_TD}>
                         <p className="font-semibold text-[#102A43]">{student.name}</p>
                         <p className="text-xs text-[var(--issm-muted)]">
@@ -480,11 +529,11 @@ export function QualificationCandidatePool({
                       <td className={PLACEMENT_TD}>
                         <PlacementStatusBadge label="Selected" tone="info" />
                       </td>
-                    </tr>
+                    </>
                   );
-                })}
-              </tbody>
-            </PlacementTable>
+                }}
+              />
+            </div>
           )
         ) : null}
       </PlacementStaffSurface>
@@ -589,24 +638,19 @@ export function QualificationCandidatePool({
               ) : manualHits.length === 0 ? (
                 <p className="text-sm">No students match these filters.</p>
               ) : (
-                <PlacementTable>
-                  <thead>
-                    <tr className={PLACEMENT_TR_HEAD}>
-                      <th className={PLACEMENT_TH}>
-                        <span className="sr-only">Select</span>
-                      </th>
-                      {["Name", "Campus", "Year", "Specialization", "Section", "Status", "Details"].map((label) => (
-                        <th key={label} className={PLACEMENT_TH}>
-                          {label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {manualHits.map((student) => {
+                <div className="issm-placements-directory">
+                  <IssmDataTable
+                    tableId="placement-qualification-picker"
+                    rows={manualHits}
+                    columns={pickerColumns}
+                    getRowKey={(student) => student.studentId}
+                    emptyMessage="No students match these filters."
+                    searchPlaceholder="Filter results…"
+                    tableClassName="min-w-[720px]"
+                    renderRow={(student) => {
                       const added = addedIds.has(student.studentId);
                       return (
-                        <tr key={student.studentId} className={PLACEMENT_TR_BODY}>
+                        <>
                           <td className={PLACEMENT_TD}>
                             <input
                               type="checkbox"
@@ -633,11 +677,11 @@ export function QualificationCandidatePool({
                               Details
                             </Button>
                           </td>
-                        </tr>
+                        </>
                       );
-                    })}
-                  </tbody>
-                </PlacementTable>
+                    }}
+                  />
+                </div>
               )}
             </div>
             <PlacementModalFooter className="shrink-0 border-t border-[var(--issm-line)] pt-3">

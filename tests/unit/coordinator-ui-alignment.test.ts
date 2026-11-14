@@ -16,6 +16,8 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   const coordDash = read("src/app/(protected)/coordinator/page.tsx");
   const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
   const mappings = read("src/app/(protected)/coordinator/mappings/page.tsx");
+  const scheduling = read("src/app/(protected)/coordinator/scheduling/page.tsx");
+  const schedulingView = read("src/components/academic-scheduling/academic-scheduling-page.tsx");
   const teachingWorkspace = read(
     "src/components/academic-mapping/teaching-assignments-workspace.tsx",
   );
@@ -69,8 +71,12 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   it("COORD-UI-07 Coordinator table body = 13px", () => {
     expect(css).toMatch(/--academic-table-size:\s*13px/);
     expect(enrolments).toContain("academic-table");
-    expect(mappings).toContain("TeachingAssignmentsWorkspace");
-    expect(mappings).toContain("listTeachingAssignments");
+    expect(scheduling).toContain("/academics/coordinator/timetable");
+    expect(read("src/app/(protected)/coordinator/timetable/page.tsx")).toContain(
+      "TimetableManagerWorkspace",
+    );
+    expect(schedulingView).toContain("TeachingAssignmentsWorkspace");
+    expect(mappings).toContain("Compatibility redirect");
     expect(teachingWorkspace).toContain("Teaching Assignments");
   });
 

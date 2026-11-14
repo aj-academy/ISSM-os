@@ -75,6 +75,7 @@ export const companyInputSchema = z.object({
   companyName: trimmed(2, 160),
   industry: optionalTrimmed(80),
   website: optionalWebsite,
+  companyAddress: optionalTrimmed(500),
   status: z.enum(PLACEMENT_COMPANY_STATUSES).default("ACTIVE"),
   contactPersonName: optionalTrimmed(160),
   contactPersonRole: optionalTrimmed(80),

@@ -4,11 +4,18 @@
 
 | Setting | Value |
 |---|---|
-| Production branch | `main` |
+| Production branch (documented default) | `main` |
+| Option A hold branch (dashboard switch; owner approval) | `release/production-hold` |
 | Preview deployments | **Selective** via `vercel.json` → `scripts/vercel-ignore-build.mjs` |
 | Vercel projects | **One** project for ISSM College OS |
+| Production Supabase project | `ulfpefapjpglqrqbmgxp` |
+| QA / Preview Supabase project (expected) | `wfjfqrhrvfxhtehipnwv` |
 
-Ignored Build Step exits `1` (build) for `main`, `feature/issm-institutional-branding` (temporary branding acceptance), and `cursor/admissions-ui-ux-reconstruction-*`; all other branches exit `0` (skip). Do not broadly re-enable every feature preview.
+Ignored Build Step exits `1` (build) for `main`, `release/production-hold` (Option A emergency/hotfix path), `feature/issm-institutional-branding` (temporary branding acceptance), `cursor/admissions-ui-ux-reconstruction-*`, and Preview-only allowlists for `integration/admissions-premium-ui-qa` (#310), `integration/pre-handover-mobile-pwa`, `fix/nextjs-security-oct2026`, and `fix/application-wide-auth-email-reliability` (PR #334 Auth email QA). All other branches exit `0` (skip). Do not broadly re-enable every feature preview.
+
+**Option A note:** Allowlisting `release/production-hold` in the ignore script does **not** by itself protect Production. An owner must still set Vercel **Settings → Git → Production Branch** to `release/production-hold` (pinned to the current live SHA) before merging large `main` changes such as PR #310. Confirm Preview env vars use QA Supabase only.
+
+Preview env vars must target QA Supabase `wfjfqrhrvfxhtehipnwv` only. Never point Preview at Production `ulfpefapjpglqrqbmgxp`. On Preview, `resolveAppUrl()` refuses the Production hostname and fails closed when no safe deployment origin exists.
 
 Do not create separate Vercel projects per module.
 

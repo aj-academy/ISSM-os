@@ -3,7 +3,7 @@ export const ACADEMICS_STAFF_INVITE_ROLES = ["FACULTY_COORDINATOR", "FACULTY"] a
 export type AcademicsStaffInviteRole = (typeof ACADEMICS_STAFF_INVITE_ROLES)[number];
 
 export const ACADEMICS_STAFF_ROLE_LABELS: Record<AcademicsStaffInviteRole, string> = {
-  FACULTY_COORDINATOR: "Faculty Coordinator",
+  FACULTY_COORDINATOR: "Academic Coordinator",
   FACULTY: "Faculty",
 };
 

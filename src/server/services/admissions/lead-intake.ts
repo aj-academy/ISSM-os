@@ -35,11 +35,6 @@ import {
   type ProgrammeResolution,
   type ResolveAndCreateOutcome,
 } from "@/server/services/admissions/intake/engine";
-import {
-  findProgrammeRuleAssignee,
-  listEligibleAssignees,
-  pickLoadBalancedAssignee,
-} from "@/server/services/admissions/lead-assignment-core";
 import type {
   AdmissionLeadIntakePayload,
   AdmissionLeadIntakeResult,
@@ -244,6 +239,29 @@ function createSupabaseIntakeStore(supabase: ServiceClient): IntakeStore {
       if (error) throw new Error(`RECEIPT_LOOKUP_FAILED:${error.code ?? "UNKNOWN"}`);
       return (data ?? []).length > 0;
     },
+
+    async enrichReceiptAttribution(institutionId, eventId, patch, fence) {
+      const current = await this.getReceipt(institutionId, eventId);
+      if (!current) return false;
+      if (current.result !== fence.result || current.attempt_number !== fence.attemptNumber) {
+        return false;
+      }
+      const nextRef = { ...(current.receipt_ref ?? {}), ...(patch.receiptRef ?? {}) };
+      const update: Record<string, unknown> = { receipt_ref: nextRef };
+      if (patch.formOrCampaign !== undefined && patch.formOrCampaign !== null && patch.formOrCampaign !== "") {
+        update.form_or_campaign = patch.formOrCampaign;
+      }
+      const { data, error } = await supabase
+        .from(INTAKE_EVENTS)
+        .update(update)
+        .eq("id", eventId)
+        .eq("institution_id", institutionId)
+        .eq("result", fence.result)
+        .eq("attempt_number", fence.attemptNumber)
+        .select("id");
+      if (error) throw new Error(`RECEIPT_ENRICH_FAILED:${error.code ?? "UNKNOWN"}`);
+      return (data ?? []).length > 0;
+    },
   };
 }
 
@@ -425,49 +443,32 @@ function createSupabaseLeadGateway(supabase: ServiceClient): IntakeLeadGateway {
 
 function createSupabaseAssignmentGateway(supabase: ServiceClient): IntakeAssignmentGateway {
   return {
+    /**
+     * Institution-scoped SECURITY DEFINER RPC — avoids broad service_role SELECT
+     * on admissions_staff_memberships / assignment_settings (cross-tenant risk).
+     */
     async resolveAssignee(input) {
-      const { data: settings } = await supabase
-        .from("admission_lead_assignment_settings")
-        .select("mode, fallback_mode")
-        .eq("institution_id", input.institutionId)
-        .maybeSingle();
-      const mode = (settings?.mode as string | null) ?? "MANUAL";
-      const fallbackMode = (settings?.fallback_mode as string | null) ?? "MANUAL";
-      const eligible = await listEligibleAssignees(supabase, input.institutionId);
-
-      if (input.preferredAssigneeId && eligible.some((c) => c.id === input.preferredAssigneeId)) {
-        return { assigneeUserId: input.preferredAssigneeId, mode, fromPreferred: true };
+      const { data, error } = await supabase.rpc("admissions_resolve_intake_assignee", {
+        p_institution_id: input.institutionId,
+        p_programme_id: input.programmeId,
+        p_offering_id: input.offeringId,
+        p_preferred_assignee_id: input.preferredAssigneeId,
+      });
+      if (error) throw new Error(`RESOLVE_ASSIGNEE_FAILED:${error.code ?? "UNKNOWN"}`);
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row || typeof row !== "object") {
+        return { assigneeUserId: null, mode: "MANUAL", fromPreferred: false };
       }
-      if (mode === "MANUAL" || eligible.length === 0) {
-        return { assigneeUserId: null, mode, fromPreferred: false };
-      }
-      if (mode === "ROUND_ROBIN") {
-        const { data, error } = await supabase.rpc("admissions_next_round_robin_assignee_intake", {
-          p_institution_id: input.institutionId,
-          p_eligible_user_ids: eligible.map((c) => c.id),
-        });
-        if (error) throw new Error("ROUND_ROBIN_FAILED");
-        return { assigneeUserId: (data as string | null) ?? null, mode, fromPreferred: false };
-      }
-      if (mode === "LOAD_BALANCED") {
-        const assigneeUserId = await pickLoadBalancedAssignee(supabase, input.institutionId, eligible);
-        return { assigneeUserId, mode, fromPreferred: false };
-      }
-      // PROGRAMME_BASED
-      const ruleAssignee = await findProgrammeRuleAssignee(
-        supabase,
-        input.institutionId,
-        input.programmeId,
-        input.offeringId,
-      );
-      if (ruleAssignee && eligible.some((c) => c.id === ruleAssignee)) {
-        return { assigneeUserId: ruleAssignee, mode, fromPreferred: false };
-      }
-      if (fallbackMode === "LOAD_BALANCED") {
-        const assigneeUserId = await pickLoadBalancedAssignee(supabase, input.institutionId, eligible);
-        return { assigneeUserId, mode, fromPreferred: false };
-      }
-      return { assigneeUserId: null, mode, fromPreferred: false };
+      const record = row as {
+        assignee_user_id?: string | null;
+        mode?: string | null;
+        from_preferred?: boolean | null;
+      };
+      return {
+        assigneeUserId: record.assignee_user_id ?? null,
+        mode: record.mode ?? "MANUAL",
+        fromPreferred: Boolean(record.from_preferred),
+      };
     },
 
     async assignOnce(input) {
@@ -503,14 +504,21 @@ function createSupabaseSideEffects(supabase: ServiceClient): IntakeSideEffects {
       if (error) throw new Error("COUNTER_UPDATE_FAILED");
     },
     async recordTimeline(institutionId, leadId, eventType, remarks) {
-      const { error } = await supabase.from("admission_lead_crm_events").insert({
-        institution_id: institutionId,
-        lead_id: leadId,
-        event_type: eventType,
-        remarks,
-        performed_at: new Date().toISOString(),
+      // Least privilege: institution-checked SECURITY DEFINER RPC (no table INSERT grant).
+      const { data, error } = await supabase.rpc("admissions_record_intake_crm_event", {
+        p_institution_id: institutionId,
+        p_lead_id: leadId,
+        p_event_type: eventType,
+        p_remarks: remarks,
       });
-      if (error) logger.warn("Intake CRM timeline write failed", { code: error.code ?? "UNKNOWN" });
+      if (error) {
+        logger.warn("Intake CRM timeline write failed", { code: error.code ?? "UNKNOWN" });
+        throw new Error(`TIMELINE_WRITE_FAILED:${error.code ?? "UNKNOWN"}`);
+      }
+      if (data !== true) {
+        logger.warn("Intake CRM timeline write rejected", { leadId });
+        throw new Error("TIMELINE_WRITE_REJECTED");
+      }
     },
     warn(message, context) {
       logger.warn(message, context);

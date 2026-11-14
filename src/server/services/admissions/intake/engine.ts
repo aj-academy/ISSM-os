@@ -161,6 +161,16 @@ export type IntakeStore = {
   ): Promise<boolean>;
   /** True when some receipt already recorded CREATED for this lead. */
   hasCreatedReceiptForLead(institutionId: string, leadId: string): Promise<boolean>;
+  /**
+   * Merge non-PII provider attribution onto a PROCESSING receipt (e.g. Meta
+   * campaign_id from Graph). Fenced so a stale claim cannot overwrite.
+   */
+  enrichReceiptAttribution(
+    institutionId: string,
+    eventId: string,
+    patch: { receiptRef: AdmissionIntakeReceiptRef; formOrCampaign?: string | null },
+    fence: IntakeReceiptFence,
+  ): Promise<boolean>;
 };
 
 export type ProgrammeResolution =
@@ -333,6 +343,7 @@ export function buildSafeRetryPayload(payload: AdmissionLeadIntakePayload): Reco
     integrationId: payload.integrationId ?? null,
     provider: payload.provider,
     receivedAt: payload.receivedAt ?? null,
+    metadata: payload.metadata ?? null,
   };
 }
 
@@ -349,6 +360,10 @@ export function payloadFromSafeRetry(
     idempotencyKey: receipt.idempotency_key,
     externalLeadId: text(stored.externalLeadId) ?? receipt.external_lead_id,
     formOrCampaign: text(stored.formOrCampaign) ?? receipt.form_or_campaign,
+    metadata:
+      stored.metadata && typeof stored.metadata === "object" && !Array.isArray(stored.metadata)
+        ? (stored.metadata as Record<string, string | number | boolean | null>)
+        : null,
     source: (text(stored.source) ?? "OTHER") as AdmissionLeadSource,
     firstName: text(stored.firstName) ?? "",
     middleName: text(stored.middleName),
@@ -766,6 +781,14 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       payload.provider === "MANUAL_IMPORT" ? "LEAD_IMPORTED" : "LEAD_CREATED_FROM_INTEGRATION",
       `Created via ${payload.provider}`,
     );
+    if (assignment.assignedToUserId) {
+      await timeline(
+        receipt.institution_id,
+        lead.id,
+        "LEAD_ASSIGNED",
+        `Assigned via ${payload.provider} intake`,
+      );
+    }
     return intakeResultFromReceipt(finalized);
   }
 
@@ -1033,12 +1056,25 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     return runClaimed(claimed, payload);
   }
 
+  async function enrichClaimedAttribution(
+    receipt: IntakeReceiptRecord,
+    patch: { receiptRef: AdmissionIntakeReceiptRef; formOrCampaign?: string | null },
+  ) {
+    return deps.store.enrichReceiptAttribution(
+      receipt.institution_id,
+      receipt.id,
+      patch,
+      { result: receipt.result, attemptNumber: receipt.attempt_number },
+    );
+  }
+
   return {
     recordReceipt,
     claim,
     resolveUnclaimed,
     failClaimed,
     runClaimed,
+    enrichClaimedAttribution,
     process,
   };
 }

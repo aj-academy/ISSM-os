@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  compareIssmDataTableTextThenId,
   filterAndSortIssmDataTableRows,
   initializeIssmDataTable,
+  ISSM_DATA_TABLE_PAGE_SIZES,
   paginateIssmDataTableRows,
   toggleIssmDataTableSort,
   type IssmDataTableColumn,
 } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
@@ -20,43 +23,89 @@ const columns: IssmDataTableColumn<Row>[] = [
   { key: "email", label: "Email", getValue: (row) => row.email },
 ];
 
-const rows: Row[] = [
-  { id: "1", name: "Ada Admin", email: "ada@issm.test" },
-  { id: "2", name: "Ben Staff", email: "ben@issm.test" },
-  { id: "3", name: "Cara Faculty", email: "cara@issm.test" },
-];
+const rows: Row[] = Array.from({ length: 55 }, (_, index) => ({
+  id: String(index + 1),
+  name: `User ${String(index + 1).padStart(2, "0")}`,
+  email: `user${index + 1}@issm.test`,
+}));
+
+const getRowKey = (row: Row) => row.id;
 
 describe("IssmDataTable helpers", () => {
-  it("registers defaults for a table id", () => {
-    const config = initializeIssmDataTable("users-access-table", { pageSize: 100 });
+  it("registers Admissions-aligned page sizes (10/20/25/50/100, default 25)", () => {
+    const config = initializeIssmDataTable("users-access-table");
     expect(config.tableId).toBe("users-access-table");
-    expect(config.pageSize).toBe(100);
-    expect(config.pageSizeOptions).toContain(10);
-    expect(config.pageSizeOptions).toContain(500);
+    expect(config.pageSize).toBe(DEFAULT_PAGE_SIZE);
+    expect([...ISSM_DATA_TABLE_PAGE_SIZES]).toEqual([10, 20, 25, 50, 100]);
+    expect(config.pageSizeOptions).toEqual(ISSM_DATA_TABLE_PAGE_SIZES);
+    expect(Math.max(...ISSM_DATA_TABLE_PAGE_SIZES)).toBeLessThanOrEqual(MAX_PAGE_SIZE);
   });
 
-  it("filters and sorts without mutating authorization datasets", () => {
-    const filtered = filterAndSortIssmDataTableRows(rows, columns, "cara", null);
+  it("filters and sorts the full dataset before windowing", () => {
+    const filtered = filterAndSortIssmDataTableRows(rows, columns, "user 03", null, getRowKey);
     expect(filtered.map((row) => row.id)).toEqual(["3"]);
 
-    const sorted = filterAndSortIssmDataTableRows(rows, columns, "", {
-      key: "name",
-      direction: "desc",
-    });
-    expect(sorted.map((row) => row.name)).toEqual([
-      "Cara Faculty",
-      "Ben Staff",
-      "Ada Admin",
-    ]);
+    const sorted = filterAndSortIssmDataTableRows(
+      rows.slice(0, 3),
+      columns,
+      "",
+      { key: "name", direction: "desc" },
+      getRowKey,
+    );
+    expect(sorted.map((row) => row.name)).toEqual(["User 03", "User 02", "User 01"]);
   });
 
-  it("paginates and toggles sort state", () => {
-    const page = paginateIssmDataTableRows(rows, 2, 2);
-    expect(page.page).toBe(2);
-    expect(page.items).toHaveLength(1);
-    expect(page.from).toBe(3);
-    expect(page.to).toBe(3);
+  it("uses numeric-aware order and a unique id tie-break", () => {
+    expect(compareIssmDataTableTextThenId("User 2", "User 10", "b", "a")).toBeLessThan(0);
+    expect(compareIssmDataTableTextThenId("", "Alpha", "z", "a")).toBeLessThan(0);
+    expect(compareIssmDataTableTextThenId("", "Alpha", "z", "a", "desc")).toBeGreaterThan(0);
 
+    const tied: Row[] = [
+      { id: "b", name: "Same", email: "b@issm.test" },
+      { id: "a", name: "Same", email: "a@issm.test" },
+      { id: "c", name: "User 10", email: "c@issm.test" },
+      { id: "d", name: "User 2", email: "d@issm.test" },
+    ];
+    const sorted = filterAndSortIssmDataTableRows(
+      tied,
+      columns,
+      "",
+      { key: "name", direction: "asc" },
+      getRowKey,
+    );
+    expect(sorted.map((row) => row.id)).toEqual(["a", "b", "d", "c"]);
+
+    const pageOne = paginateIssmDataTableRows(sorted, 1, 2);
+    const pageTwo = paginateIssmDataTableRows(sorted, 2, 2);
+    expect(pageOne.items.map((row) => row.id)).toEqual(["a", "b"]);
+    expect(pageTwo.items.map((row) => row.id)).toEqual(["d", "c"]);
+    expect(pageOne.items.some((row) => pageTwo.items.some((other) => other.id === row.id))).toBe(
+      false,
+    );
+  });
+
+  it("windows exactly pageSize rows and keeps a short final page", () => {
+    const first = paginateIssmDataTableRows(rows, 1, 10);
+    expect(first.items).toHaveLength(10);
+    expect(first.from).toBe(1);
+    expect(first.to).toBe(10);
+    expect(first.total).toBe(55);
+    expect(first.totalPages).toBe(6);
+
+    const last = paginateIssmDataTableRows(rows, 6, 10);
+    expect(last.items).toHaveLength(5);
+    expect(last.from).toBe(51);
+    expect(last.to).toBe(55);
+
+    const twenty = paginateIssmDataTableRows(rows, 1, 20);
+    expect(twenty.items).toHaveLength(20);
+
+    const fifty = paginateIssmDataTableRows(rows, 2, 50);
+    expect(fifty.items).toHaveLength(5);
+    expect(fifty.page).toBe(2);
+  });
+
+  it("toggles sort state", () => {
     expect(toggleIssmDataTableSort(null, "name")).toEqual({ key: "name", direction: "asc" });
     expect(toggleIssmDataTableSort({ key: "name", direction: "asc" }, "name")).toEqual({
       key: "name",
@@ -67,26 +116,31 @@ describe("IssmDataTable helpers", () => {
 });
 
 describe("IssmDataTable UI contracts", () => {
-  it("bounds vertical scroll like PR #311 and keeps sticky headers", () => {
-    const css = read("src/app/globals.css");
-    const scroll = css.slice(css.indexOf(".issm-datatable__scroll {"));
-    expect(scroll).toContain("overflow: auto");
-    expect(scroll).toContain("max-height: min(70vh, calc(100dvh - 16rem))");
-    expect(scroll).toContain("min-width: 0");
-    expect(css).toMatch(/\.issm-datatable\s*\{[\s\S]*?min-width:\s*0/);
-    expect(css).toMatch(
-      /\.issm-datatable__table thead th\s*\{[\s\S]*?position:\s*sticky/,
-    );
-    // Shared table wrap from PR #311 remains intact.
-    expect(css).toMatch(/\.issm-table-wrap\s*\{[\s\S]*?max-height:\s*min\(70vh/);
+  it("resets scroll on page change and keeps footer outside the scrollport", () => {
+    const ui = read("src/components/datatable/issm-data-table.tsx");
+    expect(ui).toContain("scrollRef");
+    expect(ui).toContain("el.scrollTop = 0");
+    expect(ui).toContain('closest(".issm-users-directory")');
+    expect(ui).toContain("content.scrollTop = 0");
+    expect(ui).toContain("data-page-row-count");
+    expect(ui).toContain("issm-datatable__footer");
+    expect(ui.indexOf("issm-datatable__scroll")).toBeLessThan(ui.indexOf("issm-datatable__footer"));
+    expect(ui).toContain("DEFAULT_PAGE_SIZE");
   });
 
-  it("users page keeps server-side GSA guard and operational listing", () => {
+  it("users workspace wires IssmDataTable with Admissions default page size", () => {
     const page = read("src/app/(protected)/super-admin/users/page.tsx");
     const workspace = read("src/components/super-admin/users-workspace.tsx");
     expect(page).toContain("guardGlobalSuperAdminRoute");
     expect(page).toContain("listOperationalPlatformUsers");
     expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain("defaultPageSize={DEFAULT_PAGE_SIZE}");
     expect(workspace).not.toContain("createServiceRoleClient");
+  });
+
+  it("bounds vertical scroll and sticky headers remain for datatable scrollport", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.issm-datatable__scroll\s*\{[\s\S]*?overflow:\s*auto/);
+    expect(css).toMatch(/\.issm-datatable__table thead th\s*\{[\s\S]*?position:\s*sticky/);
   });
 });

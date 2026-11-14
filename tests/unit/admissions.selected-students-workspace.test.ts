@@ -13,7 +13,7 @@ describe("selected students workspace foundation", () => {
     const workspace = read("src/components/admissions/selected-students-workspace.tsx");
 
     expect(page).toContain("Selected Students");
-    expect(page).toContain("Track selected applicants awaiting admission confirmation.");
+    expect(page).not.toContain("Track selected applicants awaiting admission confirmation.");
     expect(page).toContain("listSelectedStudents");
     expect(page).toContain("AdmissionsSelectedStudentsWorkspace");
 

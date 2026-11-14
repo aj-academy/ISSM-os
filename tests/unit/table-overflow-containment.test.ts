@@ -52,11 +52,9 @@ describe("application-wide table overflow containment", () => {
     expect(css).not.toMatch(/^body\s*\{\s*overflow-x:\s*hidden/m);
   });
 
-  it("table workspace gives IssmDataTable the only H+V scrollport on desktop", () => {
+  it("keeps optional nested table-workspace H+V mode available without forcing Users into it", () => {
     const css = read("src/app/globals.css");
-    const workspace = read("src/components/super-admin/users-workspace.tsx");
     const gsaShell = read("src/components/layout/global-super-admin-page-shell.tsx");
-    expect(workspace).toContain('className="issm-table-workspace"');
     expect(gsaShell).toContain("issm-page-stack");
     expect(css).toContain(".issm-table-workspace");
     expect(css).toContain(".issm-page-stack");
@@ -69,15 +67,35 @@ describe("application-wide table overflow containment", () => {
       /\.issm-content:has\(\.issm-table-workspace\) > \.issm-page-stack/,
     );
     expect(css).toMatch(/\.issm-page-stack > \.issm-table-workspace/);
-    // 0% flex basis allocates remaining viewport height to the scrollport.
     expect(css).toMatch(
       /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?flex:\s*1 1 0%/,
     );
     expect(css).toMatch(
       /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?overflow:\s*auto/,
     );
+  });
+
+  it("Users / Access uses content-owned vertical scroll like Admissions Data", () => {
+    const css = read("src/app/globals.css");
+    const workspace = read("src/components/super-admin/users-workspace.tsx");
+    const table = read("src/components/datatable/issm-data-table.tsx");
+    expect(workspace).toContain('className="issm-users-directory"');
+    expect(workspace).not.toContain("issm-table-workspace");
+    expect(css).toContain(".issm-users-directory");
     expect(css).toMatch(
-      /\.issm-table-workspace \.issm-datatable__scroll\s*\{[\s\S]*?max-height:\s*none/,
+      /\.issm-users-directory \.issm-datatable__scroll\s*\{[\s\S]*?max-height:\s*none/,
     );
+    const usersScrollRule = css.match(
+      /\.issm-users-directory \.issm-datatable__scroll\s*\{[^}]*\}/,
+    )?.[0];
+    expect(usersScrollRule).toBeTruthy();
+    const usersScrollDecls = usersScrollRule!.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(usersScrollDecls).toMatch(/overflow-x:\s*auto/);
+    // Must not pair overflow-x:auto with overflow-y:visible (computes to auto and traps wheel).
+    expect(usersScrollDecls).toMatch(/overflow-y:\s*clip/);
+    expect(usersScrollDecls).not.toMatch(/overflow-y:\s*visible/);
+    expect(table).toContain('closest(".issm-users-directory")');
+    expect(table).toContain("content.scrollTop = 0");
+    expect(table).toContain('addEventListener("wheel"');
   });
 });

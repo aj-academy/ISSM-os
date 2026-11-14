@@ -1,15 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, Globe, Mail, Pencil, Plus, Search } from "lucide-react";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
-import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { CompanyForm } from "@/components/placement/company-form";
 import {
   PlacementConfirmActionButton,
@@ -25,15 +22,11 @@ import {
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
-  PlacementTable,
+  PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,6 +51,7 @@ export function CompanyWorkspace({
   page,
   pageSize,
   search,
+  sort,
   status,
   configured,
   loadError,
@@ -68,6 +62,7 @@ export function CompanyWorkspace({
   page: number;
   pageSize: number;
   search: string;
+  sort: IssmDataTableSortState;
   status: string;
   configured: boolean;
   loadError?: string;
@@ -77,26 +72,89 @@ export function CompanyWorkspace({
   const [pending, startTransition] = useTransition();
   const [modal, setModal] = useState<{ mode: "create" } | { mode: "edit"; row: Row } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const statusFilterOptions = PLACEMENT_COMPANY_STATUSES.map((item) => ({
     value: item,
     label: PLACEMENT_COMPANY_STATUS_LABELS[item],
   }));
+  const columns = useMemo<IssmDataTableColumn<Row>[]>(
+    () => [
+      {
+        key: "company_name",
+        label: "Company",
+        getValue: (row) => String(row.company_name ?? ""),
+      },
+      {
+        key: "company_code",
+        label: "Code",
+        getValue: (row) => String(row.company_code ?? ""),
+      },
+      {
+        key: "industry",
+        label: "Industry",
+        getValue: (row) => (row.industry ? String(row.industry) : ""),
+      },
+      {
+        key: "status",
+        label: "Status",
+        getValue: (row) => String(row.status ?? ""),
+      },
+      {
+        key: "contact",
+        label: "Contact",
+        sortable: false,
+        getValue: (row) =>
+          [row.contact_person_email, row.contact_person_mobile, row.website].filter(Boolean).join(" "),
+      },
+      {
+        key: "actions",
+        label: "Actions",
+        sortable: false,
+        getValue: () => "",
+      },
+    ],
+    [],
+  );
 
-  function hrefFor(next: { page?: number; search?: string; status?: string }) {
+  function applyQuery(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+    status?: string;
+  }) {
     const params = new URLSearchParams();
-    params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
-    params.set("search", next.search ?? search);
-    params.set("status", next.status ?? status);
-    return `${basePath}?${params.toString()}`;
+    if (next.page > 1) params.set("page", String(next.page));
+    if (next.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(next.pageSize));
+    const term = next.search.trim();
+    if (term) params.set("search", term);
+    const nextStatus = next.status ?? status;
+    if (nextStatus && nextStatus !== "ACTIVE") params.set("status", nextStatus);
+    if (next.sort) {
+      params.set("sortKey", next.sort.key);
+      params.set("sortDirection", next.sort.direction);
+    }
+    const qs = params.toString();
+    startTransition(() => {
+      router.replace(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
+    });
   }
 
-  function navigate(next: { page?: number; search?: string; status?: string }) {
-    startTransition(() => {
-      router.push(hrefFor(next));
-    });
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () => applyQuery({ ...query, status });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
   }
 
   return (
@@ -137,14 +195,23 @@ export function CompanyWorkspace({
         />
         {notice ? <PlacementFeedback ok message={notice} /> : null}
         <PlacementToolbar>
-          <DataTableSearch
-            key={`company-search-${search}-${status}`}
-            value={search}
-            loading={pending}
-            label="Search companies"
-            placeholder="Search company name or code"
-            onChange={(value) => navigate({ page: 1, search: value, status })}
-          />
+          <label className="text-sm">
+            <span className="sr-only">Status</span>
+            <select
+              className={PLACEMENT_FILTER_SELECT}
+              value={status}
+              aria-label="Status"
+              onChange={(event) =>
+                applyQuery({ page: 1, pageSize, search, sort, status: event.target.value })
+              }
+            >
+              {statusFilterOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </PlacementToolbar>
 
         {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
@@ -174,28 +241,25 @@ export function CompanyWorkspace({
           />
         ) : null}
 
-        {rows.length > 0 ? (
-          <PlacementTable minWidth={720}>
-            <thead>
-              <tr className={PLACEMENT_TR_HEAD}>
-                <th className={PLACEMENT_TH}>Company</th>
-                <th className={PLACEMENT_TH}>Code</th>
-                <th className={PLACEMENT_TH}>Industry</th>
-                <th className={PLACEMENT_TH}>
-                  <TableHeaderFilter
-                    label="Status"
-                    value={status}
-                    options={statusFilterOptions}
-                    onChange={(value) => navigate({ page: 1, search, status: value })}
-                  />
-                </th>
-                <th className={PLACEMENT_TH}>Contact</th>
-                <th className={PLACEMENT_TH_LAST}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={String(row.id)} className={PLACEMENT_TR_BODY}>
+        {configured && !loadError && (rows.length > 0 || search || status !== "ACTIVE") ? (
+          <div className="issm-placements-directory">
+            <IssmDataTable
+              tableId="placement-companies"
+              mode="server"
+              rows={rows}
+              columns={columns}
+              getRowKey={(row) => String(row.id)}
+              serverTotal={total}
+              serverPage={page}
+              serverPageSize={pageSize}
+              serverSearch={search}
+              serverSort={sort}
+              onServerQueryChange={onServerQueryChange}
+              loading={pending}
+              emptyMessage="No matching companies"
+              tableClassName="min-w-[720px]"
+              renderRow={(row) => (
+                <>
                   <td className={PLACEMENT_TD}>
                     <Link
                       href={`${basePath}/${String(row.id)}`}
@@ -211,44 +275,50 @@ export function CompanyWorkspace({
                   <td className={PLACEMENT_TD}>
                     <PlacementCompanyStatusBadge status={String(row.status)} />
                   </td>
-                  <td className={PLACEMENT_TD}>
+                  <td
+                    className={PLACEMENT_TD}
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
                     <CompanyContactActions
                       mobile={row.contact_person_mobile ? String(row.contact_person_mobile) : null}
                       email={row.contact_person_email ? String(row.contact_person_email) : null}
                       website={row.website ? String(row.website) : null}
                     />
                   </td>
-                  <td className={PLACEMENT_TD_LAST}>
+                  <td
+                    className={PLACEMENT_TD_LAST}
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
                     <div className={PLACEMENT_ROW_ACTIONS_CELL}>
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-8 w-8 p-0"
+                        className={PLACEMENT_ROW_ACTION}
                         title="Edit"
                         aria-label={`Edit ${String(row.company_name ?? "company")}`}
-                        onClick={() => {
+                        data-record-id={String(row.id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
                           setNotice(null);
                           setModal({ mode: "edit", row });
                         }}
                       >
                         <Pencil className="h-4 w-4" aria-hidden />
                       </Button>
-                      <StatusButton id={String(row.id)} current={String(row.status)} />
+                      <StatusButton
+                        id={String(row.id)}
+                        name={placementReadableLabel(String(row.company_name ?? "company"))}
+                        current={String(row.status)}
+                      />
                     </div>
                   </td>
-                </tr>
-              ))}
-            </tbody>
-          </PlacementTable>
+                </>
+              )}
+            />
+          </div>
         ) : null}
-
-        <DataTablePagination
-          page={page}
-          totalPages={pageCount}
-          total={total}
-          pending={pending}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-        />
       </PlacementStaffSurface>
 
       {modal ? (
@@ -311,22 +381,22 @@ function CompanyFormModal({
   );
 }
 
-function StatusButton({ id, current }: { id: string; current: string }) {
+function StatusButton({ id, name, current }: { id: string; name: string; current: string }) {
   if (current === "ACTIVE") {
     return (
-      <PlacementMoreMenu label="More company actions">
-        <PlacementConfirmActionButton
-          label="Deactivate"
-          title="Deactivate company"
-          message="Deactivate this company? History will be kept and the company can be reactivated later."
-          fields={{ id, status: "INACTIVE" }}
-          action={setPlacementCompanyStatusAction}
-          submitLabel="Deactivate"
-          destructive
-          triggerVariant="ghost"
-          triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
-        />
-      </PlacementMoreMenu>
+      <PlacementConfirmActionButton
+        label={`Deactivate ${name}`}
+        triggerContent="Deactivate"
+        title="Deactivate company"
+        message={`Deactivate ${name}? Drives, offers, and history stay on record. The company can be reactivated later.`}
+        fields={{ id, status: "INACTIVE" }}
+        recordId={id}
+        action={setPlacementCompanyStatusAction}
+        submitLabel="Deactivate"
+        destructive
+        triggerVariant="ghost"
+        triggerClassName={`${PLACEMENT_ROW_ACTION} text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/10`}
+      />
     );
   }
   return <ActivateButton id={id} />;
@@ -428,9 +498,11 @@ function CompanyContactActions({
 function companyDefaults(row: Row | null) {
   if (!row) return undefined;
   return {
+    companyCode: String(row.company_code ?? ""),
     companyName: String(row.company_name ?? ""),
     industry: String(row.industry ?? ""),
     website: String(row.website ?? ""),
+    companyAddress: String(row.company_address ?? ""),
     status: String(row.status ?? "ACTIVE"),
     contactPersonName: String(row.contact_person_name ?? ""),
     contactPersonRole: String(row.contact_person_role ?? ""),

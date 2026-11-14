@@ -364,6 +364,105 @@ describe("Excel/CSV â†’ common intake â†’ CRM lead (end to end with fa
   });
 });
 
+describe("assignment privilege failures do not unwind a created lead", () => {
+  it("keeps CREATED when resolveAssignee throws (e.g. missing staff membership SELECT)", async () => {
+    const base = createHarness();
+    let createdLeadId: string | null = null;
+    const engine = createAdmissionIntakeEngine({
+      store: base.store,
+      leads: {
+        async resolveProgramme() {
+          return { ok: true as const, programmeId: "prog-1", offeringId: null };
+        },
+        async resolveAndCreateLead(input) {
+          const lead = {
+            id: "lead-assign-fail-1",
+            institution_id: input.institutionId,
+            mobile: input.mobile,
+            email: input.email,
+            external_provider: input.externalProvider,
+            external_lead_id: input.externalLeadId,
+            external_form_or_campaign: input.formOrCampaign ?? null,
+            source: input.source ?? "WEBSITE",
+            assigned_to_user_id: null as string | null,
+            programme_id: input.programmeId,
+            admission_program_offering_id: input.offeringId,
+          };
+          base.leads.push(lead);
+          createdLeadId = lead.id;
+          return { outcome: "CREATED" as const, lead };
+        },
+        async getLead(institutionId, leadId) {
+          return base.leads.find((l) => l.id === leadId && l.institution_id === institutionId) ?? null;
+        },
+      },
+      assignment: {
+        async resolveAssignee() {
+          throw new Error("permission denied for table admissions_staff_memberships");
+        },
+        async assignOnce() {
+          throw new Error("should not assign");
+        },
+      },
+      effects: {
+        async bumpCounters() {},
+        async recordTimeline() {},
+        warn(message) {
+          base.warnings.push(message);
+        },
+      },
+    });
+
+    const result = await engine.process(
+      payload({ provider: "WEBSITE_API", idempotencyKey: "website:ISSM-WEB-QA-assign-fail" }),
+    );
+    expect(result.result).toBe("CREATED");
+    expect(createdLeadId).toBe("lead-assign-fail-1");
+    expect(result.assignedToUserId ?? null).toBeNull();
+    expect(base.leads).toHaveLength(1);
+    expect(base.leads[0]?.assigned_to_user_id).toBeNull();
+    expect(base.warnings.some((w) => /assignment failed/i.test(w))).toBe(true);
+  });
+
+  it("records LEAD_CREATED_FROM_INTEGRATION and LEAD_ASSIGNED when assignment succeeds", async () => {
+    const h = createHarness();
+    const result = await h.engine.process(
+      payload({ provider: "WEBSITE_API", idempotencyKey: "website:assign-timeline-ok" }),
+    );
+    expect(result.result).toBe("CREATED");
+    expect(result.assignedToUserId).toBeTruthy();
+    expect(h.timeline.map((t) => t.eventType)).toEqual([
+      "LEAD_CREATED_FROM_INTEGRATION",
+      "LEAD_ASSIGNED",
+    ]);
+  });
+
+  it("keeps CREATED and skips LEAD_ASSIGNED timeline when forceUnassigned", async () => {
+    const h = createHarness();
+    const result = await h.engine.process(
+      payload({
+        provider: "WEBSITE_API",
+        idempotencyKey: "website:force-unassigned",
+        forceUnassigned: true,
+      }),
+    );
+    expect(result.result).toBe("CREATED");
+    expect(result.assignedToUserId ?? null).toBeNull();
+    expect(h.timeline.map((t) => t.eventType)).toEqual(["LEAD_CREATED_FROM_INTEGRATION"]);
+  });
+
+  it("keeps CREATED when timeline write throws after lead create", async () => {
+    const h = createHarness();
+    h.faults.timelineFailures = 2;
+    const result = await h.engine.process(
+      payload({ provider: "WEBSITE_API", idempotencyKey: "website:timeline-fail" }),
+    );
+    expect(result.result).toBe("CREATED");
+    expect(h.leads).toHaveLength(1);
+    expect(h.warnings.some((w) => /timeline/i.test(w))).toBe(true);
+  });
+});
+
 describe("retry policy classification", () => {
   it("classifies HTTP failures", () => {
     expect(classifyMetaGraphFailure(500, null).result).toBe("PROVIDER_ERROR");

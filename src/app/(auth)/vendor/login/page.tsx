@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { VendorLoginForm } from "@/components/vendor-portal/vendor-login-form";
@@ -16,10 +17,12 @@ export default function VendorLoginPage() {
         <p className="issm-login-sub mb-6 mt-2 text-xs text-[var(--issm-muted)]">
           Sign in to submit and track admissions leads for your organisation.
         </p>
-        <VendorLoginForm />
+        <Suspense fallback={null}>
+          <VendorLoginForm />
+        </Suspense>
         <p className="issm-login-credit mt-5 text-[10px] text-[#98a2b3]">
           <Link href="/" className="font-extrabold text-[var(--issm-brand-dark)] no-underline hover:underline">
-            Back to Module Selection
+            Back to home
           </Link>
         </p>
       </div>

@@ -139,12 +139,15 @@ export function CoordinatorAttendanceWorkspace({
               </p>
             ) : (
               <div className="academic-table-wrap scrollbar-hidden">
-                <table className="academic-table min-w-[720px]">
+                <table className="academic-table min-w-[860px]">
                   <thead>
                     <tr>
                       <th>Programme</th>
                       <th>Section</th>
                       <th>Subject / Slot</th>
+                      <th>Present</th>
+                      <th>Absent</th>
+                      <th>OD</th>
                       <th>Status</th>
                     </tr>
                   </thead>
@@ -161,6 +164,9 @@ export function CoordinatorAttendanceWorkspace({
                                 ? "Morning"
                                 : "—")}
                         </td>
+                        <td>{row.sessionId ? row.presentCount : "—"}</td>
+                        <td>{row.sessionId ? row.absentCount : "—"}</td>
+                        <td>{row.sessionId ? row.odCount : "—"}</td>
                         <td>{row.displayStatus}</td>
                       </tr>
                     ))}

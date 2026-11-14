@@ -108,7 +108,12 @@ describe("admissions lead delete archive", () => {
 
   it("excludes archived leads from operational work queues and KPIs", () => {
     expect(followups).toContain('.is("admission_leads.deleted_at", null)');
-    expect(tasks).toContain("lead_id.is.null,admission_leads.deleted_at.is.null");
+    // CRM task work-queue must keep lead-less tasks and drop archived leads without
+    // the invalid PostgREST mix `lead_id.is.null,admission_leads.deleted_at.is.null`.
+    expect(tasks).not.toMatch(/\.or\(\s*["']lead_id\.is\.null,admission_leads\.deleted_at\.is\.null["']\s*\)/);
+    expect(tasks).toContain("isWorkQueueTaskLeadVisible");
+    expect(tasks).toContain('.is("admission_leads.deleted_at", null)');
+    expect(tasks).toContain('.is("lead_id", null)');
     expect(calls).toContain('.is("admission_leads.deleted_at", null)');
     expect(workQueue).toContain('.is("deleted_at", null)');
     expect(reporting).toContain('.is("deleted_at", null)');

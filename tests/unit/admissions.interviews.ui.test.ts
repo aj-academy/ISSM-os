@@ -40,6 +40,12 @@ describe("admissions interview UI contracts", () => {
     expect(interviewsPage).toContain("InterviewsWorkspace");
     expect(interviewsPage).toContain("listInterviews");
     expect(workspace).toContain("Interviews");
+    expect(workspace).toContain("Interviewer");
+    expect(workspace).toContain("Round");
+    expect(workspace).toContain(">Date<");
+    expect(workspace).toContain(">Time<");
+    expect(workspace).toContain('role="tablist"');
+    expect(workspace).toContain("cards=");
     expect(detailWorkspace).toContain("Finalize interview");
     expect(detailWorkspace).toContain("Submit evaluation");
   });

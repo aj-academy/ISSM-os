@@ -7,11 +7,7 @@ import {
   Card,
   CardContent,
 } from "@/components/ui/card";
-import {
-  ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS,
-  ADMISSION_INTERVIEW_TYPE_LABELS,
-  type AdmissionInterview,
-} from "@/types/admissions";
+import { type AdmissionInterview } from "@/types/admissions";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
@@ -24,17 +20,33 @@ import {
 } from "@/components/admissions/ui";
 import { OPERATIONAL_QUEUE_UNIVERSITY_UNSET } from "@/lib/admissions/operational-queue";
 
-function formatDateTime(value: string | null) {
+function formatDate(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
+  return date.toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
+  });
+}
+
+function formatTime(value: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString(undefined, {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function interviewerLabel(interview: AdmissionInterview) {
+  const names = interview.interviewer_names?.filter(Boolean) ?? [];
+  if (names.length === 0) return "—";
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return names.join(", ");
+  return `${names[0]} +${names.length - 1}`;
 }
 
 export function InterviewsWorkspace({
@@ -74,12 +86,16 @@ export function InterviewsWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--issm-muted)]">{roleLabel}</p>
-        <AdmissionsFilterBar>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-[var(--issm-muted)]">{roleLabel}</p>
+        <AdmissionsFilterBar className="gap-2">
           {universities ? (
-            <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1">
+            <AdmissionsField
+              id="awardingUniversityId"
+              label="University"
+              className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1"
+            >
               <select
                 id="awardingUniversityId"
                 className={admissionsControlClassName}
@@ -96,23 +112,34 @@ export function InterviewsWorkspace({
               </select>
             </AdmissionsField>
           ) : null}
-          {(
-            [
-              ["all", "All"],
-              ["mine", "Mine"],
-              ["upcoming", "Upcoming"],
-            ] as const
-          ).map(([value, label]) => (
-            <Button
-              key={value}
-              type="button"
-              size="sm"
-              variant={filter === value ? "default" : "outline"}
-              onClick={() => setFilter(value)}
-            >
-              {label}
-            </Button>
-          ))}
+          <div
+            className="inline-flex w-full min-w-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-0.5 sm:w-auto"
+            role="tablist"
+            aria-label="Interview filters"
+          >
+            {(
+              [
+                ["all", "All"],
+                ["mine", "Mine"],
+                ["upcoming", "Upcoming"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={filter === value}
+                className={`min-h-9 flex-1 rounded-md px-3 text-xs font-semibold transition sm:flex-none ${
+                  filter === value
+                    ? "bg-[var(--issm-navy)] text-white shadow-sm"
+                    : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]"
+                }`}
+                onClick={() => setFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </AdmissionsFilterBar>
       </div>
 
@@ -130,16 +157,7 @@ export function InterviewsWorkspace({
         </p>
       ) : null}
 
-      <AdmissionsSectionCard
-        title="Interviews"
-        description={
-          filter === "mine"
-            ? "Interviews where you are an assigned panel member."
-            : filter === "upcoming"
-              ? "Scheduled and in-progress interviews."
-              : "All interviews for this institution."
-        }
-      >
+      <AdmissionsSectionCard title="Interviews">
         {interviews.length === 0 ? (
           <AdmissionsEmptyState
             title="No interviews match this filter"
@@ -148,45 +166,59 @@ export function InterviewsWorkspace({
         ) : (
           <AdmissionsDataTable
             cards={interviews.map((interview) => (
-              <li key={interview.id} className="min-w-0 rounded-lg border border-[var(--issm-line)] bg-white p-3">
-                <p className="m-0 text-sm font-semibold">{interview.applicant_name || "Applicant"}</p>
-                <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
-                  {interview.application_number ?? "—"}
-                </p>
-                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                  <div>
-                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Round</dt>
-                    <dd className="m-0">{interview.round_name ?? "—"}</dd>
+              <li
+                key={interview.id}
+                className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
+                      {interview.applicant_name || "Applicant"}
+                    </p>
+                    <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
+                      {interview.application_number ?? "—"}
+                    </p>
                   </div>
-                  <div>
-                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Type</dt>
-                    <dd className="m-0">
-                      {interview.interview_type
-                        ? ADMISSION_INTERVIEW_TYPE_LABELS[interview.interview_type]
-                        : "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">When</dt>
-                    <dd className="m-0">{formatDateTime(interview.scheduled_at)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Score</dt>
-                    <dd className="m-0">{interview.final_score ?? "—"}</dd>
-                  </div>
-                </dl>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <AdmissionsStatusBadge
                     domain="interview"
                     value={interview.status}
                     tone={toneForInterviewStatus(interview.status)}
                   />
-                  <span className="text-xs text-[var(--issm-muted)]">
-                    {interview.final_recommendation
-                      ? ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS[interview.final_recommendation]
-                      : "No recommendation"}
-                  </span>
                 </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div className="min-w-0">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                      Interviewer
+                    </dt>
+                    <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">
+                      {interviewerLabel(interview)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                      Round
+                    </dt>
+                    <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">
+                      {interview.round_name ?? "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                      Date
+                    </dt>
+                    <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
+                      {formatDate(interview.scheduled_at)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                      Time
+                    </dt>
+                    <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
+                      {formatTime(interview.scheduled_at)}
+                    </dd>
+                  </div>
+                </dl>
                 <Button asChild size="sm" variant="outline" className="mt-3 h-11">
                   <Link href={`/admissions/interviews/${interview.id}`}>Open</Link>
                 </Button>
@@ -197,12 +229,11 @@ export function InterviewsWorkspace({
               <tr>
                 <th className="px-2 py-2 font-semibold">Applicant</th>
                 <th className="px-2 py-2 font-semibold">Application No.</th>
+                <th className="px-2 py-2 font-semibold">Interviewer</th>
                 <th className="px-2 py-2 font-semibold">Round</th>
-                <th className="px-2 py-2 font-semibold">Interview Type</th>
-                <th className="px-2 py-2 font-semibold">Date/Time</th>
+                <th className="px-2 py-2 font-semibold">Date</th>
+                <th className="px-2 py-2 font-semibold">Time</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
-                <th className="px-2 py-2 font-semibold">Score</th>
-                <th className="px-2 py-2 font-semibold">Recommendation</th>
                 <th className="px-2 py-2 font-semibold">Action</th>
               </tr>
             </thead>
@@ -215,29 +246,16 @@ export function InterviewsWorkspace({
                   <td className="px-2 py-3 font-mono text-xs">
                     {interview.application_number ?? "—"}
                   </td>
+                  <td className="px-2 py-3">{interviewerLabel(interview)}</td>
                   <td className="px-2 py-3">{interview.round_name ?? "—"}</td>
-                  <td className="px-2 py-3">
-                    {interview.interview_type
-                      ? ADMISSION_INTERVIEW_TYPE_LABELS[interview.interview_type]
-                      : "—"}
-                  </td>
-                  <td className="px-2 py-3">{formatDateTime(interview.scheduled_at)}</td>
+                  <td className="px-2 py-3">{formatDate(interview.scheduled_at)}</td>
+                  <td className="px-2 py-3">{formatTime(interview.scheduled_at)}</td>
                   <td className="px-2 py-3">
                     <AdmissionsStatusBadge
                       domain="interview"
                       value={interview.status}
                       tone={toneForInterviewStatus(interview.status)}
                     />
-                  </td>
-                  <td className="px-2 py-3">
-                    {interview.final_score ?? "—"}
-                  </td>
-                  <td className="px-2 py-3">
-                    {interview.final_recommendation
-                      ? ADMISSION_INTERVIEW_FINAL_RECOMMENDATION_LABELS[
-                          interview.final_recommendation
-                        ]
-                      : "—"}
                   </td>
                   <td className="px-2 py-3">
                     <Button asChild size="sm" variant="outline">

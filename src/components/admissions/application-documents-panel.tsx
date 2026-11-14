@@ -174,10 +174,6 @@ export function ApplicationDocumentsPanel({
           >
             <input type="hidden" name="applicationId" value={applicationId} />
             <p className="m-0 text-sm font-semibold">Request missing documents</p>
-            <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
-              Queues the Documents Required email to the applicant (no mail client). The email
-              lists the required documents still missing when it is sent.
-            </p>
             <ul className="mt-2 space-y-1">
               {requestable.map((item) => (
                 <li key={`request-${item.document_type_id}`}>
@@ -205,7 +201,7 @@ export function ApplicationDocumentsPanel({
         {items.length === 0 ? (
           <AdmissionsEmptyState
             title="No documents required"
-            description="This programme offering has no required documents. Document review does not block the journey. Requirements can be added in Admissions Setup for later applications."
+            description="No document checklist configured for this offering."
             className="py-5"
           />
         ) : null}

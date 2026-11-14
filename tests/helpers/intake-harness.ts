@@ -33,6 +33,7 @@ export type FakeLead = {
   email: string | null;
   external_provider: string | null;
   external_lead_id: string | null;
+  external_form_or_campaign: string | null;
   source: string;
   assigned_to_user_id: string | null;
   programme_id: string | null;
@@ -160,6 +161,16 @@ export function createIntakeHarness(options: { now?: () => Date } = {}) {
         (r) => r.institution_id === institutionId && r.lead_id === leadId && r.result === "CREATED",
       );
     },
+    async enrichReceiptAttribution(institutionId, eventId, patch, fence) {
+      const e = receipts.get(eventId);
+      if (!e || e.institution_id !== institutionId) return false;
+      if (e.result !== fence.result || e.attempt_number !== fence.attemptNumber) return false;
+      e.receipt_ref = { ...(e.receipt_ref ?? {}), ...(patch.receiptRef ?? {}) };
+      if (patch.formOrCampaign !== undefined && patch.formOrCampaign !== null && patch.formOrCampaign !== "") {
+        e.form_or_campaign = patch.formOrCampaign;
+      }
+      return true;
+    },
   };
 
   /** Mirrors the institution-scoped dedupe of resolve_and_create_lead. */
@@ -196,6 +207,7 @@ export function createIntakeHarness(options: { now?: () => Date } = {}) {
       email: input.email,
       external_provider: input.externalLeadId ? input.externalProvider : null,
       external_lead_id: input.externalLeadId,
+      external_form_or_campaign: input.formOrCampaign,
       source: input.source,
       assigned_to_user_id: null,
       programme_id: input.programmeId,

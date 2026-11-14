@@ -13,13 +13,14 @@ function read(file: string) {
 }
 
 describe("E3 Teaching Assignments", () => {
-  it("renames navigation and page headings to Teaching Assignments", () => {
+  it("keeps Teaching Assignments workspace labels under Academic Scheduling nav", () => {
     const adminLinks = read("src/lib/navigation/academics-admin-links.ts");
     const coordinatorLinks = read("src/components/layout/app-nav-links.ts");
     const workspace = read("src/components/academic-mapping/teaching-assignments-workspace.tsx");
-    expect(adminLinks).toContain('label: "Teaching Assignments"');
-    expect(coordinatorLinks).toContain('label: "Teaching Assignments"');
+    expect(adminLinks).toContain('label: "Timetable"');
+    expect(coordinatorLinks).toContain('label: "Timetable"');
     expect(workspace).toContain("Teaching Assignments");
+    expect(workspace).toContain("Subject & faculty allocation");
     expect(adminLinks).not.toContain('label: "Faculty Mapping"');
   });
 
@@ -46,7 +47,10 @@ describe("E3 Teaching Assignments", () => {
     expect(assignments).toContain("createFacultyAssignment");
     expect(assignments).toContain("endFacultyAssignment");
     expect(assignments).toContain("section_class_teacher_assignments");
-    expect(dialog).toContain("assignSectionClassTeacherAction");
+    expect(read("src/components/academic/section-class-teacher-panel.tsx")).toContain(
+      "assignSectionClassTeacherAction",
+    );
+    expect(actions).toContain("assignSectionClassTeacherAction");
     expect(dialog).toContain("Class Teacher");
     expect(form).toContain("academicYearId");
     expect(actions).toContain("/academics/admin/mappings");
@@ -76,7 +80,8 @@ describe("E3 Teaching Assignments", () => {
     const assignments = read("src/server/services/academic-mapping/assignments.ts");
     expect(assignments).not.toContain("teaching_assignments");
     expect(assignments).not.toContain("end_section_class_teacher");
-    const dialog = read("src/components/academic-mapping/mapping-create-dialog.tsx");
-    expect(dialog).toContain("Ending without a replacement is not supported");
+    const panel = read("src/components/academic/section-class-teacher-panel.tsx");
+    expect(panel).toContain("A change closes the current row and inserts a new one.");
+    expect(panel).not.toContain("end_section_class_teacher");
   });
 });

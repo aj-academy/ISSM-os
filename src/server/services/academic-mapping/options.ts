@@ -3,6 +3,8 @@ import "server-only";
 import { isProvenDummyProgrammeCode } from "@/lib/academic/client-programmes";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { SCHEDULING_READ_PAGE_CAP, shouldContinueBoundedRead } from "@/lib/academic-scheduling";
+import { MAX_PAGE_SIZE } from "@/lib/pagination";
 import { requireMappingManager } from "@/server/authz/academic-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listFacultyMappingOptions } from "@/server/services/academic-mapping/faculty-selector";
@@ -98,6 +100,51 @@ export async function listAcademicSelectOptions() {
       label: `${row.employeeId} — ${row.fullName}`,
     })) as MasterOption[],
   };
+}
+
+const SUBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Subjects for one programme and semester, including programme-wide subjects. Bounded pages. */
+export async function listSubjectsForSchedulingClass(programmeId: string, semesterId: string) {
+  if (!isPublicSupabaseConfigured() || !SUBJECT_ID.test(programmeId) || !SUBJECT_ID.test(semesterId)) {
+    return { subjects: [] as Array<{ id: string; label: string; programmeId: string; semesterId: string | null }>, truncated: false };
+  }
+  const session = await requireMappingManager();
+  const supabase = await createAuthenticatedServerClient();
+  const subjects: Array<{ id: string; label: string; programmeId: string; semesterId: string | null }> = [];
+  let truncated = false;
+  for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
+    const from = (page - 1) * MAX_PAGE_SIZE;
+    const { data, error } = await supabase
+      .from("subjects")
+      .select("id, name, code, programme_id, semester_id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("programme_id", programmeId)
+      .eq("status", "ACTIVE")
+      .or(`semester_id.eq.${semesterId},semester_id.is.null`)
+      .order("name", { ascending: true })
+      .range(from, from + MAX_PAGE_SIZE - 1);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    for (const row of data ?? []) {
+      subjects.push({
+        id: row.id,
+        label: `${row.code} — ${row.name}`,
+        programmeId: row.programme_id,
+        semesterId: row.semester_id,
+      });
+    }
+    const decision = shouldContinueBoundedRead({
+      page,
+      pageCap: SCHEDULING_READ_PAGE_CAP,
+      pageCount: data?.length ?? 0,
+      pageSize: MAX_PAGE_SIZE,
+      loaded: subjects.length,
+      total: null,
+    });
+    truncated = decision.truncated;
+    if (!decision.continue) break;
+  }
+  return { subjects, truncated };
 }
 
 function emptyOptions() {

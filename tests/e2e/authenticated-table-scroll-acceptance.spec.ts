@@ -220,7 +220,7 @@ test.describe("Authenticated table scroll acceptance (QA)", () => {
     await assertQaProject();
   });
 
-  test("GSA Users / Access — desktop + responsive", async ({ page }) => {
+  test("GSA Users / Access — content vertical scroll + responsive", async ({ page }) => {
     const gsa = envCred(
       ["DEV_GSA_EMAIL", "SECURITY_E2E_GSA_EMAIL"],
       ["DEV_GSA_PASSWORD", "SECURITY_E2E_GSA_PASSWORD"],
@@ -230,24 +230,75 @@ test.describe("Authenticated table scroll acceptance (QA)", () => {
     await globalSuperAdminLogin(page, gsa.email, gsa.password, "/super-admin/users");
     await expect(page).toHaveURL(/\/super-admin\/users/, { timeout: 90_000 });
     await waitForShell(page);
-    await expect(page.locator(".issm-table-workspace")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(".issm-users-directory")).toBeVisible({ timeout: 60_000 });
 
     for (const vp of DESKTOP) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await visit(page, "/super-admin/users");
       await waitForShell(page);
       await expect(page.locator(".issm-datatable__scroll")).toBeVisible({ timeout: 60_000 });
-      await assertDesktopTableWorkspace(page, { requireWorkspace: true });
 
-      // Filters / pagination remain reachable outside the scrollport.
-      const toolbar = page.locator(".issm-datatable__toolbar");
-      const footer = page.locator(".issm-datatable__footer");
-      if ((await toolbar.count()) > 0) await expect(toolbar.first()).toBeVisible();
-      if ((await footer.count()) > 0) await expect(footer.first()).toBeVisible();
+      const before = await probeScroll(page);
+      expect(before.hasShell).toBeTruthy();
+      expect(before.docOverflowX).toBeFalsy();
+      expect(before.docOverflowY).toBeFalsy();
+      expect(before.tableCanScrollY, "Users must not nest a vertical table scrollbar").toBeFalsy();
+      expect(before.contentOverflowY, "main content owns Users vertical scroll").toBeTruthy();
+
+      const sidebarBefore = before.sidebarTop;
+      const contentMoved = await page.evaluate(() => {
+        const content = document.querySelector(".issm-content") as HTMLElement | null;
+        if (!content) return { ok: false, top: 0 };
+        content.scrollTop = Math.min(480, Math.max(200, content.scrollHeight / 3));
+        return { ok: true, top: content.scrollTop };
+      });
+      expect(contentMoved.ok).toBeTruthy();
+      expect(contentMoved.top).toBeGreaterThan(0);
+
+      const mid = await probeScroll(page);
+      expect(mid.docOverflowX).toBeFalsy();
+      expect(mid.sidebarTop).toBe(sidebarBefore);
+      expect(mid.tableCanScrollY).toBeFalsy();
+
+      await page.evaluate(() => {
+        const content = document.querySelector(".issm-content") as HTMLElement | null;
+        if (content) content.scrollTop = content.scrollHeight;
+      });
+      const bottom = await page.evaluate(() => {
+        const footer = document.querySelector(".issm-datatable__footer") as HTMLElement | null;
+        const lastRow = document.querySelector(
+          '[data-testid="issm-datatable-row"]:last-child',
+        ) as HTMLElement | null;
+        return {
+          footerVisible:
+            footer != null &&
+            footer.getBoundingClientRect().top < window.innerHeight &&
+            footer.getBoundingClientRect().bottom > 0,
+          footerTop: footer ? footer.getBoundingClientRect().top : null,
+          lastRowBottom: lastRow ? lastRow.getBoundingClientRect().bottom : null,
+        };
+      });
+      expect(bottom.footerVisible).toBeTruthy();
+      if (bottom.footerTop != null && bottom.lastRowBottom != null) {
+        expect(bottom.footerTop + 1).toBeGreaterThanOrEqual(bottom.lastRowBottom);
+      }
+
+      const xMoved = await exerciseTableScroll(page);
+      expect(xMoved.ok).toBeTruthy();
+      if (xMoved.canX) expect(xMoved.scrollLeft).toBeGreaterThan(0);
+      expect(xMoved.canY).toBeFalsy();
+      expect(xMoved.sidebarTopAfter).toBe(xMoved.sidebarTopBefore);
+
+      const after = await probeScroll(page);
+      expect(after.docOverflowX).toBeFalsy();
+      expect(after.docOverflowY).toBeFalsy();
     }
 
-    // Collapsed crest remains proportioned and visible.
-    const collapse = page.locator(".issm-academics-sidebar-toggle, button[aria-label*='Collapse'], button[aria-label*='collapse']").first();
+    const collapse = page
+      .locator(
+        ".issm-academics-sidebar-toggle, button[aria-label*='Collapse'], button[aria-label*='collapse']",
+      )
+      .first();
     if (await collapse.isVisible().catch(() => false)) {
       await collapse.click();
       await page.waitForTimeout(400);

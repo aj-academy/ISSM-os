@@ -4,9 +4,18 @@ import type { ReactNode } from "react";
 import { Suspense, useEffect, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  X,
+} from "lucide-react";
 import { IssmLogo } from "@/components/shared/issm-logo";
 import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
+import { AdmissionsSidebar } from "@/components/admissions/nav/admissions-sidebar";
 import { AcademicsSidebarScrollRegion } from "@/components/layout/academics-sidebar-scroll";
 import { ModuleSwitcher } from "@/components/layout/module-switcher";
 import {
@@ -17,6 +26,7 @@ import { SignOutButton } from "@/components/layout/sign-out-button";
 import { CampusSelector, CampusViewingBadge } from "@/components/layout/campus-selector";
 import { prominentCampusName } from "@/lib/campus/view-context";
 import type { CampusView } from "@/lib/campus/view-context";
+import { formatInstitutionDisplayLabel } from "@/lib/admissions/institution-display";
 import type { OsModule } from "@/lib/modules/catalog";
 import type { NavLink } from "@/lib/navigation/types";
 
@@ -41,6 +51,7 @@ function AdmissionsTopbarSearch() {
 
 function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }) {
   const [query, setQuery] = useState(initialQuery);
+  const [mobileOpen, setMobileOpen] = useState(Boolean(initialQuery.trim()));
   const router = useRouter();
 
   function onAdmissionsSearch(raw: string) {
@@ -64,35 +75,64 @@ function AdmissionsTopbarSearchFields({ initialQuery }: { initialQuery: string }
   }
 
   return (
-    <form
-      className="flex min-w-0 max-w-[min(100%,16rem)] flex-1 items-center gap-1 sm:max-w-none sm:flex-none"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const formData = new FormData(event.currentTarget);
-        const next = String(formData.get("q") ?? query);
-        setQuery(next);
-        onAdmissionsSearch(next);
-      }}
-    >
-      <label htmlFor="issm-admissions-search" className="sr-only">
-        Search leads, applications, offers, admissions
-      </label>
-      <input
-        id="issm-admissions-search"
-        name="q"
-        type="search"
-        placeholder="Lead / App / Name / Mobile"
-        className="h-8 w-full min-w-0 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] text-[var(--issm-ink)] outline-none focus:border-[var(--issm-brand)] sm:w-40 md:w-48"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      <button
-        type="submit"
-        className="h-8 shrink-0 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] font-bold text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
+    <div className="issm-adm-search flex min-w-0 shrink-0 items-center justify-end gap-1">
+      {!mobileOpen ? (
+        <button
+          type="button"
+          className="issm-adm-search-toggle issm-adm-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded border border-[var(--issm-line)] bg-white text-[var(--issm-navy)] hover:border-[var(--issm-brand)] sm:hidden"
+          aria-expanded={false}
+          aria-controls="issm-admissions-search-panel"
+          aria-label="Open search"
+          onClick={() => setMobileOpen(true)}
+        >
+          <Search className="h-4 w-4" aria-hidden />
+        </button>
+      ) : null}
+      <form
+        id="issm-admissions-search-panel"
+        className={
+          mobileOpen
+            ? "flex min-w-0 w-full max-w-none flex-1 items-center gap-1 sm:w-auto sm:flex-none"
+            : "hidden min-w-0 items-center gap-1 sm:flex sm:flex-none"
+        }
+        onSubmit={(event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          const next = String(formData.get("q") ?? query);
+          setQuery(next);
+          onAdmissionsSearch(next);
+        }}
       >
-        Search
-      </button>
-    </form>
+        <label htmlFor="issm-admissions-search" className="sr-only">
+          Search leads, applications, offers, admissions
+        </label>
+        <input
+          id="issm-admissions-search"
+          name="q"
+          type="search"
+          placeholder="Lead / App / Name / Mobile"
+          className="h-9 w-full min-w-0 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] text-[var(--issm-ink)] outline-none focus:border-[var(--issm-brand)] sm:h-8 sm:w-40 md:w-48"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button
+          type="submit"
+          className="issm-adm-focus-ring h-9 shrink-0 rounded border border-[var(--issm-line)] bg-white px-2 text-[11px] font-bold text-[var(--issm-navy)] hover:border-[var(--issm-brand)] sm:h-8"
+        >
+          Search
+        </button>
+        {mobileOpen ? (
+          <button
+            type="button"
+            className="issm-adm-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded border border-[var(--issm-line)] bg-white text-[var(--issm-navy)] hover:border-[var(--issm-brand)] sm:hidden"
+            aria-label="Close search"
+            onClick={() => setMobileOpen(false)}
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        ) : null}
+      </form>
+    </div>
   );
 }
 
@@ -433,11 +473,10 @@ function IssmAppShellInner({
     </button>
   );
 
-  const institutionText = resolvedInstitutionLabel
-    ? resolvedInstitutionShortName
-      ? `${resolvedInstitutionLabel} (${resolvedInstitutionShortName})`
-      : resolvedInstitutionLabel
-    : null;
+  const institutionText = formatInstitutionDisplayLabel(
+    resolvedInstitutionLabel,
+    resolvedInstitutionShortName,
+  );
 
   const shellClass = academicsShell
     ? "issm-shell issm-shell-academics scrollbar-hidden"
@@ -484,7 +523,7 @@ function IssmAppShellInner({
         <button
           type="button"
           className="issm-nav-backdrop"
-          aria-label="Close navigation"
+          aria-label="Dismiss navigation overlay"
           onClick={closeNav}
         />
       ) : null}
@@ -493,7 +532,7 @@ function IssmAppShellInner({
         {admissionsShell ? (
           <button
             type="button"
-            className="issm-sidebar-collapse"
+            className="issm-sidebar-collapse issm-adm-shell-collapse"
             onClick={toggleSidebarCollapsed}
             aria-pressed={effectiveCollapsed}
             aria-label={effectiveCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -549,6 +588,27 @@ function IssmAppShellInner({
               />
             </Suspense>
           </AcademicsSidebarScrollRegion>
+        ) : admissionsShell ? (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <Suspense fallback={null}>
+              <AdmissionsSidebar
+                embedded
+                links={sidebarLinks}
+                current={sidebarCurrent}
+                userName={userName}
+                roleLabel={roleLabel}
+                institutionLabel={resolvedInstitutionLabel}
+                institutionShortName={resolvedInstitutionShortName}
+                previewCollapsed={effectiveCollapsed && !drawerExpanded}
+                onNavigate={closeNav}
+                footer={
+                  <div className="mt-2">
+                    <SignOutButton compact={effectiveCollapsed && !drawerExpanded} />
+                  </div>
+                }
+              />
+            </Suspense>
+          </div>
         ) : (
           <div
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-hidden"
@@ -558,38 +618,31 @@ function IssmAppShellInner({
               <IssmSidebarNav
                 links={sidebarLinks}
                 current={sidebarCurrent}
-                collapsed={placementsNavCollapsed || (effectiveCollapsed && !drawerExpanded)}
-                accordionGroups={admissionsShell || placementsShell}
-                exclusiveGroups={admissionsShell}
+                collapsed={placementsNavCollapsed}
+                accordionGroups={placementsShell}
                 onNavigate={closeNav}
               />
             </Suspense>
           </div>
         )}
-        <div className="issm-side-user">
-          {!drawerExpanded && (placementsCollapsed || academicsCollapsed) ? null : effectiveCollapsed &&
-            !drawerExpanded ? (
-            <b className="text-[10px]" title={`${userName} · ${roleLabel}`}>
-              {userName.slice(0, 1).toUpperCase()}
-            </b>
-          ) : (
-            <>
-              <b className="block truncate text-[11px]">{userName}</b>
-              <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
-              {institutionText ? (
-                <small className="mb-2 block truncate text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
-              ) : null}
-            </>
-          )}
-          {academicAdminChrome || admissionsShell ? (
-            <SignOutButton
-              compact={
-                (!drawerExpanded && (placementsCollapsed || academicsCollapsed)) ||
-                (admissionsShell && effectiveCollapsed && !drawerExpanded)
-              }
-            />
-          ) : null}
-        </div>
+        {admissionsShell ? null : (
+          <div className="issm-side-user">
+            {!drawerExpanded && (placementsCollapsed || academicsCollapsed) ? null : (
+              <>
+                <b className="block truncate text-[11px]">{userName}</b>
+                <small className="mb-1 block truncate text-[9px] text-[var(--issm-muted)]">{roleLabel}</small>
+                {institutionText ? (
+                  <small className="mb-2 block truncate text-[9px] text-[var(--issm-muted)]">{institutionText}</small>
+                ) : null}
+              </>
+            )}
+            {academicAdminChrome ? (
+              <SignOutButton
+                compact={!drawerExpanded && (placementsCollapsed || academicsCollapsed)}
+              />
+            ) : null}
+          </div>
+        )}
       </aside>
       <div className="issm-main min-w-0">
         {academicAdminChrome && showCampusViewingBadge && indicatorName ? (
@@ -620,27 +673,34 @@ function IssmAppShellInner({
         ) : null}
         {academicAdminChrome ? null : (
           <header className="issm-topbar">
-            <div className="flex min-w-0 flex-1 items-start gap-2">
+            <div className="issm-topbar-primary flex min-w-0 flex-1 items-center gap-2">
               {navToggleButton}
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 overflow-hidden">
                 {resolvedBreadcrumbs && resolvedBreadcrumbs.length > 0 ? (
-                  <nav aria-label="Breadcrumb" className="issm-breadcrumb mb-0.5">
-                    <ol className="m-0 flex list-none flex-wrap items-center gap-1 p-0 text-[10px] text-[var(--issm-muted)]">
+                  <nav aria-label="Breadcrumb" className="issm-breadcrumb mb-0.5 min-w-0">
+                    <ol className="m-0 flex list-none flex-nowrap items-center gap-1 overflow-x-auto p-0 text-[10px] text-[var(--issm-muted)] scrollbar-hidden">
                       {resolvedBreadcrumbs.map((crumb, index) => {
                         const last = index === resolvedBreadcrumbs.length - 1;
                         return (
-                          <li key={`${crumb.label}-${index}`} className="flex items-center gap-1">
+                          <li
+                            key={`${crumb.label}-${index}`}
+                            className="flex shrink-0 items-center gap-1"
+                          >
                             {index > 0 ? <span aria-hidden>/</span> : null}
                             {crumb.href && !last ? (
                               <Link
                                 href={crumb.href}
-                                className="font-semibold text-[var(--issm-navy)] no-underline hover:underline"
+                                className="max-w-[10rem] truncate font-semibold text-[var(--issm-navy)] no-underline hover:underline"
                               >
                                 {crumb.label}
                               </Link>
                             ) : (
                               <span
-                                className={last ? "font-semibold text-[var(--issm-ink)]" : undefined}
+                                className={
+                                  last
+                                    ? "max-w-[12rem] truncate font-semibold text-[var(--issm-ink)]"
+                                    : "max-w-[10rem] truncate"
+                                }
                               >
                                 {crumb.label}
                               </span>
@@ -651,13 +711,17 @@ function IssmAppShellInner({
                     </ol>
                   </nav>
                 ) : null}
-                <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">{resolvedTitle}</p>
+                <p className="m-0 truncate text-base font-bold text-[var(--issm-ink)]">
+                  {resolvedTitle}
+                </p>
                 {resolvedSubtitle ? (
-                  <small className="text-[10px] text-[var(--issm-muted)]">{resolvedSubtitle}</small>
+                  <small className="block truncate text-[10px] text-[var(--issm-muted)]">
+                    {resolvedSubtitle}
+                  </small>
                 ) : null}
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="issm-topbar-actions flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-2">
               {showCampusViewingBadge && indicatorName ? (
                 <CampusViewingBadge name={indicatorName} />
               ) : null}
@@ -667,17 +731,9 @@ function IssmAppShellInner({
                 </Suspense>
               ) : null}
               {admissionsShell && pathname === "/admissions/dashboard" ? null : (
-                <>
-                  <Link
-                    href="/"
-                    className="hidden text-[11px] font-bold text-[var(--issm-brand-dark)] hover:underline sm:inline"
-                  >
-                    Modules
-                  </Link>
-                  <div className="hidden md:block">
-                    <ModuleSwitcher modules={modules} current={module} />
-                  </div>
-                </>
+                <div className="hidden shrink-0 md:block">
+                  <ModuleSwitcher modules={modules} current={module} />
+                </div>
               )}
               {headerExtras}
               {!admissionsShell ? (
@@ -690,6 +746,17 @@ function IssmAppShellInner({
                 </>
               ) : null}
             </div>
+            {admissionsShell && institutionText ? (
+              <div
+                className="issm-topbar-institution min-w-0"
+                title={institutionText}
+                data-testid="admissions-topbar-institution"
+              >
+                <span className="block truncate text-[10px] font-medium text-[var(--issm-muted)]">
+                  {institutionText}
+                </span>
+              </div>
+            ) : null}
           </header>
         )}
         <div className="issm-content scrollbar-hidden">

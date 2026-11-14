@@ -638,7 +638,7 @@ export function VendorsAdminWorkspace({
         }}
         title={
           inviteFailed
-            ? "Vendor account created, but invite email failed."
+            ? "Invite email failed — Vendor Portal access not activated"
             : "Vendor account created"
         }
         size="md"

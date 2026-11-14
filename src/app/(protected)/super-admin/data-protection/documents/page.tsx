@@ -55,8 +55,7 @@ export default async function DataProtectionDocumentsPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Document Recovery"
-      sidebarCurrent="data-protection-documents"
-      description="Review Admissions documents removed by staff and restore them after verification. Permanent deletion is not available in this release."
+      sidebarCurrent="data-protection-documents"
     >
       <Suspense
         fallback={

@@ -14,6 +14,12 @@ function isLocalhostOrigin(value: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(value.trim());
 }
 
+/** True when the configured public app URL points at localhost / 127.0.0.1. */
+export function isLocalhostAppUrl(value?: string | null): boolean {
+  const candidate = (value ?? getPublicEnv().NEXT_PUBLIC_APP_URL ?? "").trim();
+  return Boolean(candidate) && isLocalhostOrigin(candidate);
+}
+
 function stripTrailingSlash(value: string): string {
   return value.replace(/\/$/, "");
 }

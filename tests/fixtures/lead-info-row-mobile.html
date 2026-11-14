@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lead InfoRow mobile layout fixture</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      :root {
+        --issm-line: #e2e5eb;
+        --issm-muted: #6b7280;
+        --issm-ink: #111827;
+        --issm-navy: #1e3a5f;
+        --issm-surface: #ffffff;
+      }
+      body {
+        margin: 0;
+        background: #f3f4f6;
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body class="p-3">
+    <main class="mx-auto min-w-0 max-w-full overflow-x-hidden rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3">
+      <h1 class="m-0 mb-3 text-sm font-bold">Contact + Lead details fixture</h1>
+      <dl class="m-0 divide-y divide-[var(--issm-line)]" id="rows">
+        <!-- rows injected to mirror InfoRow classes exactly -->
+      </dl>
+    </main>
+    <script>
+      const rows = [
+        ["Mobile", "97890151234"],
+        ["Email", "pavan27111998@gmail.com"],
+        ["Programme", "MBA — Master of Business Administration"],
+        ["Offering", "MBA — Master of Business Administration · 2026 Intake · Full-Time Campus"],
+        ["Received", "11 Nov 2026, 15:42 IST"],
+        ["Provider", "STAFF_MANUAL_INTAKE_CHANNEL"],
+        ["Form / Campaign", "STAFF_MANUAL_FORM_CAMPAIGN_ID_VERY_LONG_VALUE"],
+        ["Updated", "11 Nov 2026, 16:05 IST"],
+      ];
+      const root = document.getElementById("rows");
+      for (const [label, value] of rows) {
+        const wrap = document.createElement("div");
+        wrap.className =
+          "flex min-w-0 max-w-full flex-col items-stretch gap-0.5 py-2 text-sm sm:flex-row sm:items-start sm:gap-4 sm:py-1.5";
+        wrap.innerHTML =
+          '<dt class="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:w-28 sm:shrink-0 sm:pt-0.5 sm:text-xs"></dt>' +
+          '<dd class="m-0 min-w-0 flex-1 text-left font-medium text-[var(--issm-ink)] sm:text-right" style="overflow-wrap:anywhere;word-break:break-word"></dd>';
+        wrap.querySelector("dt").textContent = label;
+        wrap.querySelector("dd").textContent = value;
+        root.appendChild(wrap);
+      }
+      document.documentElement.dataset.ready = "1";
+    </script>
+  </body>
+</html>

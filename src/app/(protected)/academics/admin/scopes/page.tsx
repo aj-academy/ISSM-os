@@ -9,7 +9,7 @@ import type { AcademicsTeamMember } from "@/types/academics-staff";
 export const dynamic = "force-dynamic";
 
 export default async function CoordinatorScopesPage() {
-  await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let members: AcademicsTeamMember[] = [];

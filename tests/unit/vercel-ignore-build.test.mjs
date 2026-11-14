@@ -42,6 +42,40 @@ test("production main still builds", () => {
   );
 });
 
+test("option A production hold ref builds", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "release/production-hold",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "release/production-hold",
+    }),
+    1,
+  );
+});
+
+test("premium UI integration branch builds on preview only", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "integration/admissions-premium-ui-qa",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "integration/admissions-premium-ui-qa",
+    }),
+    0,
+  );
+});
+
 test("main still builds when the environment is unset", () => {
   assert.equal(exitCode({ VERCEL_ENV: "", VERCEL_GIT_COMMIT_REF: "main" }), 1);
 });
@@ -118,6 +152,23 @@ test("an empty ref is skipped", () => {
   assert.equal(exitCode({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "" }), 0);
 });
 
+test("security hotfix builds only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/nextjs-security-oct2026",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "fix/nextjs-security-oct2026",
+    }),
+    0,
+  );
+});
+
 test("email integration branch builds only on preview", () => {
   assert.equal(
     exitCode({
@@ -154,6 +205,88 @@ test("email integration near-miss refs stay skipped on preview", () => {
     exitCode({
       VERCEL_ENV: "preview",
       VERCEL_GIT_COMMIT_REF: "feature/email-integration-completion-extra",
+    }),
+    0,
+  );
+});
+
+test("website CRM integration branch builds only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/website-crm-integration-completion",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/website-crm-integration-completion",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "development",
+      VERCEL_GIT_COMMIT_REF: "feature/website-crm-integration-completion",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "feature/website-crm-integration-completion",
+    }),
+    0,
+  );
+});
+
+test("website CRM near-miss refs stay skipped on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/website-crm-integration-completion-extra",
+    }),
+    0,
+  );
+});
+
+test("auth email reliability preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability",
+    }),
+    0,
+  );
+});
+
+test("near-miss auth email reliability refs stay skipped", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email-reliability-extra",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/application-wide-auth-email",
     }),
     0,
   );

@@ -91,8 +91,7 @@ export default async function DataProtectionRetentionPage() {
     <GlobalSuperAdminPageShell
       session={session}
       title="Retention & Legal Holds"
-      sidebarCurrent="data-protection-retention"
-      description="Configure institution retention policies and legal holds. Eligibility checks are read-only and never authorize physical deletion."
+      sidebarCurrent="data-protection-retention"
     >
       <Suspense
         fallback={

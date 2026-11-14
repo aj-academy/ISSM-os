@@ -22,7 +22,7 @@ export default async function AdmissionsMetTestDetailPage({
   if (!isPublicSupabaseConfigured()) {
     return (
       <>
-        <ShellPageChrome pageTitle="MET test" pageSubtitle="Assessments" />
+        <ShellPageChrome pageTitle="MET test" />
         <AdmissionsErrorState
           title="Database is not configured"
           description="Connect Supabase before editing MET tests."
@@ -43,7 +43,7 @@ export default async function AdmissionsMetTestDetailPage({
   if (!test) {
     return (
       <>
-        <ShellPageChrome pageTitle="MET test" pageSubtitle="Assessments" />
+        <ShellPageChrome pageTitle="MET test" />
         <AdmissionsErrorState
           title="Unable to load MET test"
           description={loadError ?? "MET test could not be loaded."}
@@ -54,7 +54,7 @@ export default async function AdmissionsMetTestDetailPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle={test.title} pageSubtitle="MET builder" />
+      <ShellPageChrome pageTitle={test.title} />
       <AdmissionsMetTestEditor
         test={test}
         institutionId={ctx.session.user.institution_id}

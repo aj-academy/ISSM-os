@@ -21,7 +21,7 @@ export default async function AdminAttendancePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -108,14 +108,20 @@ export default async function AdminAttendancePage({
                       </p>
                     ) : (
                       <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-                        <table className="academic-table min-w-[720px]">
+                        <table className="academic-table min-w-[920px]">
                           <thead>
                             <tr>
                               <th>Programme</th>
                               <th>Section</th>
                               <th>Subject / Slot</th>
                               <th>Mode</th>
+                              <th>Present</th>
+                              <th>Absent</th>
+                              <th>OD</th>
                               <th>Status</th>
+                              <th className="w-[72px]">
+                                <span className="sr-only">Open</span>
+                              </th>
                             </tr>
                           </thead>
                           <tbody>
@@ -134,7 +140,23 @@ export default async function AdminAttendancePage({
                                 <td>
                                   {row.mode === "TWICE_DAILY" ? "Twice daily" : "Period-wise"}
                                 </td>
+                                <td>{row.sessionId ? row.presentCount : "—"}</td>
+                                <td>{row.sessionId ? row.absentCount : "—"}</td>
+                                <td>{row.sessionId ? row.odCount : "—"}</td>
                                 <td>{row.displayStatus}</td>
+                                <td>
+                                  {row.sessionId ? (
+                                    <a
+                                      href={`/academics/admin/attendance?tab=sessions&sessionId=${row.sessionId}`}
+                                      className="text-[12px] font-semibold text-[var(--issm-ink)] underline-offset-2 hover:underline"
+                                      aria-label={`View session ${row.subjectName ?? row.sectionName}`}
+                                    >
+                                      View
+                                    </a>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
                               </tr>
                             ))}
                           </tbody>

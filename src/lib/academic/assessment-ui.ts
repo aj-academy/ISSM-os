@@ -181,6 +181,11 @@ export function assessmentActionHref(basePath: string, id: string, action: Asses
   return `${detail}?action=${ACTION_QUERY[action]}`;
 }
 
+/** Draft create → question builder step (Admissions Assessment Center parity). */
+export function assessmentBuildHref(basePath: string, id: string) {
+  return `${basePath}/${encodeURIComponent(id)}?mode=edit&step=build`;
+}
+
 export function parseAssessmentDialogAction(value: unknown): AssessmentDialogAction | null {
   const match = (Object.entries(ACTION_QUERY) as Array<[AssessmentDialogAction, string]>).find(
     ([, query]) => query === value,

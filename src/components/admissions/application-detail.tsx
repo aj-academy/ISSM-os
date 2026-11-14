@@ -3,9 +3,12 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LayoutList, Mail, Route, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsApplicationProgress,
+  AdmissionsBackButton,
+  AdmissionsDrawer,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
@@ -154,6 +157,16 @@ function formatDateTime(value: string | null) {
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
+function formatNamedCode(name: string | null | undefined, code: string | null | undefined) {
+  const label = (name ?? "").trim();
+  const short = (code ?? "").trim();
+  if (!label) return "Not selected";
+  if (!short || short.toLowerCase() === label.toLowerCase() || label.includes(`(${short})`)) {
+    return label;
+  }
+  return `${label} (${short})`;
+}
+
 export function AdmissionsApplicationDetail({
   application,
   openOfferings,
@@ -266,6 +279,7 @@ export function AdmissionsApplicationDetail({
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [emailStage, setEmailStage] = useState<StudentEmailComposerStage>("APPLICATION");
+  const [journeyOpen, setJourneyOpen] = useState(false);
   const allowed = ADMISSION_APPLICATION_TRANSITIONS[application.status];
   const applicantName = admissionApplicantDisplayName({
     first_name: application.applicant_first_name,
@@ -420,10 +434,6 @@ export function AdmissionsApplicationDetail({
       <AdmissionsSectionCard title="Applicant">
         <dl className="grid gap-2 text-sm">
           <div>
-            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Name</dt>
-            <dd className="m-0 font-semibold">{applicantName}</dd>
-          </div>
-          <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Email</dt>
             <dd className="m-0">{application.applicant_email}</dd>
           </div>
@@ -472,10 +482,10 @@ export function AdmissionsApplicationDetail({
               Awarding University
             </dt>
             <dd className="m-0 font-semibold">
-              {application.awarding_university_name || "Not selected"}
-              {application.awarding_university_code
-                ? ` (${application.awarding_university_code})`
-                : ""}
+              {formatNamedCode(
+                application.awarding_university_name,
+                application.awarding_university_code,
+              )}
             </dd>
           </div>
           <div>
@@ -714,40 +724,56 @@ export function AdmissionsApplicationDetail({
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <AdmissionsPageHeader
+        size="compact"
+        leading={<AdmissionsBackButton fallbackHref="/admissions/applications" />}
         title={applicantName}
         description={`${application.application_number} · ${application.programme_code} — ${application.programme_name}`}
         meta={
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <AdmissionsStatusBadge
               domain="application"
               value={application.status}
               tone={toneForApplicationStatus(application.status)}
             />
-            <span className="rounded border border-[var(--issm-line)] bg-[var(--issm-bg)] px-1.5 py-0.5 font-semibold text-[var(--issm-navy)]">
+            <span className="rounded-md border border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)] px-1.5 py-0.5 font-semibold text-[var(--issm-navy)]">
               {currentStage?.label ?? "—"}
             </span>
-            <span className="text-[var(--issm-muted)]">{application.intake_name}</span>
-            <span className="text-[var(--issm-muted)]">· {roleLabel}</span>
+            {application.intake_name ? (
+              <span className="text-[var(--issm-muted)]">{application.intake_name}</span>
+            ) : null}
+            <span className="text-[10px] text-[var(--issm-muted)]">{roleLabel}</span>
           </div>
         }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild size="sm" variant="ghost">
-              <Link href="/admissions/applications">All applications</Link>
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:justify-end">
+            <Button asChild size="sm" variant="outline" className="h-9 px-2.5">
+              <Link href="/admissions/applications" aria-label="All applications">
+                <LayoutList className="h-3.5 w-3.5" aria-hidden />
+                <span className="ml-1.5 hidden sm:inline">Applications</span>
+              </Link>
             </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/admissions/applicants/${application.applicant_id}`}>Applicant</Link>
+            <Button asChild size="sm" variant="outline" className="h-9 px-2.5">
+              <Link
+                href={`/admissions/applicants/${application.applicant_id}`}
+                aria-label="Applicant profile"
+              >
+                <UserRound className="h-3.5 w-3.5" aria-hidden />
+                <span className="ml-1.5 hidden sm:inline">Applicant</span>
+              </Link>
             </Button>
             {canSendStudentRecordEmail ? (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
+                className="h-9 px-2.5"
                 onClick={() => openStudentEmail("APPLICATION")}
+                aria-label="Email applicant"
               >
-                Email
+                <Mail className="h-3.5 w-3.5" aria-hidden />
+                <span className="ml-1.5 hidden sm:inline">Email</span>
               </Button>
             ) : null}
             {canWriteCustomEmailContent ? (
@@ -755,12 +781,13 @@ export function AdmissionsApplicationDetail({
                 type="button"
                 size="sm"
                 variant="outline"
+                className="h-9 px-2.5"
                 onClick={() => setCustomEmailOpen(true)}
               >
                 Custom email
               </Button>
             ) : null}
-            <Button asChild size="sm">
+            <Button asChild size="sm" className="h-9">
               <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
             </Button>
           </div>
@@ -791,29 +818,66 @@ export function AdmissionsApplicationDetail({
         canWriteCustom={canWriteCustomEmailContent}
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <AdmissionsSectionCard inset title="Current stage">
-          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
-            {currentStage?.label ?? "—"}
-          </p>
-          <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-            {currentStage?.detail ?? labelAdmissionStatus("application", application.status)}
-          </p>
-        </AdmissionsSectionCard>
-        <AdmissionsSectionCard inset title="Next action">
-          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{nextAction.label}</p>
-          <Button asChild size="sm" className="mt-2">
-            <Link href={`?tab=${nextAction.tabId}`}>Go to stage</Link>
+      <section className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Current stage
+            </p>
+            <p className="m-0 mt-1 text-[15px] font-bold text-[var(--issm-ink)]">
+              {currentStage?.label ?? "—"}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Status
+            </p>
+            <div className="mt-1">
+              <AdmissionsStatusBadge
+                domain="application"
+                value={application.status}
+                tone={toneForApplicationStatus(application.status)}
+              />
+            </div>
+          </div>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="rounded-lg border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/45 px-3 py-2.5">
+            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              Next action
+            </p>
+            <p className="m-0 mt-0.5 text-[13px] font-semibold text-[var(--issm-navy)]">
+              {nextAction.label}
+            </p>
+            {currentStage?.detail ? (
+              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{currentStage.detail}</p>
+            ) : (
+              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+                {labelAdmissionStatus("application", application.status)}
+              </p>
+            )}
+          </div>
+          <Button asChild size="sm" className="h-10 w-full sm:w-auto">
+            <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
           </Button>
-        </AdmissionsSectionCard>
-        <AdmissionsSectionCard inset title="Documents">
-          <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{docsSummary}</p>
-          <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-            {documentCompleteness.requiredVerified} / {documentCompleteness.requiredTotal} required
-            verified
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-2.5">
+          <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+            Documents · {docsSummary} · {documentCompleteness.requiredVerified}/
+            {documentCompleteness.requiredTotal} verified
           </p>
-        </AdmissionsSectionCard>
-      </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8"
+            onClick={() => setJourneyOpen(true)}
+          >
+            <Route className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            View journey
+          </Button>
+        </div>
+      </section>
 
       {blockers.length > 0 ? (
         <div
@@ -829,9 +893,23 @@ export function AdmissionsApplicationDetail({
         </div>
       ) : null}
 
-      <SourceAttributionPanel attribution={sourceAttribution} compact />
+      <SourceAttributionPanel attribution={sourceAttribution} summaryOnly />
 
-      <AdmissionsApplicationProgress stages={stages} interactive />
+      <AdmissionsDrawer
+        open={journeyOpen}
+        onClose={() => setJourneyOpen(false)}
+        title="Admission journey"
+        description={`Current: ${currentStage?.label ?? "—"}`}
+      >
+        <AdmissionsApplicationProgress
+          stages={stages}
+          interactive
+          orientation="vertical"
+          compact
+          title="Stages"
+          onAfterSelect={() => setJourneyOpen(false)}
+        />
+      </AdmissionsDrawer>
 
       <ApplicationAssessmentResultsSummary
         summary={assessmentResultsFromApplication({
@@ -980,17 +1058,12 @@ export function AdmissionsApplicationDetail({
             id: "selection",
             label: "Selection",
             content: (
-              <div className="space-y-3">
-                <p className="m-0 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
-                  Internal decision after R3 Counsellor Discussion. Not the same as counselling.
-                </p>
-                <ApplicationSelectionPanel
-                  applicationId={application.id}
-                  institutionId={institutionId}
-                  panel={selectionPanel}
-                  canManage={canManageSelection}
-                />
-              </div>
+              <ApplicationSelectionPanel
+                applicationId={application.id}
+                institutionId={institutionId}
+                panel={selectionPanel}
+                canManage={canManageSelection}
+              />
             ),
           },
           {
@@ -1011,9 +1084,6 @@ export function AdmissionsApplicationDetail({
             label: "Offer",
             content: (
               <div className="space-y-3">
-                <p className="m-0 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-muted)]">
-                  Formal commercial offer after R4 Fee Discussion. Not the same as fee negotiation.
-                </p>
                 <StageContactActions
                   stage="OFFER"
                   label="Offer"
@@ -1090,10 +1160,7 @@ export function AdmissionsApplicationDetail({
             id: "history",
             label: "History",
             content: (
-              <AdmissionsSectionCard
-                title="Activity timeline"
-                description="Authoritative stage events for this application (newest first)."
-              >
+              <AdmissionsSectionCard title="Activity timeline">
                 <AdmissionsTimeline
                   items={historyItems}
                   empty="No recorded history events for this application yet."

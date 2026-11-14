@@ -1,7 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Plus, Search, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronRight, Copy, Mail, Phone, Plus, Search, Upload } from "lucide-react";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
@@ -12,14 +14,7 @@ import {
   PlacementSummaryStats,
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
-import {
-  PLACEMENT_FILTER_SELECT,
-  PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
-  PlacementTable,
-} from "@/components/placement/placement-table";
+import { PLACEMENT_FILTER_SELECT, PLACEMENT_TD } from "@/components/placement/placement-table";
 import {
   PLACEMENT_CAMPUSES,
   PLACEMENT_HOUSES,
@@ -31,6 +26,7 @@ import {
   emptyQualificationInput,
   matchesQualificationFilter,
   placementCampusLabel,
+  placementContactDisplay,
   placementDisplayValue,
   placementHouseLabel,
   placementImportDetailLabel,
@@ -45,11 +41,14 @@ import {
   type PlacementStudentFieldKey,
   type QualificationFilter,
 } from "@/lib/placement/student-dataset";
+import { studentContactActions } from "@/lib/placement/company-contact";
+import {
+  PLACEMENT_STUDENT_DELETE_UNSUPPORTED,
+  placementStudentSelectionCsv,
+  placementStudentsForExport,
+} from "@/lib/placement/student-selection-export";
 import { parsePlacementSpreadsheet } from "@/lib/placement/student-spreadsheet";
 import {
-  assignPlacementStudentCampusAction,
-  assignPlacementStudentHouseAction,
-  assignPlacementStudentMentorAction,
   confirmPlacementStudentImportAction,
   createPlacementMentorAction,
   fetchPlacementStudentsFromAcademicsAction,
@@ -87,47 +86,114 @@ type ParsedFile = {
   mapping: Partial<Record<PlacementStudentFieldKey, string>>;
 };
 
-function Pager({
-  page,
-  pageCount,
-  total,
-  onPage,
-}: {
-  page: number;
-  pageCount: number;
-  total: number;
-  onPage: (page: number) => void;
-}) {
-  const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const end = Math.min(total, page * PAGE_SIZE);
+const STUDENT_COLUMNS: readonly IssmDataTableColumn<ConsolidatedStudent>[] = [
+  { key: "select", label: "Select", sortable: false, getValue: () => "" },
+  { key: "name", label: "Name", getValue: (student) => student.name },
+  { key: "campus", label: "Campus", getValue: (student) => placementCampusLabel(student.campus) },
+  { key: "year", label: "Year", getValue: (student) => student.year ?? "" },
+  { key: "specialization", label: "Specialization", getValue: (student) => student.specialization ?? "" },
+  { key: "section", label: "Section", getValue: (student) => student.section ?? "" },
+  { key: "house", label: "House", getValue: (student) => placementHouseLabel(student.house) },
+  { key: "mentor", label: "Mentor", getValue: (student) => placementMentorLabel(student.mentorName) },
+  {
+    key: "mobile",
+    label: "Mobile Number",
+    getValue: (student) => placementContactDisplay(student.mobile),
+  },
+  {
+    key: "email",
+    label: "Email Address",
+    getValue: (student) => placementContactDisplay(student.officialEmail),
+  },
+  {
+    key: "ugPercentage",
+    label: "UG Percentage",
+    getValue: (student) => (student.ugPercentage == null ? "" : String(student.ugPercentage)),
+  },
+  { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+];
+
+async function copyContactValue(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    window.prompt(`Copy ${label}`, value);
+  }
+}
+
+function StudentContactActions({ student }: { student: ConsolidatedStudent }) {
+  const actions = studentContactActions({
+    email: student.officialEmail,
+    mobile: student.mobile,
+  });
+  const email = student.officialEmail?.trim() ?? "";
+  const mobile = student.mobile?.trim() ?? "";
+  if (!email && !mobile) {
+    return <p className="text-sm text-[var(--issm-muted)]">Contact details not provided.</p>;
+  }
   return (
-    <div className="flex items-center justify-between gap-3 text-sm text-[var(--issm-muted)]">
-      <span>
-        {start}–{end} of {total}
-      </span>
-      <div className="flex items-center gap-2">
-        <button
+    <div className="flex flex-wrap gap-2">
+      {mobile ? (
+        <Button
           type="button"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--issm-border)] disabled:opacity-40"
-          aria-label="Previous page"
-          disabled={page <= 1}
-          onClick={() => onPage(page - 1)}
+          variant="outline"
+          size="sm"
+          onClick={() => void copyContactValue(mobile, "mobile number")}
         >
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </button>
-        <button
+          <Copy className="size-3.5" aria-hidden />
+          Copy phone
+        </Button>
+      ) : null}
+      {email ? (
+        <Button
           type="button"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--issm-border)] disabled:opacity-40"
-          aria-label="Next page"
-          disabled={page >= pageCount}
-          onClick={() => onPage(page + 1)}
+          variant="outline"
+          size="sm"
+          onClick={() => void copyContactValue(email, "email address")}
         >
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
+          <Copy className="size-3.5" aria-hidden />
+          Copy email
+        </Button>
+      ) : null}
+      {actions.phone ? (
+        <Button type="button" variant="outline" size="sm" asChild>
+          <a href={actions.phone.href} aria-label={actions.phone.label}>
+            <Phone className="size-3.5" aria-hidden />
+            Call
+          </a>
+        </Button>
+      ) : null}
+      {actions.email ? (
+        <Button type="button" variant="outline" size="sm" asChild>
+          <a href={actions.email.href} aria-label={actions.email.label}>
+            <Mail className="size-3.5" aria-hidden />
+            Email
+          </a>
+        </Button>
+      ) : null}
     </div>
   );
 }
+
+const MENTOR_COLUMNS: readonly IssmDataTableColumn<MentorOption>[] = [
+  { key: "name", label: "Name", getValue: (mentor) => mentor.mentorName },
+  { key: "status", label: "Status", getValue: (mentor) => (mentor.status === "ACTIVE" ? "Active" : "Inactive") },
+  { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+];
+
+const PREVIEW_COLUMNS: readonly IssmDataTableColumn<PreviewRow>[] = [
+  { key: "name", label: "Name", getValue: (row) => placementDisplayValue(row.fields.name) },
+  { key: "campus", label: "Campus", getValue: (row) => placementDisplayValue(row.fields.campus) },
+  { key: "year", label: "Year", getValue: (row) => placementDisplayValue(row.fields.year) },
+  {
+    key: "specialization",
+    label: "Specialization",
+    getValue: (row) => placementDisplayValue(row.fields.specialization),
+  },
+  { key: "section", label: "Section", getValue: (row) => placementDisplayValue(row.fields.section) },
+  { key: "status", label: "Status", getValue: (row) => placementImportStatusLabel(row.status) },
+  { key: "details", label: "Details", sortable: false, getValue: () => "" },
+];
 
 function StudentFields({
   form,
@@ -233,10 +299,8 @@ export function PlacementStudentDataWorkspace() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<QualificationFilter>(emptyQualificationFilter());
   const [moreFilters, setMoreFilters] = useState(false);
-  const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
-  const [assigning, setAssigning] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -273,9 +337,6 @@ export function PlacementStudentDataWorkspace() {
     const next = { ...filter, name: search };
     return students.filter((student) => matchesQualificationFilter(student, next));
   }, [filter, search, students]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount);
-  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const summary = {
     total: students.length,
     alu: students.filter((student) => student.campus === "ALU").length,
@@ -299,52 +360,37 @@ export function PlacementStudentDataWorkspace() {
     await refresh();
   }
 
-  async function onAssign(campus: "ALU" | "MUST") {
-    setPending(true);
-    setAssigning(true);
-    setError(null);
-    const result = await assignPlacementStudentCampusAction(selectedIds, campus);
-    setPending(false);
-    setAssigning(false);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    setMessage(result.message);
-    setSelectedIds([]);
-    await refresh();
+  function currentStudent(id: string) {
+    return students.find((student) => student.studentId === id) ?? null;
   }
 
-  async function onAssignHouse(house: PlacementHouse | null) {
-    setPending(true);
-    setAssigning(true);
-    setError(null);
-    const result = await assignPlacementStudentHouseAction(selectedIds, house);
-    setPending(false);
-    setAssigning(false);
-    if (!result.ok) {
-      setError(result.message);
+  function openView(id: string) {
+    const student = currentStudent(id);
+    if (!student) {
+      setDetail(null);
+      setError("That student is no longer in this list. Refresh and try again.");
       return;
     }
-    setMessage(result.message);
-    if (!result.failed) setSelectedIds([]);
-    await refresh();
+    setError(null);
+    setDetail(student);
   }
 
-  async function onAssignMentor(mentorId: string | null) {
-    setPending(true);
-    setAssigning(true);
-    setError(null);
-    const result = await assignPlacementStudentMentorAction(selectedIds, mentorId);
-    setPending(false);
-    setAssigning(false);
-    if (!result.ok) {
-      setError(result.message);
+  function exportSelected() {
+    const chosen = placementStudentsForExport(students, selectedIds);
+    if (chosen.length === 0) {
+      setError("Select at least one student to export.");
       return;
     }
-    setMessage(result.message);
-    if (!result.failed) setSelectedIds([]);
-    await refresh();
+    const csv = placementStudentSelectionCsv(chosen);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "placement-students-selected.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    setError(null);
+    setMessage(`Exported ${chosen.length} selected student${chosen.length === 1 ? "" : "s"}.`);
   }
 
   function openAdd() {
@@ -357,7 +403,12 @@ export function PlacementStudentDataWorkspace() {
     setFormMode("add");
   }
 
-  function openEdit(student: ConsolidatedStudent) {
+  function openEdit(studentOrId: ConsolidatedStudent | string) {
+    const student = typeof studentOrId === "string" ? currentStudent(studentOrId) : studentOrId;
+    if (!student) {
+      setError("That student is no longer in this list. Refresh and try again.");
+      return;
+    }
     const next = {
       ...emptyQualificationInput(),
       name: student.name,
@@ -476,7 +527,6 @@ export function PlacementStudentDataWorkspace() {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(1);
               }}
             />
           </label>
@@ -490,7 +540,6 @@ export function PlacementStudentDataWorkspace() {
               ["NOT_SET", "Not Set"],
             ]}
             onChange={(value) => {
-              setPage(1);
               setFilter({
                 ...filter,
                 campuses: value === "ALU" || value === "MUST" ? [value] : [],
@@ -503,7 +552,6 @@ export function PlacementStudentDataWorkspace() {
             value={filter.years[0] ?? ""}
             options={[["", "All"], ...PLACEMENT_YEARS.map((year) => [year, year] as [string, string])]}
             onChange={(value) => {
-              setPage(1);
               setFilter({ ...filter, years: value === "First Year" || value === "Second Year" ? [value] : [] });
             }}
           />
@@ -512,7 +560,6 @@ export function PlacementStudentDataWorkspace() {
             value={filter.specializations[0] ?? ""}
             options={[["", "All"], ...PLACEMENT_SPECIALIZATIONS.map((item) => [item, item] as [string, string])]}
             onChange={(value) => {
-              setPage(1);
               setFilter({
                 ...filter,
                 specializations: PLACEMENT_SPECIALIZATIONS.includes(value as (typeof PLACEMENT_SPECIALIZATIONS)[number])
@@ -526,7 +573,6 @@ export function PlacementStudentDataWorkspace() {
             value={filter.sections[0] ?? ""}
             options={[["", "All"], ...PLACEMENT_SECTIONS.map((item) => [item, item] as [string, string])]}
             onChange={(value) => {
-              setPage(1);
               setFilter({
                 ...filter,
                 sections: PLACEMENT_SECTIONS.includes(value as (typeof PLACEMENT_SECTIONS)[number])
@@ -544,7 +590,6 @@ export function PlacementStudentDataWorkspace() {
               ...PLACEMENT_HOUSES.map((item) => [item, item] as [string, string]),
             ]}
             onChange={(value) => {
-              setPage(1);
               setFilter({
                 ...filter,
                 houseNotAssigned: value === "NOT_ASSIGNED",
@@ -561,7 +606,6 @@ export function PlacementStudentDataWorkspace() {
               ...mentors.map((mentor) => [mentor.id, mentor.mentorName] as [string, string]),
             ]}
             onChange={(value) => {
-              setPage(1);
               setFilter({
                 ...filter,
                 mentorNotAssigned: value === "NOT_ASSIGNED",
@@ -581,7 +625,6 @@ export function PlacementStudentDataWorkspace() {
             onClick={() => {
               setFilter(emptyQualificationFilter());
               setSearch("");
-              setPage(1);
             }}
           >
             Clear
@@ -612,7 +655,6 @@ export function PlacementStudentDataWorkspace() {
                 onChange={(event) => {
                   const text = event.target.value.trim();
                   setFilter({ ...filter, [key]: text === "" ? null : Number(text) });
-                  setPage(1);
                 }}
               />
             </label>
@@ -625,7 +667,6 @@ export function PlacementStudentDataWorkspace() {
                 value={filter[key]}
                 onChange={(event) => {
                   setFilter({ ...filter, [key]: event.target.value });
-                  setPage(1);
                 }}
               />
             </label>
@@ -643,101 +684,48 @@ export function PlacementStudentDataWorkspace() {
         ]}
       />
       {selectedIds.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3" data-student-selection-toolbar="">
           <span className="text-sm">{selectedIds.length} selected</span>
-          <select
-            className={selectClass}
-            aria-label="Assign Campus"
-            defaultValue=""
-            disabled={pending}
-            onChange={(event) => {
-              const campus = event.target.value;
-              event.target.value = "";
-              if (campus === "ALU" || campus === "MUST") void onAssign(campus);
-            }}
+          <Button type="button" variant="outline" disabled={pending} onClick={exportSelected}>
+            Export Selected
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled
+            title={PLACEMENT_STUDENT_DELETE_UNSUPPORTED}
+            aria-describedby="placement-student-delete-note"
           >
-            <option value="">Assign Campus</option>
-            <option value="ALU">ALU</option>
-            <option value="MUST">MUST</option>
-          </select>
-          <select
-            className={selectClass}
-            aria-label="Assign House"
-            defaultValue=""
-            disabled={pending}
-            onChange={(event) => {
-              const value = event.target.value;
-              event.target.value = "";
-              if (value === "CLEAR") void onAssignHouse(null);
-              else if (PLACEMENT_HOUSES.includes(value as PlacementHouse)) {
-                void onAssignHouse(value as PlacementHouse);
-              }
-            }}
-          >
-            <option value="">Assign House</option>
-            <option value="CLEAR">Not Assigned</option>
-            {PLACEMENT_HOUSES.map((house) => (
-              <option key={house} value={house}>
-                {house}
-              </option>
-            ))}
-          </select>
-          <select
-            className={selectClass}
-            aria-label="Assign Mentor"
-            defaultValue=""
-            disabled={pending}
-            onChange={(event) => {
-              const value = event.target.value;
-              event.target.value = "";
-              if (value === "CLEAR") void onAssignMentor(null);
-              else if (value) void onAssignMentor(value);
-            }}
-          >
-            <option value="">Assign Mentor</option>
-            <option value="CLEAR">Not Assigned</option>
-            {mentors
-              .filter((mentor) => mentor.status === "ACTIVE")
-              .map((mentor) => (
-                <option key={mentor.id} value={mentor.id}>
-                  {mentor.mentorName}
-                </option>
-              ))}
-          </select>
-          {assigning ? <span className="text-sm text-[var(--issm-muted)]">Updating...</span> : null}
+            Delete Selected
+          </Button>
+          <p id="placement-student-delete-note" className="text-sm text-[var(--issm-muted)]" role="note">
+            {PLACEMENT_STUDENT_DELETE_UNSUPPORTED}
+          </p>
         </div>
       ) : null}
-      {filtered.length === 0 ? (
-        <p className="rounded-[14px] border border-dashed border-[#E5E7EB] bg-[#F6F8FB] px-4 py-6 text-sm text-[var(--issm-muted)]">
-          No students match these filters.
-        </p>
-      ) : null}
-      <PlacementTable>
-        <thead>
-          <tr className={PLACEMENT_TR_HEAD}>
-            <th className={PLACEMENT_TH}>
-              <input
-                type="checkbox"
-                aria-label="Select all students"
-                checked={allFilteredSelected}
-                onChange={(event) =>
-                  setSelectedIds(event.target.checked ? filtered.map((student) => student.studentId) : [])
-                }
-              />
-            </th>
-            {["Name", "Campus", "Year", "Specialization", "Section", "House", "Mentor", "UG Percentage"].map(
-              (label) => (
-                <th key={label} className={PLACEMENT_TH}>
-                  {label}
-                </th>
-              ),
-            )}
-            <th className={PLACEMENT_TH}> </th>
-          </tr>
-        </thead>
-        <tbody>
-          {visible.map((student) => (
-            <tr key={student.studentId} className={PLACEMENT_TR_BODY}>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          aria-label="Select all students"
+          checked={allFilteredSelected}
+          onChange={(event) =>
+            setSelectedIds(event.target.checked ? filtered.map((student) => student.studentId) : [])
+          }
+        />
+        <span>Select all {filtered.length} filtered students</span>
+      </label>
+      <div className="issm-placements-directory">
+        <IssmDataTable
+          tableId="placement-student-data"
+          rows={filtered}
+          columns={STUDENT_COLUMNS}
+          getRowKey={(student) => student.studentId}
+          defaultPageSize={PAGE_SIZE}
+          emptyMessage="No students match these filters."
+          searchPlaceholder="Name, campus, mobile, email, house, or mentor"
+          tableClassName="min-w-[1180px]"
+          renderRow={(student) => (
+            <>
               <td className={PLACEMENT_TD}>
                 <input
                   type="checkbox"
@@ -759,22 +747,35 @@ export function PlacementStudentDataWorkspace() {
               <td className={PLACEMENT_TD}>{student.section ?? ""}</td>
               <td className={PLACEMENT_TD}>{placementHouseLabel(student.house)}</td>
               <td className={PLACEMENT_TD}>{placementMentorLabel(student.mentorName)}</td>
+              <td className={PLACEMENT_TD}>{placementContactDisplay(student.mobile)}</td>
+              <td className={PLACEMENT_TD}>{placementContactDisplay(student.officialEmail)}</td>
               <td className={PLACEMENT_TD}>{student.ugPercentage ?? ""}</td>
               <td className={PLACEMENT_TD}>
                 <PlacementMoreMenu label={`Actions for ${student.name}`}>
-                  <button type="button" className="px-2 py-1 text-left text-sm" onClick={() => setDetail(student)}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="px-2 py-1 text-left text-sm"
+                    data-record-id={student.studentId}
+                    onClick={() => openView(student.studentId)}
+                  >
                     View
                   </button>
-                  <button type="button" className="px-2 py-1 text-left text-sm" onClick={() => openEdit(student)}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="px-2 py-1 text-left text-sm"
+                    data-record-id={student.studentId}
+                    onClick={() => openEdit(student.studentId)}
+                  >
                     Edit
                   </button>
                 </PlacementMoreMenu>
               </td>
-            </tr>
-          ))}
-        </tbody>
-      </PlacementTable>
-      <Pager page={safePage} pageCount={pageCount} total={filtered.length} onPage={setPage} />
+            </>
+          )}
+        />
+      </div>
       </PlacementStaffSurface>
       {uploadOpen ? (
         <BulkUploadDialog
@@ -839,6 +840,34 @@ export function PlacementStudentDataWorkspace() {
       ) : null}
       {detail ? (
         <PlacementModal title={detail.name} size="lg" onClose={() => setDetail(null)}>
+          <div data-student-id={detail.studentId} className="mb-4 space-y-1 text-sm">
+            <p>
+              <span className="text-[var(--issm-muted)]">Campus </span>
+              {placementCampusLabel(detail.campus)}
+            </p>
+            <p>
+              <span className="text-[var(--issm-muted)]">Programme </span>
+              {placementDisplayValue(detail.specialization)}
+            </p>
+            <p>
+              <span className="text-[var(--issm-muted)]">Section </span>
+              {placementDisplayValue(detail.section)}
+            </p>
+          </div>
+          <section className="mb-4 space-y-2 rounded-md border border-[var(--issm-border)] p-3">
+            <h3 className="text-sm font-semibold">Interview coordination</h3>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Mobile Number</dt>
+                <dd className="text-sm">{placementContactDisplay(detail.mobile)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Email Address</dt>
+                <dd className="text-sm">{placementContactDisplay(detail.officialEmail)}</dd>
+              </div>
+            </dl>
+            <StudentContactActions student={detail} />
+          </section>
           <dl className="grid gap-3 sm:grid-cols-2">
             {PLACEMENT_STUDENT_FIELDS.map((field) => (
               <div key={field.key}>
@@ -982,19 +1011,18 @@ function ManageMentorsDialog({
         </div>
         {message ? <PlacementFeedback ok message={message} /> : null}
         {error ? <PlacementFeedback ok={false} message={error} /> : null}
-        <PlacementTable>
-          <thead>
-            <tr className={PLACEMENT_TR_HEAD}>
-              {["Name", "Status", ""].map((label) => (
-                <th key={label || "actions"} className={PLACEMENT_TH}>
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {mentors.map((mentor) => (
-              <tr key={mentor.id} className={PLACEMENT_TR_BODY}>
+        <div className="issm-placements-directory">
+          <IssmDataTable
+            tableId="placement-mentors"
+            rows={mentors}
+            columns={MENTOR_COLUMNS}
+            getRowKey={(mentor) => mentor.id}
+            defaultPageSize={PAGE_SIZE}
+            emptyMessage="No mentors yet. Add a mentor to start assigning."
+            searchPlaceholder="Mentor name or status"
+            tableClassName="min-w-[480px]"
+            renderRow={(mentor) => (
+              <>
                 <td className={PLACEMENT_TD}>
                   {editingId === mentor.id ? (
                     <input
@@ -1060,13 +1088,10 @@ function ManageMentorsDialog({
                     )}
                   </div>
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </PlacementTable>
-        {mentors.length === 0 ? (
-          <p className="text-sm text-[var(--issm-muted)]">No mentors yet. Add a mentor to start assigning.</p>
-        ) : null}
+              </>
+            )}
+          />
+        </div>
       </div>
       <PlacementModalFooter>
         <Button type="button" variant="outline" onClick={onClose}>
@@ -1090,7 +1115,6 @@ function BulkUploadDialog({
   const [preview, setPreview] = useState<{ importId: string; summary: Record<string, number>; rows: PreviewRow[] } | null>(
     null,
   );
-  const [previewPage, setPreviewPage] = useState(1);
   const [openRow, setOpenRow] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1099,9 +1123,7 @@ function BulkUploadDialog({
   const recognized = parsed
     ? REQUIRED_IMPORT_FIELDS.every((field) => Boolean(parsed.mapping[field.key]))
     : false;
-  const previewCount = preview?.rows.length ?? 0;
-  const previewPageCount = Math.max(1, Math.ceil(previewCount / PAGE_SIZE));
-  const previewRows = preview?.rows.slice((previewPage - 1) * PAGE_SIZE, previewPage * PAGE_SIZE) ?? [];
+  const openRecord = preview?.rows.find((row) => row.rowNumber === openRow) ?? null;
   const previewCounts = placementPreviewCounts({
     matched: preview?.summary.matched ?? 0,
     unmatched: preview?.summary.unmatched ?? 0,
@@ -1139,7 +1161,6 @@ function BulkUploadDialog({
       return;
     }
     setPreview({ importId: result.importId, summary: result.summary, rows: result.rows });
-    setPreviewPage(1);
     setOpenRow(null);
   }
 
@@ -1241,57 +1262,53 @@ function BulkUploadDialog({
           <p className="text-sm text-[var(--issm-muted)]">
             Ready {previewCounts.ready}. Needs Review {previewCounts.needsReview}. Invalid {previewCounts.invalid}.
           </p>
-          <PlacementTable>
-            <thead>
-              <tr className={PLACEMENT_TR_HEAD}>
-                {["Name", "Campus", "Year", "Specialization", "Section", "Status", "Details"].map((label) => (
-                  <th key={label} className={PLACEMENT_TH}>
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {previewRows.map((row) => (
-                <Fragment key={row.rowNumber}>
-                  <tr className={PLACEMENT_TR_BODY}>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.name)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.campus)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.year)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.specialization)}</td>
-                    <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.section)}</td>
-                    <td className={PLACEMENT_TD}>
-                      {placementImportStatusLabel(row.status)}
-                      {row.errors[0] && (row.status === "INVALID" || row.status === "NEEDS_REVIEW") ? (
-                        <span className="block text-xs text-[var(--issm-muted)]">{row.errors[0]}</span>
-                      ) : null}
-                    </td>
-                    <td className={PLACEMENT_TD}>
-                      <button
-                        type="button"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--issm-navy)]"
-                        aria-label={`View details for ${row.fields.name}`}
-                        onClick={() => setOpenRow((current) => (current === row.rowNumber ? null : row.rowNumber))}
-                      >
-                        <ChevronRight
-                          className={`h-4 w-4 ${openRow === row.rowNumber ? "rotate-90" : ""}`}
-                          aria-hidden
-                        />
-                      </button>
-                    </td>
-                  </tr>
-                  {openRow === row.rowNumber ? (
-                    <tr key={`${row.rowNumber}-details`} className={PLACEMENT_TR_BODY}>
-                      <td className={PLACEMENT_TD} colSpan={7}>
-                        <PreviewRecord fields={row.fields} status={row.status} />
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
-              ))}
-            </tbody>
-          </PlacementTable>
-          <Pager page={previewPage} pageCount={previewPageCount} total={previewCount} onPage={setPreviewPage} />
+          <div className="issm-placements-directory">
+            <IssmDataTable
+              tableId="placement-student-import-preview"
+              rows={preview.rows}
+              columns={PREVIEW_COLUMNS}
+              getRowKey={(row) => String(row.rowNumber)}
+              defaultPageSize={PAGE_SIZE}
+              emptyMessage="No rows to preview"
+              searchPlaceholder="Name, campus, year, or status"
+              tableClassName="min-w-[720px]"
+              renderRow={(row) => (
+                <>
+                  <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.name)}</td>
+                  <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.campus)}</td>
+                  <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.year)}</td>
+                  <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.specialization)}</td>
+                  <td className={PLACEMENT_TD}>{placementDisplayValue(row.fields.section)}</td>
+                  <td className={PLACEMENT_TD}>
+                    {placementImportStatusLabel(row.status)}
+                    {row.errors[0] && (row.status === "INVALID" || row.status === "NEEDS_REVIEW") ? (
+                      <span className="block text-xs text-[var(--issm-muted)]">{row.errors[0]}</span>
+                    ) : null}
+                  </td>
+                  <td className={PLACEMENT_TD}>
+                    <button
+                      type="button"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--issm-navy)]"
+                      aria-label={`View details for ${row.fields.name}`}
+                      aria-expanded={openRow === row.rowNumber}
+                      onClick={() => setOpenRow((current) => (current === row.rowNumber ? null : row.rowNumber))}
+                    >
+                      <ChevronRight
+                        className={`h-4 w-4 ${openRow === row.rowNumber ? "rotate-90" : ""}`}
+                        aria-hidden
+                      />
+                    </button>
+                  </td>
+                </>
+              )}
+            />
+          </div>
+          {openRecord ? (
+            <div className="rounded-lg border border-[var(--issm-border)] p-3">
+              <p className="mb-2 text-sm font-medium">{placementDisplayValue(openRecord.fields.name)}</p>
+              <PreviewRecord fields={openRecord.fields} status={openRecord.status} />
+            </div>
+          ) : null}
           <PlacementModalFooter>
             <Button type="button" disabled={pending || previewCounts.ready === 0} onClick={() => void onImport()}>
               {pending ? "Importing..." : "Import Students"}

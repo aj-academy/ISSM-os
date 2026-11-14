@@ -7,12 +7,7 @@ function read(file: string) {
 }
 
 const PLACEMENT_OPERATIONAL_LISTS = [
-  "src/components/placement/company-workspace.tsx",
-  "src/components/placement/drive-workspace.tsx",
-  "src/components/placement/registration-workspace.tsx",
-  "src/components/placement/eligibility-workspace.tsx",
   "src/components/placement/drive-students-panel.tsx",
-  "src/components/placement/attendance-workspace.tsx",
   "src/components/placement/offers-workspace.tsx",
 ] as const;
 
@@ -30,30 +25,106 @@ const SUPER_ADMIN_DATA_PROTECTION = [
 ] as const;
 
 describe("placement + SA data-protection shared table UX", () => {
-  it("operational placement lists use DataTablePagination / Search / header filters", () => {
-    for (const file of PLACEMENT_OPERATIONAL_LISTS) {
+  it("company and drive directories use the shared server table", () => {
+    for (const file of [
+      "src/components/placement/company-workspace.tsx",
+      "src/components/placement/drive-workspace.tsx",
+      "src/components/placement/registration-workspace.tsx",
+      "src/components/placement/eligibility-workspace.tsx",
+    ]) {
       const src = read(file);
-      expect(src, file).toContain("DataTablePagination");
-      expect(src, file).toContain("DataTableSearch");
-      expect(src, file).toContain("TableHeaderFilter");
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain('mode="server"');
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
       expect(src, file).not.toContain("PlacementTablePagination");
+    }
+    expect(read("src/server/services/placement/companies.ts")).toContain('.order("id", { ascending: true })');
+    expect(read("src/server/services/placement/drives.ts")).toContain('.order("id", { ascending: true })');
+    expect(read("src/server/services/placement/registrations.ts")).toContain('.order("id", { ascending: true })');
+    expect(read("src/server/services/placement/eligibility.ts")).toContain('.order("id", { ascending: true })');
+  });
+
+  it("drive directory uses the shared server table and a stable id tie-break", () => {
+    const src = read("src/components/placement/drive-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("TableHeaderFilter");
+    expect(src).not.toContain("DataTablePagination");
+    expect(src).not.toContain("DataTableSearch");
+    const service = read("src/server/services/placement/drives.ts");
+    expect(service).toContain('.order("id", { ascending: true })');
+    expect(service).toContain("query.orderColumn");
+  });
+
+  it("attendance roster uses the shared server table and a stable id tie-break", () => {
+    const src = read("src/components/placement/attendance-workspace.tsx");
+    expect(src).toContain("IssmDataTable");
+    expect(src).toContain('mode="server"');
+    expect(src).toContain("TableHeaderFilter");
+    expect(src).not.toContain("DataTablePagination");
+    expect(src).not.toContain("DataTableSearch");
+    const service = read("src/server/services/placement/attendance.ts");
+    expect(service).toContain('.order("id", { ascending: true })');
+    expect(service).toContain('.eq("institution_id", session.user.institution_id)');
+  });
+
+  it("drive students, offers, and the offers roster use the shared table", () => {
+    for (const file of [...PLACEMENT_OPERATIONAL_LISTS, ...PLACEMENT_OFFERS_ROSTER_LIST]) {
+      const src = read(file);
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
+      expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
+    }
+    expect(read("src/components/placement/drive-students-panel.tsx")).toContain("mode=\"server\"");
+    expect(read("src/components/placement/offers-workspace.tsx")).toContain("mode=\"server\"");
+    expect(read("src/components/placement/offers-joining-simplified-workspace.tsx")).toContain("mode=\"server\"");
+    expect(read("src/lib/placement/drive-student-journey.ts")).toContain("prepareDriveStudentRosterPage");
+  });
+
+  it("interview, assessment, and selection-stage desks use the shared table", () => {
+    for (const file of [
+      "src/components/placement/interview-workspace.tsx",
+      "src/components/placement/assessment-workspace.tsx",
+      "src/components/placement/selection-stage-workspace.tsx",
+    ]) {
+      const src = read(file);
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
+      expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
     }
   });
 
-  it("offers roster uses shared search and pagination (tab filters)", () => {
-    for (const file of PLACEMENT_OFFERS_ROSTER_LIST) {
+  it("qualification pool and student-data desks use the shared client table", () => {
+    for (const file of [
+      "src/components/placement/qualification-candidate-pool.tsx",
+      "src/components/placement/placement-student-data-workspace.tsx",
+      "src/components/academic/placement-academic-readiness-table.tsx",
+    ]) {
       const src = read(file);
-      expect(src, file).toContain("DataTablePagination");
-      expect(src, file).toContain("DataTableSearch");
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
       expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
     }
   });
 
-  it("reports use shared pagination; filters stay in the report filter bar", () => {
+  it("reports use the shared server table; filters and export stay in the report filter bar", () => {
     for (const file of PLACEMENT_REPORTS_LIST) {
       const src = read(file);
-      expect(src, file).toContain("DataTablePagination");
+      expect(src, file).toContain("IssmDataTable");
+      expect(src, file).toContain('mode="server"');
+      expect(src, file).toContain("issm-placements-directory");
+      expect(src, file).not.toContain("DataTablePagination");
       expect(src, file).not.toContain("PlacementTablePagination");
+      expect(src, file).not.toContain("<PlacementTable");
+      // Export href must not depend on the visible page window.
+      expect(src, file).toContain("placementReportExportHref");
     }
   });
 

@@ -106,8 +106,7 @@ export default async function DataProtectionRequestsPage({
     <GlobalSuperAdminPageShell
       session={session}
       title="Deletion Requests"
-      sidebarCurrent="data-protection-requests"
-      description="Review and decide deletion review requests for soft-deleted Admissions leads. Permanent deletion is not available in this release."
+      sidebarCurrent="data-protection-requests"
     >
       <Suspense
         fallback={

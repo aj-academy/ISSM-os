@@ -118,7 +118,7 @@ export function isAllowedManualAttachment(input: {
   if (input.sizeBytes <= 0 || input.sizeBytes > MANUAL_EMAIL_ATTACHMENT_MAX_BYTES) {
     return {
       ok: false,
-      reason: `Each attachment must be between 1 byte and ${MANUAL_EMAIL_ATTACHMENT_MAX_BYTES} bytes.`,
+      reason: `Each attachment must be between 1 byte and ${MANUAL_EMAIL_ATTACHMENT_MAX_BYTES / (1024 * 1024)} MB.`,
     };
   }
   return { ok: true };

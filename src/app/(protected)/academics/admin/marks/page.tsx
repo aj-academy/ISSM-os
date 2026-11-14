@@ -10,13 +10,22 @@ export default async function AdminMarksPage({
 }: {
   searchParams: Promise<{ bucket?: string }>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const data = await loadMarksListPage(session, "ACADEMIC_ADMIN");
   const { bucket } = await searchParams;
-  const normalized =
-    bucket === "internal" || bucket === "pgpm" || bucket === "assessment"
-      ? (bucket as MarksBucket)
-      : null;
+  const normalized: MarksBucket | null =
+    bucket === "assessment"
+      ? "mba"
+      : bucket === "internal" || bucket === "pgpm" || bucket === "mba"
+        ? bucket
+        : null;
 
-  return <MarksHubView {...data} bucket={normalized} />;
+  return (
+    <MarksHubView
+      {...data}
+      sheetRows={data.sheetRows}
+      demoPreview={data.demoPreview}
+      bucket={normalized}
+    />
+  );
 }

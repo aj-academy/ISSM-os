@@ -8,7 +8,7 @@ export default async function AdmissionsApplicationImportPage() {
   const ctx = await guardAdmissionsStaffRoute();
   return (
     <>
-      <ShellPageChrome pageTitle="Import applications" pageSubtitle="Admissions" />
+      <ShellPageChrome pageTitle="Import applications" />
       <AdmissionsApplicationImportWorkspace canManage={ctx.canManageApplications} />
     </>
   );

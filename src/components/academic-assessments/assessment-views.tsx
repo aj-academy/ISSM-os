@@ -3,6 +3,7 @@ import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { DataTablePagination } from "@/components/data-table";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";
+import { AcademicQuestionBuilder } from "@/components/academic-assessments/academic-question-builder";
 import {
   AssessmentCalendarPanel,
   AssessmentOpsTabs,
@@ -19,6 +20,7 @@ import {
 import { AssessmentSummaryCards } from "@/components/academic-assessments/assessment-summary-cards";
 import { AcademicAssessmentTable } from "@/components/academic-assessments/assessment-table";
 import { Button } from "@/components/ui/button";
+import type { AcademicAssessmentQuestion } from "@/lib/academic/assessment-questions";
 import {
   assessmentMonthAnchor,
   filterAssessmentsByOpsView,
@@ -34,6 +36,7 @@ import {
   type FacultyAssessmentAssignment,
 } from "@/lib/academic/assessment-faculty";
 import type { AssessmentScopeOptions } from "@/lib/academic/assessment-form";
+import { academicAssessmentActionAllowedForRole } from "@/lib/academic/assessment-lifecycle";
 import type {
   AssessmentActionHandlers,
   AssessmentDetailResult,
@@ -43,6 +46,7 @@ import type {
 } from "@/lib/academic/assessment-service-contract";
 import {
   assessmentActionHref,
+  assessmentBuildHref,
   assessmentListHref,
   canCreateAssessment,
   hasActiveAssessmentFilters,
@@ -129,45 +133,52 @@ export function AssessmentListView({
   const monthAnchor = assessmentMonthAnchor(nowIso, timeZone, monthParam);
   const showCalendarSurface = layout === "month" || ops !== "all";
 
+  const marksHref =
+    role === "ACADEMIC_ADMIN"
+      ? "/academics/admin/marks"
+      : role === "FACULTY_COORDINATOR"
+        ? "/academics/coordinator/marks"
+        : "/academics/faculty/marks";
+
   return (
-    <div className="space-y-3">
-      <div
-        className="flex flex-wrap gap-2 border-b border-[var(--issm-line)] pb-2"
-        role="tablist"
-        aria-label="Assessment category"
-      >
-        <span className="rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground">
-          Academic
-        </span>
-        <Link
-          href="/placements/dashboard"
-          className="rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
-        >
-          Placement
-        </Link>
-      </div>
-      <p className="text-[12px] text-[var(--issm-muted)]">
-        Academic assessments are managed here. Placement / employability tests remain in the
-        Placements module (separate canonical engine). Question-bank authoring requires schema
-        before it can be enabled.
-      </p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
-        <div className="flex flex-wrap gap-2">
-          {!accessNotice ? (
-            <Button asChild size="compact" variant="outline">
-              <Link href={assessmentReportsPath(role)} data-nav="assessment-reports">
-                Reports
-              </Link>
-            </Button>
-          ) : null}
-          {canCreate && !accessNotice ? (
-            <Button asChild size="compact">
-              <Link href={createHref}>Create Assessment</Link>
-            </Button>
-          ) : null}
+    <div className="space-y-4" data-assessment-center="academic">
+      <header className="space-y-2 border-b border-[var(--issm-line)] pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h1 className="text-[20px] font-semibold tracking-tight text-[var(--issm-ink)]">
+              Assessment Center
+            </h1>
+            <p className="max-w-2xl text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
+            <p className="text-[12px] text-[var(--issm-muted)]">
+              Create a draft, build the native question bank, then schedule. Drafts stay private until
+              scheduled; published results appear for students only after marks are released.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {!accessNotice ? (
+              <>
+                <Button asChild size="compact" variant="outline">
+                  <Link href={marksHref} data-nav="assessment-marks">
+                    Marks
+                  </Link>
+                </Button>
+                <Button asChild size="compact" variant="outline">
+                  <Link href={assessmentReportsPath(role)} data-nav="assessment-reports">
+                    Results
+                  </Link>
+                </Button>
+              </>
+            ) : null}
+            {canCreate && !accessNotice ? (
+              <Button asChild size="compact">
+                <Link href={createHref} data-nav="assessment-create">
+                  Create Assessment
+                </Link>
+              </Button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      </header>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
         <AssessmentErrorState message={loadError} action={<RetryLink href={currentHref} />} />
@@ -175,78 +186,95 @@ export function AssessmentListView({
         <AssessmentAccessNotice message={accessNotice} />
       ) : (
         <>
-          <AssessmentSummaryCards summary={list.summary} role={role} />
-          <AssessmentOpsTabs
-            basePath={basePath}
-            role={role}
-            ops={ops}
-            layout={layout}
-            counts={{
-              today: opsCounts.today,
-              week: opsCounts.week,
-              upcoming: opsCounts.upcoming,
-              pending: opsCounts.pending,
-              completed: opsCounts.completed,
-              cancelled: opsCounts.cancelled,
-            }}
-            filtersQuery={filtersAsQuery(filters)}
-          />
-          <AssessmentFilters
-            key={currentHref}
-            basePath={basePath}
-            filters={filters}
-            options={scopeOptions}
-            scopeFields={role === "FACULTY" ? FACULTY_FILTER_FIELDS : undefined}
-            preservedParams={{
-              ...(ops !== "all" ? { ops } : {}),
-              ...(layout !== "list" ? { layout } : {}),
-            }}
-          />
-          {filterError ? (
-            <p role="alert" className="text-[13px] text-destructive">
-              {filterError}
-            </p>
-          ) : null}
-          {list.items.length === 0 ? (
-            <AssessmentEmptyState
-              role={role}
-              createHref={createHref}
-              filtered={hasActiveAssessmentFilters(filters)}
-              canCreate={canCreate}
-            />
-          ) : showCalendarSurface ? (
-            <AssessmentCalendarPanel
-              items={filteredItems}
+          <section aria-labelledby="assessment-overview-heading" className="space-y-2">
+            <h2 id="assessment-overview-heading" className="text-[13px] font-semibold text-[var(--issm-ink)]">
+              Overview
+            </h2>
+            <AssessmentSummaryCards summary={list.summary} role={role} />
+          </section>
+          <section aria-labelledby="assessment-library-heading" className="space-y-2">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 id="assessment-library-heading" className="text-[13px] font-semibold text-[var(--issm-ink)]">
+                  Assessment library
+                </h2>
+                <p className="text-[12px] text-[var(--issm-muted)]">
+                  Draft, scheduled, and completed assessments for your academic scope.
+                </p>
+              </div>
+            </div>
+            <AssessmentOpsTabs
               basePath={basePath}
               role={role}
               ops={ops}
               layout={layout}
-              nowIso={nowIso}
-              timeZone={timeZone}
-              monthAnchor={monthAnchor}
+              counts={{
+                today: opsCounts.today,
+                week: opsCounts.week,
+                upcoming: opsCounts.upcoming,
+                pending: opsCounts.pending,
+                completed: opsCounts.completed,
+                cancelled: opsCounts.cancelled,
+              }}
+              filtersQuery={filtersAsQuery(filters)}
             />
-          ) : (
-            <div className="space-y-2">
-              <AcademicAssessmentTable
-                items={list.items}
+            <AssessmentFilters
+              key={currentHref}
+              basePath={basePath}
+              filters={filters}
+              options={scopeOptions}
+              scopeFields={role === "FACULTY" ? FACULTY_FILTER_FIELDS : undefined}
+              preservedParams={{
+                ...(ops !== "all" ? { ops } : {}),
+                ...(layout !== "list" ? { layout } : {}),
+              }}
+            />
+            {filterError ? (
+              <p role="alert" className="text-[13px] text-destructive">
+                {filterError}
+              </p>
+            ) : null}
+            {list.items.length === 0 ? (
+              <AssessmentEmptyState
+                role={role}
+                createHref={createHref}
+                filtered={hasActiveAssessmentFilters(filters)}
+                canCreate={canCreate}
+              />
+            ) : showCalendarSurface ? (
+              <AssessmentCalendarPanel
+                items={filteredItems}
                 basePath={basePath}
                 role={role}
+                ops={ops}
+                layout={layout}
+                nowIso={nowIso}
                 timeZone={timeZone}
+                monthAnchor={monthAnchor}
               />
-              <DataTablePagination
-                page={list.page}
-                totalPages={list.pageCount}
-                total={list.total}
-                pageSize={DEFAULT_PAGE_SIZE}
-                previousHref={assessmentListHref(basePath, filters, {
-                  page: Math.max(1, list.page - 1),
-                })}
-                nextHref={assessmentListHref(basePath, filters, {
-                  page: list.page + 1,
-                })}
-              />
-            </div>
-          )}
+            ) : (
+              <div className="space-y-2">
+                <AcademicAssessmentTable
+                  items={list.items}
+                  basePath={basePath}
+                  role={role}
+                  timeZone={timeZone}
+                />
+                <DataTablePagination
+                  page={list.page}
+                  totalPages={list.pageCount}
+                  total={list.total}
+                  pageSize={DEFAULT_PAGE_SIZE}
+                  previousHref={assessmentListHref(basePath, filters, {
+                    page: Math.max(1, list.page - 1),
+                  })}
+                  nextHref={assessmentListHref(basePath, filters, {
+                    page: list.page + 1,
+                  })}
+                />
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>
@@ -275,11 +303,11 @@ export function AssessmentCreateView({
   onSubmit?: AssessmentFormSubmitHandler;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-assessment-center-create="true">
       <AcademicBackLink href={basePath} label="Back to Assessments" />
       <p className="text-[13px] text-[var(--issm-muted)]">
-        New assessments start as drafts. Save &amp; Schedule makes the assessment visible to students
-        in the selected section.
+        New assessments start as drafts. Saving a draft opens the question builder. Save &amp;
+        Schedule makes the assessment visible to students in the selected section.
       </p>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
@@ -314,9 +342,11 @@ export function AssessmentDetailView({
   detail,
   timeZone,
   editRequested,
+  buildStep = false,
   initialDialog,
   facultyAssignments,
   accessNotice = null,
+  questions = [],
   onSubmit,
   handlers,
 }: {
@@ -328,19 +358,25 @@ export function AssessmentDetailView({
   detail: AssessmentDetailResult;
   timeZone: string | null;
   editRequested: boolean;
+  /** When true with mode=edit, focus the native question builder. */
+  buildStep?: boolean;
   initialDialog: AssessmentDialogAction | null;
   /** Faculty: edits and lifecycle date checks run against the matching assignment. */
   facultyAssignments?: readonly FacultyAssessmentAssignment[];
   accessNotice?: string | null;
+  questions?: AcademicAssessmentQuestion[];
   onSubmit?: AssessmentFormSubmitHandler;
   handlers?: AssessmentActionHandlers | FacultyAssessmentActionHandlers;
 }) {
   const assessment = detail.assessment;
-  const editing = editRequested && assessment?.status === "DRAFT";
+  const editingSchedule = editRequested && assessment?.status === "DRAFT" && !buildStep;
+  const showBuilder = assessment?.status === "DRAFT";
+  const canManageQuestions =
+    showBuilder === true && academicAssessmentActionAllowedForRole("UPDATE_DRAFT", role);
   const facultyAssignment =
     facultyAssignments && assessment ? findFacultyAssignmentForScope(facultyAssignments, assessment) : null;
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-assessment-detail="true">
       <AcademicBackLink href={basePath} label="Back to Assessments" />
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
@@ -353,28 +389,61 @@ export function AssessmentDetailView({
         <AssessmentAccessNotice message={accessNotice} />
       ) : !assessment ? (
         <AssessmentNotFoundState backHref={basePath} />
-      ) : editing ? (
-        <AcademicAssessmentForm
-          mode="edit"
-          basePath={basePath}
-          cancelHref={assessmentActionHref(basePath, assessment.id, "VIEW")}
-          assessment={assessment}
-          facultyAssignments={facultyAssignments}
-          timeZone={timeZone}
-          onSubmit={onSubmit}
-        />
+      ) : editingSchedule ? (
+        <>
+          <AcademicAssessmentForm
+            mode="edit"
+            basePath={basePath}
+            cancelHref={assessmentActionHref(basePath, assessment.id, "VIEW")}
+            assessment={assessment}
+            facultyAssignments={facultyAssignments}
+            timeZone={timeZone}
+            onSubmit={onSubmit}
+          />
+          {showBuilder ? (
+            <p className="text-[13px] text-[var(--issm-muted)]">
+              After schedule details,{" "}
+              <Link
+                href={assessmentBuildHref(basePath, assessment.id)}
+                className="font-medium text-[var(--issm-ink)] underline"
+              >
+                open the question builder
+              </Link>
+              .
+            </p>
+          ) : null}
+        </>
       ) : (
         <>
-          <AssessmentActions
-            assessment={assessment}
-            role={role}
-            basePath={basePath}
-            timeZone={timeZone}
-            initialDialog={initialDialog}
-            facultyAssignment={facultyAssignment}
-            handlers={handlers}
-          />
-          <AssessmentDetails assessment={assessment} timeZone={timeZone} />
+          {!buildStep ? (
+            <>
+              <AssessmentActions
+                assessment={assessment}
+                role={role}
+                basePath={basePath}
+                timeZone={timeZone}
+                initialDialog={initialDialog}
+                facultyAssignment={facultyAssignment}
+                handlers={handlers}
+              />
+              <AssessmentDetails assessment={assessment} timeZone={timeZone} />
+            </>
+          ) : (
+            <p className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-[13px]">
+            Build questions for this draft: upload Excel/CSV, attach a PDF paper, add a Google Form, or use the
+            native builder. Save the question bank before scheduling.
+            </p>
+          )}
+          {showBuilder ? (
+            <AcademicQuestionBuilder
+              assessmentId={assessment.id}
+              assessmentTitle={assessment.title}
+              basePath={basePath}
+              canManage={canManageQuestions}
+              initialQuestions={questions}
+              building={buildStep}
+            />
+          ) : null}
         </>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { ComplianceHub } from "@/components/academic-document-compliance/compliance-hub";
+import { isLocalDemoPreviewEnabled } from "@/lib/academic/local-demo";
 import {
   parseComplianceHubTab,
   parseComplianceQueueQuery,
@@ -18,9 +19,9 @@ export default async function AdminDocumentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const params = await searchParams;
-  const tab = parseComplianceHubTab(params, ACADEMIC_COMPLIANCE_HUB_TABS, "repository");
+  const tab = parseComplianceHubTab(params, ACADEMIC_COMPLIANCE_HUB_TABS, "tracker");
   const data = await loadComplianceHubPage({
     session,
     role: "ACADEMIC_ADMIN",
@@ -33,5 +34,5 @@ export default async function AdminDocumentsPage({
     showRequirementsTab: true,
   });
 
-  return <ComplianceHub {...data} />;
+  return <ComplianceHub {...data} localDemo={isLocalDemoPreviewEnabled()} />;
 }

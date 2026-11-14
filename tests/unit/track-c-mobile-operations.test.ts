@@ -24,12 +24,13 @@ describe("track C mobile operations contract", () => {
     expect(table).toContain("max-[1024px]:[contain:inline-size]");
   });
 
-  it("shows counselling, applications, interviews, and confirmed records as cards on small screens", () => {
+  it("shows counselling, applications, interviews, confirmed, and assessment center records as cards on small screens", () => {
     for (const file of [
       "src/components/admissions/counselling-workspace.tsx",
       "src/components/admissions/applications-workspace.tsx",
       "src/components/admissions/interviews-workspace.tsx",
       "src/components/admissions/confirmed-admissions-workspace.tsx",
+      "src/components/admissions/assessment-center-workspace.tsx",
     ]) {
       const src = read(file);
       expect(src, file).toContain("cards=");
@@ -37,11 +38,12 @@ describe("track C mobile operations contract", () => {
     }
   });
 
-  it("keeps the placement drive table for desktop and a card list below 1025px", () => {
+  it("keeps the placement drive card list below 1025px and scrolls the shared table", () => {
     const drives = read("src/components/placement/drive-workspace.tsx");
     expect(drives).toContain("min-[1025px]:hidden");
-    expect(drives).toContain("hidden min-w-0 min-[1025px]:block");
-    expect(drives).toContain("PlacementTable");
+    expect(drives).toContain("IssmDataTable");
+    expect(drives).toContain("issm-placements-directory");
+    expect(drives).not.toContain("hidden min-w-0 min-[1025px]:block");
     const table = read("src/components/placement/placement-table.tsx");
     // Bounded table-owned scroll (desktop + mobile): no page-owned overflow-visible.
     expect(table).toContain("overflow-x-auto");

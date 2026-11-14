@@ -1,19 +1,18 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { TableHeaderFilter } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import {
   PlacementConfirmActionButton,
   PlacementModal,
   PlacementModalFooter,
 } from "@/components/placement/placement-modal";
 import { PlacementAttendanceStatusBadge } from "@/components/placement/placement-status-badge";
-import { CheckCircle2, Search, UserCheck, UserX, Users } from "lucide-react";
+import { CheckCircle2, UserCheck, UserX, Users } from "lucide-react";
 import {
   PlacementEmptyState,
   PlacementFeedback,
@@ -23,15 +22,10 @@ import {
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,7 +99,7 @@ export function AttendanceWorkspace({
   const driveId = String(drive.id);
   const status = String(drive.status) as PlacementDriveStatus;
   const canMark = status === "IN_PROGRESS";
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeOk, setNoticeOk] = useState(true);
@@ -172,19 +166,72 @@ export function AttendanceWorkspace({
     if (tally.saved > 0) router.refresh();
   }
 
-  function hrefFor(next: { page?: number; search?: string; filter?: string }) {
+  const columns = useMemo<IssmDataTableColumn<RosterRow>[]>(
+    () => [
+      {
+        key: "full_name",
+        label: "Student",
+        sortable: false,
+        getValue: (row) => `${row.full_name} ${row.register_number}`,
+      },
+      { key: "campus", label: "Campus", sortable: false, getValue: (row) => row.campus ?? "" },
+      {
+        key: "specialization",
+        label: "Specialization",
+        sortable: false,
+        getValue: (row) => row.specialization ?? "",
+      },
+      {
+        key: "registration_status",
+        label: "Participation",
+        sortable: false,
+        getValue: () => "Participating",
+      },
+      {
+        key: "attendance_status",
+        label: "Attendance",
+        sortable: false,
+        getValue: (row) => row.attendance_status ?? "",
+      },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
+  function applyQuery(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    filter?: string;
+  }) {
     const params = new URLSearchParams();
-    params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(pageSize));
-    params.set("search", next.search ?? search);
-    params.set("filter", next.filter ?? filter);
-    return `${basePath}/${driveId}/attendance?${params.toString()}`;
+    if (next.page > 1) params.set("page", String(next.page));
+    if (next.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(next.pageSize));
+    const term = next.search.trim();
+    if (term) params.set("search", term);
+    const nextFilter = next.filter ?? filter;
+    if (nextFilter && nextFilter !== "ALL") params.set("filter", nextFilter);
+    const qs = params.toString();
+    const href = `${basePath}/${driveId}/attendance`;
+    startTransition(() => {
+      router.replace(qs ? `${href}?${qs}` : href, { scroll: false });
+    });
   }
 
-  function navigate(next: { page?: number; search?: string; filter?: string }) {
-    startTransition(() => {
-      router.push(hrefFor(next));
-    });
+  function onServerQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const run = () => applyQuery({ page: query.page, pageSize: query.pageSize, search: query.search });
+    if (query.search !== search) {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = setTimeout(run, 250);
+      return;
+    }
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    run();
   }
 
   return (
@@ -282,15 +329,7 @@ export function AttendanceWorkspace({
           {notice ? <PlacementFeedback ok={noticeOk} message={notice} /> : null}
 
           <PlacementStaffSurface className="space-y-4">
-            <DataTableSearch
-              key={`attendance-search-${search}-${filter}`}
-              value={search}
-              loading={pending}
-              label="Search roster"
-              placeholder="Search students…"
-              onChange={(value) => navigate({ page: 1, search: value, filter })}
-            />
-            <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.1fr)] lg:items-end">
+            <PlacementToolbar className="lg:grid lg:grid-cols-[minmax(7rem,1fr)_minmax(8rem,1.1fr)_minmax(8rem,1fr)] lg:items-end">
               <label className="block min-w-0">
                 <span className="mb-1 block text-xs font-medium text-[var(--issm-muted)]">
                   Campus
@@ -325,9 +364,15 @@ export function AttendanceWorkspace({
                   ))}
                 </select>
               </label>
+              <TableHeaderFilter
+                label="Attendance"
+                value={filter}
+                options={attendanceFilterOptions}
+                onChange={(value) => applyQuery({ page: 1, pageSize, search, filter: value })}
+              />
             </PlacementToolbar>
 
-            {configured && total === 0 && !loadError ? (
+            {configured && total === 0 && !loadError && !search && filter === "ALL" && !rosterCampus && !rosterSpec ? (
               <PlacementEmptyState
                 icon={Users}
                 title="No participating students yet"
@@ -336,66 +381,7 @@ export function AttendanceWorkspace({
             ) : null}
 
             {visibleRows.length > 0 ? (
-              <>
-                <div className="hidden md:block">
-                  <PlacementTable minWidth={780}>
-                    <thead>
-                      <tr className={PLACEMENT_TR_HEAD}>
-                        <th className={PLACEMENT_TH}>Student</th>
-                        <th className={PLACEMENT_TH}>Campus</th>
-                        <th className={PLACEMENT_TH}>Specialization</th>
-                        <th className={PLACEMENT_TH}>Participation</th>
-                        <th className={PLACEMENT_TH}>
-                          <TableHeaderFilter
-                            label="Attendance"
-                            value={filter}
-                            options={attendanceFilterOptions}
-                            onChange={(value) => navigate({ page: 1, search, filter: value })}
-                          />
-                        </th>
-                        <th className={PLACEMENT_TH_LAST}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleRows.map((row) => (
-                        <tr key={row.registration_id} className={PLACEMENT_TR_BODY}>
-                          <td className={PLACEMENT_TD}>
-                            <p className="font-semibold text-[#102A43]">
-                              {row.full_name || "—"}
-                            </p>
-                            <p className="text-xs text-[var(--issm-muted)]">
-                              {row.register_number || "—"}
-                            </p>
-                          </td>
-                          <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
-                          <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
-                          <td className={PLACEMENT_TD}>
-                            <span className="text-sm text-[#173B67]">Participating</span>
-                          </td>
-                          <td className={PLACEMENT_TD}>
-                            <PlacementAttendanceStatusBadge status={row.attendance_status} />
-                          </td>
-                          <td className={PLACEMENT_TD_LAST}>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className={PLACEMENT_ROW_ACTION}
-                              disabled={!canMark}
-                              onClick={() => {
-                                setNotice(null);
-                                setSelectedStudentId(row.student_id);
-                              }}
-                            >
-                              {row.attendance_status ? "Correct" : "Mark"}
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </PlacementTable>
-                </div>
-
-                <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] md:hidden">
+              <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] md:hidden">
                   {visibleRows.map((row) => (
                     <li key={row.registration_id} className="space-y-2 px-3 py-3">
                       <div className="flex items-start justify-between gap-3">
@@ -424,24 +410,60 @@ export function AttendanceWorkspace({
                     </li>
                   ))}
                 </ul>
-              </>
             ) : null}
 
-            {total > 0 && visibleRows.length === 0 ? (
-              <PlacementEmptyState
-                icon={Search}
-                title="No students match these filters"
-                description="Try clearing campus or specialization filters."
-              />
+            {configured &&
+            !loadError &&
+            (total > 0 || search || filter !== "ALL" || rosterCampus || rosterSpec) ? (
+              <div className="issm-placements-directory">
+                <IssmDataTable
+                  tableId="placement-drive-attendance"
+                  mode="server"
+                  rows={visibleRows}
+                  columns={columns}
+                  getRowKey={(row) => row.registration_id}
+                  serverTotal={total}
+                  serverPage={page}
+                  serverPageSize={pageSize}
+                  serverSearch={search}
+                  serverSort={null}
+                  onServerQueryChange={onServerQueryChange}
+                  loading={pending}
+                  emptyMessage="No students match these filters"
+                  tableClassName="min-w-[780px]"
+                  renderRow={(row) => (
+                    <>
+                      <td className={PLACEMENT_TD}>
+                        <p className="font-semibold text-[#102A43]">{row.full_name || "—"}</p>
+                        <p className="text-xs text-[var(--issm-muted)]">{row.register_number || "—"}</p>
+                      </td>
+                      <td className={PLACEMENT_TD}>{row.campus || "—"}</td>
+                      <td className={PLACEMENT_TD}>{row.specialization || "—"}</td>
+                      <td className={PLACEMENT_TD}>
+                        <span className="text-sm text-[#173B67]">Participating</span>
+                      </td>
+                      <td className={PLACEMENT_TD}>
+                        <PlacementAttendanceStatusBadge status={row.attendance_status} />
+                      </td>
+                      <td className={PLACEMENT_TD_LAST}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className={PLACEMENT_ROW_ACTION}
+                          disabled={!canMark}
+                          onClick={() => {
+                            setNotice(null);
+                            setSelectedStudentId(row.student_id);
+                          }}
+                        >
+                          {row.attendance_status ? "Correct" : "Mark"}
+                        </Button>
+                      </td>
+                    </>
+                  )}
+                />
+              </div>
             ) : null}
-
-            <DataTablePagination
-              page={page}
-              totalPages={pageCount}
-              total={total}
-              pending={pending}
-              getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-            />
           </PlacementStaffSurface>
 
           {selected && canMark ? (

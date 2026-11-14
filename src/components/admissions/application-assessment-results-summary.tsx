@@ -100,7 +100,6 @@ export function ApplicationAssessmentResultsSummary({
   return (
     <AdmissionsSectionCard
       title="Assessment results"
-      description="Latest official marks. Earlier attempts stay in the Assessment tab."
       actions={
         <Link
           href="?tab=assessment"

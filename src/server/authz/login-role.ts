@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import type { OsModule } from "@/lib/modules/catalog";
 import type { LoginRoleCode } from "@/lib/auth/login-roles";
 import { isLoginRoleForModule } from "@/lib/auth/login-roles";
@@ -20,6 +21,33 @@ function hasPlacementCoordinator(session: SessionUser): boolean {
     )
   );
 }
+
+/**
+ * One ACTIVE admissions membership select per request (React cache).
+ * Used by login role probes and post-login landing to avoid N+1 maybeSingle calls.
+ */
+export const listActiveAdmissionsStaffRolesForUser = cache(
+  async (userId: string): Promise<AdmissionsStaffRole[]> => {
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("admissions_staff_memberships")
+      .select("role_code")
+      .eq("user_id", userId)
+      .eq("status", "ACTIVE");
+
+    if (error || !data) return [];
+
+    const allowed = new Set<string>(ADMISSIONS_STAFF_ROLES);
+    const roles: AdmissionsStaffRole[] = [];
+    for (const row of data) {
+      const code = String(row.role_code ?? "");
+      if (allowed.has(code)) {
+        roles.push(code as AdmissionsStaffRole);
+      }
+    }
+    return roles;
+  },
+);
 
 /**
  * Verify the browser-requested role against the authenticated user's real grants.
@@ -61,18 +89,8 @@ export async function userHasRequestedModuleRole(
   }
 
   if (moduleCode === "ADMISSIONS" && isAdmissionsStaffRole(role)) {
-    const supabase = await createAuthenticatedServerClient();
-    const { data, error } = await supabase
-      .from("admissions_staff_memberships")
-      .select("id")
-      .eq("user_id", session.user.id)
-      .eq("role_code", role)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    if (error) {
-      return false;
-    }
-    return Boolean(data?.id);
+    const roles = await listActiveAdmissionsStaffRolesForUser(session.user.id);
+    return roles.includes(role);
   }
 
   return false;

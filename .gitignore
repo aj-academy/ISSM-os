@@ -50,6 +50,19 @@ supabase/.branches
 
 .tmp-qa-login.json
 tmp-qa-artifacts/
+docs/admissions/qa-artifacts/
+
+# Real client eSSL / biometric attendance exports (PII) — never commit
+**/essl-real-*.csv
+**/essl-real-*.xls
+**/essl-real-*.xlsx
+**/client-attendance-*.csv
+**/client-attendance-*.xls
+**/client-attendance-*.xlsx
+tmp-essl/
+
+# Local Academics Assessment Center demo question bank (never shared QA/Prod)
+data/local-demo/
 
 # Isolated Phase 2 DB harness runtime
 .tmp-phase2-db/

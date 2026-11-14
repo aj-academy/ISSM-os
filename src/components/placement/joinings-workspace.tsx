@@ -1,7 +1,9 @@
 "use client";
 
-import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,13 +25,10 @@ import {
 } from "@/components/placement/placement-ui";
 import { PlacementJoiningStatusBadge } from "@/components/placement/placement-status-badge";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_ROW_ACTIONS_CELL,
   PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
 } from "@/components/placement/placement-table";
 import {
   correctPlacementJoiningAction,
@@ -113,7 +112,6 @@ export function JoiningsWorkspace({
   configured: boolean;
   loadError?: string;
 }) {
-  const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | PlacementJoiningStatus>("ALL");
   const [modal, setModal] = useState<ModalKind>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -168,19 +166,38 @@ export function JoiningsWorkspace({
     };
   }, [joinings, eligibleOffers.length]);
 
-  const deferredSearch = useDeferredValue(search);
-  const filtered = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-    return joinings.filter((row) => {
-      if (statusFilter !== "ALL" && row.status !== statusFilter) return false;
-      if (!q) return true;
-      const hay = [row.register_number, row.full_name, row.employee_id, row.joining_reference]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [joinings, deferredSearch, statusFilter]);
+  const statusRows = useMemo(
+    () =>
+      statusFilter === "ALL" ? joinings : joinings.filter((row) => row.status === statusFilter),
+    [joinings, statusFilter],
+  );
+  const columns = useMemo<IssmDataTableColumn<PlacementJoining>[]>(
+    () => [
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) =>
+          [row.register_number, row.full_name, row.employee_id, row.joining_reference]
+            .filter(Boolean)
+            .join(" "),
+      },
+      { key: "offered_role", label: "Offer role", getValue: (row) => row.offered_role ?? "" },
+      {
+        key: "expected_joining_date",
+        label: "Expected joining",
+        getValue: (row) => row.expected_joining_date ?? "",
+      },
+      {
+        key: "actual_joining_date",
+        label: "Actual joining",
+        getValue: (row) => (row.status === "JOINED" ? (row.actual_joining_date ?? "") : ""),
+      },
+      { key: "employee_id", label: "Employee ID", getValue: (row) => row.employee_id ?? "" },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   const handleMutationSuccess = (message: string) => {
     setFeedback(message);
@@ -274,15 +291,6 @@ export function JoiningsWorkspace({
       />
 
       <div className="academic-filter-row flex flex-col gap-2 lg:flex-row lg:items-end">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
-          Search
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Register number, student, or employee ID"
-            className="h-9"
-          />
-        </label>
         <label className="flex w-full flex-col gap-1 text-xs font-medium text-[var(--issm-muted)] sm:w-48">
           Status
           <select
@@ -312,31 +320,20 @@ export function JoiningsWorkspace({
         />
       ) : null}
 
-      {joinings.length > 0 && filtered.length === 0 ? (
-        <PlacementEmptyState
-          title="No joining records match"
-          description="Try a different search or status filter."
-        />
-      ) : null}
-
-      {filtered.length > 0 ? (
-        <PlacementTable minWidth={980}>
-          <thead>
-            <tr>
-              <th className={PLACEMENT_TH}>Student</th>
-              <th className={PLACEMENT_TH}>Offer role</th>
-              <th className={PLACEMENT_TH}>Expected joining</th>
-              <th className={PLACEMENT_TH}>Actual joining</th>
-              <th className={PLACEMENT_TH}>Employee ID</th>
-              <th className={PLACEMENT_TH}>Status</th>
-              <th className={cn(PLACEMENT_TH, "text-right")}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((joining) => {
+      {joinings.length > 0 ? (
+        <div className="issm-placements-directory">
+          <IssmDataTable
+            tableId="placement-joinings"
+            rows={statusRows}
+            columns={columns}
+            getRowKey={(joining) => joining.id}
+            emptyMessage="No joining records match"
+            searchPlaceholder="Register number, student, or employee ID"
+            tableClassName="min-w-[980px]"
+            renderRow={(joining) => {
               const studentLabel = `${joining.register_number ?? "—"} · ${joining.full_name ?? "Student"}`;
               return (
-                <tr key={joining.id} className={PLACEMENT_TR_BODY}>
+                <>
                   <td className={PLACEMENT_TD}>
                     <div className="font-medium text-[var(--issm-navy)]">{studentLabel}</div>
                     {joining.joining_reference ? (
@@ -423,11 +420,11 @@ export function JoiningsWorkspace({
                       ) : null}
                     </div>
                   </td>
-                </tr>
+                </>
               );
-            })}
-          </tbody>
-        </PlacementTable>
+            }}
+          />
+        </div>
       ) : null}
 
       {modal?.kind === "create" ? (

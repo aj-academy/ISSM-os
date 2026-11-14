@@ -10,6 +10,7 @@ import {
   EMPTY_ASSESSMENT_SCOPE_OPTIONS,
   type AssessmentScopeOptions,
 } from "@/lib/academic/assessment-form";
+import type { AcademicAssessmentQuestion } from "@/lib/academic/assessment-questions";
 import type {
   AssessmentDetailResult,
   AssessmentListResult,
@@ -25,6 +26,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import type { SessionUser } from "@/server/authz/require-user";
 import { listAssessmentScopeOptions } from "@/server/services/academic-assessments/scope-options";
+import { listAcademicAssessmentQuestions } from "@/server/services/academic-assessments/questions";
 import { getAcademicAssessmentService } from "@/server/services/academic-assessments/service";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
@@ -142,6 +144,7 @@ export type AssessmentDetailPageData = {
   loadError: string | null;
   detail: AssessmentDetailResult;
   timeZone: string | null;
+  questions: AcademicAssessmentQuestion[];
 };
 
 export async function loadAssessmentDetailPage(
@@ -153,6 +156,7 @@ export async function loadAssessmentDetailPage(
     loadError: null,
     detail: { persistence: "UNAVAILABLE", assessment: null },
     timeZone: null,
+    questions: [],
   };
   if (!data.configured || !isAssessmentRecordId(id)) return data;
   try {
@@ -162,6 +166,13 @@ export async function loadAssessmentDetailPage(
     ]);
     data.detail = detail;
     data.timeZone = timeZone;
+    if (detail.assessment?.status === "DRAFT") {
+      try {
+        data.questions = await listAcademicAssessmentQuestions(id);
+      } catch {
+        data.questions = [];
+      }
+    }
   } catch (error) {
     data.loadError = safeMessage(error, "This assessment could not be loaded.");
   }

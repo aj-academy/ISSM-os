@@ -1,7 +1,15 @@
 import { z } from "zod";
+import { classifyLoginIdentifier } from "@/lib/auth/login-identifier";
 
 export const loginSchema = z.object({
-  email: z.string().trim().email("Enter a valid email address."),
+  /** Official email or optional short username (resolved server-side). */
+  email: z
+    .string()
+    .trim()
+    .min(1, "Enter your email or username.")
+    .refine((value) => classifyLoginIdentifier(value).ok, {
+      message: "Enter a valid email or username.",
+    }),
   password: z.string().min(1, "Password is required."),
 });
 

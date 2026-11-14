@@ -76,10 +76,7 @@ export default async function AdmissionsLeadImportsPage() {
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Lead Imports"
-        pageSubtitle="CSV / Excel intake"
-      />
+      <ShellPageChrome pageTitle="Lead Imports" />
 
 
       <AdmissionsLeadImportsWorkspace

@@ -214,7 +214,6 @@ test.describe("E2 table UX browser acceptance", () => {
         return true;
       } catch {
         const alert = await page.getByRole("alert").textContent().catch(() => null);
-        // eslint-disable-next-line no-console
         console.log(
           JSON.stringify({
             login_failed_role: role,
