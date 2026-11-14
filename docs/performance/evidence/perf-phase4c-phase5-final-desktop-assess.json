@@ -1,0 +1,176 @@
+{
+  "label": "phase5-final",
+  "baseUrl": "http://127.0.0.1:3394",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "viewportName": "desktop",
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "generatedAt": "2026-11-14T15:29:43.643Z",
+  "trialsRequested": 10,
+  "results": {
+    "assess": {
+      "name": "assess",
+      "trials": 10,
+      "clickToFeedbackMs": {
+        "n": 10,
+        "p50": 55,
+        "p95": 266,
+        "min": 42,
+        "max": 266
+      },
+      "urlMs": {
+        "n": 10,
+        "p50": 406,
+        "p95": 498,
+        "min": 339,
+        "max": 498
+      },
+      "rscCompleteMs": {
+        "n": 10,
+        "p50": 2706,
+        "p95": 3869,
+        "min": 2559,
+        "max": 3869
+      },
+      "usefulContentMs": {
+        "n": 10,
+        "p50": 2726,
+        "p95": 3886,
+        "min": 2585,
+        "max": 3886
+      },
+      "correctResultsMs": {
+        "n": 10,
+        "p50": 2741,
+        "p95": 3908,
+        "min": 2592,
+        "max": 3908
+      },
+      "requestCount": {
+        "n": 10,
+        "p50": 6,
+        "p95": 6,
+        "min": 5,
+        "max": 6
+      },
+      "documentCount": {
+        "n": 10,
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "rscLikeCount": {
+        "n": 10,
+        "p50": 4,
+        "p95": 4,
+        "min": 3,
+        "max": 4
+      },
+      "samples": [
+        {
+          "clickToFeedbackMs": 68,
+          "urlMs": 429,
+          "rscCompleteMs": 2623,
+          "usefulContentMs": 2665,
+          "correctResultsMs": 2686,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 266,
+          "urlMs": 339,
+          "rscCompleteMs": 3006,
+          "usefulContentMs": 3047,
+          "correctResultsMs": 3067,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 51,
+          "urlMs": 409,
+          "rscCompleteMs": 2706,
+          "usefulContentMs": 2726,
+          "correctResultsMs": 2749,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 51,
+          "urlMs": 472,
+          "rscCompleteMs": 3869,
+          "usefulContentMs": 3886,
+          "correctResultsMs": 3908,
+          "requestCount": 5,
+          "documentCount": 0,
+          "rscLikeCount": 3
+        },
+        {
+          "clickToFeedbackMs": 61,
+          "urlMs": 453,
+          "rscCompleteMs": 2710,
+          "usefulContentMs": 2734,
+          "correctResultsMs": 2741,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 60,
+          "urlMs": 363,
+          "rscCompleteMs": 2758,
+          "usefulContentMs": 2758,
+          "correctResultsMs": 2765,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 55,
+          "urlMs": 406,
+          "rscCompleteMs": 2559,
+          "usefulContentMs": 2585,
+          "correctResultsMs": 2592,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 56,
+          "urlMs": 379,
+          "rscCompleteMs": 2609,
+          "usefulContentMs": 2609,
+          "correctResultsMs": 2625,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 42,
+          "urlMs": 498,
+          "rscCompleteMs": 2726,
+          "usefulContentMs": 2735,
+          "correctResultsMs": 2758,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        },
+        {
+          "clickToFeedbackMs": 54,
+          "urlMs": 361,
+          "rscCompleteMs": 2602,
+          "usefulContentMs": 2622,
+          "correctResultsMs": 2630,
+          "requestCount": 6,
+          "documentCount": 0,
+          "rscLikeCount": 4
+        }
+      ]
+    }
+  }
+}

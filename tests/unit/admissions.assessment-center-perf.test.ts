@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = resolve(__dirname, "../..");
 
 describe("Assessment Center performance contracts", () => {
-  it("keeps attempt table scan off the Assessment Center RSC critical path", () => {
+  it("loads attempt snapshots on the Assessment Center RSC path with shared auth (Phase 5)", () => {
     const source = readFileSync(
       resolve(root, "src/server/services/admissions/met-tests.ts"),
       "utf8",
@@ -15,28 +15,32 @@ describe("Assessment Center performance contracts", () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const snapshot = source.slice(start, end);
-    expect(snapshot).not.toContain("loadAttemptSnapshots");
-    expect(snapshot).not.toContain("admission_met_questions");
-    expect(snapshot).toContain("deferAttempts: true");
-    expect(source.slice(end)).toContain("loadAttemptSnapshots");
-    expect(source).toContain("TEST_CENTER_NAV_COLUMNS");
-    expect(source).toContain("listMetTestsForCenterNav");
-    expect(source).toContain("maxMarksByTestId");
+    // Correct-data shares the page auth/client — no deferred empty attempts shell.
+    expect(snapshot).toContain("loadAttemptSnapshots");
+    expect(snapshot).toContain("deferAttempts: false");
+    expect(snapshot).toContain("deferApplicationHydrate: true");
+    expect(snapshot).not.toContain("hydrateAttemptApplications");
+    expect(snapshot).toContain("TEST_CENTER_NAV_COLUMNS");
+    expect(snapshot).not.toContain("listMetTests()");
   });
 
-  it("hydrates attempt-derived stats through the deferred attempts action", () => {
+  it("keeps a deferred attempts action available with parallel application hydrate", () => {
     const action = readFileSync(
       resolve(root, "src/server/actions/admissions-assessment-center.ts"),
+      "utf8",
+    );
+    const source = readFileSync(
+      resolve(root, "src/server/services/admissions/met-tests.ts"),
       "utf8",
     );
     const workspace = readFileSync(
       resolve(root, "src/components/admissions/assessment-center-workspace.tsx"),
       "utf8",
     );
-    expect(action).toContain("testCounts");
-    expect(action).toContain("stats:");
+    expect(action).toContain("loadAssessmentCenterAttemptsAction");
+    expect(action).toContain("loadAssessmentCenterApplicationsAction");
+    expect(source).toContain("ATTEMPT_APPLICATION_HYDRATE_CONCURRENCY");
     expect(workspace).toContain("data-assessment-stats-pending");
-    expect(workspace).toContain("result.testCounts");
-    expect(workspace).toContain("setLiveStats(result.stats)");
+    expect(workspace).toContain("deferAttempts");
   });
 });

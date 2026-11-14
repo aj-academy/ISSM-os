@@ -48,7 +48,12 @@ export default async function AdmissionsAssessmentCenterPage() {
         loadError={loadError}
         assessmentSchemaReady={snapshot?.assessmentSchemaReady ?? false}
         assessmentCodesReady={snapshot?.assessmentCodesReady ?? false}
-        deferAttempts={snapshot?.deferAttempts === true}
+        deferAttempts={Boolean(snapshot?.deferAttempts)}
+        deferApplicationHydrate={Boolean(
+          snapshot && "deferApplicationHydrate" in snapshot
+            ? snapshot.deferApplicationHydrate
+            : false,
+        )}
       />
     </>
   );
