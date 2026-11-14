@@ -111,10 +111,34 @@ describe("Post-reset multi-role and unauthorized routing still apply", () => {
       nextPath: "/placements/dashboard",
       entryModule: "SMART",
     });
-    expect(unauthorized.kind).toBe("redirect");
+    expect(unauthorized).toEqual({
+      kind: "redirect",
+      path: "/academics/faculty?notice=resume-unavailable",
+      reason: "unauthorized-deep-link-fallback",
+    });
     if (unauthorized.kind === "redirect") {
+      const url = new URL(unauthorized.path, "https://issm.example");
+      expect(url.pathname).toBe("/academics/faculty");
+      expect(url.searchParams.get("notice")).toBe("resume-unavailable");
       expect(unauthorized.path).not.toMatch(/^\/placements\//);
-      expect(unauthorized.path).toBe("/academics/faculty");
+    }
+  });
+
+  it("returns authorized deep links without a resume-unavailable notice", () => {
+    const authorized = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS"],
+      destinations: [destinationForModuleRole("ACADEMICS", "FACULTY")],
+      nextPath: "/academics/faculty/timetable?week=2026-11-13",
+      entryModule: "SMART",
+    });
+    expect(authorized).toEqual({
+      kind: "redirect",
+      path: "/academics/faculty/timetable?week=2026-11-13",
+      reason: "authorized-deep-link",
+    });
+    if (authorized.kind === "redirect") {
+      expect(authorized.path).not.toContain("notice=resume-unavailable");
     }
   });
 });
