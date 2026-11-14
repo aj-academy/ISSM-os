@@ -35,7 +35,7 @@ export function AdmissionsSidebarSection({
           aria-hidden
         />
       </button>
-      {/* Keep links mounted when collapsed so Next can prefetch closed groups. */}
+      {/* Keep links mounted when collapsed for instant soft-nav clicks; prefetch is disabled. */}
       <div className={cn("space-y-0.5", !open && "hidden")} hidden={!open} inert={!open ? true : undefined}>
         {children}
       </div>

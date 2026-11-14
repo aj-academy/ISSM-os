@@ -251,6 +251,9 @@ export function AdmissionsApplicationsWorkspace({
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );
+  const [liveCycles, setLiveCycles] = useState(cycles);
+  const [liveIntakes, setLiveIntakes] = useState(intakes);
+  const [liveProgrammes, setLiveProgrammes] = useState(programmes);
   const [liveOpenOfferings, setLiveOpenOfferings] = useState(initialOpenOfferings);
   const [liveOfferingUniversities, setLiveOfferingUniversities] = useState(
     initialOfferingUniversities,
@@ -273,6 +276,9 @@ export function AdmissionsApplicationsWorkspace({
   );
   // Sync server-provided chrome after soft navigation without wiping deferred client fills.
   const [chromePropEpoch, setChromePropEpoch] = useState({
+    cycles,
+    intakes,
+    programmes,
     openOfferings: initialOpenOfferings,
     offeringUniversities: initialOfferingUniversities,
     awardingUniversities: initialAwardingUniversities,
@@ -280,25 +286,37 @@ export function AdmissionsApplicationsWorkspace({
     timeZone: initialTimeZone,
   });
   const hasServerChrome =
+    cycles.length > 0 ||
+    intakes.length > 0 ||
+    programmes.length > 0 ||
     initialOpenOfferings.length > 0 ||
     initialOfferingUniversities.length > 0 ||
     initialAwardingUniversities.length > 0 ||
     Boolean(initialCampusLabel);
   if (
     hasServerChrome &&
-    (initialOpenOfferings !== chromePropEpoch.openOfferings ||
+    (cycles !== chromePropEpoch.cycles ||
+      intakes !== chromePropEpoch.intakes ||
+      programmes !== chromePropEpoch.programmes ||
+      initialOpenOfferings !== chromePropEpoch.openOfferings ||
       initialOfferingUniversities !== chromePropEpoch.offeringUniversities ||
       initialAwardingUniversities !== chromePropEpoch.awardingUniversities ||
       initialCampusLabel !== chromePropEpoch.campusLabel ||
       initialTimeZone !== chromePropEpoch.timeZone)
   ) {
     setChromePropEpoch({
+      cycles,
+      intakes,
+      programmes,
       openOfferings: initialOpenOfferings,
       offeringUniversities: initialOfferingUniversities,
       awardingUniversities: initialAwardingUniversities,
       campusLabel: initialCampusLabel,
       timeZone: initialTimeZone,
     });
+    setLiveCycles(cycles);
+    setLiveIntakes(intakes);
+    setLiveProgrammes(programmes);
     setLiveOpenOfferings(initialOpenOfferings);
     setLiveOfferingUniversities(initialOfferingUniversities);
     setLiveAwardingUniversities(initialAwardingUniversities);
@@ -429,11 +447,19 @@ export function AdmissionsApplicationsWorkspace({
 
   useEffect(() => {
     if (!deferFilterChrome || !configured) return;
-    if (liveOpenOfferings.length > 0 || liveAwardingUniversities.length > 0) return;
+    const hasChrome =
+      liveCycles.length > 0 ||
+      liveProgrammes.length > 0 ||
+      liveOpenOfferings.length > 0 ||
+      liveAwardingUniversities.length > 0;
+    if (hasChrome) return;
     let cancelled = false;
     void (async () => {
       const result = await loadApplicationsFilterChromeAction();
       if (cancelled || !result.ok) return;
+      setLiveCycles(result.chrome.cycles);
+      setLiveIntakes(result.chrome.intakes);
+      setLiveProgrammes(result.chrome.programmes);
       setLiveOpenOfferings(result.chrome.openOfferings);
       setLiveOfferingUniversities(result.chrome.offeringUniversities);
       setLiveAwardingUniversities(result.chrome.awardingUniversities);
@@ -447,7 +473,9 @@ export function AdmissionsApplicationsWorkspace({
     configured,
     deferFilterChrome,
     liveAwardingUniversities.length,
+    liveCycles.length,
     liveOpenOfferings.length,
+    liveProgrammes.length,
   ]);
 
   function navigateWithFilters(href: string, optimistic?: { roundStatus?: string }) {
@@ -497,8 +525,8 @@ export function AdmissionsApplicationsWorkspace({
   }
 
   const selectedProgramme = useMemo(
-    () => programmes.find((programme) => programme.id === filters.programmeId) ?? null,
-    [filters.programmeId, programmes],
+    () => liveProgrammes.find((programme) => programme.id === filters.programmeId) ?? null,
+    [filters.programmeId, liveProgrammes],
   );
 
   const scopedOfferings = useMemo(() => {
@@ -513,8 +541,8 @@ export function AdmissionsApplicationsWorkspace({
   }, [filters.cycleId, filters.intakeId, openOfferings, selectedProgramme]);
 
   const draftProgramme = useMemo(
-    () => programmes.find((programme) => programme.id === draftScope.programmeId) ?? null,
-    [draftScope.programmeId, programmes],
+    () => liveProgrammes.find((programme) => programme.id === draftScope.programmeId) ?? null,
+    [draftScope.programmeId, liveProgrammes],
   );
 
   const draftScopedOfferings = useMemo(() => {
@@ -615,7 +643,7 @@ export function AdmissionsApplicationsWorkspace({
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<WorkspaceFilters> }> = [];
     if (filters.cycleId) {
-      const cycle = cycles.find((row) => row.id === filters.cycleId);
+      const cycle = liveCycles.find((row) => row.id === filters.cycleId);
       chips.push({
         key: "cycleId",
         label: `Cycle: ${cycle?.code ?? "Selected"}`,
@@ -623,7 +651,7 @@ export function AdmissionsApplicationsWorkspace({
       });
     }
     if (filters.programmeId) {
-      const programme = programmes.find((row) => row.id === filters.programmeId);
+      const programme = liveProgrammes.find((row) => row.id === filters.programmeId);
       chips.push({
         key: "programmeId",
         label: `Programme: ${programme?.code ?? "Selected"}`,
@@ -639,7 +667,7 @@ export function AdmissionsApplicationsWorkspace({
       });
     }
     if (filters.intakeId && !filters.offeringId) {
-      const intake = intakes.find((row) => row.id === filters.intakeId);
+      const intake = liveIntakes.find((row) => row.id === filters.intakeId);
       chips.push({
         key: "intakeId",
         label: `Intake: ${intake?.code ?? "Selected"}`,
@@ -689,7 +717,7 @@ export function AdmissionsApplicationsWorkspace({
       });
     }
     return chips;
-  }, [awardingUniversities, cycles, filters, intakes, openOfferings, programmes]);
+  }, [awardingUniversities, filters, liveCycles, liveIntakes, liveProgrammes, openOfferings]);
 
   const clearAllFiltersHref = hrefFor({
     cycleId: "",
@@ -1564,7 +1592,7 @@ export function AdmissionsApplicationsWorkspace({
                   }}
                 >
                   <option value="">All cycles</option>
-                  {cycles.map((cycle) => (
+                  {liveCycles.map((cycle) => (
                     <option key={cycle.id} value={cycle.id}>
                       {cycle.code} — {cycle.name}
                     </option>
@@ -1578,7 +1606,7 @@ export function AdmissionsApplicationsWorkspace({
                   value={draftScope.programmeId}
                   onChange={(event) => {
                     const programmeId = event.target.value;
-                    const programme = programmes.find((row) => row.id === programmeId) ?? null;
+                    const programme = liveProgrammes.find((row) => row.id === programmeId) ?? null;
                     const offeringStillValid =
                       draftScope.offeringId &&
                       openOfferings.some(
@@ -1595,7 +1623,7 @@ export function AdmissionsApplicationsWorkspace({
                   }}
                 >
                   <option value="">All programmes</option>
-                  {programmes.map((programme) => (
+                  {liveProgrammes.map((programme) => (
                     <option key={programme.id} value={programme.id}>
                       {programme.code} — {programme.name}
                     </option>
@@ -1612,7 +1640,7 @@ export function AdmissionsApplicationsWorkspace({
                     const offering = openOfferings.find((row) => row.id === offeringId) ?? null;
                     const programme =
                       offering &&
-                      programmes.find((row) => row.code === offering.programme_code);
+                      liveProgrammes.find((row) => row.code === offering.programme_code);
                     setDraftScope((prev) => ({
                       ...prev,
                       offeringId,
@@ -1668,8 +1696,8 @@ export function AdmissionsApplicationsWorkspace({
                 >
                   <option value="">All intakes</option>
                   {(draftScope.cycleId
-                    ? intakes.filter((intake) => intake.admission_cycle_id === draftScope.cycleId)
-                    : intakes
+                    ? liveIntakes.filter((intake) => intake.admission_cycle_id === draftScope.cycleId)
+                    : liveIntakes
                   ).map((intake) => (
                     <option key={intake.id} value={intake.id}>
                       {intake.code} — {intake.name}

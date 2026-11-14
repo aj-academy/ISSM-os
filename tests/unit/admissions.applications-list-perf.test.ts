@@ -53,4 +53,20 @@ describe("Applications list performance contracts", () => {
     expect(searchFn).toContain("router.push(href)");
     expect(searchFn).not.toContain("router.refresh()");
   });
+
+  it("defers unused academic filter option lists off the Applications list RSC path", () => {
+    const page = readFileSync(
+      resolve(root, "src/app/(protected)/admissions/applications/page.tsx"),
+      "utf8",
+    );
+    const chrome = readFileSync(
+      resolve(root, "src/server/actions/admissions-applications-filter-chrome.ts"),
+      "utf8",
+    );
+    expect(page).toContain("needsAcademicChrome");
+    expect(page).toContain("deferFilterChrome");
+    expect(chrome).toContain("cycles:");
+    expect(chrome).toContain("intakes:");
+    expect(chrome).toContain("programmes:");
+  });
 });

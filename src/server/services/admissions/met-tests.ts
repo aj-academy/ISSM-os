@@ -45,6 +45,13 @@ const TEST_COLUMNS =
 const TEST_CENTER_COLUMNS =
   TEST_COLUMNS +
   ", delivery_mode, html_source, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen, content_version";
+/** Assessment Center list projection — excludes bulky html_source payloads. */
+const TEST_CENTER_LIST_COLUMNS =
+  TEST_COLUMNS +
+  ", delivery_mode, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen, content_version";
+/** Soft-nav Overview/Library critical path — minimal columns only. */
+const TEST_CENTER_NAV_COLUMNS =
+  "id, institution_id, code, title, status, duration_minutes, pass_mark, delivery_mode, created_at, updated_at";
 
 function isMissingColumn(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
@@ -130,7 +137,7 @@ export async function listMetTests(): Promise<AdmissionMetTestListItem[]> {
   const supabase = await createAuthenticatedServerClient();
   const extended = await supabase
     .from("admission_met_tests")
-    .select(TEST_CENTER_COLUMNS as unknown as typeof TEST_COLUMNS)
+    .select(TEST_CENTER_LIST_COLUMNS as unknown as typeof TEST_COLUMNS)
     .eq("institution_id", ctx.session.user.institution_id)
     .neq("status", "ARCHIVED")
     .order("updated_at", { ascending: false });
@@ -804,27 +811,102 @@ async function loadAttemptSnapshots(
 }
 
 /**
- * Critical Assessment Center path: catalog + lightweight attempt snapshots for
- * accurate stats/counts. Application hydrate for Assigned/Results is deferred to
- * `listAssessmentCenterAttempts` so soft-nav can paint Overview/Library first.
+ * Critical Assessment Center path: test catalog only.
+ * Marks aggregation, attempt table scan, attempt-derived stats, and
+ * Assigned/Results hydrate run after paint via `listAssessmentCenterAttempts`
+ * so soft-nav can paint Overview/Library without waiting on heavy joins.
  */
+async function listMetTestsForCenterNav(): Promise<{
+  tests: AdmissionMetTestListItem[];
+  assessmentSchemaReady: boolean;
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const supabase = await createAuthenticatedServerClient();
+  const extended = await supabase
+    .from("admission_met_tests")
+    .select(TEST_CENTER_NAV_COLUMNS as unknown as typeof TEST_COLUMNS)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .neq("status", "ARCHIVED")
+    .order("updated_at", { ascending: false });
+  if (extended.error && isMissingColumn(extended.error)) {
+    const fallback = await supabase
+      .from("admission_met_tests")
+      .select("id, institution_id, code, title, status, duration_minutes, pass_mark, created_at, updated_at")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .neq("status", "ARCHIVED")
+      .order("updated_at", { ascending: false });
+    if (fallback.error) throw new AppError("INTERNAL_ERROR");
+    return {
+      tests: ((fallback.data ?? []) as unknown as Record<string, unknown>[]).map((row) =>
+        mapTestRow(row),
+      ),
+      assessmentSchemaReady: false,
+    };
+  }
+  if (extended.error) throw new AppError("INTERNAL_ERROR");
+  return {
+    tests: ((extended.data ?? []) as unknown as Record<string, unknown>[]).map((row) =>
+      mapTestRow(row),
+    ),
+    assessmentSchemaReady: true,
+  };
+}
+
 export async function getAssessmentCenterSnapshot() {
+  requireConfigured();
+  // Single catalog round-trip. Marks/attempts stay off this path.
+  const { tests, assessmentSchemaReady } = await listMetTestsForCenterNav();
+
+  const catalog: AssessmentTestSnapshot[] = tests.map((item) => ({
+    id: item.id,
+    code: item.code,
+    title: item.title,
+    status: item.status,
+    duration_minutes: item.duration_minutes,
+    pass_mark: item.pass_mark,
+    delivery_mode: item.delivery_mode,
+    max_marks: item.delivery_mode === "HTML" ? item.pass_mark : 0,
+  }));
+  // Catalog-only totals are accurate immediately. Attempt-derived KPIs hydrate
+  // with Assigned/Results — UI must show pending, not treat zeros as final.
+  const catalogStats = summarizeAssessmentCenter(catalog, []);
+
+  return {
+    tests: tests.map((item) => ({
+      ...item,
+      // Native max marks hydrate with attempts; pending UI must not treat null as final.
+      max_marks: null,
+      assigned: 0,
+      completed: 0,
+    })),
+    attempts: [] as AssessmentCenterAttemptRow[],
+    deferAttempts: true as const,
+    stats: catalogStats,
+    assessmentSchemaReady,
+    // Code allocator probe uses service role; Create tab loads it on demand.
+    assessmentCodesReady: false,
+  };
+}
+
+/** Hydrated Assigned/Results + accurate attempt-derived stats/counts/marks. */
+export async function listAssessmentCenterAttempts(): Promise<{
+  attempts: AssessmentCenterAttemptRow[];
+  stats: ReturnType<typeof summarizeAssessmentCenter>;
+  testCounts: Record<string, { assigned: number; completed: number }>;
+  maxMarksByTestId: Record<string, number | null>;
+}> {
   requireConfigured();
   const ctx = await requireAdmissionsApplicationsWriter();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const [tests, attemptBundle, questionQuery, schemaProbe] = await Promise.all([
+  const [tests, attemptBundle, questionQuery] = await Promise.all([
     listMetTests(),
     loadAttemptSnapshots(supabase, institutionId),
     supabase
       .from("admission_met_questions")
       .select("test_id, marks")
       .eq("institution_id", institutionId),
-    supabase
-      .from("admission_met_tests")
-      .select("delivery_mode")
-      .eq("institution_id", institutionId)
-      .limit(1),
   ]);
   if (questionQuery.error) throw new AppError("INTERNAL_ERROR");
   const maxMarks = new Map<string, number>();
@@ -832,8 +914,12 @@ export async function getAssessmentCenterSnapshot() {
     const id = row.test_id as string;
     maxMarks.set(id, (maxMarks.get(id) ?? 0) + Number(row.marks ?? 0));
   }
-
-  const { baseAttempts } = attemptBundle;
+  const { rows, baseAttempts } = attemptBundle;
+  const applicationMeta = await hydrateAttemptApplications(
+    institutionId,
+    baseAttempts.map((attempt) => attempt.application_id),
+  );
+  const testById = new Map(tests.map((test) => [test.id, test]));
   const catalog: AssessmentTestSnapshot[] = tests.map((item) => ({
     id: item.id,
     code: item.code,
@@ -844,41 +930,14 @@ export async function getAssessmentCenterSnapshot() {
     delivery_mode: item.delivery_mode,
     max_marks: item.delivery_mode === "HTML" ? item.pass_mark : (maxMarks.get(item.id) ?? 0),
   }));
-  const assessmentSchemaReady = !(schemaProbe.error && isMissingColumn(schemaProbe.error));
-
-  return {
-    tests: tests.map((item) => ({
-      ...item,
-      max_marks: item.delivery_mode === "HTML" ? null : (maxMarks.get(item.id) ?? 0),
-      ...countsForTest(item.id, baseAttempts),
-    })),
-    // Hydrated rows load after paint via listAssessmentCenterAttempts.
-    attempts: [] as AssessmentCenterAttemptRow[],
-    deferAttempts: true as const,
-    stats: summarizeAssessmentCenter(catalog, baseAttempts),
-    assessmentSchemaReady,
-    // Code allocator probe uses service role; Create tab loads it on demand.
-    assessmentCodesReady: false,
-  };
-}
-
-/** Hydrated Assigned/Results rows — kept off the Assessment Center RSC critical path. */
-export async function listAssessmentCenterAttempts(): Promise<AssessmentCenterAttemptRow[]> {
-  requireConfigured();
-  const ctx = await requireAdmissionsApplicationsWriter();
-  const institutionId = ctx.session.user.institution_id;
-  const supabase = await createAuthenticatedServerClient();
-  const [tests, attemptBundle] = await Promise.all([
-    listMetTests(),
-    loadAttemptSnapshots(supabase, institutionId),
-  ]);
-  const { rows, baseAttempts } = attemptBundle;
-  const applicationMeta = await hydrateAttemptApplications(
-    institutionId,
-    baseAttempts.map((attempt) => attempt.application_id),
-  );
-  const testById = new Map(tests.map((test) => [test.id, test]));
-  return rows.map((row) => {
+  const testCounts: Record<string, { assigned: number; completed: number }> = {};
+  const maxMarksByTestId: Record<string, number | null> = {};
+  for (const test of tests) {
+    testCounts[test.id] = countsForTest(test.id, baseAttempts);
+    maxMarksByTestId[test.id] =
+      test.delivery_mode === "HTML" ? null : (maxMarks.get(test.id) ?? 0);
+  }
+  const attempts = rows.map((row) => {
     const applicationId = row.application_id as string;
     const test = testById.get(row.met_test_id as string);
     const app = applicationMeta.get(applicationId);
@@ -902,6 +961,12 @@ export async function listAssessmentCenterAttempts(): Promise<AssessmentCenterAt
       max_score: maxRaw == null || maxRaw === "" ? null : Number(maxRaw),
     };
   });
+  return {
+    attempts,
+    stats: summarizeAssessmentCenter(catalog, baseAttempts),
+    testCounts,
+    maxMarksByTestId,
+  };
 }
 
 export async function probeAssessmentCodesReady(): Promise<boolean> {

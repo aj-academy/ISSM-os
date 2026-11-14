@@ -70,7 +70,7 @@ export function AdmissionsSummaryCard({
 
   if (href) {
     return (
-      <Link href={href} className="block min-w-0 no-underline">
+      <Link href={href} prefetch={false} className="block min-w-0 no-underline">
         {body}
       </Link>
     );

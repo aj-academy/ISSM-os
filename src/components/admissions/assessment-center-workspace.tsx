@@ -91,18 +91,29 @@ export function AssessmentCenterWorkspace({
 }) {
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [liveTests, setLiveTests] = useState(tests);
+  const [liveStats, setLiveStats] = useState(stats);
   const [attempts, setAttempts] = useState(initialAttempts);
   const [attemptsPending, setAttemptsPending] = useState(deferAttempts && initialAttempts.length === 0);
   const [assessmentCodesReady, setAssessmentCodesReady] = useState(initialCodesReady);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return tests;
-    return tests.filter((test) =>
+    if (!needle) return liveTests;
+    return liveTests.filter((test) =>
       `${test.title} ${test.code} ${test.status} ${test.delivery_mode}`.toLowerCase().includes(needle),
     );
-  }, [query, tests]);
+  }, [query, liveTests]);
   const assignedRows = useMemo(() => assignedAttemptRows(attempts), [attempts]);
   const resultRows = useMemo(() => resultAttemptRows(attempts), [attempts]);
+  const attemptStat = (value: number) => (attemptsPending ? "—" : value);
+
+  useEffect(() => {
+    setLiveTests(tests);
+  }, [tests]);
+
+  useEffect(() => {
+    setLiveStats(stats);
+  }, [stats]);
 
   useEffect(() => {
     setAttempts(initialAttempts);
@@ -115,7 +126,21 @@ export function AssessmentCenterWorkspace({
     void (async () => {
       const result = await loadAssessmentCenterAttemptsAction();
       if (cancelled) return;
-      if (result.ok) setAttempts(result.attempts);
+      if (result.ok) {
+        setAttempts(result.attempts);
+        setLiveStats(result.stats);
+        setLiveTests((prev) =>
+          prev.map((test) => ({
+            ...test,
+            assigned: result.testCounts[test.id]?.assigned ?? test.assigned,
+            completed: result.testCounts[test.id]?.completed ?? test.completed,
+            max_marks:
+              test.id in result.maxMarksByTestId
+                ? result.maxMarksByTestId[test.id]
+                : test.max_marks,
+          })),
+        );
+      }
       setAttemptsPending(false);
     })();
     return () => {
@@ -172,15 +197,39 @@ export function AssessmentCenterWorkspace({
             id: "overview",
             label: "Overview",
             content: (
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <AdmissionsStatCard label="Total assessments" value={stats.total} />
-                <AdmissionsStatCard label="Active assessments" value={stats.active} tone="brand" />
-                <AdmissionsStatCard label="Assigned candidates" value={stats.assigned} />
-                <AdmissionsStatCard label="Completed attempts" value={stats.completed} tone="success" />
-                <AdmissionsStatCard label="Pending attempts" value={stats.pendingAttempts} tone="warning" />
-                <AdmissionsStatCard label="Pending evaluations" value={stats.pendingEvaluations} tone="warning" />
-                <AdmissionsStatCard label="Passed candidates" value={stats.passed} tone="success" />
-                <AdmissionsStatCard label="Failed candidates" value={stats.failed} tone="danger" />
+              <div
+                className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                aria-busy={attemptsPending}
+                data-assessment-stats-pending={attemptsPending ? "true" : "false"}
+              >
+                <AdmissionsStatCard label="Total assessments" value={liveStats.total} />
+                <AdmissionsStatCard label="Active assessments" value={liveStats.active} tone="brand" />
+                <AdmissionsStatCard label="Assigned candidates" value={attemptStat(liveStats.assigned)} />
+                <AdmissionsStatCard
+                  label="Completed attempts"
+                  value={attemptStat(liveStats.completed)}
+                  tone="success"
+                />
+                <AdmissionsStatCard
+                  label="Pending attempts"
+                  value={attemptStat(liveStats.pendingAttempts)}
+                  tone="warning"
+                />
+                <AdmissionsStatCard
+                  label="Pending evaluations"
+                  value={attemptStat(liveStats.pendingEvaluations)}
+                  tone="warning"
+                />
+                <AdmissionsStatCard
+                  label="Passed candidates"
+                  value={attemptStat(liveStats.passed)}
+                  tone="success"
+                />
+                <AdmissionsStatCard
+                  label="Failed candidates"
+                  value={attemptStat(liveStats.failed)}
+                  tone="danger"
+                />
               </div>
             ),
           },
@@ -206,6 +255,7 @@ export function AssessmentCenterWorkspace({
                     institutionId={institutionId}
                     canManage={canManage}
                     onMessage={setMessage}
+                    countsPending={attemptsPending}
                   />
                 )}
               </div>
@@ -257,10 +307,18 @@ export function AssessmentCenterWorkspace({
             content: (
               <AdmissionsSectionCard title="Assessment report" description="Counts from the current institution.">
                 <ul className="m-0 list-disc space-y-1 pl-5 text-sm">
-                  <li>{stats.active} published assessments</li>
-                  <li>{stats.completed} completed attempts</li>
-                  <li>{stats.pendingEvaluations} pending evaluations</li>
-                  <li>{stats.passed} passed and {stats.failed} failed on official results</li>
+                  <li>{liveStats.active} published assessments</li>
+                  <li>
+                    {attemptsPending ? "—" : liveStats.completed} completed attempts
+                  </li>
+                  <li>
+                    {attemptsPending ? "—" : liveStats.pendingEvaluations} pending evaluations
+                  </li>
+                  <li>
+                    {attemptsPending
+                      ? "Official pass/fail counts load with Results"
+                      : `${liveStats.passed} passed and ${liveStats.failed} failed on official results`}
+                  </li>
                 </ul>
                 <div className="mt-3">
                   <Button
@@ -956,11 +1014,13 @@ function LibraryTable({
   institutionId,
   canManage,
   onMessage,
+  countsPending = false,
 }: {
   tests: AssessmentCenterRow[];
   institutionId: string;
   canManage: boolean;
   onMessage: (message: string | null) => void;
+  countsPending?: boolean;
 }) {
   const router = useRouter();
   const [aboutTest, setAboutTest] = useState<AssessmentCenterRow | null>(null);
@@ -1137,10 +1197,12 @@ function LibraryTable({
               </td>
               <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
               <td>{test.duration_minutes} min</td>
-              <td>{test.max_marks == null ? "In HTML" : test.max_marks}</td>
+              <td>
+                {countsPending ? "—" : test.max_marks == null ? "In HTML" : test.max_marks}
+              </td>
               <td>{test.pass_mark}</td>
-              <td>{test.assigned}</td>
-              <td>{test.completed}</td>
+              <td>{countsPending ? "—" : test.assigned}</td>
+              <td>{countsPending ? "—" : test.completed}</td>
               <td>
                 <AdmissionsStatusBadge label={statusLabel(test.status)} />
               </td>

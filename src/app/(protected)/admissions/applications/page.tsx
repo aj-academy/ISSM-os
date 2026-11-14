@@ -123,9 +123,19 @@ export default async function AdmissionsApplicationsPage({
       const drill = needsDrill ? await commandCenterDrillDownForParams(params) : null;
       if (drill) drillJourney = drill.journey;
 
-      // Critical path: paginated list + lightweight academic filter options.
-      // Heavy offerings/university/campus chrome + journey analytics load after paint.
+      // Critical path: paginated list (+ academic filter options only when the URL
+      // already scopes by cycle/intake/programme). Offerings/university/campus chrome
+      // and unused academic option lists hydrate after paint via filter chrome action.
       const needsCreateChrome = initialMode === "new" || Boolean(applicantSearch);
+      const needsAcademicChrome = Boolean(
+        query.cycleId || query.intakeId || query.programmeId,
+      );
+      const emptyCycles = Promise.resolve({ data: [] as typeof cycles, error: null });
+      const emptyIntakes = Promise.resolve({ data: [] as typeof intakes, error: null });
+      const emptyProgrammes = Promise.resolve({
+        data: [] as typeof programmes,
+        error: null,
+      });
       const [
         apps,
         cycleRows,
@@ -149,28 +159,34 @@ export default async function AdmissionsApplicationsPage({
               }
             : null,
         ),
-        supabase
-          .from("admission_cycles")
-          .select(
-            "id, institution_id, code, name, academic_year_label, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
-          )
-          .eq("institution_id", institutionId)
-          .neq("status", "ARCHIVED")
-          .order("starts_on", { ascending: false }),
-        supabase
-          .from("admission_intakes")
-          .select(
-            "id, institution_id, admission_cycle_id, code, name, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
-          )
-          .eq("institution_id", institutionId)
-          .neq("status", "ARCHIVED")
-          .order("starts_on", { ascending: false }),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE")
-          .order("code"),
+        needsAcademicChrome
+          ? supabase
+              .from("admission_cycles")
+              .select(
+                "id, institution_id, code, name, academic_year_label, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
+              )
+              .eq("institution_id", institutionId)
+              .neq("status", "ARCHIVED")
+              .order("starts_on", { ascending: false })
+          : emptyCycles,
+        needsAcademicChrome
+          ? supabase
+              .from("admission_intakes")
+              .select(
+                "id, institution_id, admission_cycle_id, code, name, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
+              )
+              .eq("institution_id", institutionId)
+              .neq("status", "ARCHIVED")
+              .order("starts_on", { ascending: false })
+          : emptyIntakes,
+        needsAcademicChrome
+          ? supabase
+              .from("programmes")
+              .select("id, code, name")
+              .eq("institution_id", institutionId)
+              .eq("status", "ACTIVE")
+              .order("code")
+          : emptyProgrammes,
         applicantSearch
           ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
           : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
@@ -205,7 +221,7 @@ export default async function AdmissionsApplicationsPage({
       }));
       campusLabel = campus?.name ?? "";
       timeZone = tz;
-      if (cycleRows.error || intakeRows.error || programmeRows.error) {
+      if (needsAcademicChrome && (cycleRows.error || intakeRows.error || programmeRows.error)) {
         loadError = "Some filter options could not be loaded.";
       }
     } catch (error) {
