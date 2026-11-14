@@ -11,7 +11,7 @@ import type { LoginRoleCode } from "@/lib/auth/login-roles";
 import { loginRolesForModule } from "@/lib/auth/login-roles";
 import type { OsModule } from "@/lib/modules/catalog";
 import { OS_MODULES } from "@/lib/modules/catalog";
-import { safeAppPath } from "@/lib/modules/paths";
+import { safeReturnPath } from "@/lib/modules/paths";
 import {
   listActiveAdmissionsStaffRolesForUser,
   userHasRequestedModuleRole,
@@ -40,7 +40,7 @@ export async function resolvePostLoginLanding(
     : await listAuthorizedModules(input.session.user.id);
 
   const destinations = await resolveDestinations(input.session, authorizedModules);
-  const nextPath = safeAppPath(String(input.nextRaw || ""), "") || null;
+  const nextPath = safeReturnPath(String(input.nextRaw || "")) || null;
 
   return decidePostLoginLanding({
     isGlobalSuperAdmin: isGsa,

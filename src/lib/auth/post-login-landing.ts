@@ -6,9 +6,20 @@ import {
 } from "@/lib/auth/login-roles";
 import {
   isGlobalSuperAdminPath,
+  isVendorAppPath,
   moduleFromPathname,
-  safeAppPath,
+  safeReturnPath,
 } from "@/lib/modules/paths";
+
+const RESUME_UNAVAILABLE_NOTICE = "resume-unavailable";
+
+function withResumeUnavailableNotice(path: string) {
+  const [pathname, search = ""] = path.split("?");
+  const params = new URLSearchParams(search);
+  params.set("notice", RESUME_UNAVAILABLE_NOTICE);
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
 
 export type LandingDestination = {
   module: OsModule;
@@ -48,8 +59,13 @@ export function decidePostLoginLanding(
 function resolvePostLoginLanding(
   facts: PostLoginLandingFacts,
 ): PostLoginLandingDecision {
-  const next = facts.nextPath ? safeAppPath(facts.nextPath, "") : "";
-  const nextPath = next || null;
+  const nextPath = facts.nextPath ? safeReturnPath(facts.nextPath) || null : null;
+  const hadUnauthorizedNext =
+    Boolean(String(facts.nextPath || "").trim()) &&
+    (!nextPath ||
+      (facts.isGlobalSuperAdmin
+        ? !isAuthorizedNextForGsa(nextPath)
+        : !isAuthorizedNextForModules(nextPath, facts.authorizedModules)));
 
   if (facts.isGlobalSuperAdmin) {
     if (nextPath && isAuthorizedNextForGsa(nextPath)) {
@@ -57,8 +73,10 @@ function resolvePostLoginLanding(
     }
     return {
       kind: "redirect",
-      path: "/super-admin/dashboard",
-      reason: "gsa-dashboard",
+      path: hadUnauthorizedNext
+        ? withResumeUnavailableNotice("/super-admin/dashboard")
+        : "/super-admin/dashboard",
+      reason: hadUnauthorizedNext ? "unauthorized-deep-link-fallback" : "gsa-dashboard",
     };
   }
 
@@ -86,8 +104,10 @@ function resolvePostLoginLanding(
     }
     return {
       kind: "redirect",
-      path: match.path,
-      reason: "module-login-preference",
+      path: hadUnauthorizedNext ? withResumeUnavailableNotice(match.path) : match.path,
+      reason: hadUnauthorizedNext
+        ? "unauthorized-deep-link-fallback"
+        : "module-login-preference",
     };
   }
 
@@ -95,15 +115,21 @@ function resolvePostLoginLanding(
     const chosen = preferredDestination(facts.destinations);
     return {
       kind: "redirect",
-      path: chosen.path,
-      reason: facts.destinations.length === 1 ? "single-module" : "preferred-module",
+      path: hadUnauthorizedNext ? withResumeUnavailableNotice(chosen.path) : chosen.path,
+      reason: hadUnauthorizedNext
+        ? "unauthorized-deep-link-fallback"
+        : facts.destinations.length === 1
+          ? "single-module"
+          : "preferred-module",
     };
   }
 
   return {
     kind: "redirect",
-    path: "/access-pending",
-    reason: "no-assignments",
+    path: hadUnauthorizedNext
+      ? withResumeUnavailableNotice("/access-pending")
+      : "/access-pending",
+    reason: hadUnauthorizedNext ? "unauthorized-deep-link-fallback" : "no-assignments",
   };
 }
 
@@ -151,6 +177,7 @@ export function destinationForModuleRole(
 function isAuthorizedNextForGsa(nextPath: string): boolean {
   const pathname = nextPath.split("?")[0] ?? nextPath;
   if (isGlobalSuperAdminPath(pathname)) return true;
+  if (isVendorAppPath(pathname)) return true;
   return moduleFromPathname(pathname) != null;
 }
 
@@ -160,6 +187,7 @@ function isAuthorizedNextForModules(
 ): boolean {
   const pathname = nextPath.split("?")[0] ?? nextPath;
   if (isGlobalSuperAdminPath(pathname)) return false;
+  if (isVendorAppPath(pathname)) return false;
   const moduleCode = moduleFromPathname(pathname);
   return Boolean(moduleCode && authorizedModules.includes(moduleCode));
 }
