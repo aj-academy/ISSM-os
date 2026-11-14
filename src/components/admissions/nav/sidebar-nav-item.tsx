@@ -56,6 +56,9 @@ export function AdmissionsSidebarNavItem({
   return (
     <Link
       href={link.href}
+      // Admissions keeps closed-group links mounted for a11y; default App Router
+      // prefetch then storms sibling RSC payloads and contends with the clicked route.
+      prefetch={false}
       className={className}
       aria-current={active ? "page" : undefined}
       aria-busy={pending || undefined}

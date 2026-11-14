@@ -146,6 +146,7 @@ export function IssmSidebarNav({
       <Link
         key={`${link.key}-${link.href}`}
         href={href}
+        prefetch={false}
         className={cn("issm-nav-btn", (active || pending) && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
         aria-busy={pending || undefined}

@@ -1,0 +1,354 @@
+{
+  "label": "phase3-1eb3bb85",
+  "baseUrl": "http://127.0.0.1:3393",
+  "target": "/admissions/assessments",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "generatedAt": "2026-11-14T07:34:09.150Z",
+  "soft": {
+    "trials": 5,
+    "urlMs": {
+      "n": 5,
+      "p50": 313,
+      "p95": 389,
+      "min": 284,
+      "max": 389
+    },
+    "usefulMs": {
+      "n": 5,
+      "p50": 2001,
+      "p95": 2045,
+      "min": 1920,
+      "max": 2045
+    },
+    "requestCount": {
+      "n": 5,
+      "p50": 24,
+      "p95": 24,
+      "min": 24,
+      "max": 24
+    },
+    "documentCount": {
+      "n": 5,
+      "p50": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0
+    },
+    "modes": [
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click"
+    ],
+    "visibleCounts": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "first": {
+      "ok": true,
+      "mode": "uninert-dom-click",
+      "visibleCount": 0,
+      "attachedCount": 1,
+      "urlMs": 389,
+      "usefulMs": 1971,
+      "requestCount": 24,
+      "documentCount": 0,
+      "rscLikeCount": 22,
+      "byType": {
+        "fetch": 22,
+        "script": 2
+      },
+      "documentUrls": [],
+      "sampleUrls": [
+        "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+        "fetch:/admissions/queues/documents?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/queues/eligibility?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/queues/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/interviews?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/counselling?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/fees?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/selected?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/?_rsc=9Tck6AtHC3oV34sT",
+        "fetch:/admissions/selected?_rsc=9Tck6AtHC3oV34sT",
+        "fetch:/admissions/offers?_rsc=9Tck6AtHC3oV34sT",
+        "fetch:/admissions/queues/documents?_rsc=Hk2SPr0KQRzdOtcs",
+        "fetch:/?_rsc=Hk2SPr0KQRzdOtcs",
+        "fetch:/admissions/queues/eligibility?_rsc=Hk2SPr0KQRzdOtcs",
+        "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs",
+        "fetch:/admissions/interviews?_rsc=47XxDm7SdvYJO8T-",
+        "fetch:/admissions/counselling?_rsc=MXBS1OvPGxYSvIAu",
+        "fetch:/admissions/fees?_rsc=Hk2SPr0KQRzdOtcs",
+        "fetch:/admissions/selected?_rsc=Hk2SPr0KQRzdOtcs"
+      ]
+    },
+    "samples": [
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 389,
+        "usefulMs": 1971,
+        "requestCount": 24,
+        "documentCount": 0,
+        "rscLikeCount": 22,
+        "byType": {
+          "fetch": 22,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/queues/documents?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/eligibility?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/interviews?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/counselling?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/fees?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/selected?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/selected?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/offers?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/documents?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/eligibility?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/interviews?_rsc=47XxDm7SdvYJO8T-",
+          "fetch:/admissions/counselling?_rsc=MXBS1OvPGxYSvIAu",
+          "fetch:/admissions/fees?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/selected?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 355,
+        "usefulMs": 2045,
+        "requestCount": 24,
+        "documentCount": 0,
+        "rscLikeCount": 22,
+        "byType": {
+          "fetch": 22,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/queues/documents?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/eligibility?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/interviews?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/counselling?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/fees?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/selected?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/selected?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/offers?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/documents?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/eligibility?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/interviews?_rsc=47XxDm7SdvYJO8T-",
+          "fetch:/admissions/counselling?_rsc=MXBS1OvPGxYSvIAu",
+          "fetch:/admissions/fees?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/selected?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 284,
+        "usefulMs": 1920,
+        "requestCount": 24,
+        "documentCount": 0,
+        "rscLikeCount": 22,
+        "byType": {
+          "fetch": 22,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/queues/documents?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/eligibility?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/eligibility?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/interviews?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/counselling?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/fees?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/selected?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/offers?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/documents?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/eligibility?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/interviews?_rsc=47XxDm7SdvYJO8T-",
+          "fetch:/admissions/counselling?_rsc=MXBS1OvPGxYSvIAu",
+          "fetch:/admissions/fees?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/selected?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 301,
+        "usefulMs": 2007,
+        "requestCount": 24,
+        "documentCount": 0,
+        "rscLikeCount": 22,
+        "byType": {
+          "fetch": 22,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/queues/documents?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/eligibility?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/interviews?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/counselling?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/fees?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/selected?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/offers?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/documents?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/eligibility?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/interviews?_rsc=47XxDm7SdvYJO8T-",
+          "fetch:/admissions/counselling?_rsc=MXBS1OvPGxYSvIAu",
+          "fetch:/admissions/fees?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/selected?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 313,
+        "usefulMs": 2001,
+        "requestCount": 24,
+        "documentCount": 0,
+        "rscLikeCount": 22,
+        "byType": {
+          "fetch": 22,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/queues/documents?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/eligibility?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/queues/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/interviews?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/counselling?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/fees?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/selected?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/offers?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/documents?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/eligibility?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/interviews?_rsc=47XxDm7SdvYJO8T-",
+          "fetch:/admissions/counselling?_rsc=MXBS1OvPGxYSvIAu",
+          "fetch:/admissions/fees?_rsc=Hk2SPr0KQRzdOtcs",
+          "fetch:/admissions/selected?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      }
+    ]
+  },
+  "hard": {
+    "trials": 3,
+    "usefulMs": {
+      "n": 3,
+      "p50": 2034,
+      "p95": 2078,
+      "min": 2012,
+      "max": 2078
+    },
+    "requestCount": {
+      "n": 3,
+      "p50": 40,
+      "p95": 41,
+      "min": 30,
+      "max": 41
+    },
+    "documentCount": {
+      "n": 3,
+      "p50": 1,
+      "p95": 1,
+      "min": 1,
+      "max": 1
+    },
+    "samples": [
+      {
+        "ok": true,
+        "usefulMs": 2012,
+        "requestCount": 30,
+        "documentCount": 1,
+        "byType": {
+          "document": 1,
+          "font": 1,
+          "stylesheet": 2,
+          "image": 1,
+          "script": 15,
+          "fetch": 10
+        }
+      },
+      {
+        "ok": true,
+        "usefulMs": 2034,
+        "requestCount": 40,
+        "documentCount": 1,
+        "byType": {
+          "document": 1,
+          "fetch": 20,
+          "font": 1,
+          "stylesheet": 2,
+          "image": 1,
+          "script": 15
+        }
+      },
+      {
+        "ok": true,
+        "usefulMs": 2078,
+        "requestCount": 41,
+        "documentCount": 1,
+        "byType": {
+          "fetch": 21,
+          "document": 1,
+          "font": 1,
+          "stylesheet": 2,
+          "image": 1,
+          "script": 15
+        }
+      }
+    ]
+  }
+}

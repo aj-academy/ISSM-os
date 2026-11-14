@@ -14,7 +14,7 @@
 **PHASE4_STATUS: PARTIAL**  
 **CTO_RELEASE_RECOMMENDATION: NO-GO**
 
-The stacked performance PRs merge cleanly onto current `main` in an isolated rehearsal, CI label skew is explained, and production-mode build/typecheck pass. Integrated local QA timings show **search holds Phase 2 gains**, but **soft-nav and status-filter useful-content timings regress** versus Phase 1/3 evidence (request counts rise from single-digit soft-nav flights to ~20–40). Preview for the integration branch deploys, but **Vercel Deployment Protection SSO blocks automated app login**, and Preview Supabase host could not be proven from redacted CLI pulls. Do not merge, undraft, or ship to Production on this gate.
+The stacked performance PRs merge cleanly onto current `main` in an isolated rehearsal, CI label skew is explained, and production-mode build/typecheck pass. Integrated local QA timings show **search holds Phase 2 gains**. Phase 4B controlled A/B (`docs/performance/ISSM-INTEGRATED-REGRESSION-RECOVERY-2026-11-14.md`) shows the ~8–10 s Assessment/Interview/filter figures were largely **harness methodology + long-run contention**, not loss of Phase 1–3 query/deferral code; `prefetch={false}` on Admissions nav Links cuts sibling RSC storms. Preview remains SSO-blocked. Do not merge, undraft, or ship to Production on this gate.
 
 ---
 
