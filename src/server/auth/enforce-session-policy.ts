@@ -8,27 +8,11 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   clearSessionPolicyCookies,
-  ensureSessionPolicyTimestamps,
+  readTrustedSessionPolicyStamps,
+  type AuthSessionIdentity,
 } from "@/server/auth/session-policy-cookies";
 
-/**
- * Server-side absolute and idle expiry. Runs only when the rollout flag is on.
- * Signs out this device only; other devices keep their own cookies and sessions.
- */
-export async function enforceSessionPolicy(isGlobalSuperAdmin: boolean) {
-  if (!isSessionPolicyEnabled()) return;
-
-  const now = Date.now();
-  const stamps = await ensureSessionPolicyTimestamps(now);
-  const decision = evaluateSessionPolicy({
-    startedAt: stamps.startedAt!,
-    lastActivityAt: stamps.lastActivityAt ?? stamps.startedAt!,
-    isGlobalSuperAdmin,
-    now,
-  });
-
-  if (decision.kind !== "expired") return;
-
+async function invalidateLocalSession(message: string): Promise<never> {
   try {
     const supabase = await createAuthenticatedServerClient();
     await supabase.auth.signOut({ scope: "local" });
@@ -36,8 +20,39 @@ export async function enforceSessionPolicy(isGlobalSuperAdmin: boolean) {
     // Cookie clear below still forces reauthentication on the next request.
   }
   await clearSessionPolicyCookies();
-  throw new AppError(
-    "UNAUTHENTICATED",
+  throw new AppError("UNAUTHENTICATED", message);
+}
+
+/**
+ * Server-side absolute and idle expiry. Runs only when the rollout flag is on.
+ * Signs out this device only; other devices keep their own cookies and sessions.
+ *
+ * Missing or tampered start stamps never mint a new absolute lifetime.
+ */
+export async function enforceSessionPolicy(input: {
+  isGlobalSuperAdmin: boolean;
+  identity: AuthSessionIdentity;
+}) {
+  if (!isSessionPolicyEnabled()) return;
+
+  const now = Date.now();
+  const stamps = await readTrustedSessionPolicyStamps(input.identity, now);
+  if (stamps.kind !== "ok") {
+    return invalidateLocalSession(
+      "Your session policy could not be verified. Sign in again to continue.",
+    );
+  }
+
+  const decision = evaluateSessionPolicy({
+    startedAt: stamps.startedAt,
+    lastActivityAt: stamps.lastActivityAt,
+    isGlobalSuperAdmin: input.isGlobalSuperAdmin,
+    now,
+  });
+
+  if (decision.kind !== "expired") return;
+
+  return invalidateLocalSession(
     decision.reason === "absolute"
       ? "Your session has reached its maximum lifetime. Sign in again."
       : "Your session expired after inactivity. Sign in again.",

@@ -158,8 +158,31 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   const globalRoles = extractRoleCodes((roleRows as UserRoleRow[] | null) ?? []);
   const roles = mergeSessionRoles(globalRoles, moduleRoles);
 
-  const { enforceSessionPolicy } = await import("@/server/auth/enforce-session-policy");
-  await enforceSessionPolicy(isGlobalSuperAdminRole(roles));
+  const { isSessionPolicyEnabled } = await import("@/lib/auth/session-policy");
+  if (isSessionPolicyEnabled()) {
+    const {
+      clearSessionPolicyCookies,
+      resolveAuthSessionIdentity,
+    } = await import("@/server/auth/session-policy-cookies");
+    const { enforceSessionPolicy } = await import("@/server/auth/enforce-session-policy");
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      try {
+        await supabase.auth.signOut({ scope: "local" });
+      } catch {
+        // Cookie clear below still forces reauthentication.
+      }
+      await clearSessionPolicyCookies();
+      throw new AppError(
+        "UNAUTHENTICATED",
+        "Your session policy could not be verified. Sign in again to continue.",
+      );
+    }
+    await enforceSessionPolicy({
+      isGlobalSuperAdmin: isGlobalSuperAdminRole(roles),
+      identity,
+    });
+  }
 
   return {
     user: appUser as AppUser,

@@ -6,8 +6,32 @@ import {
   SESSION_STARTED_COOKIE,
   isSessionPolicyEnabled,
 } from "@/lib/auth/session-policy";
-
+import {
+  readAccessTokenClaims,
+  signSessionPolicyToken,
+  verifySessionPolicyToken,
+} from "@/lib/auth/session-policy-token";
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24;
+
+type AuthSessionReader = {
+  auth: {
+    getSession: () => Promise<{
+      data: {
+        session: { access_token: string; user: { id: string } } | null;
+      };
+    }>;
+  };
+};
+
+export type AuthSessionIdentity = {
+  sessionId: string;
+  userId: string;
+};
+
+export type TrustedSessionPolicyStamps =
+  | { kind: "ok"; startedAt: number; lastActivityAt: number; identity: AuthSessionIdentity }
+  | { kind: "missing" }
+  | { kind: "invalid" };
 
 function cookieOptions() {
   return {
@@ -19,33 +43,69 @@ function cookieOptions() {
   };
 }
 
-function parseTimestamp(raw: string | undefined) {
-  if (!raw) return null;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  return value;
+function signingSecret() {
+  return (
+    process.env.SUPABASE_SECRET_KEY?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    ""
+  );
 }
 
-export async function readSessionPolicyTimestamps() {
-  const store = await cookies();
-  return {
-    startedAt: parseTimestamp(store.get(SESSION_STARTED_COOKIE)?.value),
-    lastActivityAt: parseTimestamp(store.get(SESSION_ACTIVITY_COOKIE)?.value),
-  };
+export async function resolveAuthSessionIdentity(
+  supabase: AuthSessionReader,
+): Promise<AuthSessionIdentity | null> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.access_token || !session.user?.id) return null;
+  const claims = readAccessTokenClaims(session.access_token);
+  const sessionId = claims.sessionId;
+  const userId = claims.userId || session.user.id;
+  if (!sessionId || !userId) return null;
+  return { sessionId, userId };
 }
 
-/** Stamp original login time. Must not be called on JWT refresh. */
-export async function stampSessionPolicyStart(now = Date.now()) {
+/** Stamp original login time bound to this Supabase auth session. Must not be called on JWT refresh. */
+export async function stampSessionPolicyStart(
+  identity: AuthSessionIdentity,
+  now = Date.now(),
+) {
+  const secret = signingSecret();
+  if (!secret) {
+    // Policy flag may be off in Production; still avoid writing forgeable plain timestamps.
+    if (!isSessionPolicyEnabled()) return;
+    throw new Error("session-policy signing secret missing");
+  }
   const store = await cookies();
   const options = cookieOptions();
-  store.set(SESSION_STARTED_COOKIE, String(now), options);
-  store.set(SESSION_ACTIVITY_COOKIE, String(now), options);
+  const started = signSessionPolicyToken(
+    { sessionId: identity.sessionId, userId: identity.userId, at: now },
+    secret,
+  );
+  const activity = signSessionPolicyToken(
+    { sessionId: identity.sessionId, userId: identity.userId, at: now },
+    secret,
+  );
+  store.set(SESSION_STARTED_COOKIE, started, options);
+  store.set(SESSION_ACTIVITY_COOKIE, activity, options);
 }
 
 /** Idle reset only. Never rewrites the absolute start cookie. */
-export async function touchSessionPolicyActivity(now = Date.now()) {
+export async function touchSessionPolicyActivity(
+  identity: AuthSessionIdentity,
+  now = Date.now(),
+) {
+  const secret = signingSecret();
+  if (!secret) return;
   const store = await cookies();
-  store.set(SESSION_ACTIVITY_COOKIE, String(now), cookieOptions());
+  store.set(
+    SESSION_ACTIVITY_COOKIE,
+    signSessionPolicyToken(
+      { sessionId: identity.sessionId, userId: identity.userId, at: now },
+      secret,
+    ),
+    cookieOptions(),
+  );
 }
 
 export async function clearSessionPolicyCookies() {
@@ -55,19 +115,40 @@ export async function clearSessionPolicyCookies() {
 }
 
 /**
- * When policy is enabled and an older authenticated session has no start stamp,
- * begin the absolute clock now instead of logging everyone out on first rollout.
+ * Read trusted stamps. Missing/invalid/mismatched cookies do NOT mint a new absolute start.
+ * Missing activity falls back to startedAt (never extends idle).
  */
-export async function ensureSessionPolicyTimestamps(now = Date.now()) {
-  if (!isSessionPolicyEnabled()) return readSessionPolicyTimestamps();
-  const current = await readSessionPolicyTimestamps();
-  if (current.startedAt) {
-    if (!current.lastActivityAt) {
-      await touchSessionPolicyActivity(now);
-      return { startedAt: current.startedAt, lastActivityAt: now };
-    }
-    return current;
+export async function readTrustedSessionPolicyStamps(
+  identity: AuthSessionIdentity,
+  now = Date.now(),
+): Promise<TrustedSessionPolicyStamps> {
+  const secret = signingSecret();
+  if (!secret) return { kind: "invalid" };
+
+  const store = await cookies();
+  const started = verifySessionPolicyToken(store.get(SESSION_STARTED_COOKIE)?.value, secret);
+  if (!started) {
+    return store.get(SESSION_STARTED_COOKIE)?.value ? { kind: "invalid" } : { kind: "missing" };
   }
-  await stampSessionPolicyStart(now);
-  return { startedAt: now, lastActivityAt: now };
+  if (started.sessionId !== identity.sessionId || started.userId !== identity.userId) {
+    return { kind: "invalid" };
+  }
+
+  const activity = verifySessionPolicyToken(store.get(SESSION_ACTIVITY_COOKIE)?.value, secret);
+  let lastActivityAt = started.at;
+  if (
+    activity &&
+    activity.sessionId === identity.sessionId &&
+    activity.userId === identity.userId
+  ) {
+    // Reject future-dated tampering; never treat missing/invalid activity as "now".
+    lastActivityAt = Math.min(Math.max(activity.at, started.at), now);
+  }
+
+  return {
+    kind: "ok",
+    startedAt: started.at,
+    lastActivityAt,
+    identity,
+  };
 }

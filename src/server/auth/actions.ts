@@ -19,9 +19,10 @@ import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   clearSessionPolicyCookies,
+  readTrustedSessionPolicyStamps,
+  resolveAuthSessionIdentity,
   stampSessionPolicyStart,
   touchSessionPolicyActivity,
-  ensureSessionPolicyTimestamps,
 } from "@/server/auth/session-policy-cookies";
 import {
   evaluateSessionPolicy,
@@ -126,7 +127,13 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   try {
     // Stamp before requireAuthenticatedUser so leftover absolute cookies from a
     // prior device-local session cannot fail a fresh password login.
-    await stampSessionPolicyStart();
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+      return workspaceLoadFailure();
+    }
+    await stampSessionPolicyStart(identity);
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
@@ -219,11 +226,15 @@ export async function continueSessionAction(): Promise<{
   try {
     const session = await requireAuthenticatedUser();
     if (isSessionPolicyEnabled()) {
+      const supabase = await createAuthenticatedServerClient();
+      const identity = await resolveAuthSessionIdentity(supabase);
+      if (!identity) return { ok: false };
       const now = Date.now();
-      const stamps = await ensureSessionPolicyTimestamps(now);
+      const stamps = await readTrustedSessionPolicyStamps(identity, now);
+      if (stamps.kind !== "ok") return { ok: false };
       const decision = evaluateSessionPolicy({
-        startedAt: stamps.startedAt!,
-        lastActivityAt: stamps.lastActivityAt ?? stamps.startedAt!,
+        startedAt: stamps.startedAt,
+        lastActivityAt: stamps.lastActivityAt,
         isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
         now,
       });
@@ -234,9 +245,9 @@ export async function continueSessionAction(): Promise<{
           idleExpiresAt: decision.idleExpiresAt,
         };
       }
-      await touchSessionPolicyActivity(now);
+      await touchSessionPolicyActivity(identity, now);
       const refreshed = evaluateSessionPolicy({
-        startedAt: stamps.startedAt!,
+        startedAt: stamps.startedAt,
         lastActivityAt: now,
         isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
         now,
@@ -263,11 +274,19 @@ export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySna
   }
   try {
     const session = await requireAuthenticatedUser();
+    const supabase = await createAuthenticatedServerClient();
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+    }
     const now = Date.now();
-    const stamps = await ensureSessionPolicyTimestamps(now);
+    const stamps = await readTrustedSessionPolicyStamps(identity, now);
+    if (stamps.kind !== "ok") {
+      return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+    }
     const decision = evaluateSessionPolicy({
-      startedAt: stamps.startedAt!,
-      lastActivityAt: stamps.lastActivityAt ?? stamps.startedAt!,
+      startedAt: stamps.startedAt,
+      lastActivityAt: stamps.lastActivityAt,
       isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
       now,
     });
@@ -314,7 +333,10 @@ export async function touchSessionActivityAction(): Promise<{ ok: boolean }> {
   }
   try {
     await requireAuthenticatedUser();
-    await touchSessionPolicyActivity();
+    const supabase = await createAuthenticatedServerClient();
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) return { ok: false };
+    await touchSessionPolicyActivity(identity);
     return { ok: true };
   } catch {
     return { ok: false };

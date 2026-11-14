@@ -160,14 +160,22 @@ describe("session policy wiring", () => {
   it("enforces from requireAuthenticatedUser and stamps original login cookies", () => {
     const requireUser = read("src/server/authz/require-user.ts");
     const actions = read("src/server/auth/actions.ts");
+    const cookies = read("src/server/auth/session-policy-cookies.ts");
     const guard = read("src/components/auth/session-inactivity-guard.tsx");
     expect(requireUser).toContain("enforceSessionPolicy");
+    expect(requireUser).toContain("resolveAuthSessionIdentity");
     expect(actions).toContain("stampSessionPolicyStart");
     expect(actions).toContain("touchSessionPolicyActivity");
     expect(actions).toContain("clearSessionPolicyCookies");
+    expect(cookies).toContain("readTrustedSessionPolicyStamps");
+    expect(cookies).not.toContain("ensureSessionPolicyTimestamps");
+    expect(cookies).toContain("signSessionPolicyToken");
     expect(guard).toContain("getSessionPolicySnapshotAction");
     expect(guard).toContain("Sign in again");
     expect(guard).not.toContain("createBrowserSupabaseClient");
     expect(read("src/server/auth/enforce-session-policy.ts")).toContain('scope: "local"');
+    expect(read("src/server/auth/enforce-session-policy.ts")).toContain(
+      "never mint a new absolute lifetime",
+    );
   });
 });

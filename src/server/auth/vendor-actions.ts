@@ -14,6 +14,7 @@ import { loadVendorPortalAccessState } from "@/server/authz/vendor-portal";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   clearSessionPolicyCookies,
+  resolveAuthSessionIdentity,
   stampSessionPolicyStart,
 } from "@/server/auth/session-policy-cookies";
 import { isVendorAppPath, safeReturnPath } from "@/lib/modules/paths";
@@ -68,7 +69,16 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
 
   try {
     // Stamp before authz so a leftover absolute cookie cannot fail a fresh login.
-    await stampSessionPolicyStart();
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+      return {
+        ok: false,
+        message: `Your workspace could not be loaded. This was not an invalid password. Reference ${crypto.randomUUID()}.`,
+      };
+    }
+    await stampSessionPolicyStart(identity);
     const session = await requireAuthenticatedUser();
     if (session.user.status !== "ACTIVE") {
       await supabase.auth.signOut({ scope: "local" });
