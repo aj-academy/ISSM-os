@@ -2,9 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { logoutAction } from "@/server/auth/actions";
+import { continueSessionAction, logoutAction } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
-import { createBrowserSupabaseClient } from "@/lib/supabase/browser-client";
 import {
   ACTIVITY_STORAGE_KEY,
   INACTIVITY_LIMIT_MS,
@@ -104,9 +103,8 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
 
   async function continueSession() {
     try {
-      const supabase = createBrowserSupabaseClient();
-      const { data, error } = await supabase.auth.getSession();
-      if (error || !data.session) {
+      const result = await continueSessionAction();
+      if (!result.ok) {
         router.replace("/login");
         return;
       }

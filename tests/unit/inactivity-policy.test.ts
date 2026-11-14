@@ -24,7 +24,11 @@ describe("local inactivity policy", () => {
     expect(isIdleGuardEnabled({ [IDLE_GUARD_ENV_KEY]: "true" })).toBe(false);
     expect(isIdleGuardEnabled({ [IDLE_GUARD_ENV_KEY]: "1" })).toBe(true);
     expect(read("src/components/auth/session-inactivity-guard.tsx")).toContain("isIdleGuardEnabled");
-    expect(read("src/components/auth/session-inactivity-guard.tsx")).toContain("getSession");
+    expect(read("src/components/auth/session-inactivity-guard.tsx")).toContain("continueSessionAction");
+    expect(read("src/components/auth/session-inactivity-guard.tsx")).not.toContain(
+      "createBrowserSupabaseClient",
+    );
+    expect(read("src/server/auth/actions.ts")).toContain("export async function continueSessionAction");
   });
 
   it("keeps an active session until the warning window", () => {

@@ -178,6 +178,19 @@ export async function signOutAllDevicesAction() {
   await supabase.auth.signOut({ scope: "global" });
 }
 
+/** Idle-guard Continue Session: confirm this request still has a valid user. */
+export async function continueSessionAction(): Promise<{ ok: boolean }> {
+  if (!isPublicSupabaseConfigured()) {
+    return { ok: false };
+  }
+  try {
+    await requireAuthenticatedUser();
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function forgotPasswordAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
     return { ok: false, message: "Authentication is not configured." };
