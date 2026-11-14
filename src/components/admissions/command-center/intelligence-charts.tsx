@@ -2,7 +2,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import {
   AGING_BUCKET_ORDER,
-  formatPeriodDelta,
   type GrowthTrendPoint,
   type LeadRiskItem,
   type PeriodDelta,
@@ -32,24 +31,30 @@ export function ExecutiveKpiCard({
   value,
   hint,
   href,
-  delta,
-  kind,
+  delta: _delta,
+  kind: _kind,
   tone = "default",
   icon,
 }: {
   label: string;
   value: number | string;
-  hint: string;
+  /** Kept for call-site compatibility; not rendered in the premium Command Center. */
+  hint?: string;
   href: string;
+  /** Kept for call-site compatibility; comparisons are hidden in the premium Command Center. */
   delta?: PeriodDelta | null;
-  kind: "stock" | "period" | "cohort";
+  /** Kept for call-site compatibility; kind badges are hidden in the premium Command Center. */
+  kind?: "stock" | "period" | "cohort";
   tone?: "default" | "brand" | "success" | "warning";
   icon: ReactNode;
 }) {
+  void _delta;
+  void _kind;
+  void hint;
   return (
     <ClickableSurface
       href={href}
-      ariaLabel={`${label}: ${value}. ${hint}`}
+      ariaLabel={`${label}: ${value}`}
       className="flex h-full flex-col p-4"
       data-testid="executive-kpi"
     >
@@ -66,10 +71,7 @@ export function ExecutiveKpiCard({
         >
           {icon}
         </span>
-        <div className="flex items-center gap-2">
-          <MetricKindBadge kind={kind} />
-          <NavChevron />
-        </div>
+        <NavChevron />
       </div>
       <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
         {label}
@@ -77,21 +79,6 @@ export function ExecutiveKpiCard({
       <p className="m-0 mt-1 text-[28px] font-bold leading-none tabular-nums text-[var(--issm-ink)] sm:text-[30px]">
         {value}
       </p>
-      <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">{hint}</p>
-      {delta ? (
-        <p
-          className={cn(
-            "m-0 mt-2 text-[12px] font-medium",
-            delta.available && (delta.absoluteChange ?? 0) > 0
-              ? "text-[var(--issm-green)]"
-              : delta.available && (delta.absoluteChange ?? 0) < 0
-                ? "text-[var(--issm-amber)]"
-                : "text-[var(--issm-muted)]",
-          )}
-        >
-          {formatPeriodDelta(delta)}
-        </p>
-      ) : null}
     </ClickableSurface>
   );
 }

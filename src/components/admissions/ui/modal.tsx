@@ -123,7 +123,7 @@ export function AdmissionsModal({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] px-4 py-3 sm:px-5">
+          <div className="issm-adm-sticky-actions flex flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] px-4 py-3 sm:px-5">
             {footer}
           </div>
         ) : null}

@@ -32,7 +32,7 @@ test.describe("concurrent login and logout", () => {
           timeout: 30_000,
         });
         await page.getByRole("button", { name: "Sign out" }).click();
-        await expect(page.getByRole("heading", { name: "ISSM College OS" })).toBeVisible({
+        await expect(page.getByLabel(/Email or username|Official email/)).toBeVisible({
           timeout: 30_000,
         });
         await context.close();

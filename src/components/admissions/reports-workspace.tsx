@@ -1,20 +1,24 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
-  AdmissionsField,
+  AdmissionsFilterChips,
+  AdmissionsFilterTrigger,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
-  admissionsControlClassName,
 } from "@/components/admissions/ui";
 import {
-  ADMISSIONS_REPORT_DATE_PRESETS,
+  AdmissionsReportsFilterPanel,
+  reportsDraftFromFilters,
+  type ReportsFilterDraft,
+} from "@/components/admissions/reports-filter-panel";
+import {
   ADMISSIONS_REPORT_DATE_PRESET_LABELS,
   type AdmissionsReportFilters,
 } from "@/lib/admissions/reporting-filters";
@@ -151,11 +155,81 @@ export function AdmissionsReportsWorkspace({
   loadError?: string;
 }) {
   const router = useRouter();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [reportQuery, setReportQuery] = useState("");
   const available = new Set(reportIds);
   const groups = REPORT_GROUPS.map((group) => ({
     ...group,
     reports: group.reports.filter((id) => available.has(id)),
   })).filter((group) => group.reports.length > 0);
+
+  const filteredNavGroups = useMemo(() => {
+    const q = reportQuery.trim().toLowerCase();
+    if (!q) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        reports: group.reports.filter(
+          (id) =>
+            REPORT_LABELS[id].toLowerCase().includes(q) ||
+            group.label.toLowerCase().includes(q),
+        ),
+      }))
+      .filter((group) => group.reports.length > 0);
+  }, [groups, reportQuery]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ id: string; label: string; clear: Partial<AdmissionsReportFilters> }> =
+      [];
+    if (filters.datePreset !== "LAST_30_DAYS") {
+      chips.push({
+        id: "date",
+        label: `Date: ${ADMISSIONS_REPORT_DATE_PRESET_LABELS[filters.datePreset]}`,
+        clear: { datePreset: "LAST_30_DAYS", from: null, to: null },
+      });
+    }
+    if (filters.programmeId) {
+      const programme = programmes.find((row) => row.id === filters.programmeId);
+      chips.push({
+        id: "programme",
+        label: `Programme: ${programme?.code ?? "Selected"}`,
+        clear: { programmeId: null },
+      });
+    }
+    if (filters.awardingUniversityId) {
+      const university = awardingUniversities.find(
+        (row) => row.id === filters.awardingUniversityId,
+      );
+      chips.push({
+        id: "university",
+        label: `University: ${university?.code ?? "Selected"}`,
+        clear: { awardingUniversityId: null },
+      });
+    }
+    if (filters.counsellorUserId) {
+      const counsellor = counsellors.find((row) => row.id === filters.counsellorUserId);
+      chips.push({
+        id: "counsellor",
+        label: `Employee: ${counsellor?.full_name ?? "Selected"}`,
+        clear: { counsellorUserId: null },
+      });
+    }
+    if (filters.source) {
+      chips.push({
+        id: "source",
+        label: `Source: ${filters.source}`,
+        clear: { source: null },
+      });
+    }
+    if (filters.assignedState) {
+      chips.push({
+        id: "assigned",
+        label: filters.assignedState === "ASSIGNED" ? "Assigned" : "Unassigned",
+        clear: { assignedState: null },
+      });
+    }
+    return chips;
+  }, [filters, programmes, awardingUniversities, counsellors]);
 
   function hrefFor(next: Partial<AdmissionsReportFilters> & { report?: AdmissionsReportId }) {
     const merged = { ...filters, ...next };
@@ -248,8 +322,21 @@ export function AdmissionsReportsWorkspace({
           aria-label="Report categories"
           className="no-print rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5"
         >
+          <div className="mb-2">
+            <label className="sr-only" htmlFor="report-category-search">
+              Search reports
+            </label>
+            <input
+              id="report-category-search"
+              type="search"
+              value={reportQuery}
+              onChange={(event) => setReportQuery(event.target.value)}
+              placeholder="Search reports…"
+              className="h-9 w-full rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-white px-2.5 text-[13px]"
+            />
+          </div>
           <div className="space-y-3">
-            {groups.map((group) => (
+            {filteredNavGroups.map((group) => (
               <div key={group.id}>
                 <p className="m-0 mb-1.5 px-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
                   {group.label}
@@ -276,148 +363,113 @@ export function AdmissionsReportsWorkspace({
                 </ul>
               </div>
             ))}
+            {filteredNavGroups.length === 0 ? (
+              <p className="m-0 px-1.5 text-[12px] text-[var(--issm-muted)]">No matching reports.</p>
+            ) : null}
           </div>
         </nav>
 
         <div className="min-w-0 space-y-4">
           <AdmissionsSectionCard inset className="no-print">
-            <form
-              className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const formData = new FormData(event.currentTarget);
-                router.push(
-                  hrefFor({
-                    datePreset: String(
-                      formData.get("datePreset") ?? "LAST_30_DAYS",
-                    ) as AdmissionsReportFilters["datePreset"],
-                    from: String(formData.get("from") ?? "") || null,
-                    to: String(formData.get("to") ?? "") || null,
-                    programmeId: String(formData.get("programmeId") ?? "") || null,
-                    awardingUniversityId:
-                      String(formData.get("awardingUniversityId") ?? "") || null,
-                    counsellorUserId: String(formData.get("counsellorUserId") ?? "") || null,
-                    source: String(formData.get("source") ?? "") || null,
-                    assignedState: (() => {
-                      const raw = String(formData.get("assignedState") ?? "");
-                      return raw === "ASSIGNED" || raw === "UNASSIGNED" ? raw : null;
-                    })(),
-                  }),
-                );
-              }}
-            >
-              <AdmissionsField id="datePreset" label="Date range">
-                <select
-                  id="datePreset"
-                  name="datePreset"
-                  defaultValue={filters.datePreset}
-                  className={admissionsControlClassName}
-                >
-                  {ADMISSIONS_REPORT_DATE_PRESETS.map((preset) => (
-                    <option key={preset} value={preset}>
-                      {ADMISSIONS_REPORT_DATE_PRESET_LABELS[preset]}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="from" label="From (custom)">
-                <Input id="from" name="from" type="date" defaultValue={filters.from ?? ""} />
-              </AdmissionsField>
-              <AdmissionsField id="to" label="To (custom)">
-                <Input id="to" name="to" type="date" defaultValue={filters.to ?? ""} />
-              </AdmissionsField>
-              <AdmissionsField id="programmeId" label="Programme">
-                <select
-                  id="programmeId"
-                  name="programmeId"
-                  defaultValue={filters.programmeId ?? ""}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All</option>
-                  {programmes.map((programme) => (
-                    <option key={programme.id} value={programme.id}>
-                      {programme.code} — {programme.name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              <AdmissionsField id="awardingUniversityId" label="Awarding University">
-                <select
-                  id="awardingUniversityId"
-                  name="awardingUniversityId"
-                  defaultValue={filters.awardingUniversityId ?? ""}
-                  className={admissionsControlClassName}
-                >
-                  <option value="">All</option>
-                  {awardingUniversities.map((university) => (
-                    <option key={university.id} value={university.id}>
-                      {university.code} — {university.name}
-                    </option>
-                  ))}
-                </select>
-              </AdmissionsField>
-              {canViewTeamReports ? (
-                <AdmissionsField id="counsellorUserId" label="Counsellor">
-                  <select
-                    id="counsellorUserId"
-                    name="counsellorUserId"
-                    defaultValue={filters.counsellorUserId ?? ""}
-                    className={admissionsControlClassName}
-                  >
-                    <option value="">All</option>
-                    {counsellors.map((counsellor) => (
-                      <option key={counsellor.id} value={counsellor.id}>
-                        {counsellor.full_name}
-                      </option>
-                    ))}
-                  </select>
-                </AdmissionsField>
-              ) : null}
-              <AdmissionsField id="source" label="Source">
-                <Input
-                  id="source"
-                  name="source"
-                  defaultValue={filters.source ?? ""}
-                  placeholder="e.g. WEBSITE"
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Report toolbar
+                </p>
+                <p className="m-0 mt-0.5 text-[13px] font-semibold text-[var(--issm-ink)]">
+                  {REPORT_LABELS[reportId]} ·{" "}
+                  {ADMISSIONS_REPORT_DATE_PRESET_LABELS[filters.datePreset]}
+                  {canViewTeamReports && filters.counsellorUserId
+                    ? ` · ${
+                        counsellors.find((row) => row.id === filters.counsellorUserId)
+                          ?.full_name ?? "Employee"
+                      }`
+                    : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <AdmissionsFilterTrigger
+                  count={activeFilterChips.length}
+                  open={filtersOpen}
+                  onClick={() => setFiltersOpen(true)}
                 />
-              </AdmissionsField>
-              {reportId === "LEAD" ? (
-                <AdmissionsField id="assignedState" label="Assigned / Unassigned">
-                  <select
-                    id="assignedState"
-                    name="assignedState"
-                    defaultValue={filters.assignedState ?? ""}
-                    className={admissionsControlClassName}
-                  >
-                    <option value="">All</option>
-                    <option value="ASSIGNED">Assigned</option>
-                    <option value="UNASSIGNED">Unassigned</option>
-                  </select>
-                </AdmissionsField>
-              ) : null}
-              <div className="flex items-end gap-2 md:col-span-2 xl:col-span-4">
-                <Button type="submit" size="sm">
-                  Apply filters
-                </Button>
-                <Button asChild type="button" size="sm" variant="outline">
-                  <Link
-                    href={hrefFor({
-                      datePreset: "LAST_30_DAYS",
-                      from: null,
-                      to: null,
-                      programmeId: null,
-                      awardingUniversityId: null,
-                      counsellorUserId: null,
-                      source: null,
-                      assignedState: null,
-                    })}
-                  >
-                    Reset
-                  </Link>
+                <Button asChild size="sm" variant="outline">
+                  <Link href={exportHref("xlsx")}>Export</Link>
                 </Button>
               </div>
-            </form>
+            </div>
+            <AdmissionsFilterChips
+              className="mt-3"
+              countLabel={
+                activeFilterChips.length > 0
+                  ? `Filters (${activeFilterChips.length})`
+                  : undefined
+              }
+              chips={activeFilterChips.map((chip) => ({
+                id: chip.id,
+                label: chip.label,
+                onRemove: () => router.push(hrefFor(chip.clear)),
+              }))}
+              onReset={
+                activeFilterChips.length > 0
+                  ? () =>
+                      router.push(
+                        hrefFor({
+                          datePreset: "LAST_30_DAYS",
+                          from: null,
+                          to: null,
+                          programmeId: null,
+                          awardingUniversityId: null,
+                          counsellorUserId: null,
+                          source: null,
+                          assignedState: null,
+                        }),
+                      )
+                  : undefined
+              }
+            />
           </AdmissionsSectionCard>
+
+          <AdmissionsReportsFilterPanel
+            open={filtersOpen}
+            onClose={() => setFiltersOpen(false)}
+            applied={reportsDraftFromFilters(filters)}
+            programmes={programmes}
+            awardingUniversities={awardingUniversities}
+            counsellors={counsellors}
+            canViewTeamReports={canViewTeamReports}
+            reportId={reportId}
+            onReset={() => {
+              setFiltersOpen(false);
+              router.push(
+                hrefFor({
+                  datePreset: "LAST_30_DAYS",
+                  from: null,
+                  to: null,
+                  programmeId: null,
+                  awardingUniversityId: null,
+                  counsellorUserId: null,
+                  source: null,
+                  assignedState: null,
+                }),
+              );
+            }}
+            onApply={(draft: ReportsFilterDraft) => {
+              setFiltersOpen(false);
+              router.push(
+                hrefFor({
+                  datePreset: draft.datePreset,
+                  from: draft.from || null,
+                  to: draft.to || null,
+                  programmeId: draft.programmeId || null,
+                  awardingUniversityId: draft.awardingUniversityId || null,
+                  counsellorUserId: draft.counsellorUserId || null,
+                  source: draft.source || null,
+                  assignedState: draft.assignedState || null,
+                }),
+              );
+            }}
+          />
 
           {report ? (
             <AdmissionsSectionCard

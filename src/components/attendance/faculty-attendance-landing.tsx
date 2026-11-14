@@ -213,49 +213,31 @@ export function FacultyAttendanceLanding({
 
 
   function openPeriod(row: FacultyPeriodClassOption) {
-
     if (row.collegeLeave) {
-
       setError("College Leave — Attendance not required");
-
       return;
-
     }
-
+    if (!row.periodEnded && !row.sessionId) {
+      setError(row.finishBlockedReason ?? "Class Finished is available after the period ends.");
+      return;
+    }
     if (row.sessionId) {
-
       router.push(`/academics/faculty/attendance/session/${row.sessionId}`);
-
       return;
-
     }
-
     setError(null);
-
     startTransition(async () => {
-
       const result = await openPeriodWiseAttendanceAction({
-
         attendanceDate: initialDate,
-
         timetableEntryId: row.timetableEntryId,
-
         facultyAssignmentId: row.facultyAssignmentId,
-
       });
-
       if (!result.ok || !result.sessionId) {
-
         setError(result.ok ? "Attendance session could not be opened." : result.message);
-
         return;
-
       }
-
       router.push(`/academics/faculty/attendance/session/${result.sessionId}`);
-
     });
-
   }
 
 
@@ -488,33 +470,35 @@ export function FacultyAttendanceLanding({
                       <>
 
                         <Button
-
                           type="button"
-
                           size="row"
-
                           variant="outline"
-
-                          disabled={pending}
-
+                          disabled={
+                            pending ||
+                            (!row.sessionId && !row.periodEnded)
+                          }
+                          title={
+                            !row.sessionId && !row.periodEnded
+                              ? (row.finishBlockedReason ??
+                                "Class Finished is available after the period ends.")
+                              : row.attendanceRecorded
+                                ? "View recorded attendance"
+                                : "Class Finished — mark attendance"
+                          }
+                          aria-label={
+                            row.sessionId
+                              ? `Open attendance for ${row.subjectName}`
+                              : `Class Finished for ${row.subjectName}`
+                          }
                           onClick={() => openPeriod(row)}
-
                         >
-
                           {row.sessionId
-
-                            ? viewOnly
-
+                            ? viewOnly || row.attendanceRecorded
                               ? "Open"
-
                               : row.sessionStatus === "DRAFT"
-
-                                ? "Take Attendance"
-
+                                ? "Continue attendance"
                                 : "Open"
-
-                            : "Take Attendance"}
-
+                            : "Class Finished"}
                         </Button>
 
                         {periodCanMarkNotConducted(row) ? (

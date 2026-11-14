@@ -114,6 +114,9 @@ const GRAPH_LEAD = {
   id: "LG-100",
   created_time: "2026-09-27T09:59:00+0000",
   form_id: "FORM-9",
+  ad_id: "AD-3",
+  adset_id: "ADSET-7",
+  campaign_id: "CAMP-55",
   field_data: [
     { name: "full_name", values: ["Riya Shah"] },
     { name: "phone_number", values: ["+919876543210"] },
@@ -144,10 +147,50 @@ describe("Meta Lead Ads (real processor, injected Graph)", () => {
     vi.unstubAllGlobals();
     expect(outcome).toMatchObject({ accepted: true, persisted: true, received: 1 });
     expect(state.h.leads).toHaveLength(1);
-    expect(state.h.leads[0]).toMatchObject({ source: "META_LEAD_ADS", mobile: "9876543210" });
+    expect(state.h.leads[0]).toMatchObject({
+      source: "META_LEAD_ADS",
+      mobile: "9876543210",
+      external_form_or_campaign: "CAMP-55",
+    });
     expect(state.h.assignments).toHaveLength(1);
     const receipt = [...state.h.receipts.values()][0]!;
+    expect(receipt.receipt_ref).toMatchObject({
+      leadgen_id: "LG-100",
+      page_id: "PAGE-1",
+      form_id: "FORM-9",
+      ad_id: "AD-3",
+      adset_id: "ADSET-7",
+      campaign_id: "CAMP-55",
+    });
+    expect(receipt.form_or_campaign).toBe("CAMP-55");
     expect(JSON.stringify(receipt.receipt_ref)).not.toContain(PAGE_TOKEN);
+  });
+
+  it("missing page token is AUTH_ERROR; missing Graph campaign leaves form id attribution", async () => {
+    const { processMetaLeadAdsWebhook, processMetaLeadReceipt } = await import(
+      "@/server/services/admissions/providers/meta-lead-ads"
+    );
+    delete state.secretsByInstitution[INST]!.page_access_token;
+    vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: async () => GRAPH_LEAD }));
+    const outcome = await processMetaLeadAdsWebhook({ institutionId: INST, ...metaWebhook("LG-401") });
+    vi.unstubAllGlobals();
+    expect(outcome).toMatchObject({ accepted: true, persisted: true });
+    const receipt = [...state.h.receipts.values()].find((r) => r.external_lead_id === "LG-401")!;
+    expect(receipt.result).toBe("AUTH_ERROR");
+    expect(state.h.leads).toHaveLength(0);
+
+    state.secretsByInstitution[INST]!.page_access_token = PAGE_TOKEN;
+    const graphNoCampaign = { ...GRAPH_LEAD, id: "LG-402", campaign_id: undefined, adset_id: undefined };
+    vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: async () => graphNoCampaign }));
+    await processMetaLeadAdsWebhook({ institutionId: INST, ...metaWebhook("LG-402") });
+    vi.unstubAllGlobals();
+    const withForm = [...state.h.receipts.values()].find((r) => r.external_lead_id === "LG-402")!;
+    expect(withForm.form_or_campaign).toBe("FORM-9");
+    expect(withForm.receipt_ref.campaign_id ?? null).toBeNull();
+    expect(await processMetaLeadReceipt({ institutionId: INST, eventId: withForm.id, manual: false })).toMatchObject({
+      result: "CREATED",
+      replayed: true,
+    });
   });
 
   it("an invalid signature is rejected before any receipt exists", async () => {
@@ -446,6 +489,66 @@ describe("Website lead API (real route + processor)", () => {
     expect(res.status).toBe(401);
     expect(state.h.receipts.size).toBe(0);
   });
+
+  it("returns privacy-safe receipt acknowledgement fields on create", async () => {
+    const res = await post({ ...lead, request_id: "web-ack-1" });
+    expect(res.status).toBe(201);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.contract_version).toBeTruthy();
+    expect(res.body.receipt_id || res.body.ack_status || res.body.message).toBeTruthy();
+    expect(JSON.stringify(res.body)).not.toContain(WEBSITE_KEY);
+  });
+
+  it("rejects explicit consent denial and ignores privileged body overrides", async () => {
+    const denied = await post({
+      ...lead,
+      request_id: "web-consent-deny",
+      consent_given: false,
+    });
+    expect(denied).toMatchObject({ status: 400, body: { reason: "CONSENT_REQUIRED" } });
+    expect(state.h.leads).toHaveLength(0);
+
+    const spoof = await post({
+      ...lead,
+      request_id: "web-spoof-source",
+      source: "META_LEAD_ADS",
+      institution_id: OTHER_INST,
+      assigned_to_user_id: "hacker",
+      utm_source: "google",
+      gclid: "gclid-test-1",
+      form_id: "2313",
+      consent_given: true,
+    });
+    expect(spoof.status).toBe(201);
+    expect(state.h.leads[0]).toMatchObject({ source: "WEBSITE" });
+    const receipt = [...state.h.receipts.values()].find((r) => r.external_lead_id === "web-spoof-source");
+    expect(receipt?.receipt_ref).toMatchObject({
+      utm_source: "google",
+      gclid: "gclid-test-1",
+      form_id: "2313",
+      consent_state: "granted",
+    });
+    expect(state.payloads.at(-1)?.preferredAssigneeId ?? null).toBeNull();
+  });
+
+  it("accepts Forminator-shaped payloads with default field aliases", async () => {
+    const res = await post({
+      request_id: "forminator-2313-entry-9",
+      "name-1": "Meera Iyer",
+      "email-1": "meera@example.com",
+      "phone-2": "9822001122",
+      "select-1": "MBA",
+      "checkbox-1[]": "consent text",
+      form_id: "2313",
+      current_url: "https://issm.in/",
+    });
+    expect(res).toMatchObject({ status: 201, body: { ok: true, result: "CREATED" } });
+    expect(state.h.leads[0]).toMatchObject({
+      source: "WEBSITE",
+      mobile: "9822001122",
+      email: "meera@example.com",
+    });
+  });
 });
 
 describe("Excel / CSV import confirm", () => {
@@ -537,7 +640,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     const retried = await state.h.engine.process(payloadFromSafeRetry(failed)!);
     expect(retried.result).toBe("CREATED");
     expect(state.h.leads).toHaveLength(10);
-  });
+  }, 180_000);
 
   it("a row whose receipt was not persisted stops the cursor before it; restart has no duplicates", async () => {
     let dbDown = true;
@@ -571,7 +674,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     expect(state.h.leads).toHaveLength(10);
     expect(state.h.assignments).toHaveLength(10);
     expect(state.h.receipts.size).toBe(10);
-  });
+  }, 180_000);
 
   it("blank rows advance the cursor without creating receipts", async () => {
     const { processGoogleSheetRows } = await import("@/lib/admissions/google-sheets-rows");

@@ -85,9 +85,10 @@ describe("Academics client review refinement", () => {
     expect(workspace).toContain("SubjectSyllabusModal");
     expect(workspace).not.toContain("Syllabus persistence requires a schema update");
     const assessments = read("src/components/academic-assessments/assessment-views.tsx");
-    expect(assessments).toContain("Academic");
-    expect(assessments).toContain("Placement");
-    expect(assessments).toContain("Question-bank authoring requires schema");
+    expect(assessments).toContain("AcademicQuestionBuilder");
+    expect(read("src/server/services/academic-assessments/questions.ts")).toContain(
+      "Assessment questions are not available on this database yet.",
+    );
   });
 
   it("surfaces leave / non-teaching day language for coordinators", () => {

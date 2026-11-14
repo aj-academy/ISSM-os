@@ -581,6 +581,85 @@ export async function listStudentRecordEmailTemplatesAction(stage: string) {
   });
 }
 
+/**
+ * Queue or send a freeform student email (To / CC / BCC / subject / body / files).
+ * Requires write_custom. Attachments send in-request; text-only jobs use the mail worker.
+ */
+export async function queueManualStudentRecordEmailAction(
+  formData: FormData,
+): Promise<QueueStudentRecordEmailActionResult> {
+  try {
+    const { queueManualStudentRecordEmail } = await import(
+      "@/server/services/admissions/communications/student-record-email"
+    );
+    const { isAllowedManualAttachment } = await import("@/lib/email/manual-composer-policy");
+    const attachments: Array<{ filename: string; contentType: string; content: Buffer }> = [];
+    for (const entry of formData.getAll("attachments")) {
+      if (!(entry instanceof File) || entry.size <= 0) continue;
+      const contentType = entry.type || "application/octet-stream";
+      const allowed = isAllowedManualAttachment({
+        contentType,
+        sizeBytes: entry.size,
+      });
+      if (!allowed.ok) {
+        return { ok: false, message: allowed.reason, fieldErrors: { attachments: allowed.reason } };
+      }
+      const buffer = Buffer.from(await entry.arrayBuffer());
+      attachments.push({
+        filename: entry.name || "attachment",
+        contentType,
+        content: buffer,
+      });
+    }
+    const result = await queueManualStudentRecordEmail({
+      leadId: String(formData.get("leadId") ?? "").trim() || null,
+      applicationId: String(formData.get("applicationId") ?? "").trim() || null,
+      stage: String(formData.get("stage") ?? "LEAD") as
+        | "LEAD"
+        | "APPLICATION"
+        | "MET"
+        | "INTERVIEW"
+        | "OFFER"
+        | "ADMISSION",
+      to: String(formData.get("to") ?? ""),
+      cc: String(formData.get("cc") ?? "").trim() || null,
+      bcc: String(formData.get("bcc") ?? "").trim() || null,
+      subject: String(formData.get("subject") ?? ""),
+      bodyText: String(formData.get("bodyText") ?? ""),
+      clientRequestId: String(formData.get("clientRequestId") ?? ""),
+      mode: String(formData.get("mode") ?? "SEND_NOW") === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW",
+      scheduledFor: String(formData.get("scheduledFor") ?? "").trim() || null,
+      attachments,
+    });
+    revalidateAutomationPaths();
+    if (result.job.lead_id) revalidatePath(`/admissions/leads/${result.job.lead_id}`);
+    if (result.job.application_id) {
+      revalidatePath(`/admissions/applications/${result.job.application_id}`);
+    }
+    const message =
+      result.delivery === "PROVIDER_ACCEPTED"
+        ? "Email accepted by the mail provider. Provider acceptance is not mailbox delivery confirmation."
+        : result.delivery === "FAILED"
+          ? "Email could not be sent. Check configuration and try again."
+          : result.mode === "SCHEDULED"
+            ? "Email scheduled. It will send when due if still valid — provider acceptance is not mailbox delivery."
+            : "Email queued. Provider acceptance is not mailbox delivery confirmation.";
+    if (result.delivery === "FAILED") {
+      return { ok: false, message };
+    }
+    return {
+      ok: true,
+      message,
+      jobId: result.job.id,
+      mode: result.mode,
+      status: result.job.status,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
 export async function cancelStudentRecordEmailAction(
   formData: FormData,
 ): Promise<AdmissionsCommunicationsActionResult> {

@@ -5,7 +5,6 @@ import {
   useEffect,
   useId,
   useMemo,
-  useRef,
   useState,
   useTransition,
   type ReactNode,
@@ -57,6 +56,11 @@ import { StudentEmailComposer } from "@/components/admissions/student-email-comp
 import { WhatsAppManualComposer } from "@/components/admissions/whatsapp-manual-composer";
 import type { WhatsAppConsentStatus } from "@/lib/admissions/communications/whatsapp-security";
 import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
+import {
+  LeadAdmissionJourneyPreview,
+  buildLeadAdmissionJourneySteps,
+} from "@/components/admissions/lead-admission-journey-preview";
+import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
 import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
@@ -126,6 +130,8 @@ export type LeadCrmWorkspaceProps = {
   /** Deny-by-default student-record email (server still enforces). */
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
+  canWriteCustomEmailContent?: boolean;
+  institutionSenderLabel?: string;
   canManageLeadSources?: boolean;
   assignmentEvents?: AdmissionLeadAssignmentEvent[];
   crmEvents?: AdmissionLeadCrmEvent[];
@@ -151,6 +157,11 @@ export type LeadCrmWorkspaceProps = {
   roleLabel: string;
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
+  /**
+   * True when Automation WhatsApp channel is enabled with secrets.
+   * Does not unlock free-text send — composer stays honest.
+   */
+  whatsAppProviderConfigured?: boolean;
 };
 
 type CrmTab = "activity" | "followups" | "calls" | "tasks" | "application";
@@ -234,7 +245,6 @@ function isFollowupOpenDue(followup: AdmissionLeadFollowupRecord) {
 function isFollowupHistoryLog(followup: AdmissionLeadFollowupRecord) {
   return followup.status !== "OPEN" || !followup.due_at;
 }
-
 
 function parseLocalDate(value: string, endOfDay: boolean) {
   if (!value) return null;
@@ -419,22 +429,33 @@ function buildActivityEntries({
 
 function MetaItem({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 overflow-hidden">
       <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
         {label}
       </p>
-      <p className="m-0 truncate text-sm font-semibold text-[var(--issm-ink)]">{children}</p>
+      <p className="m-0 break-words text-sm font-semibold text-[var(--issm-ink)] [overflow-wrap:anywhere]">
+        {children}
+      </p>
     </div>
   );
 }
 
+/**
+ * Key/value row for Contact + Lead details.
+ * Mobile (<=640px): stacked label above value, left-aligned, wrap long emails/IDs.
+ * Desktop: two-column label | value.
+ * Inline overflowWrap beats prior flex+truncate clipping on long tokens.
+ */
 function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-1.5 text-sm">
-      <dt className="m-0 shrink-0 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+    <div className="flex min-w-0 max-w-full flex-col items-stretch gap-0.5 py-2 text-sm sm:flex-row sm:items-start sm:gap-4 sm:py-1.5">
+      <dt className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:w-28 sm:shrink-0 sm:pt-0.5 sm:text-xs">
         {label}
       </dt>
-      <dd className="m-0 min-w-0 break-words text-right font-medium text-[var(--issm-ink)]">
+      <dd
+        className="m-0 min-w-0 flex-1 text-left font-medium text-[var(--issm-ink)] sm:text-right [&_a]:inline [&_a]:max-w-full"
+        style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+      >
         {value}
       </dd>
     </div>
@@ -511,51 +532,34 @@ function MoreMenu({
   items: Array<{ key: string; label: string; onSelect?: () => void; href?: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: MouseEvent) {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   const itemClass =
-    "block w-full cursor-pointer rounded-md px-3 py-2.5 text-left text-sm font-medium text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]";
+    "block w-full cursor-pointer rounded-md px-3 py-3 text-left text-sm font-medium text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]";
 
   return (
-    <div ref={rootRef} className="relative">
+    <>
       <Button
         type="button"
         variant="outline"
         size="sm"
         className="min-h-10 gap-1"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(true)}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
         More
         <ChevronDown className="h-3.5 w-3.5" aria-hidden />
       </Button>
-      {open ? (
-        <div
-          id={menuId}
-          role="menu"
-          className="absolute right-0 z-50 mt-1 min-w-[13rem] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1 shadow-lg"
-        >
+      <AdmissionsModal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Lead actions"
+        size="sm"
+      >
+        <div id={menuId} role="menu" className="space-y-1">
           {items.map((item) =>
             item.href ? (
               <Link
@@ -583,8 +587,8 @@ function MoreMenu({
             ),
           )}
         </div>
-      ) : null}
-    </div>
+      </AdmissionsModal>
+    </>
   );
 }
 
@@ -794,93 +798,169 @@ function NoteModal({
   );
 }
 
+const CALL_OUTCOME_FORM_OPTIONS = [
+  { value: "CONNECTED", label: "Connected" },
+  { value: "NO_ANSWER", label: "No Answer" },
+  { value: "BUSY", label: "Busy" },
+  { value: "CALLBACK_REQUESTED", label: "Call Back Requested" },
+  { value: "WRONG_NUMBER", label: "Wrong Number" },
+  { value: "OTHER", label: "Other" },
+] as const;
+
+function mapCallOutcomeFormValue(value: string): {
+  outcome: (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number];
+  remarksPrefix: string | null;
+} {
+  if (value === "WRONG_NUMBER") return { outcome: "ATTEMPTED", remarksPrefix: "Wrong number." };
+  if (value === "OTHER") return { outcome: "ATTEMPTED", remarksPrefix: null };
+  if ((ADMISSION_LEAD_CALL_OUTCOMES as readonly string[]).includes(value)) {
+    return {
+      outcome: value as (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number],
+      remarksPrefix: null,
+    };
+  }
+  return { outcome: "ATTEMPTED", remarksPrefix: null };
+}
+
 function CallModal({
   institutionId,
   leadId,
   mobile,
+  leadLabel,
+  counselorName,
   onClose,
   onDialOpened,
 }: {
   institutionId: string;
   leadId: string;
   mobile: string;
+  leadLabel: string;
+  counselorName: string;
   onClose: () => void;
   onDialOpened?: () => void;
 }) {
+  const dialHref = admissionsTelHref(mobile);
+  const [outcomeUi, setOutcomeUi] = useState<string>("CONNECTED");
+  const [promptReturn, setPromptReturn] = useState(false);
+
+  useEffect(() => {
+    if (!promptReturn) return;
+    function onVisible() {
+      if (document.visibilityState === "visible") setPromptReturn(true);
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [promptReturn]);
+
   return (
     <ActionModal
-      title="Log Call Outcome"
-      description="Opening the dialer is not a completed call. Log the outcome after you return."
-      submitLabel="Log call outcome"
-      pendingLabel="Logging…"
-      submit={logCallAction}
-      onClose={onClose}
-    >
-      <HiddenLead institutionId={institutionId} leadId={leadId} />
-      {(() => {
-        const dialHref = admissionsTelHref(mobile);
-        if (!dialHref) {
-          return (
-            <p className="m-0 text-sm text-[var(--issm-danger)]">
-              Call unavailable — mobile number is missing or invalid.
-            </p>
+      title="Record Call Outcome"
+      submitLabel="Save"
+      pendingLabel="Saving…"
+      submit={(formData) => {
+        const mapped = mapCallOutcomeFormValue(String(formData.get("outcomeUi") ?? "OTHER"));
+        const remarks = String(formData.get("remarks") ?? "").trim();
+        const followupDueAt = String(formData.get("followupDueAt") ?? "").trim();
+        const payload = new FormData();
+        payload.set("institutionId", institutionId);
+        payload.set("leadId", leadId);
+        payload.set("outcome", mapped.outcome);
+        if (mapped.remarksPrefix) {
+          payload.set(
+            "remarks",
+            remarks ? `${mapped.remarksPrefix} ${remarks}` : mapped.remarksPrefix,
+          );
+        } else if (remarks) {
+          payload.set("remarks", remarks);
+        }
+        if (followupDueAt) {
+          payload.set("followupDueAt", followupDueAt);
+          payload.set("createFollowupAfterCall", "true");
+          payload.set(
+            "followupSummary",
+            String(formData.get("followupSummary") ?? "").trim() ||
+              `Follow-up after call · ${leadLabel}`,
           );
         }
-        return (
-          <a
-            href={dialHref}
-            onClick={() => onDialOpened?.()}
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 text-sm font-semibold text-[var(--issm-navy)] no-underline"
-          >
-            <Phone className="h-4 w-4" aria-hidden />
-            Open phone dialer · {mobile}
-          </a>
-        );
-      })()}
-      <p className="m-0 text-xs text-[var(--issm-muted)]">
-        No telephony provider is connected — duration and connect state are manual.
-      </p>
+        return logCallAction(payload);
+      }}
+      onClose={onClose}
+    >
+      <div className="grid gap-2 text-sm sm:grid-cols-2">
+        <div className="min-w-0">
+          <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Lead</p>
+          <p className="m-0 break-words font-semibold">{leadLabel}</p>
+        </div>
+        <div className="min-w-0">
+          <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Counselor</p>
+          <p className="m-0 break-words font-semibold">{counselorName || "You"}</p>
+        </div>
+      </div>
+      {dialHref ? (
+        <a
+          href={dialHref}
+          onClick={() => {
+            onDialOpened?.();
+            setPromptReturn(true);
+          }}
+          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 text-sm font-semibold text-[var(--issm-navy)] no-underline sm:w-auto"
+        >
+          <Phone className="h-4 w-4" aria-hidden />
+          Call {mobile}
+        </a>
+      ) : (
+        <p className="m-0 text-sm text-[var(--issm-muted)]">No dialable mobile on this lead.</p>
+      )}
+      {promptReturn ? (
+        <p className="m-0 rounded-md bg-[var(--issm-brand-soft)] px-3 py-2 text-xs text-[var(--issm-ink)]" role="status">
+          Dialer opened. Record the outcome below when you return — the call is not marked connected automatically.
+        </p>
+      ) : null}
+      <input type="hidden" name="outcomeUi" value={outcomeUi} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <AdmissionsField id="crm-call-outcome" label="Outcome" required>
+        <AdmissionsField id="crm-call-outcome" label="Outcome" required className="sm:col-span-2">
           <select
             id="crm-call-outcome"
-            name="outcome"
             required
-            defaultValue="ATTEMPTED"
+            value={outcomeUi}
+            onChange={(event) => setOutcomeUi(event.target.value)}
             className={admissionsControlClassName}
           >
-            {ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => (
-              <option key={outcome} value={outcome}>
-                {ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome]}
+            {CALL_OUTCOME_FORM_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </select>
         </AdmissionsField>
-        <AdmissionsField id="crm-call-duration" label="Duration (seconds, optional)">
-          <Input id="crm-call-duration" name="durationSeconds" type="number" min={0} />
-        </AdmissionsField>
         <AdmissionsField id="crm-call-remarks" label="Remarks" className="sm:col-span-2">
-          <Input id="crm-call-remarks" name="remarks" />
-        </AdmissionsField>
-        <label
-          htmlFor="crm-call-callback"
-          className="flex min-h-10 items-center gap-2 text-xs font-semibold uppercase text-[var(--issm-muted)]"
-        >
-          <input
-            id="crm-call-callback"
-            name="createFollowupAfterCall"
-            type="checkbox"
-            value="true"
-            className="h-4 w-4"
+          <textarea
+            id="crm-call-remarks"
+            name="remarks"
+            rows={3}
+            maxLength={1000}
+            className={admissionsTextareaClassName}
+            placeholder="Counselor notes from this call"
           />
-          Schedule callback follow-up
-        </label>
+        </AdmissionsField>
         <AdmissionsField
           id="crm-call-callback-due"
-          label="Next follow-up (required for Callback requested)"
+          label="Next follow-up (optional)"
+          className="sm:col-span-2"
+          help={
+            outcomeUi === "CALLBACK_REQUESTED"
+              ? "Required for Call Back Requested"
+              : "Creates one scheduled follow-up for My Work"
+          }
         >
-          <Input id="crm-call-callback-due" name="followupDueAt" type="datetime-local" />
+          <Input
+            id="crm-call-callback-due"
+            name="followupDueAt"
+            type="datetime-local"
+            required={outcomeUi === "CALLBACK_REQUESTED"}
+          />
         </AdmissionsField>
+        <input type="hidden" name="followupSummary" value={`Follow-up after call · ${leadLabel}`} />
       </div>
     </ActionModal>
   );
@@ -1448,6 +1528,8 @@ export function LeadCrmWorkspace({
   canManageLeadOps = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
+  canWriteCustomEmailContent = false,
+  institutionSenderLabel = "Institution admissions sender",
   canManageLeadSources = false,
   assignmentEvents = [],
   crmEvents = [],
@@ -1461,12 +1543,14 @@ export function LeadCrmWorkspace({
   whatsappInboxSummary = null,
   roleLabel,
   timeZone = null,
+  whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
 }: LeadCrmWorkspaceProps) {
   const router = useRouter();
   const [tab, setTab] = useState<CrmTab>("activity");
   const [modal, setModal] = useState<ModalState>(null);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
+  const [whatsAppComposerOpen, setWhatsAppComposerOpen] = useState(false);
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
   const [nowMs, setNowMs] = useState(0);
 
@@ -1505,8 +1589,13 @@ export function LeadCrmWorkspace({
     ? `${lead.programme_code} — ${lead.programme_name}`
     : "Undecided";
   const waHref = admissionsWhatsAppChatUrl(lead.mobile);
-  const telHref = admissionsTelHref(lead.mobile);
+  const callHref = admissionsTelHref(lead.mobile);
   const hasEmail = Boolean(lead.email);
+  const admissionJourneySteps = buildLeadAdmissionJourneySteps({
+    hasLead: true,
+    hasApplication: Boolean(lead.converted_application_id),
+    status: lead.status,
+  });
 
   const openFollowups = useMemo(
     () =>
@@ -1599,6 +1688,13 @@ export function LeadCrmWorkspace({
   const nextActionOverdue = nextActionAt ? new Date(nextActionAt).getTime() < nowMs : false;
 
   const moreItems: Array<{ key: string; label: string; onSelect?: () => void; href?: string }> = [];
+  if (canLogCall) {
+    moreItems.push({
+      key: "log-call",
+      label: "Log Call outcome",
+      onSelect: () => setModal({ kind: "call" }),
+    });
+  }
   if (canCreateTask) {
     moreItems.push({ key: "task", label: "Create Task", onSelect: () => setModal({ kind: "task" }) });
   }
@@ -1630,6 +1726,11 @@ export function LeadCrmWorkspace({
       href: `/admissions/applications/${lead.converted_application_id}`,
     });
   }
+  moreItems.push({
+    key: "compose-whatsapp",
+    label: "WhatsApp message",
+    onSelect: () => setWhatsAppComposerOpen(true),
+  });
   moreItems.push({ key: "work", label: "My Work", href: "/admissions/work" });
   moreItems.push({ key: "back", label: "Back to leads", href: "/admissions/leads" });
 
@@ -1644,15 +1745,15 @@ export function LeadCrmWorkspace({
     "flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold no-underline";
 
   return (
-    <div className="space-y-4 pb-24 lg:pb-0">
+    <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:pb-0">
       {/* ------------------------------------------------------------------ */}
       {/* Compact header                                                     */}
       {/* ------------------------------------------------------------------ */}
-      <header className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0 space-y-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="m-0 text-xl font-bold text-[var(--issm-ink)]">
+      <header className="min-w-0 overflow-hidden rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)] sm:p-4">
+        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="m-0 min-w-0 break-words text-lg font-bold text-[var(--issm-ink)] sm:text-xl">
                 {admissionLeadDisplayName(lead)}
               </h1>
               <span className="rounded-md bg-[var(--issm-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-muted)]">
@@ -1679,33 +1780,58 @@ export function LeadCrmWorkspace({
                 tone={journey.label === "Not Applied" ? "neutral" : "success"}
               />
             </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <MetaItem label="Owner">{lead.assigned_to_name ?? "Unassigned"}</MetaItem>
               <MetaItem label="Programme">{programmeLabel}</MetaItem>
+              <MetaItem label="Mobile">{lead.mobile?.trim() ? lead.mobile : "Restricted / not available"}</MetaItem>
+              <MetaItem label="Email">{lead.email?.trim() ? lead.email : "Restricted / not available"}</MetaItem>
               <MetaItem label="Primary source">{primarySourceLabel}</MetaItem>
-              <MetaItem label="Your role">{roleLabel}</MetaItem>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             {/* Desktop quick actions (mobile uses the sticky bottom bar) */}
             <div className="hidden flex-wrap items-center gap-2 lg:flex">
-              {waHref ? (
-                <a
-                  href={waHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  onClick={() => logChannel("WHATSAPP")}
-                  title="Opens personal WhatsApp — not sent by ISSM Cloud API"
+              {canLogCall ? (
+                <button
+                  type="button"
+                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
+                  onClick={() => setModal({ kind: "call" })}
+                  title="Dial and record call outcome"
                 >
-                  <MessageCircle className="h-4 w-4" aria-hidden />
-                  Open WhatsApp
+                  <Phone className="h-4 w-4" aria-hidden />
+                  Call
+                </button>
+              ) : callHref ? (
+                <a
+                  href={callHref}
+                  className={cn(quickBtn, quickBtnEnabled)}
+                  onClick={() => logChannel("PHONE")}
+                  title="Opens phone dialer only — not a completed call"
+                >
+                  <Phone className="h-4 w-4" aria-hidden />
+                  Call
                 </a>
               ) : (
                 <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
+                  <Phone className="h-4 w-4" aria-hidden />
+                  Call
+                </span>
+              )}
+              {waHref ? (
+                <button
+                  type="button"
+                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
+                  onClick={() => setWhatsAppComposerOpen(true)}
+                  title="Compose a personal WhatsApp message"
+                >
                   <MessageCircle className="h-4 w-4" aria-hidden />
-                  Open WhatsApp
+                  WhatsApp
+                </button>
+              ) : (
+                <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
+                  <MessageCircle className="h-4 w-4" aria-hidden />
+                  WhatsApp
                 </span>
               )}
               {canManageLeadOps && whatsappInboxSummary?.conversationId ? (
@@ -1727,32 +1853,6 @@ export function LeadCrmWorkspace({
                   Cloud API inbox
                 </Link>
               ) : null}
-              {canLogCall ? (
-                <button
-                  type="button"
-                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
-                  onClick={() => setModal({ kind: "call" })}
-                  title="Open dialer, then log call outcome"
-                >
-                  <Phone className="h-4 w-4" aria-hidden />
-                  Log Call
-                </button>
-              ) : telHref ? (
-                <a
-                  href={telHref}
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  onClick={() => logChannel("PHONE")}
-                  title="Opens phone dialer only — not a logged call"
-                >
-                  <Phone className="h-4 w-4" aria-hidden />
-                  Open phone
-                </a>
-              ) : (
-                <span aria-disabled className={cn(quickBtn, quickBtnDisabled)}>
-                  <Phone className="h-4 w-4" aria-hidden />
-                  Open phone
-                </span>
-              )}
               {canSendStudentRecordEmail && hasEmail ? (
                 <button
                   type="button"
@@ -1815,7 +1915,7 @@ export function LeadCrmWorkspace({
       {/* ------------------------------------------------------------------ */}
       <div className="grid gap-4 lg:grid-cols-12">
         {/* ---------------------------- CRM tabs --------------------------- */}
-        <div className="space-y-4 lg:col-span-8">
+        <div className="order-2 space-y-4 lg:order-1 lg:col-span-8">
           <section className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]">
             <div
               role="tablist"
@@ -2289,18 +2389,21 @@ export function LeadCrmWorkspace({
         </div>
 
         {/* ------------------------ Lead Intelligence ---------------------- */}
-        <aside className="space-y-4 lg:col-span-4" aria-label="Lead Intelligence">
+        <aside
+          className="order-1 space-y-4 lg:order-2 lg:col-span-4"
+          aria-label="Lead Intelligence"
+        >
           <h2 className="m-0 px-1 text-xs font-bold uppercase tracking-wide text-[var(--issm-muted)]">
             Lead Intelligence
           </h2>
 
           <AdmissionsSectionCard title="Contact">
-            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+            <dl className="m-0 min-w-0 max-w-full divide-y divide-[var(--issm-line)]">
               <InfoRow
                 label="Mobile"
                 value={
-                  telHref ? (
-                    <a href={telHref} className="text-[var(--issm-navy)]">
+                  callHref ? (
+                    <a href={callHref} className="text-[var(--issm-navy)]">
                       {lead.mobile}
                     </a>
                   ) : (
@@ -2389,7 +2492,7 @@ export function LeadCrmWorkspace({
           ) : null}
 
           <AdmissionsSectionCard title="Lead details">
-            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+            <dl className="m-0 min-w-0 max-w-full divide-y divide-[var(--issm-line)]">
               <InfoRow label="Programme" value={programmeLabel} />
               <InfoRow label="Offering" value={lead.offering_label ?? "—"} />
               <InfoRow
@@ -2474,7 +2577,11 @@ export function LeadCrmWorkspace({
 
           <AdmissionsSectionCard title="Next Action">
             {nextActionAt ? (
-              <div className="space-y-1">
+              <div className="space-y-2">
+                <AdmissionsStatusBadge
+                  label={nextActionOverdue ? "Overdue" : "Upcoming"}
+                  tone={nextActionOverdue ? "danger" : "warning"}
+                />
                 <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
                   {nextFollowup
                     ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[nextFollowup.follow_up_type]} · ${nextFollowup.summary}`
@@ -2483,15 +2590,38 @@ export function LeadCrmWorkspace({
                 <p
                   className={cn(
                     "m-0 text-sm",
-                    nextActionOverdue ? "font-semibold text-red-700" : "text-[var(--issm-muted)]",
+                    nextActionOverdue
+                      ? "font-semibold text-[var(--issm-danger)]"
+                      : "text-[var(--issm-muted)]",
                   )}
                 >
                   {nextActionOverdue ? "Overdue · " : "Due "}
                   {formatDateTime(nextActionAt, timeZone)}
                 </p>
+                {nextFollowup?.assigned_to_name ? (
+                  <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                    Owner: {nextFollowup.assigned_to_name}
+                  </p>
+                ) : lead.assigned_to_name ? (
+                  <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                    Lead owner: {lead.assigned_to_name}
+                  </p>
+                ) : null}
+                {canAddFollowup ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-10"
+                    onClick={() => setModal({ kind: "followup" })}
+                  >
+                    Add Follow-up
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <div className="space-y-2">
+                <AdmissionsStatusBadge label="No follow-up scheduled" tone="neutral" />
                 <p className="m-0 text-sm text-[var(--issm-muted)]">No follow-up scheduled.</p>
                 {canAddFollowup ? (
                   <Button
@@ -2507,6 +2637,17 @@ export function LeadCrmWorkspace({
               </div>
             )}
           </AdmissionsSectionCard>
+
+          <LeadAdmissionJourneyPreview
+            steps={admissionJourneySteps}
+            applicationHref={
+              lead.converted_application_id
+                ? `/admissions/applications/${lead.converted_application_id}`
+                : null
+            }
+            canConvert={canConvertLead}
+            onConvert={() => setModal({ kind: "convert" })}
+          />
 
           <AdmissionsSectionCard title="Application">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2547,52 +2688,44 @@ export function LeadCrmWorkspace({
       {/* ------------------------------------------------------------------ */}
       <nav
         aria-label="Quick actions"
-        className="fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-1 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] p-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] lg:hidden"
+        className="issm-adm-lead-sticky-actions flex items-stretch gap-1 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] p-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] lg:hidden"
       >
-        {waHref ? (
-          <a
-            href={waHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(sheetBtn, "text-[var(--issm-green)]")}
-            onClick={() => logChannel("WHATSAPP")}
-            title="Opens personal WhatsApp — not sent by ISSM Cloud API"
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden />
-            Open WhatsApp
-          </a>
-        ) : (
-          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
-            <MessageCircle className="h-5 w-5" aria-hidden />
-            Open WhatsApp
-          </span>
-        )}
         {canLogCall ? (
           <button
             type="button"
             className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
             onClick={() => setModal({ kind: "call" })}
-            title="Open dialer, then log call outcome"
+            title="Dial and record call outcome"
           >
             <Phone className="h-5 w-5" aria-hidden />
-            Log Call
+            Call
           </button>
-        ) : telHref ? (
+        ) : callHref ? (
           <a
-            href={telHref}
+            href={callHref}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
             onClick={() => logChannel("PHONE")}
-            title="Opens phone dialer only — not a logged call"
+            title="Opens phone dialer only — not a completed call"
           >
             <Phone className="h-5 w-5" aria-hidden />
-            Open phone
+            Call
           </a>
         ) : (
           <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
             <Phone className="h-5 w-5" aria-hidden />
-            Open phone
+            Call
           </span>
         )}
+        <button
+          type="button"
+          className={cn(sheetBtn, "cursor-pointer text-[var(--issm-green)]")}
+          onClick={() => setWhatsAppComposerOpen(true)}
+          title="Compose a personal WhatsApp message"
+          disabled={!waHref}
+        >
+          <MessageCircle className="h-5 w-5" aria-hidden />
+          WhatsApp
+        </button>
         {canSendStudentRecordEmail && hasEmail ? (
           <button
             type="button"
@@ -2645,6 +2778,16 @@ export function LeadCrmWorkspace({
         leadId={lead.id}
         applicationId={lead.converted_application_id}
         canSchedule={canScheduleStudentRecordEmail}
+        canWriteCustom={canWriteCustomEmailContent}
+        institutionSenderLabel={institutionSenderLabel}
+      />
+
+      <LeadCommunicationComposerShell
+        open={whatsAppComposerOpen}
+        onClose={() => setWhatsAppComposerOpen(false)}
+        studentName={admissionLeadDisplayName(lead) || lead.lead_number}
+        mobile={lead.mobile}
+        onOpenWhatsApp={() => logChannel("WHATSAPP")}
       />
 
       {/* ------------------------------------------------------------------ */}
@@ -2661,6 +2804,8 @@ export function LeadCrmWorkspace({
           institutionId={institutionId}
           leadId={lead.id}
           mobile={lead.mobile}
+          leadLabel={admissionLeadDisplayName(lead) || lead.lead_number}
+          counselorName={roleLabel}
           onClose={closeModal}
           onDialOpened={() => logChannel("PHONE")}
         />

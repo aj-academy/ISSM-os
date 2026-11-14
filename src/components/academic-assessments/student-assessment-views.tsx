@@ -409,6 +409,7 @@ export function StudentAssessmentDetailView({
   accessNotice,
   assessment,
   timeZone,
+  googleFormUrl = null,
 }: {
   id: string;
   configured: boolean;
@@ -416,6 +417,7 @@ export function StudentAssessmentDetailView({
   accessNotice: string | null;
   assessment: StudentAssessmentDetail | null;
   timeZone: string | null;
+  googleFormUrl?: string | null;
 }) {
   return (
     <div className="space-y-3">
@@ -436,7 +438,20 @@ export function StudentAssessmentDetailView({
       ) : !assessment ? (
         configured ? <AssessmentNotFoundState backHref={STUDENT_ASSESSMENTS_PATH} /> : null
       ) : (
-        <AssessmentDetails audience="student" assessment={assessment} timeZone={timeZone} />
+        <>
+          <AssessmentDetails audience="student" assessment={assessment} timeZone={timeZone} />
+          {googleFormUrl ? (
+            <p className="text-[13px]">
+              <a href={googleFormUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline">
+                Open Google Form
+              </a>
+              <span className="text-[var(--issm-muted)]">
+                {" "}
+                — opening this link does not submit the assessment in ISSM.
+              </span>
+            </p>
+          ) : null}
+        </>
       )}
     </div>
   );

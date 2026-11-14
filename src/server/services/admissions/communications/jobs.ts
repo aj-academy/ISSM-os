@@ -274,6 +274,32 @@ export async function assertWhatsAppOutboundRateLimit(input: {
   }
 }
 
+/** Staff freeform compose payload — stored in variable_overrides (no migration). */
+export type ManualStaffComposePayload = {
+  subject: string;
+  bodyText: string;
+  cc?: string[];
+  bcc?: string[];
+};
+
+function sanitizeStaffComposeOverrides(
+  payload: ManualStaffComposePayload | null | undefined,
+): Record<string, string> {
+  if (!payload) return {};
+  const subject = payload.subject.trim().slice(0, 200);
+  const bodyText = payload.bodyText.trim().slice(0, 50_000);
+  if (!subject || !bodyText) return {};
+  const cc = (payload.cc ?? []).map((value) => value.trim().toLowerCase()).filter(Boolean).slice(0, 25);
+  const bcc = (payload.bcc ?? []).map((value) => value.trim().toLowerCase()).filter(Boolean).slice(0, 25);
+  return {
+    staff_compose: "1",
+    staff_subject: subject,
+    staff_body: bodyText,
+    ...(cc.length ? { staff_cc: cc.join(",") } : {}),
+    ...(bcc.length ? { staff_bcc: bcc.join(",") } : {}),
+  };
+}
+
 export async function createManualJob(input: {
   templateId: string;
   channel: AdmissionCommunicationChannel;
@@ -295,6 +321,8 @@ export async function createManualJob(input: {
   variableOverrides?: Record<string, string> | null;
   /** Optional WhatsApp inbox conversation to attach outbound thread rows. */
   whatsappConversationId?: string | null;
+  /** Freeform staff compose (requires write_custom upstream). */
+  staffCompose?: ManualStaffComposePayload | null;
   /**
    * Already-authorized Admissions actor. Student-record email passes the
    * session from requireAdmissionsUser after capability checks. Other callers
@@ -400,7 +428,10 @@ export async function createManualJob(input: {
   if (!idempotencyKey) {
     idempotencyKey = `manual:${input.templateId}:${recipient.recipientKey}:${Date.now()}`;
   }
-  const variableOverrides = sanitizeVariableOverrides(input.variableOverrides);
+  const variableOverrides: Record<string, string> = {
+    ...sanitizeVariableOverrides(input.variableOverrides),
+    ...sanitizeStaffComposeOverrides(input.staffCompose),
+  };
   const conversationId = String(input.whatsappConversationId ?? "").trim();
   if (conversationId && input.channel === "WHATSAPP") {
     variableOverrides.__wa_conversation_id__ = conversationId;

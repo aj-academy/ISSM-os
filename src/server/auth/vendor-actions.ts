@@ -8,9 +8,16 @@ import { logger } from "@/lib/logger/logger";
 import { forgotPasswordSchema, loginSchema } from "@/lib/validation/auth";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
+import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { loadVendorPortalAccessState } from "@/server/authz/vendor-portal";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  clearSessionPolicyCookies,
+  resolveAuthSessionIdentity,
+  stampSessionPolicyStart,
+} from "@/server/auth/session-policy-cookies";
+import { isVendorAppPath, safeReturnPath } from "@/lib/modules/paths";
 import type { ActionResult } from "@/server/auth/actions";
 
 function safeAuthFailure(): ActionResult {
@@ -37,12 +44,17 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     password: formData.get("password"),
   });
   if (!parsed.success) {
-    return { ok: false, message: "Enter a valid email and password." };
+    return { ok: false, message: "Enter a valid email or username and password." };
+  }
+
+  const email = await resolveLoginEmail(parsed.data.email);
+  if (!email) {
+    return safeAuthFailure();
   }
 
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
+    email,
     password: parsed.data.password,
   });
 
@@ -56,9 +68,21 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
   }
 
   try {
+    // Stamp before authz so a leftover absolute cookie cannot fail a fresh login.
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+      return {
+        ok: false,
+        message: `Your workspace could not be loaded. This was not an invalid password. Reference ${crypto.randomUUID()}.`,
+      };
+    }
+    await stampSessionPolicyStart(identity);
     const session = await requireAuthenticatedUser();
     if (session.user.status !== "ACTIVE") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
       return { ok: false, message: "Your account is not active." };
     }
 
@@ -68,18 +92,24 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     );
 
     if (access.kind === "NONE") {
-      await supabase.auth.signOut();
-      return safeAuthFailure();
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+      return {
+        ok: false,
+        message: "You do not have access to the vendor portal.",
+      };
     }
     if (access.kind === "SUSPENDED") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
       return {
         ok: false,
         message: "This vendor account is suspended. Contact Admissions for help.",
       };
     }
     if (access.kind === "INACTIVE") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
       return {
         ok: false,
         message: "This vendor account is deactivated. Contact Admissions for help.",
@@ -87,19 +117,31 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     }
 
     await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
-    redirect("/vendor/dashboard");
+    const requestedNext = String(formData.get("next") || "").trim();
+    const next = safeReturnPath(requestedNext);
+    if (next && isVendorAppPath(next.split("?")[0] ?? next)) {
+      redirect(next);
+    }
+    const fallback =
+      requestedNext.length > 0
+        ? "/vendor/dashboard?notice=resume-unavailable"
+        : "/vendor/dashboard";
+    redirect(fallback);
   } catch (error) {
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
+    await clearSessionPolicyCookies();
     if (error instanceof AppError && error.code === "FORBIDDEN") {
-      return { ok: false, message: error.message };
+      return { ok: false, message: error.safeMessage };
     }
-    logger.error("Vendor login post-auth failed", {
-      message: error instanceof Error ? error.message : "unknown",
-    });
-    return safeAuthFailure();
+    const reference = crypto.randomUUID();
+    logger.error("Vendor login post-auth failed", { reference });
+    return {
+      ok: false,
+      message: `Your workspace could not be loaded. This was not an invalid password. Reference ${reference}.`,
+    };
   }
 }
 
@@ -115,8 +157,20 @@ export async function vendorForgotPasswordAction(formData: FormData): Promise<Ac
     return { ok: false, message: "Enter a valid email address." };
   }
 
+  let redirectOrigin: string;
+  try {
+    redirectOrigin = resolveAppUrl();
+  } catch {
+    logger.warn("Vendor forgot password blocked: app URL unavailable for this environment");
+    return {
+      ok: false,
+      message:
+        "Password reset is temporarily unavailable for this environment. Contact your administrator.",
+    };
+  }
+
   const supabase = await createAuthenticatedServerClient();
-  const redirectTo = `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
+  const redirectTo = `${redirectOrigin}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo });
   if (error) {
     logger.warn("Vendor forgot password failed", { code: error.code ?? null });
@@ -135,7 +189,8 @@ export async function vendorLogoutAction(): Promise<void> {
   } catch {
     // ignore
   }
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
+  await clearSessionPolicyCookies();
   redirect("/vendor/login");
 }
 

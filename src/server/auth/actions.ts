@@ -12,10 +12,23 @@ import {
   resetPasswordSchema,
 } from "@/lib/validation/auth";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
+import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  clearSessionPolicyCookies,
+  readTrustedSessionPolicyStamps,
+  resolveAuthSessionIdentity,
+  stampSessionPolicyStart,
+  touchSessionPolicyActivity,
+} from "@/server/auth/session-policy-cookies";
+import {
+  evaluateSessionPolicy,
+  isSessionPolicyEnabled,
+} from "@/lib/auth/session-policy";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import { parseOsModule, type OsModule } from "@/lib/modules/catalog";
 
 export type ActionResult =
@@ -24,6 +37,15 @@ export type ActionResult =
 
 function safeAuthFailure(): ActionResult {
   return { ok: false, message: "Invalid email or password." };
+}
+
+function workspaceLoadFailure(): ActionResult {
+  const reference = crypto.randomUUID();
+  logger.error("Login post-auth setup failed", { reference });
+  return {
+    ok: false,
+    message: `Your workspace could not be loaded. This was not an invalid password. Reference ${reference}.`,
+  };
 }
 
 function safeModuleAccessFailure(): ActionResult {
@@ -70,13 +92,26 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) {
     return {
       ok: false,
-      message: "Enter a valid email and password.",
+      message: "Enter a valid email or username and password.",
     };
+  }
+
+  const entryModule = parseLoginModule(formData.get("module")) ?? "SMART";
+  // Enforce Global Super Admin email-only even if the client posts a username.
+  if (entryModule === "GLOBAL" && !parsed.data.email.includes("@")) {
+    return safeAuthFailure();
+  }
+
+  // Username → email happens only on the server. Failures share the generic message
+  // so callers cannot distinguish unknown usernames from bad passwords.
+  const email = await resolveLoginEmail(parsed.data.email);
+  if (!email) {
+    return safeAuthFailure();
   }
 
   const supabase = await createAuthenticatedServerClient();
   const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
+    email,
     password: parsed.data.password,
   });
 
@@ -90,10 +125,18 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   }
 
   try {
+    // Stamp before requireAuthenticatedUser so leftover absolute cookies from a
+    // prior device-local session cannot fail a fresh password login.
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+      return workspaceLoadFailure();
+    }
+    await stampSessionPolicyStart(identity);
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
-    const entryModule = parseLoginModule(formData.get("module")) ?? "SMART";
     // Browser-submitted requestedRole is intentionally ignored — landing is
     // derived only from verified server-side grants.
     const decision = await resolvePostLoginLanding({
@@ -103,7 +146,8 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     });
 
     if (decision.kind === "deny") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
       return safeModuleAccessFailure();
     }
 
@@ -113,7 +157,8 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
+    await clearSessionPolicyCookies();
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }
@@ -123,10 +168,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
         message: "This account is not provisioned. Contact the administrator.",
       };
     }
-    logger.error("Login post-auth setup failed", {
-      code: error instanceof AppError ? error.code : "UNKNOWN",
-    });
-    return safeAuthFailure();
+    return workspaceLoadFailure();
   }
 }
 
@@ -141,7 +183,164 @@ export async function logoutAction() {
     // Session may already be gone. Always clear the cookie.
   }
 
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
+  await clearSessionPolicyCookies();
+}
+
+/** Deliberate security action. Ordinary Sign out must not call this. */
+export async function signOutAllDevicesAction() {
+  if (!isPublicSupabaseConfigured()) return;
+
+  const supabase = await createAuthenticatedServerClient();
+  try {
+    await requireAuthenticatedUser();
+    await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
+  } catch {
+    // Session may already be gone. Still revoke refresh tokens when possible.
+  }
+
+  await supabase.auth.signOut({ scope: "global" });
+  await clearSessionPolicyCookies();
+}
+
+export type SessionPolicySnapshot = {
+  ok: boolean;
+  enabled: boolean;
+  kind: "active" | "warning" | "expired" | "disabled";
+  warningKind?: "idle" | "absolute";
+  remainingMs?: number;
+  absoluteExpiresAt?: number;
+  idleExpiresAt?: number;
+  canContinueIdle?: boolean;
+};
+
+/** Idle Continue Session: validates the user and resets idle only. */
+export async function continueSessionAction(): Promise<{
+  ok: boolean;
+  absoluteExpiresAt?: number;
+  idleExpiresAt?: number;
+}> {
+  if (!isPublicSupabaseConfigured()) {
+    return { ok: false };
+  }
+  try {
+    const session = await requireAuthenticatedUser();
+    if (isSessionPolicyEnabled()) {
+      const supabase = await createAuthenticatedServerClient();
+      const identity = await resolveAuthSessionIdentity(supabase);
+      if (!identity) return { ok: false };
+      const now = Date.now();
+      const stamps = await readTrustedSessionPolicyStamps(identity, now);
+      if (stamps.kind !== "ok") return { ok: false };
+      const decision = evaluateSessionPolicy({
+        startedAt: stamps.startedAt,
+        lastActivityAt: stamps.lastActivityAt,
+        isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
+        now,
+      });
+      if (decision.kind === "expired" && decision.reason === "absolute") {
+        return {
+          ok: false,
+          absoluteExpiresAt: decision.absoluteExpiresAt,
+          idleExpiresAt: decision.idleExpiresAt,
+        };
+      }
+      await touchSessionPolicyActivity(identity, now);
+      const refreshed = evaluateSessionPolicy({
+        startedAt: stamps.startedAt,
+        lastActivityAt: now,
+        isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
+        now,
+      });
+      return {
+        ok: true,
+        absoluteExpiresAt: refreshed.absoluteExpiresAt,
+        idleExpiresAt: refreshed.idleExpiresAt,
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Client warning UI reads deadlines from httpOnly stamps + live roles. */
+export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySnapshot> {
+  if (!isSessionPolicyEnabled()) {
+    return { ok: true, enabled: false, kind: "disabled" };
+  }
+  if (!isPublicSupabaseConfigured()) {
+    return { ok: false, enabled: true, kind: "expired" };
+  }
+  try {
+    const session = await requireAuthenticatedUser();
+    const supabase = await createAuthenticatedServerClient();
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) {
+      return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+    }
+    const now = Date.now();
+    const stamps = await readTrustedSessionPolicyStamps(identity, now);
+    if (stamps.kind !== "ok") {
+      return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+    }
+    const decision = evaluateSessionPolicy({
+      startedAt: stamps.startedAt,
+      lastActivityAt: stamps.lastActivityAt,
+      isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
+      now,
+    });
+    if (decision.kind === "expired") {
+      return {
+        ok: false,
+        enabled: true,
+        kind: "expired",
+        warningKind: decision.reason,
+        absoluteExpiresAt: decision.absoluteExpiresAt,
+        idleExpiresAt: decision.idleExpiresAt,
+        canContinueIdle: false,
+      };
+    }
+    if (decision.kind === "warning") {
+      return {
+        ok: true,
+        enabled: true,
+        kind: "warning",
+        warningKind: decision.warningKind,
+        remainingMs: decision.remainingMs,
+        absoluteExpiresAt: decision.absoluteExpiresAt,
+        idleExpiresAt: decision.idleExpiresAt,
+        canContinueIdle: decision.warningKind === "idle",
+      };
+    }
+    return {
+      ok: true,
+      enabled: true,
+      kind: "active",
+      absoluteExpiresAt: decision.absoluteExpiresAt,
+      idleExpiresAt: decision.idleExpiresAt,
+      canContinueIdle: true,
+    };
+  } catch {
+    return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+  }
+}
+
+/** Throttled genuine-activity heartbeat. Does not extend absolute lifetime. */
+export async function touchSessionActivityAction(): Promise<{ ok: boolean }> {
+  if (!isSessionPolicyEnabled() || !isPublicSupabaseConfigured()) {
+    return { ok: true };
+  }
+  try {
+    await requireAuthenticatedUser();
+    const supabase = await createAuthenticatedServerClient();
+    const identity = await resolveAuthSessionIdentity(supabase);
+    if (!identity) return { ok: false };
+    await touchSessionPolicyActivity(identity);
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
 }
 
 export async function forgotPasswordAction(formData: FormData): Promise<ActionResult> {
@@ -157,12 +356,24 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
     return { ok: false, message: "Enter a valid email address." };
   }
 
+  let redirectOrigin: string;
+  try {
+    redirectOrigin = resolveAppUrl();
+  } catch {
+    logger.warn("Password reset blocked: app URL unavailable for this environment");
+    return {
+      ok: false,
+      message:
+        "Password reset is temporarily unavailable for this environment. Contact your administrator.",
+    };
+  }
+
   const supabase = await createAuthenticatedServerClient();
   const moduleRaw = String(formData.get("module") || "ACADEMICS").toUpperCase();
   const requestedModule =
     moduleRaw === "GLOBAL" ? "ACADEMICS" : (parseOsModule(moduleRaw) ?? "ACADEMICS");
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${resolveAppUrl()}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
+    redirectTo: `${redirectOrigin}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
   });
 
   if (error) {
@@ -202,6 +413,17 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
   }
 
   const supabase = await createAuthenticatedServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      ok: false,
+      message:
+        "This reset link is invalid or has expired. Request a new password reset and try again.",
+    };
+  }
+
   const { error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });

@@ -58,6 +58,7 @@ export function IntegrationProviderGuide({
             "Save those three values below. ISSM stores them encrypted and does not display them after saving.",
             `In Meta, set the callback URL to ${metaUrl} and subscribe to leadgen.`,
             "Map any custom form questions, run Test, then turn the connection on.",
+            "ISSM stores Meta lead, page, form, ad, ad set, and campaign ids from the webhook and Graph response when Meta provides them. Campaign reporting and Conversions API stay off until separately approved.",
           ]}
         />
         <div className="mt-3">
@@ -80,6 +81,7 @@ export function IntegrationProviderGuide({
             "Choose a lead form key in Google Ads, then save the same key below. ISSM never shows it again.",
             "Map extra questions if the form asks for a programme. Standard name, email, and phone are recognized.",
             "Use Google’s send-test action. ISSM records that as a test and does not create a lead. Turn the connection on before live leads.",
+            "ISSM stores Google lead, form, campaign, ad group, creative, and click ids (gclid/gbraid/wbraid) when Google sends them. Ads API reporting and conversion feedback stay off until separately approved.",
           ]}
         />
         <div className="mt-3">
@@ -173,13 +175,18 @@ export function WebsiteDeveloperReference({
   const example = `curl -X POST "${endpoint}" \\
   -H "Content-Type: application/json" \\
   -H "X-ISSM-Lead-Key: YOUR_API_KEY" \\
+  -H "Idempotency-Key: web-form-1001" \\
   -d '{
     "full_name": "Asha Rao",
     "mobile": "9876543210",
     "email": "asha@example.com",
     "programme_code": "MBA",
     "message": "Interested in the next intake",
-    "request_id": "web-form-1001"
+    "request_id": "web-form-1001",
+    "form_id": "2313",
+    "landing_page": "https://issm.in/",
+    "utm_source": "google",
+    "consent_given": true
   }'`;
 
   const payload = latest?.safe_retry_payload ?? {};

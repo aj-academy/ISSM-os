@@ -1,6 +1,8 @@
-import { redirect } from "next/navigation";
-import { isAppError } from "@/lib/errors/app-error";
+import { Suspense } from "react";
+import { SessionInactivityGuard } from "@/components/auth/session-inactivity-guard";
+import { SessionResumeNotice } from "@/components/auth/session-resume-notice";
 import { requireActiveUser } from "@/server/authz/require-user";
+import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 
 export const dynamic = "force-dynamic";
 
@@ -12,11 +14,15 @@ export default async function ProtectedLayout({
   try {
     await requireActiveUser();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect("/");
-    }
-    redirect("/unauthorized");
+    await settleRouteAuthFailure(error, "SMART");
   }
 
-  return children;
+  return (
+    <SessionInactivityGuard>
+      <Suspense fallback={null}>
+        <SessionResumeNotice />
+      </Suspense>
+      {children}
+    </SessionInactivityGuard>
+  );
 }

@@ -138,7 +138,7 @@ describe("placement final selection staff workspace UI (Phase 9 Step 2)", () => 
     expect(page).toContain("createOrGetPlacementFinalSelection");
     expect(workspace).toContain("No present students");
     expect(workspace).toContain("No candidates match");
-    expect(workspace).toContain("PlacementTable");
+    expect(workspace).toContain("IssmDataTable");
     expect(workspace).toContain("academic-filter-row");
     expect(workspace).toContain('size="compact"');
     expect(workspace).not.toContain("createAcademicYear");

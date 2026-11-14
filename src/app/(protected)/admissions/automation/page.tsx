@@ -4,7 +4,7 @@ import {
   AutomationOverviewCards,
 } from "@/components/admissions/automation/automation-nav";
 import { AutomationShell } from "@/components/admissions/automation/automation-shell";
-import { AdmissionsEmptyState, AdmissionsPageHeader } from "@/components/admissions/ui";
+import { AdmissionsEmptyState } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -34,13 +34,8 @@ export default async function AdmissionsAutomationPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Automation" pageSubtitle="Communications automation" />
+      <ShellPageChrome pageTitle="Automation" />
       <AutomationShell>
-        <AdmissionsPageHeader
-          size="compact"
-          title="Communications Automation"
-          description="Rules, templates, channels, and outbound job health for this institution."
-        />
         <AutomationNav current="overview" />
         {!configured ? (
           <AdmissionsEmptyState

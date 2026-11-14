@@ -2,8 +2,10 @@
 
 import { useCallback, useMemo, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { SubjectAllocationGrid } from "@/components/academic-scheduling/subject-allocation-grid";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
 import { MappingCreateDialog } from "@/components/academic-mapping/mapping-create-dialog";
+import type { AcademicSchedulingContext } from "@/lib/academic-scheduling";
 import {
   DataTablePagination,
   DataTableSearch,
@@ -44,8 +46,15 @@ export function TeachingAssignmentsWorkspace({
   canManageClassTeacher,
   options,
   campusFaculty,
+  embedded = false,
+  classContext,
+  allocationSubjects,
 }: {
-  basePath: "/academics/admin/mappings" | "/academics/coordinator/mappings";
+  basePath:
+    | "/academics/admin/mappings"
+    | "/academics/coordinator/mappings"
+    | "/academics/admin/scheduling"
+    | "/academics/coordinator/scheduling";
   query: {
     page: number;
     pageSize: number;
@@ -75,6 +84,12 @@ export function TeachingAssignmentsWorkspace({
     subjects: SubjectOption[];
   };
   campusFaculty: CampusFacultyOption[];
+  /** Hide the standalone page chrome when rendered inside Academic Scheduling. */
+  embedded?: boolean;
+  /** Class already chosen in Academic Scheduling. Hides repeated class selectors. */
+  classContext?: AcademicSchedulingContext;
+  /** Subjects for the selected class, loaded with bounded continuation. */
+  allocationSubjects?: Array<{ id: string; label: string; programmeId?: string; semesterId?: string | null }>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -122,12 +137,40 @@ export function TeachingAssignmentsWorkspace({
   const typeOptions = [
     { value: "ALL", label: "All types" },
     { value: "SUBJECT", label: "Subject Faculty" },
-    { value: "CLASS_TEACHER", label: "Class Teacher" },
   ];
-  const isCoordinator = basePath === "/academics/coordinator/mappings";
+  const isCoordinator =
+    basePath === "/academics/coordinator/mappings" ||
+    basePath === "/academics/coordinator/scheduling";
   const pageDescription = canManageClassTeacher
-    ? "Manage Subject Faculty and Class Teacher assignments for your campus. One active class teacher is enforced per section."
-    : "Manage faculty assignments to subjects and classes within your assigned academic scope. Class Teacher assignment is Admin-only.";
+    ? "Manage Subject Faculty assignments for your campus. Historical Class Teacher records remain for attendance where already assigned."
+    : "Manage faculty assignments to subjects and classes within your assigned academic scope.";
+
+  if (embedded) {
+    return (
+      <div className="min-w-0 space-y-3 text-sm">
+        <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">
+          Subject & faculty allocation
+        </h2>
+        {loadError ? (
+          <p className="text-sm text-destructive" role="alert">
+            {loadError}
+          </p>
+        ) : null}
+        {!configured ? (
+          <p className="text-[13px] text-muted-foreground">Database is not configured.</p>
+        ) : classContext ? (
+          <SubjectAllocationGrid
+            context={classContext}
+            subjects={allocationSubjects ?? options.subjects}
+            faculty={options.faculty}
+            assignments={items}
+          />
+        ) : (
+          <p className="text-[13px] text-muted-foreground">Select a class to allocate faculty.</p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 text-sm">

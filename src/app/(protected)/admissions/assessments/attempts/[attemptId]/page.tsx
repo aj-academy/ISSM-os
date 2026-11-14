@@ -31,7 +31,7 @@ export default async function AssessmentEvaluationPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle="Review assessment" pageSubtitle="Assessment Center" />
+      <ShellPageChrome pageTitle="Review assessment" />
       {attempt ? (
         <AssessmentEvaluationWorkspace
           attempt={attempt}

@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  Suspense,
   useContext,
   useEffect,
   useMemo,
@@ -10,6 +11,7 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import { IssmAppShell } from "@/components/layout/issm-app-shell";
+import { AdmissionsMobileNavigation } from "@/components/admissions/nav";
 import {
   deriveAdmissionsChrome,
   type AdmissionsChromeState,
@@ -103,22 +105,39 @@ export function AdmissionsAppFrame({
 
   return (
     <AdmissionsChromeContext.Provider value={contextValue}>
-      <IssmAppShell
-        module="ADMISSIONS"
-        pageTitle={chrome.pageTitle}
-        pageSubtitle={chrome.pageSubtitle}
-        userName={userName}
-        roleLabel={roleLabel}
-        sidebarLinks={sidebarLinks}
-        sidebarCurrent={chrome.sidebarCurrent}
-        modules={modules}
-        suppressPageTitle
-        institutionLabel={institutionLabel}
-        institutionShortName={institutionShortName}
-        campusView={campusView}
-      >
-        {children}
-      </IssmAppShell>
+      <div className="issm-adm-frame-with-mobile-nav">
+        <IssmAppShell
+          module="ADMISSIONS"
+          pageTitle={chrome.pageTitle}
+          pageSubtitle={chrome.pageSubtitle}
+          userName={userName}
+          roleLabel={roleLabel}
+          sidebarLinks={sidebarLinks}
+          sidebarCurrent={chrome.sidebarCurrent}
+          modules={modules}
+          suppressPageTitle
+          institutionLabel={institutionLabel}
+          institutionShortName={institutionShortName}
+          campusView={campusView}
+        >
+          {children}
+        </IssmAppShell>
+        {/*
+          Integration cutover: mobile bottom nav + More drawer is the only Admissions
+          mobile navigation. Shell hamburger/drawer is suppressed via CSS under this frame.
+          Desktop AdmissionsSidebar is embedded inside IssmAppShell.
+        */}
+        <Suspense fallback={null}>
+          <AdmissionsMobileNavigation
+            links={sidebarLinks}
+            current={chrome.sidebarCurrent}
+            userName={userName}
+            roleLabel={roleLabel}
+            institutionLabel={institutionLabel}
+            institutionShortName={institutionShortName}
+          />
+        </Suspense>
+      </div>
     </AdmissionsChromeContext.Provider>
   );
 }

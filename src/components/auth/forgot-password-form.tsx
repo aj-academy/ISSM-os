@@ -15,6 +15,7 @@ const initialState: ActionResult | null = null;
 export function ForgotPasswordForm() {
   const searchParams = useSearchParams();
   const moduleCode = parseOsModule(searchParams.get("module")) ?? "ACADEMICS";
+  const recoveryError = searchParams.get("error") === "recovery_link_invalid";
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) =>
       forgotPasswordAction(formData),
@@ -24,6 +25,11 @@ export function ForgotPasswordForm() {
   return (
     <form action={formAction} className="space-y-4">
       <input type="hidden" name="module" value={moduleCode} />
+      {recoveryError ? (
+        <p className="text-sm text-destructive" role="alert">
+          This reset link is invalid or has expired. Request a new password reset below.
+        </p>
+      ) : null}
       <div className="space-y-2">
         <Label htmlFor="email">Official email</Label>
         <Input id="email" name="email" type="email" autoComplete="username" required />

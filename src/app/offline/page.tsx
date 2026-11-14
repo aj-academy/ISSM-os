@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export const dynamic = "force-static";
 
-const navy = "#283068";
+const navy = "#18265B";
 const white = "#ffffff";
 const ink = "#172033";
 const muted = "#687386";

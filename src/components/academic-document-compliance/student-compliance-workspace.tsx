@@ -42,8 +42,8 @@ export function StudentComplianceWorkspace(data: StudentCompliancePageData) {
   }
 
   const tabs = [
-    { id: "checklist" as const, label: "Compliance checklist" },
-    { id: "repository" as const, label: "Personal files" },
+    { id: "checklist" as const, label: "Requests" },
+    { id: "repository" as const, label: "Uploaded files" },
   ];
 
   return (
@@ -51,7 +51,7 @@ export function StudentComplianceWorkspace(data: StudentCompliancePageData) {
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
         <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Documents</h1>
         <p className="text-[13px] text-[var(--issm-muted)]">
-          Submit required academic documents and keep personal files in your repository.
+          Submit documents Academic Admin has requested, and review files you have already uploaded.
         </p>
       </div>
 

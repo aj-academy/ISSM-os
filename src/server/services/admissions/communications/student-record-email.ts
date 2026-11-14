@@ -184,6 +184,14 @@ export async function queueStudentRecordEmail(input: {
   const customBody = (input.customBody ?? "").trim();
   if (customSubject || customBody) {
     assertCanWriteCustomEmailContent(ctx.studentCommunication);
+    if (!customSubject || !customBody) {
+      const fieldErrors: Record<string, string> = {};
+      if (!customSubject) fieldErrors.customSubject = "Required.";
+      if (!customBody) fieldErrors.customBody = "Required.";
+      throw new AppError("VALIDATION_ERROR", "Custom subject and body are both required.", {
+        fieldErrors,
+      });
+    }
   }
 
   const mode: StudentEmailSendMode = input.mode === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW";
@@ -312,6 +320,10 @@ export async function queueStudentRecordEmail(input: {
     scheduledFor: scheduleIso,
     idempotencyKey,
     manualStage: input.stage,
+    staffCompose:
+      customSubject && customBody
+        ? { subject: customSubject, bodyText: customBody }
+        : null,
     authorized: ctx,
   });
 
@@ -330,11 +342,250 @@ export async function queueStudentRecordEmail(input: {
       application_id: input.applicationId ?? null,
       client_request_fingerprint: createHash("sha256").update(clientRequestId).digest("hex").slice(0, 16),
       replaced_pending_job_ids: duplicateDecision.cancelPendingIds,
+      staff_compose: Boolean(customSubject && customBody),
       // Never log recipient address or custom content.
     },
   });
 
   return { job, mode: scheduleIso ? "SCHEDULED" : "SEND_NOW" };
+}
+
+/**
+ * Manual freeform student email (To / CC / BCC / subject / body / attachments).
+ * Queues through admission_communication_jobs; attachments are sent in-request
+ * because the job table does not store file bytes (no migration).
+ */
+export async function queueManualStudentRecordEmail(input: {
+  leadId?: string | null;
+  applicationId?: string | null;
+  stage: StudentRecordEmailStage;
+  to: string;
+  cc?: string | null;
+  bcc?: string | null;
+  subject: string;
+  bodyText: string;
+  clientRequestId: string;
+  mode?: StudentEmailSendMode;
+  scheduledFor?: string | null;
+  attachments?: Array<{
+    filename: string;
+    contentType: string;
+    content: Buffer;
+  }>;
+}): Promise<{ job: AdmissionCommunicationJob; mode: "SEND_NOW" | "SCHEDULED"; delivery: "QUEUED" | "PROVIDER_ACCEPTED" | "FAILED" }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  assertCanSendStudentRecordEmail(ctx.studentCommunication);
+  assertCanWriteCustomEmailContent(ctx.studentCommunication);
+
+  const {
+    validateManualComposerInput,
+    isAllowedManualAttachment,
+  } = await import("@/lib/email/manual-composer-policy");
+  const { isNonDeliverableOutboundEmail } = await import("@/lib/email/outbound-recipient-policy");
+
+  const validated = validateManualComposerInput({
+    to: input.to,
+    cc: input.cc,
+    bcc: input.bcc,
+    subject: input.subject,
+    bodyText: input.bodyText,
+    attachmentCount: input.attachments?.length ?? 0,
+  });
+  if (!validated.ok) {
+    throw new AppError("VALIDATION_ERROR", "Check the email fields and try again.", {
+      fieldErrors: validated.fieldErrors,
+    });
+  }
+  for (const email of [...validated.to, ...validated.cc, ...validated.bcc]) {
+    if (isNonDeliverableOutboundEmail(email)) {
+      throw new AppError("VALIDATION_ERROR", "One or more recipients are not deliverable.", {
+        fieldErrors: { to: "Remove synthetic or invalid addresses." },
+      });
+    }
+  }
+  for (const file of input.attachments ?? []) {
+    const allowed = isAllowedManualAttachment({
+      contentType: file.contentType,
+      sizeBytes: file.content.byteLength,
+    });
+    if (!allowed.ok) {
+      throw new AppError("VALIDATION_ERROR", allowed.reason, {
+        fieldErrors: { attachments: allowed.reason },
+      });
+    }
+  }
+
+  const clientRequestId = stableClientRequestId(input.clientRequestId);
+  const mode: StudentEmailSendMode = input.mode === "SCHEDULE" ? "SCHEDULE" : "SEND_NOW";
+  const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
+  const scheduleIso = resolveStudentEmailSchedule({
+    mode,
+    civilDateTime: input.scheduledFor,
+    timeZone,
+  });
+  if (scheduleIso) {
+    assertCanScheduleStudentRecordEmail(ctx.studentCommunication);
+  }
+  if (scheduleIso && (input.attachments?.length ?? 0) > 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Attachments cannot be scheduled. Send now, or remove attachments to schedule.",
+      { fieldErrors: { attachments: "Not available for scheduled sends." } },
+    );
+  }
+
+  await assertRecordAccess(ctx, {
+    leadId: input.leadId,
+    applicationId: input.applicationId,
+  });
+  if (!input.leadId && !input.applicationId) {
+    throw new AppError("VALIDATION_ERROR", "A lead or application is required.");
+  }
+
+  const service = createServiceRoleClient();
+  const { data: shellTemplate } = await service
+    .from("admission_communication_templates")
+    .select("id, channel, active")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("channel", "EMAIL")
+    .eq("active", true)
+    .order("name", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (!shellTemplate?.id) {
+    throw new AppError(
+      "NOT_FOUND",
+      "No active email template is available to brand this message. Create one under Automation → Templates.",
+    );
+  }
+
+  const primaryTo = validated.to[0];
+  const extraToAsCc = validated.to.slice(1);
+  const cc = [...validated.cc, ...extraToAsCc];
+  const idempotencyKey = `student-record-manual:${createHash("sha256")
+    .update(`${ctx.session.user.institution_id}:${clientRequestId}`)
+    .digest("hex")}`;
+
+  const job = await createManualJob({
+    templateId: String(shellTemplate.id),
+    channel: "EMAIL",
+    recipientType: "CUSTOM_EMAIL",
+    leadId: input.leadId ?? null,
+    applicationId: input.applicationId ?? null,
+    customEmail: primaryTo,
+    scheduledFor: scheduleIso,
+    idempotencyKey,
+    manualStage: input.stage,
+    staffCompose: {
+      subject: validated.subject,
+      bodyText: validated.bodyText,
+      cc,
+      bcc: validated.bcc,
+    },
+    authorized: ctx,
+  });
+
+  await writeAuditLog({
+    institutionId: ctx.session.user.institution_id,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "STUDENT_RECORD_EMAIL_QUEUED",
+    entityType: "ADMISSION_COMMUNICATION_JOB",
+    entityId: job.id,
+    after: {
+      stage: input.stage,
+      mode: scheduleIso ? "SCHEDULED" : "SEND_NOW",
+      compose: "MANUAL",
+      lead_id: input.leadId ?? null,
+      application_id: input.applicationId ?? null,
+      attachment_count: input.attachments?.length ?? 0,
+      cc_count: cc.length,
+      bcc_count: validated.bcc.length,
+      client_request_fingerprint: createHash("sha256").update(clientRequestId).digest("hex").slice(0, 16),
+    },
+  });
+
+  // Attachments cannot ride the async worker (no file storage on the job).
+  // Send now in-request when files are present; otherwise leave PENDING for the worker.
+  if ((input.attachments?.length ?? 0) > 0 && !scheduleIso) {
+    const { sendCommunicationEmail } = await import(
+      "@/server/services/admissions/communications/email-adapter"
+    );
+    const { data: templateRow } = await service
+      .from("admission_communication_templates")
+      .select("*")
+      .eq("id", shellTemplate.id)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .maybeSingle();
+    if (!templateRow) {
+      throw new AppError("INTERNAL_ERROR", "Email template disappeared while sending.");
+    }
+    const { data: institution } = await service
+      .from("institutions")
+      .select("name")
+      .eq("id", ctx.session.user.institution_id)
+      .maybeSingle();
+    const result = await sendCommunicationEmail({
+      to: primaryTo,
+      template: templateRow as never,
+      vars: {
+        staff_compose: "1",
+        staff_subject: validated.subject,
+        staff_body: validated.bodyText,
+        staff_cc: cc.join(","),
+        staff_bcc: validated.bcc.join(","),
+        institution_name: institution?.name ?? null,
+      },
+      idempotencyKey,
+      extraAttachments: (input.attachments ?? []).map((file) => ({
+        filename: file.filename,
+        contentType: file.contentType,
+        content: file.content,
+      })),
+    });
+    const now = new Date().toISOString();
+    if (result.ok) {
+      await service
+        .from("admission_communication_jobs")
+        .update({
+          status: "SENT",
+          provider_message_id: result.providerMessageId,
+          sent_at: now,
+          updated_at: now,
+          claim_token: null,
+        })
+        .eq("id", job.id)
+        .eq("institution_id", ctx.session.user.institution_id);
+      return {
+        job: { ...job, status: "SENT", provider_message_id: result.providerMessageId },
+        mode: "SEND_NOW",
+        delivery: "PROVIDER_ACCEPTED",
+      };
+    }
+    await service
+      .from("admission_communication_jobs")
+      .update({
+        status: "FAILED",
+        last_error_category: result.category,
+        last_error_message: result.message,
+        updated_at: now,
+        claim_token: null,
+      })
+      .eq("id", job.id)
+      .eq("institution_id", ctx.session.user.institution_id);
+    return {
+      job: { ...job, status: "FAILED" },
+      mode: "SEND_NOW",
+      delivery: "FAILED",
+    };
+  }
+
+  return {
+    job,
+    mode: scheduleIso ? "SCHEDULED" : "SEND_NOW",
+    delivery: "QUEUED",
+  };
 }
 
 export async function cancelQueuedStudentRecordEmail(jobId: string): Promise<AdmissionCommunicationJob> {

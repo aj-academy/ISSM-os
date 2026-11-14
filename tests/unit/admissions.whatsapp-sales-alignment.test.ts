@@ -27,19 +27,23 @@ describe("WhatsApp sales vs automation product alignment", () => {
     expect(keys).toContain("automation");
   });
 
-  it("Lead Desk uses normalized wa.me and tel: (not profile navigation for Call)", () => {
+  it("Lead Desk uses wa.me and tel: contact actions (not profile navigation for Call)", () => {
     const desk = read("src/components/admissions/leads-workspace.tsx");
-    expect(desk).toContain("admissionsWhatsAppChatUrl");
-    expect(desk).toContain("admissionsTelHref");
-    expect(desk).toContain("Open WhatsApp");
+    const contacts = read("src/components/admissions/lead-list-contact-actions.tsx");
+    expect(desk).toContain("LeadListContactActions");
     expect(desk).not.toMatch(/href=\{`\/admissions\/leads\/\$\{lead\.id\}#lead-calls`\}/);
-    expect(desk).toMatch(/href=\{tel\}/);
+    expect(contacts).toContain("whatsappHref");
+    expect(contacts).toContain("telHref");
   });
 
   it("Lead Profile external WhatsApp is labeled Open WhatsApp and inbox is Lead Ops only", () => {
     const profile = read("src/components/admissions/lead-crm-workspace.tsx");
     expect(profile).toContain("admissionsWhatsAppChatUrl");
-    expect(profile).toContain("Open WhatsApp");
+    expect(profile).toContain("admissionsTelHref");
+    expect(profile).toContain("LeadCommunicationComposerShell");
+    expect(read("src/components/admissions/lead-communication-composer-shell.tsx")).toContain(
+      "Open WhatsApp",
+    );
     expect(profile).toContain("canManageLeadOps && whatsappInboxSummary");
     expect(profile).toContain("WhatsAppManualComposer");
     expect(profile).toMatch(/canManageLeadOps \? \(\s*<WhatsAppManualComposer/);

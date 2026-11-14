@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { SCHEDULING_READ_PAGE_CAP, shouldContinueBoundedRead } from "@/lib/academic-scheduling";
 import type { ConflictEntry, ConflictException } from "@/lib/timetable/conflicts";
 import { mondayOfCivilWeek, weekDates } from "@/lib/timetable/day-of-week";
 import { resolveEffectiveOccurrences } from "@/lib/timetable/resolve";
@@ -24,45 +25,75 @@ export async function resolvePublishedWeek(
   weekStartOrDate: string,
   options?: ResolvePublishedWeekOptions,
 ): Promise<EffectiveOccurrence[]> {
+  const result = await resolveWeekWindow(weekStartOrDate, options);
+  return result.occurrences;
+}
+
+async function resolveWeekWindow(
+  weekStartOrDate: string,
+  options?: ResolvePublishedWeekOptions,
+): Promise<{ occurrences: EffectiveOccurrence[]; truncated: boolean }> {
   if (!isPublicSupabaseConfigured()) {
-    return [];
+    return { occurrences: [], truncated: false };
   }
   const weekStart = mondayOfCivilWeek(weekStartOrDate);
   const dates = weekDates(weekStart);
   const supabase = await createAuthenticatedServerClient();
   const statuses = options?.statuses?.length ? options.statuses : (["PUBLISHED"] as const);
 
-  let query = supabase
-    .from("timetable_entries")
-    .select(
-      "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status",
-    )
-    .in("status", [...statuses])
-    .limit(400);
-
-  const assignmentIds = (options?.facultyAssignmentIds ?? []).filter(Boolean);
-  if (assignmentIds.length > 0) {
-    query = query.in("faculty_assignment_id", assignmentIds);
-  } else if (options?.sectionId) {
-    const { data: sectionAssignments, error: sectionError } = await supabase
-      .from("faculty_assignments")
-      .select("id")
-      .eq("section_id", options.sectionId)
-      .eq("status", "ACTIVE")
-      .limit(200);
-    if (sectionError) {
-      throw new AppError("INTERNAL_ERROR");
-    }
-    const ids = (sectionAssignments ?? []).map((row) => String(row.id));
-    if (ids.length === 0) {
-      return [];
-    }
-    query = query.in("faculty_assignment_id", ids);
+  const requestedIds = (options?.facultyAssignmentIds ?? []).filter(Boolean);
+  let assignmentIds = requestedIds;
+  let truncated = false;
+  if (assignmentIds.length === 0 && options?.sectionId) {
+    const loaded = await loadActiveSectionAssignmentIds(supabase, options.sectionId);
+    assignmentIds = loaded.ids;
+    truncated = loaded.truncated;
+  }
+  if ((requestedIds.length > 0 || options?.sectionId) && assignmentIds.length === 0) {
+    return { occurrences: [], truncated };
   }
 
-  const { data: entries, error } = await query;
-  if (error) {
-    throw new AppError("INTERNAL_ERROR");
+  const entryPageSize = 200;
+  const entries: Array<{
+    id: string;
+    faculty_assignment_id: string;
+    schedule_type: "WEEKLY" | "ONE_OFF";
+    day_of_week: number | null;
+    specific_date: string | null;
+    effective_from: string | null;
+    effective_to: string | null;
+    start_time: string;
+    end_time: string;
+    room: string | null;
+    status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  }> = [];
+  const idGroups = assignmentIds.length > 0 ? chunkIds(assignmentIds, 100) : [[]];
+  for (const group of idGroups) {
+    for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
+      const from = (page - 1) * entryPageSize;
+      let request = supabase
+        .from("timetable_entries")
+        .select(
+          "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status",
+        )
+        .in("status", [...statuses])
+        .order("id", { ascending: true })
+        .range(from, from + entryPageSize - 1);
+      if (group.length > 0) request = request.in("faculty_assignment_id", group);
+      const { data, error } = await request;
+      if (error) throw new AppError("INTERNAL_ERROR");
+      entries.push(...((data ?? []) as typeof entries));
+      const decision = shouldContinueBoundedRead({
+        page,
+        pageCap: SCHEDULING_READ_PAGE_CAP,
+        pageCount: data?.length ?? 0,
+        pageSize: entryPageSize,
+        loaded: entries.length,
+        total: null,
+      });
+      truncated = truncated || decision.truncated;
+      if (!decision.continue) break;
+    }
   }
 
   const mapped: ConflictEntry[] = (entries ?? []).map((row) => ({
@@ -102,7 +133,10 @@ export async function resolvePublishedWeek(
   }
 
   const labels = await loadTimetableClassLabels(ids);
-  return resolveEffectiveOccurrences({ entries: mapped, exceptions, dates, labels });
+  return {
+    occurrences: resolveEffectiveOccurrences({ entries: mapped, exceptions, dates, labels }),
+    truncated,
+  };
 }
 
 export async function resolveOwnFacultyWeek(weekStartOrDate: string) {
@@ -112,7 +146,12 @@ export async function resolveOwnFacultyWeek(weekStartOrDate: string) {
   if (facultyAssignmentIds.length === 0) {
     return [];
   }
-  return resolvePublishedWeek(weekStartOrDate, { facultyAssignmentIds });
+  // Faculty My Timetable shows own DRAFT (assigned, not yet published) and PUBLISHED classes.
+  // Students remain PUBLISHED-only. Assign Timetable does not auto-publish (avoids emails).
+  return resolvePublishedWeek(weekStartOrDate, {
+    facultyAssignmentIds,
+    statuses: ["DRAFT", "PUBLISHED"],
+  });
 }
 
 export async function resolveOwnStudentWeek(weekStartOrDate: string) {
@@ -133,10 +172,50 @@ export async function resolveManagerWeek(
   await requireTimetableManager();
   // One Section at a time — do not load institution-wide week into the editable calendar.
   if (!options?.sectionId) {
-    return [];
+    return { occurrences: [], truncated: false };
   }
-  return resolvePublishedWeek(weekStartOrDate, {
+  return resolveWeekWindow(weekStartOrDate, {
     sectionId: options.sectionId,
     statuses: ["DRAFT", "PUBLISHED"],
   });
+}
+
+function chunkIds(ids: string[], size: number) {
+  const groups: string[][] = [];
+  for (let index = 0; index < ids.length; index += size) {
+    groups.push(ids.slice(index, index + size));
+  }
+  return groups;
+}
+
+async function loadActiveSectionAssignmentIds(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  sectionId: string,
+) {
+  const pageSize = 200;
+  const ids: string[] = [];
+  let truncated = false;
+  for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
+    const from = (page - 1) * pageSize;
+    const { data, error } = await supabase
+      .from("faculty_assignments")
+      .select("id")
+      .eq("section_id", sectionId)
+      .eq("status", "ACTIVE")
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    ids.push(...(data ?? []).map((row) => String(row.id)));
+    const decision = shouldContinueBoundedRead({
+      page,
+      pageCap: SCHEDULING_READ_PAGE_CAP,
+      pageCount: data?.length ?? 0,
+      pageSize,
+      loaded: ids.length,
+      total: null,
+    });
+    truncated = decision.truncated;
+    if (!decision.continue) break;
+  }
+  return { ids, truncated };
 }

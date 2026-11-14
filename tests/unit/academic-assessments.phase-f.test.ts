@@ -424,7 +424,7 @@ describe("Assessment reports", () => {
 
   it("FRPT-10 report routes use role guards", () => {
     expect(read("src/app/(protected)/academics/admin/assessments/reports/page.tsx")).toContain(
-      'guardRoleRoute(["SUPER_ADMIN"])',
+      'guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"])',
     );
     expect(read("src/app/(protected)/coordinator/assessments/reports/page.tsx")).toContain(
       'guardRoleRoute(["FACULTY_COORDINATOR"])',

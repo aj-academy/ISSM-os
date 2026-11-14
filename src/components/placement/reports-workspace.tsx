@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Download } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import {
   PlacementAssessmentOutcomeBadge,
   PlacementAttendanceStatusBadge,
@@ -16,17 +16,15 @@ import {
   PlacementStatusBadge,
 } from "@/components/placement/placement-status-badge";
 import { PlacementModal } from "@/components/placement/placement-modal";
-import { DataTablePagination } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type {
+  IssmDataTableColumn,
+  IssmDataTableSortState,
+} from "@/lib/datatable/initialize-datatable";
 import {
-  PlacementTable,
   PLACEMENT_FILTER_SELECT,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
-  PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -88,9 +86,121 @@ function NumericCell({ value }: { value: number }) {
   return <td className={`${PLACEMENT_TD} text-right tabular-nums`}>{value}</td>;
 }
 
-function NumericHead({ children }: { children: string }) {
-  return <th className={`${PLACEMENT_TH} text-right`}>{children}</th>;
+/** Report tables are server-paginated via URL (page/pageSize/search); sorting is not supported. */
+type ReportServerTable = {
+  total: number;
+  page: number;
+  pageSize: number;
+  search: string;
+  loading: boolean;
+  onQueryChange: (next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) => void;
+};
+
+/** Wide report tables scroll horizontally; keep drill-down actions reachable. */
+const STICKY_ACTION_TH = "sticky right-0 z-[3] pl-3 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]";
+const STICKY_ACTION_TD = "sticky right-0 pl-3 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]";
+
+const NUMERIC_COLUMN_CLASS = "text-right";
+
+function numericColumn<T>(
+  key: string,
+  label: string,
+  getNumber: (row: T) => number,
+): IssmDataTableColumn<T> {
+  return {
+    key,
+    label,
+    sortable: false,
+    className: NUMERIC_COLUMN_CLASS,
+    getValue: (row) => String(getNumber(row)),
+  };
 }
+
+const COMPANY_REPORT_COLUMNS: IssmDataTableColumn<PlacementCompanyReportRow>[] = [
+  { key: "company", label: "Company", sortable: false, getValue: (row) => row.company_name },
+  {
+    key: "status",
+    label: "Status",
+    sortable: false,
+    getValue: (row) => PLACEMENT_COMPANY_STATUS_LABELS[row.company_status],
+  },
+  numericColumn("drives", "Drives", (row) => row.drive_count),
+  numericColumn("eligible", "Eligible", (row) => row.eligible_students),
+  numericColumn("registered", "Registered", (row) => row.registered_students),
+  numericColumn("present", "Present", (row) => row.present_students),
+  numericColumn("final_selected", "Final Selected", (row) => row.final_selected_students),
+  numericColumn("offers_issued", "Offers Issued", (row) => row.offers_issued),
+  numericColumn("accepted", "Accepted", (row) => row.offers_accepted),
+  numericColumn("awaiting", "Awaiting", (row) => row.awaiting_joining),
+  numericColumn("joined", "Joined", (row) => row.joined),
+  numericColumn("not_joined", "Not Joined", (row) => row.not_joined),
+  {
+    key: "actions",
+    label: "Actions",
+    sortable: false,
+    className: STICKY_ACTION_TH,
+    getValue: () => "",
+  },
+];
+
+const DRIVE_REPORT_COLUMNS: IssmDataTableColumn<PlacementDriveReportRow>[] = [
+  { key: "drive", label: "Drive", sortable: false, getValue: (row) => row.drive_title },
+  { key: "company", label: "Company", sortable: false, getValue: (row) => row.company_name },
+  { key: "job_role", label: "Job Role", sortable: false, getValue: (row) => row.job_role ?? "" },
+  { key: "location", label: "Location", sortable: false, getValue: (row) => row.location ?? "" },
+  { key: "status", label: "Status", sortable: false, getValue: (row) => row.drive_status },
+  numericColumn("eligible", "Eligible", (row) => row.eligible_students),
+  numericColumn("registered", "Registered", (row) => row.registered_students),
+  numericColumn("present", "Present", (row) => row.present_students),
+  numericColumn("final_selected", "Final Selected", (row) => row.final_selected_students),
+  numericColumn("offers_issued", "Offers Issued", (row) => row.offers_issued),
+  numericColumn("accepted", "Accepted", (row) => row.offers_accepted),
+  numericColumn("awaiting", "Awaiting", (row) => row.awaiting_joining),
+  numericColumn("joined", "Joined", (row) => row.joined),
+  numericColumn("not_joined", "Not Joined", (row) => row.not_joined),
+  {
+    key: "actions",
+    label: "Actions",
+    sortable: false,
+    className: STICKY_ACTION_TH,
+    getValue: () => "",
+  },
+];
+
+const STUDENT_JOURNEY_COLUMNS: IssmDataTableColumn<PlacementStudentJourneyRow>[] = [
+  { key: "student", label: "Student", sortable: false, getValue: (row) => row.full_name },
+  {
+    key: "register_number",
+    label: "Register Number",
+    sortable: false,
+    getValue: (row) => row.register_number,
+  },
+  { key: "drive", label: "Drive", sortable: false, getValue: (row) => row.drive_title },
+  { key: "company", label: "Company", sortable: false, getValue: (row) => row.company_name },
+  { key: "eligibility", label: "Eligibility", sortable: false, getValue: (row) => row.eligibility },
+  { key: "registration", label: "Registration", sortable: false, getValue: (row) => row.registration },
+  { key: "attendance", label: "Attendance", sortable: false, getValue: (row) => row.attendance },
+  { key: "assessment", label: "Assessment", sortable: false, getValue: (row) => row.assessment },
+  {
+    key: "selection",
+    label: "Selection",
+    sortable: false,
+    getValue: (row) => row.selection_summary ?? "",
+  },
+  {
+    key: "final_selection",
+    label: "Final Selection",
+    sortable: false,
+    getValue: (row) => row.final_selection,
+  },
+  { key: "offers", label: "Offers", sortable: false, getValue: (row) => String(row.offer_count) },
+  { key: "joining", label: "Joining", sortable: false, getValue: () => "" },
+];
 
 export function ReportsWorkspace({
   query,
@@ -118,7 +228,15 @@ export function ReportsWorkspace({
   todayCivil: string;
 }) {
   const { report, page, pageSize, period, week, month } = query;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const router = useRouter();
+  const [navigating, startTransition] = useTransition();
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
   const [offerDetail, setOfferDetail] = useState<PlacementStudentJourneyRow | null>(null);
   const filtered = hasActivePlacementReportFilters(report, query, period);
   const clearHref = placementReportClearHref({ report, pageSize, basePath, period, week, month });
@@ -155,18 +273,62 @@ export function ReportsWorkspace({
     });
   }
 
-  function pageSizeHref(nextPageSize: number) {
-    return placementReportsHref({
-      basePath,
-      report,
-      page: 1,
-      pageSize: nextPageSize,
-      filters: query,
-      period,
-      week,
-      month,
-    });
+  function onServerQueryChange(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    const term = next.search.trim().slice(0, PLACEMENT_REPORT_SEARCH_MAX_LENGTH);
+    const navigate = (href: string) => {
+      startTransition(() => {
+        router.replace(href, { scroll: false });
+      });
+    };
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+
+    if (term !== query.search) {
+      // Search is a server filter: reset to page 1 and keep every other filter/period intact.
+      searchTimer.current = setTimeout(() => {
+        navigate(
+          placementReportsHref({
+            basePath,
+            report,
+            page: 1,
+            pageSize: next.pageSize,
+            filters: { ...query, search: term },
+            period,
+            week,
+            month,
+          }),
+        );
+      }, 250);
+      return;
+    }
+    // Report rows have no server-side sort; only page / page-size changes navigate.
+    if (next.page === page && next.pageSize === pageSize) return;
+    navigate(
+      placementReportsHref({
+        basePath,
+        report,
+        page: next.pageSize === pageSize ? next.page : 1,
+        pageSize: next.pageSize,
+        filters: query,
+        period,
+        week,
+        month,
+      }),
+    );
   }
+
+  const serverTable: ReportServerTable = {
+    total,
+    page,
+    pageSize,
+    search: query.search,
+    loading: navigating,
+    onQueryChange: onServerQueryChange,
+  };
 
   return (
     <div className="space-y-4">
@@ -258,6 +420,7 @@ export function ReportsWorkspace({
       {canRender && !(filtered && total === 0) && report === "companies" ? (
         <CompanyReportTable
           rows={companyRows}
+          server={serverTable}
           drivesHrefFor={(companyId) =>
             placementCompanyDrivesHref({
               basePath,
@@ -275,6 +438,7 @@ export function ReportsWorkspace({
       {canRender && !(filtered && total === 0) && report === "drives" ? (
         <DriveReportTable
           rows={driveRows}
+          server={serverTable}
           studentsHrefFor={(row) =>
             placementDriveStudentsHref({
               basePath,
@@ -291,18 +455,7 @@ export function ReportsWorkspace({
         />
       ) : null}
       {canRender && !(filtered && total === 0) && report === "students" ? (
-        <StudentJourneyTable rows={studentRows} onOpenOffers={setOfferDetail} />
-      ) : null}
-
-      {canRender ? (
-        <DataTablePagination
-          page={page}
-          totalPages={pageCount}
-          total={total}
-          pageSize={pageSize}
-          getPageHref={pageHref}
-          getPageSizeHref={pageSizeHref}
-        />
+        <StudentJourneyTable rows={studentRows} server={serverTable} onOpenOffers={setOfferDetail} />
       ) : null}
 
       {offerDetail ? (
@@ -311,10 +464,6 @@ export function ReportsWorkspace({
     </div>
   );
 }
-
-/** Wide report tables scroll horizontally; keep drill-down actions reachable. */
-const STICKY_ACTION_TH = `${PLACEMENT_TH_LAST} sticky right-0 bg-white pl-3 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]`;
-const STICKY_ACTION_TD = `${PLACEMENT_TD_LAST} sticky right-0 bg-white pl-3 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]`;
 
 const FILTER_FIELD = "flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]";
 
@@ -822,11 +971,34 @@ function FilteredEmptyState({ clearHref }: { clearHref: string }) {
   );
 }
 
+function ReportTableCard({
+  title,
+  tableId,
+  children,
+}: {
+  title: string;
+  tableId: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card data-report-table={tableId}>
+      <CardHeader>
+        <CardTitle className="text-lg">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="issm-placements-directory">{children}</div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function CompanyReportTable({
   rows,
+  server,
   drivesHrefFor,
 }: {
   rows: PlacementCompanyReportRow[];
+  server: ReportServerTable;
   drivesHrefFor: (companyId: string) => string;
 }) {
   if (rows.length === 0) {
@@ -841,64 +1013,55 @@ function CompanyReportTable({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Company-wise report</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <PlacementTable minWidth={1220}>
-          <thead>
-            <tr className={PLACEMENT_TR_HEAD}>
-              <th className={PLACEMENT_TH}>Company</th>
-              <th className={PLACEMENT_TH}>Status</th>
-              <NumericHead>Drives</NumericHead>
-              <NumericHead>Eligible</NumericHead>
-              <NumericHead>Registered</NumericHead>
-              <NumericHead>Present</NumericHead>
-              <NumericHead>Final Selected</NumericHead>
-              <NumericHead>Offers Issued</NumericHead>
-              <NumericHead>Accepted</NumericHead>
-              <NumericHead>Awaiting</NumericHead>
-              <NumericHead>Joined</NumericHead>
-              <NumericHead>Not Joined</NumericHead>
-              <th className={STICKY_ACTION_TH}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.company_id} className={PLACEMENT_TR_BODY}>
-                <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.company_name)}</p>
-                </td>
-                <td className={PLACEMENT_TD}>
-                  <PlacementStatusBadge
-                    label={PLACEMENT_COMPANY_STATUS_LABELS[row.company_status]}
-                    tone={companyTone(row.company_status)}
-                  />
-                </td>
-                <NumericCell value={row.drive_count} />
-                <NumericCell value={row.eligible_students} />
-                <NumericCell value={row.registered_students} />
-                <NumericCell value={row.present_students} />
-                <NumericCell value={row.final_selected_students} />
-                <NumericCell value={row.offers_issued} />
-                <NumericCell value={row.offers_accepted} />
-                <NumericCell value={row.awaiting_joining} />
-                <NumericCell value={row.joined} />
-                <NumericCell value={row.not_joined} />
-                <td className={STICKY_ACTION_TD}>
-                  <RowActionLink
-                    href={drivesHrefFor(row.company_id)}
-                    label="View Drives"
-                    srContext={row.company_name}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </PlacementTable>
-      </CardContent>
-    </Card>
+    <ReportTableCard title="Company-wise report" tableId="placement-report-companies">
+      <IssmDataTable
+        tableId="placement-report-companies"
+        mode="server"
+        rows={rows}
+        columns={COMPANY_REPORT_COLUMNS}
+        getRowKey={(row) => row.company_id}
+        serverTotal={server.total}
+        serverPage={server.page}
+        serverPageSize={server.pageSize}
+        serverSearch={server.search}
+        serverSort={null}
+        onServerQueryChange={server.onQueryChange}
+        loading={server.loading}
+        searchPlaceholder={SEARCH_PLACEHOLDERS.companies}
+        emptyMessage="No companies available for this report."
+        tableClassName="min-w-[1220px]"
+        renderRow={(row) => (
+          <>
+            <td className={PLACEMENT_TD}>
+              <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.company_name)}</p>
+            </td>
+            <td className={PLACEMENT_TD}>
+              <PlacementStatusBadge
+                label={PLACEMENT_COMPANY_STATUS_LABELS[row.company_status]}
+                tone={companyTone(row.company_status)}
+              />
+            </td>
+            <NumericCell value={row.drive_count} />
+            <NumericCell value={row.eligible_students} />
+            <NumericCell value={row.registered_students} />
+            <NumericCell value={row.present_students} />
+            <NumericCell value={row.final_selected_students} />
+            <NumericCell value={row.offers_issued} />
+            <NumericCell value={row.offers_accepted} />
+            <NumericCell value={row.awaiting_joining} />
+            <NumericCell value={row.joined} />
+            <NumericCell value={row.not_joined} />
+            <td className={`${PLACEMENT_TD} ${STICKY_ACTION_TD}`}>
+              <RowActionLink
+                href={drivesHrefFor(row.company_id)}
+                label="View Drives"
+                srContext={row.company_name}
+              />
+            </td>
+          </>
+        )}
+      />
+    </ReportTableCard>
   );
 }
 
@@ -915,9 +1078,11 @@ function RowActionLink({ href, label, srContext }: { href: string; label: string
 
 function DriveReportTable({
   rows,
+  server,
   studentsHrefFor,
 }: {
   rows: PlacementDriveReportRow[];
+  server: ReportServerTable;
   studentsHrefFor: (row: PlacementDriveReportRow) => string;
 }) {
   if (rows.length === 0) {
@@ -932,73 +1097,64 @@ function DriveReportTable({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Drive-wise report</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <PlacementTable minWidth={1400}>
-          <thead>
-            <tr className={PLACEMENT_TR_HEAD}>
-              <th className={PLACEMENT_TH}>Drive</th>
-              <th className={PLACEMENT_TH}>Company</th>
-              <th className={PLACEMENT_TH}>Job Role</th>
-              <th className={PLACEMENT_TH}>Location</th>
-              <th className={PLACEMENT_TH}>Status</th>
-              <NumericHead>Eligible</NumericHead>
-              <NumericHead>Registered</NumericHead>
-              <NumericHead>Present</NumericHead>
-              <NumericHead>Final Selected</NumericHead>
-              <NumericHead>Offers Issued</NumericHead>
-              <NumericHead>Accepted</NumericHead>
-              <NumericHead>Awaiting</NumericHead>
-              <NumericHead>Joined</NumericHead>
-              <NumericHead>Not Joined</NumericHead>
-              <th className={STICKY_ACTION_TH}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.drive_id} className={PLACEMENT_TR_BODY}>
-                <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.drive_title)}</p>
-                </td>
-                <td className={PLACEMENT_TD}>{placementReadableLabel(row.company_name)}</td>
-                <td className={PLACEMENT_TD}>{row.job_role || "—"}</td>
-                <td className={PLACEMENT_TD}>{row.location || "—"}</td>
-                <td className={PLACEMENT_TD}>
-                  <PlacementDriveStatusBadge status={row.drive_status} />
-                </td>
-                <NumericCell value={row.eligible_students} />
-                <NumericCell value={row.registered_students} />
-                <NumericCell value={row.present_students} />
-                <NumericCell value={row.final_selected_students} />
-                <NumericCell value={row.offers_issued} />
-                <NumericCell value={row.offers_accepted} />
-                <NumericCell value={row.awaiting_joining} />
-                <NumericCell value={row.joined} />
-                <NumericCell value={row.not_joined} />
-                <td className={STICKY_ACTION_TD}>
-                  <RowActionLink
-                    href={studentsHrefFor(row)}
-                    label="View Students"
-                    srContext={row.drive_title}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </PlacementTable>
-      </CardContent>
-    </Card>
+    <ReportTableCard title="Drive-wise report" tableId="placement-report-drives">
+      <IssmDataTable
+        tableId="placement-report-drives"
+        mode="server"
+        rows={rows}
+        columns={DRIVE_REPORT_COLUMNS}
+        getRowKey={(row) => row.drive_id}
+        serverTotal={server.total}
+        serverPage={server.page}
+        serverPageSize={server.pageSize}
+        serverSearch={server.search}
+        serverSort={null}
+        onServerQueryChange={server.onQueryChange}
+        loading={server.loading}
+        searchPlaceholder={SEARCH_PLACEHOLDERS.drives}
+        emptyMessage="No placement drives available."
+        tableClassName="min-w-[1400px]"
+        renderRow={(row) => (
+          <>
+            <td className={PLACEMENT_TD}>
+              <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.drive_title)}</p>
+            </td>
+            <td className={PLACEMENT_TD}>{placementReadableLabel(row.company_name)}</td>
+            <td className={PLACEMENT_TD}>{row.job_role || "?"}</td>
+            <td className={PLACEMENT_TD}>{row.location || "?"}</td>
+            <td className={PLACEMENT_TD}>
+              <PlacementDriveStatusBadge status={row.drive_status} />
+            </td>
+            <NumericCell value={row.eligible_students} />
+            <NumericCell value={row.registered_students} />
+            <NumericCell value={row.present_students} />
+            <NumericCell value={row.final_selected_students} />
+            <NumericCell value={row.offers_issued} />
+            <NumericCell value={row.offers_accepted} />
+            <NumericCell value={row.awaiting_joining} />
+            <NumericCell value={row.joined} />
+            <NumericCell value={row.not_joined} />
+            <td className={`${PLACEMENT_TD} ${STICKY_ACTION_TD}`}>
+              <RowActionLink
+                href={studentsHrefFor(row)}
+                label="View Students"
+                srContext={row.drive_title}
+              />
+            </td>
+          </>
+        )}
+      />
+    </ReportTableCard>
   );
 }
 
 function StudentJourneyTable({
   rows,
+  server,
   onOpenOffers,
 }: {
   rows: PlacementStudentJourneyRow[];
+  server: ReportServerTable;
   onOpenOffers: (row: PlacementStudentJourneyRow) => void;
 }) {
   if (rows.length === 0) {
@@ -1012,101 +1168,93 @@ function StudentJourneyTable({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Student Journey report</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <PlacementTable minWidth={1400}>
-          <thead>
-            <tr className={PLACEMENT_TR_HEAD}>
-              <th className={PLACEMENT_TH}>Student</th>
-              <th className={PLACEMENT_TH}>Register Number</th>
-              <th className={PLACEMENT_TH}>Drive</th>
-              <th className={PLACEMENT_TH}>Company</th>
-              <th className={PLACEMENT_TH}>Eligibility</th>
-              <th className={PLACEMENT_TH}>Registration</th>
-              <th className={PLACEMENT_TH}>Attendance</th>
-              <th className={PLACEMENT_TH}>Assessment</th>
-              <th className={PLACEMENT_TH}>Selection</th>
-              <th className={PLACEMENT_TH}>Final Selection</th>
-              <th className={PLACEMENT_TH}>Offers</th>
-              <th className={PLACEMENT_TH_LAST}>Joining</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={`${row.student_id}-${row.drive_id}`} className={PLACEMENT_TR_BODY}>
-                <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{row.full_name}</p>
-                </td>
-                <td className={PLACEMENT_TD}>{row.register_number}</td>
-                <td className={PLACEMENT_TD}>
-                  <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.drive_title)}</p>
-                </td>
-                <td className={PLACEMENT_TD}>{placementReadableLabel(row.company_name)}</td>
-                <td className={PLACEMENT_TD}>
-                  <EligibilityBadge value={row.eligibility} />
-                </td>
-                <td className={PLACEMENT_TD}>
-                  {row.registration === "NONE" ? (
-                    <PlacementStatusBadge label="None" tone="neutral" />
-                  ) : (
-                    <PlacementRegistrationStatusBadge status={row.registration} />
-                  )}
-                </td>
-                <td className={PLACEMENT_TD}>
-                  {row.attendance === "NONE" ? (
-                    <PlacementAttendanceStatusBadge status={null} />
-                  ) : (
-                    <PlacementAttendanceStatusBadge status={row.attendance} />
-                  )}
-                </td>
-                <td className={PLACEMENT_TD}>
-                  {row.assessment === "NO_ASSESSMENT" ? (
-                    <PlacementStatusBadge label="No assessment" tone="neutral" />
-                  ) : (
-                    <PlacementAssessmentOutcomeBadge outcome={row.assessment} />
-                  )}
-                </td>
-                <td className={PLACEMENT_TD}>
-                  {row.selection_summary ? (
-                    <PlacementSelectionDecisionBadge decision={row.selection_summary} />
-                  ) : (
-                    <PlacementStatusBadge label="None" tone="neutral" />
-                  )}
-                </td>
-                <td className={PLACEMENT_TD}>
-                  {row.final_selection === "NONE" ? (
-                    <PlacementStatusBadge label="None" tone="neutral" />
-                  ) : (
-                    <PlacementFinalSelectionResultBadge status={row.final_selection} />
-                  )}
-                </td>
-                <td className={PLACEMENT_TD}>
-                  {row.offer_count === 0 ? (
-                    <span className="text-sm text-[var(--issm-muted)]">0 offers</span>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-8 px-2.5 text-xs font-semibold"
-                      onClick={() => onOpenOffers(row)}
-                    >
-                      {row.offer_count} offer{row.offer_count === 1 ? "" : "s"}
-                    </Button>
-                  )}
-                </td>
-                <td className={PLACEMENT_TD_LAST}>
-                  <JoiningSummary offers={row.offers} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </PlacementTable>
-      </CardContent>
-    </Card>
+    <ReportTableCard title="Student Journey report" tableId="placement-report-students">
+      <IssmDataTable
+        tableId="placement-report-students"
+        mode="server"
+        rows={rows}
+        columns={STUDENT_JOURNEY_COLUMNS}
+        getRowKey={(row) => `${row.student_id}-${row.drive_id}`}
+        serverTotal={server.total}
+        serverPage={server.page}
+        serverPageSize={server.pageSize}
+        serverSearch={server.search}
+        serverSort={null}
+        onServerQueryChange={server.onQueryChange}
+        loading={server.loading}
+        searchPlaceholder={SEARCH_PLACEHOLDERS.students}
+        emptyMessage="No student placement journeys found."
+        tableClassName="min-w-[1400px]"
+        renderRow={(row) => (
+          <>
+            <td className={PLACEMENT_TD}>
+              <p className="font-medium text-[var(--issm-navy)]">{row.full_name}</p>
+            </td>
+            <td className={PLACEMENT_TD}>{row.register_number}</td>
+            <td className={PLACEMENT_TD}>
+              <p className="font-medium text-[var(--issm-navy)]">{placementReadableLabel(row.drive_title)}</p>
+            </td>
+            <td className={PLACEMENT_TD}>{placementReadableLabel(row.company_name)}</td>
+            <td className={PLACEMENT_TD}>
+              <EligibilityBadge value={row.eligibility} />
+            </td>
+            <td className={PLACEMENT_TD}>
+              {row.registration === "NONE" ? (
+                <PlacementStatusBadge label="None" tone="neutral" />
+              ) : (
+                <PlacementRegistrationStatusBadge status={row.registration} />
+              )}
+            </td>
+            <td className={PLACEMENT_TD}>
+              {row.attendance === "NONE" ? (
+                <PlacementAttendanceStatusBadge status={null} />
+              ) : (
+                <PlacementAttendanceStatusBadge status={row.attendance} />
+              )}
+            </td>
+            <td className={PLACEMENT_TD}>
+              {row.assessment === "NO_ASSESSMENT" ? (
+                <PlacementStatusBadge label="No assessment" tone="neutral" />
+              ) : (
+                <PlacementAssessmentOutcomeBadge outcome={row.assessment} />
+              )}
+            </td>
+            <td className={PLACEMENT_TD}>
+              {row.selection_summary ? (
+                <PlacementSelectionDecisionBadge decision={row.selection_summary} />
+              ) : (
+                <PlacementStatusBadge label="None" tone="neutral" />
+              )}
+            </td>
+            <td className={PLACEMENT_TD}>
+              {row.final_selection === "NONE" ? (
+                <PlacementStatusBadge label="None" tone="neutral" />
+              ) : (
+                <PlacementFinalSelectionResultBadge status={row.final_selection} />
+              )}
+            </td>
+            <td className={PLACEMENT_TD}>
+              {row.offer_count === 0 ? (
+                <span className="text-sm text-[var(--issm-muted)]">0 offers</span>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 px-2.5 text-xs font-semibold"
+                  onClick={() => onOpenOffers(row)}
+                >
+                  {row.offer_count} offer{row.offer_count === 1 ? "" : "s"}
+                </Button>
+              )}
+            </td>
+            <td className={PLACEMENT_TD}>
+              <JoiningSummary offers={row.offers} />
+            </td>
+          </>
+        )}
+      />
+    </ReportTableCard>
   );
 }
 

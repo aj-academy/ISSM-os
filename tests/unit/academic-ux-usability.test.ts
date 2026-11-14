@@ -120,10 +120,11 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-12 Admin sidebar labels are user friendly", () => {
     expect(adminLinks).toContain('label: "Setup"');
-    expect(adminLinks).toContain('label: "Teaching Assignments"');
+    expect(adminLinks).toContain('label: "Timetable"');
     // Standalone Assignments nav is hidden for client review; route/data preserved.
     expect(adminLinks).not.toContain('label: "Assignments"');
-    expect(adminLinks).toContain('label: "Team / Staff Access"');
+    expect(adminLinks).not.toContain('label: "Teaching Assignments"');
+    expect(adminLinks).toContain('label: "Staff Invitations"');
     expect(adminLinks).toContain('label: "Placement Data"');
     expect(adminLinks).toContain('label: "Attendance"');
     expect(adminLinks).toContain('label: "Delivery"');
@@ -134,9 +135,10 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-13 Coordinator sidebar labels are user friendly", () => {
     expect(roleLinks).toContain('label: "Students"');
-    expect(roleLinks).toContain('label: "Teaching Assignments"');
+    expect(roleLinks).toContain('label: "Timetable"');
     expect(roleLinks).toContain('label: "Attendance"');
     expect(roleLinks).not.toContain('label: "Enrolments"');
+    expect(roleLinks).not.toContain('label: "Teaching Assignments"');
   });
 
   it("ACADEMIC-UX-14 Faculty sidebar labels are user friendly", () => {

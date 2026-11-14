@@ -60,8 +60,7 @@ export default async function DataProtectionDisasterRecoveryPage() {
     <GlobalSuperAdminPageShell
       session={session}
       title="Disaster Recovery"
-      sidebarCurrent="data-protection-disaster-recovery"
-      description="Encrypted backup readiness, restore drills, RPO/RTO targets, and alerts. Restore execution is not available. Phase 6C flags remain OFF."
+      sidebarCurrent="data-protection-disaster-recovery"
     >
       <Suspense
         fallback={

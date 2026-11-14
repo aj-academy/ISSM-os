@@ -16,6 +16,8 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
   const workspace = read("src/components/academic-mapping/teaching-assignments-workspace.tsx");
   const dialog = read("src/components/academic-mapping/mapping-create-dialog.tsx");
   const mappings = read("src/app/(protected)/coordinator/mappings/page.tsx");
+  const scheduling = read("src/app/(protected)/coordinator/scheduling/page.tsx");
+  const schedulingView = read("src/components/academic-scheduling/academic-scheduling-page.tsx");
   const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
   const timetablePage = read("src/app/(protected)/coordinator/timetable/page.tsx");
 
@@ -42,21 +44,21 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
     expect(workspace).toContain(
       "Manage faculty assignments to subjects and classes within your assigned academic scope.",
     );
-    expect(workspace).toContain("Class Teacher assignment is Admin-only");
+    expect(workspace).toContain("View only — Class Teacher is managed by Academics Admin");
     expect(workspace).toContain('primaryActionLabel={isCoordinator ? "Assign Subject Faculty"');
     expect(workspace).toContain("View only — Class Teacher is managed by Academics Admin");
     expect(workspace).not.toContain("Admin replaces via Setup / Add");
     expect(dialog).toContain("primaryActionLabel = \"Add Assignment\"");
     expect(dialog).toContain("{primaryActionLabel}");
-    expect(mappings).toContain("canManageClassTeacher={false}");
+    expect(schedulingView).toContain("canManageClassTeacher={canManageClassTeacher}");
+    expect(mappings).toContain("Compatibility redirect");
+    expect(scheduling).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
   });
 
   it("keeps Admin dual-mode Add Assignment wording available", () => {
-    expect(dialog).toContain("Add teaching assignment");
+    expect(dialog).toContain("Add Assignment");
     expect(dialog).toContain("Assign subject faculty");
-    expect(workspace).toContain(
-      "Manage Subject Faculty and Class Teacher assignments for your campus.",
-    );
+    expect(workspace).toContain("Manage Subject Faculty assignments for your campus.");
     expect(workspace).toContain("Replace via Add Assignment");
   });
 
@@ -67,9 +69,13 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
   });
 
   it("clarifies Coordinator timetable uses teaching-assignment linkage without new rules", () => {
-    expect(timetablePage).toContain("listTimetableAssignmentOptions");
-    expect(timetablePage).toContain("Schedule classes from existing teaching assignments");
-    expect(timetablePage).toContain("Faculty My Timetable shows published entries only");
-    expect(timetablePage).not.toContain("publishTimetable");
+    expect(timetablePage).toContain("TimetableManagerWorkspace");
+    expect(schedulingView).toContain("TimetableManagerWorkspace");
+    expect(schedulingView).toContain(
+      "Schedule periods for the selected class using active subject-faculty assignments",
+    );
+    const loader = read("src/server/services/academic-scheduling/load-workspace.ts");
+    expect(loader).toContain("listTimetableAssignmentOptions");
+    expect(loader).not.toContain("publishTimetable");
   });
 });

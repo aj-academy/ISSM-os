@@ -85,7 +85,11 @@ describe("Super Admin navigation and error resilience", () => {
     const shell = read("src/components/layout/issm-app-shell.tsx");
     const navUses = shell.match(/<IssmSidebarNav/g) ?? [];
     expect(navUses.length).toBeGreaterThan(0);
-    expect(shell.match(/links=\{sidebarLinks\}/g)?.length).toBe(navUses.length);
+    // Admissions uses embedded AdmissionsSidebar(links={sidebarLinks}); IssmSidebarNav
+    // remains for Academics/Placements/Super Admin — count of sidebarLinks props may exceed
+    // IssmSidebarNav occurrences after the premium navigation cutover.
+    expect(shell.match(/links=\{sidebarLinks\}/g)?.length).toBeGreaterThanOrEqual(navUses.length);
+    expect(shell).toContain("AdmissionsSidebar");
   });
 
   it("redirects Module Access into Users and keeps the campus cookie path", () => {
@@ -140,8 +144,10 @@ describe("Super Admin navigation and error resilience", () => {
 
   it("sends unauthenticated callers to login and other callers to unauthorized", () => {
     const guard = read("src/server/authz/guard-route.ts");
-    expect(guard).toContain('redirect("/super-admin/login")');
-    expect(guard).toContain('redirect("/unauthorized")');
+    const settle = read("src/server/authz/settle-auth-failure.ts");
+    expect(guard).toContain('settleRouteAuthFailure(error, "GLOBAL")');
+    expect(settle).toContain('redirect(ACCESS_DENIED_PATH)');
+    expect(settle).toContain("GLOBAL_LOGIN");
     expect(guard).not.toContain("redirect(request.url)");
   });
 

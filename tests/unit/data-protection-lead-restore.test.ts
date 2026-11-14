@@ -111,7 +111,7 @@ describe("data protection lead restore contract", () => {
     expect(workspace).toContain("Restore lead");
     expect(workspace).toContain("Type");
     expect(workspace).toContain("DataProtectionSummaryStrip");
-    expect(page).toContain("Permanent deletion is not available");
+    expect(page).not.toContain("Permanent deletion is not available");
   });
 
   it("does not replace the existing lead soft-delete path", () => {

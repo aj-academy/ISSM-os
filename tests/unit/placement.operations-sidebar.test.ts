@@ -138,12 +138,12 @@ describe("placement operations sidebar", () => {
     expect(chrome).toContain("DRIVE_SIMPLIFIED_SHELL_TABS");
     expect(chrome).toContain("PlacementDriveContextBar");
     const drives = read("src/components/placement/drive-workspace.tsx");
-    expect(drives).toContain(">Manage</Link>");
+    expect(drives).toContain('title="View / Manage"');
     expect(drives).toContain('label="Open"');
     expect(drives).toContain('label="Close registration"');
     expect(drives).toContain('label="Start"');
     expect(drives).toContain('label="Complete"');
-    expect(drives).toContain('label="Cancel"');
+    expect(drives).toContain('triggerContent="Cancel drive"');
   });
 
   it("shows company and drive names without demo prefixes", () => {
@@ -172,7 +172,8 @@ describe("placement operations sidebar", () => {
     const form = read("src/components/placement/company-form.tsx");
     const companies = read("src/server/services/placement/companies.ts");
     const migration = read("supabase/migrations/20260916104500_placements_companies.sql");
-    expect(form).not.toContain("companyCode");
+    expect(form).toContain("Company ID");
+    expect(form).not.toContain('name="companyCode"');
     expect(form).not.toContain("They are not shown to students");
     expect(companies).not.toContain("company_code: data.companyCode");
     expect(migration).toContain("company_code text not null");

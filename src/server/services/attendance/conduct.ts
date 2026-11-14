@@ -390,9 +390,12 @@ export async function listOversightSessionsForDate(attendanceDate: string) {
           collegeLeave,
         }),
         collegeLeave,
+        presentCount: 0,
+        absentCount: 0,
+        odCount: 0,
       });
     }
-    return rows;
+    return attachOversightEntryCounts(supabase, rows);
   }
 
   // leave table may be missing until 9D migration; treat as empty
@@ -421,6 +424,9 @@ export async function listOversightSessionsForDate(attendanceDate: string) {
         collegeLeave,
       }),
       collegeLeave,
+      presentCount: 0,
+      absentCount: 0,
+      odCount: 0,
     });
   }
 
@@ -441,8 +447,47 @@ export async function listOversightSessionsForDate(attendanceDate: string) {
       conductStatus: "COLLEGE_LEAVE",
       displayStatus: "College Leave",
       collegeLeave: true,
+      presentCount: 0,
+      absentCount: 0,
+      odCount: 0,
     });
   }
 
-  return rows;
+  return attachOversightEntryCounts(supabase, rows);
+}
+
+async function attachOversightEntryCounts(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  rows: import("@/types/attendance").OversightSessionRow[],
+) {
+  const sessionIds = rows
+    .map((row) => row.sessionId)
+    .filter((id): id is string => Boolean(id));
+  if (sessionIds.length === 0) return rows;
+  const { data, error } = await supabase
+    .from("academic_attendance_entries")
+    .select("attendance_session_id, status")
+    .in("attendance_session_id", sessionIds);
+  if (error) return rows;
+  const counts = new Map<string, { present: number; absent: number; od: number }>();
+  for (const entry of data ?? []) {
+    const id = String(entry.attendance_session_id);
+    const bucket = counts.get(id) ?? { present: 0, absent: 0, od: 0 };
+    const status = String(entry.status ?? "");
+    if (status === "PRESENT") bucket.present += 1;
+    else if (status === "ABSENT") bucket.absent += 1;
+    else if (status === "OD") bucket.od += 1;
+    counts.set(id, bucket);
+  }
+  return rows.map((row) => {
+    if (!row.sessionId) return row;
+    const bucket = counts.get(row.sessionId);
+    if (!bucket) return row;
+    return {
+      ...row,
+      presentCount: bucket.present,
+      absentCount: bucket.absent,
+      odCount: bucket.od,
+    };
+  });
 }

@@ -2,7 +2,7 @@
  * placement.offers-joining.simplified-ui.test.ts
  * Source-contract tests for the Offers & Joining simplified UX:
  * - PlacementDriveOutcomeRosterRow type helpers
- * - listPlacementDriveOutcomeRoster service contract
+ * - listPlacementOffersJoiningAggregateRoster + per-drive roster service contracts
  * - offers-joining-simplified-workspace UI selectors
  * - Migration content for new letter + roster migration
  * - offersBoardHref backward-compat
@@ -399,33 +399,45 @@ describe("source file contracts", () => {
     expect(existsSync(path.resolve(process.cwd(), offerLetterServicePath))).toBe(true);
   });
 
-  it("page uses simplified workspace and roster service", () => {
+  it("page uses simplified workspace and aggregate roster service", () => {
     const page = read(pagePath);
     expect(page).toContain("OffersJoiningSimplifiedWorkspace");
-    expect(page).toContain("listPlacementDriveOutcomeRoster");
+    expect(page).toContain("listPlacementOffersJoiningAggregateRoster");
+    expect(page).not.toContain("listPlacementDriveOutcomeRoster");
     expect(page).toContain("summarizeDriveOutcomeRoster");
     expect(page).toContain("selectedCompanyId");
     expect(page).toContain("selectedDriveId");
+    expect(page).not.toContain("loadPlacementDriveOptions");
+    expect(page).not.toContain("Select Company");
   });
 
-  it("simplified workspace has correct tab labels and column headers", () => {
+  it("simplified workspace uses task-oriented Offers & Joining command center", () => {
     const src = read(simplifiedWorkspacePath);
-    expect(src).toContain("All Students");
-    expect(src).toContain("Not Cleared");
-    expect(src).toContain("Pending");
-    expect(src).toContain("Student Name");
-    expect(src).toContain("Register Number");
-    expect(src).toContain("Department");
-    expect(src).toContain("Final Result");
-    expect(src).toContain("Offer Letter");
-    expect(src).toContain("Acceptance");
-    expect(src).toContain("Joining");
-    expect(src).toContain("Action");
+    expect(src).toContain("All Offers");
+    expect(src).toContain("Awaiting Response");
+    expect(src).toContain("Joining Pending");
+    expect(src).toContain("Joined");
+    expect(src).toContain("Not Joined");
+    expect(src).toContain('label: "Student"');
+    expect(src).toContain("Company / Drive");
+    expect(src).toContain("Next step");
+    expect(src).toContain('label: "Offer"');
+    expect(src).toContain('label: "Joining"');
+    expect(src).toContain("Actions");
+    expect(src).toContain("summarizeOffersJoiningCommandCenter");
+    expect(src).toContain("resolveOffersJoiningDisplayState");
+    expect(src).toContain("displayOfferStatus");
     expect(src).toContain("PlacementStaffSurface");
     expect(src).toContain("PlacementToolbar");
     expect(src).toContain("PlacementPageHeader");
-    expect(src).toContain("Select a company and drive to view placement offers.");
-    expect(src).not.toContain("Select a drive");
+    expect(src).toContain("All companies");
+    expect(src).toContain("All drives");
+    expect(src).toContain("scopedRows");
+    expect(src).not.toContain("Choose a company and drive to begin");
+    expect(src).not.toContain("Select Company");
+    expect(src).not.toContain("Select Company first");
+    expect(src).toContain("Offers Issued");
+    expect(src).not.toContain("All Students");
   });
 
   it("simplified workspace has manage/view modal sections A-D", () => {
@@ -455,7 +467,7 @@ describe("source file contracts", () => {
     const src = read(simplifiedWorkspacePath);
     // Manage button only shown when is_actionable + Cleared
     expect(src).toContain("isManageable");
-    expect(src).toContain("isManageable ? \"Manage\" : \"View\"");
+    expect(src).toContain('title={isManageable ? "Manage offer and joining" : "View record"}');
   });
 
   it("roster service tries RPC and falls back on PGRST202", () => {
@@ -464,6 +476,27 @@ describe("source file contracts", () => {
     expect(src).toContain("PGRST202");
     expect(src).toContain("listRosterComposed");
     expect(src).toContain("REGISTERED");
+  });
+
+  it("aggregate roster uses joining board RPC once and preserves offer/drive identity", () => {
+    const src = read(rosterServicePath);
+    expect(src).toContain("listPlacementOffersJoiningAggregateRoster");
+    expect(src).toContain("listPlacementOffersJoiningBoard");
+    expect(src).toContain("boardRowToRosterRow");
+    expect(src).toContain("final_selection_result_id");
+    expect(src).toContain("drive_id");
+    expect(src).toContain("company_id");
+    expect(src).toContain("offer_id");
+    expect(src).toContain("chunkSize");
+    expect(src).not.toMatch(/for\s*\(.*drives.*\)\s*\{[\s\S]*listPlacementDriveOutcomeRoster/);
+  });
+
+  it("simplified workspace empty states cover no data, filter miss, and unauthorized-empty messaging", () => {
+    const src = read(simplifiedWorkspacePath);
+    expect(src).toContain("No authorized offers yet");
+    expect(src).toContain("No offers match the selected company or drive");
+    expect(src).toContain("No students match these filters");
+    expect(src).toContain("emptyMessage");
   });
 
   it("composed roster resolves journey identity display and qualification department", () => {
@@ -479,7 +512,7 @@ describe("source file contracts", () => {
     expect(src).toContain("rosterFinalResultLabel");
     expect(src).toContain("isDraftClearedRosterRow");
     expect(src).toContain("Draft Cleared");
-    expect(src).toContain("isManageable ? \"Manage\" : \"View\"");
+    expect(src).toContain('title={isManageable ? "Manage offer and joining" : "View record"}');
   });
 
   it("offer-letter lib has path builder and validator", () => {

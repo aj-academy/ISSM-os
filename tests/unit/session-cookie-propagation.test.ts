@@ -27,7 +27,15 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
     expect(callback).toContain("exchangeCodeForSession");
     expect(callback).toContain("response.cookies.set");
     expect(callback).toContain("cookiesToSet");
+    expect(callback).toContain("recoveryFailurePath");
+    expect(callback).toContain("@/lib/auth/recovery-callback");
     expect(callback).not.toContain("createAuthenticatedServerClient");
+  });
+
+  it("LOGIN-SESSION recovery exchange failures do not keep partial session cookies", () => {
+    expect(callback).toContain("cookiesToSet.length = 0");
+    expect(callback).toContain("exchangeFailed");
+    expect(read("src/lib/auth/recovery-callback.ts")).toContain("recovery_link_invalid");
   });
 
   it("LOGIN-SESSION custom app session timeout is not present", () => {
@@ -42,7 +50,7 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
   it("LOGIN-SESSION-06 explicit signOut remains the logout path", () => {
     expect(authActions).toContain("export async function logoutAction");
     expect(authActions).not.toMatch(/export async function logoutAction[\s\S]*redirect\("\/"\)/);
-    expect(read("src/components/layout/sign-out-button.tsx")).toContain('router.replace("/")');
+    expect(read("src/components/layout/sign-out-button.tsx")).toContain('router.replace("/login")');
     expect(authActions).toContain("signOut");
   });
 });

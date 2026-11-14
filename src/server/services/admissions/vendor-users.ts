@@ -238,6 +238,10 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     throw new AppError("INTERNAL_ERROR", "Unable to provision vendor login.");
   }
 
+  // Fail closed: never grant ACTIVE portal membership when invite email failed.
+  const membershipStatus: VendorMembershipStatus =
+    inviteStatus === "FAILED" ? "INACTIVE" : "ACTIVE";
+
   await syncAppUserStatus({
     userId: identity.id,
     institutionId,
@@ -305,7 +309,7 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
       institution_id: institutionId,
       vendor_id: parsed.data.vendorId,
       user_id: identity.id,
-      status: "ACTIVE",
+      status: membershipStatus,
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
       ...invitePatch,
@@ -330,7 +334,7 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
         institution_id: institutionId,
         vendor_id: parsed.data.vendorId,
         user_id: identity.id,
-        status: "ACTIVE",
+        status: membershipStatus,
         created_by: ctx.session.user.id,
         updated_by: ctx.session.user.id,
       })
@@ -398,13 +402,13 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     email: identity.email,
     vendorName: String(vendor.name),
     accountCreated: true,
-    membershipActive: true,
+    membershipActive: membershipStatus === "ACTIVE",
     inviteStatus,
     delivery,
     reused: identity.reused,
     message:
       inviteStatus === "FAILED"
-        ? "Vendor account created, but invite email failed."
+        ? "Invite email failed. Vendor Portal access was not activated — fix Auth SMTP and retry invite."
         : inviteStatus === "ACCEPTED"
           ? "Vendor Portal access assigned. Account already activated."
           : inviteStatus === "SENT"
@@ -431,7 +435,11 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
     .eq("institution_id", institutionId)
     .maybeSingle();
   if (!membership) throw new AppError("NOT_FOUND", "Vendor user not found.");
-  if (membership.status === "INACTIVE") {
+  // Allow retry when invite never delivered (FAILED + INACTIVE). Otherwise require reactivation.
+  if (
+    membership.status === "INACTIVE" &&
+    String(membership.invite_status ?? "") !== "FAILED"
+  ) {
     throw new AppError("VALIDATION_ERROR", "Reactivate the login before resending an invite.");
   }
 
@@ -486,6 +494,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
         last_invite_error: null,
         invite_requested_by: ctx.session.user.id,
         updated_by: ctx.session.user.id,
+        status: "ACTIVE",
       });
     } else if (identity.delivery === "INVITE_SENT") {
       inviteStatus = "SENT";
@@ -497,6 +506,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
         invite_requested_at: nowIso,
         invite_requested_by: ctx.session.user.id,
         updated_by: ctx.session.user.id,
+        status: "ACTIVE",
       });
     } else {
       // REUSED without activation and without a new invite — force recovery email.
@@ -524,6 +534,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
           invite_requested_at: nowIso,
           invite_requested_by: ctx.session.user.id,
           updated_by: ctx.session.user.id,
+          status: "ACTIVE",
         });
       }
     }
@@ -564,13 +575,13 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
     email,
     vendorName: String(vendor.name),
     accountCreated: true,
-    membershipActive: membership.status === "ACTIVE",
+    membershipActive: inviteStatus !== "FAILED",
     inviteStatus,
     delivery,
     reused,
     message:
       inviteStatus === "FAILED"
-        ? "Vendor account exists, but invite email failed."
+        ? "Invite email failed. Vendor Portal access remains inactive until Auth SMTP succeeds."
         : inviteStatus === "ACCEPTED"
           ? "Account already activated — no invite needed."
           : "Invite sent. Awaiting vendor activation.",

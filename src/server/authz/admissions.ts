@@ -1,7 +1,7 @@
 import "server-only";
 
-import { redirect } from "next/navigation";
-import { AppError, isAppError } from "@/lib/errors/app-error";
+import { cache } from "react";
+import { AppError } from "@/lib/errors/app-error";
 import {
   assertCanEvaluateAdmissionsAssessments,
   assertCanEvaluateAssignedAdmissionsInterviews,
@@ -43,8 +43,8 @@ import {
   canViewAdmissionsTeamReports,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
-import { MODULE_LOGIN, moduleDeniedPath } from "@/lib/modules/paths";
 import { requireModule } from "@/server/authz/modules";
+import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { SessionUser } from "@/server/authz/require-user";
 import {
@@ -182,7 +182,11 @@ async function withStoredCommunicationOverrides(
   };
 }
 
-export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> {
+/**
+ * Request-scoped Admissions authz (React cache).
+ * Collapses layout + page + chrome re-entry without cross-request caching.
+ */
+export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessContext> => {
   const session = await requireModule("ADMISSIONS");
   const canManageTeam = canManageAdmissionsTeam(
     session.roles,
@@ -336,7 +340,7 @@ export async function requireAdmissionsUser(): Promise<AdmissionsAccessContext> 
     studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
   };
   return withStoredCommunicationOverrides(staff);
-}
+});
 
 export async function requireAdmissionsRole(
   allowedRoles: AdmissionsStaffRole[],
@@ -467,13 +471,7 @@ export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }
 
@@ -481,13 +479,7 @@ export async function guardAdmissionsStaffRoute() {
   try {
     return await requireAdmissionsUser();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }
 
@@ -495,13 +487,7 @@ export async function guardAdmissionsApplicationsWriterRoute() {
   try {
     return await requireAdmissionsApplicationsWriter();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }
 
@@ -509,13 +495,7 @@ export async function guardAdmissionsSuperAdminRoute() {
   try {
     return await requireAdmissionsSuperAdmin();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }
 
@@ -527,12 +507,6 @@ export async function guardAdmissionsReportsRoute() {
   try {
     return await requireAdmissionsReportsViewer();
   } catch (error) {
-    if (isAppError(error) && error.code === "UNAUTHENTICATED") {
-      redirect(MODULE_LOGIN.ADMISSIONS);
-    }
-    if (isAppError(error) && error.safeMessage.includes("ISSM module")) {
-      redirect(moduleDeniedPath("ADMISSIONS"));
-    }
-    redirect("/unauthorized");
+    return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }

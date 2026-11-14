@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const NAVY = "#283068";
+const NAVY = "#18265B";
 const WHITE = "#ffffff";
 
 export default function manifest(): MetadataRoute.Manifest {

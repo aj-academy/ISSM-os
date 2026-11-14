@@ -36,9 +36,10 @@ export default async function AdmissionsAssessmentCenterPage() {
 
   return (
     <>
-      <ShellPageChrome pageTitle="Assessments" pageSubtitle="Assessment Center" />
+      <ShellPageChrome pageTitle="Assessments" />
       <AssessmentCenterWorkspace
         tests={snapshot?.tests ?? []}
+        attempts={snapshot?.attempts ?? []}
         stats={snapshot?.stats ?? EMPTY_STATS}
         institutionId={ctx.session.user.institution_id}
         canManage={ctx.canManageApplications}

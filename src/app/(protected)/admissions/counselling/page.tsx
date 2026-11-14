@@ -103,8 +103,7 @@ export default async function AdmissionsCounsellingPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Counselling"
-        pageSubtitle="Manage student counselling sessions and follow-ups."
+        pageTitle="Counselling"
       />
 
       <AdmissionsCounsellingWorkspace

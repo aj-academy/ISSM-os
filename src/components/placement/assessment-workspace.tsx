@@ -17,15 +17,11 @@ import {
   PlacementSectionHeading,
 } from "@/components/placement/placement-ui";
 import {
-  PlacementTable,
   PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
-  PLACEMENT_TD_LAST,
-  PLACEMENT_TH,
-  PLACEMENT_TH_LAST,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
 } from "@/components/placement/placement-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -70,6 +66,13 @@ import {
 } from "@/lib/placement/assessment-lifecycle";
 
 type DriveRow = Record<string, unknown>;
+
+function compareTextThenId(leftText: string, rightText: string, leftId: string, rightId: string) {
+  const primary = leftText.localeCompare(rightText, "en", { sensitivity: "base", numeric: true });
+  if (primary !== 0) return primary;
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? -1 : 1;
+}
 
 function FieldError({
   result,
@@ -130,6 +133,48 @@ export function AssessmentWorkspace({
     return map;
   }, [results]);
 
+  const orderedAssessments = useMemo(
+    () =>
+      assessments
+        .slice()
+        .sort((left, right) => compareTextThenId(left.name, right.name, left.id, right.id)),
+    [assessments],
+  );
+  const assessmentColumns = useMemo<IssmDataTableColumn<PlacementAssessmentListItem>[]>(
+    () => [
+      { key: "name", label: "Name", getValue: (row) => row.name },
+      {
+        key: "type",
+        label: "Type",
+        getValue: (row) => PLACEMENT_ASSESSMENT_TYPE_LABELS[row.assessment_type],
+      },
+      {
+        key: "mode",
+        label: "Mode",
+        getValue: (row) => PLACEMENT_ASSESSMENT_MODE_LABELS[row.assessment_mode],
+      },
+      {
+        key: "scoring",
+        label: "Scoring",
+        getValue: (row) => PLACEMENT_ASSESSMENT_SCORING_MODE_LABELS[row.scoring_mode],
+      },
+      {
+        key: "marks",
+        label: "Marks",
+        getValue: (row) => {
+          const maxMarks = formatMarks(row.max_marks);
+          const qualifying = formatMarks(row.qualifying_marks);
+          return [maxMarks != null ? `Max ${maxMarks}` : null, qualifying != null ? `Qualify ${qualifying}` : null]
+            .filter(Boolean)
+            .join(" · ");
+        },
+      },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+      { key: "action", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
   return (
     <div className="space-y-6">
       {loadError ? (
@@ -174,20 +219,16 @@ export function AssessmentWorkspace({
           ) : null}
 
           {assessments.length > 0 ? (
-            <PlacementTable minWidth={780}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Name</th>
-                  <th className={PLACEMENT_TH}>Type</th>
-                  <th className={PLACEMENT_TH}>Mode</th>
-                  <th className={PLACEMENT_TH}>Scoring</th>
-                  <th className={PLACEMENT_TH}>Marks</th>
-                  <th className={PLACEMENT_TH}>Status</th>
-                  <th className={PLACEMENT_TH_LAST}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {assessments.map((row) => {
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-assessments"
+                rows={orderedAssessments}
+                columns={assessmentColumns}
+                getRowKey={(row) => row.id}
+                emptyMessage="No assessments yet"
+                searchPlaceholder="Search assessments…"
+                tableClassName="min-w-[780px]"
+                renderRow={(row) => {
                   const maxMarks = formatMarks(row.max_marks);
                   const qualifying = formatMarks(row.qualifying_marks);
                   const marksLabel =
@@ -200,15 +241,12 @@ export function AssessmentWorkspace({
                           .join(" · ")
                       : "—";
                   return (
-                    <tr
-                      key={row.id}
-                      className={
-                        selected?.id === row.id
-                          ? `${PLACEMENT_TR_BODY} bg-[var(--issm-brand)]/5`
-                          : PLACEMENT_TR_BODY
-                      }
-                    >
-                      <td className={PLACEMENT_TD}>{row.name}</td>
+                    <>
+                      <td className={PLACEMENT_TD}>
+                        <span className={selected?.id === row.id ? "font-semibold" : undefined}>
+                          {row.name}
+                        </span>
+                      </td>
                       <td className={PLACEMENT_TD}>
                         {PLACEMENT_ASSESSMENT_TYPE_LABELS[row.assessment_type]}
                       </td>
@@ -222,20 +260,18 @@ export function AssessmentWorkspace({
                       <td className={PLACEMENT_TD}>
                         <PlacementAssessmentStatusBadge status={row.status} />
                       </td>
-                      <td className={PLACEMENT_TD_LAST}>
+                      <td className={PLACEMENT_TD}>
                         <Button size="sm" variant="outline" className={PLACEMENT_ROW_ACTION} asChild>
-                          <Link
-                            href={`${basePath}/${driveId}/assessments?assessmentId=${row.id}`}
-                          >
+                          <Link href={`${basePath}/${driveId}/assessments?assessmentId=${row.id}`}>
                             Manage
                           </Link>
                         </Button>
                       </td>
-                    </tr>
+                    </>
                   );
-                })}
-              </tbody>
-            </PlacementTable>
+                }}
+              />
+            </div>
           ) : null}
 
         </CardContent>
@@ -431,6 +467,51 @@ function SelectedAssessmentPanel({
     else pending += 1;
   }
 
+  const orderedParticipants = useMemo(
+    () =>
+      participants.slice().sort((left, right) => {
+        const leftLabel = `${left.student_profiles?.register_number ?? ""} ${left.student_profiles?.full_name ?? ""}`;
+        const rightLabel = `${right.student_profiles?.register_number ?? ""} ${right.student_profiles?.full_name ?? ""}`;
+        return compareTextThenId(leftLabel, rightLabel, left.id, right.id);
+      }),
+    [participants],
+  );
+  const participantColumns = useMemo<IssmDataTableColumn<PlacementAssessmentParticipant>[]>(
+    () => [
+      {
+        key: "register",
+        label: "Register no.",
+        getValue: (row) => row.student_profiles?.register_number ?? "",
+      },
+      {
+        key: "student",
+        label: "Student",
+        getValue: (row) => row.student_profiles?.full_name ?? "",
+      },
+      {
+        key: "source",
+        label: "Source",
+        getValue: (row) => PLACEMENT_ASSESSMENT_PARTICIPANT_SOURCE_LABELS[row.source],
+      },
+      {
+        key: "score",
+        label: "Score",
+        getValue: (row) => {
+          const result = resultsByStudent.get(row.student_id);
+          if (!result) return "Not entered";
+          return result.score != null ? String(result.score) : "";
+        },
+      },
+      {
+        key: "outcome",
+        label: "Outcome",
+        getValue: (row) => resultsByStudent.get(row.student_id)?.outcome ?? "",
+      },
+      { key: "action", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [resultsByStudent],
+  );
+
   return (
     <div className="space-y-6">
       <Card>
@@ -537,22 +618,19 @@ function SelectedAssessmentPanel({
               }
             />
           ) : (
-            <PlacementTable minWidth={720}>
-              <thead>
-                <tr className={PLACEMENT_TR_HEAD}>
-                  <th className={PLACEMENT_TH}>Register no.</th>
-                  <th className={PLACEMENT_TH}>Student</th>
-                  <th className={PLACEMENT_TH}>Source</th>
-                  <th className={PLACEMENT_TH}>Score</th>
-                  <th className={PLACEMENT_TH}>Outcome</th>
-                  <th className={PLACEMENT_TH_LAST}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {participants.map((row) => {
+            <div className="issm-placements-directory">
+              <IssmDataTable
+                tableId="placement-assessment-participants"
+                rows={orderedParticipants}
+                columns={participantColumns}
+                getRowKey={(row) => row.id}
+                emptyMessage="No participants yet"
+                searchPlaceholder="Search register or student…"
+                tableClassName="min-w-[720px]"
+                renderRow={(row) => {
                   const result = resultsByStudent.get(row.student_id) ?? null;
                   return (
-                    <tr key={row.id} className={PLACEMENT_TR_BODY}>
+                    <>
                       <td className={PLACEMENT_TD}>
                         {row.student_profiles?.register_number || "—"}
                       </td>
@@ -576,7 +654,7 @@ function SelectedAssessmentPanel({
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className={PLACEMENT_TD_LAST}>
+                      <td className={PLACEMENT_TD}>
                         <Button
                           size="sm"
                           variant="outline"
@@ -590,11 +668,11 @@ function SelectedAssessmentPanel({
                           {result ? "Correct" : "Enter"}
                         </Button>
                       </td>
-                    </tr>
+                    </>
                   );
-                })}
-              </tbody>
-            </PlacementTable>
+                }}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

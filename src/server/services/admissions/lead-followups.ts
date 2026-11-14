@@ -46,6 +46,45 @@ function parseOrThrow<T>(
   return parsed.data;
 }
 
+/**
+ * Keep denormalized lead.next_follow_up_at aligned with the earliest OPEN
+ * scheduled follow-up so Manager dashboards and Lead Desk queues stay in sync
+ * with counsellor My Work (which reads admission_lead_followups.due_at).
+ */
+async function syncLeadNextFollowUpAt(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: { institutionId: string; leadId: string; actorUserId: string },
+) {
+  const { data: openRows, error } = await supabase
+    .from("admission_lead_followups")
+    .select("due_at")
+    .eq("institution_id", input.institutionId)
+    .eq("lead_id", input.leadId)
+    .eq("status", "OPEN")
+    .not("due_at", "is", null)
+    .order("due_at", { ascending: true })
+    .limit(1);
+  if (error) {
+    logger.error("syncLeadNextFollowUpAt list failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const nextDue = openRows?.[0]?.due_at ?? null;
+  const { error: updateError } = await supabase
+    .from("admission_leads")
+    .update({
+      next_follow_up_at: nextDue,
+      updated_by: input.actorUserId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.leadId)
+    .eq("institution_id", input.institutionId)
+    .is("deleted_at", null);
+  if (updateError) {
+    logger.error("syncLeadNextFollowUpAt update failed", { code: updateError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
 function mapWriteError(error: { message?: string; code?: string } | null, conflictMessage: string) {
   const message = error?.message ?? "";
   if (error?.code === "23505") throw new AppError("CONFLICT", conflictMessage);
@@ -191,6 +230,11 @@ export async function createScheduledFollowup(input: unknown, clientInstitutionI
     toValue: dueAt,
     remarks: data.summary,
   });
+  await syncLeadNextFollowUpAt(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: data.leadId,
+    actorUserId: ctx.session.user.id,
+  });
   return row as AdmissionLeadFollowupRecord;
 }
 
@@ -219,6 +263,11 @@ export async function completeFollowup(input: unknown) {
     followupId: data.id,
     toValue: data.outcome ?? null,
     remarks: data.remarks ?? null,
+  });
+  await syncLeadNextFollowUpAt(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: completedRow.lead_id,
+    actorUserId: ctx.session.user.id,
   });
   return completedRow;
 }
@@ -263,6 +312,11 @@ export async function rescheduleFollowup(input: unknown, clientInstitutionId: st
     followupId: row!.id,
     fromValue: before.due_at,
     toValue: dueAt,
+  });
+  await syncLeadNextFollowUpAt(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: before.lead_id,
+    actorUserId: ctx.session.user.id,
   });
   return row as AdmissionLeadFollowupRecord;
 }
@@ -310,6 +364,11 @@ export async function cancelFollowup(input: unknown, clientInstitutionId: string
     performedBy: ctx.session.user.id,
     followupId: row!.id,
     remarks: data.reason,
+  });
+  await syncLeadNextFollowUpAt(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: before.lead_id,
+    actorUserId: ctx.session.user.id,
   });
   return row as AdmissionLeadFollowupRecord;
 }

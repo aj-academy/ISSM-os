@@ -17,5 +17,12 @@ export default async function FacultyDocumentsPage({
   const query = parseDocumentsListQuery(params);
   const data = await loadDocumentsListPage(session, "FACULTY", query, LIST_BASE);
 
-  return <DocumentsWorkspace {...data} />;
+  return (
+    <div className="space-y-3">
+      <p className="text-[13px] text-[var(--issm-muted)]">
+        Academic document requests are issued to students. This page keeps faculty personal files.
+      </p>
+      <DocumentsWorkspace {...data} />
+    </div>
+  );
 }

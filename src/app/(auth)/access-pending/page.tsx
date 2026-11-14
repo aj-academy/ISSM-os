@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { IssmLogo } from "@/components/shared/issm-logo";
-import { Button } from "@/components/ui/button";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 
 export default function AccessPendingPage() {
@@ -19,9 +17,6 @@ export default function AccessPendingPage() {
           Contact your college administrator to request access.
         </p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Button asChild variant="outline">
-            <Link href="/">Return home</Link>
-          </Button>
           <SignOutButton />
         </div>
       </div>

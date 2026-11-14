@@ -1,4 +1,4 @@
-import type { OsModule } from "@/lib/modules/catalog";
+import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import {
   loginRolesForModule,
   workspaceForModuleRole,
@@ -6,9 +6,20 @@ import {
 } from "@/lib/auth/login-roles";
 import {
   isGlobalSuperAdminPath,
+  isVendorAppPath,
   moduleFromPathname,
-  safeAppPath,
+  safeReturnPath,
 } from "@/lib/modules/paths";
+
+const RESUME_UNAVAILABLE_NOTICE = "resume-unavailable";
+
+function withResumeUnavailableNotice(path: string) {
+  const [pathname, search = ""] = path.split("?");
+  const params = new URLSearchParams(search);
+  params.set("notice", RESUME_UNAVAILABLE_NOTICE);
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
 
 export type LandingDestination = {
   module: OsModule;
@@ -42,8 +53,19 @@ export type PostLoginLandingFacts = {
 export function decidePostLoginLanding(
   facts: PostLoginLandingFacts,
 ): PostLoginLandingDecision {
-  const next = facts.nextPath ? safeAppPath(facts.nextPath, "") : "";
-  const nextPath = next || null;
+  return assertNotLegacyGateway(resolvePostLoginLanding(facts));
+}
+
+function resolvePostLoginLanding(
+  facts: PostLoginLandingFacts,
+): PostLoginLandingDecision {
+  const nextPath = facts.nextPath ? safeReturnPath(facts.nextPath) || null : null;
+  const hadUnauthorizedNext =
+    Boolean(String(facts.nextPath || "").trim()) &&
+    (!nextPath ||
+      (facts.isGlobalSuperAdmin
+        ? !isAuthorizedNextForGsa(nextPath)
+        : !isAuthorizedNextForModules(nextPath, facts.authorizedModules)));
 
   if (facts.isGlobalSuperAdmin) {
     if (nextPath && isAuthorizedNextForGsa(nextPath)) {
@@ -51,8 +73,10 @@ export function decidePostLoginLanding(
     }
     return {
       kind: "redirect",
-      path: "/super-admin/dashboard",
-      reason: "gsa-dashboard",
+      path: hadUnauthorizedNext
+        ? withResumeUnavailableNotice("/super-admin/dashboard")
+        : "/super-admin/dashboard",
+      reason: hadUnauthorizedNext ? "unauthorized-deep-link-fallback" : "gsa-dashboard",
     };
   }
 
@@ -80,29 +104,51 @@ export function decidePostLoginLanding(
     }
     return {
       kind: "redirect",
-      path: match.path,
-      reason: "module-login-preference",
+      path: hadUnauthorizedNext ? withResumeUnavailableNotice(match.path) : match.path,
+      reason: hadUnauthorizedNext
+        ? "unauthorized-deep-link-fallback"
+        : "module-login-preference",
     };
   }
 
-  if (facts.destinations.length === 1) {
+  if (facts.destinations.length >= 1) {
+    const chosen = preferredDestination(facts.destinations);
     return {
       kind: "redirect",
-      path: facts.destinations[0]!.path,
-      reason: "single-module",
+      path: hadUnauthorizedNext ? withResumeUnavailableNotice(chosen.path) : chosen.path,
+      reason: hadUnauthorizedNext
+        ? "unauthorized-deep-link-fallback"
+        : facts.destinations.length === 1
+          ? "single-module"
+          : "preferred-module",
     };
-  }
-
-  if (facts.destinations.length > 1) {
-    // Stable chooser — never pick by DB row order.
-    return { kind: "redirect", path: "/", reason: "multi-module-chooser" };
   }
 
   return {
     kind: "redirect",
-    path: "/access-pending",
-    reason: "no-assignments",
+    path: hadUnauthorizedNext
+      ? withResumeUnavailableNotice("/access-pending")
+      : "/access-pending",
+    reason: hadUnauthorizedNext ? "unauthorized-deep-link-fallback" : "no-assignments",
   };
+}
+
+/** Academics, then Admissions, then Placements. Never the retired module-card page. */
+function preferredDestination(destinations: LandingDestination[]): LandingDestination {
+  return [...destinations].sort(
+    (left, right) => OS_MODULES.indexOf(left.module) - OS_MODULES.indexOf(right.module),
+  )[0]!;
+}
+
+function assertNotLegacyGateway(decision: PostLoginLandingDecision): PostLoginLandingDecision {
+  if (decision.kind === "redirect" && (decision.path === "/" || decision.path.startsWith("/?"))) {
+    return {
+      kind: "redirect",
+      path: "/unauthorized",
+      reason: "blocked-legacy-gateway",
+    };
+  }
+  return decision;
 }
 
 export function pickBestLoginRole(
@@ -131,6 +177,7 @@ export function destinationForModuleRole(
 function isAuthorizedNextForGsa(nextPath: string): boolean {
   const pathname = nextPath.split("?")[0] ?? nextPath;
   if (isGlobalSuperAdminPath(pathname)) return true;
+  if (isVendorAppPath(pathname)) return true;
   return moduleFromPathname(pathname) != null;
 }
 
@@ -140,6 +187,7 @@ function isAuthorizedNextForModules(
 ): boolean {
   const pathname = nextPath.split("?")[0] ?? nextPath;
   if (isGlobalSuperAdminPath(pathname)) return false;
+  if (isVendorAppPath(pathname)) return false;
   const moduleCode = moduleFromPathname(pathname);
   return Boolean(moduleCode && authorizedModules.includes(moduleCode));
 }

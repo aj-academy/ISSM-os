@@ -103,8 +103,7 @@ export default async function AdmissionsFeeDiscussionPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Fee Discussion"
-        pageSubtitle="Track student fee discussions and pending actions."
+        pageTitle="Fee Discussion"
       />
 
       <AdmissionsFeeDiscussionWorkspace

@@ -23,15 +23,15 @@ const ROUTE_CHROME: Array<{
   },
   {
     match: /^\/admissions\/leads(\/|$)/,
-    chrome: { pageTitle: "Leads", pageSubtitle: "Counsellor CRM", sidebarCurrent: "leads" },
+    chrome: { pageTitle: "Leads", sidebarCurrent: "leads" },
   },
   {
     match: /^\/admissions\/work(\/|$)/,
-    chrome: { pageTitle: "My Work", pageSubtitle: "Follow-ups & tasks", sidebarCurrent: "work" },
+    chrome: { pageTitle: "My Work", sidebarCurrent: "work" },
   },
   {
     match: /^\/admissions\/calls(\/|$)/,
-    chrome: { pageTitle: "Calls", pageSubtitle: "Call activity", sidebarCurrent: "calls" },
+    chrome: { pageTitle: "Calls", sidebarCurrent: "calls" },
   },
   {
     match: /^\/admissions\/whatsapp(\/|$)/,
@@ -46,7 +46,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/applications(\/|$)/,
     chrome: {
       pageTitle: "Applications",
-      pageSubtitle: "Application pipeline",
       sidebarCurrent: "applications",
     },
   },
@@ -54,7 +53,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/applicants(\/|$)/,
     chrome: {
       pageTitle: "Applicant",
-      pageSubtitle: "Applicant profile",
       sidebarCurrent: "applications",
     },
   },
@@ -62,7 +60,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/queues\/documents/,
     chrome: {
       pageTitle: "Documents",
-      pageSubtitle: "Document review queue",
       sidebarCurrent: "documents-queue",
     },
   },
@@ -70,7 +67,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/queues\/eligibility/,
     chrome: {
       pageTitle: "Eligibility",
-      pageSubtitle: "Eligibility review queue",
       sidebarCurrent: "eligibility-queue",
     },
   },
@@ -78,7 +74,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/assessments(\/|$)/,
     chrome: {
       pageTitle: "Assessments",
-      pageSubtitle: "Assessment Center",
       sidebarCurrent: "assessment-center",
     },
   },
@@ -86,7 +81,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/queues\/assessments/,
     chrome: {
       pageTitle: "Assessments",
-      pageSubtitle: "Assessment queue",
       sidebarCurrent: "assessment-queue",
     },
   },
@@ -94,7 +88,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/interviews(\/|$)/,
     chrome: {
       pageTitle: "Interviews",
-      pageSubtitle: "Interview schedule",
       sidebarCurrent: "interviews",
     },
   },
@@ -102,7 +95,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/counselling(\/|$)/,
     chrome: {
       pageTitle: "Counselling",
-      pageSubtitle: "Manage student counselling sessions and follow-ups.",
       sidebarCurrent: "counselling",
     },
   },
@@ -110,7 +102,6 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/fees(\/|$)/,
     chrome: {
       pageTitle: "Fee Discussion",
-      pageSubtitle: "Track student fee discussions and pending actions.",
       sidebarCurrent: "fees",
     },
   },
@@ -118,55 +109,51 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/selected(\/|$)/,
     chrome: {
       pageTitle: "Selected Students",
-      pageSubtitle: "Track selected applicants awaiting admission confirmation.",
       sidebarCurrent: "selected",
     },
   },
   {
     match: /^\/admissions\/offers(\/|$)/,
-    chrome: { pageTitle: "Offers", pageSubtitle: "Offer management", sidebarCurrent: "offers" },
+    chrome: { pageTitle: "Offers", sidebarCurrent: "offers" },
   },
   {
     match: /^\/admissions\/confirmed(\/|$)/,
     chrome: {
       pageTitle: "Confirmed",
-      pageSubtitle: "Admissions & handover",
       sidebarCurrent: "confirmed",
     },
   },
   {
     match: /^\/admissions\/team(\/|$)/,
-    chrome: { pageTitle: "Team", pageSubtitle: "Staff & access", sidebarCurrent: "team" },
+    chrome: { pageTitle: "Team", sidebarCurrent: "team" },
   },
   {
     match: /^\/admissions\/settings(\/|$)/,
-    chrome: { pageTitle: "Settings", pageSubtitle: "Admissions setup", sidebarCurrent: "settings" },
+    chrome: { pageTitle: "Settings", sidebarCurrent: "settings" },
   },
   {
     match: /^\/admissions\/admin(\/|$)/,
-    chrome: { pageTitle: "Admin", pageSubtitle: "Admissions admin hub", sidebarCurrent: "admin" },
+    chrome: { pageTitle: "Admin", sidebarCurrent: "admin" },
   },
   {
     match: /^\/admissions\/reports(\/|$)/,
-    chrome: { pageTitle: "Reports", pageSubtitle: "Admissions analytics", sidebarCurrent: "reports" },
+    chrome: { pageTitle: "Reports", sidebarCurrent: "reports" },
   },
   {
     match: /^\/admissions\/integrations(\/|$)/,
     chrome: {
       pageTitle: "Integrations",
-      pageSubtitle: "Lead intake channels",
       sidebarCurrent: "integrations",
     },
   },
   {
     match: /^\/admissions\/imports(\/|$)/,
-    chrome: { pageTitle: "Imports", pageSubtitle: "Bulk lead import", sidebarCurrent: "imports" },
+    chrome: { pageTitle: "Imports", sidebarCurrent: "imports" },
   },
   {
     match: /^\/admissions\/automation(\/|$)/,
     chrome: {
       pageTitle: "Automation",
-      pageSubtitle: "Rules & communications",
       sidebarCurrent: "automation",
     },
   },

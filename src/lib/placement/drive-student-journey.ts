@@ -608,14 +608,106 @@ export function deriveDriveAttention(
 }
 
 export function paginateDriveStudents<T>(rows: T[], page: number, pageSize = DRIVE_STUDENT_PAGE_SIZE) {
+  const safeSize = Number.isFinite(pageSize) && pageSize > 0 ? Math.floor(pageSize) : DRIVE_STUDENT_PAGE_SIZE;
   const safePage = Number.isFinite(page) && page > 0 ? Math.floor(page) : 1;
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(rows.length / safeSize));
   const current = Math.min(safePage, pageCount);
-  const start = (current - 1) * pageSize;
+  const start = (current - 1) * safeSize;
   return {
-    items: rows.slice(start, start + pageSize),
+    items: rows.slice(start, start + safeSize),
     total: rows.length,
     page: current,
     pageCount,
+    pageSize: safeSize,
   };
+}
+
+export type DriveRosterProfile = {
+  campus: string | null;
+  year: string | null;
+  specialization: string | null;
+};
+
+function driveRosterSortText(
+  row: PlacementStudentJourneyRow,
+  profile: DriveRosterProfile | undefined,
+  programme: string | undefined,
+  key: string,
+) {
+  switch (key) {
+    case "campus":
+      return profile?.campus ?? "";
+    case "year":
+      return profile?.year ?? "";
+    case "specialization":
+      return profile?.specialization || programme || "";
+    case "participation":
+      return driveRosterStatus(row);
+    case "attendance":
+      return row.attendance === "NONE" ? "" : row.attendance;
+    case "final_selection":
+      return row.final_selection === "NONE" ? "" : row.final_selection;
+    default:
+      return row.full_name;
+  }
+}
+
+/**
+ * Filter, then sort, then page the complete drive roster.
+ * Campus and specialization apply before the window so a page is never a
+ * filtered slice of an already truncated page. Equal sort keys keep id order.
+ */
+export function prepareDriveStudentRosterPage(
+  rows: readonly PlacementStudentJourneyRow[],
+  input: {
+    profiles: ReadonlyMap<string, DriveRosterProfile>;
+    programmes?: Record<string, string>;
+    filter: DriveStudentFilter;
+    search: string;
+    campus: string;
+    specialization: string;
+    sortKey: string;
+    sortDirection: "asc" | "desc";
+    page: number;
+    pageSize: number;
+  },
+) {
+  const term = input.search.trim().toLowerCase();
+  const programmes = input.programmes ?? {};
+  const matched = rows.filter((row) => {
+    if (!matchesDriveStudentFilter(row, input.filter)) return false;
+    const profile = input.profiles.get(row.student_id);
+    if (input.campus === "NOT_SET") {
+      if (profile?.campus) return false;
+    } else if (input.campus && profile?.campus !== input.campus) {
+      return false;
+    }
+    const specialization = profile?.specialization || programmes[row.student_id] || "";
+    if (input.specialization && specialization !== input.specialization) return false;
+    if (!term) return true;
+    return (
+      row.full_name.toLowerCase().includes(term) ||
+      row.register_number.toLowerCase().includes(term)
+    );
+  });
+  const direction = input.sortDirection === "desc" ? -1 : 1;
+  matched.sort((left, right) => {
+    const leftText = driveRosterSortText(
+      left,
+      input.profiles.get(left.student_id),
+      programmes[left.student_id],
+      input.sortKey,
+    );
+    const rightText = driveRosterSortText(
+      right,
+      input.profiles.get(right.student_id),
+      programmes[right.student_id],
+      input.sortKey,
+    );
+    const primary = leftText.localeCompare(rightText, "en", { sensitivity: "base", numeric: true });
+    if (primary !== 0) return primary * direction;
+    if (left.student_id === right.student_id) return 0;
+    return left.student_id < right.student_id ? -1 : 1;
+  });
+  return paginateDriveStudents(matched, input.page, input.pageSize);
 }

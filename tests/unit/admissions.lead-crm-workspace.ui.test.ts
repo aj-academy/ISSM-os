@@ -29,7 +29,7 @@ describe("admissions lead CRM workspace UI contract", () => {
   });
 
   it("opens forms from modal CTAs instead of permanent forms", () => {
-    for (const cta of ["Add Follow-up", "Log Call", "Log Call Outcome", "Create Task", "Add Note"]) {
+    for (const cta of ["Add Follow-up", "Log Call", "Record Call Outcome", "Create Task", "Add Note"]) {
       expect(workspace).toContain(cta);
     }
     expect(workspace).toContain("AdmissionsModal");
@@ -55,12 +55,14 @@ describe("admissions lead CRM workspace UI contract", () => {
     expect(workspace).toContain("admissionsTelHref");
     expect(workspace).toContain("mailto:");
     expect(workspace).toContain("Open Email");
-    expect(workspace).toContain("Open WhatsApp");
-    expect(workspace).toContain("fixed inset-x-0 bottom-0");
+    expect(workspace).toContain("WhatsApp");
+    expect(workspace).toContain("issm-adm-lead-sticky-actions");
     expect(workspace).toContain("lg:hidden");
     expect(workspace).toContain("Not Applied");
     expect(workspace).toContain("Admission Outcome");
     expect(workspace).toContain("Not Confirmed");
+    expect(workspace).toContain("LeadAdmissionJourneyPreview");
+    expect(workspace).toContain("LeadCommunicationComposerShell");
   });
 
   it("reuses the merged timeline aggregation with filters and load-more paging", () => {

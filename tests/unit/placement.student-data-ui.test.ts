@@ -48,8 +48,11 @@ describe("placement student data experience", () => {
     expect(workspace).toContain("Search Existing Student");
     expect(workspace).toContain("More Filters");
     expect(workspace).toContain("Manage Mentors");
-    expect(workspace).toContain("Assign House");
-    expect(workspace).toContain("Assign Mentor");
+    expect(workspace).toContain("Export Selected");
+    expect(workspace).toContain("Delete Selected");
+    expect(workspace).not.toContain("Assign Campus");
+    expect(workspace).not.toContain("Assign House");
+    expect(workspace).not.toContain("Assign Mentor");
     expect(workspace).toContain('className="sr-only"');
     for (const term of [
       "student_profiles",
@@ -61,6 +64,17 @@ describe("placement student data experience", () => {
     ]) {
       expect(workspace.toLowerCase()).not.toContain(term.toLowerCase());
     }
+  });
+
+  it("renders every Student Data table through IssmDataTable inside the placements directory", () => {
+    expect(workspace).toContain('from "@/components/datatable/issm-data-table"');
+    expect(workspace).not.toContain("PlacementTable");
+    expect((workspace.match(/<IssmDataTable/g) ?? []).length).toBe(3);
+    expect((workspace.match(/className="issm-placements-directory"/g) ?? []).length).toBe(3);
+    expect(workspace).toContain('tableId="placement-student-data"');
+    expect(workspace).toContain('tableId="placement-mentors"');
+    expect(workspace).toContain('tableId="placement-student-import-preview"');
+    expect(workspace).toContain("defaultPageSize={PAGE_SIZE}");
   });
 
   it("persists unmatched uploads without writing academic students", () => {

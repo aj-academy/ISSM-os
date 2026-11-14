@@ -1,13 +1,12 @@
+"use client";
+
+import { useMemo } from "react";
 import Link from "next/link";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { PlacementDriveStatusBadge } from "@/components/placement/placement-status-badge";
 import { PlacementSummaryStats } from "@/components/placement/placement-ui";
-import {
-  PlacementTable,
-  PLACEMENT_TD,
-  PLACEMENT_TH,
-  PLACEMENT_TR_BODY,
-  PLACEMENT_TR_HEAD,
-} from "@/components/placement/placement-table";
+import { PLACEMENT_TD } from "@/components/placement/placement-table";
 import type { PlacementCompanyReportRow } from "@/lib/placement/reports-types";
 import type { PlacementCompany, PlacementDrive } from "@/types/placement";
 
@@ -36,6 +35,10 @@ export function CompanyProfile({
           <h2 className="text-xl font-semibold text-[var(--issm-navy)]">{company.company_name}</h2>
           <dl className="mt-3 space-y-1 text-sm">
             <div>
+              <dt className="text-[var(--issm-muted)]">Company ID</dt>
+              <dd className="font-medium">{text(company.company_code)}</dd>
+            </div>
+            <div>
               <dt className="text-[var(--issm-muted)]">Industry</dt>
               <dd>{text(company.industry)}</dd>
             </div>
@@ -44,16 +47,20 @@ export function CompanyProfile({
               <dd>{text(company.website)}</dd>
             </div>
             <div>
+              <dt className="text-[var(--issm-muted)]">Company address</dt>
+              <dd className="whitespace-pre-wrap">{text(company.company_address)}</dd>
+            </div>
+            <div>
               <dt className="text-[var(--issm-muted)]">Status</dt>
               <dd>{company.status === "ACTIVE" ? "Active" : "Inactive"}</dd>
             </div>
           </dl>
         </div>
         <div>
-          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Contact</h2>
+          <h2 className="text-sm font-semibold text-[var(--issm-navy)]">HR / Contact</h2>
           <dl className="mt-2 space-y-1 text-sm">
             <div>
-              <dt className="text-[var(--issm-muted)]">Contact person</dt>
+              <dt className="text-[var(--issm-muted)]">HR / Contact person name</dt>
               <dd>{text(company.contact_person_name)}</dd>
             </div>
             <div>
@@ -65,7 +72,7 @@ export function CompanyProfile({
               <dd>{text(company.contact_person_email)}</dd>
             </div>
             <div>
-              <dt className="text-[var(--issm-muted)]">Mobile</dt>
+              <dt className="text-[var(--issm-muted)]">Contact phone number</dt>
               <dd>{text(company.contact_person_mobile)}</dd>
             </div>
           </dl>
@@ -88,8 +95,18 @@ export function CompanyProfile({
         />
       ) : null}
 
-      <DriveList title="Current requirements" rows={upcoming} drivesBasePath={drivesBasePath} />
-      <DriveList title="Past drives" rows={past} drivesBasePath={drivesBasePath} />
+      <DriveList
+        title="Current requirements"
+        rows={upcoming}
+        drivesBasePath={drivesBasePath}
+        tableId="placement-company-current-drives"
+      />
+      <DriveList
+        title="Past drives"
+        rows={past}
+        drivesBasePath={drivesBasePath}
+        tableId="placement-company-past-drives"
+      />
     </div>
   );
 }
@@ -98,45 +115,57 @@ function DriveList({
   title,
   rows,
   drivesBasePath,
+  tableId,
 }: {
   title: string;
   rows: PlacementDrive[];
   drivesBasePath: string;
+  tableId: string;
 }) {
+  const columns = useMemo<IssmDataTableColumn<PlacementDrive>[]>(
+    () => [
+      {
+        key: "job_role",
+        label: "Role",
+        getValue: (drive) => drive.job_role || drive.title,
+      },
+      {
+        key: "job_location",
+        label: "Location",
+        getValue: (drive) => drive.job_location ?? "",
+      },
+      { key: "status", label: "Status", getValue: (drive) => drive.status },
+    ],
+    [],
+  );
+
   return (
-    <section className="space-y-2">
+    <section className="issm-placements-directory space-y-2">
       <h2 className="text-base font-semibold text-[var(--issm-navy)]">{title}</h2>
-      {rows.length === 0 ? (
-        <p className="text-sm text-[var(--issm-muted)]">None</p>
-      ) : (
-        <PlacementTable minWidth={720}>
-          <thead>
-            <tr className={PLACEMENT_TR_HEAD}>
-              <th className={PLACEMENT_TH}>Role</th>
-              <th className={PLACEMENT_TH}>Location</th>
-              <th className={PLACEMENT_TH}>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((drive) => (
-              <tr key={drive.id} className={PLACEMENT_TR_BODY}>
-                <td className={PLACEMENT_TD}>
-                  <Link
-                    href={`${drivesBasePath}/${drive.id}`}
-                    className="font-medium text-[var(--issm-navy)] underline-offset-4 hover:underline"
-                  >
-                    {drive.job_role || drive.title}
-                  </Link>
-                </td>
-                <td className={PLACEMENT_TD}>{drive.job_location}</td>
-                <td className={PLACEMENT_TD}>
-                  <PlacementDriveStatusBadge status={drive.status} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </PlacementTable>
-      )}
+      <IssmDataTable
+        tableId={tableId}
+        rows={rows}
+        columns={columns}
+        getRowKey={(drive) => drive.id}
+        emptyMessage="None"
+        tableClassName="min-w-[720px]"
+        renderRow={(drive) => (
+          <>
+            <td className={PLACEMENT_TD}>
+              <Link
+                href={`${drivesBasePath}/${drive.id}`}
+                className="font-medium text-[var(--issm-navy)] underline-offset-4 hover:underline"
+              >
+                {drive.job_role || drive.title}
+              </Link>
+            </td>
+            <td className={PLACEMENT_TD}>{drive.job_location}</td>
+            <td className={PLACEMENT_TD}>
+              <PlacementDriveStatusBadge status={drive.status} />
+            </td>
+          </>
+        )}
+      />
     </section>
   );
 }
