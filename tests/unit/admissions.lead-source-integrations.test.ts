@@ -69,17 +69,23 @@ describe("admissions common lead intake engine", () => {
   });
 
   it("integrates assignment modes without re-assigning duplicates", () => {
-    expect(intake).toContain("ROUND_ROBIN");
-    expect(intake).toContain("LOAD_BALANCED");
-    expect(intake).toContain("PROGRAMME_BASED");
-    expect(intake).toContain("admissions_next_round_robin_assignee_intake");
+    // Assignment modes resolve inside the institution-scoped SECURITY DEFINER RPC
+    // (not via direct service_role SELECTs in lead-intake.ts).
+    expect(intake).toContain('rpc("admissions_resolve_intake_assignee"');
+    expect(intake).toContain("admissions_intake_assign_lead_once");
+    const resolveSql = read(
+      "supabase/migrations/20261112160000_admissions_intake_assignment_crm_timeline_rpcs.sql",
+    );
+    expect(resolveSql).toContain("ROUND_ROBIN");
+    expect(resolveSql).toContain("LOAD_BALANCED");
+    expect(resolveSql).toContain("PROGRAMME_BASED");
+    expect(resolveSql).toContain("admissions_next_round_robin_assignee_intake");
     // Duplicate CRM branch returns before the create/assign try block.
     const dupIdx = intake.lastIndexOf('result: "DUPLICATE"');
     const createIdx = intake.indexOf("admissions_intake_resolve_and_create_lead");
     expect(dupIdx).toBeGreaterThan(-1);
     expect(createIdx).toBeGreaterThan(-1);
     expect(intake).toContain("assignCreatedLead");
-    expect(intake).toContain("admissions_intake_assign_lead_once");
   });
 });
 
