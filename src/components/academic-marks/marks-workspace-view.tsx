@@ -7,6 +7,7 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
+import { useDirtyNavigationGuard } from "@/components/drafts/use-dirty-navigation-guard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -77,11 +78,13 @@ export function MarksWorkspaceView({
   const toast = useAcademicToast();
   const basePath = marksBasePathForRole(role);
   const [rows, setRows] = useState(() => toDraftRows(roster));
+  const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [correctionReason, setCorrectionReason] = useState("");
   const [reviewNote, setReviewNote] = useState("");
   const [pending, startTransition] = useTransition();
+  useDirtyNavigationGuard(dirty && canSaveMarksDraft(assessment.marksStatus));
 
   const display = marksListDisplayStatus(assessment.marksStatus);
   const editable = canSaveMarksDraft(assessment.marksStatus);
@@ -111,6 +114,7 @@ export function MarksWorkspaceView({
   }, [rows, assessment.maximumMarks]);
 
   function updateRow(studentProfileId: string, patch: Partial<DraftRow>) {
+    setDirty(true);
     setRows((prev) =>
       prev.map((row) => {
         if (row.studentProfileId !== studentProfileId) return row;
@@ -172,6 +176,7 @@ export function MarksWorkspaceView({
           remarks: row.remarks.trim() || null,
         })),
       });
+      if (result.ok) setDirty(false);
       return result.ok ? { ok: true } : { ok: false, message: result.message };
     });
   }

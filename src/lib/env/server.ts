@@ -41,6 +41,11 @@ const serverEnvSchema = z.object({
    * Does not enable backup execution by itself.
    */
   ISSM_DR_CENTER_ENABLED: z.string().optional().default(""),
+  /**
+   * Platform form-draft recovery store. Default off until migration is approved
+   * and applied on the target database. Never enable on Production without review.
+   */
+  ISSM_FORM_DRAFTS_ENABLED: z.string().optional().default(""),
 });
 
 export type EmailProviderKind = "resend" | "smtp";
@@ -67,6 +72,7 @@ export function getServerEnv() {
       ISSM_DOCUMENT_RECOVERY_DATABASE_URL: process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
       ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,
       ISSM_DR_CENTER_ENABLED: process.env.ISSM_DR_CENTER_ENABLED,
+      ISSM_FORM_DRAFTS_ENABLED: process.env.ISSM_FORM_DRAFTS_ENABLED,
     }),
   };
 }

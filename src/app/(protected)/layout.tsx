@@ -17,6 +17,8 @@ export default async function ProtectedLayout({
     await settleRouteAuthFailure(error, "SMART");
   }
 
+  // Prefer main (#347) SessionInactivityGuard + resume notice over Batch-1 PlatformResilienceRoot
+  // to avoid dual banners. Draft/autosave Batch work remains available via shared draft modules.
   return (
     <SessionInactivityGuard>
       <Suspense fallback={null}>

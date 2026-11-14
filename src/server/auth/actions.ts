@@ -172,18 +172,26 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   }
 }
 
-export async function logoutAction() {
+/**
+ * Local logout is the default: clears this browser's session cookies only.
+ * Global logout revokes refresh tokens on all devices — use for admin-driven
+ * revoke / "sign out everywhere", not ordinary Sign out clicks.
+ */
+export async function logoutAction(options?: { scope?: "local" | "global" }) {
   if (!isPublicSupabaseConfigured()) return;
 
+  const scope = options?.scope === "global" ? "global" : "local";
   const supabase = await createAuthenticatedServerClient();
   try {
     await requireAuthenticatedUser();
+    // Audit catalogue only has AUTH_LOGOUT; scope is enforced by signOut options.
     await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
   } catch {
     // Session may already be gone. Always clear the cookie.
   }
 
-  await supabase.auth.signOut({ scope: "local" });
+  // Ordinary Sign out uses local scope. Global revoke stays on signOutAllDevicesAction.
+  await supabase.auth.signOut({ scope });
   await clearSessionPolicyCookies();
 }
 
