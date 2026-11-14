@@ -156,10 +156,14 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     (moduleRoleRows as UserModuleRoleRow[] | null) ?? [],
   );
   const globalRoles = extractRoleCodes((roleRows as UserRoleRow[] | null) ?? []);
+  const roles = mergeSessionRoles(globalRoles, moduleRoles);
+
+  const { enforceSessionPolicy } = await import("@/server/auth/enforce-session-policy");
+  await enforceSessionPolicy(isGlobalSuperAdminRole(roles));
 
   return {
     user: appUser as AppUser,
-    roles: mergeSessionRoles(globalRoles, moduleRoles),
+    roles,
     moduleRoles,
   };
 });

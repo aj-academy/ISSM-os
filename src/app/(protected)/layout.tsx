@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { SessionInactivityGuard } from "@/components/auth/session-inactivity-guard";
+import { SessionResumeNotice } from "@/components/auth/session-resume-notice";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 
@@ -15,5 +17,12 @@ export default async function ProtectedLayout({
     await settleRouteAuthFailure(error, "SMART");
   }
 
-  return <SessionInactivityGuard>{children}</SessionInactivityGuard>;
+  return (
+    <SessionInactivityGuard>
+      <Suspense fallback={null}>
+        <SessionResumeNotice />
+      </Suspense>
+      {children}
+    </SessionInactivityGuard>
+  );
 }

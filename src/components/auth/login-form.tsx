@@ -7,6 +7,7 @@ import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OsModule } from "@/lib/modules/catalog";
+import { safeReturnPath } from "@/lib/modules/paths";
 
 const initialState: ActionResult | null = null;
 
@@ -20,11 +21,7 @@ export function LoginForm({ module }: { module: LoginModule }) {
     initialState,
   );
 
-  const requestedNext = searchParams.get("next") ?? "";
-  const next =
-    requestedNext.startsWith("/") && !requestedNext.startsWith("//") && !requestedNext.includes("\\")
-      ? requestedNext
-      : "";
+  const next = safeReturnPath(searchParams.get("next"));
 
   const forgotHref =
     module === "GLOBAL" || module === "SMART"

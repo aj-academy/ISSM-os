@@ -17,6 +17,17 @@ import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  clearSessionPolicyCookies,
+  stampSessionPolicyStart,
+  touchSessionPolicyActivity,
+  ensureSessionPolicyTimestamps,
+} from "@/server/auth/session-policy-cookies";
+import {
+  evaluateSessionPolicy,
+  isSessionPolicyEnabled,
+} from "@/lib/auth/session-policy";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import { parseOsModule, type OsModule } from "@/lib/modules/catalog";
 
 export type ActionResult =
@@ -113,6 +124,9 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
   }
 
   try {
+    // Stamp before requireAuthenticatedUser so leftover absolute cookies from a
+    // prior device-local session cannot fail a fresh password login.
+    await stampSessionPolicyStart();
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
@@ -126,6 +140,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
 
     if (decision.kind === "deny") {
       await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
       return safeModuleAccessFailure();
     }
 
@@ -136,6 +151,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       throw error;
     }
     await supabase.auth.signOut({ scope: "local" });
+    await clearSessionPolicyCookies();
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }
@@ -161,6 +177,7 @@ export async function logoutAction() {
   }
 
   await supabase.auth.signOut({ scope: "local" });
+  await clearSessionPolicyCookies();
 }
 
 /** Deliberate security action. Ordinary Sign out must not call this. */
@@ -176,15 +193,128 @@ export async function signOutAllDevicesAction() {
   }
 
   await supabase.auth.signOut({ scope: "global" });
+  await clearSessionPolicyCookies();
 }
 
-/** Idle-guard Continue Session: confirm this request still has a valid user. */
-export async function continueSessionAction(): Promise<{ ok: boolean }> {
+export type SessionPolicySnapshot = {
+  ok: boolean;
+  enabled: boolean;
+  kind: "active" | "warning" | "expired" | "disabled";
+  warningKind?: "idle" | "absolute";
+  remainingMs?: number;
+  absoluteExpiresAt?: number;
+  idleExpiresAt?: number;
+  canContinueIdle?: boolean;
+};
+
+/** Idle Continue Session: validates the user and resets idle only. */
+export async function continueSessionAction(): Promise<{
+  ok: boolean;
+  absoluteExpiresAt?: number;
+  idleExpiresAt?: number;
+}> {
   if (!isPublicSupabaseConfigured()) {
     return { ok: false };
   }
   try {
+    const session = await requireAuthenticatedUser();
+    if (isSessionPolicyEnabled()) {
+      const now = Date.now();
+      const stamps = await ensureSessionPolicyTimestamps(now);
+      const decision = evaluateSessionPolicy({
+        startedAt: stamps.startedAt!,
+        lastActivityAt: stamps.lastActivityAt ?? stamps.startedAt!,
+        isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
+        now,
+      });
+      if (decision.kind === "expired" && decision.reason === "absolute") {
+        return {
+          ok: false,
+          absoluteExpiresAt: decision.absoluteExpiresAt,
+          idleExpiresAt: decision.idleExpiresAt,
+        };
+      }
+      await touchSessionPolicyActivity(now);
+      const refreshed = evaluateSessionPolicy({
+        startedAt: stamps.startedAt!,
+        lastActivityAt: now,
+        isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
+        now,
+      });
+      return {
+        ok: true,
+        absoluteExpiresAt: refreshed.absoluteExpiresAt,
+        idleExpiresAt: refreshed.idleExpiresAt,
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Client warning UI reads deadlines from httpOnly stamps + live roles. */
+export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySnapshot> {
+  if (!isSessionPolicyEnabled()) {
+    return { ok: true, enabled: false, kind: "disabled" };
+  }
+  if (!isPublicSupabaseConfigured()) {
+    return { ok: false, enabled: true, kind: "expired" };
+  }
+  try {
+    const session = await requireAuthenticatedUser();
+    const now = Date.now();
+    const stamps = await ensureSessionPolicyTimestamps(now);
+    const decision = evaluateSessionPolicy({
+      startedAt: stamps.startedAt!,
+      lastActivityAt: stamps.lastActivityAt ?? stamps.startedAt!,
+      isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
+      now,
+    });
+    if (decision.kind === "expired") {
+      return {
+        ok: false,
+        enabled: true,
+        kind: "expired",
+        warningKind: decision.reason,
+        absoluteExpiresAt: decision.absoluteExpiresAt,
+        idleExpiresAt: decision.idleExpiresAt,
+        canContinueIdle: false,
+      };
+    }
+    if (decision.kind === "warning") {
+      return {
+        ok: true,
+        enabled: true,
+        kind: "warning",
+        warningKind: decision.warningKind,
+        remainingMs: decision.remainingMs,
+        absoluteExpiresAt: decision.absoluteExpiresAt,
+        idleExpiresAt: decision.idleExpiresAt,
+        canContinueIdle: decision.warningKind === "idle",
+      };
+    }
+    return {
+      ok: true,
+      enabled: true,
+      kind: "active",
+      absoluteExpiresAt: decision.absoluteExpiresAt,
+      idleExpiresAt: decision.idleExpiresAt,
+      canContinueIdle: true,
+    };
+  } catch {
+    return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+  }
+}
+
+/** Throttled genuine-activity heartbeat. Does not extend absolute lifetime. */
+export async function touchSessionActivityAction(): Promise<{ ok: boolean }> {
+  if (!isSessionPolicyEnabled() || !isPublicSupabaseConfigured()) {
+    return { ok: true };
+  }
+  try {
     await requireAuthenticatedUser();
+    await touchSessionPolicyActivity();
     return { ok: true };
   } catch {
     return { ok: false };

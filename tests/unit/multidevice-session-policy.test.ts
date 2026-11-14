@@ -85,4 +85,15 @@ describe("application sign-out scope", () => {
       "Invalid email or password.",
     );
   });
+
+  it("keeps absolute lifetime on login-stamped cookies and never restarts it on continue", () => {
+    expect(auth).toContain("stampSessionPolicyStart");
+    expect(auth).toContain("touchSessionPolicyActivity");
+    const continueSlice = auth.slice(auth.indexOf("export async function continueSessionAction"));
+    expect(continueSlice).toContain("touchSessionPolicyActivity");
+    expect(continueSlice).not.toContain("stampSessionPolicyStart");
+    expect(read("src/server/auth/session-policy-cookies.ts")).toContain(
+      "Must not be called on JWT refresh",
+    );
+  });
 });

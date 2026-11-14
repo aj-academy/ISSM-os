@@ -92,6 +92,20 @@ test.describe("legacy login selector stays retired", () => {
     await assertNoLegacySelector(page);
   });
 
+  test("missing sessions preserve safe query context and strip secrets from next", async ({ page }) => {
+    await page.goto("/academics/admin/timetable?week=2026-11-13&token=secret-value", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page).toHaveURL(/\/academics\/login/, { timeout: 30_000 });
+    const next = new URL(page.url()).searchParams.get("next") ?? "";
+    expect(next).toContain("/academics/admin/timetable");
+    expect(next).toContain("week=2026-11-13");
+    expect(next).not.toContain("token=");
+    expect(next).not.toContain("secret-value");
+    await expect(page.locator("input[name='next']")).toHaveValue(next);
+    await assertNoLegacySelector(page);
+  });
+
   for (const width of [390, 1366] as const) {
     test(`error screens fit viewport ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });

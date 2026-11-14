@@ -122,7 +122,7 @@ describe("decidePostLoginLanding", () => {
     });
   });
 
-  it("CASE I — unauthorized deep link is ignored (falls through)", () => {
+  it("CASE I — unauthorized deep link falls back to the permitted workspace with notice", () => {
     const decision = decidePostLoginLanding({
       isGlobalSuperAdmin: false,
       authorizedModules: ["ACADEMICS"],
@@ -132,8 +132,8 @@ describe("decidePostLoginLanding", () => {
     });
     expect(decision).toEqual({
       kind: "redirect",
-      path: "/academics/student",
-      reason: "single-module",
+      path: "/academics/student?notice=resume-unavailable",
+      reason: "unauthorized-deep-link-fallback",
     });
   });
 

@@ -2,14 +2,18 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { vendorLoginAction } from "@/server/auth/vendor-actions";
 import type { ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { safeReturnPath } from "@/lib/modules/paths";
 
 const initialState: ActionResult | null = null;
 
 export function VendorLoginForm() {
+  const searchParams = useSearchParams();
+  const next = safeReturnPath(searchParams.get("next"));
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) => vendorLoginAction(formData),
     initialState,
@@ -17,6 +21,7 @@ export function VendorLoginForm() {
 
   return (
     <form action={formAction} className="text-left">
+      <input type="hidden" name="next" value={next} />
       <div className="issm-field">
         <label htmlFor="email">Email or username</label>
         <Input
