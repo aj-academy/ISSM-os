@@ -27,6 +27,15 @@ function safeAuthFailure(): ActionResult {
   return { ok: false, message: "Invalid email or password." };
 }
 
+function workspaceLoadFailure(): ActionResult {
+  const reference = crypto.randomUUID();
+  logger.error("Login post-auth setup failed", { reference });
+  return {
+    ok: false,
+    message: `Your workspace could not be loaded. This was not an invalid password. Reference ${reference}.`,
+  };
+}
+
 function safeModuleAccessFailure(): ActionResult {
   return {
     ok: false,
@@ -116,7 +125,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     });
 
     if (decision.kind === "deny") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       return safeModuleAccessFailure();
     }
 
@@ -126,7 +135,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }
@@ -136,10 +145,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
         message: "This account is not provisioned. Contact the administrator.",
       };
     }
-    logger.error("Login post-auth setup failed", {
-      code: error instanceof AppError ? error.code : "UNKNOWN",
-    });
-    return safeAuthFailure();
+    return workspaceLoadFailure();
   }
 }
 
@@ -154,7 +160,22 @@ export async function logoutAction() {
     // Session may already be gone. Always clear the cookie.
   }
 
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
+}
+
+/** Deliberate security action. Ordinary Sign out must not call this. */
+export async function signOutAllDevicesAction() {
+  if (!isPublicSupabaseConfigured()) return;
+
+  const supabase = await createAuthenticatedServerClient();
+  try {
+    await requireAuthenticatedUser();
+    await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
+  } catch {
+    // Session may already be gone. Still revoke refresh tokens when possible.
+  }
+
+  await supabase.auth.signOut({ scope: "global" });
 }
 
 export async function forgotPasswordAction(formData: FormData): Promise<ActionResult> {

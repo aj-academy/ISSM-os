@@ -1,3 +1,4 @@
+import { SessionInactivityGuard } from "@/components/auth/session-inactivity-guard";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 
@@ -14,5 +15,5 @@ export default async function ProtectedLayout({
     await settleRouteAuthFailure(error, "SMART");
   }
 
-  return children;
+  return <SessionInactivityGuard>{children}</SessionInactivityGuard>;
 }

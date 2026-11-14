@@ -21,7 +21,8 @@ describe("auth audit reliability", () => {
   it("records login and logout through the session RPC, not a privileged REST insert", () => {
     expect(auth).toContain('recordAuthAuditEvent(supabase, "AUTH_LOGIN")');
     expect(auth).toContain('recordAuthAuditEvent(supabase, "AUTH_LOGOUT")');
-    expect(auth).toContain("await supabase.auth.signOut()");
+    expect(auth).toContain('await supabase.auth.signOut({ scope: "local" })');
+    expect(auth).toContain('await supabase.auth.signOut({ scope: "global" })');
     expect(audit).toContain('rpc("record_auth_audit"');
     expect(audit).toContain("AUTH_LOGIN");
     expect(audit).toContain("AUTH_LOGOUT");
@@ -31,7 +32,7 @@ describe("auth audit reliability", () => {
     expect(audit).toContain("Failed to write auth audit log");
     expect(audit).not.toContain("throw new AppError");
     const logout = auth.slice(auth.indexOf("export async function logoutAction"));
-    expect(logout).toMatch(/catch \{[\s\S]*await supabase\.auth\.signOut\(\)/);
+    expect(logout).toMatch(/catch \{[\s\S]*await supabase\.auth\.signOut\(\{ scope: "local" \}\)/);
     expect(auth).toContain("await recordAuthAuditEvent(supabase, \"AUTH_LOGIN\")");
   });
 

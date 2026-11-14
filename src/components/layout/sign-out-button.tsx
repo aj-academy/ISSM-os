@@ -3,7 +3,7 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
-import { logoutAction } from "@/server/auth/actions";
+import { logoutAction, signOutAllDevicesAction } from "@/server/auth/actions";
 import { clearPwaStateAfterSignOut } from "@/components/pwa/clear-pwa-state";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -27,6 +27,27 @@ export function SignOutButton({
       } finally {
         router.replace("/login");
       }
+    });
+  }
+
+  function finishHere() {
+    startTransition(async () => {
+      try {
+        await clearPwaStateAfterSignOut();
+      } finally {
+        router.replace("/login");
+      }
+    });
+  }
+
+  function signOutAllDevices() {
+    const confirmed = window.confirm(
+      "Sign out of every device using this account? This device and the others will need to sign in again.",
+    );
+    if (!confirmed) return;
+    startTransition(async () => {
+      await signOutAllDevicesAction();
+      finishHere();
     });
   }
 
@@ -55,6 +76,18 @@ export function SignOutButton({
           onClick={signOut}
         >
           Sign out
+        </Button>
+      )}
+      {compact ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="mt-1 min-h-[36px] px-2 text-xs"
+          disabled={pending}
+          onClick={signOutAllDevices}
+        >
+          Sign out all devices
         </Button>
       )}
       {compact ? (

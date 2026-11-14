@@ -64,7 +64,7 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
   try {
     const session = await requireAuthenticatedUser();
     if (session.user.status !== "ACTIVE") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       return { ok: false, message: "Your account is not active." };
     }
 
@@ -74,18 +74,21 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     );
 
     if (access.kind === "NONE") {
-      await supabase.auth.signOut();
-      return safeAuthFailure();
+      await supabase.auth.signOut({ scope: "local" });
+      return {
+        ok: false,
+        message: "You do not have access to the vendor portal.",
+      };
     }
     if (access.kind === "SUSPENDED") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       return {
         ok: false,
         message: "This vendor account is suspended. Contact Admissions for help.",
       };
     }
     if (access.kind === "INACTIVE") {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       return {
         ok: false,
         message: "This vendor account is deactivated. Contact Admissions for help.",
@@ -98,14 +101,16 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     if (error instanceof AppError && error.code === "FORBIDDEN") {
-      return { ok: false, message: error.message };
+      return { ok: false, message: error.safeMessage };
     }
-    logger.error("Vendor login post-auth failed", {
-      message: error instanceof Error ? error.message : "unknown",
-    });
-    return safeAuthFailure();
+    const reference = crypto.randomUUID();
+    logger.error("Vendor login post-auth failed", { reference });
+    return {
+      ok: false,
+      message: `Your workspace could not be loaded. This was not an invalid password. Reference ${reference}.`,
+    };
   }
 }
 
@@ -153,7 +158,7 @@ export async function vendorLogoutAction(): Promise<void> {
   } catch {
     // ignore
   }
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/vendor/login");
 }
 
