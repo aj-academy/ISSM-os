@@ -163,7 +163,7 @@ PREVIEW_SSO: BLOCKED (Vercel Deployment Protection)
 QA_PREVIEW_ENV: Local VERIFIED QA; Preview host UNVERIFIED via CLI
 SECURITY_REGRESSION: NONE observed in code paths; live Preview isolation NOT RUN
 EXISTING_FUNCTIONALITY: PRESERVED (deferred accurate hydrate; no fake finals)
-LOCAL_COMMIT: see git tip after Phase 4C commit on this branch
+LOCAL_COMMIT: de353087 (Phase 4C); prior local 4B b9641f81 — branch ahead of origin by 2
 REMOTE_PUSH: NOT DONE (Preview env safety unverified)
 PR_INTEGRATION_PLAN: main → rebase #339 → #344 → #345 → replay 4B/4C; no auto-merge
 REMAINING_BLOCKERS: UX targets unmet; Preview SSO; #339 conflicts with main; unpushed tip; index approvals
