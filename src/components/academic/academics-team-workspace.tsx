@@ -80,10 +80,10 @@ export function AcademicsTeamWorkspace({
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Team / Staff Access</h1>
+            <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Staff Invitations</h1>
             <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-              Invite Faculty Coordinators and Faculty, then assign programme, academic year, semester
-              and section. Batch is applied automatically from the selected section.
+              Invite Academic Coordinators and Faculty by email, then assign programme, academic year,
+              semester and section. Batch is applied automatically from the selected section.
             </p>
           </div>
           <AcademicsStaffInviteWizard options={options} />
@@ -131,7 +131,7 @@ export function AcademicsTeamWorkspace({
                       label="Role"
                       value={roleFilter}
                       options={[
-                        { value: "FACULTY_COORDINATOR", label: "Faculty Coordinator" },
+                        { value: "FACULTY_COORDINATOR", label: ACADEMICS_STAFF_ROLE_LABELS.FACULTY_COORDINATOR },
                         { value: "FACULTY", label: "Faculty" },
                       ]}
                       onChange={(value) => {

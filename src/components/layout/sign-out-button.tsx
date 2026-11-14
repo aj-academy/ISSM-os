@@ -25,7 +25,7 @@ export function SignOutButton({
       try {
         await clearPwaStateAfterSignOut();
       } finally {
-        router.replace("/");
+        router.replace("/login");
       }
     });
   }

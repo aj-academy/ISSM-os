@@ -137,14 +137,13 @@ export function TeachingAssignmentsWorkspace({
   const typeOptions = [
     { value: "ALL", label: "All types" },
     { value: "SUBJECT", label: "Subject Faculty" },
-    { value: "CLASS_TEACHER", label: "Class Teacher" },
   ];
   const isCoordinator =
     basePath === "/academics/coordinator/mappings" ||
     basePath === "/academics/coordinator/scheduling";
   const pageDescription = canManageClassTeacher
-    ? "Manage Subject Faculty and Class Teacher assignments for your campus. One active class teacher is enforced per section."
-    : "Manage faculty assignments to subjects and classes within your assigned academic scope. Class Teacher assignment is Admin-only.";
+    ? "Manage Subject Faculty assignments for your campus. Historical Class Teacher records remain for attendance where already assigned."
+    : "Manage faculty assignments to subjects and classes within your assigned academic scope.";
 
   if (embedded) {
     return (

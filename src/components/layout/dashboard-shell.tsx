@@ -62,11 +62,18 @@ export async function DashboardShell({
   }
 
   let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
+  let campusView: CampusView | null = null;
   try {
     const session = await requireActiveUser();
-    modules = await listAuthorizedModules(session.user.id);
+    const [authorized, campus] = await Promise.all([
+      listAuthorizedModules(session.user.id).catch(() => [] as OsModule[]),
+      loadDashboardCampusView(roleLabel).catch(() => null),
+    ]);
+    modules = authorized;
+    campusView = campus;
   } catch {
     modules = [];
+    campusView = null;
   }
 
   const retentionEnabled = isRetentionGovernanceEnabled();
@@ -101,12 +108,6 @@ export async function DashboardShell({
       roleLabel === "Student");
   const opsChrome = academicAdminChrome || placementsOpsChrome;
   const hidePageTitle = suppressPageTitle ?? opsChrome;
-  let campusView: CampusView | null = null;
-  try {
-    campusView = await loadDashboardCampusView(roleLabel);
-  } catch {
-    campusView = null;
-  }
 
   return (
     <IssmAppShell

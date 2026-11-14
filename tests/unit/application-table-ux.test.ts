@@ -74,6 +74,11 @@ describe("application table UX standard", () => {
   it("converted academics desks use DataTablePagination", () => {
     for (const file of ACADEMICS_CONVERTED) {
       const src = read(file);
+      if (file.endsWith("documents-workspace.tsx")) {
+        expect(src, file).toContain("IssmDataTable");
+        expect(src, file).toContain("serverPage");
+        continue;
+      }
       expect(src, file).toContain("DataTablePagination");
     }
   });

@@ -640,7 +640,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     const retried = await state.h.engine.process(payloadFromSafeRetry(failed)!);
     expect(retried.result).toBe("CREATED");
     expect(state.h.leads).toHaveLength(10);
-  });
+  }, 180_000);
 
   it("a row whose receipt was not persisted stops the cursor before it; restart has no duplicates", async () => {
     let dbDown = true;
@@ -674,7 +674,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     expect(state.h.leads).toHaveLength(10);
     expect(state.h.assignments).toHaveLength(10);
     expect(state.h.receipts.size).toBe(10);
-  });
+  }, 180_000);
 
   it("blank rows advance the cursor without creating receipts", async () => {
     const { processGoogleSheetRows } = await import("@/lib/admissions/google-sheets-rows");

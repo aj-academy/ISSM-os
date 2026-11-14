@@ -41,6 +41,26 @@ export function civilTodayInTimeZone(timeZone: string): string | null {
   }
 }
 
+/** Wall-clock HH:mm in the institution timezone. */
+export function clockHmInTimeZone(timeZone: string, at: Date = new Date()): string | null {
+  const trimmed = timeZone.trim();
+  if (!trimmed) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: trimmed,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(at);
+    const hour = parts.find((part) => part.type === "hour")?.value;
+    const minute = parts.find((part) => part.type === "minute")?.value;
+    if (!hour || !minute) return null;
+    return `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+  } catch {
+    return null;
+  }
+}
+
 export function mondayOfCivilWeek(date: string): string {
   const weekday = isoWeekdayFromCivilDate(date);
   return addCivilDays(date, 1 - weekday);

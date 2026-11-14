@@ -31,9 +31,9 @@ export const academicsAdminNavLinks: NavLink[] = [
     group: "Academic Setup",
   },
   {
-    href: academicsPath("/academics/admin/scheduling"),
-    label: "Academic Scheduling",
-    key: "scheduling",
+    href: academicsPath("/academics/admin/timetable"),
+    label: "Timetable",
+    key: "timetable",
     icon: "CalendarDays",
     group: "Academic Setup",
   },
@@ -81,9 +81,9 @@ export const academicsAdminNavLinks: NavLink[] = [
   },
   {
     href: academicsPath("/academics/admin/scopes"),
-    label: "Team / Staff Access",
+    label: "Staff Invitations",
     key: "scopes",
-    icon: "Shield",
+    icon: "UserPlus",
     group: "Access",
   },
   {

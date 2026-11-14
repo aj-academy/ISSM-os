@@ -11,7 +11,7 @@ export default async function AdminMarksDetailPage({
 }: {
   params: Promise<{ assessmentId: string }>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const { assessmentId } = await params;
   const data = await loadMarksDetailPage(session, "ACADEMIC_ADMIN", assessmentId);
 

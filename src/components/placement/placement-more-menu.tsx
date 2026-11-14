@@ -156,7 +156,7 @@ export function PlacementMoreMenu({
               coords ? "" : "invisible",
             )}
             style={coords ? { top: coords.top, left: coords.left } : { top: 0, left: 0 }}
-            onClickCapture={(event) => {
+            onClick={(event) => {
               const target = event.target;
               if (!(target instanceof Element)) return;
               if (target.closest("button, a, [role='menuitem']")) apply("item-activate");

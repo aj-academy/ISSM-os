@@ -54,9 +54,11 @@ describe("placement drive workspace foundation (UI-1)", () => {
 
   it("gives Assessments and Selection Stages separate Link targets in the drive list actions", () => {
     const workspace = read("src/components/placement/drive-workspace.tsx");
-    expect(workspace).toContain(">Manage</Link>");
-    expect(workspace).toContain("${basePath}/${id}");
-    expect(workspace).toContain('href={`${basePath}/${id}`}');
+    expect(workspace).toContain("placementDriveManageHref");
+    expect(workspace).toContain('title="View / Manage"');
+    expect(workspace).toContain("registration_opens_at");
+    expect(workspace).toContain("Not set");
+    expect(workspace).toContain('title="Schedule"');
     expect(workspace).not.toMatch(
       /asChild>\s*<Link[^>]+assessments[\s\S]*?<Link[^>]+selection-stages/,
     );
@@ -77,7 +79,7 @@ describe("placement drive workspace foundation (UI-1)", () => {
     expect(overviewPage).not.toContain("STUDENT");
     expect(chrome).toContain('aria-label="Drive workspace"');
     expect(chrome).toContain("aria-current");
-    expect(chrome).toContain("Back to drives");
+    expect(chrome).toContain("Back to Drives");
     expect(overview).toContain("Operations");
     expect(overview).not.toMatch(/Interview/i);
   });

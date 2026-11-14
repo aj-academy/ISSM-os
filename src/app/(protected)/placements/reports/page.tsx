@@ -1,6 +1,5 @@
 import { ReportsWorkspace } from "@/components/placement/reports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { isAppError } from "@/lib/errors/app-error";
 import { PLACEMENTS_REPORTS } from "@/lib/placement/paths";
 import { applyPlacementReportPeriod } from "@/lib/placement/reports-period";
 import {
@@ -18,11 +17,8 @@ import type {
 import { civilTodayInTimeZone } from "@/lib/timetable/day-of-week";
 import { guardModuleRoleRoute } from "@/server/authz/guard-route";
 import {
-  listPlacementCompanyReport,
-  listPlacementDriveReport,
   listPlacementReportFilterOptions,
-  listPlacementStudentJourneyReport,
-  summarizePlacementReportPeriod,
+  loadPlacementReportsScreen,
 } from "@/server/services/placement/reports";
 import { institutionCivilToday } from "@/server/services/timetable/timezone";
 
@@ -58,38 +54,22 @@ export default async function PlacementsReportsPage({
   let filterOptions = EMPTY_FILTER_OPTIONS;
   let summary: PlacementReportPeriodSummary | null = null;
 
-  if (configured) {
-    const needsOptions = query.report !== "companies";
-    const optionsPromise = needsOptions
-      ? listPlacementReportFilterOptions().catch(() => EMPTY_FILTER_OPTIONS)
-      : Promise.resolve(EMPTY_FILTER_OPTIONS);
-
-    if (!query.dateError) {
-      try {
-        const filters = placementReportServiceInput(query);
-        if (query.report === "companies") {
-          const result = await listPlacementCompanyReport(filters);
-          companyRows = result.items;
-          total = result.total;
-        } else if (query.report === "drives") {
-          const result = await listPlacementDriveReport(filters);
-          driveRows = result.items;
-          total = result.total;
-        } else {
-          const result = await listPlacementStudentJourneyReport(filters);
-          studentRows = result.items;
-          total = result.total;
-        }
-      } catch (error) {
-        loadError = isAppError(error) ? error.safeMessage : "Placement report could not be loaded.";
-      }
-      try {
-        summary = await summarizePlacementReportPeriod(placementReportPeriodOnlyInput(query, "drives"));
-      } catch {
-        summary = null;
-      }
-    }
-    filterOptions = await optionsPromise;
+  if (configured && !query.dateError) {
+    const screen = await loadPlacementReportsScreen({
+      report: query.report,
+      listInput: placementReportServiceInput(query),
+      periodInput: placementReportPeriodOnlyInput(query, "drives"),
+      needsOptions: query.report !== "companies",
+    });
+    companyRows = screen.companyRows;
+    driveRows = screen.driveRows;
+    studentRows = screen.studentRows;
+    total = screen.total;
+    summary = screen.summary;
+    filterOptions = screen.filterOptions;
+    loadError = screen.loadError;
+  } else if (configured && query.report !== "companies") {
+    filterOptions = await listPlacementReportFilterOptions().catch(() => EMPTY_FILTER_OPTIONS);
   }
 
   return (

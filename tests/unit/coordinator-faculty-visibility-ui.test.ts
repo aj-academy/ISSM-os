@@ -44,7 +44,7 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
     expect(workspace).toContain(
       "Manage faculty assignments to subjects and classes within your assigned academic scope.",
     );
-    expect(workspace).toContain("Class Teacher assignment is Admin-only");
+    expect(workspace).toContain("View only — Class Teacher is managed by Academics Admin");
     expect(workspace).toContain('primaryActionLabel={isCoordinator ? "Assign Subject Faculty"');
     expect(workspace).toContain("View only — Class Teacher is managed by Academics Admin");
     expect(workspace).not.toContain("Admin replaces via Setup / Add");
@@ -56,11 +56,9 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
   });
 
   it("keeps Admin dual-mode Add Assignment wording available", () => {
-    expect(dialog).toContain("Add teaching assignment");
+    expect(dialog).toContain("Add Assignment");
     expect(dialog).toContain("Assign subject faculty");
-    expect(workspace).toContain(
-      "Manage Subject Faculty and Class Teacher assignments for your campus.",
-    );
+    expect(workspace).toContain("Manage Subject Faculty assignments for your campus.");
     expect(workspace).toContain("Replace via Add Assignment");
   });
 
@@ -71,7 +69,7 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
   });
 
   it("clarifies Coordinator timetable uses teaching-assignment linkage without new rules", () => {
-    expect(timetablePage).toContain("Compatibility redirect");
+    expect(timetablePage).toContain("TimetableManagerWorkspace");
     expect(schedulingView).toContain("TimetableManagerWorkspace");
     expect(schedulingView).toContain(
       "Schedule periods for the selected class using active subject-faculty assignments",

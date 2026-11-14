@@ -12,9 +12,16 @@ export function CompanyForm({
   result: PlacementCompanyActionResult | null;
 }) {
   const errors = result && !result.ok ? result.fieldErrors : undefined;
+  const companyId = defaults?.companyCode?.trim() ?? "";
 
   return (
     <div className="grid max-w-5xl grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+      {companyId ? (
+        <div className="md:col-span-2">
+          <p className="text-xs font-medium text-[var(--issm-muted)]">Company ID</p>
+          <p className="mt-1 text-sm font-semibold text-[var(--issm-navy)]">{companyId}</p>
+        </div>
+      ) : null}
       <TextField
         name="companyName"
         label="Company Name"
@@ -47,9 +54,20 @@ export function CompanyForm({
           ))}
         </select>
       </Field>
+      <div className="md:col-span-2">
+        <Field name="companyAddress" label="Company Address" error={errors?.companyAddress}>
+          <textarea
+            id="companyAddress"
+            name="companyAddress"
+            rows={2}
+            defaultValue={defaults?.companyAddress}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </Field>
+      </div>
       <TextField
         name="contactPersonName"
-        label="Contact Person"
+        label="HR / Contact Person Name"
         defaultValue={defaults?.contactPersonName}
         error={errors?.contactPersonName}
       />
@@ -68,7 +86,7 @@ export function CompanyForm({
       />
       <TextField
         name="contactPersonMobile"
-        label="Mobile / WhatsApp"
+        label="Contact Phone Number"
         defaultValue={defaults?.contactPersonMobile}
         error={errors?.contactPersonMobile}
       />

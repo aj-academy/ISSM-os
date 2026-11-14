@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronRight, Plus, Search, Upload } from "lucide-react";
+import { Check, ChevronRight, Copy, Mail, Phone, Plus, Search, Upload } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
   emptyQualificationInput,
   matchesQualificationFilter,
   placementCampusLabel,
+  placementContactDisplay,
   placementDisplayValue,
   placementHouseLabel,
   placementImportDetailLabel,
@@ -40,11 +41,14 @@ import {
   type PlacementStudentFieldKey,
   type QualificationFilter,
 } from "@/lib/placement/student-dataset";
+import { studentContactActions } from "@/lib/placement/company-contact";
+import {
+  PLACEMENT_STUDENT_DELETE_UNSUPPORTED,
+  placementStudentSelectionCsv,
+  placementStudentsForExport,
+} from "@/lib/placement/student-selection-export";
 import { parsePlacementSpreadsheet } from "@/lib/placement/student-spreadsheet";
 import {
-  assignPlacementStudentCampusAction,
-  assignPlacementStudentHouseAction,
-  assignPlacementStudentMentorAction,
   confirmPlacementStudentImportAction,
   createPlacementMentorAction,
   fetchPlacementStudentsFromAcademicsAction,
@@ -92,12 +96,84 @@ const STUDENT_COLUMNS: readonly IssmDataTableColumn<ConsolidatedStudent>[] = [
   { key: "house", label: "House", getValue: (student) => placementHouseLabel(student.house) },
   { key: "mentor", label: "Mentor", getValue: (student) => placementMentorLabel(student.mentorName) },
   {
+    key: "mobile",
+    label: "Mobile Number",
+    getValue: (student) => placementContactDisplay(student.mobile),
+  },
+  {
+    key: "email",
+    label: "Email Address",
+    getValue: (student) => placementContactDisplay(student.officialEmail),
+  },
+  {
     key: "ugPercentage",
     label: "UG Percentage",
     getValue: (student) => (student.ugPercentage == null ? "" : String(student.ugPercentage)),
   },
   { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
 ];
+
+async function copyContactValue(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    window.prompt(`Copy ${label}`, value);
+  }
+}
+
+function StudentContactActions({ student }: { student: ConsolidatedStudent }) {
+  const actions = studentContactActions({
+    email: student.officialEmail,
+    mobile: student.mobile,
+  });
+  const email = student.officialEmail?.trim() ?? "";
+  const mobile = student.mobile?.trim() ?? "";
+  if (!email && !mobile) {
+    return <p className="text-sm text-[var(--issm-muted)]">Contact details not provided.</p>;
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {mobile ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void copyContactValue(mobile, "mobile number")}
+        >
+          <Copy className="size-3.5" aria-hidden />
+          Copy phone
+        </Button>
+      ) : null}
+      {email ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void copyContactValue(email, "email address")}
+        >
+          <Copy className="size-3.5" aria-hidden />
+          Copy email
+        </Button>
+      ) : null}
+      {actions.phone ? (
+        <Button type="button" variant="outline" size="sm" asChild>
+          <a href={actions.phone.href} aria-label={actions.phone.label}>
+            <Phone className="size-3.5" aria-hidden />
+            Call
+          </a>
+        </Button>
+      ) : null}
+      {actions.email ? (
+        <Button type="button" variant="outline" size="sm" asChild>
+          <a href={actions.email.href} aria-label={actions.email.label}>
+            <Mail className="size-3.5" aria-hidden />
+            Email
+          </a>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 const MENTOR_COLUMNS: readonly IssmDataTableColumn<MentorOption>[] = [
   { key: "name", label: "Name", getValue: (mentor) => mentor.mentorName },
@@ -225,7 +301,6 @@ export function PlacementStudentDataWorkspace() {
   const [moreFilters, setMoreFilters] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
-  const [assigning, setAssigning] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -285,52 +360,37 @@ export function PlacementStudentDataWorkspace() {
     await refresh();
   }
 
-  async function onAssign(campus: "ALU" | "MUST") {
-    setPending(true);
-    setAssigning(true);
-    setError(null);
-    const result = await assignPlacementStudentCampusAction(selectedIds, campus);
-    setPending(false);
-    setAssigning(false);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    setMessage(result.message);
-    setSelectedIds([]);
-    await refresh();
+  function currentStudent(id: string) {
+    return students.find((student) => student.studentId === id) ?? null;
   }
 
-  async function onAssignHouse(house: PlacementHouse | null) {
-    setPending(true);
-    setAssigning(true);
-    setError(null);
-    const result = await assignPlacementStudentHouseAction(selectedIds, house);
-    setPending(false);
-    setAssigning(false);
-    if (!result.ok) {
-      setError(result.message);
+  function openView(id: string) {
+    const student = currentStudent(id);
+    if (!student) {
+      setDetail(null);
+      setError("That student is no longer in this list. Refresh and try again.");
       return;
     }
-    setMessage(result.message);
-    if (!result.failed) setSelectedIds([]);
-    await refresh();
+    setError(null);
+    setDetail(student);
   }
 
-  async function onAssignMentor(mentorId: string | null) {
-    setPending(true);
-    setAssigning(true);
-    setError(null);
-    const result = await assignPlacementStudentMentorAction(selectedIds, mentorId);
-    setPending(false);
-    setAssigning(false);
-    if (!result.ok) {
-      setError(result.message);
+  function exportSelected() {
+    const chosen = placementStudentsForExport(students, selectedIds);
+    if (chosen.length === 0) {
+      setError("Select at least one student to export.");
       return;
     }
-    setMessage(result.message);
-    if (!result.failed) setSelectedIds([]);
-    await refresh();
+    const csv = placementStudentSelectionCsv(chosen);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "placement-students-selected.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    setError(null);
+    setMessage(`Exported ${chosen.length} selected student${chosen.length === 1 ? "" : "s"}.`);
   }
 
   function openAdd() {
@@ -343,7 +403,12 @@ export function PlacementStudentDataWorkspace() {
     setFormMode("add");
   }
 
-  function openEdit(student: ConsolidatedStudent) {
+  function openEdit(studentOrId: ConsolidatedStudent | string) {
+    const student = typeof studentOrId === "string" ? currentStudent(studentOrId) : studentOrId;
+    if (!student) {
+      setError("That student is no longer in this list. Refresh and try again.");
+      return;
+    }
     const next = {
       ...emptyQualificationInput(),
       name: student.name,
@@ -619,68 +684,23 @@ export function PlacementStudentDataWorkspace() {
         ]}
       />
       {selectedIds.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3" data-student-selection-toolbar="">
           <span className="text-sm">{selectedIds.length} selected</span>
-          <select
-            className={selectClass}
-            aria-label="Assign Campus"
-            defaultValue=""
-            disabled={pending}
-            onChange={(event) => {
-              const campus = event.target.value;
-              event.target.value = "";
-              if (campus === "ALU" || campus === "MUST") void onAssign(campus);
-            }}
+          <Button type="button" variant="outline" disabled={pending} onClick={exportSelected}>
+            Export Selected
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled
+            title={PLACEMENT_STUDENT_DELETE_UNSUPPORTED}
+            aria-describedby="placement-student-delete-note"
           >
-            <option value="">Assign Campus</option>
-            <option value="ALU">ALU</option>
-            <option value="MUST">MUST</option>
-          </select>
-          <select
-            className={selectClass}
-            aria-label="Assign House"
-            defaultValue=""
-            disabled={pending}
-            onChange={(event) => {
-              const value = event.target.value;
-              event.target.value = "";
-              if (value === "CLEAR") void onAssignHouse(null);
-              else if (PLACEMENT_HOUSES.includes(value as PlacementHouse)) {
-                void onAssignHouse(value as PlacementHouse);
-              }
-            }}
-          >
-            <option value="">Assign House</option>
-            <option value="CLEAR">Not Assigned</option>
-            {PLACEMENT_HOUSES.map((house) => (
-              <option key={house} value={house}>
-                {house}
-              </option>
-            ))}
-          </select>
-          <select
-            className={selectClass}
-            aria-label="Assign Mentor"
-            defaultValue=""
-            disabled={pending}
-            onChange={(event) => {
-              const value = event.target.value;
-              event.target.value = "";
-              if (value === "CLEAR") void onAssignMentor(null);
-              else if (value) void onAssignMentor(value);
-            }}
-          >
-            <option value="">Assign Mentor</option>
-            <option value="CLEAR">Not Assigned</option>
-            {mentors
-              .filter((mentor) => mentor.status === "ACTIVE")
-              .map((mentor) => (
-                <option key={mentor.id} value={mentor.id}>
-                  {mentor.mentorName}
-                </option>
-              ))}
-          </select>
-          {assigning ? <span className="text-sm text-[var(--issm-muted)]">Updating...</span> : null}
+            Delete Selected
+          </Button>
+          <p id="placement-student-delete-note" className="text-sm text-[var(--issm-muted)]" role="note">
+            {PLACEMENT_STUDENT_DELETE_UNSUPPORTED}
+          </p>
         </div>
       ) : null}
       <label className="flex items-center gap-2 text-sm">
@@ -702,8 +722,8 @@ export function PlacementStudentDataWorkspace() {
           getRowKey={(student) => student.studentId}
           defaultPageSize={PAGE_SIZE}
           emptyMessage="No students match these filters."
-          searchPlaceholder="Name, campus, year, house, or mentor"
-          tableClassName="min-w-[960px]"
+          searchPlaceholder="Name, campus, mobile, email, house, or mentor"
+          tableClassName="min-w-[1180px]"
           renderRow={(student) => (
             <>
               <td className={PLACEMENT_TD}>
@@ -727,13 +747,27 @@ export function PlacementStudentDataWorkspace() {
               <td className={PLACEMENT_TD}>{student.section ?? ""}</td>
               <td className={PLACEMENT_TD}>{placementHouseLabel(student.house)}</td>
               <td className={PLACEMENT_TD}>{placementMentorLabel(student.mentorName)}</td>
+              <td className={PLACEMENT_TD}>{placementContactDisplay(student.mobile)}</td>
+              <td className={PLACEMENT_TD}>{placementContactDisplay(student.officialEmail)}</td>
               <td className={PLACEMENT_TD}>{student.ugPercentage ?? ""}</td>
               <td className={PLACEMENT_TD}>
                 <PlacementMoreMenu label={`Actions for ${student.name}`}>
-                  <button type="button" className="px-2 py-1 text-left text-sm" onClick={() => setDetail(student)}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="px-2 py-1 text-left text-sm"
+                    data-record-id={student.studentId}
+                    onClick={() => openView(student.studentId)}
+                  >
                     View
                   </button>
-                  <button type="button" className="px-2 py-1 text-left text-sm" onClick={() => openEdit(student)}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="px-2 py-1 text-left text-sm"
+                    data-record-id={student.studentId}
+                    onClick={() => openEdit(student.studentId)}
+                  >
                     Edit
                   </button>
                 </PlacementMoreMenu>
@@ -806,6 +840,34 @@ export function PlacementStudentDataWorkspace() {
       ) : null}
       {detail ? (
         <PlacementModal title={detail.name} size="lg" onClose={() => setDetail(null)}>
+          <div data-student-id={detail.studentId} className="mb-4 space-y-1 text-sm">
+            <p>
+              <span className="text-[var(--issm-muted)]">Campus </span>
+              {placementCampusLabel(detail.campus)}
+            </p>
+            <p>
+              <span className="text-[var(--issm-muted)]">Programme </span>
+              {placementDisplayValue(detail.specialization)}
+            </p>
+            <p>
+              <span className="text-[var(--issm-muted)]">Section </span>
+              {placementDisplayValue(detail.section)}
+            </p>
+          </div>
+          <section className="mb-4 space-y-2 rounded-md border border-[var(--issm-border)] p-3">
+            <h3 className="text-sm font-semibold">Interview coordination</h3>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Mobile Number</dt>
+                <dd className="text-sm">{placementContactDisplay(detail.mobile)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[var(--issm-muted)]">Email Address</dt>
+                <dd className="text-sm">{placementContactDisplay(detail.officialEmail)}</dd>
+              </div>
+            </dl>
+            <StudentContactActions student={detail} />
+          </section>
           <dl className="grid gap-3 sm:grid-cols-2">
             {PLACEMENT_STUDENT_FIELDS.map((field) => (
               <div key={field.key}>

@@ -87,7 +87,7 @@ describe("Vendor invite email fail-closed membership", () => {
 });
 
 describe("Post-reset multi-role and unauthorized routing still apply", () => {
-  it("routes multi-module users to the gateway and ignores unauthorized deep links", () => {
+  it("routes multi-module users to the preferred workspace and ignores unauthorized deep links", () => {
     const multi = decidePostLoginLanding({
       isGlobalSuperAdmin: false,
       authorizedModules: ["ACADEMICS", "ADMISSIONS"],
@@ -100,8 +100,8 @@ describe("Post-reset multi-role and unauthorized routing still apply", () => {
     });
     expect(multi).toEqual({
       kind: "redirect",
-      path: "/",
-      reason: "multi-module-chooser",
+      path: "/academics/faculty",
+      reason: "preferred-module",
     });
 
     const unauthorized = decidePostLoginLanding({

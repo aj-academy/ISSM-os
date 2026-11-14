@@ -76,16 +76,16 @@ function boardRow(
 }
 
 describe("placement Offers & Joining unified board", () => {
-  it("1. wires centralized /placements/offers page to roster service (simplified UX)", () => {
+  it("1. wires centralized /placements/offers page to aggregate roster (optional company/drive filters)", () => {
     expect(existsSync(path.resolve(process.cwd(), pagePath))).toBe(true);
     const page = read(pagePath);
-    // Simplified UX: company+drive selectors, roster service, simplified workspace
     expect(page).toContain("OffersJoiningSimplifiedWorkspace");
-    expect(page).toContain("listPlacementDriveOutcomeRoster");
+    expect(page).toContain("listPlacementOffersJoiningAggregateRoster");
+    expect(page).not.toContain("listPlacementDriveOutcomeRoster");
     expect(page).toContain("summarizeDriveOutcomeRoster");
     expect(page).toContain("canRecordPlacementOfferDecision");
     expect(page).not.toContain("PlacementOperationsLanding");
-    // companyId + driveId as primary selectors; resultId may still appear via offersBoardHref
+    // Optional companyId + driveId filters remain in the URL contract
     expect(page).toContain("companyId");
     expect(page).toContain("driveId");
   });
@@ -224,17 +224,18 @@ describe("placement Offers & Joining unified board", () => {
     expect(simplifiedWorkspace).toContain("Create joining");
     expect(simplifiedWorkspace).toContain("Confirm Joining");
     expect(simplifiedWorkspace).toContain("Confirm Not Joined");
-    expect(simplifiedWorkspace).toContain("All Students");
-    expect(simplifiedWorkspace).toContain("Cleared");
-    expect(simplifiedWorkspace).toContain("Not Cleared");
-    expect(simplifiedWorkspace).toContain("Pending");
-    expect(simplifiedWorkspace).toContain("Student Name");
-    expect(simplifiedWorkspace).toContain("Register Number");
-    expect(simplifiedWorkspace).toContain("Department");
-    expect(simplifiedWorkspace).toContain("Final Result");
-    expect(simplifiedWorkspace).toContain("Offer Letter");
-    expect(simplifiedWorkspace).toContain("Acceptance");
-    expect(simplifiedWorkspace).toContain("Joining");
+    expect(simplifiedWorkspace).toContain("All Offers");
+    expect(simplifiedWorkspace).toContain("Awaiting Response");
+    expect(simplifiedWorkspace).toContain("Joining Pending");
+    expect(simplifiedWorkspace).toContain("Joined");
+    expect(simplifiedWorkspace).toContain("Not Joined");
+    expect(simplifiedWorkspace).toContain('label: "Student"');
+    expect(simplifiedWorkspace).toContain("Company / Drive");
+    expect(simplifiedWorkspace).toContain("Next step");
+    expect(simplifiedWorkspace).toContain('label: "Offer"');
+    expect(simplifiedWorkspace).toContain('label: "Joining"');
+    expect(simplifiedWorkspace).toContain("summarizeOffersJoiningCommandCenter");
+    expect(simplifiedWorkspace).toContain("displayOfferStatus");
   });
 
   it("21. student My Offers has no Accept/Decline controls", () => {
