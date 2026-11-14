@@ -62,7 +62,7 @@ FILES_CHANGED: met-tests.ts, admissions-assessment-center.ts, assessment-center-
 TARGETED_TESTS: admissions.assessment-center-perf.test.ts PASS
 PRODUCTION_BUILD: PASS
 DATABASE_MIGRATION_REQUIRED: NO (optional later: aggregate RPC/indexes if Production attempt volume grows)
-LOCAL_COMMIT: pending on this tip
+LOCAL_COMMIT: dae1f774
 REMOTE_PUSH: NO
 PRODUCTION_CHANGES: NONE
 REMAINING_BLOCKERS: Preview SSO / stack rebase unchanged; useful still >1s (RTT-bound)
