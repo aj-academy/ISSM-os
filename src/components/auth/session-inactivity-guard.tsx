@@ -4,10 +4,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { logoutAction } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
+import { createBrowserSupabaseClient } from "@/lib/supabase/browser-client";
 import {
   ACTIVITY_STORAGE_KEY,
   INACTIVITY_LIMIT_MS,
   idlePhase,
+  isIdleGuardEnabled,
   remainingIdleMs,
   type IdlePhase,
 } from "@/lib/auth/inactivity-policy";
@@ -29,14 +31,17 @@ function writeActivity(now: number) {
 
 /**
  * Signs out only this browser after 30 minutes without keyboard, pointer, or touch input.
- * A background token refresh is not treated as activity. Other devices are left signed in.
+ * Disabled unless NEXT_PUBLIC_ISSM_IDLE_GUARD=1. Other devices are left signed in.
  */
 export function SessionInactivityGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const [enabled] = useState(() => isIdleGuardEnabled());
   const [phase, setPhase] = useState<IdlePhase>("active");
   const [remainingMs, setRemainingMs] = useState(INACTIVITY_LIMIT_MS);
 
   useEffect(() => {
+    if (!enabled) return;
+
     let stopped = false;
 
     const evaluate = () => {
@@ -48,9 +53,15 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       setRemainingMs(remainingIdleMs(last, now));
       if (next === "expired") {
         stopped = true;
-        void logoutAction().finally(() => {
-          router.replace("/login");
-        });
+        void logoutAction()
+          .then(() => {
+            router.replace("/login");
+          })
+          .catch(() => {
+            // Network or Auth failure must not pretend the session ended.
+            stopped = false;
+            setPhase("warning");
+          });
       }
     };
 
@@ -89,7 +100,29 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [router]);
+  }, [enabled, router]);
+
+  async function continueSession() {
+    try {
+      const supabase = createBrowserSupabaseClient();
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session) {
+        router.replace("/login");
+        return;
+      }
+    } catch {
+      // Keep the warning visible if session validity cannot be checked.
+      return;
+    }
+    const now = Date.now();
+    writeActivity(now);
+    setPhase("active");
+    setRemainingMs(remainingIdleMs(now, now));
+  }
+
+  if (!enabled) {
+    return children;
+  }
 
   const minutesLeft = Math.max(1, Math.ceil(remainingMs / 60_000));
 
@@ -109,18 +142,11 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
             </h2>
             <p id="issm-idle-body" className="mt-2 text-sm text-muted-foreground">
               This browser has been inactive. Sign-out happens in about {minutesLeft}{" "}
-              {minutesLeft === 1 ? "minute" : "minutes"}. Other devices stay signed in.
+              {minutesLeft === 1 ? "minute" : "minutes"}. Unsaved form fields on this page
+              may be lost. Other devices stay signed in.
             </p>
             <div className="mt-3">
-              <Button
-                type="button"
-                onClick={() => {
-                  const now = Date.now();
-                  writeActivity(now);
-                  setPhase("active");
-                  setRemainingMs(remainingIdleMs(now, now));
-                }}
-              >
+              <Button type="button" onClick={() => void continueSession()}>
                 Continue session
               </Button>
             </div>

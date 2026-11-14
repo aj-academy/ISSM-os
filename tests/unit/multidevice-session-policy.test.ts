@@ -70,6 +70,12 @@ describe("application sign-out scope", () => {
     expect(button).not.toContain("onClick={signOutAllDevicesAction}");
   });
 
+  it("no competing signOut path uses the default global scope", () => {
+    expect(auth.match(/\.signOut\(/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(auth).not.toMatch(/\.signOut\(\s*\)/);
+    expect(vendor).not.toMatch(/\.signOut\(\s*\)/);
+  });
+
   it("does not describe a workspace load failure as invalid credentials", () => {
     expect(auth).toContain("This was not an invalid password.");
     expect(vendor).toContain("This was not an invalid password.");

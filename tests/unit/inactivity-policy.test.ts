@@ -1,14 +1,31 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  IDLE_GUARD_ENV_KEY,
   INACTIVITY_LIMIT_MS,
   INACTIVITY_WARNING_MS,
   idlePhase,
+  isIdleGuardEnabled,
   isUserActivityEvent,
   remainingIdleMs,
 } from "@/lib/auth/inactivity-policy";
 
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
 describe("local inactivity policy", () => {
   const start = Date.parse("2026-11-14T09:00:00.000Z");
+
+  it("stays off unless NEXT_PUBLIC_ISSM_IDLE_GUARD=1", () => {
+    expect(isIdleGuardEnabled({})).toBe(false);
+    expect(isIdleGuardEnabled({ [IDLE_GUARD_ENV_KEY]: "" })).toBe(false);
+    expect(isIdleGuardEnabled({ [IDLE_GUARD_ENV_KEY]: "true" })).toBe(false);
+    expect(isIdleGuardEnabled({ [IDLE_GUARD_ENV_KEY]: "1" })).toBe(true);
+    expect(read("src/components/auth/session-inactivity-guard.tsx")).toContain("isIdleGuardEnabled");
+    expect(read("src/components/auth/session-inactivity-guard.tsx")).toContain("getSession");
+  });
 
   it("keeps an active session until the warning window", () => {
     expect(idlePhase(start, start + INACTIVITY_LIMIT_MS - INACTIVITY_WARNING_MS - 1)).toBe("active");
@@ -33,5 +50,6 @@ describe("local inactivity policy", () => {
     expect(isUserActivityEvent("touchstart")).toBe(true);
     expect(isUserActivityEvent("visibilitychange")).toBe(false);
     expect(isUserActivityEvent("focus")).toBe(false);
+    expect(isUserActivityEvent("scroll")).toBe(false);
   });
 });
