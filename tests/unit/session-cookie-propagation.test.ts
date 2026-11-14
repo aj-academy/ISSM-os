@@ -50,7 +50,22 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
   it("LOGIN-SESSION-06 explicit signOut remains the logout path", () => {
     expect(authActions).toContain("export async function logoutAction");
     expect(authActions).not.toMatch(/export async function logoutAction[\s\S]*redirect\("\/"\)/);
-    expect(read("src/components/layout/sign-out-button.tsx")).toContain('router.replace("/login")');
+    expect(read("src/components/layout/sign-out-button.tsx")).toContain(
+      'router.replace("/login?reason=signed_out")',
+    );
     expect(authActions).toContain("signOut");
+    // Ordinary Sign out must stay local — not global revoke.
+    expect(read("src/components/layout/sign-out-button.tsx")).toContain('scope: "local"');
+    expect(authActions).toContain('options?.scope === "global" ? "global" : "local"');
+  });
+
+  it("LOGIN-SESSION resilience mounts browser refresh + expiry reason routing", () => {
+    expect(read("src/app/(protected)/layout.tsx")).toContain("PlatformResilienceRoot");
+    expect(read("src/components/session/session-continuity-provider.tsx")).toContain(
+      "createBrowserSupabaseClient",
+    );
+    expect(read("src/server/authz/settle-auth-failure.ts")).toContain("session_expired");
+    expect(read("src/lib/session/policy.ts")).toContain("isIdlePolicyEnforced");
+    expect(read("src/lib/session/policy.ts")).toContain("return false");
   });
 });

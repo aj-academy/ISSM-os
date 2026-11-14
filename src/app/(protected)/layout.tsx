@@ -1,3 +1,4 @@
+import { PlatformResilienceRoot } from "@/components/session/platform-resilience-root";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
 
@@ -8,11 +9,17 @@ export default async function ProtectedLayout({
 }: {
   children: React.ReactNode;
 }) {
+  let platformRoles: string[] = [];
   try {
-    await requireActiveUser();
+    const session = await requireActiveUser();
+    platformRoles = session.roles ?? [];
   } catch (error) {
     await settleRouteAuthFailure(error, "SMART");
   }
 
-  return children;
+  return (
+    <PlatformResilienceRoot platformRoles={platformRoles} loginScopePath="/login">
+      {children}
+    </PlatformResilienceRoot>
+  );
 }

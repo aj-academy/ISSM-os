@@ -44,6 +44,7 @@ export const SERVER_ONLY_ENV_KEYS = [
   "ISSM_DOCUMENT_RECOVERY_DATABASE_URL",
   "ISSM_RETENTION_GOVERNANCE_ENABLED",
   "ISSM_DR_CENTER_ENABLED",
+  "ISSM_FORM_DRAFTS_ENABLED",
   // Backup secret *names* live in server-only keystore / scan script — never list them
   // here: this module is imported by client components and would fail AUTH-F10.
   "ISSM_BACKUP_SCHEDULE_ENABLED",
