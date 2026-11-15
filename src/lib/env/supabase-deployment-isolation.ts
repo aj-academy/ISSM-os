@@ -170,13 +170,7 @@ export function evaluateSupabaseDeploymentIsolation(
     if (!expected) {
       // Preview already bound to QA is fail-closed enough without a duplicate env mirror.
       if (projectRef === QA_SUPABASE_PROJECT_REF) {
-        return {
-          ok: true,
-          surface,
-          code: "OK",
-          projectRef,
-          expected: QA_SUPABASE_PROJECT_REF,
-        };
+        return { ok: true, surface, projectRef };
       }
       return {
         ok: false,
