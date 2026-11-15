@@ -771,11 +771,6 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     return "skipped" as const;
   }
 
-  const address = await resolveDeliveryAddress(service, job);
-  if (!address) {
-    return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
-  }
-
   const customSubject = (job.custom_subject ?? "").trim();
   const customBodyText = (job.custom_body_text ?? "").trim();
   const useCustomContent = customSubject.length > 0 && customBodyText.length > 0;
