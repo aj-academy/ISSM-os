@@ -17,9 +17,9 @@ describe("admissions premium Lead Profile", () => {
   const admission = read("src/components/admissions/lead-admission-journey-preview.tsx");
 
   it("uses shared tel/WhatsApp helpers and separates Call open from Log Call", () => {
-    expect(workspace).toContain('from "@/lib/admissions/lead-contact-hrefs"');
-    expect(workspace).toContain("telHref");
-    expect(workspace).toContain("whatsappHref");
+    expect(workspace).toContain('from "@/lib/admissions/phone-links"');
+    expect(workspace).toContain("admissionsTelHref");
+    expect(workspace).toContain("admissionsWhatsAppChatUrl");
     expect(workspace).toMatch(/>\s*Call\s*</);
     expect(workspace).toContain("Log Call");
     expect(workspace).toContain("not a completed call");

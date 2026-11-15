@@ -1,32 +1,277 @@
 import "server-only";
 
 import { safeCommunicationErrorMessage } from "@/lib/admissions/communications/policy";
+import {
+  WHATSAPP_GRAPH_REQUEST_TIMEOUT_MS,
+  buildWhatsAppMessagesUrl,
+  classifyWhatsAppProviderError,
+  evaluateWhatsAppSendGate,
+  isApprovedWhatsAppTemplateName,
+  isSafeWhatsAppMediaLink,
+  isWhatsAppCustomerServiceWindowOpen,
+  normalizeWhatsAppE164,
+  parseWhatsAppChannelSecurityConfig,
+  type WhatsAppConsentStatus,
+  type WhatsAppSendGateReason,
+  type WhatsAppSessionMediaType,
+} from "@/lib/admissions/communications/whatsapp-security";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
+import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
+import { evaluateWhatsAppQaDiagnosticOnlyOutbound } from "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only";
 
 export type WhatsAppSendResult =
   | { ok: true; providerMessageId: string | null }
-  | { ok: false; retryable: boolean; category: string; message: string };
+  | {
+      ok: false;
+      retryable: boolean;
+      category: string;
+      message: string;
+      gateReason?: WhatsAppSendGateReason;
+    };
 
-function mapMetaError(status: number, body: { error?: { message?: string; code?: number } }): WhatsAppSendResult {
-  const message = safeCommunicationErrorMessage(body.error?.message ?? `HTTP ${status}`);
-  if (status === 429 || status === 503) {
-    return { ok: false, retryable: true, category: "RATE_LIMITED", message };
+type MetaErrorBody = {
+  messages?: Array<{ id?: string }>;
+  error?: { message?: string; code?: number; error_subcode?: number; type?: string };
+};
+
+type LoadedChannel = {
+  accessToken: string;
+  phoneNumberId: string;
+  graphApiVersion: string;
+  enabled: boolean;
+  liveEnabled: boolean;
+  rateLimitPerHour: number;
+};
+
+async function loadWhatsAppChannel(institutionId: string): Promise<LoadedChannel> {
+  const { secrets, config, enabled } = await loadCommunicationChannelSecrets(
+    institutionId,
+    "WHATSAPP",
+  );
+  const security = parseWhatsAppChannelSecurityConfig(config);
+  const accessToken =
+    secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
+  const phoneNumberId =
+    security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
+  return {
+    accessToken,
+    phoneNumberId,
+    graphApiVersion: security.graphApiVersion,
+    enabled,
+    liveEnabled: security.liveEnabled,
+    rateLimitPerHour: security.rateLimitPerHour,
+  };
+}
+
+function gateToResult(
+  gate: ReturnType<typeof evaluateWhatsAppSendGate>,
+): WhatsAppSendResult | null {
+  if (gate.allowed) return null;
+  return {
+    ok: false,
+    retryable: false,
+    category: gate.reason,
+    message: gate.message,
+    gateReason: gate.reason,
+  };
+}
+
+async function resolveConsent(input: {
+  institutionId: string;
+  leadId?: string | null;
+  consentStatus?: WhatsAppConsentStatus | null;
+}): Promise<WhatsAppConsentStatus | null> {
+  if (input.consentStatus !== undefined) return input.consentStatus;
+  return loadWhatsAppConsentStatus({
+    institutionId: input.institutionId,
+    leadId: input.leadId ?? null,
+  });
+}
+
+async function enforceCommonGates(input: {
+  institutionId: string;
+  leadId?: string | null;
+  consentStatus?: WhatsAppConsentStatus | null;
+  diagnosticExplicitConsent?: boolean;
+  to: string;
+  /** Session text/media — always blocked in QA diagnostic-only mode. */
+  isSessionMessage?: boolean;
+  /** Required for template sends when QA diagnostic-only mode is active. */
+  triggerSource?: string | null;
+  templateCode?: string | null;
+}): Promise<{ channel: LoadedChannel; to: string } | WhatsAppSendResult> {
+  const channel = await loadWhatsAppChannel(input.institutionId);
+  const consentStatus = await resolveConsent(input);
+  const blocked = gateToResult(
+    evaluateWhatsAppSendGate({
+      channelEnabled: channel.enabled,
+      liveEnabled: channel.liveEnabled,
+      consentStatus,
+      hasAccessToken: Boolean(channel.accessToken),
+      hasPhoneNumberId: Boolean(channel.phoneNumberId),
+      diagnosticExplicitConsent: input.diagnosticExplicitConsent === true,
+    }),
+  );
+  if (blocked) return blocked;
+
+  const to = normalizeWhatsAppE164(input.to);
+  if (!to) {
+    return {
+      ok: false,
+      retryable: false,
+      category: "INVALID_RECIPIENT",
+      message: "Recipient mobile must be a valid E.164 number.",
+      gateReason: "INVALID_RECIPIENT",
+    };
   }
-  if (status === 401 || status === 403) {
-    return { ok: false, retryable: false, category: "AUTH_ERROR", message };
+
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: input.isSessionMessage === true,
+    triggerSource: input.triggerSource,
+    templateCode: input.templateCode,
+    phoneNumberId: channel.phoneNumberId,
+    recipientMobile: to,
+  });
+  if (!qaGate.allowed) {
+    return {
+      ok: false,
+      retryable: false,
+      category: qaGate.category,
+      message: qaGate.message,
+    };
   }
-  if (status >= 500) {
-    return { ok: false, retryable: true, category: "PROVIDER_ERROR", message };
-  }
-  if (status >= 400) {
-    return { ok: false, retryable: false, category: "INVALID_DATA", message };
-  }
-  return { ok: false, retryable: true, category: "PROVIDER_ERROR", message };
+
+  return { channel, to };
+}
+
+function mapMetaError(status: number, body: MetaErrorBody): WhatsAppSendResult {
+  const classified = classifyWhatsAppProviderError({
+    httpStatus: status,
+    code: body.error?.code,
+    message: body.error?.message,
+  });
+  return {
+    ok: false,
+    retryable: classified.retryable,
+    category: classified.category,
+    message: safeCommunicationErrorMessage(classified.message),
+  };
 }
 
 /**
- * Send a WhatsApp Cloud API template message.
+ * POST to Meta Graph messages endpoint with timeout.
  * Never logs access tokens or authorization headers.
+ * Injectable fetch for unit tests — production uses global fetch.
+ */
+export async function postWhatsAppGraphMessage(input: {
+  phoneNumberId: string;
+  graphApiVersion: string;
+  accessToken: string;
+  body: Record<string, unknown>;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<WhatsAppSendResult> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timeoutMs = input.timeoutMs ?? WHATSAPP_GRAPH_REQUEST_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(
+      buildWhatsAppMessagesUrl(input.phoneNumberId, input.graphApiVersion),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input.body),
+        signal: controller.signal,
+      },
+    );
+    const payload = (await response.json().catch(() => ({}))) as MetaErrorBody;
+    if (!response.ok) return mapMetaError(response.status, payload);
+    return { ok: true, providerMessageId: payload.messages?.[0]?.id ?? null };
+  } catch (error) {
+    const aborted =
+      (error instanceof Error && error.name === "AbortError") ||
+      (typeof error === "object" &&
+        error !== null &&
+        "name" in error &&
+        (error as { name?: string }).name === "AbortError");
+    return {
+      ok: false,
+      retryable: true,
+      category: aborted ? "PROVIDER_TIMEOUT" : "PROVIDER_ERROR",
+      message: aborted
+        ? "WhatsApp provider request timed out."
+        : "WhatsApp provider network error.",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Evaluate institution + consent gates without calling Meta.
+ * Used by the worker for early permanent failure / skip decisions.
+ */
+export async function preflightWhatsAppSend(input: {
+  institutionId: string;
+  leadId?: string | null;
+  consentStatus?: WhatsAppConsentStatus | null;
+  diagnosticExplicitConsent?: boolean;
+  to?: string | null;
+  isSessionMessage?: boolean;
+  triggerSource?: string | null;
+  templateCode?: string | null;
+}): Promise<WhatsAppSendResult | { ok: true; ready: true; rateLimitPerHour: number }> {
+  const channel = await loadWhatsAppChannel(input.institutionId);
+  const consentStatus = await resolveConsent(input);
+  const blocked = gateToResult(
+    evaluateWhatsAppSendGate({
+      channelEnabled: channel.enabled,
+      liveEnabled: channel.liveEnabled,
+      consentStatus,
+      hasAccessToken: Boolean(channel.accessToken),
+      hasPhoneNumberId: Boolean(channel.phoneNumberId),
+      diagnosticExplicitConsent: input.diagnosticExplicitConsent === true,
+    }),
+  );
+  if (blocked) return blocked;
+  let normalizedTo: string | null = null;
+  if (input.to != null && input.to !== "") {
+    normalizedTo = normalizeWhatsAppE164(input.to);
+    if (!normalizedTo) {
+      return {
+        ok: false,
+        retryable: false,
+        category: "INVALID_RECIPIENT",
+        message: "Recipient mobile must be a valid E.164 number.",
+        gateReason: "INVALID_RECIPIENT",
+      };
+    }
+  }
+  const qaGate = evaluateWhatsAppQaDiagnosticOnlyOutbound({
+    isSessionMessage: input.isSessionMessage === true,
+    triggerSource: input.triggerSource,
+    templateCode: input.templateCode,
+    phoneNumberId: channel.phoneNumberId,
+    recipientMobile: normalizedTo,
+  });
+  if (!qaGate.allowed) {
+    return {
+      ok: false,
+      retryable: false,
+      category: qaGate.category,
+      message: qaGate.message,
+    };
+  }
+  return { ok: true, ready: true, rateLimitPerHour: channel.rateLimitPerHour };
+}
+
+/**
+ * Send a WhatsApp Cloud API template message (outside or inside the CS window).
+ * Hard-refuses when channel is disabled, live kill switch is off, or consent is missing/opted out.
  */
 export async function sendWhatsAppTemplate(input: {
   institutionId: string;
@@ -34,75 +279,194 @@ export async function sendWhatsAppTemplate(input: {
   templateName: string;
   languageCode?: string;
   bodyParameters?: string[];
+  leadId?: string | null;
+  /** When provided, skips a second consent DB read. */
+  consentStatus?: WhatsAppConsentStatus | null;
+  /** Staff diagnostic allowlist path only — see evaluateWhatsAppSendGate. */
+  diagnosticExplicitConsent?: boolean;
+  /** Job trigger — required under QA diagnostic-only mode. */
+  triggerSource?: string | null;
+  /** Internal template code (e.g. WHATSAPP_LIVE_QA) — not the Meta name. */
+  templateCode?: string | null;
+  fetchImpl?: typeof fetch;
 }): Promise<WhatsAppSendResult> {
-  const { secrets, config } = await loadCommunicationChannelSecrets(input.institutionId, "WHATSAPP");
-  const accessToken =
-    secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
-  const phoneNumberId =
-    (typeof config.phone_number_id === "string" ? config.phone_number_id : null) ??
-    secrets.phone_number_id ??
-    secrets.PHONE_NUMBER_ID ??
-    "";
+  const gated = await enforceCommonGates({
+    ...input,
+    isSessionMessage: false,
+    triggerSource: input.triggerSource,
+    templateCode: input.templateCode,
+  });
+  if ("ok" in gated && gated.ok === false) return gated;
+  const { channel, to } = gated as { channel: LoadedChannel; to: string };
 
-  if (!accessToken || !phoneNumberId) {
+  if (!isApprovedWhatsAppTemplateName(input.templateName)) {
     return {
       ok: false,
       retryable: false,
-      category: "CONFIG_ERROR",
-      message: "WhatsApp channel is not configured.",
+      category: "INVALID_TEMPLATE",
+      message: "WhatsApp template name is invalid.",
+      gateReason: "INVALID_TEMPLATE",
     };
   }
 
-  const to = input.to.replace(/\D/g, "");
-  if (!to) {
-    return { ok: false, retryable: false, category: "INVALID_DATA", message: "Invalid recipient mobile." };
-  }
-
+  const language = (input.languageCode ?? "en").trim() || "en";
   const components =
     input.bodyParameters && input.bodyParameters.length > 0
       ? [
           {
             type: "body",
-            parameters: input.bodyParameters.map((text) => ({ type: "text", text })),
+            parameters: input.bodyParameters.map((text) => ({
+              type: "text",
+              text: String(text).slice(0, 1024),
+            })),
           },
         ]
       : undefined;
 
-  try {
-    const response = await fetch(
-      `https://graph.facebook.com/v19.0/${encodeURIComponent(phoneNumberId)}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to,
-          type: "template",
-          template: {
-            name: input.templateName,
-            language: { code: input.languageCode ?? "en" },
-            ...(components ? { components } : {}),
-          },
-        }),
+  return postWhatsAppGraphMessage({
+    phoneNumberId: channel.phoneNumberId,
+    graphApiVersion: channel.graphApiVersion,
+    accessToken: channel.accessToken,
+    fetchImpl: input.fetchImpl,
+    body: {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "template",
+      template: {
+        name: input.templateName.trim(),
+        language: { code: language },
+        ...(components ? { components } : {}),
       },
-    );
-    const payload = (await response.json().catch(() => ({}))) as {
-      messages?: Array<{ id?: string }>;
-      error?: { message?: string; code?: number };
-    };
-    if (!response.ok) return mapMetaError(response.status, payload);
-    return { ok: true, providerMessageId: payload.messages?.[0]?.id ?? null };
-  } catch {
+    },
+  });
+}
+
+/**
+ * Session-window free-form text. Requires an open customer-service window.
+ * Never bypasses consent / live / channel gates.
+ */
+export async function sendWhatsAppSessionText(input: {
+  institutionId: string;
+  to: string;
+  body: string;
+  leadId?: string | null;
+  consentStatus?: WhatsAppConsentStatus | null;
+  customerServiceWindowExpiresAt: string | Date | null;
+  previewUrl?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<WhatsAppSendResult> {
+  if (!isWhatsAppCustomerServiceWindowOpen(input.customerServiceWindowExpiresAt)) {
     return {
       ok: false,
-      retryable: true,
-      category: "PROVIDER_ERROR",
-      message: "WhatsApp provider network error.",
+      retryable: false,
+      category: "SESSION_WINDOW_CLOSED",
+      message: "Customer-service window is closed; use an approved template.",
+      gateReason: "SESSION_WINDOW_CLOSED",
     };
   }
+  const text = String(input.body ?? "").trim();
+  if (!text || text.length > 4096) {
+    return {
+      ok: false,
+      retryable: false,
+      category: "INVALID_DATA",
+      message: "Session text must be 1–4096 characters.",
+    };
+  }
+
+  const gated = await enforceCommonGates({
+    ...input,
+    isSessionMessage: true,
+    triggerSource: "MANUAL",
+    templateCode: null,
+  });
+  if ("ok" in gated && gated.ok === false) return gated;
+  const { channel, to } = gated as { channel: LoadedChannel; to: string };
+
+  return postWhatsAppGraphMessage({
+    phoneNumberId: channel.phoneNumberId,
+    graphApiVersion: channel.graphApiVersion,
+    accessToken: channel.accessToken,
+    fetchImpl: input.fetchImpl,
+    body: {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "text",
+      text: {
+        preview_url: input.previewUrl === true,
+        body: text,
+      },
+    },
+  });
+}
+
+/**
+ * Session-window media by HTTPS link (image/document/audio/video).
+ * Requires an open customer-service window. Does not upload media to Meta.
+ */
+export async function sendWhatsAppSessionMedia(input: {
+  institutionId: string;
+  to: string;
+  mediaType: WhatsAppSessionMediaType;
+  link: string;
+  caption?: string | null;
+  filename?: string | null;
+  leadId?: string | null;
+  consentStatus?: WhatsAppConsentStatus | null;
+  customerServiceWindowExpiresAt: string | Date | null;
+  fetchImpl?: typeof fetch;
+}): Promise<WhatsAppSendResult> {
+  if (!isWhatsAppCustomerServiceWindowOpen(input.customerServiceWindowExpiresAt)) {
+    return {
+      ok: false,
+      retryable: false,
+      category: "SESSION_WINDOW_CLOSED",
+      message: "Customer-service window is closed; use an approved template.",
+      gateReason: "SESSION_WINDOW_CLOSED",
+    };
+  }
+  if (!isSafeWhatsAppMediaLink(input.link)) {
+    return {
+      ok: false,
+      retryable: false,
+      category: "INVALID_MEDIA",
+      message: "Media link must be a valid HTTPS URL.",
+      gateReason: "INVALID_MEDIA",
+    };
+  }
+
+  const gated = await enforceCommonGates({
+    ...input,
+    isSessionMessage: true,
+    triggerSource: "MANUAL",
+    templateCode: null,
+  });
+  if ("ok" in gated && gated.ok === false) return gated;
+  const { channel, to } = gated as { channel: LoadedChannel; to: string };
+
+  const media: Record<string, unknown> = { link: input.link.trim() };
+  if (input.caption?.trim() && (input.mediaType === "image" || input.mediaType === "document" || input.mediaType === "video")) {
+    media.caption = input.caption.trim().slice(0, 1024);
+  }
+  if (input.filename?.trim() && input.mediaType === "document") {
+    media.filename = input.filename.trim().slice(0, 240);
+  }
+
+  return postWhatsAppGraphMessage({
+    phoneNumberId: channel.phoneNumberId,
+    graphApiVersion: channel.graphApiVersion,
+    accessToken: channel.accessToken,
+    fetchImpl: input.fetchImpl,
+    body: {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: input.mediaType,
+      [input.mediaType]: media,
+    },
+  });
 }
 
 export function verifyWhatsAppWebhookChallenge(input: {

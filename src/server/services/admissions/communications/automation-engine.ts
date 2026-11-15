@@ -14,6 +14,10 @@ import {
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
 import { assertRecipientMayReceiveEmail } from "@/server/services/email/consent-store";
+import {
+  cancelWhatsAppJourneysForLifecycleEvent,
+  evaluateWhatsAppAutomationEnqueue,
+} from "@/server/services/admissions/communications/whatsapp-journeys";
 import type {
   AdmissionAutomationRule,
   AdmissionCommunicationChannel,
@@ -178,6 +182,15 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
   let jobsDuplicate = 0;
   let jobsSkipped = 0;
 
+  // Lifecycle cancellations for WhatsApp journeys (stale reminders / withdrawn apps).
+  const lifecycleLeadId =
+    typeof event.payload?.lead_id === "string" ? event.payload.lead_id : null;
+  await cancelWhatsAppJourneysForLifecycleEvent({
+    institutionId: event.institution_id,
+    leadId: lifecycleLeadId,
+    eventType: event.event_type,
+  });
+
   for (const rule of matched) {
     const recipient = await resolveRecipient({
       institutionId: event.institution_id,
@@ -206,6 +219,24 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
         continue;
       }
     }
+
+    let delaySeconds = rule.delay_seconds;
+    if (rule.channel === "WHATSAPP") {
+      const gate = await evaluateWhatsAppAutomationEnqueue({
+        institutionId: event.institution_id,
+        channel: "WHATSAPP",
+        leadId: recipient.leadId,
+        templateId: rule.template_id,
+        ruleId: rule.id,
+        conditions: rule.conditions ?? {},
+        delaySeconds: rule.delay_seconds,
+      });
+      if (!gate.ok) {
+        jobsSkipped += 1;
+        continue;
+      }
+      delaySeconds = gate.delaySeconds;
+    }
     const result = await insertAutomationJobIdempotent({
       institutionId: event.institution_id,
       domainEventId: event.id,
@@ -217,7 +248,7 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       recipientAddress: recipient.address,
       leadId: recipient.leadId,
       applicationId: recipient.applicationId,
-      delaySeconds: rule.delay_seconds,
+      delaySeconds,
       triggerSource: event.event_type === "REMINDER_DUE" ? "REMINDER" : "AUTOMATION",
     });
     if (result === "created") jobsCreated += 1;

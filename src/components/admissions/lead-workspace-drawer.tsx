@@ -16,6 +16,7 @@ import {
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { admissionsTelHref } from "@/lib/admissions/phone-links";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
   admissionLeadSourceLabel,
@@ -165,12 +166,16 @@ export function AdmissionsLeadWorkspaceDrawer({
           value={lead.status}
           tone={toneForLeadStatus(lead.status)}
         />
-        <a
-          href={`tel:${lead.mobile}`}
-          className="text-[12px] font-medium text-[var(--issm-navy)] no-underline hover:underline"
-        >
-          {lead.mobile}
-        </a>
+        {admissionsTelHref(lead.mobile) ? (
+          <a
+            href={admissionsTelHref(lead.mobile)!}
+            className="text-[12px] font-medium text-[var(--issm-navy)] no-underline hover:underline"
+          >
+            {lead.mobile}
+          </a>
+        ) : (
+          <span className="text-[12px] text-[var(--issm-muted)]">{lead.mobile}</span>
+        )}
         {lead.next_follow_up_at ? (
           <span className="text-[11px] text-[var(--issm-muted)]">
             Next FU · {formatDateTime(lead.next_follow_up_at)}
