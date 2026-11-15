@@ -743,7 +743,7 @@ export async function insertAutomationJobIdempotent(input: {
     recipientKey: input.recipientKey,
   });
   const scheduledFor = new Date(Date.now() + Math.max(input.delaySeconds ?? 0, 0) * 1000).toISOString();
-  const { error } = await service.from("admission_communication_jobs").insert({
+  const baseRow = {
     institution_id: input.institutionId,
     domain_event_id: input.domainEventId,
     rule_id: input.ruleId,
@@ -758,7 +758,18 @@ export async function insertAutomationJobIdempotent(input: {
     idempotency_key: idempotencyKey,
     scheduled_for: scheduledFor,
     trigger_source: input.triggerSource ?? "AUTOMATION",
+  };
+  // Prefer classified AUTOMATIC rows when composer migrations are applied; fall back
+  // so existing environments without those columns keep working.
+  let { error } = await service.from("admission_communication_jobs").insert({
+    ...baseRow,
+    origin: "AUTOMATIC",
+    message_class: "TRANSACTIONAL",
+    module_code: "ADMISSIONS",
   });
+  if (error && (error.code === "PGRST204" || /origin|message_class|module_code/i.test(error.message ?? ""))) {
+    ({ error } = await service.from("admission_communication_jobs").insert(baseRow));
+  }
   if (error) {
     if (error.code === "23505") return "duplicate";
     logger.error("insertAutomationJobIdempotent failed", { code: error.code });

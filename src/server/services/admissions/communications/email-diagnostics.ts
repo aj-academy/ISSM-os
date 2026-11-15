@@ -25,6 +25,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { ensureDiagnosticEmailTemplate } from "@/server/services/admissions/communications/default-templates";
 import { redactRecipientAddress } from "@/server/services/admissions/communications/jobs";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
@@ -70,6 +71,8 @@ export async function getEmailDiagnosticsStatus(): Promise<EmailDiagnosticsStatu
     .eq("id", institutionId)
     .maybeSingle();
 
+  // Read-only status: never seed templates on page load. SMTP_LIVE_QA is created
+  // only from queueEmailDiagnosticJob after explicit operator confirmSend.
   const { data: template } = await supabase
     .from("admission_communication_templates")
     .select("id, code, subject, body_text, channel, active")
@@ -161,6 +164,14 @@ export async function queueEmailDiagnosticJob(
         recipientEmail: "Only explicitly approved QA addresses are allowed (no wildcards).",
       },
     });
+  }
+
+  const seed = await ensureDiagnosticEmailTemplate(institutionId);
+  if (seed.status === "missing_definition" || seed.status === "inactive") {
+    throw new AppError(
+      "CONFLICT",
+      `Active template ${ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE} was not found for this institution.`,
+    );
   }
 
   const supabase = await createAuthenticatedServerClient();

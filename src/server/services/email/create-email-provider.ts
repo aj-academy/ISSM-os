@@ -28,8 +28,10 @@ class ConfigurationErrorProvider implements EmailProvider {
 
 /**
  * Select Resend or SMTP from EMAIL_PROVIDER.
- * Missing EMAIL_PROVIDER → Resend (existing deployments).
- * Invalid value → fail-closed configuration error (does not invent SMTP).
+ * Invalid value → fail-closed (does not invent a transport).
+ * Explicit `smtp` never falls through to Resend.
+ * Empty EMAIL_PROVIDER still resolves to Resend for legacy deployments that
+ * already set RESEND_* only; Production college SMTP must set EMAIL_PROVIDER=smtp.
  */
 export function createEmailProvider(options: CreateEmailProviderOptions = {}): EmailProvider {
   const kind = resolveEmailProviderKind();

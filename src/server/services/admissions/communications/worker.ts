@@ -128,6 +128,19 @@ async function resolveDeliveryAddress(
     const email = job.recipient_key.slice("custom:".length).trim();
     return email || null;
   }
+  // Prefer explicit TO row from manual composer recipient ledger when present.
+  if ((job.custom_subject ?? "").trim() && (job.custom_body_text ?? "").trim()) {
+    const { data: toRow } = await service
+      .from("admission_communication_job_recipients")
+      .select("address_normalized")
+      .eq("institution_id", job.institution_id)
+      .eq("job_id", job.id)
+      .eq("kind", "TO")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (toRow?.address_normalized) return String(toRow.address_normalized);
+  }
   if (job.recipient_key.startsWith("wa:")) {
     const mobile = job.recipient_key.slice("wa:".length).trim();
     return mobile || null;
@@ -758,14 +771,20 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     return "skipped" as const;
   }
 
+  const customSubject = (job.custom_subject ?? "").trim();
+  const customBodyText = (job.custom_body_text ?? "").trim();
+  const useCustomContent = customSubject.length > 0 && customBodyText.length > 0;
+
   const vars = await buildTemplateVars(service, job, { templateTexts: templateTexts(template) });
-  const unresolved = findUnresolvedTemplateVariables(templateTexts(template), vars);
-  if (unresolved.length > 0) {
-    return failPermanently(
-      job,
-      "INVALID_DATA",
-      `Template variables unavailable for this recipient: ${unresolved.join(", ")}`,
-    );
+  if (!useCustomContent) {
+    const unresolved = findUnresolvedTemplateVariables(templateTexts(template), vars);
+    if (unresolved.length > 0) {
+      return failPermanently(
+        job,
+        "INVALID_DATA",
+        `Template variables unavailable for this recipient: ${unresolved.join(", ")}`,
+      );
+    }
   }
 
   if (job.channel === "WHATSAPP") {
@@ -855,11 +874,36 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     return "failed" as const;
   }
 
+  const cc: string[] = [];
+  const bcc: string[] = [];
+  if (useCustomContent) {
+    const { data: recipientRows } = await service
+      .from("admission_communication_job_recipients")
+      .select("kind, address_normalized")
+      .eq("institution_id", job.institution_id)
+      .eq("job_id", job.id);
+    for (const row of recipientRows ?? []) {
+      const email = String(row.address_normalized ?? "").trim();
+      if (!email) continue;
+      if (row.kind === "CC") cc.push(email);
+      if (row.kind === "BCC") bcc.push(email);
+      if (row.kind === "TO" && email.toLowerCase() !== address.toLowerCase()) {
+        // Extra To addresses beyond the primary delivery address travel as CC.
+        cc.push(email);
+      }
+    }
+  }
+
   const result = await sendCommunicationEmail({
     to: address,
+    cc,
+    bcc,
     template,
     vars,
     idempotencyKey: job.idempotency_key,
+    customSubject: useCustomContent ? customSubject : null,
+    customBodyText: useCustomContent ? customBodyText : null,
+    customBodyHtml: useCustomContent ? (job.custom_body_html ?? null) : null,
   });
   if (result.ok) {
     await recordCommunicationAttempt({

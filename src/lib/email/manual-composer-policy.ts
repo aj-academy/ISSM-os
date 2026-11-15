@@ -1,6 +1,6 @@
 /**
- * Shared policy for the in-app manual email composer (Lead Desk / Profile).
- * Pure helpers — no I/O. Keeps recipient and attachment rules consistent server-side.
+ * Shared policy for the reusable in-app manual email composer.
+ * Pure helpers — no I/O. Used by Admissions, Academics and Placements entry points.
  */
 
 export const MANUAL_EMAIL_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
@@ -49,12 +49,20 @@ export function parseRecipientList(raw: string | readonly string[] | null | unde
   return out;
 }
 
+export function redactEmailForDisplay(email: string): string {
+  const value = normalizeEmailAddress(email);
+  const at = value.indexOf("@");
+  if (at <= 1) return "***";
+  return `${value.slice(0, 1)}***${value.slice(at)}`;
+}
+
 export function validateManualComposerInput(input: {
   to: string | readonly string[];
   cc?: string | readonly string[] | null;
   bcc?: string | readonly string[] | null;
   subject: string;
   bodyText: string;
+  bodyHtml?: string | null;
   attachmentCount?: number;
 }):
   | {
@@ -64,6 +72,7 @@ export function validateManualComposerInput(input: {
       bcc: string[];
       subject: string;
       bodyText: string;
+      bodyHtml: string | null;
     }
   | { ok: false; fieldErrors: Record<string, string> } {
   const fieldErrors: Record<string, string> = {};
@@ -72,6 +81,7 @@ export function validateManualComposerInput(input: {
   const bcc = parseRecipientList(input.bcc);
   const subject = input.subject.trim();
   const bodyText = input.bodyText.trim();
+  const bodyHtml = (input.bodyHtml ?? "").trim() || null;
 
   if (to.length === 0) fieldErrors.to = "At least one valid To recipient is required.";
   if (subject.length === 0) fieldErrors.subject = "Subject is required.";
@@ -82,6 +92,9 @@ export function validateManualComposerInput(input: {
   if (bodyText.length > MANUAL_EMAIL_BODY_MAX) {
     fieldErrors.bodyText = `Message body must be ${MANUAL_EMAIL_BODY_MAX} characters or fewer.`;
   }
+  if ((bodyHtml?.length ?? 0) > MANUAL_EMAIL_BODY_MAX) {
+    fieldErrors.bodyHtml = `HTML body must be ${MANUAL_EMAIL_BODY_MAX} characters or fewer.`;
+  }
   const totalRecipients = to.length + cc.length + bcc.length;
   if (totalRecipients > MANUAL_EMAIL_RECIPIENT_MAX) {
     fieldErrors.to = `At most ${MANUAL_EMAIL_RECIPIENT_MAX} recipients are allowed across To, CC and BCC.`;
@@ -91,7 +104,7 @@ export function validateManualComposerInput(input: {
   }
 
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
-  return { ok: true, to, cc, bcc, subject, bodyText };
+  return { ok: true, to, cc, bcc, subject, bodyText, bodyHtml };
 }
 
 export function isAllowedManualAttachment(input: {
@@ -109,4 +122,28 @@ export function isAllowedManualAttachment(input: {
     };
   }
   return { ok: true };
+}
+
+/** Strip dangerous tags/attrs from staff HTML before queue/storage. Not a full XSS sandbox. */
+export function sanitizeManualEmailHtml(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+}
+
+/** Worker helper: only CLEAN attachments may leave the institution. */
+export function attachmentMayBeDispatched(scanStatus: string | null | undefined) {
+  return (scanStatus ?? "").toUpperCase() === "CLEAN";
+}
+
+/**
+ * Attachments stay disabled until a verified malware scan/quarantine pipeline
+ * is configured. Local allowlist marking is NOT Production-safe.
+ */
+export function isManualEmailAttachmentsEnabled(
+  raw: string | undefined | null = process.env.ISSM_EMAIL_ATTACHMENTS_ENABLED,
+): boolean {
+  return String(raw ?? "").trim().toLowerCase() === "true";
 }

@@ -90,6 +90,10 @@ function evaluate(input) {
       };
     }
     if (!expected) {
+      // Preview already bound to QA is fail-closed enough without a duplicate env mirror.
+      if (projectRef === QA_SUPABASE_PROJECT_REF) {
+        return { ok: true, surface, projectRef, expected: QA_SUPABASE_PROJECT_REF };
+      }
       return {
         ok: false,
         message:

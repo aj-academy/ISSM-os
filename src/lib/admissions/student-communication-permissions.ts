@@ -81,29 +81,47 @@ export function isStudentCommunicationCapability(
 }
 
 /**
- * Role defaults. Lead Ops keeps Wave 1 send/schedule/template/history/cancel
- * and template/grant management. Custom content, selected groups and bulk
- * stay denied until an explicit override allows them.
- * Everyone else, including counsellors, stays denied.
+ * Role defaults.
+ * - Lead Ops: send/schedule/template/history/cancel + template/grant admin.
+ *   Custom content, selected groups and bulk stay denied until an explicit override.
+ * - Assigned counsellors (non–Lead Ops): individual send, approved templates, history
+ *   for records they already own (server enforces assignment). No custom/schedule/bulk/grants
+ *   unless an explicit override allows them.
+ * - Everyone else stays deny-by-default.
  */
 export function roleStudentCommunicationCapabilities(input: {
   canManageLeadOps: boolean;
+  isAdmissionsCounsellor?: boolean;
 }): StudentCommunicationCapabilities {
-  if (!input.canManageLeadOps) {
-    return { ...DENIED_STUDENT_COMMUNICATION_CAPABILITIES };
+  if (input.canManageLeadOps) {
+    return {
+      canViewStudentCommunicationHistory: true,
+      canSendStudentRecordEmail: true,
+      canUseApprovedEmailTemplates: true,
+      canWriteCustomEmailContent: false,
+      canScheduleStudentRecordEmail: true,
+      canCancelScheduledStudentEmail: true,
+      canSendSelectedStudentGroupEmail: false,
+      canRunBulkEmailCampaigns: false,
+      canManageEmailTemplates: true,
+      canManageCommunicationPermissions: true,
+    };
   }
-  return {
-    canViewStudentCommunicationHistory: true,
-    canSendStudentRecordEmail: true,
-    canUseApprovedEmailTemplates: true,
-    canWriteCustomEmailContent: false,
-    canScheduleStudentRecordEmail: true,
-    canCancelScheduledStudentEmail: true,
-    canSendSelectedStudentGroupEmail: false,
-    canRunBulkEmailCampaigns: false,
-    canManageEmailTemplates: true,
-    canManageCommunicationPermissions: true,
-  };
+  if (input.isAdmissionsCounsellor) {
+    return {
+      canViewStudentCommunicationHistory: true,
+      canSendStudentRecordEmail: true,
+      canUseApprovedEmailTemplates: true,
+      canWriteCustomEmailContent: false,
+      canScheduleStudentRecordEmail: false,
+      canCancelScheduledStudentEmail: false,
+      canSendSelectedStudentGroupEmail: false,
+      canRunBulkEmailCampaigns: false,
+      canManageEmailTemplates: false,
+      canManageCommunicationPermissions: false,
+    };
+  }
+  return { ...DENIED_STUDENT_COMMUNICATION_CAPABILITIES };
 }
 
 /** Explicit staff rows replace the role default for that capability only. */
@@ -126,10 +144,14 @@ export function applyStaffCommunicationOverrides(
  */
 export function resolveStudentCommunicationCapabilities(input: {
   canManageLeadOps: boolean;
+  isAdmissionsCounsellor?: boolean;
   overrides?: readonly StaffCommunicationOverride[];
 }): StudentCommunicationCapabilities {
   return applyStaffCommunicationOverrides(
-    roleStudentCommunicationCapabilities({ canManageLeadOps: input.canManageLeadOps }),
+    roleStudentCommunicationCapabilities({
+      canManageLeadOps: input.canManageLeadOps,
+      isAdmissionsCounsellor: input.isAdmissionsCounsellor,
+    }),
     input.overrides ?? [],
   );
 }

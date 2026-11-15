@@ -8,6 +8,9 @@ const LABELS: Record<ActiveEmailEventKey, string> = {
   TIMETABLE_UPDATED: "Timetable updated",
   TIMETABLE_CANCELLED: "Class cancelled",
   TIMETABLE_RESCHEDULED: "Class rescheduled",
+  ASSESSMENT_CREATED: "Assessment scheduled",
+  ASSESSMENT_UPDATED: "Assessment updated / cancelled",
+  ANNOUNCEMENT_PUBLISHED: "Announcement published (when audience supported)",
 };
 
 export function EmailPolicyForm({ policy }: { policy: Record<ActiveEmailEventKey, boolean> }) {

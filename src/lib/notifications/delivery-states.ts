@@ -8,6 +8,14 @@ export const EMAIL_DELIVERY_STATE_MEANING = {
   SKIPPED: "Not sent because the account was inactive or suspended at send time.",
 } as const;
 
+/**
+ * SMTP transports have no delivery/bounce webhook in ISSM.
+ * A successful SMTP send may only be recorded as PROVIDER_ACCEPTED.
+ */
+export function deliveryWebhookSupportedForProvider(kind: "resend" | "smtp" | string): boolean {
+  return kind === "resend";
+}
+
 export function mapResendWebhookStatus(input: {
   type: string;
   bounceType?: string | null;
