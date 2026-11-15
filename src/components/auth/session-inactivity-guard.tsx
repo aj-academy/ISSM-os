@@ -26,6 +26,7 @@ import {
   type SessionValidationStatus,
 } from "@/lib/auth/session-validation";
 import { loginHrefWithReturn, safeReturnPath } from "@/lib/modules/paths";
+import { withAuthReason, type AuthReasonCode } from "@/lib/session/auth-reasons";
 
 const CHECK_MS = 15_000;
 const ACTIVITY_TOUCH_MS = 60_000;
@@ -46,9 +47,12 @@ function writeActivity(now: number) {
   window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(now));
 }
 
-function resumeHref(pathname: string) {
+function resumeHref(pathname: string, reason: AuthReasonCode = "session_expired") {
   const search = typeof window !== "undefined" ? window.location.search : "";
-  return loginHrefWithReturn(safeReturnPath(`${pathname}${search}`));
+  return withAuthReason(
+    loginHrefWithReturn(safeReturnPath(`${pathname}${search}`)),
+    reason,
+  );
 }
 
 function statusFromSnapshot(snapshot: SessionPolicySnapshot): SessionValidationStatus {
@@ -96,14 +100,14 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       }
     };
 
-    const forceReauth = () => {
+    const forceReauth = (reason: AuthReasonCode = "session_expired") => {
       if (stopped || forcingReauth.current) return;
       forcingReauth.current = true;
       clearRetryTimer();
       void logoutAction({ scope: "local" })
         .catch(() => undefined)
         .finally(() => {
-          router.replace(resumeHref(pathname));
+          router.replace(resumeHref(pathname, reason));
         });
     };
 
@@ -157,7 +161,12 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
         setSnapshot(next);
         setReconnectStatus(null);
         setRetrying(false);
-        forceReauth();
+        const reason: AuthReasonCode =
+          (decision.action === "force_reauth" && decision.reason === "revoked") ||
+          next.status === "revoked"
+            ? "revoked"
+            : "session_expired";
+        forceReauth(reason);
         return;
       }
 
@@ -185,7 +194,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       lastTouch = now;
       void touchSessionActivityAction().then((result) => {
         if (result.requiresReauth) {
-          forceReauth();
+          forceReauth(result.status === "revoked" ? "revoked" : "session_expired");
           return;
         }
         if (!result.ok) {
@@ -320,7 +329,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     void logoutAction({ scope: "local" })
       .catch(() => undefined)
       .finally(() => {
-        router.replace(resumeHref(pathname));
+        router.replace(resumeHref(pathname, "session_expired"));
       });
   }
 

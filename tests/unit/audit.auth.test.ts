@@ -31,9 +31,18 @@ describe("auth audit reliability", () => {
   it("never lets audit failure fail login or logout", () => {
     expect(audit).toContain("Failed to write auth audit log");
     expect(audit).not.toContain("throw new AppError");
-    const logout = auth.slice(auth.indexOf("export async function logoutAction"));
-    expect(logout).toMatch(/catch \{[\s\S]*await supabase\.auth\.signOut\(\{ scope: "local" \}\)/);
-    expect(auth).toContain("await recordAuthAuditEvent(supabase, \"AUTH_LOGIN\")");
+    const logout = auth.slice(
+      auth.indexOf("export async function logoutAction"),
+      auth.indexOf("export async function signOutAllDevicesAction"),
+    );
+    // Audit/require-user failures are swallowed; signOut still runs after the catch
+    // (defaults to local via scope variable — not nested inside the catch body).
+    expect(logout).toMatch(
+      /try \{[\s\S]*recordAuthAuditEvent\(supabase, "AUTH_LOGOUT"\)[\s\S]*\} catch \{/,
+    );
+    expect(logout).toMatch(/\} catch \{[\s\S]*\}\s*[\s\S]*await supabase\.auth\.signOut\(\{ scope \}\)/);
+    expect(logout).toContain('options?.scope === "global" ? "global" : "local"');
+    expect(auth).toContain('await recordAuthAuditEvent(supabase, "AUTH_LOGIN")');
   });
 
   it("keeps the privileged Authorization header for secret-key REST calls", () => {
