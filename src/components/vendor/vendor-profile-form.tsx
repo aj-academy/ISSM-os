@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useFormElementDirty } from "@/components/drafts/use-form-element-dirty";
 import { updateVendorSelfProfileAction } from "@/server/actions/vendor-portal-profile";
 
 export function VendorProfileForm({
@@ -24,10 +25,12 @@ export function VendorProfileForm({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const dirtyForm = useFormElementDirty(true);
 
   return (
     <form
       className="rounded-xl border border-[#d7e0ea] bg-white p-5 space-y-4"
+      {...dirtyForm.formProps}
       onSubmit={(e) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
@@ -39,6 +42,7 @@ export function VendorProfileForm({
             setError(result.message ?? "Unable to update profile.");
             return;
           }
+          dirtyForm.clearDirty();
           setMessage(result.message ?? "Profile updated.");
         });
       }}

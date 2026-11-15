@@ -9,7 +9,8 @@
  * active Admissions UI reconstruction branch (and its PR commits), the
  * Mobile + PWA integration branch, the Next.js security hotfix branch, the
  * email-integration-completion branch, the website-crm-integration-completion
- * branch, and the application-wide auth email reliability branch (PR #334)
+ * branch, the application-wide auth email reliability branch (PR #334), and
+ * the platform session-resilience integration branch (PR #350)
  * while VERCEL_ENV is preview. All other branches remain ignored so we do
  * not broadly re-enable every feature preview.
  *
@@ -49,13 +50,22 @@ const authEmailReliabilityPreview =
   vercelEnv === "preview" &&
   ref === "fix/application-wide-auth-email-reliability";
 
+/**
+ * Temporary: PR #350 platform session-resilience integration Preview only.
+ * Exact ref match — no wildcards. Production env must remain skipped.
+ */
+const platformResilienceIntegrationPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/platform-session-resilience-integration-20261114";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
     securityPreview ||
     emailPreview ||
     websitePreview ||
-    authEmailReliabilityPreview
+    authEmailReliabilityPreview ||
+    platformResilienceIntegrationPreview
     ? 1
     : 0,
 );

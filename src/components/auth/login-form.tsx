@@ -7,6 +7,7 @@ import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OsModule } from "@/lib/modules/catalog";
+import { authReasonMessage, parseAuthReason } from "@/lib/session/auth-reasons";
 import { safeReturnPath } from "@/lib/modules/paths";
 
 const initialState: ActionResult | null = null;
@@ -21,7 +22,10 @@ export function LoginForm({ module }: { module: LoginModule }) {
     initialState,
   );
 
+  // Same-origin validated return path (filters, record context preserved in query).
   const next = safeReturnPath(searchParams.get("next"));
+  const reason = parseAuthReason(searchParams.get("reason"));
+  const reasonMessage = reason ? authReasonMessage(reason) : null;
 
   const forgotHref =
     module === "GLOBAL" || module === "SMART"
@@ -79,6 +83,12 @@ export function LoginForm({ module }: { module: LoginModule }) {
           Forgot password
         </Link>
       </div>
+      {reasonMessage ? (
+        <p className="notice mb-3 text-[11px]" role="status">
+          {reasonMessage}
+          {next ? " You will return to your previous page after sign-in." : null}
+        </p>
+      ) : null}
       {state && !state.ok ? (
         <p className="notice mb-3 text-[11px]" role="alert">
           {state.message}

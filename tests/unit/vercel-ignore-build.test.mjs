@@ -291,3 +291,51 @@ test("near-miss auth email reliability refs stay skipped", () => {
     0,
   );
 });
+
+test("platform resilience integration branch builds only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/platform-session-resilience-integration-20261114",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/platform-session-resilience-integration-20261114",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "development",
+      VERCEL_GIT_COMMIT_REF: "feature/platform-session-resilience-integration-20261114",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "",
+      VERCEL_GIT_COMMIT_REF: "feature/platform-session-resilience-integration-20261114",
+    }),
+    0,
+  );
+});
+
+test("near-miss platform resilience integration refs stay skipped on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/platform-session-resilience-integration-20261114-extra",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/platform-session-resilience-integration",
+    }),
+    0,
+  );
+});

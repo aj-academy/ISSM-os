@@ -8,6 +8,7 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
+import { useDirtyNavigationGuard } from "@/components/drafts/use-dirty-navigation-guard";
 import { Button } from "@/components/ui/button";
 import {
   saveAttendanceDraftAction,
@@ -70,6 +71,7 @@ export function FacultyAttendanceMarkingWorkspace({
   const router = useRouter();
   const toast = useAcademicToast();
   const [marks, setMarks] = useState<MarkMap>(() => buildMarks(initialRoster));
+  const [dirty, setDirty] = useState(false);
   const [chooserFor, setChooserFor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -78,6 +80,7 @@ export function FacultyAttendanceMarkingWorkspace({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [correctionTarget, setCorrectionTarget] = useState<AttendanceRosterStudent | null>(null);
   const [pending, startTransition] = useTransition();
+  useDirtyNavigationGuard(dirty && !readOnly);
   const pendingEntrySet = useMemo(
     () => new Set(pendingCorrectionEntryIds),
     [pendingCorrectionEntryIds],
@@ -96,6 +99,7 @@ export function FacultyAttendanceMarkingWorkspace({
 
   function setStatus(studentProfileId: string, status: AttendanceStatus) {
     if (readOnly || pending) return;
+    setDirty(true);
     setMarks((prev) => ({ ...prev, [studentProfileId]: status }));
     setChooserFor(null);
     setMessage(null);
@@ -162,6 +166,8 @@ export function FacultyAttendanceMarkingWorkspace({
         toast.error(msg);
         return;
       }
+      setDirty(false);
+      setDirty(false);
       setMessage("Attendance draft saved.");
       toast.success("Attendance draft saved.");
       router.refresh();

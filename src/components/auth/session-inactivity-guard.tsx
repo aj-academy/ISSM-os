@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   continueSessionAction,
@@ -19,10 +19,20 @@ import {
   type IdlePhase,
 } from "@/lib/auth/inactivity-policy";
 import { isSessionPolicyEnabled } from "@/lib/auth/session-policy";
+import {
+  decideSessionGuardAction,
+  isGenuineUserActivityEvent,
+  sessionValidationCopy,
+  type SessionValidationStatus,
+} from "@/lib/auth/session-validation";
 import { loginHrefWithReturn, safeReturnPath } from "@/lib/modules/paths";
+import { withAuthReason, type AuthReasonCode } from "@/lib/session/auth-reasons";
 
 const CHECK_MS = 15_000;
 const ACTIVITY_TOUCH_MS = 60_000;
+const MAX_SCHEDULED_RETRIES = 5;
+const BASE_RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
 
 function readLastActivity(now: number) {
   const raw = Number(window.localStorage.getItem(ACTIVITY_STORAGE_KEY));
@@ -37,15 +47,29 @@ function writeActivity(now: number) {
   window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(now));
 }
 
-function resumeHref(pathname: string) {
+function resumeHref(pathname: string, reason: AuthReasonCode = "session_expired") {
   const search = typeof window !== "undefined" ? window.location.search : "";
-  return loginHrefWithReturn(safeReturnPath(`${pathname}${search}`));
+  return withAuthReason(
+    loginHrefWithReturn(safeReturnPath(`${pathname}${search}`)),
+    reason,
+  );
+}
+
+function statusFromSnapshot(snapshot: SessionPolicySnapshot): SessionValidationStatus {
+  return snapshot.status;
 }
 
 /**
- * Session warnings and device-local idle handling.
- * Full absolute+idle policy runs only when NEXT_PUBLIC_ISSM_SESSION_POLICY=1.
+ * Authoritative session-policy controller (#347 shell).
+ * Absolute + idle policy when NEXT_PUBLIC_ISSM_SESSION_POLICY=1.
  * Legacy idle-only mode remains behind NEXT_PUBLIC_ISSM_IDLE_GUARD=1.
+ *
+ * Batch-1 PlatformResilienceRoot / SessionContinuityProvider stay unmounted
+ * to avoid dual timers, dual banners, and competing logout paths.
+ * Network recovery from Batch-1 is integrated here instead.
+ *
+ * Access-token renewal and background policy polls are NOT user activity and
+ * must never extend idle beyond server-stamped activity cookies.
  */
 export function SessionInactivityGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -55,6 +79,13 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<IdlePhase>("active");
   const [remainingMs, setRemainingMs] = useState(INACTIVITY_LIMIT_MS);
   const [snapshot, setSnapshot] = useState<SessionPolicySnapshot | null>(null);
+  const [reconnectStatus, setReconnectStatus] = useState<SessionValidationStatus | null>(
+    null,
+  );
+  const [retrying, setRetrying] = useState(false);
+  const consecutiveTransient = useRef(0);
+  const retryTimer = useRef<number | null>(null);
+  const forcingReauth = useRef(false);
 
   useEffect(() => {
     if (!policyEnabled) return;
@@ -62,46 +93,140 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     let stopped = false;
     let lastTouch = 0;
 
-    const refresh = async () => {
-      if (stopped) return;
-      const next = await getSessionPolicySnapshotAction();
-      if (stopped) return;
-      setSnapshot(next);
-      if (next.kind === "expired" || !next.ok) {
-        stopped = true;
-        void logoutAction()
-          .catch(() => undefined)
-          .finally(() => {
-            router.replace(resumeHref(pathname));
-          });
+    const clearRetryTimer = () => {
+      if (retryTimer.current != null) {
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = null;
       }
     };
 
-    const markActivity = () => {
+    const forceReauth = (reason: AuthReasonCode = "session_expired") => {
+      if (stopped || forcingReauth.current) return;
+      forcingReauth.current = true;
+      clearRetryTimer();
+      void logoutAction({ scope: "local" })
+        .catch(() => undefined)
+        .finally(() => {
+          router.replace(resumeHref(pathname, reason));
+        });
+    };
+
+    const refreshRef: { current: () => Promise<void> } = { current: async () => undefined };
+
+    const scheduleReconnect = (delayMs: number) => {
+      clearRetryTimer();
+      if (stopped || consecutiveTransient.current >= MAX_SCHEDULED_RETRIES) {
+        setRetrying(false);
+        return;
+      }
+      setRetrying(true);
+      retryTimer.current = window.setTimeout(() => {
+        void refreshRef.current();
+      }, delayMs);
+    };
+
+    const refresh = async () => {
+      if (stopped || forcingReauth.current) return;
+      let next: SessionPolicySnapshot;
+      try {
+        next = await getSessionPolicySnapshotAction();
+      } catch {
+        // Client-side transport failure — never logout.
+        consecutiveTransient.current += 1;
+        const decision = decideSessionGuardAction({
+          status: "network",
+          consecutiveTransientFailures: consecutiveTransient.current,
+          maxScheduledRetries: MAX_SCHEDULED_RETRIES,
+          baseRetryDelayMs: BASE_RETRY_MS,
+          maxRetryDelayMs: MAX_RETRY_MS,
+        });
+        setReconnectStatus("network");
+        if (decision.action === "reconnect") {
+          scheduleReconnect(decision.retryDelayMs);
+        }
+        return;
+      }
+      if (stopped) return;
+
+      const status = statusFromSnapshot(next);
+      const decision = decideSessionGuardAction({
+        status,
+        consecutiveTransientFailures: consecutiveTransient.current,
+        maxScheduledRetries: MAX_SCHEDULED_RETRIES,
+        baseRetryDelayMs: BASE_RETRY_MS,
+        maxRetryDelayMs: MAX_RETRY_MS,
+      });
+
+      if (decision.action === "force_reauth" || next.requiresReauth) {
+        setSnapshot(next);
+        setReconnectStatus(null);
+        setRetrying(false);
+        const reason: AuthReasonCode =
+          (decision.action === "force_reauth" && decision.reason === "revoked") ||
+          next.status === "revoked"
+            ? "revoked"
+            : "session_expired";
+        forceReauth(reason);
+        return;
+      }
+
+      if (decision.action === "reconnect") {
+        consecutiveTransient.current += 1;
+        setReconnectStatus(status);
+        // Do not overwrite a prior healthy snapshot with unreachable — preserve UI state.
+        setSnapshot((prev) => prev ?? next);
+        scheduleReconnect(decision.retryDelayMs);
+        return;
+      }
+
+      consecutiveTransient.current = 0;
+      clearRetryTimer();
+      setRetrying(false);
+      setReconnectStatus(null);
+      setSnapshot(next);
+    };
+    refreshRef.current = refresh;
+
+    const markActivity = (event: Event) => {
+      if (!isGenuineUserActivityEvent(event.type)) return;
       const now = Date.now();
       if (now - lastTouch < ACTIVITY_TOUCH_MS) return;
       lastTouch = now;
       void touchSessionActivityAction().then((result) => {
+        if (result.requiresReauth) {
+          forceReauth(result.status === "revoked" ? "revoked" : "session_expired");
+          return;
+        }
         if (!result.ok) {
+          // Transient activity-touch failure: re-validate without claiming logout.
           void refresh();
         }
       });
     };
 
+    const onOnline = () => {
+      consecutiveTransient.current = 0;
+      void refresh();
+    };
+
     void refresh();
     const timer = window.setInterval(() => {
+      // Background policy poll — not user activity.
       void refresh();
     }, CHECK_MS);
     window.addEventListener("pointerdown", markActivity);
     window.addEventListener("keydown", markActivity);
     window.addEventListener("touchstart", markActivity);
+    window.addEventListener("online", onOnline);
 
     return () => {
       stopped = true;
+      clearRetryTimer();
       window.clearInterval(timer);
       window.removeEventListener("pointerdown", markActivity);
       window.removeEventListener("keydown", markActivity);
       window.removeEventListener("touchstart", markActivity);
+      window.removeEventListener("online", onOnline);
     };
   }, [pathname, policyEnabled, router]);
 
@@ -119,7 +244,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       setRemainingMs(remainingIdleMs(last, now));
       if (next === "expired") {
         stopped = true;
-        void logoutAction()
+        void logoutAction({ scope: "local" })
           .then(() => {
             router.replace(resumeHref(pathname));
           })
@@ -130,7 +255,8 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       }
     };
 
-    const markActivity = () => {
+    const markActivity = (event: Event) => {
+      if (!isGenuineUserActivityEvent(event.type)) return;
       if (stopped) return;
       const now = Date.now();
       const last = readLastActivity(now);
@@ -157,15 +283,28 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
   async function continueIdleSession() {
     try {
       const result = await continueSessionAction();
-      if (!result.ok) {
-        router.replace(resumeHref(pathname));
+      if (result.requiresReauth) {
+        void logoutAction({ scope: "local" })
+          .catch(() => undefined)
+          .finally(() => {
+            router.replace(resumeHref(pathname));
+          });
         return;
       }
+      if (!result.ok) {
+        // Temporary failure while continuing — keep warning, do not logout.
+        setReconnectStatus(result.status ?? "indeterminate");
+        return;
+      }
+      setReconnectStatus(null);
       setSnapshot((prev) =>
         prev
           ? {
               ...prev,
+              ok: true,
               kind: "active",
+              status: "active",
+              requiresReauth: false,
               warningKind: undefined,
               remainingMs: undefined,
               absoluteExpiresAt: result.absoluteExpiresAt,
@@ -182,14 +321,40 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       }
     } catch {
       // Keep the warning visible if session validity cannot be checked.
+      setReconnectStatus("indeterminate");
     }
   }
 
   function signInAgain() {
-    void logoutAction()
+    void logoutAction({ scope: "local" })
       .catch(() => undefined)
       .finally(() => {
-        router.replace(resumeHref(pathname));
+        router.replace(resumeHref(pathname, "session_expired"));
+      });
+  }
+
+  function retryReconnect() {
+    consecutiveTransient.current = 0;
+    setRetrying(true);
+    void getSessionPolicySnapshotAction()
+      .then((next) => {
+        if (next.requiresReauth) {
+          signInAgain();
+          return;
+        }
+        if (next.kind === "unreachable") {
+          setReconnectStatus(next.status);
+          setRetrying(false);
+          return;
+        }
+        consecutiveTransient.current = 0;
+        setReconnectStatus(null);
+        setRetrying(false);
+        setSnapshot(next);
+      })
+      .catch(() => {
+        setReconnectStatus("network");
+        setRetrying(false);
       });
   }
 
@@ -204,11 +369,36 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     Math.ceil((policyWarning ? (snapshot?.remainingMs ?? 0) : remainingMs) / 60_000),
   );
   const absoluteWarning = policyWarning && snapshot?.warningKind === "absolute";
+  const reconnectCopy = reconnectStatus ? sessionValidationCopy(reconnectStatus) : null;
 
   return (
     <>
       {children}
-      {policyWarning || legacyWarning ? (
+      {reconnectCopy ? (
+        <div className="fixed inset-x-0 bottom-0 z-50 flex justify-center p-4">
+          <div
+            role="status"
+            aria-live="polite"
+            aria-labelledby="issm-reconnect-title"
+            aria-describedby="issm-reconnect-body"
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-4 shadow-lg"
+          >
+            <h2 id="issm-reconnect-title" className="text-base font-semibold">
+              {reconnectCopy.title}
+            </h2>
+            <p id="issm-reconnect-body" className="mt-2 text-sm text-muted-foreground">
+              {reconnectCopy.guidance}
+              {retrying ? " Retrying…" : ""}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" onClick={retryReconnect} disabled={retrying}>
+                {retrying ? "Retrying…" : "Retry connection"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {!reconnectCopy && (policyWarning || legacyWarning) ? (
         <div className="fixed inset-x-0 bottom-0 z-50 flex justify-center p-4">
           <div
             role="alertdialog"

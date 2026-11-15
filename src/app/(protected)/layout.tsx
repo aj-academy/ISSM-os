@@ -17,6 +17,9 @@ export default async function ProtectedLayout({
     await settleRouteAuthFailure(error, "SMART");
   }
 
+  // Authoritative session controller: #347 SessionInactivityGuard only.
+  // Batch-1 PlatformResilienceRoot stays unmounted (dual timers/banners/logout forbidden).
+  // Network recovery is integrated into SessionInactivityGuard.
   return (
     <SessionInactivityGuard>
       <Suspense fallback={null}>
