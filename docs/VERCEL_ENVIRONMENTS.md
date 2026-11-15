@@ -19,21 +19,33 @@ Preview env vars must target QA Supabase `wfjfqrhrvfxhtehipnwv` only. Never poin
 
 Do not create separate Vercel projects per module.
 
+## Supabase isolation
+
+| Ref | Role |
+|---|---|
+| `ulfpefapjpglqrqbmgxp` | Production only |
+| `wfjfqrhrvfxhtehipnwv` | QA / approved Preview only |
+
+`NEXT_PUBLIC_SUPABASE_*` must **not** remain shared across Production+Preview.  
+Code guard: `src/lib/env/supabase-deployment-isolation.ts`, `npm run check:supabase-isolation`, checklist in [`docs/audits/supabase-preview-isolation-checklist.md`](audits/supabase-preview-isolation-checklist.md).
+
 ## Required environment variables
 
 ### Browser-safe (`NEXT_PUBLIC_*`)
 
 | Name | Production note |
 |---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable / anon key |
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://<project-ref>.supabase.co` — Production scope **only** for `ulfpef…` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable / anon key — same scope discipline |
 | `NEXT_PUBLIC_APP_URL` | **Must** be the production site origin (e.g. `https://<your-domain>`). Do **not** leave `http://localhost:3000` in Vercel Production. |
+| `NEXT_PUBLIC_ISSM_EXPECTED_SUPABASE_REF` | Optional on Production; **required** on approved QA Preview (`wfjfqr…`) |
 
 ### Server-only (never `NEXT_PUBLIC_`)
 
 | Name | Production note |
 |---|---|
-| `SUPABASE_SECRET_KEY` | Secret / service-role key — server only |
+| `SUPABASE_SECRET_KEY` | Secret / service-role key — server only; Production scope only for Production project |
+| `ISSM_EXPECTED_SUPABASE_REF` | Preview: must be `wfjfqrhrvfxhtehipnwv`. Production: optional `ulfpefapjpglqrqbmgxp` |
 | `CRON_SECRET` | Optional until email worker is enabled (≥16 chars) |
 | `EMAIL_PROVIDER` | `resend` (default) or `smtp`. Missing → Resend behavior. |
 | `EMAIL_FROM` | Required for either provider when sending |

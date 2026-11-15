@@ -292,6 +292,30 @@ test("near-miss auth email reliability refs stay skipped", () => {
   );
 });
 
+test("WhatsApp Cloud API QA Preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-whatsapp-cloud-api-complete",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-whatsapp-cloud-api-complete",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-whatsapp-cloud-api-complete-extra",
+    }),
+    0,
+  );
+});
+
 test("counsellor scope reassignment preview branch is allowed only on preview", () => {
   assert.equal(
     exitCode({

@@ -38,6 +38,10 @@ function ChannelForm({
   const label = ADMISSION_COMMUNICATION_CHANNEL_LABELS[channel.channel];
   const phoneNumberId =
     typeof channel.config.phone_number_id === "string" ? channel.config.phone_number_id : "";
+  const wabaId = typeof channel.config.waba_id === "string" ? channel.config.waba_id : "";
+  const graphApiVersion =
+    typeof channel.config.graph_api_version === "string" ? channel.config.graph_api_version : "v26.0";
+  const liveEnabled = channel.config.live_enabled === true || channel.config.live_enabled === "true";
   const fromEmail = typeof channel.config.from_email === "string" ? channel.config.from_email : "";
 
   return (
@@ -70,10 +74,35 @@ function ChannelForm({
               </select>
             </label>
             {channel.channel === "WHATSAPP" ? (
-              <label className="text-sm">
-                Phone number ID
-                <Input name="phoneNumberId" defaultValue={phoneNumberId} className="mt-1" />
-              </label>
+              <>
+                <label className="text-sm">
+                  Phone number ID
+                  <Input name="phoneNumberId" defaultValue={phoneNumberId} className="mt-1" />
+                </label>
+                <label className="text-sm">
+                  WABA ID
+                  <Input name="wabaId" defaultValue={wabaId} className="mt-1" />
+                </label>
+                <label className="text-sm">
+                  Graph API version
+                  <Input name="graphApiVersion" defaultValue={graphApiVersion} className="mt-1" />
+                </label>
+                <label className="text-sm">
+                  Live kill switch (Meta sends)
+                  <select
+                    name="liveEnabled"
+                    defaultValue={liveEnabled ? "true" : "false"}
+                    className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
+                  >
+                    <option value="false">Off — refuse all Meta sends</option>
+                    <option value="true">On — allow sends when channel enabled</option>
+                  </select>
+                </label>
+                <p className="md:col-span-2 m-0 text-xs text-[var(--issm-muted)]">
+                  Both Channel Enabled and Live must be On before any WhatsApp message is sent. Turning
+                  either Off cancels pending WhatsApp jobs. Consent is still required per lead.
+                </p>
+              </>
             ) : (
               <label className="text-sm">
                 From email (display)

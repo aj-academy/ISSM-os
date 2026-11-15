@@ -9,10 +9,10 @@
  * active Admissions UI reconstruction branch (and its PR commits), the
  * Mobile + PWA integration branch, the Next.js security hotfix branch, the
  * email-integration-completion branch, the website-crm-integration-completion
- * branch, the application-wide auth email reliability branch (PR #334), and
- * the counsellor lead isolation branch (PR #342) while VERCEL_ENV is preview.
- * All other branches remain ignored so we do not broadly re-enable every
- * feature preview.
+ * branch, the application-wide auth email reliability branch (PR #334), the
+ * WhatsApp Cloud API QA Preview branch, and the counsellor lead isolation
+ * branch (PR #342) while VERCEL_ENV is preview. All other branches remain
+ * ignored so we do not broadly re-enable every feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
  * change: Production Branch → `release/production-hold` (see
@@ -38,6 +38,10 @@ const integrationPreview =
 const securityPreview =
   vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
 
+const whatsappQaPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-whatsapp-cloud-api-complete";
+
 const emailPreview =
   vercelEnv === "preview" && ref === "feature/email-integration-completion";
 
@@ -62,6 +66,7 @@ process.exit(
     emailPreview ||
     websitePreview ||
     authEmailReliabilityPreview ||
+    whatsappQaPreview ||
     counsellorScopePreview
     ? 1
     : 0,

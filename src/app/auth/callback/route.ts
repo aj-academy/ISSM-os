@@ -5,6 +5,7 @@ import {
   recoveryFailurePath,
 } from "@/lib/auth/recovery-callback";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
+import { assertPublicSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 
 function safeRedirectPath(value: string | null) {
   if (!value || !value.startsWith("/") || value.startsWith("//")) {
@@ -32,6 +33,7 @@ export async function GET(request: NextRequest) {
   let exchangeSucceeded = false;
 
   if (code && isPublicSupabaseConfigured()) {
+    assertPublicSupabaseDeploymentIsolationFromEnv();
     const env = getPublicEnv();
     const supabase = createServerClient(
       env.NEXT_PUBLIC_SUPABASE_URL,
