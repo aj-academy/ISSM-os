@@ -192,6 +192,12 @@ export type FacultyPeriodClassOption = {
   semesterId: string;
   sectionId: string;
   subjectId: string | null;
+  /** Derived: scheduled period end has passed (institution timezone). */
+  periodEnded: boolean;
+  /** Derived: attendance session already submitted/locked. */
+  attendanceRecorded: boolean;
+  /** Human reason when Class Finished is unavailable. */
+  finishBlockedReason: string | null;
 };
 
 export type FacultyTwiceDailySessionSummary = {
@@ -280,4 +286,7 @@ export type OversightSessionRow = {
   conductStatus: AttendanceConductStatus | null;
   displayStatus: string;
   collegeLeave: boolean;
+  presentCount: number;
+  absentCount: number;
+  odCount: number;
 };

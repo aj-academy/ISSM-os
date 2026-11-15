@@ -127,14 +127,15 @@ describe("Academics setup + syllabus + calendar", () => {
     expect(manager).toContain("Previous");
     expect(manager).toContain("Today");
     expect(manager).toContain("Next");
+    expect(manager).toContain("Assign Timetable");
     expect(manager).toContain("Reschedule");
     expect(manager).toContain("Cancel class");
     expect(manager).toContain("Edit");
     expect(manager).toContain('"month"');
     expect(manager).toContain("Programme");
-    expect(manager).toContain("View Timetable");
-    expect(manager).toContain("Select an academic context to view or create the timetable.");
-    expect(manager).toContain("Assign Class");
+    expect(manager).toContain(
+      "Select Programme → Academic Year → Section, then click an empty calendar cell.",
+    );
     expect(manager).toContain("softRefresh");
     expect(manager).not.toContain("Class lifecycle");
     const form = read("src/components/timetable/timetable-form.tsx");

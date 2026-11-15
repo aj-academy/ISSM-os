@@ -7,10 +7,12 @@
  * ref (`release/production-hold`) so live Production can stay pinned while
  * `main` continues to receive merges, and allow preview builds only for the
  * active Admissions UI reconstruction branch (and its PR commits), the
- * Mobile + PWA integration branch, the Next.js security hotfix branch, and
- * the application-wide auth email reliability branch (PR #334) while
- * VERCEL_ENV is preview. All other branches remain ignored so we do not
- * broadly re-enable every feature preview.
+ * Mobile + PWA integration branch, the Next.js security hotfix branch, the
+ * email-integration-completion branch, the website-crm-integration-completion
+ * branch, the application-wide auth email reliability branch (PR #334), and
+ * the counsellor lead isolation branch (PR #342) while VERCEL_ENV is preview.
+ * All other branches remain ignored so we do not broadly re-enable every
+ * feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
  * change: Production Branch → `release/production-hold` (see
@@ -36,6 +38,13 @@ const integrationPreview =
 const securityPreview =
   vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
 
+const emailPreview =
+  vercelEnv === "preview" && ref === "feature/email-integration-completion";
+
+const websitePreview =
+  vercelEnv === "preview" &&
+  ref === "feature/website-crm-integration-completion";
+
 /** Temporary: PR #334 Auth email QA Preview only — do not broaden. */
 const authEmailReliabilityPreview =
   vercelEnv === "preview" &&
@@ -50,6 +59,8 @@ process.exit(
   approvedBranch ||
     integrationPreview ||
     securityPreview ||
+    emailPreview ||
+    websitePreview ||
     authEmailReliabilityPreview ||
     counsellorScopePreview
     ? 1

@@ -1,14 +1,23 @@
-"use client";
+﻿"use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import {
   BriefcaseBusiness,
   Check,
   CheckCircle2,
   Clock3,
+  Eye,
   FileText,
+  Settings2,
   UserCheck,
-  XCircle,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
@@ -27,12 +36,10 @@ import {
   PlacementFeedback,
   PlacementPageHeader,
   PlacementStaffSurface,
-  PlacementSummaryStats,
   PlacementToolbar,
 } from "@/components/placement/placement-ui";
 import {
   PLACEMENT_FILTER_SELECT,
-  PLACEMENT_ROW_ACTION,
   PLACEMENT_TD,
   PLACEMENT_TD_LAST,
 } from "@/components/placement/placement-table";
@@ -66,17 +73,29 @@ import {
   PLACEMENT_OFFER_EMPLOYMENT_TYPE_LABELS,
   PLACEMENT_OFFER_EMPLOYMENT_TYPES,
   rosterAcceptanceLabel,
-  rosterJoiningLabel,
-  rosterOfferLetterLabel,
   isDraftClearedRosterRow,
   rosterFinalResultLabel,
   rosterRowCategory,
   type PlacementDriveOutcomeRosterRow,
 } from "@/types/placement";
-import type { PlacementContextOption } from "@/components/placement/placement-drive-context-bar";
 import { validatePlacementOfferLetterUpload } from "@/lib/placement/offer-letter";
 import {
+  displayJoiningDate,
+  displayJoiningStatus,
+  displayOfferStatus,
+  formatOffersJoiningDate,
+  OFFERS_JOINING_TASK_VIEWS,
+  OFFERS_JOINING_TASK_VIEW_LABELS,
+  offerStatusTone,
+  offersJoiningNextStepLabel,
+  offersJoiningTaskViewMatches,
+  resolveOffersJoiningDisplayState,
+  summarizeOffersJoiningCommandCenter,
+  type OffersJoiningTaskView,
+} from "@/lib/placement/offers-joining-display";
+import {
   buildPlacementWorkflow,
+  placementCurrentStage,
   type PlacementWorkflowStepId,
 } from "@/lib/placement/offers-joining-workflow";
 
@@ -99,9 +118,6 @@ type RosterSummary = {
   notJoined: number;
   letterReceived: number;
 };
-
-type Tab = "All Students" | "Cleared" | "Not Cleared" | "Pending";
-const TABS: Tab[] = ["All Students", "Cleared", "Not Cleared", "Pending"];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -143,16 +159,27 @@ function ToneBadge({
   tone = "neutral",
 }: {
   children: string;
-  tone?: "neutral" | "ok" | "warn" | "danger";
+  tone?: "neutral" | "ok" | "warn" | "danger" | "info";
 }) {
   const colors = {
     ok: "bg-[#E3F9E5] text-[#05603A]",
     warn: "bg-[#FFF3CD] text-[#7D5700]",
     danger: "bg-[#FFE3E3] text-[#A61C00]",
+    info: "bg-[#DCEEFB] text-[#173B67]",
     neutral: "bg-[#F0F4F8] text-[#334E68]",
   };
   return (
-    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium", colors[tone])}>
+    <span
+      className={cn(
+        "inline-flex max-w-full truncate rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
+        tone === "ok" && "ring-[#8EEDC7]",
+        tone === "warn" && "ring-[#F0C674]",
+        tone === "danger" && "ring-[#F5A5A5]",
+        tone === "info" && "ring-[#9FB3C8]",
+        tone === "neutral" && "ring-[#D9E2EC]",
+        colors[tone],
+      )}
+    >
       {children}
     </span>
   );
@@ -165,12 +192,6 @@ function FinalResultBadge({ row }: { row: PlacementDriveOutcomeRosterRow }) {
   return <ToneBadge tone={tone}>{label}</ToneBadge>;
 }
 
-function letterBadgeTone(label: string): "ok" | "warn" | "neutral" {
-  if (label === "Received") return "ok";
-  if (label === "Awaiting") return "warn";
-  return "neutral";
-}
-
 function decisionBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" {
   if (label === "Accepted") return "ok";
   if (label === "Declined") return "danger";
@@ -178,29 +199,28 @@ function decisionBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" 
   return "neutral";
 }
 
-function joiningBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" {
-  if (label === "Joined") return "ok";
-  if (label === "Not Joined") return "danger";
-  if (label === "Awaiting") return "warn";
-  return "neutral";
+function joiningBadgeTone(label: string): "ok" | "danger" | "warn" | "neutral" | "info" {
+  return offerStatusTone(label === "Awaiting" ? "Awaiting Joining" : label);
 }
 
 function rosterSortText(row: PlacementDriveOutcomeRosterRow, key: string) {
   switch (key) {
+    case "company_drive":
+      return `${row.company_name} ${row.drive_title}`;
+    case "offer_status":
+      return displayOfferStatus(row);
+    case "package":
+      return row.annual_ctc == null ? "" : String(row.annual_ctc);
+    case "offer_date":
+      return row.offer_date ?? "";
+    case "joining_date":
+      return displayJoiningDate(row);
+    case "joining_status":
+      return displayJoiningStatus(row);
+    case "stage":
+      return placementCurrentStage(row);
     case "register_number":
       return row.register_number;
-    case "department":
-      return row.department ?? "";
-    case "final":
-      return rosterFinalResultLabel(row);
-    case "letter":
-      return rosterOfferLetterLabel(row);
-    case "acceptance":
-      return rosterAcceptanceLabel(row);
-    case "joining":
-      return rosterJoiningLabel(row);
-    case "stage":
-      return rosterRowCategory(row);
     default:
       return row.full_name;
   }
@@ -1179,14 +1199,18 @@ function ManagePlacementModal({
 }
 
 // ---------------------------------------------------------------------------
-// Main workspace
+// Main workspace — Offers & Joining command center
 // ---------------------------------------------------------------------------
 
+type CommandSummary = ReturnType<typeof summarizeOffersJoiningCommandCenter>;
+
+function rowKeyOf(row: PlacementDriveOutcomeRosterRow) {
+  return row.final_selection_result_id ?? row.registration_id;
+}
+
 export function OffersJoiningSimplifiedWorkspace({
-  companies,
-  drives,
   rows,
-  summary,
+  summary: _legacySummary,
   canRecordDecision,
   canPublish,
   canFinalizeJoining,
@@ -1195,8 +1219,6 @@ export function OffersJoiningSimplifiedWorkspace({
   selectedCompanyId,
   selectedDriveId,
 }: {
-  companies: PlacementContextOption[];
-  drives: PlacementContextOption[];
   rows: PlacementDriveOutcomeRosterRow[];
   summary: RosterSummary | null;
   canRecordDecision: boolean;
@@ -1207,6 +1229,8 @@ export function OffersJoiningSimplifiedWorkspace({
   selectedCompanyId?: string;
   selectedDriveId?: string;
 }) {
+  void _legacySummary;
+
   const router = useRouter();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
@@ -1222,37 +1246,138 @@ export function OffersJoiningSimplifiedWorkspace({
   );
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [activeTab, setActiveTab] = useState<Tab>("All Students");
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const rawTaskView = searchParams.get("taskView");
+  const taskView: OffersJoiningTaskView =
+    rawTaskView && (OFFERS_JOINING_TASK_VIEWS as readonly string[]).includes(rawTaskView)
+      ? (rawTaskView as OffersJoiningTaskView)
+      : "ALL_OFFERS";
 
-  // Filtered rows by tab + search
+  const [offerFilter, setOfferFilter] = useState("ALL");
+  const [joiningFilter, setJoiningFilter] = useState("ALL");
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [mobileSearchDraft, setMobileSearchDraft] = useState<string | null>(null);
+  const [mobileSearchSyncedFrom, setMobileSearchSyncedFrom] = useState(search);
+  if (search !== mobileSearchSyncedFrom) {
+    setMobileSearchSyncedFrom(search);
+    setMobileSearchDraft(null);
+  }
+  const mobileSearch = mobileSearchDraft ?? search;
+
+  const workflowPermissions = useMemo(
+    () => ({ canPublish, canRecordDecision, canFinalizeJoining }),
+    [canPublish, canRecordDecision, canFinalizeJoining],
+  );
+
+  const companyOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      if (row.company_id) map.set(row.company_id, row.company_name);
+    }
+    return [...map.entries()]
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
+  }, [rows]);
+
+  const driveOptions = useMemo(() => {
+    const map = new Map<string, { id: string; label: string; companyId: string }>();
+    for (const row of rows) {
+      if (!row.drive_id) continue;
+      if (selectedCompanyId && row.company_id !== selectedCompanyId) continue;
+      if (!map.has(row.drive_id)) {
+        map.set(row.drive_id, {
+          id: row.drive_id,
+          companyId: row.company_id,
+          label: selectedCompanyId
+            ? row.drive_title
+            : `${row.company_name} · ${row.drive_title}`,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) =>
+      a.label.localeCompare(b.label, "en", { sensitivity: "base" }),
+    );
+  }, [rows, selectedCompanyId]);
+
+  /** Optional company/drive scope for cards, task counts, and the table. */
+  const scopedRows = useMemo(() => {
+    return rows.filter((row) => {
+      if (selectedCompanyId && row.company_id !== selectedCompanyId) return false;
+      if (selectedDriveId && row.drive_id !== selectedDriveId) return false;
+      return true;
+    });
+  }, [rows, selectedCompanyId, selectedDriveId]);
+
+  const commandSummary = useMemo<CommandSummary>(
+    () => summarizeOffersJoiningCommandCenter(scopedRows),
+    [scopedRows],
+  );
+
+  const taskCounts = useMemo(() => {
+    const counts = {} as Record<OffersJoiningTaskView, number>;
+    for (const view of OFFERS_JOINING_TASK_VIEWS) {
+      counts[view] = scopedRows.filter((row) => offersJoiningTaskViewMatches(row, view)).length;
+    }
+    return counts;
+  }, [scopedRows]);
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    return rows.filter((row) => {
-      const cat = rosterRowCategory(row);
-      if (activeTab === "Cleared" && cat !== "Cleared") return false;
-      if (activeTab === "Not Cleared" && cat !== "Not Cleared") return false;
-      if (activeTab === "Pending" && cat !== "Pending") return false;
+    return scopedRows.filter((row) => {
+      if (!offersJoiningTaskViewMatches(row, taskView)) return false;
+      if (offerFilter !== "ALL" && displayOfferStatus(row) !== offerFilter) return false;
+      if (joiningFilter !== "ALL" && displayJoiningStatus(row) !== joiningFilter) return false;
       if (!q) return true;
-      const hay = [row.full_name, row.register_number, row.department ?? ""].join(" ").toLowerCase();
+      const hay = [
+        row.full_name,
+        row.register_number,
+        row.department ?? "",
+        row.company_name,
+        row.drive_title,
+        offersJoiningNextStepLabel(row, workflowPermissions),
+        displayOfferStatus(row),
+        displayJoiningStatus(row),
+        resolveOffersJoiningDisplayState(row),
+      ]
+        .join(" ")
+        .toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, activeTab, search]);
+  }, [scopedRows, taskView, offerFilter, joiningFilter, search, workflowPermissions]);
+
+  const sortTextFor = useCallback(
+    (row: PlacementDriveOutcomeRosterRow, key: string) => {
+      switch (key) {
+        case "next_step":
+          return offersJoiningNextStepLabel(row, workflowPermissions);
+        case "offer":
+          return displayOfferStatus(row);
+        case "joining":
+          return displayJoiningStatus(row);
+        case "company_drive":
+          return `${row.company_name} ${row.drive_title}`;
+        default:
+          return rosterSortText(row, key);
+      }
+    },
+    [workflowPermissions],
+  );
 
   const ordered = useMemo(() => {
     const key = sort?.key ?? "full_name";
     const direction = sort?.direction === "desc" ? -1 : 1;
     return filtered.slice().sort((left, right) => {
-      const primary = rosterSortText(left, key).localeCompare(rosterSortText(right, key), "en", {
+      const primary = sortTextFor(left, key).localeCompare(sortTextFor(right, key), "en", {
         sensitivity: "base",
         numeric: true,
       });
       if (primary !== 0) return primary * direction;
-      if (left.registration_id === right.registration_id) return 0;
-      return left.registration_id < right.registration_id ? -1 : 1;
+      const leftKey = rowKeyOf(left);
+      const rightKey = rowKeyOf(right);
+      if (leftKey === rightKey) return 0;
+      return leftKey < rightKey ? -1 : 1;
     });
-  }, [filtered, sort]);
+  }, [filtered, sort, sortTextFor]);
 
   const pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
   const safePage = Math.min(page, pageCount);
@@ -1263,21 +1388,30 @@ export function OffersJoiningSimplifiedWorkspace({
 
   const columns = useMemo<IssmDataTableColumn<PlacementDriveOutcomeRosterRow>[]>(
     () => [
-      { key: "full_name", label: "Student Name", getValue: (row) => row.full_name },
-      { key: "register_number", label: "Register Number", getValue: (row) => row.register_number },
-      { key: "department", label: "Department", getValue: (row) => row.department ?? "" },
-      { key: "final", label: "Final Result", getValue: (row) => rosterFinalResultLabel(row) },
-      { key: "letter", label: "Offer Letter", getValue: (row) => rosterOfferLetterLabel(row) },
-      { key: "acceptance", label: "Acceptance", getValue: (row) => rosterAcceptanceLabel(row) },
-      { key: "joining", label: "Joining", getValue: (row) => rosterJoiningLabel(row) },
+      { key: "full_name", label: "Student", getValue: (row) => row.full_name },
       {
-        key: "stage",
-        label: "Current Stage",
-        getValue: (row) => rosterRowCategory(row),
+        key: "company_drive",
+        label: "Company / Drive",
+        getValue: (row) => `${row.company_name} ${row.drive_title}`,
       },
-      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+      {
+        key: "next_step",
+        label: "Next step",
+        getValue: (row) => offersJoiningNextStepLabel(row, workflowPermissions),
+      },
+      {
+        key: "offer",
+        label: "Offer",
+        getValue: (row) => displayOfferStatus(row),
+      },
+      {
+        key: "joining",
+        label: "Joining",
+        getValue: (row) => displayJoiningStatus(row),
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
     ],
-    [],
+    [workflowPermissions],
   );
 
   function rosterHref(next: {
@@ -1285,19 +1419,28 @@ export function OffersJoiningSimplifiedWorkspace({
     pageSize?: number;
     search?: string;
     sort?: IssmDataTableSortState;
+    taskView?: OffersJoiningTaskView;
   }) {
     const params = new URLSearchParams(searchParams.toString());
     if (selectedCompanyId) params.set("companyId", selectedCompanyId);
     if (selectedDriveId) params.set("driveId", selectedDriveId);
+
+    const nextTask = next.taskView ?? taskView;
+    if (nextTask && nextTask !== "ALL_OFFERS") params.set("taskView", nextTask);
+    else params.delete("taskView");
+
     const nextPage = next.page ?? safePage;
     if (nextPage > 1) params.set("page", String(nextPage));
     else params.delete("page");
+
     const nextSize = next.pageSize ?? pageSize;
     if (nextSize !== 25) params.set("pageSize", String(nextSize));
     else params.delete("pageSize");
+
     const nextSearch = next.search ?? search;
     if (nextSearch) params.set("search", nextSearch);
     else params.delete("search");
+
     const nextSort = "sort" in next ? next.sort : sort;
     if (nextSort) {
       params.set("sortKey", nextSort.key);
@@ -1314,6 +1457,7 @@ export function OffersJoiningSimplifiedWorkspace({
     pageSize?: number;
     search?: string;
     sort?: IssmDataTableSortState;
+    taskView?: OffersJoiningTaskView;
   }) {
     startTransition(() => {
       router.push(rosterHref(next));
@@ -1350,37 +1494,89 @@ export function OffersJoiningSimplifiedWorkspace({
   );
 
   const selectedRow = useMemo(
-    () => rows.find((r) => r.registration_id === selectedStudentId) ?? null,
-    [rows, selectedStudentId],
+    () => rows.find((row) => rowKeyOf(row) === selectedRowKey) ?? null,
+    [rows, selectedRowKey],
   );
 
   function onCompanyChange(companyId: string) {
     const params = new URLSearchParams(searchParams.toString());
-    params.set("companyId", companyId);
+    if (companyId) params.set("companyId", companyId);
+    else params.delete("companyId");
     params.delete("driveId");
+    params.delete("page");
     router.push(`/placements/offers?${params.toString()}`);
   }
 
   function onDriveChange(driveId: string) {
     const params = new URLSearchParams(searchParams.toString());
-    if (driveId) {
-      params.set("driveId", driveId);
-    } else {
-      params.delete("driveId");
-    }
+    if (driveId) params.set("driveId", driveId);
+    else params.delete("driveId");
+    params.delete("page");
     router.push(`/placements/offers?${params.toString()}`);
   }
+
+  const hasScopeFilters = Boolean(selectedCompanyId || selectedDriveId);
+  const hasDetailFilters =
+    offerFilter !== "ALL" || joiningFilter !== "ALL" || Boolean(search) || taskView !== "ALL_OFFERS";
+  const emptyMessage = (() => {
+    if (rows.length === 0) {
+      return "No authorized offers yet. Publish Final Selection results to populate Offers & Joining.";
+    }
+    if (scopedRows.length === 0 && hasScopeFilters) {
+      return "No offers match the selected company or drive. Clear those filters to see all authorized offers.";
+    }
+    if (hasDetailFilters) {
+      return "No students match these filters. Clear offer/joining filters, search, or task view to broaden results.";
+    }
+    return "No cleared students in the offer workflow yet.";
+  })();
 
   function handleSuccess(msg: string) {
     setFeedback(msg);
     router.refresh();
   }
 
+  function openRow(row: PlacementDriveOutcomeRosterRow) {
+    setSelectedRowKey(rowKeyOf(row));
+  }
+
+  function renderActionButton(row: PlacementDriveOutcomeRosterRow) {
+    const isManageable = row.is_actionable && rosterRowCategory(row) === "Cleared";
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-8 w-8 rounded-md p-0"
+        title={isManageable ? "Manage offer and joining" : "View record"}
+        aria-label={
+          isManageable
+            ? `Manage placement for ${row.full_name}`
+            : `View placement for ${row.full_name}`
+        }
+        onClick={(event) => {
+          event.stopPropagation();
+          openRow(row);
+        }}
+      >
+        {isManageable ? (
+          <Settings2 className="h-4 w-4" aria-hidden />
+        ) : (
+          <Eye className="h-4 w-4" aria-hidden />
+        )}
+        <span className="sr-only">{isManageable ? "Manage" : "View"}</span>
+      </Button>
+    );
+  }
+
   if (!configured) {
     return (
       <div className="space-y-6">
         <PlacementStaffSurface className="space-y-4">
-          <PlacementPageHeader title="Offers & Joining" />
+          <PlacementPageHeader
+            title="Offers & Joining"
+            description="Configure Supabase to manage offer decisions and joining outcomes."
+          />
           <p className="text-sm text-[var(--issm-muted)]" role="status">
             Configure Supabase to manage Offers & Joining.
           </p>
@@ -1389,125 +1585,308 @@ export function OffersJoiningSimplifiedWorkspace({
     );
   }
 
+  const summaryCards: Array<{
+    label: string;
+    value: number;
+    hint?: string;
+    icon: typeof BriefcaseBusiness;
+  }> = [
+    {
+      label: "Offers Issued",
+      value: commandSummary.offersIssued,
+      hint:
+        commandSummary.uniqueStudentsIssued !== commandSummary.offersIssued
+          ? `${commandSummary.uniqueStudentsIssued} unique students`
+          : undefined,
+      icon: BriefcaseBusiness,
+    },
+    {
+      label: "Awaiting Response",
+      value: commandSummary.awaitingResponse,
+      icon: Clock3,
+    },
+    {
+      label: "Awaiting Joining",
+      value: commandSummary.awaitingJoining,
+      icon: UserCheck,
+    },
+    {
+      label: "Joined",
+      value: commandSummary.joined,
+      hint:
+        commandSummary.uniqueStudentsJoined !== commandSummary.joined
+          ? `${commandSummary.uniqueStudentsJoined} unique students`
+          : commandSummary.joined > 0
+            ? `${commandSummary.uniqueStudentsJoined} unique students`
+            : undefined,
+      icon: CheckCircle2,
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PlacementStaffSurface className="space-y-4">
-      <PlacementPageHeader title="Offers & Joining" />
+        <PlacementPageHeader
+          title="Offers & Joining"
+          description="Track offer issuance, student responses, and joining outcomes across all authorized companies and drives. Multiple offers for the same student stay as separate rows."
+        />
 
-      {loadError ? <PlacementFeedback ok={false} message={loadError} /> : null}
-      {feedback ? <PlacementFeedback ok message={feedback} /> : null}
+        {loadError ? <PlacementFeedback ok={false} message={loadError} /> : null}
+        {feedback ? <PlacementFeedback ok message={feedback} /> : null}
 
-      <PlacementToolbar className="sm:grid sm:grid-cols-2 sm:items-end">
-        <div className="flex min-w-0 flex-col gap-1">
-          <label className={FIELD_LABEL}>Company</label>
-          <select
-            className={cn(PLACEMENT_FILTER_SELECT, "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white")}
-            value={selectedCompanyId ?? ""}
-            onChange={(e) => onCompanyChange(e.target.value)}
-          >
-            <option value="">Select Company</option>
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {summaryCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.label}
+                className="flex min-h-[4.75rem] items-center gap-3 rounded-[14px] border border-[#E5E7EB] bg-[#F6F8FB] px-3.5 py-3"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#173B67] shadow-[0_1px_2px_rgba(16,42,67,0.05)]">
+                  <Icon className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[var(--issm-muted)]">{card.label}</p>
+                  <p className="mt-0.5 text-xl font-semibold tabular-nums tracking-tight text-[#102A43]">
+                    {card.value}
+                  </p>
+                  {card.hint ? (
+                    <p className="mt-0.5 text-[11px] text-[var(--issm-muted)]">{card.hint}</p>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
         </div>
-        <div className="flex min-w-0 flex-col gap-1">
-          <label className={FIELD_LABEL}>Drive</label>
-          <select
-            className={cn(PLACEMENT_FILTER_SELECT, "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white")}
-            value={selectedDriveId ?? ""}
-            onChange={(e) => onDriveChange(e.target.value)}
-            disabled={!selectedCompanyId || drives.length === 0}
-          >
-            <option value="">
-              {selectedCompanyId ? "Select Drive" : "Select Company first"}
-            </option>
-            {drives.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </PlacementToolbar>
 
-      {/* When drive selected, show roster */}
-      {selectedDriveId ? (
-        <>
-          {/* Summary cards */}
-          {summary ? (
-            <>
-              <PlacementSummaryStats
-                items={[
-                  {
-                    label: "Total Participants",
-                    value: summary.totalRegistered,
-                    icon: UserCheck,
-                  },
-                  { label: "Cleared", value: summary.cleared, icon: CheckCircle2 },
-                  { label: "Not Cleared", value: summary.notCleared, icon: XCircle },
-                  { label: "Pending", value: summary.pending, icon: Clock3 },
-                  {
-                    label: "Offer Letters Received",
-                    value: summary.letterReceived,
-                    icon: FileText,
-                  },
-                  { label: "Accepted", value: summary.accepted, icon: CheckCircle2 },
-                  { label: "Joined", value: summary.joined, icon: UserCheck },
-                  {
-                    label: "Offers Issued",
-                    value: summary.withOffers,
-                    icon: BriefcaseBusiness,
-                  },
-                ]}
-              />
-            </>
-          ) : null}
-
-          {/* Tabs */}
-          <div className="flex flex-wrap gap-1 border-b border-[var(--staff-border,#D9E2EC)]">
-            {TABS.map((tab) => (
+        <div
+          className="flex flex-wrap gap-1 border-b border-[var(--staff-border,#D9E2EC)]"
+          role="tablist"
+          aria-label="Offers and joining task views"
+        >
+          {OFFERS_JOINING_TASK_VIEWS.map((view) => {
+            const label = OFFERS_JOINING_TASK_VIEW_LABELS[view];
+            const active = taskView === view;
+            return (
               <button
-                key={tab}
+                key={view}
                 type="button"
-                onClick={() => {
-                  setActiveTab(tab);
-                  navigateRoster({ page: 1 });
-                }}
+                role="tab"
+                aria-selected={active}
+                onClick={() => navigateRoster({ page: 1, taskView: view })}
                 className={cn(
                   "min-h-10 rounded-t px-3 py-2 text-sm font-medium transition-colors",
-                  activeTab === tab
+                  active
                     ? "border-b-2 border-[var(--staff-blue,#173B67)] text-[var(--staff-navy,#102A43)]"
                     : "text-[var(--staff-muted,#627D98)] hover:text-[var(--staff-navy,#102A43)]",
                 )}
               >
-                {tab}
-                {tab !== "All Students" ? (
-                  <span className="ml-1.5 rounded-full bg-[var(--staff-surface,#F0F4F8)] px-1.5 py-0.5 text-xs">
-                    {tab === "Cleared"
-                      ? summary?.cleared ?? 0
-                      : tab === "Not Cleared"
-                        ? summary?.notCleared ?? 0
-                        : summary?.pending ?? 0}
-                  </span>
-                ) : (
-                  <span className="ml-1.5 rounded-full bg-[var(--staff-surface,#F0F4F8)] px-1.5 py-0.5 text-xs">
-                    {summary?.totalRegistered ?? 0}
-                  </span>
-                )}
+                {label}
+                <span className="ml-1.5 rounded-full bg-[var(--staff-surface,#F0F4F8)] px-1.5 py-0.5 text-xs">
+                  {taskCounts[view]}
+                </span>
               </button>
-            ))}
-          </div>
+            );
+          })}
+        </div>
 
-          <div className="issm-placements-directory">
+        <p className="sr-only">
+          Task views: All Offers, Awaiting Response, Joining Pending, Joined, Not Joined. Summary
+          includes Offers Issued. Company and drive filters are optional.
+        </p>
+
+        <PlacementToolbar className="sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
+          <div className="flex min-w-0 flex-col gap-1 md:hidden sm:col-span-2 lg:col-span-4">
+            <label className={FIELD_LABEL} htmlFor="offers-joining-mobile-search">
+              Search
+            </label>
+            <input
+              id="offers-joining-mobile-search"
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={mobileSearch}
+              placeholder="Search name, register number, company, or drive"
+              onChange={(event) => {
+                const value = event.target.value;
+                setMobileSearchDraft(value);
+                if (searchTimer.current) clearTimeout(searchTimer.current);
+                searchTimer.current = setTimeout(() => {
+                  navigateRoster({ page: 1, search: value.trim() });
+                }, 250);
+              }}
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className={FIELD_LABEL}>Company</label>
+            <select
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={selectedCompanyId ?? ""}
+              onChange={(e) => onCompanyChange(e.target.value)}
+            >
+              <option value="">All companies</option>
+              {companyOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className={FIELD_LABEL}>Drive</label>
+            <select
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={selectedDriveId ?? ""}
+              onChange={(e) => onDriveChange(e.target.value)}
+            >
+              <option value="">All drives</option>
+              {driveOptions.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className={FIELD_LABEL}>Offer status</label>
+            <select
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={offerFilter}
+              onChange={(event) => {
+                setOfferFilter(event.target.value);
+                navigateRoster({ page: 1 });
+              }}
+            >
+              <option value="ALL">All offer statuses</option>
+              {[
+                "Awaiting Offer",
+                "Draft",
+                "Ready to publish",
+                "Issued",
+                "Accepted",
+                "Declined",
+                "Withdrawn",
+                "Expired",
+              ].map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <label className={FIELD_LABEL}>Joining status</label>
+            <select
+              className={cn(
+                PLACEMENT_FILTER_SELECT,
+                "h-10 w-full min-w-0 rounded-[10px] border-[#E5E7EB] bg-white",
+              )}
+              value={joiningFilter}
+              onChange={(event) => {
+                setJoiningFilter(event.target.value);
+                navigateRoster({ page: 1 });
+              }}
+            >
+              <option value="ALL">All joining statuses</option>
+              {["Not started", "Awaiting Joining", "Joined", "Not Joined", "—"].map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </div>
+        </PlacementToolbar>
+
+        <ul className="divide-y divide-[#E5E7EB] rounded-[14px] border border-[#E5E7EB] md:hidden">
+          {pagedRows.length === 0 ? (
+            <li className="px-3 py-4 text-sm text-[var(--issm-muted)]" role="status">
+              {emptyMessage}
+            </li>
+          ) : (
+            pagedRows.map((row) => {
+              const offerLabel = displayOfferStatus(row);
+              const joiningLabel = displayJoiningStatus(row);
+              const nextStep = offersJoiningNextStepLabel(row, workflowPermissions);
+              return (
+                <li key={rowKeyOf(row)} className="space-y-2 px-3 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#102A43]">{row.full_name}</p>
+                      <p className="text-xs text-[var(--issm-muted)]">
+                        {row.register_number}
+                        {row.department ? ` · ${row.department}` : ""}
+                      </p>
+                      <p className="mt-1 text-xs text-[#627D98]">
+                        {row.company_name} · {row.drive_title}
+                      </p>
+                    </div>
+                    {renderActionButton(row)}
+                  </div>
+                  <p className="text-sm text-[#102A43]">
+                    <span className="text-xs font-medium text-[#627D98]">Next step · </span>
+                    {nextStep}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <ToneBadge tone={offerStatusTone(offerLabel)}>{offerLabel}</ToneBadge>
+                    <ToneBadge tone={joiningBadgeTone(joiningLabel)}>{joiningLabel}</ToneBadge>
+                  </div>
+                  {(row.offer_date || displayJoiningDate(row) !== "—") && (
+                    <p className="text-xs text-[#627D98]">
+                      Offer {formatOffersJoiningDate(row.offer_date)} · Joining{" "}
+                      {displayJoiningDate(row)}
+                    </p>
+                  )}
+                </li>
+              );
+            })
+          )}
+        </ul>
+
+        {pageCount > 1 ? (
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={safePage <= 1 || pending}
+              onClick={() => navigateRoster({ page: safePage - 1 })}
+            >
+              Previous
+            </Button>
+            <span className="text-xs text-[var(--issm-muted)]">
+              Page {safePage} of {pageCount}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={safePage >= pageCount || pending}
+              onClick={() => navigateRoster({ page: safePage + 1 })}
+            >
+              Next
+            </Button>
+          </div>
+        ) : null}
+
+        {/* Outer hidden/md:block — .issm-placements-directory sets display:flex and would override Tailwind `hidden`. */}
+        <div className="hidden md:block">
+          <div className="issm-placements-directory overflow-x-auto">
             <IssmDataTable
               tableId="placement-offers-joining"
               mode="server"
               rows={pagedRows}
               columns={columns}
-              getRowKey={(row) => row.registration_id}
+              getRowKey={(row) => rowKeyOf(row)}
               serverTotal={ordered.length}
               serverPage={safePage}
               serverPageSize={pageSize}
@@ -1515,88 +1894,70 @@ export function OffersJoiningSimplifiedWorkspace({
               serverSort={sort}
               onServerQueryChange={onServerQueryChange}
               loading={pending}
-              emptyMessage={
-                activeTab === "Cleared"
-                  ? "No cleared students on this drive."
-                  : `No ${activeTab === "All Students" ? "registered students" : activeTab.toLowerCase() + " students"}.`
-              }
-              searchPlaceholder="Search name, register number, or department"
+              emptyMessage={emptyMessage}
+              searchPlaceholder="Search name, register number, company, or drive"
               tableClassName="min-w-[1100px]"
               renderRow={(row) => {
-                    const cat = rosterRowCategory(row);
-                    const isManageable = row.is_actionable && cat === "Cleared";
-                    const guide = buildPlacementWorkflow(row, {
-                      canPublish,
-                      canRecordDecision,
-                      canFinalizeJoining,
-                    });
-                    return (
-                      <>
-                        <td className={PLACEMENT_TD}>
-                          <div className="font-medium text-[#102A43]">{row.full_name}</div>
-                        </td>
-                        <td className={cn(PLACEMENT_TD, "text-xs text-[#627D98]")}>
-                          {row.register_number}
-                        </td>
-                        <td className={cn(PLACEMENT_TD, "text-sm text-[#334E68]")}>
-                          {row.department ?? "—"}
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <FinalResultBadge row={row} />
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <ToneBadge tone={letterBadgeTone(rosterOfferLetterLabel(row))}>
-                            {rosterOfferLetterLabel(row)}
-                          </ToneBadge>
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <ToneBadge tone={decisionBadgeTone(rosterAcceptanceLabel(row))}>
-                            {rosterAcceptanceLabel(row)}
-                          </ToneBadge>
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <ToneBadge tone={joiningBadgeTone(rosterJoiningLabel(row))}>
-                            {rosterJoiningLabel(row)}
-                          </ToneBadge>
-                        </td>
-                        <td className={PLACEMENT_TD}>
-                          <div className="max-w-[13rem]" title={guide.nextAction}>
-                            <div className="text-sm text-[#102A43]">{guide.stage}</div>
-                            <div className="truncate text-xs text-[#627D98]">{guide.nextAction}</div>
-                          </div>
-                        </td>
-                        <td className={PLACEMENT_TD_LAST}>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={isManageable ? "default" : "outline"}
-                            className={PLACEMENT_ROW_ACTION}
-                            onClick={() => setSelectedStudentId(row.registration_id)}
-                          >
-                            {isManageable ? "Manage" : "View"}
-                          </Button>
-                        </td>
-                      </>
-                    );
+                const offerLabel = displayOfferStatus(row);
+                const joiningLabel = displayJoiningStatus(row);
+                const nextStep = offersJoiningNextStepLabel(row, workflowPermissions);
+                return (
+                  <>
+                    <td className={PLACEMENT_TD}>
+                      <div className="font-medium text-[#102A43]">{row.full_name}</div>
+                      <div className="mt-0.5 text-xs text-[#627D98]">
+                        {row.register_number}
+                        {row.department ? ` · ${row.department}` : ""}
+                      </div>
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <div className="text-sm font-medium text-[#102A43]">{row.company_name}</div>
+                      <div className="mt-0.5 text-xs text-[#627D98]">{row.drive_title}</div>
+                      {row.hiring_role ? (
+                        <div className="mt-0.5 text-xs text-[#627D98]">{row.hiring_role}</div>
+                      ) : null}
+                    </td>
+                    <td className={PLACEMENT_TD}>
+                      <div className="max-w-[16rem] text-sm text-[#102A43]" title={nextStep}>
+                        {nextStep}
+                      </div>
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <ToneBadge tone={offerStatusTone(offerLabel)}>{offerLabel}</ToneBadge>
+                      {row.offer_date ? (
+                        <div className="mt-1 text-xs text-[#627D98]">
+                          {formatOffersJoiningDate(row.offer_date)}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className={cn(PLACEMENT_TD, "whitespace-nowrap")}>
+                      <ToneBadge tone={joiningBadgeTone(joiningLabel)}>{joiningLabel}</ToneBadge>
+                      <div className="mt-1 text-xs text-[#627D98]">{displayJoiningDate(row)}</div>
+                    </td>
+                    <td className={cn(PLACEMENT_TD_LAST, "whitespace-nowrap")}>
+                      <div
+                        className="flex justify-end"
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => event.stopPropagation()}
+                      >
+                        {renderActionButton(row)}
+                      </div>
+                    </td>
+                  </>
+                );
               }}
             />
           </div>
-        </>
-      ) : (
-        <p className="text-sm text-[var(--issm-muted)]" role="status">
-          Select a company and drive to view placement offers.
-        </p>
-      )}
+        </div>
       </PlacementStaffSurface>
 
-      {/* Modal */}
       {selectedRow ? (
         <ManagePlacementModal
           row={selectedRow}
           canPublish={canPublish}
           canRecordDecision={canRecordDecision}
           canFinalizeJoining={canFinalizeJoining}
-          onClose={() => setSelectedStudentId(null)}
+          onClose={() => setSelectedRowKey(null)}
           onSuccess={handleSuccess}
         />
       ) : null}

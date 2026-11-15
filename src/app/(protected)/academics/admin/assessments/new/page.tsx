@@ -7,7 +7,7 @@ import { loadAssessmentCreatePage } from "@/server/services/academic-assessments
 export const dynamic = "force-dynamic";
 
 export default async function AdminCreateAssessmentPage() {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const data = await loadAssessmentCreatePage(session, "ACADEMIC_ADMIN");
 
   return (

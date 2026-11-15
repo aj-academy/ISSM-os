@@ -1,3 +1,7 @@
+import {
+  parseDocumentLibraryGroup,
+  type DocumentLibraryGroup,
+} from "@/lib/academic/documents-category-groups";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, toPositiveInt } from "@/lib/pagination";
 import {
   ACADEMIC_DOCUMENT_CATEGORIES,
@@ -13,10 +17,14 @@ export type DocumentsListQuery = {
   pageSize: number;
   q: string;
   category: AcademicDocumentCategory | "ALL";
+  /** Library group chip — mapped onto existing categories (not a new DB enum). */
+  group: DocumentLibraryGroup;
   status: AcademicDocumentStatus | "ALL";
   ownerType: AcademicDocumentOwnerType | "ALL";
   /** `STUDENT:<profileId>` or `FACULTY:<profileId>` from URL `owner`. */
   ownerKey: string;
+  /** upload date sort: newest (default) or oldest */
+  sort: "uploaded_desc" | "uploaded_asc";
 };
 
 function first(value: unknown) {
@@ -38,6 +46,11 @@ function parseOwnerKey(raw: unknown): string {
   return "";
 }
 
+function parseSort(raw: unknown): DocumentsListQuery["sort"] {
+  const value = String(first(raw) ?? "uploaded_desc").trim().toLowerCase();
+  return value === "uploaded_asc" ? "uploaded_asc" : "uploaded_desc";
+}
+
 export function parseDocumentsListQuery(
   input: Record<string, string | string[] | undefined>,
 ): DocumentsListQuery {
@@ -51,6 +64,7 @@ export function parseDocumentsListQuery(
   const category = ACADEMIC_DOCUMENT_CATEGORIES.includes(categoryRaw as AcademicDocumentCategory)
     ? (categoryRaw as AcademicDocumentCategory)
     : "ALL";
+  const group = parseDocumentLibraryGroup(first(input.group));
   const statusRaw = String(first(input.status) ?? "ALL");
   const status = ACADEMIC_DOCUMENT_STATUSES.includes(statusRaw as AcademicDocumentStatus)
     ? (statusRaw as AcademicDocumentStatus)
@@ -60,8 +74,9 @@ export function parseDocumentsListQuery(
     ? (ownerTypeRaw as AcademicDocumentOwnerType)
     : "ALL";
   const ownerKey = parseOwnerKey(input.owner);
+  const sort = parseSort(input.sort);
 
-  return { page, pageSize, q, category, status, ownerType, ownerKey };
+  return { page, pageSize, q, category, group, status, ownerType, ownerKey, sort };
 }
 
 export function documentsListHref(
@@ -75,8 +90,10 @@ export function documentsListHref(
   params.set("pageSize", String(next.pageSize));
   if (next.q) params.set("q", next.q);
   if (next.category !== "ALL") params.set("category", next.category);
+  if (next.group !== "ALL") params.set("group", next.group);
   if (next.status !== "ALL") params.set("status", next.status);
   if (next.ownerType !== "ALL") params.set("ownerType", next.ownerType);
   if (next.ownerKey) params.set("owner", next.ownerKey);
+  if (next.sort !== "uploaded_desc") params.set("sort", next.sort);
   return `${basePath}?${params.toString()}`;
 }

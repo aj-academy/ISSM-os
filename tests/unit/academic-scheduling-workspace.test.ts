@@ -20,13 +20,13 @@ function read(file: string) {
 }
 
 describe("Unified Academic Scheduling workspace", () => {
-  it("exposes one Academic Scheduling nav item for Admin and Coordinator", () => {
-    expect(academicsAdminNavLinks.some((link) => link.key === "scheduling")).toBe(true);
+  it("exposes Timetable as the admin calendar surface (scheduling redirects)", () => {
+    expect(academicsAdminNavLinks.some((link) => link.key === "timetable")).toBe(true);
+    expect(academicsAdminNavLinks.some((link) => link.key === "scheduling")).toBe(false);
     expect(academicsAdminNavLinks.some((link) => link.key === "mappings")).toBe(false);
-    expect(academicsAdminNavLinks.some((link) => link.key === "timetable")).toBe(false);
-    expect(coordinatorNavLinks.some((link) => link.key === "scheduling")).toBe(true);
+    expect(coordinatorNavLinks.some((link) => link.key === "timetable")).toBe(true);
+    expect(coordinatorNavLinks.some((link) => link.key === "scheduling")).toBe(false);
     expect(coordinatorNavLinks.some((link) => link.key === "mappings")).toBe(false);
-    expect(coordinatorNavLinks.some((link) => link.key === "timetable")).toBe(false);
   });
 
   it("keeps Faculty My Classes / My Timetable separate", () => {
@@ -89,18 +89,18 @@ describe("Unified Academic Scheduling workspace", () => {
     ).toContain("sectionId=sec1");
   });
 
-  it("redirects legacy mappings and timetable routes into the workspace", () => {
+  it("redirects legacy mappings/scheduling into Timetable", () => {
     expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain(
-      "/academics/admin/scheduling",
+      "/academics/admin/timetable",
     );
     expect(read("src/app/(protected)/academics/admin/timetable/page.tsx")).toContain(
-      "timetable",
+      "TimetableManagerWorkspace",
     );
-    expect(read("src/app/(protected)/coordinator/mappings/page.tsx")).toContain(
-      "/academics/coordinator/scheduling",
+    expect(read("src/app/(protected)/academics/admin/scheduling/page.tsx")).toContain(
+      "/academics/admin/timetable",
     );
     expect(read("src/app/(protected)/coordinator/timetable/page.tsx")).toContain(
-      "timetable",
+      "TimetableManagerWorkspace",
     );
   });
 

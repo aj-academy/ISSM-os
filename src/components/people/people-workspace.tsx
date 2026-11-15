@@ -295,6 +295,7 @@ export function PeopleWorkspace({
                             label={`View ${String(row.full_name)}`}
                             icon="view"
                             data-action="VIEW"
+                            data-record-id={id}
                             onClick={() => setViewId(id)}
                           />
                           {kind === "students" ? (
@@ -302,6 +303,7 @@ export function PeopleWorkspace({
                               label={`Academic record for ${String(row.full_name)}`}
                               icon="academic"
                               data-action="ACADEMIC"
+                              data-record-id={id}
                               onClick={() => setAcademicId(id)}
                             />
                           ) : null}
@@ -309,6 +311,7 @@ export function PeopleWorkspace({
                             label={`Edit ${String(row.full_name)}`}
                             icon="edit"
                             data-action="EDIT"
+                            data-record-id={id}
                             onClick={() => {
                               setEditing(row);
                               setMode("edit");
@@ -320,6 +323,7 @@ export function PeopleWorkspace({
                               icon="delete"
                               variant="ghost"
                               data-action="DELETE"
+                              data-record-id={id}
                               onClick={() => setConfirmDelete(row)}
                             />
                           ) : (
@@ -622,6 +626,7 @@ function StatusButton({
         icon={nextStatus === "INACTIVE" ? "archive" : "restore"}
         variant="ghost"
         disabled={pending}
+        data-record-id={id}
       />
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
     </form>

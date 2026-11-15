@@ -225,6 +225,10 @@ export type ConsolidatedStudent = {
   mentorId: string | null;
   mentorName: string | null;
   mentorStatus: PlacementMentorStatus | null;
+  /** Canonical student_profiles.official_email — never stored on placement tables. */
+  officialEmail: string | null;
+  /** Canonical student_profiles.mobile — never stored on placement tables. */
+  mobile: string | null;
   tenthPercentage: number | null;
   twelfthPercentage: number | null;
   ugDegree: string | null;
@@ -236,6 +240,12 @@ export type ConsolidatedStudent = {
   mbaSemester3: number | null;
   mbaSemester4: number | null;
 };
+
+/** Display helper for optional student contact fields. */
+export function placementContactDisplay(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : "Not provided";
+}
 
 export function emptyQualificationInput(): PlacementQualificationInput {
   return {
@@ -659,6 +669,8 @@ export function mergeQualification(
           ? current.mentorStatus
           : null
         : current.mentorStatus,
+    officialEmail: current.officialEmail,
+    mobile: current.mobile,
     tenthPercentage: incoming.tenthPercentage ?? current.tenthPercentage,
     twelfthPercentage: incoming.twelfthPercentage ?? current.twelfthPercentage,
     ugDegree: incoming.ugDegree ?? current.ugDegree,

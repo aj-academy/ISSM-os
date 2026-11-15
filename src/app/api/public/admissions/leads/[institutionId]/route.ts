@@ -3,6 +3,7 @@ import {
   WEBSITE_LEAD_API_MAX_BYTES,
   processWebsiteLeadApi,
 } from "@/server/services/admissions/providers/website-api";
+import { WEBSITE_LEAD_CONTRACT_VERSION } from "@/lib/admissions/website-lead-contract";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,9 @@ export const dynamic = "force-dynamic";
  * Path: /api/public/admissions/leads/[institutionId]
  * Auth: X-ISSM-Lead-Key or Authorization: Bearer <api_key>
  * Never requires Supabase service-role credentials from the website.
+ *
+ * Institution identity is the path parameter. The API key must belong to that
+ * institution's enabled WEBSITE_API integration. Body fields cannot override tenant.
  */
 export async function POST(
   request: Request,
@@ -21,11 +25,17 @@ export async function POST(
   const contentLength = contentLengthHeader ? Number(contentLengthHeader) : null;
 
   if (contentLength !== null && contentLength > WEBSITE_LEAD_API_MAX_BYTES) {
-    return NextResponse.json({ ok: false, reason: "PAYLOAD_TOO_LARGE" }, { status: 413 });
+    return NextResponse.json(
+      { ok: false, reason: "PAYLOAD_TOO_LARGE", contract_version: WEBSITE_LEAD_CONTRACT_VERSION },
+      { status: 413 },
+    );
   }
   const text = await request.text();
   if (Buffer.byteLength(text, "utf8") > WEBSITE_LEAD_API_MAX_BYTES) {
-    return NextResponse.json({ ok: false, reason: "PAYLOAD_TOO_LARGE" }, { status: 413 });
+    return NextResponse.json(
+      { ok: false, reason: "PAYLOAD_TOO_LARGE", contract_version: WEBSITE_LEAD_CONTRACT_VERSION },
+      { status: 413 },
+    );
   }
   let payload: Record<string, unknown>;
   try {
@@ -33,7 +43,10 @@ export async function POST(
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
     payload = parsed as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ ok: false, reason: "MALFORMED" }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, reason: "MALFORMED", contract_version: WEBSITE_LEAD_CONTRACT_VERSION },
+      { status: 400 },
+    );
   }
 
   const auth = request.headers.get("authorization");
@@ -59,8 +72,14 @@ export async function POST(
     {
       ok: response.ok,
       result: response.result,
+      // CREATED may include leadId; DUPLICATE never discloses existing CRM ids.
       leadId: response.leadId ?? undefined,
       reason: response.reason ?? undefined,
+      contract_version: response.contract_version ?? WEBSITE_LEAD_CONTRACT_VERSION,
+      success: response.success,
+      receipt_id: response.receipt_id,
+      ack_status: response.ack_status,
+      message: response.message,
     },
     { status: response.status },
   );

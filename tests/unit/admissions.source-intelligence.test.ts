@@ -102,11 +102,11 @@ describe("source intelligence dimensions", () => {
     const nav = read("src/lib/navigation/module-links.ts");
 
     expect(detail).toContain("SourceIntelligenceCard");
-    expect(card).toContain("First Source");
-    expect(card).toContain("Latest Source");
+    expect(card).toContain("First source");
+    expect(card).toContain("Latest source");
     expect(card).toContain("Closing Source");
-    expect(card).toContain("LeadSourceJourney");
-    expect(card).toContain("View Source Journey");
+    expect(card).toContain("Source history");
+    expect(card).toContain("View Details");
     expect(inbox).toContain("Duplicate / Existing Lead Submissions");
     expect(page).toContain("listDuplicateInbox");
     expect(chunks).toContain("processPreviewDuplicateRows");

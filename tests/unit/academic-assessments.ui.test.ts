@@ -519,7 +519,9 @@ describe("Routes and scope guards", () => {
     for (const file of [files.adminList, files.adminNew, files.adminDetail]) {
       const src = read(file);
       expect(src).not.toContain("DashboardShell");
-      expect(src).toContain('guardRoleRoute(["SUPER_ADMIN"])');
+      expect(src).toContain(
+        'guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"])',
+      );
     }
   });
 

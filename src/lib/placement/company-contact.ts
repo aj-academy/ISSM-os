@@ -1,7 +1,28 @@
 /**
- * Outbound company contact links. Stored values are not rewritten.
- * Unsafe schemes never become a navigation target.
+ * Outbound contact links for placement coordination.
+ * Stored values are not rewritten. Unsafe schemes never become a navigation target.
+ * Links open the user's local mail/phone/WhatsApp client — they do not send messages.
  */
+
+export function telUrl(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return null;
+  let digits = trimmed.replace(/[^\d+]/g, "");
+  if (digits.startsWith("00")) digits = `+${digits.slice(2)}`;
+  const normalized = digits.startsWith("+")
+    ? `+${digits.slice(1).replace(/\D/g, "")}`
+    : digits.replace(/\D/g, "");
+  if (normalized.startsWith("+")) {
+    if (!/^\+\d{8,15}$/.test(normalized)) return null;
+    return `tel:${normalized}`;
+  }
+  if (normalized.length === 11 && normalized.startsWith("0")) {
+    return `tel:+91${normalized.slice(1)}`;
+  }
+  if (normalized.length === 10) return `tel:+91${normalized}`;
+  if (!/^\d{8,15}$/.test(normalized)) return null;
+  return `tel:${normalized}`;
+}
 
 export function whatsAppChatUrl(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim() ?? "";
@@ -29,15 +50,30 @@ export function companyContactActions(input: {
   website?: string | null;
 }) {
   const emailHref = mailtoUrl(input.email);
+  const phoneHref = telUrl(input.mobile);
   const whatsAppHref = whatsAppChatUrl(input.mobile);
   const websiteHref = safeWebsiteUrl(input.website);
   return {
     email: emailHref ? { href: emailHref, label: `Email ${input.email?.trim() ?? ""}` } : null,
+    phone: phoneHref
+      ? { href: phoneHref, label: `Call ${input.mobile?.trim() ?? ""}` }
+      : null,
     whatsApp: whatsAppHref
       ? { href: whatsAppHref, label: `WhatsApp ${input.mobile?.trim() ?? ""}` }
       : null,
     website: websiteHref ? { href: websiteHref, label: "Visit website" } : null,
   };
+}
+
+/** Student contact actions — same safe link helpers; no auto-send. */
+export function studentContactActions(input: {
+  email?: string | null;
+  mobile?: string | null;
+}) {
+  return companyContactActions({
+    email: input.email,
+    mobile: input.mobile,
+  });
 }
 
 export function safeWebsiteUrl(raw: string | null | undefined): string | null {

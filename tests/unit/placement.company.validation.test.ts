@@ -30,6 +30,7 @@ describe("placement company validation", () => {
       companyName: "Acme Two",
       industry: "   ",
       website: "",
+      companyAddress: "  ",
       contactPersonEmail: " ",
       internalNotes: "",
     });
@@ -37,9 +38,26 @@ describe("placement company validation", () => {
     if (result.success) {
       expect(result.data.industry).toBeNull();
       expect(result.data.website).toBeNull();
+      expect(result.data.companyAddress).toBeNull();
       expect(result.data.contactPersonEmail).toBeNull();
       expect(result.data.internalNotes).toBeNull();
     }
+  });
+
+  it("accepts an optional company address and rejects overlong values", () => {
+    const ok = companyInputSchema.safeParse({
+      companyName: "Acme Address",
+      companyAddress: "  12 MG Road, Bengaluru  ",
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.companyAddress).toBe("12 MG Road, Bengaluru");
+
+    expect(
+      companyInputSchema.safeParse({
+        companyName: "Acme Address Long",
+        companyAddress: "x".repeat(501),
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects a blank company name", () => {

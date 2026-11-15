@@ -6,6 +6,10 @@ import {
   normalizeIntakeEmail,
 } from "@/lib/admissions/lead-intake-helpers";
 import {
+  DEFAULT_WEBSITE_APPLICATION_MAPPINGS,
+  mergeWithDefaultApplicationMappings,
+} from "@/lib/admissions/website-application-contract";
+import {
   loadFieldMappingsForIntake,
   loadIntegrationForWebhook,
   loadIntegrationSecrets,
@@ -22,18 +26,6 @@ import {
 } from "@/server/services/admissions/rate-limit";
 
 const MAX_BODY_BYTES = 48 * 1024;
-
-const DEFAULT_APPLICATION_MAPPINGS = [
-  { external_field: "first_name", issm_field: "first_name" },
-  { external_field: "last_name", issm_field: "last_name" },
-  { external_field: "full_name", issm_field: "full_name" },
-  { external_field: "name", issm_field: "full_name" },
-  { external_field: "mobile", issm_field: "mobile" },
-  { external_field: "phone", issm_field: "mobile" },
-  { external_field: "email", issm_field: "email" },
-  { external_field: "offering_code", issm_field: "offering_code" },
-  { external_field: "programme_code", issm_field: "programme_code" },
-];
 
 export type WebsiteApplicationApiResponse = {
   ok: boolean;
@@ -53,18 +45,10 @@ export type WebsiteApplicationApiResponse = {
 export function mergeWithDefaultMappings(
   configured: Array<{ external_field: string; issm_field: string }>,
 ): Array<{ external_field: string; issm_field: string }> {
-  if (configured.length === 0) return DEFAULT_APPLICATION_MAPPINGS;
-  const mappedIssm = new Set(
-    configured.filter((m) => m.issm_field !== "ignore").map((m) => m.issm_field),
-  );
-  const mappedExternal = new Set(configured.map((m) => m.external_field));
-  return [
-    ...configured,
-    ...DEFAULT_APPLICATION_MAPPINGS.filter(
-      (m) => !mappedIssm.has(m.issm_field) && !mappedExternal.has(m.external_field),
-    ),
-  ];
+  return mergeWithDefaultApplicationMappings(configured);
 }
+
+export { DEFAULT_WEBSITE_APPLICATION_MAPPINGS as DEFAULT_APPLICATION_MAPPINGS };
 
 function statusForFailure(result: "INVALID" | "FAILED_MAPPING" | "AMBIGUOUS"): number {
   if (result === "AMBIGUOUS") return 409;

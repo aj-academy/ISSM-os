@@ -486,7 +486,7 @@ describe("logout and unregister", () => {
     const source = readSource("src/components/layout/sign-out-button.tsx");
     const logoutAt = source.indexOf("await logoutAction()");
     const clearAt = source.indexOf("await clearPwaStateAfterSignOut()");
-    const replaceAt = source.indexOf('router.replace("/")');
+    const replaceAt = source.indexOf('router.replace("/login")');
     expect(logoutAt).toBeGreaterThan(-1);
     expect(clearAt).toBeGreaterThan(logoutAt);
     expect(replaceAt).toBeGreaterThan(clearAt);

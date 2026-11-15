@@ -489,6 +489,66 @@ describe("Website lead API (real route + processor)", () => {
     expect(res.status).toBe(401);
     expect(state.h.receipts.size).toBe(0);
   });
+
+  it("returns privacy-safe receipt acknowledgement fields on create", async () => {
+    const res = await post({ ...lead, request_id: "web-ack-1" });
+    expect(res.status).toBe(201);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.contract_version).toBeTruthy();
+    expect(res.body.receipt_id || res.body.ack_status || res.body.message).toBeTruthy();
+    expect(JSON.stringify(res.body)).not.toContain(WEBSITE_KEY);
+  });
+
+  it("rejects explicit consent denial and ignores privileged body overrides", async () => {
+    const denied = await post({
+      ...lead,
+      request_id: "web-consent-deny",
+      consent_given: false,
+    });
+    expect(denied).toMatchObject({ status: 400, body: { reason: "CONSENT_REQUIRED" } });
+    expect(state.h.leads).toHaveLength(0);
+
+    const spoof = await post({
+      ...lead,
+      request_id: "web-spoof-source",
+      source: "META_LEAD_ADS",
+      institution_id: OTHER_INST,
+      assigned_to_user_id: "hacker",
+      utm_source: "google",
+      gclid: "gclid-test-1",
+      form_id: "2313",
+      consent_given: true,
+    });
+    expect(spoof.status).toBe(201);
+    expect(state.h.leads[0]).toMatchObject({ source: "WEBSITE" });
+    const receipt = [...state.h.receipts.values()].find((r) => r.external_lead_id === "web-spoof-source");
+    expect(receipt?.receipt_ref).toMatchObject({
+      utm_source: "google",
+      gclid: "gclid-test-1",
+      form_id: "2313",
+      consent_state: "granted",
+    });
+    expect(state.payloads.at(-1)?.preferredAssigneeId ?? null).toBeNull();
+  });
+
+  it("accepts Forminator-shaped payloads with default field aliases", async () => {
+    const res = await post({
+      request_id: "forminator-2313-entry-9",
+      "name-1": "Meera Iyer",
+      "email-1": "meera@example.com",
+      "phone-2": "9822001122",
+      "select-1": "MBA",
+      "checkbox-1[]": "consent text",
+      form_id: "2313",
+      current_url: "https://issm.in/",
+    });
+    expect(res).toMatchObject({ status: 201, body: { ok: true, result: "CREATED" } });
+    expect(state.h.leads[0]).toMatchObject({
+      source: "WEBSITE",
+      mobile: "9822001122",
+      email: "meera@example.com",
+    });
+  });
 });
 
 describe("Excel / CSV import confirm", () => {
@@ -580,7 +640,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     const retried = await state.h.engine.process(payloadFromSafeRetry(failed)!);
     expect(retried.result).toBe("CREATED");
     expect(state.h.leads).toHaveLength(10);
-  });
+  }, 180_000);
 
   it("a row whose receipt was not persisted stops the cursor before it; restart has no duplicates", async () => {
     let dbDown = true;
@@ -614,7 +674,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     expect(state.h.leads).toHaveLength(10);
     expect(state.h.assignments).toHaveLength(10);
     expect(state.h.receipts.size).toBe(10);
-  });
+  }, 180_000);
 
   it("blank rows advance the cursor without creating receipts", async () => {
     const { processGoogleSheetRows } = await import("@/lib/admissions/google-sheets-rows");

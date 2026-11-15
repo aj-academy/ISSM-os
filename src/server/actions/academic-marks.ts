@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isLocalDemoRecordId } from "@/lib/academic/local-demo";
+import { isMarksDemoId } from "@/lib/academic/marks-demo-fixtures";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import type { MarksMutationResult } from "@/lib/academic/marks-service-contract";
@@ -73,10 +75,21 @@ function fromThrown(error: unknown): MarksMutationResult<never> {
   };
 }
 
+function rejectDemoMutation(): MarksMutationResult<never> {
+  return {
+    ok: false,
+    code: "VALIDATION_ERROR",
+    message: "Demo rows are display-only. Marks mutations are blocked in local preview.",
+  };
+}
+
 async function runMutation<T>(
   assessmentId: string | undefined,
   work: () => Promise<MarksMutationResult<T>>,
 ): Promise<MarksMutationResult<T>> {
+  if (isLocalDemoRecordId(assessmentId) || isMarksDemoId(assessmentId)) {
+    return rejectDemoMutation();
+  }
   try {
     const result = await work();
     if (result.ok) {

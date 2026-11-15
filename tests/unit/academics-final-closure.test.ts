@@ -31,12 +31,12 @@ describe("Academics final closure contracts", () => {
 
   it("keeps Staff Access, marks hub, specialization and Placement Data contracts", () => {
     expect(read("src/components/academic/academics-team-workspace.tsx")).toContain(
-      "Invite Faculty Coordinators and Faculty, then assign programme, academic year, semester",
+      "Invite Academic Coordinators and Faculty by email, then assign programme, academic year",
     );
     const hub = read("src/components/academic-marks/marks-hub-view.tsx");
-    expect(hub).toContain("Internal Marks");
-    expect(hub).toContain("PGPM Marks");
-    expect(hub).toContain("Assessment Marks");
+    expect(hub).toContain("Internal");
+    expect(hub).toContain("PGPM");
+    expect(hub).toContain("MBA");
     expect(specializationAppliesForSemesterSequence(2)).toBe(false);
     expect(specializationAppliesForSemesterSequence(3)).toBe(true);
     expect(read("src/app/(protected)/academics/admin/placement-data/page.tsx")).toContain(

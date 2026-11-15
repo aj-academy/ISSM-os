@@ -39,9 +39,6 @@ export function ReviewStep({
   const subjectActive = assignments.filter(
     (row) => row.assignmentType === "SUBJECT" && row.status === "ACTIVE",
   );
-  const classTeacher = assignments.filter(
-    (row) => row.assignmentType === "CLASS_TEACHER" && row.status === "ACTIVE",
-  );
 
   return (
     <div className="space-y-4">
@@ -64,12 +61,11 @@ export function ReviewStep({
         </dl>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Metric
           label="Subject faculty"
           value={`${progress.allocate === "complete" ? "Complete" : progress.allocate === "error" ? "Error" : "Incomplete"} · ${subjectActive.length} active`}
         />
-        <Metric label="Class teacher" value={classTeacher.length > 0 ? "Assigned" : "None"} />
         <Metric
           label="Timetable"
           value={`${progress.timetable === "complete" ? "Complete" : progress.timetable === "error" ? "Error" : "Incomplete"} · ${publishedCount} published, ${draftCount} draft`}

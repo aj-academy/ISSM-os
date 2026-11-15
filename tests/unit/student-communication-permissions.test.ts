@@ -49,8 +49,9 @@ describe("student communication permissions", () => {
     expect(service).toContain("customEmail: null");
     expect(service).toContain("idempotencyKey");
     expect(jobs).toContain("never trust a client-supplied recipient");
+    // Template mode never uses a freeform type=email recipient field.
     expect(composer).not.toContain("type=\"email\"");
-    expect(composer).toContain("cannot be replaced");
+    expect(composer).toContain("Recipient is resolved from the student record on the server.");
     expect(provision).toContain("INVITE_EMAIL_DELIVERY_FAILED");
     expect(provision).not.toMatch(/admin\.createUser\s*\(/);
   });

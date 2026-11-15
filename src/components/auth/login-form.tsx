@@ -7,6 +7,7 @@ import { loginAction, type ActionResult } from "@/server/auth/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OsModule } from "@/lib/modules/catalog";
+import { safeReturnPath } from "@/lib/modules/paths";
 
 const initialState: ActionResult | null = null;
 
@@ -20,6 +21,8 @@ export function LoginForm({ module }: { module: LoginModule }) {
     initialState,
   );
 
+  const next = safeReturnPath(searchParams.get("next"));
+
   const forgotHref =
     module === "GLOBAL" || module === "SMART"
       ? "/forgot-password?module=ACADEMICS"
@@ -31,7 +34,7 @@ export function LoginForm({ module }: { module: LoginModule }) {
   return (
     <form action={formAction} className="text-left">
       <input type="hidden" name="module" value={module} />
-      <input type="hidden" name="next" value={searchParams.get("next") ?? ""} />
+      <input type="hidden" name="next" value={next} />
       <div className="issm-field">
         <label htmlFor="email">{emailOnly ? "Official email" : "Email or username"}</label>
         <Input
