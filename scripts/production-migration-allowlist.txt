@@ -28,3 +28,5 @@
 20261111223000_institution_email_consent_attachments.sql
 # Split from 190000 after Production DROP CONSTRAINT statement timeout / locks:
 20261115130000_admission_lead_crm_inbound_email_event_types.sql
+# RULES_ISOLATION=DISABLE_NON_TEST before Email Production deploy:
+20261115143000_email_disable_non_test_automation_rules.sql
