@@ -5,7 +5,12 @@ import { SessionContinuityProvider } from "@/components/session/session-continui
 import { SessionExpiryBanner } from "@/components/session/session-expiry-banner";
 
 /**
- * Platform-wide session continuity + expiry UX for authenticated shells.
+ * NON-AUTHORITATIVE Batch-1 shell — do not mount alongside SessionInactivityGuard.
+ *
+ * Authoritative controller: `SessionInactivityGuard` (#347) in protected/vendor layouts.
+ * Network recovery, expiry warnings, local logout, and activity tracking live there.
+ * This module remains for reference / optional isolated experiments only.
+ * Mounting both creates dual timers, dual banners, and competing logout paths.
  */
 export function PlatformResilienceRoot({
   children,

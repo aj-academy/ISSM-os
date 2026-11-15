@@ -4,7 +4,7 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { AppError, toSafeClientError } from "@/lib/errors/app-error";
+import { AppError, isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   forgotPasswordSchema,
@@ -28,6 +28,14 @@ import {
   evaluateSessionPolicy,
   isSessionPolicyEnabled,
 } from "@/lib/auth/session-policy";
+import {
+  classifySessionProbeError,
+  requiresSessionReauth,
+  snapshotKindForStatus,
+  type SessionPolicyFailureClass,
+  type SessionPolicySnapshotKind,
+  type SessionValidationStatus,
+} from "@/lib/auth/session-validation";
 import { isGlobalSuperAdminRole } from "@/types/roles";
 import { parseOsModule, type OsModule } from "@/lib/modules/catalog";
 
@@ -214,41 +222,98 @@ export async function signOutAllDevicesAction() {
 export type SessionPolicySnapshot = {
   ok: boolean;
   enabled: boolean;
-  kind: "active" | "warning" | "expired" | "disabled";
+  kind: SessionPolicySnapshotKind;
+  /** Fine-grained validation outcome. Prefer this over treating !ok as logout. */
+  status: SessionValidationStatus;
+  /** True only for verified expiry, revocation, or missing identity. */
+  requiresReauth: boolean;
   warningKind?: "idle" | "absolute";
   remainingMs?: number;
   absoluteExpiresAt?: number;
   idleExpiresAt?: number;
   canContinueIdle?: boolean;
+  failureClass?: SessionPolicyFailureClass;
 };
+
+function unreachableSnapshot(
+  status: Extract<
+    SessionValidationStatus,
+    "network" | "timeout" | "transient" | "indeterminate"
+  >,
+): SessionPolicySnapshot {
+  return {
+    ok: false,
+    enabled: true,
+    kind: "unreachable",
+    status,
+    requiresReauth: false,
+    canContinueIdle: false,
+    failureClass: status,
+  };
+}
+
+function reauthSnapshot(
+  status: Extract<SessionValidationStatus, "expired" | "revoked" | "unauthenticated">,
+  extras?: Partial<SessionPolicySnapshot>,
+): SessionPolicySnapshot {
+  return {
+    ok: false,
+    enabled: true,
+    kind: snapshotKindForStatus(status),
+    status,
+    requiresReauth: true,
+    canContinueIdle: false,
+    ...extras,
+  };
+}
+
+function classifyCaughtSessionError(error: unknown): SessionValidationStatus {
+  if (isAppError(error)) {
+    if (error.code === "UNAUTHENTICATED") return "unauthenticated";
+    if (error.code === "INTERNAL_ERROR" || error.code === "RATE_LIMITED") return "transient";
+    return "indeterminate";
+  }
+  return classifySessionProbeError(error);
+}
 
 /** Idle Continue Session: validates the user and resets idle only. */
 export async function continueSessionAction(): Promise<{
   ok: boolean;
+  requiresReauth?: boolean;
+  status?: SessionValidationStatus;
   absoluteExpiresAt?: number;
   idleExpiresAt?: number;
 }> {
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false };
+    return { ok: false, requiresReauth: true, status: "unauthenticated" };
   }
   try {
     const session = await requireAuthenticatedUser();
     if (isSessionPolicyEnabled()) {
       const supabase = await createAuthenticatedServerClient();
       const identity = await resolveAuthSessionIdentity(supabase);
-      if (!identity) return { ok: false };
+      if (!identity) {
+        return { ok: false, requiresReauth: true, status: "unauthenticated" };
+      }
       const now = Date.now();
       const stamps = await readTrustedSessionPolicyStamps(identity, now);
-      if (stamps.kind !== "ok") return { ok: false };
+      if (stamps.kind === "invalid") {
+        return { ok: false, requiresReauth: true, status: "revoked" };
+      }
+      if (stamps.kind !== "ok") {
+        return { ok: false, requiresReauth: false, status: "indeterminate" };
+      }
       const decision = evaluateSessionPolicy({
         startedAt: stamps.startedAt,
         lastActivityAt: stamps.lastActivityAt,
         isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
         now,
       });
-      if (decision.kind === "expired" && decision.reason === "absolute") {
+      if (decision.kind === "expired") {
         return {
           ok: false,
+          requiresReauth: true,
+          status: "expired",
           absoluteExpiresAt: decision.absoluteExpiresAt,
           idleExpiresAt: decision.idleExpiresAt,
         };
@@ -262,58 +327,123 @@ export async function continueSessionAction(): Promise<{
       });
       return {
         ok: true,
+        requiresReauth: false,
+        status: "active",
         absoluteExpiresAt: refreshed.absoluteExpiresAt,
         idleExpiresAt: refreshed.idleExpiresAt,
       };
     }
-    return { ok: true };
-  } catch {
-    return { ok: false };
+    return { ok: true, requiresReauth: false, status: "active" };
+  } catch (error) {
+    const status = classifyCaughtSessionError(error);
+    return {
+      ok: false,
+      requiresReauth: requiresSessionReauth(status),
+      status,
+    };
   }
 }
 
-/** Client warning UI reads deadlines from httpOnly stamps + live roles. */
+/**
+ * Client warning UI reads deadlines from httpOnly stamps + live roles.
+ * Temporary network / timeout / unknown failures return kind=unreachable and
+ * requiresReauth=false so the client must not call logoutAction.
+ */
 export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySnapshot> {
   if (!isSessionPolicyEnabled()) {
-    return { ok: true, enabled: false, kind: "disabled" };
+    return {
+      ok: true,
+      enabled: false,
+      kind: "disabled",
+      status: "disabled",
+      requiresReauth: false,
+    };
   }
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false, enabled: true, kind: "expired" };
+    return reauthSnapshot("unauthenticated");
   }
+
   try {
-    const session = await requireAuthenticatedUser();
     const supabase = await createAuthenticatedServerClient();
+    const {
+      data: { user: authUser },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError) {
+      const status = classifySessionProbeError(authError);
+      if (requiresSessionReauth(status)) {
+        return reauthSnapshot(
+          status === "revoked" ? "revoked" : "unauthenticated",
+        );
+      }
+      return unreachableSnapshot(
+        status === "timeout" || status === "network" || status === "transient"
+          ? status
+          : "indeterminate",
+      );
+    }
+
+    if (!authUser) {
+      return reauthSnapshot("unauthenticated");
+    }
+
+    // Load roles via the canonical helper only after a verified auth user exists.
+    let session;
+    try {
+      session = await requireAuthenticatedUser();
+    } catch (error) {
+      const status = classifyCaughtSessionError(error);
+      if (requiresSessionReauth(status)) {
+        return reauthSnapshot(
+          status === "revoked" ? "revoked" : "unauthenticated",
+        );
+      }
+      return unreachableSnapshot(
+        status === "timeout" || status === "network" || status === "transient"
+          ? status
+          : "indeterminate",
+      );
+    }
+
     const identity = await resolveAuthSessionIdentity(supabase);
     if (!identity) {
-      return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+      return reauthSnapshot("unauthenticated");
     }
+
     const now = Date.now();
     const stamps = await readTrustedSessionPolicyStamps(identity, now);
-    if (stamps.kind !== "ok") {
-      return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+    if (stamps.kind === "invalid") {
+      // Identity/cookie mismatch is treated as a definitive session break.
+      return reauthSnapshot("revoked");
     }
+    if (stamps.kind !== "ok") {
+      // Missing stamps are indeterminate — do not invent expiry or mint a new absolute start.
+      return unreachableSnapshot("indeterminate");
+    }
+
     const decision = evaluateSessionPolicy({
       startedAt: stamps.startedAt,
       lastActivityAt: stamps.lastActivityAt,
       isGlobalSuperAdmin: isGlobalSuperAdminRole(session.roles),
       now,
     });
+
     if (decision.kind === "expired") {
-      return {
-        ok: false,
-        enabled: true,
-        kind: "expired",
+      return reauthSnapshot("expired", {
         warningKind: decision.reason,
         absoluteExpiresAt: decision.absoluteExpiresAt,
         idleExpiresAt: decision.idleExpiresAt,
-        canContinueIdle: false,
-      };
+      });
     }
+
     if (decision.kind === "warning") {
       return {
         ok: true,
         enabled: true,
         kind: "warning",
+        status: "warning",
+        requiresReauth: false,
         warningKind: decision.warningKind,
         remainingMs: decision.remainingMs,
         absoluteExpiresAt: decision.absoluteExpiresAt,
@@ -321,33 +451,55 @@ export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySna
         canContinueIdle: decision.warningKind === "idle",
       };
     }
+
     return {
       ok: true,
       enabled: true,
       kind: "active",
+      status: "active",
+      requiresReauth: false,
       absoluteExpiresAt: decision.absoluteExpiresAt,
       idleExpiresAt: decision.idleExpiresAt,
       canContinueIdle: true,
     };
-  } catch {
-    return { ok: false, enabled: true, kind: "expired", canContinueIdle: false };
+  } catch (error) {
+    const status = classifyCaughtSessionError(error);
+    if (requiresSessionReauth(status)) {
+      return reauthSnapshot(status === "revoked" ? "revoked" : "unauthenticated");
+    }
+    return unreachableSnapshot(
+      status === "timeout" || status === "network" || status === "transient"
+        ? status
+        : "indeterminate",
+    );
   }
 }
 
 /** Throttled genuine-activity heartbeat. Does not extend absolute lifetime. */
-export async function touchSessionActivityAction(): Promise<{ ok: boolean }> {
+export async function touchSessionActivityAction(): Promise<{
+  ok: boolean;
+  requiresReauth?: boolean;
+  status?: SessionValidationStatus;
+}> {
   if (!isSessionPolicyEnabled() || !isPublicSupabaseConfigured()) {
-    return { ok: true };
+    return { ok: true, requiresReauth: false, status: "disabled" };
   }
   try {
     await requireAuthenticatedUser();
     const supabase = await createAuthenticatedServerClient();
     const identity = await resolveAuthSessionIdentity(supabase);
-    if (!identity) return { ok: false };
+    if (!identity) {
+      return { ok: false, requiresReauth: true, status: "unauthenticated" };
+    }
     await touchSessionPolicyActivity(identity);
-    return { ok: true };
-  } catch {
-    return { ok: false };
+    return { ok: true, requiresReauth: false, status: "active" };
+  } catch (error) {
+    const status = classifyCaughtSessionError(error);
+    return {
+      ok: false,
+      requiresReauth: requiresSessionReauth(status),
+      status,
+    };
   }
 }
 
