@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
-import { updateJobDeliveryStatus } from "@/server/services/admissions/communications/jobs";
+import { processWhatsAppInboundWebhook } from "@/server/services/admissions/communications/whatsapp-inbound";
 import { verifyWhatsAppWebhookChallenge } from "@/server/services/admissions/communications/whatsapp";
-import { safeCommunicationErrorMessage } from "@/lib/admissions/communications/policy";
 import { verifyMetaSignature } from "@/lib/admissions/integration-crypto";
+import { parseWhatsAppChannelSecurityConfig } from "@/lib/admissions/communications/whatsapp-security";
+import { logger } from "@/lib/logger/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,10 @@ const MAX_BYTES = 256 * 1024;
 /**
  * Meta WhatsApp Cloud API webhook.
  * Path: /api/webhooks/admissions/whatsapp/[institutionId]
- * Challenge verification + delivery status updates. No secrets in responses.
- * Status callbacks must carry a valid X-Hub-Signature-256 for the institution's
- * app secret, and each status must belong to its configured phone number id.
+ *
+ * GET — subscription challenge (enabled channel + verify token).
+ * POST — signed inbound messages + delivery statuses (W3).
+ * No secrets in responses. Invalid signatures are rejected.
  */
 export async function GET(
   request: Request,
@@ -56,22 +58,52 @@ export async function POST(
   context: { params: Promise<{ institutionId: string }> },
 ) {
   const { institutionId } = await context.params;
+  if (!/^[0-9a-f-]{36}$/i.test(institutionId)) {
+    return NextResponse.json({ ok: false }, { status: 404 });
+  }
+
   const contentLength = Number(request.headers.get("content-length") ?? "0");
-  if (contentLength > MAX_BYTES) {
+  if (Number.isFinite(contentLength) && contentLength > MAX_BYTES) {
     return NextResponse.json({ ok: false }, { status: 413 });
   }
+
   const rawBody = await request.text();
-  if (rawBody.length > MAX_BYTES) {
+  const byteLength = Buffer.byteLength(rawBody, "utf8");
+  if (byteLength > MAX_BYTES) {
     return NextResponse.json({ ok: false }, { status: 413 });
+  }
+
+  const service = createServiceRoleClient();
+  const { data: institution } = await service
+    .from("institutions")
+    .select("id")
+    .eq("id", institutionId)
+    .maybeSingle();
+  if (!institution) {
+    return NextResponse.json({ ok: false }, { status: 404 });
   }
 
   const { secrets, config } = await loadCommunicationChannelSecrets(institutionId, "WHATSAPP");
   const appSecret = secrets.app_secret ?? secrets.APP_SECRET ?? "";
-  if (!verifyMetaSignature(rawBody, request.headers.get("x-hub-signature-256"), appSecret)) {
+  if (!appSecret || !verifyMetaSignature(rawBody, request.headers.get("x-hub-signature-256"), appSecret)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
-  const expectedPhoneNumberId =
-    typeof config.phone_number_id === "string" ? config.phone_number_id : "";
+
+  const security = parseWhatsAppChannelSecurityConfig(config);
+  const secretPhone =
+    (typeof secrets.phone_number_id === "string" && secrets.phone_number_id.trim()) ||
+    (typeof secrets.PHONE_NUMBER_ID === "string" && secrets.PHONE_NUMBER_ID.trim()) ||
+    "";
+  const expectedPhoneNumberId = security.phoneNumberId || secretPhone;
+
+  if (!expectedPhoneNumberId) {
+    // Signed but misconfigured — acknowledge without processing to avoid Meta retries storms,
+    // while recording nothing sensitive.
+    logger.error("WhatsApp webhook missing phone_number_id configuration", {
+      institutionPresent: true,
+    });
+    return NextResponse.json({ ok: true, ignored: "CONFIG" });
+  }
 
   let payload: unknown;
   try {
@@ -80,67 +112,25 @@ export async function POST(
     return NextResponse.json({ ok: false }, { status: 400 });
   }
 
-  const statuses = extractWhatsAppStatuses(payload);
-  for (const status of statuses) {
-    if (!status.id) continue;
-    if (!expectedPhoneNumberId || status.phoneNumberId !== expectedPhoneNumberId) continue;
-    if (status.status === "delivered") {
-      await updateJobDeliveryStatus({
-        institutionId,
-        providerMessageId: status.id,
-        status: "DELIVERED",
-      });
-    } else if (status.status === "read") {
-      await updateJobDeliveryStatus({
-        institutionId,
-        providerMessageId: status.id,
-        status: "READ",
-      });
-    } else if (status.status === "failed") {
-      await updateJobDeliveryStatus({
-        institutionId,
-        providerMessageId: status.id,
-        status: "FAILED",
-        errorCategory: "PROVIDER_ERROR",
-        errorMessage: safeCommunicationErrorMessage(status.error ?? "WhatsApp delivery failed"),
-      });
-    }
+  try {
+    const result = await processWhatsAppInboundWebhook({
+      institutionId,
+      phoneNumberIdExpected: expectedPhoneNumberId,
+      rawBody,
+      payload,
+    });
+    return NextResponse.json({
+      ok: true,
+      duplicate: result.duplicateWebhook,
+      inbound: result.inboundProcessed,
+      inboundDuplicates: result.inboundDuplicates,
+      statuses: result.statusesProcessed,
+    });
+  } catch (error) {
+    logger.error("WhatsApp webhook processing failed", {
+      code: error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN",
+    });
+    // Return 500 so Meta retries recoverable failures; ledger marks FAILED for ops.
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
-
-  return NextResponse.json({ ok: true });
-}
-
-function extractWhatsAppStatuses(
-  payload: unknown,
-): Array<{ id: string; status: string; phoneNumberId: string; error?: string }> {
-  const out: Array<{ id: string; status: string; phoneNumberId: string; error?: string }> = [];
-  if (!payload || typeof payload !== "object") return out;
-  const entry = payload as {
-    entry?: Array<{
-      changes?: Array<{
-        value?: {
-          metadata?: { phone_number_id?: string };
-          statuses?: Array<{
-            id?: string;
-            status?: string;
-            errors?: Array<{ title?: string; message?: string }>;
-          }>;
-        };
-      }>;
-    }>;
-  };
-  for (const e of entry.entry ?? []) {
-    for (const change of e.changes ?? []) {
-      for (const status of change.value?.statuses ?? []) {
-        if (!status.id || !status.status) continue;
-        out.push({
-          id: status.id,
-          status: status.status,
-          phoneNumberId: change.value?.metadata?.phone_number_id ?? "",
-          error: status.errors?.[0]?.title ?? status.errors?.[0]?.message,
-        });
-      }
-    }
-  }
-  return out;
 }

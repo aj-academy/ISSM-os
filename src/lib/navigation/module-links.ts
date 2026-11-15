@@ -232,6 +232,19 @@ export function getAdmissionsNavLinks(
     },
     showMyWork,
   );
+  // Native Cloud API inbox is Lead Ops optional tooling — not counsellor sales CRM.
+  // Counsellors use external wa.me from Lead Desk / Lead Profile instead.
+  push(
+    links,
+    {
+      href: "/admissions/whatsapp",
+      label: "WhatsApp inbox",
+      key: "whatsapp",
+      icon: "MessagesSquare",
+      group: "CRM",
+    },
+    showIntegrations,
+  );
 
   // —— Admissions Process ——
   push(

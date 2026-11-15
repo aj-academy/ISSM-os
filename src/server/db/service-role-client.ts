@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 import { getServerEnv, isServiceRoleConfigured } from "@/lib/env/server";
+import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation.server";
 import { AppError } from "@/lib/errors/app-error";
 
 /**
@@ -16,6 +17,8 @@ export function createServiceRoleClient() {
   if (!isServiceRoleConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Privileged database access is not configured.");
   }
+
+  assertSupabaseDeploymentIsolationFromEnv({ checkSecretKey: true });
 
   const env = getServerEnv();
   const secret = env.SUPABASE_SECRET_KEY;

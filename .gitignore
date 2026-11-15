@@ -70,3 +70,7 @@ data/local-demo/
 
 .tmp-phase4-db/
 
+
+# Local dirty-worktree preservation snapshots (never commit)
+.local-preserve/
+
