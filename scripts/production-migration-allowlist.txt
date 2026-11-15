@@ -19,5 +19,12 @@
 #   20261030180000_admissions_intake_service_role_grants.sql
 #     → docs/PRODUCTION_MIGRATION_EQUIVALENCE_20261030.md
 #
-# PR #299 follow-up: Vendor Directory contact + invite audit columns (additive).
-20261101120000_admissions_vendor_directory_fields.sql
+# PR #299 follow-up (already on Production — do not re-apply; not part of Email #321):
+# 20261101120000_admissions_vendor_directory_fields.sql
+#
+# PR #321 Email Integration — Production apply-one allowlist:
+20261110190000_email_inbound_events.sql
+20261111220000_institution_email_manual_composer.sql
+20261111223000_institution_email_consent_attachments.sql
+# Split from 190000 after Production DROP CONSTRAINT statement timeout / locks:
+20261115130000_admission_lead_crm_inbound_email_event_types.sql

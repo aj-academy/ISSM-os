@@ -44,42 +44,9 @@ using (
   and institution_id = public.current_app_user_institution_id()
 );
 
-do $$
-begin
-  if exists (
-    select 1 from information_schema.tables
-    where table_schema = 'public' and table_name = 'admission_lead_crm_events'
-  ) then
-    alter table public.admission_lead_crm_events
-      drop constraint if exists admission_lead_crm_events_type_check;
-    alter table public.admission_lead_crm_events
-      add constraint admission_lead_crm_events_type_check check (
-        event_type in (
-          'FOLLOW_UP_CREATED',
-          'FOLLOW_UP_RESCHEDULED',
-          'FOLLOW_UP_COMPLETED',
-          'FOLLOW_UP_CANCELLED',
-          'CALL_LOGGED',
-          'TASK_CREATED',
-          'TASK_COMPLETED',
-          'TASK_CANCELLED',
-          'LEAD_RECEIVED',
-          'LEAD_IMPORTED',
-          'LEAD_CREATED_FROM_INTEGRATION',
-          'INTEGRATION_DUPLICATE',
-          'PHONE_ACTION_OPENED',
-          'EMAIL_COMPOSE_OPENED',
-          'WHATSAPP_OPENED',
-          'NOTE_ADDED',
-          'STATUS_CHANGED',
-          'LEAD_ASSIGNED',
-          'LEAD_REASSIGNED',
-          'INBOUND_EMAIL_RECEIVED',
-          'INBOUND_EMAIL_QUARANTINED'
-        )
-      );
-  end if;
-end $$;
+-- CRM event_type expansion (INBOUND_EMAIL_*) moved to
+-- 20261115130000_admission_lead_crm_inbound_email_event_types.sql so Production
+-- apply is not blocked by ACCESS EXCLUSIVE lock timeouts on admission_lead_crm_events.
 
 comment on table public.email_inbound_events is
   'Inbound email association ledger. Bodies/attachments never stored. Apply only after QA approval.';
