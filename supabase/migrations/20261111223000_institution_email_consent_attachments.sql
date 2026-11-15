@@ -86,12 +86,21 @@ alter table public.admission_communication_jobs
   add column if not exists student_user_id uuid,
   add column if not exists employer_id uuid;
 
-alter table public.admission_communication_jobs
-  drop constraint if exists admission_communication_jobs_module_check;
-alter table public.admission_communication_jobs
-  add constraint admission_communication_jobs_module_check check (
-    module_code is null or module_code in ('ADMISSIONS', 'ACADEMICS', 'PLACEMENTS')
-  );
+-- Avoid DROP CONSTRAINT under concurrent jobs-table locks (Production timeout).
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'admission_communication_jobs_module_check'
+  ) then
+    alter table public.admission_communication_jobs
+      add constraint admission_communication_jobs_module_check check (
+        module_code is null or module_code in ('ADMISSIONS', 'ACADEMICS', 'PLACEMENTS')
+      ) not valid;
+    alter table public.admission_communication_jobs
+      validate constraint admission_communication_jobs_module_check;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- 3. Attachment quarantine / scan status
@@ -101,12 +110,20 @@ alter table public.institution_email_attachments
   add column if not exists scan_detail text,
   add column if not exists quarantined_at timestamptz;
 
-alter table public.institution_email_attachments
-  drop constraint if exists institution_email_attachments_scan_check;
-alter table public.institution_email_attachments
-  add constraint institution_email_attachments_scan_check check (
-    scan_status in ('PENDING', 'CLEAN', 'QUARANTINED', 'REJECTED')
-  );
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'institution_email_attachments_scan_check'
+  ) then
+    alter table public.institution_email_attachments
+      add constraint institution_email_attachments_scan_check check (
+        scan_status in ('PENDING', 'CLEAN', 'QUARANTINED', 'REJECTED')
+      ) not valid;
+    alter table public.institution_email_attachments
+      validate constraint institution_email_attachments_scan_check;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- 4. Private storage bucket (policies for authenticated institution paths)

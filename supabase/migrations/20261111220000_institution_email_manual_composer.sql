@@ -15,40 +15,70 @@ alter table public.admission_communication_jobs
   add column if not exists cc_addresses_redacted text[] not null default '{}',
   add column if not exists bcc_addresses_redacted text[] not null default '{}';
 
-alter table public.admission_communication_jobs
-  drop constraint if exists admission_communication_jobs_origin_check;
-alter table public.admission_communication_jobs
-  add constraint admission_communication_jobs_origin_check check (
-    origin is null or origin in ('AUTOMATIC', 'MANUAL')
-  );
+-- Avoid DROP CONSTRAINT (ACCESS EXCLUSIVE) under concurrent communication-worker locks.
+-- New columns are null/default-safe; add checks only when missing, then VALIDATE.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'admission_communication_jobs_origin_check'
+  ) then
+    alter table public.admission_communication_jobs
+      add constraint admission_communication_jobs_origin_check check (
+        origin is null or origin in ('AUTOMATIC', 'MANUAL')
+      ) not valid;
+    alter table public.admission_communication_jobs
+      validate constraint admission_communication_jobs_origin_check;
+  end if;
 
-alter table public.admission_communication_jobs
-  drop constraint if exists admission_communication_jobs_message_class_check;
-alter table public.admission_communication_jobs
-  add constraint admission_communication_jobs_message_class_check check (
-    message_class is null or message_class in ('TRANSACTIONAL', 'PROMOTIONAL')
-  );
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'admission_communication_jobs_message_class_check'
+  ) then
+    alter table public.admission_communication_jobs
+      add constraint admission_communication_jobs_message_class_check check (
+        message_class is null or message_class in ('TRANSACTIONAL', 'PROMOTIONAL')
+      ) not valid;
+    alter table public.admission_communication_jobs
+      validate constraint admission_communication_jobs_message_class_check;
+  end if;
 
-alter table public.admission_communication_jobs
-  drop constraint if exists admission_communication_jobs_custom_subject_check;
-alter table public.admission_communication_jobs
-  add constraint admission_communication_jobs_custom_subject_check check (
-    custom_subject is null or char_length(custom_subject) <= 200
-  );
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'admission_communication_jobs_custom_subject_check'
+  ) then
+    alter table public.admission_communication_jobs
+      add constraint admission_communication_jobs_custom_subject_check check (
+        custom_subject is null or char_length(custom_subject) <= 200
+      ) not valid;
+    alter table public.admission_communication_jobs
+      validate constraint admission_communication_jobs_custom_subject_check;
+  end if;
 
-alter table public.admission_communication_jobs
-  drop constraint if exists admission_communication_jobs_custom_body_text_check;
-alter table public.admission_communication_jobs
-  add constraint admission_communication_jobs_custom_body_text_check check (
-    custom_body_text is null or char_length(custom_body_text) <= 50000
-  );
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'admission_communication_jobs_custom_body_text_check'
+  ) then
+    alter table public.admission_communication_jobs
+      add constraint admission_communication_jobs_custom_body_text_check check (
+        custom_body_text is null or char_length(custom_body_text) <= 50000
+      ) not valid;
+    alter table public.admission_communication_jobs
+      validate constraint admission_communication_jobs_custom_body_text_check;
+  end if;
 
-alter table public.admission_communication_jobs
-  drop constraint if exists admission_communication_jobs_custom_body_html_check;
-alter table public.admission_communication_jobs
-  add constraint admission_communication_jobs_custom_body_html_check check (
-    custom_body_html is null or char_length(custom_body_html) <= 50000
-  );
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'admission_communication_jobs_custom_body_html_check'
+  ) then
+    alter table public.admission_communication_jobs
+      add constraint admission_communication_jobs_custom_body_html_check check (
+        custom_body_html is null or char_length(custom_body_html) <= 50000
+      ) not valid;
+    alter table public.admission_communication_jobs
+      validate constraint admission_communication_jobs_custom_body_html_check;
+  end if;
+end $$;
 
 comment on column public.admission_communication_jobs.custom_subject is
   'Staff-authored subject for MANUAL custom sends; never store auth secrets.';
