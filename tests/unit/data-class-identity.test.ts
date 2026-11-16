@@ -31,6 +31,11 @@ describe("data-class identity helpers", () => {
       },
     };
     applyExcludeSyntheticEmails(query);
-    expect(calls).toEqual([["email", "ilike", "%@issm.test"]]);
+    expect(calls).toEqual([
+      ["email", "ilike", "%@issm.test"],
+      ["email", "ilike", "%.issm.test"],
+      ["email", "ilike", "%@issm.example"],
+      ["email", "ilike", "%@pending-email.issm.invalid"],
+    ]);
   });
 });

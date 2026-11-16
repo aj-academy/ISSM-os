@@ -10,6 +10,7 @@ import {
 } from "@/lib/admissions/communications/policy";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { isWhatsAppDiagnosticCommunicationJob } from "@/lib/admissions/communications/whatsapp-diagnostics-policy";
+import { externalSideEffectsAllowed } from "@/lib/email/outbound-recipient-policy";
 import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-revalidation";
 import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -713,12 +714,26 @@ async function failPermanently(
   return "failed" as const;
 }
 
+async function actorUsesTestScope(
+  service: ReturnType<typeof createServiceRoleClient>,
+  userId: string | null | undefined,
+) {
+  if (!userId) return false;
+  const { data, error } = await service.from("users").select("data_class").eq("id", userId).maybeSingle();
+  if (error || !data) return false;
+  return !externalSideEffectsAllowed((data as { data_class?: string | null }).data_class);
+}
+
 async function processOneJob(job: AdmissionCommunicationJobClaimed) {
   const queue = createAdmissionCommunicationJobQueue();
   const service = createServiceRoleClient();
 
   if (!(await isJobWithinInstitution(service, job))) {
     return failPermanently(job, "INVALID_DATA", "Job references data outside its institution");
+  }
+
+  if (await actorUsesTestScope(service, job.created_by_user_id)) {
+    return failPermanently(job, "INVALID_DATA", "TEST scope cannot send live messages.");
   }
 
   if (isManualStudentRecordJob(job)) {

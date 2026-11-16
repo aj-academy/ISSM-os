@@ -23,6 +23,11 @@ const NON_DELIVERABLE_DOMAINS = new Set([
   "pending-email.issm.invalid",
 ]);
 
+/** TEST scope work must not send live email, even to a real-looking address. */
+export function externalSideEffectsAllowed(dataClass: string | null | undefined): boolean {
+  return String(dataClass ?? "REAL").trim().toUpperCase() !== "TEST";
+}
+
 export function normalizeOutboundEmail(value: string): string {
   return String(value ?? "")
     .trim()

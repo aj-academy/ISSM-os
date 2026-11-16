@@ -31,3 +31,13 @@ Developer-created rows in those tables still share the real tables. Email filter
 ## Service role
 
 `createServiceRoleClient` bypasses the new restrictive policies. Call sites were not all wrapped. Cross-scope writes through service role remain possible until each caller checks `assertSameDataClass`.
+
+## Scope registry (`20261116210000`) — not applied
+
+`data_scopes` and `data_scope_memberships` record one REAL scope per institution and one private TEST scope per user already stored as `data_class = TEST`. No authenticated policies are granted. No operational table received a scope column or a new restrictive policy, so real college users are not locked out before a verified backfill.
+
+`canReadScopedRecord` / `canWriteScopedRecord` are the application rules for a row that already has a scope id. Unclassified rows stay visible to REAL actors and are not writable by TEST actors. They are not classified as TEST.
+
+Live email to a TEST recipient, and admissions email/WhatsApp jobs created by a TEST user, are skipped or failed closed when `users.data_class` can be read. Jobs with no creator, and operational tables without a scope id, are still unprotected.
+
+GSA user counts still exclude known synthetic email domains. That is not membership-based authority, and the live database counts were not read.

@@ -71,5 +71,9 @@ export function sameDataClass(actor: DataClass, record: DataClass): boolean {
 export function applyExcludeSyntheticEmails<
   T extends { not: (column: string, operator: string, value: string) => T },
 >(query: T, column = "email"): T {
-  return query.not(column, "ilike", "%@issm.test");
+  return query
+    .not(column, "ilike", "%@issm.test")
+    .not(column, "ilike", "%.issm.test")
+    .not(column, "ilike", "%@issm.example")
+    .not(column, "ilike", "%@pending-email.issm.invalid");
 }
