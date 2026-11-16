@@ -118,20 +118,24 @@ export function AssessmentCenterWorkspace({
   const attemptStat = (value: number) => (statsPending ? "—" : value);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync RSC soft-nav props into mutable workspace state
     setLiveTests(tests);
   }, [tests]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync RSC soft-nav props into mutable workspace state
     setLiveStats(stats);
   }, [stats]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync RSC attempt snapshot before deferred hydrate
     setAttempts(initialAttempts);
   }, [initialAttempts]);
 
   useEffect(() => {
     if (!deferAttempts) return;
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mark pending before async attempt hydrate starts
     setStatsPending(true);
     setAttemptsPending(true);
     void (async () => {
@@ -185,6 +189,7 @@ export function AssessmentCenterWorkspace({
   useEffect(() => {
     if (deferAttempts || !deferApplicationHydrate) return;
     if (initialAttempts.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- no applicants to hydrate; clear pending flag
       setAttemptsPending(false);
       return;
     }

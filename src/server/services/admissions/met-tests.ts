@@ -42,9 +42,6 @@ function requireConfigured() {
 
 const TEST_COLUMNS =
   "id, institution_id, code, title, description, status, duration_minutes, pass_mark, attempts_allowed, available_from, available_until, auto_submit_on_timeout, randomize_questions, created_at, updated_at";
-const TEST_CENTER_COLUMNS =
-  TEST_COLUMNS +
-  ", delivery_mode, html_source, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen, content_version";
 /** Assessment Center list projection — excludes bulky html_source payloads. */
 const TEST_CENTER_LIST_COLUMNS =
   TEST_COLUMNS +
