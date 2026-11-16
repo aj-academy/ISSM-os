@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { IssmClickConfirmListener } from "@/components/feedback/issm-click-confirm";
 import { IssmConfirmDialog } from "@/components/feedback/issm-confirm-dialog";
 import { IssmFormConfirmListener } from "@/components/feedback/issm-form-confirm";
 import type { ConfirmActionType } from "@/lib/feedback/confirm-copy";
@@ -40,19 +41,23 @@ export function IssmConfirmProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<PendingDialog | null>(null);
   const [working, setWorking] = useState(false);
   const lockRef = useRef(false);
+  const pendingRef = useRef<PendingDialog | null>(null);
 
   const close = useCallback((value: boolean) => {
-    setPending((current) => {
-      if (current) current.resolve(value);
-      return null;
-    });
-    setWorking(false);
+    const current = pendingRef.current;
+    pendingRef.current = null;
     lockRef.current = false;
+    setWorking(false);
+    setPending(null);
+    current?.resolve(value);
   }, []);
 
   const confirm = useCallback((request: IssmConfirmRequest) => {
+    if (pendingRef.current || lockRef.current) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
-      setPending({ ...request, resolve });
+      const next = { ...request, resolve };
+      pendingRef.current = next;
+      setPending(next);
     });
   }, []);
 
@@ -61,6 +66,7 @@ export function IssmConfirmProvider({ children }: { children: ReactNode }) {
   return (
     <IssmConfirmContext.Provider value={api}>
       <IssmFormConfirmListener />
+      <IssmClickConfirmListener />
       {children}
       <IssmConfirmDialog
         open={Boolean(pending)}
