@@ -108,7 +108,8 @@ describe("admissions premium filter system — live modules", () => {
   it("Reports filter panel keeps counsellor scope gated", () => {
     const panel = read("src/components/admissions/reports-filter-panel.tsx");
     expect(panel).toContain("canViewTeamReports");
-    expect(panel).toContain("counsellorUserId");
+    expect(panel).toContain("counsellorUserIds");
+    expect(panel).toContain("AdmissionsFilterMultiSelect");
     expect(panel).toContain("AdmissionsFilterDateRange");
     expect(panel).toContain("AdmissionsFilterSearchableSelect");
   });

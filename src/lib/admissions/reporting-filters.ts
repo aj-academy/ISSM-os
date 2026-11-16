@@ -6,12 +6,16 @@
  *
  * Date presets use institution timezone when provided (via
  * `resolveInstitutionDateRange`), falling back to UTC when timezone is missing.
+ *
+ * Multi-select: `programmeIds` / `counsellorUserIds` are authoritative arrays.
+ * Singular `programmeId` / `counsellorUserId` remain for backward-compatible URLs.
  */
 
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 
 export const ADMISSIONS_REPORT_DATE_PRESETS = [
   "TODAY",
+  "YESTERDAY",
   "LAST_7_DAYS",
   "LAST_30_DAYS",
   "THIS_MONTH",
@@ -22,6 +26,7 @@ export type AdmissionsReportDatePreset = (typeof ADMISSIONS_REPORT_DATE_PRESETS)
 
 export const ADMISSIONS_REPORT_DATE_PRESET_LABELS: Record<AdmissionsReportDatePreset, string> = {
   TODAY: "Today",
+  YESTERDAY: "Yesterday",
   LAST_7_DAYS: "Last 7 days",
   LAST_30_DAYS: "Last 30 days",
   THIS_MONTH: "This month",
@@ -38,10 +43,14 @@ export type AdmissionsReportFilters = {
   to: string | null;
   cycleId: string | null;
   intakeId: string | null;
+  /** @deprecated Prefer programmeIds; kept as first selected id for legacy callers. */
   programmeId: string | null;
+  programmeIds: string[];
   offeringId: string | null;
   awardingUniversityId: string | null;
+  /** @deprecated Prefer counsellorUserIds. */
   counsellorUserId: string | null;
+  counsellorUserIds: string[];
   source: string | null;
   leadStatus: string | null;
   applicationStatus: string | null;
@@ -53,12 +62,14 @@ export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
   datePreset: "LAST_30_DAYS",
   from: null,
   to: null,
-  cycleId: null, // Applied on lead/application paths via offering→intake→cycle; omitted from UI where unsupported.
+  cycleId: null,
   intakeId: null,
   programmeId: null,
+  programmeIds: [],
   offeringId: null,
   awardingUniversityId: null,
   counsellorUserId: null,
+  counsellorUserIds: [],
   source: null,
   leadStatus: null,
   applicationStatus: null,
@@ -73,10 +84,6 @@ export type AdmissionsResolvedDateRange = {
   usedFallbackUtc?: boolean;
 };
 
-/**
- * Resolves a filter's date preset into a concrete UTC [fromIso, toIso] range
- * using the institution timezone when provided (UTC fallback).
- */
 export function resolveReportingDateRange(
   filters: Pick<AdmissionsReportFilters, "datePreset" | "from" | "to">,
   now: Date = new Date(),
@@ -111,6 +118,24 @@ function readUuid(value: unknown): string | null {
   return str && UUID_RE.test(str) ? str : null;
 }
 
+function readUuidList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return Array.from(
+      new Set(value.map((item) => readUuid(item)).filter((item): item is string => Boolean(item))),
+    );
+  }
+  const raw = readString(value);
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((part) => readUuid(part))
+        .filter((item): item is string => Boolean(item)),
+    ),
+  );
+}
+
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function readDateOnly(value: unknown): string | null {
@@ -118,19 +143,34 @@ function readDateOnly(value: unknown): string | null {
   return str && DATE_ONLY_RE.test(str) ? str : null;
 }
 
-/**
- * Parses raw (untrusted) query-param-shaped input into a normalized
- * AdmissionsReportFilters object. Unknown/invalid values fall back to
- * defaults rather than throwing, since report filters are always optional.
- */
+function getParam(
+  input: Record<string, string | string[] | undefined> | URLSearchParams,
+  key: string,
+): unknown {
+  if (input instanceof URLSearchParams) {
+    const all = input.getAll(key);
+    if (all.length > 1) return all;
+    return input.get(key) ?? undefined;
+  }
+  return input[key];
+}
+
+/** Programme ids to apply (empty = no programme filter). */
+export function resolveProgrammeFilterIds(filters: AdmissionsReportFilters): string[] {
+  if (filters.programmeIds.length > 0) return filters.programmeIds;
+  return filters.programmeId ? [filters.programmeId] : [];
+}
+
+/** Counsellor ids to apply (empty = no counsellor filter / all in scope). */
+export function resolveCounsellorFilterIds(filters: AdmissionsReportFilters): string[] {
+  if (filters.counsellorUserIds.length > 0) return filters.counsellorUserIds;
+  return filters.counsellorUserId ? [filters.counsellorUserId] : [];
+}
+
 export function parseReportingFilters(
   input: Record<string, string | string[] | undefined> | URLSearchParams,
 ): AdmissionsReportFilters {
-  const get = (key: string): unknown => {
-    if (input instanceof URLSearchParams) return input.get(key) ?? undefined;
-    const value = input[key];
-    return Array.isArray(value) ? value[0] : value;
-  };
+  const get = (key: string): unknown => getParam(input, key);
 
   const datePresetRaw = readString(get("datePreset"));
   const datePreset = (ADMISSIONS_REPORT_DATE_PRESETS as readonly string[]).includes(
@@ -139,16 +179,32 @@ export function parseReportingFilters(
     ? (datePresetRaw as AdmissionsReportDatePreset)
     : DEFAULT_ADMISSIONS_REPORT_FILTERS.datePreset;
 
+  const programmeIds = (() => {
+    const many = readUuidList(get("programmeIds"));
+    if (many.length > 0) return many;
+    const one = readUuid(get("programmeId"));
+    return one ? [one] : [];
+  })();
+
+  const counsellorUserIds = (() => {
+    const many = readUuidList(get("counsellorUserIds"));
+    if (many.length > 0) return many;
+    const one = readUuid(get("counsellorUserId"));
+    return one ? [one] : [];
+  })();
+
   return {
     datePreset,
     from: readDateOnly(get("from")),
     to: readDateOnly(get("to")),
     cycleId: readUuid(get("cycleId")),
     intakeId: readUuid(get("intakeId")),
-    programmeId: readUuid(get("programmeId")),
+    programmeId: programmeIds[0] ?? null,
+    programmeIds,
     offeringId: readUuid(get("offeringId")),
     awardingUniversityId: readUuid(get("awardingUniversityId")),
-    counsellorUserId: readUuid(get("counsellorUserId")),
+    counsellorUserId: counsellorUserIds[0] ?? null,
+    counsellorUserIds,
     source: readString(get("source")),
     leadStatus: readString(get("leadStatus")),
     applicationStatus: readString(get("applicationStatus")),
@@ -160,10 +216,6 @@ export function parseReportingFilters(
   };
 }
 
-/**
- * Reports that can correctly apply cycleId via offering→intake→cycle.
- * Reports not listed here must not expose a cycle filter in the UI.
- */
 export const ADMISSIONS_REPORTS_SUPPORTING_CYCLE = [
   "FUNNEL",
   "COUNSELLOR",
@@ -180,7 +232,6 @@ export function reportSupportsCycleFilter(reportId: string): boolean {
   return (ADMISSIONS_REPORTS_SUPPORTING_CYCLE as readonly string[]).includes(reportId);
 }
 
-/** Serializes filters back into a URLSearchParams-compatible record for links/exports. */
 export function reportingFiltersToParams(filters: AdmissionsReportFilters): Record<string, string> {
   const params: Record<string, string> = { datePreset: filters.datePreset };
   if (filters.datePreset === "CUSTOM") {
@@ -189,12 +240,16 @@ export function reportingFiltersToParams(filters: AdmissionsReportFilters): Reco
   }
   if (filters.cycleId) params.cycleId = filters.cycleId;
   if (filters.intakeId) params.intakeId = filters.intakeId;
-  if (filters.programmeId) params.programmeId = filters.programmeId;
+  const programmeIds = resolveProgrammeFilterIds(filters);
+  if (programmeIds.length === 1) params.programmeId = programmeIds[0];
+  if (programmeIds.length > 1) params.programmeIds = programmeIds.join(",");
   if (filters.offeringId) params.offeringId = filters.offeringId;
   if (filters.awardingUniversityId) {
     params.awardingUniversityId = filters.awardingUniversityId;
   }
-  if (filters.counsellorUserId) params.counsellorUserId = filters.counsellorUserId;
+  const counsellorIds = resolveCounsellorFilterIds(filters);
+  if (counsellorIds.length === 1) params.counsellorUserId = counsellorIds[0];
+  if (counsellorIds.length > 1) params.counsellorUserIds = counsellorIds.join(",");
   if (filters.source) params.source = filters.source;
   if (filters.leadStatus) params.leadStatus = filters.leadStatus;
   if (filters.applicationStatus) params.applicationStatus = filters.applicationStatus;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { toSafeClientError } from "@/lib/errors/app-error";
+import { reportingFiltersToParams, parseReportingFilters } from "@/lib/admissions/reporting-filters";
 import { guardAdmissionsReportsRoute } from "@/server/authz/admissions";
 import {
   ADMISSIONS_REPORT_LABELS,
@@ -8,17 +9,45 @@ import {
   getAdmissionsReport,
   isAdmissionsReportId,
 } from "@/server/services/admissions/reporting";
+import { buildAdmissionsReportPdf } from "@/server/services/admissions/reporting/export-pdf";
 
 export const dynamic = "force-dynamic";
 
+function slugify(label: string) {
+  return label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function stamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`;
+}
+
+/** Neutralize CSV/Excel formula injection on string cells. */
+function safeCell(value: unknown): string | number | boolean {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  const text = String(value);
+  if (/^[=+\-@]/.test(text)) return `'${text}`;
+  return text;
+}
+
+function filterSummary(searchParams: URLSearchParams): string {
+  const filters = parseReportingFilters(searchParams);
+  const params = reportingFiltersToParams(filters);
+  return Object.entries(params)
+    .filter(([key]) => key !== "datePreset")
+    .map(([key, value]) => `${key}=${value}`)
+    .join("; ");
+}
+
 /**
- * Report export. Respects the exact same auth + filters as the on-screen
- * report — this route calls the same reporting service functions, never a
- * separate/looser query, so an export can never contain data the requester
- * could not already see in the UI.
+ * Report export. Same auth + filters as the on-screen report.
  */
 export async function GET(request: Request) {
-  // guardAdmissionsReportsRoute redirects unauthenticated/unauthorized requests itself.
   await guardAdmissionsReportsRoute();
 
   const url = new URL(request.url);
@@ -27,42 +56,82 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: "Unknown report." }, { status: 400 });
   }
   const format = (url.searchParams.get("format") ?? "csv").toLowerCase();
+  const generatedLabel = new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date());
+  const fileStamp = stamp();
+  const slug = slugify(ADMISSIONS_REPORT_LABELS[reportIdRaw]);
 
   try {
+    if (format === "pdf") {
+      const report = await getAdmissionsReport(reportIdRaw, url.searchParams);
+      const bytes = await buildAdmissionsReportPdf({
+        report,
+        generatedAtLabel: `${generatedLabel} IST`,
+        filterSummary: filterSummary(url.searchParams),
+      });
+      return new NextResponse(Buffer.from(bytes), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="admissions-${slug}-${fileStamp}.pdf"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     if (format === "xlsx") {
       const report = await getAdmissionsReport(reportIdRaw, url.searchParams);
-      const headers = report.columns.map((c) => c.label);
-      const rows = report.rows.map((row) =>
-        report.columns.map((c) => {
-          const value = row[c.key];
-          return value === null || value === undefined ? "" : value;
-        }),
-      );
-      const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
       const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, "Report");
+
+      const summaryRows: Array<Array<string | number | boolean>> = [
+        ["ISSM Admissions"],
+        [report.title],
+        ["Period", report.dateRangeLabel],
+        ["Generated (IST)", generatedLabel],
+        ["Filters", filterSummary(url.searchParams) || "None"],
+        [],
+        ["Metric", "Value"],
+        ...report.summary.map((stat) => [stat.label, safeCell(stat.value)]),
+      ];
+      const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
+      summarySheet["!cols"] = [{ wch: 28 }, { wch: 40 }];
+      XLSX.utils.book_append_sheet(workbook, summarySheet, "Summary");
+
+      const headers = report.columns.map((c) => c.label);
+      const detailRows = report.rows.map((row) =>
+        report.columns.map((c) => safeCell(row[c.key])),
+      );
+      const detailSheet = XLSX.utils.aoa_to_sheet([headers, ...detailRows]);
+      detailSheet["!cols"] = report.columns.map((column) => ({
+        wch: Math.min(36, Math.max(12, column.label.length + 4)),
+      }));
+      if (typeof XLSX.utils.sheet_add_aoa === "function") {
+        // Freeze header row via workbook view when supported by consumers.
+        detailSheet["!freeze"] = { xSplit: 0, ySplit: 1 };
+      }
+      XLSX.utils.book_append_sheet(workbook, detailSheet, "Details");
+
       const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
-      const body = new Uint8Array(buffer);
-      const slug = ADMISSIONS_REPORT_LABELS[reportIdRaw]
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      return new NextResponse(body, {
+      return new NextResponse(new Uint8Array(buffer), {
         status: 200,
         headers: {
           "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "Content-Disposition": `attachment; filename="admissions-${slug}.xlsx"`,
+          "Content-Disposition": `attachment; filename="admissions-${slug}-${fileStamp}.xlsx"`,
           "Cache-Control": "no-store",
         },
       });
     }
 
     const { filename, csv } = await exportAdmissionsReportCsv(reportIdRaw, url.searchParams);
+    const stampedCsvName = filename.replace(/\.csv$/i, `-${fileStamp}.csv`);
     return new NextResponse(csv, {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Disposition": `attachment; filename="${stampedCsvName}"`,
         "Cache-Control": "no-store",
       },
     });
