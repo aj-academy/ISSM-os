@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { IssmConfirmDialog } from "@/components/feedback/issm-confirm-dialog";
+import { IssmFormConfirmListener } from "@/components/feedback/issm-form-confirm";
 import type { ConfirmActionType } from "@/lib/feedback/confirm-copy";
 
 export type IssmConfirmRequest = {
@@ -59,6 +60,7 @@ export function IssmConfirmProvider({ children }: { children: ReactNode }) {
 
   return (
     <IssmConfirmContext.Provider value={api}>
+      <IssmFormConfirmListener />
       {children}
       <IssmConfirmDialog
         open={Boolean(pending)}

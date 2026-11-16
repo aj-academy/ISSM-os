@@ -60,6 +60,7 @@ export function ConfirmSubmitButton({
           if (!ok) return;
           const host = event.currentTarget.form
             ?? (form ? (document.getElementById(form) as HTMLFormElement | null) : null);
+          if (host) host.dataset.issmConfirmBypass = "1";
           host?.requestSubmit();
         } finally {
           lockRef.current = false;

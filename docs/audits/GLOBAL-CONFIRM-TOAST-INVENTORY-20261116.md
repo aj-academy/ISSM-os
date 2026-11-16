@@ -69,6 +69,14 @@ Verified counts (string hits, not unique buttons):
 | Bulk | Lead archive | Other bulk mutations |
 | Toast | Protected + vendor shells via `IssmFeedbackProvider` | Admissions still mostly inline alerts; `useIssmToast` is unused at call sites (`useAcademicToast` remains) |
 
+## Form submit pass (not whole-app verification)
+
+`IssmFormConfirmListener` confirms a `<form>` only when it has `data-issm-confirm` of save, update, delete, or bulk. Search, filters, login, and sign-out were left unmarked. Forms that already call `confirm()` or sit in `DeleteConfirmButton` / `AcademicConfirmDialog` were not tagged again.
+
+Tagged forms ask before the server action. Cancel does not submit. `ConfirmSubmitButton` sets a bypass so it does not open a second dialog.
+
+This does not cover click handlers that call server actions without a form submit, and it does not add a success toast where the handler never had one.
+
 This is not whole-application mutation coverage.
 
 ## Explicitly unimplemented
