@@ -397,3 +397,21 @@ test("session network-logout hotfix preview branch is allowed only on preview", 
     0,
   );
 });
+
+test("staff mood check-in feature branch Preview is skipped (ship via main)", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/staff-daily-mood-checkin-20261116",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/staff-daily-mood-checkin-20261116",
+    }),
+    0,
+  );
+});
+

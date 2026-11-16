@@ -61,6 +61,7 @@ const sidebarRoutes: Record<string, string> = {
   "/super-admin/roles": "roles",
   "/super-admin/audit": "audit",
   "/super-admin/hr": "hr",
+  "/super-admin/staff-wellbeing": "staff-wellbeing",
   "/super-admin/data-protection/trash": "data-protection-trash",
   "/super-admin/data-protection/requests": "data-protection-requests",
   "/super-admin/data-protection/documents": "data-protection-documents",

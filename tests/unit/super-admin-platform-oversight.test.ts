@@ -52,6 +52,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "audit",
       "organization",
       "hr",
+      "staff-wellbeing",
       "storage",
       "data-protection-trash",
       "data-protection-requests",
