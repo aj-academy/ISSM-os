@@ -4,6 +4,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Plus } from "lucide-react";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -169,6 +170,7 @@ export function SelectionStageWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const driveId = String(drive.id);
   const sortedStages = useMemo(
     () => [...stages].sort((a, b) => a.sequence_no - b.sequence_no),
@@ -386,11 +388,18 @@ export function SelectionStageWorkspace({
 
   async function markDecisions(studentIds: string[], decision: "PROGRESSED" | "NOT_PROGRESSED") {
     if (!selected || studentIds.length === 0 || bulkPending) return;
+    const accepted = await ask("UPDATE", {
+      title: decision === "PROGRESSED" ? "Progress these students?" : "Mark these students as not progressed?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     setBulkPending(true);
     setPoolNotice(null);
     const ready = await prepareStageForMarks();
     if (!ready) {
       setBulkPending(false);
+      report({ ok: false, message: "Unable to prepare this stage. Please try again." });
       return;
     }
     let tally = emptyBulkSave();
@@ -408,6 +417,10 @@ export function SelectionStageWorkspace({
     }
     setBulkPending(false);
     setPoolNotice(formatBulkSave(tally));
+    report(
+      { ok: tally.failed === 0, message: formatBulkSave(tally) },
+      { partial: tally.saved > 0 && tally.failed > 0, error: "Unable to save these decisions. Please try again." },
+    );
     if (tally.saved > 0) router.refresh();
   }
 
@@ -634,6 +647,14 @@ export function SelectionStageWorkspace({
                   variant="outline"
                   disabled={!canGenerate || bulkPending}
                   onClick={() => {
+                    if (!selected || bulkPending) return;
+                    void (async () => {
+                    const accepted = await ask("SAVE", {
+                      title: "Start this round?",
+                      message: "Are you sure you want to save these changes?",
+                      confirmLabel: "Save",
+                    });
+                    if (!accepted) return;
                     const body = new FormData();
                     body.set("driveId", driveId);
                     body.set("stageId", selected.id);
@@ -643,9 +664,11 @@ export function SelectionStageWorkspace({
                     setBulkPending(true);
                     void generatePlacementSelectionCandidatesAction(body).then((result) => {
                       setBulkPending(false);
-                      setPoolNotice(result.ok ? result.message : result.message);
+                      setPoolNotice(result.message);
+                      report(result);
                       if (result.ok) router.refresh();
                     });
+                    })();
                   }}
                 >
                   Start Round

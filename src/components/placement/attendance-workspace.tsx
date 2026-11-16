@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { TableHeaderFilter } from "@/components/data-table";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
@@ -90,6 +91,7 @@ export function AttendanceWorkspace({
   basePath?: string;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const attendanceFilterOptions = [
     { value: "PRESENT", label: "Present" },
@@ -148,6 +150,12 @@ export function AttendanceWorkspace({
 
   async function markAllPresent() {
     if (!canMark || bulkPending || counts.markPresent.length === 0) return;
+    const accepted = await ask("UPDATE", {
+      title: "Mark these students present?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     setBulkPending(true);
     setNotice(null);
     let tally = emptyBulkSave();
@@ -163,6 +171,10 @@ export function AttendanceWorkspace({
     setBulkPending(false);
     setNoticeOk(tally.failed === 0);
     setNotice(formatBulkSave(tally));
+    report(
+      { ok: tally.failed === 0, message: formatBulkSave(tally) },
+      { partial: tally.saved > 0 && tally.failed > 0, error: "Unable to save attendance. Please try again." },
+    );
     if (tally.saved > 0) router.refresh();
   }
 

@@ -4,6 +4,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { Input } from "@/components/ui/input";
@@ -267,6 +268,7 @@ export function FinalSelectionWorkspace({
   const unpublished = headerStatus === "DRAFT" || headerStatus === "RESULTS_DRAFT";
   const published = isPublishedLifecycle(headerStatus);
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [bulkPending, setBulkPending] = useState(false);
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
@@ -284,6 +286,12 @@ export function FinalSelectionWorkspace({
       pool.map((row) => row.student_id),
     );
     if (targets.length === 0) return;
+    const accepted = await ask("UPDATE", {
+      title: status === "SELECTED" ? "Mark selected students?" : "Mark students as not selected?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     setBulkPending(true);
     setBulkNotice(null);
     let tally = emptyBulkSave();
@@ -301,6 +309,10 @@ export function FinalSelectionWorkspace({
     setBulkPending(false);
     setBulkOk(tally.failed === 0);
     setBulkNotice(formatBulkSave(tally));
+    report(
+      { ok: tally.failed === 0, message: formatBulkSave(tally) },
+      { partial: tally.saved > 0 && tally.failed > 0, error: "Unable to save the final result. Please try again." },
+    );
     if (tally.saved > 0) router.refresh();
   }
 
