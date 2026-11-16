@@ -32,7 +32,7 @@ export default async function StaffCommunicationPermissionsPage({
 
   return (
     <>
-      <ShellPageChrome pageTitle="Communication permissions" />
+      <ShellPageChrome pageTitle="Staff Access" />
       {loadError ? (
         <p className="px-4 py-6 text-sm" role="alert">
           {loadError}
