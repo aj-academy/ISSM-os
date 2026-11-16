@@ -48,6 +48,7 @@ import {
   applicationsHrefForBusinessRound,
 } from "@/lib/admissions/business-journey";
 import {
+  commandCenterFiltersHref,
   EMPTY_COMMAND_CENTER_FILTERS,
   isCommandCenterFilterEmpty,
   visibleCommandCenterFunnelStages,
@@ -1048,7 +1049,11 @@ export function AdmissionsCommandCenter({
         }
       />
       {filterOptions ? (
-        <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
+        <CommandCenterFiltersPanel
+          key={commandCenterFiltersHref("/admissions/dashboard", filters)}
+          filters={filters}
+          options={filterOptions}
+        />
       ) : null}
       {intelligenceUnavailable ? (
         <AdmissionsErrorState
