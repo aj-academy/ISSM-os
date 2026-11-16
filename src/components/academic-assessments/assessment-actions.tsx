@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -322,6 +323,7 @@ function RescheduleDialog({
   onDone: () => void;
 }) {
   const formId = useId();
+  const { confirm } = useIssmConfirm();
   const { pending, error, run } = useMutationRunner(onDone);
   const [values, setValues] = useState<AssessmentScheduleValues>(() => {
     const start = assessmentInstantToFormParts(assessment.startsAt, timeZone);
@@ -340,7 +342,10 @@ function RescheduleDialog({
       return;
     }
     setErrors({});
-    run(() => handler(validated.data));
+    void confirm({ action: "SAVE" }).then((accepted) => {
+      if (!accepted) return;
+      run(() => handler(validated.data));
+    });
   }
 
   return (
@@ -367,7 +372,7 @@ function RescheduleDialog({
         </>
       }
     >
-      <form data-issm-confirm="save" id={formId} noValidate onSubmit={submit} className="space-y-3">
+      <form id={formId} noValidate onSubmit={submit} className="space-y-3">
         <div className="rounded-md border border-[var(--issm-line)] bg-[#f9fafc] px-3 py-2 text-[13px]">
           <p className="text-[12px] text-[var(--issm-muted)]">Current schedule</p>
           <p className="font-medium text-[var(--issm-ink)]" data-current-schedule="true">
@@ -448,7 +453,7 @@ function CancelDialog({
         </>
       }
     >
-      <form data-issm-confirm="save" id={formId} noValidate onSubmit={submit} className="space-y-3">
+      <form id={formId} noValidate onSubmit={submit} className="space-y-3">
         <p className="text-[13px] text-[var(--issm-ink)]" data-student-visibility-note="true">
           {neverScheduled
             ? "This assessment was never scheduled, so it stays hidden from students."

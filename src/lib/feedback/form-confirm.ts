@@ -1,5 +1,7 @@
 import type { ConfirmActionType } from "@/lib/feedback/confirm-copy";
 
+export type { ConfirmActionType };
+
 const KINDS: Record<string, ConfirmActionType> = {
   save: "SAVE",
   create: "SAVE",

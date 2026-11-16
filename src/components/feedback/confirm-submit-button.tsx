@@ -45,6 +45,9 @@ export function ConfirmSubmitButton({
       disabled={buttonProps.disabled || pending || asking}
       onClick={async (event) => {
         if (lockRef.current || pending || asking) return;
+        const host = event.currentTarget.form
+          ?? (form ? (document.getElementById(form) as HTMLFormElement | null) : null);
+        if (!host || !host.reportValidity()) return;
         lockRef.current = true;
         setAsking(true);
         try {
@@ -58,10 +61,15 @@ export function ConfirmSubmitButton({
             destructive,
           });
           if (!ok) return;
-          const host = event.currentTarget.form
-            ?? (form ? (document.getElementById(form) as HTMLFormElement | null) : null);
-          if (host) host.dataset.issmConfirmBypass = "1";
-          host?.requestSubmit();
+          host.dataset.issmConfirmBypass = "1";
+          try {
+            host.requestSubmit();
+          } catch {
+            delete host.dataset.issmConfirmBypass;
+          }
+          if (host.dataset.issmConfirmBypass === "1") {
+            delete host.dataset.issmConfirmBypass;
+          }
         } finally {
           lockRef.current = false;
           setAsking(false);
