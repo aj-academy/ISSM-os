@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
@@ -128,26 +129,31 @@ export function JoiningsWorkspace({
       createPlacementJoiningAction(formData),
     null,
   );
+  useActionResultToast(createState);
   const [editState, editAction, editPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       updatePlacementJoiningAwaitingAction(formData),
     null,
   );
+  useActionResultToast(editState);
   const [joinedState, joinedAction, joinedPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       finalizePlacementJoiningJoinedAction(formData),
     null,
   );
+  useActionResultToast(joinedState);
   const [notJoinedState, notJoinedAction, notJoinedPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       finalizePlacementJoiningNotJoinedAction(formData),
     null,
   );
+  useActionResultToast(notJoinedState);
   const [correctState, correctAction, correctPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       correctPlacementJoiningAction(formData),
     null,
   );
+  useActionResultToast(correctState);
 
   const counts = useMemo(() => {
     const byStatus = Object.fromEntries(PLACEMENT_JOINING_STATUSES.map((s) => [s, 0])) as Record<

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import {
   useActionState,
@@ -481,6 +482,7 @@ function DriveFormModal({
     async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
     null,
   );
+  useActionResultToast(result);
 
   useEffect(() => {
     if (result?.ok) {

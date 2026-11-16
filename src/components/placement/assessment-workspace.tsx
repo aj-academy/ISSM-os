@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -322,6 +323,7 @@ function CreateAssessmentModal({
       createPlacementAssessmentAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   useEffect(() => {
     if (result?.ok) {
@@ -880,6 +882,7 @@ function GenerateParticipantsForm({
       generatePlacementAssessmentParticipantsAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   return (
     <form data-issm-confirm="save" action={formAction} className="flex flex-wrap items-end gap-3">
@@ -930,6 +933,7 @@ function ResultEntryModal({
       upsertPlacementAssessmentResultAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   useEffect(() => {
     if (result?.ok) {
@@ -1029,6 +1033,7 @@ function CsvImportForm({
       bulkImportPlacementAssessmentResultsAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   return (
     <div className="rounded-md border border-dashed border-[var(--issm-line)] p-4">

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { ChevronRight } from "lucide-react";
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
@@ -167,11 +168,13 @@ export function EligibilityWorkspace({
       savePlacementEligibilityRuleAction(formData),
     null,
   );
+  useActionResultToast(saveResult);
   const [audienceResult, audienceAction, audiencePending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       updatePlacementDriveAudienceAction(formData),
     null,
   );
+  useActionResultToast(audienceResult);
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const audience = (drive.application_audience === "OPEN" ? "OPEN" : "RESTRICTED") as PlacementApplicationAudience;

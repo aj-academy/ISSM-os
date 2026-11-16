@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -431,6 +432,7 @@ export function InterviewWorkspace({
     },
     null,
   );
+  useActionResultToast(sessionResult);
 
   const [panelResult, panelAction, panelPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) => {
@@ -440,6 +442,7 @@ export function InterviewWorkspace({
     },
     null,
   );
+  useActionResultToast(panelResult);
 
   const [appointmentResult, appointmentAction, appointmentPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) => {
@@ -454,6 +457,7 @@ export function InterviewWorkspace({
     },
     null,
   );
+  useActionResultToast(appointmentResult);
 
   const handleMutationSuccess = (message: string) => {
     setNotice(message);

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { BriefcaseBusiness, CheckCircle2, Clock3, UserCheck, XCircle } from "lucide-react";
@@ -253,38 +254,46 @@ export function OffersJoiningWorkspace({
     async (_p: PlacementActionResult | null, fd: FormData) => createPlacementOfferAction(fd),
     null,
   );
+  useActionResultToast(createOfferState);
   const [updateDraftState, updateDraftAction, updateDraftPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => updatePlacementOfferDraftAction(fd),
     null,
   );
+  useActionResultToast(updateDraftState);
   const [transitionState, transitionAction, transitionPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => transitionPlacementOfferAction(fd),
     null,
   );
+  useActionResultToast(transitionState);
   const [decisionState, decisionAction, decisionPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       recordPlacementOfferDecisionAction(fd),
     null,
   );
+  useActionResultToast(decisionState);
   const [createJoinState, createJoinAction, createJoinPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => createPlacementJoiningAction(fd),
     null,
   );
+  useActionResultToast(createJoinState);
   const [updateJoinState, updateJoinAction, updateJoinPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       updatePlacementJoiningAwaitingAction(fd),
     null,
   );
+  useActionResultToast(updateJoinState);
   const [joinJoinedState, joinJoinedAction, joinJoinedPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       finalizePlacementJoiningJoinedAction(fd),
     null,
   );
+  useActionResultToast(joinJoinedState);
   const [joinNotState, joinNotAction, joinNotPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       finalizePlacementJoiningNotJoinedAction(fd),
     null,
   );
+  useActionResultToast(joinNotState);
 
   function onSuccess(message: string) {
     setFeedback(message);

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -382,21 +383,25 @@ export function OffersWorkspace({
       createPlacementOfferAction(formData),
     null,
   );
+  useActionResultToast(createState);
   const [editState, editAction, editPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       updatePlacementOfferDraftAction(formData),
     null,
   );
+  useActionResultToast(editState);
   const [correctState, correctAction, correctPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       correctPlacementOfferAction(formData),
     null,
   );
+  useActionResultToast(correctState);
   const [transitionState, transitionAction, transitionPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       transitionPlacementOfferAction(formData),
     null,
   );
+  useActionResultToast(transitionState);
 
   const companyName = String(
     (drive.placement_companies as { company_name?: string } | null)?.company_name ??
