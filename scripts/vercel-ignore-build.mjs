@@ -78,11 +78,6 @@ const sessionNetworkLogoutHotfixPreview =
   vercelEnv === "preview" &&
   ref === "hotfix/session-network-logout-20261116";
 
-/** Temporary: staff daily mood check-in QA Preview only — do not broaden. */
-const staffMoodCheckinPreview =
-  vercelEnv === "preview" &&
-  ref === "feature/staff-daily-mood-checkin-20261116";
-
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -93,8 +88,7 @@ process.exit(
     whatsappQaPreview ||
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
-    sessionNetworkLogoutHotfixPreview ||
-    staffMoodCheckinPreview
+    sessionNetworkLogoutHotfixPreview
     ? 1
     : 0,
 );
