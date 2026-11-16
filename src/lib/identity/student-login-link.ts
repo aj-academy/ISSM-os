@@ -45,6 +45,7 @@ export type StudentLoginLinkRow = {
   status: StudentLinkProposalStatus;
   evidence: string;
   access_grant_status: string;
+  grant_created?: boolean;
   created_at: string;
 };
 
@@ -84,13 +85,52 @@ export function planStudentLoginLink(input: {
   return { action: "insert" };
 }
 
-/** Confirmed links wait for a later release. They do not change Auth users or module grants. */
+/**
+ * Confirmation grants Placements to the academic login.
+ * It does not merge Auth users, reset passwords, or revoke sessions.
+ * Withdraw can deactivate only a grant this workflow created.
+ */
 export function planStudentLoginConfirmation() {
   return {
     status: "CONFIRMED" as const,
-    accessGrant: "PENDING_RELEASE" as const,
+    accessGrant: "RELEASED" as const,
+    module: "PLACEMENTS" as const,
     changesAuthUser: false,
     deletesLegacyUser: false,
-    grantsModuleAccess: false,
+    grantsModuleAccess: true,
+    reversible: true,
   };
+}
+
+/**
+ * Same rule as placement_current_student_identity_id after the prepared release migration.
+ * A caller never receives another student's linked identity.
+ */
+export function linkedPlacementIdentityForCaller(input: {
+  callerUserId: string;
+  callerInstitutionId: string;
+  ownProfileId: string | null;
+  ownJourneyIdentityId: string | null;
+  link: {
+    canonicalUserId: string;
+    institutionId: string;
+    status: string;
+    accessGrant: string;
+    placementIdentityId: string | null;
+  } | null;
+}): string | null {
+  if (!input.ownProfileId) return null;
+  if (input.ownJourneyIdentityId) return input.ownJourneyIdentityId;
+  const link = input.link;
+  if (
+    link &&
+    link.canonicalUserId === input.callerUserId &&
+    link.institutionId === input.callerInstitutionId &&
+    link.status === "CONFIRMED" &&
+    link.accessGrant === "RELEASED" &&
+    link.placementIdentityId
+  ) {
+    return link.placementIdentityId;
+  }
+  return input.ownProfileId;
 }

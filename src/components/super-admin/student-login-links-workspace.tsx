@@ -42,7 +42,7 @@ export function StudentLoginLinksWorkspace({
     <div className="space-y-6">
       <p className="max-w-3xl text-sm text-[var(--issm-ink-muted)]">
         A proposal links two existing student logins when the institution and register number match.
-        Confirming a proposal does not merge accounts, reset passwords, or grant module access.
+        Confirming a matching proposal grants Placements on the academic login. It does not merge accounts, change passwords, or remove the original login.
       </p>
       {loadError ? <p className="text-sm">{loadError}</p> : null}
       <form action={proposeAction} data-issm-confirm="save" className="space-y-3">
@@ -105,6 +105,19 @@ export function StudentLoginLinksWorkspace({
                           className="rounded-md border px-2 py-1 text-xs"
                         >
                           Reject
+                        </button>
+                      </form>
+                    ) : row.status === "CONFIRMED" && row.access_grant_status === "RELEASED" ? (
+                      <form action={decideAction} data-issm-confirm="update">
+                        <input type="hidden" name="proposalId" value={row.id} />
+                        <button
+                          type="submit"
+                          name="decision"
+                          value="withdraw"
+                          disabled={decidePending}
+                          className="rounded-md border px-2 py-1 text-xs"
+                        >
+                          Withdraw grant
                         </button>
                       </form>
                     ) : null}

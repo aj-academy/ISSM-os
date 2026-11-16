@@ -18,7 +18,8 @@ export async function proposeStudentLoginLinkAction(formData: FormData) {
 }
 
 export async function decideStudentLoginLinkAction(formData: FormData) {
-  const decision = formData.get("decision") === "confirm" ? "confirm" : "reject";
+  const raw = String(formData.get("decision") ?? "");
+  const decision = raw === "confirm" || raw === "withdraw" ? raw : "reject";
   const result = await decideStudentLoginLink({
     proposalId: String(formData.get("proposalId") ?? ""),
     decision,

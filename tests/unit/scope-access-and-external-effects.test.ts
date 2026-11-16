@@ -144,20 +144,22 @@ describe("student login link review", () => {
     ).toEqual({ action: "reopen" });
   });
 
-  it("confirms a link without changing Auth users or granting module access", () => {
+  it("confirms a link by granting Placements without changing Auth users", () => {
     expect(planStudentLoginConfirmation()).toEqual({
       status: "CONFIRMED",
-      accessGrant: "PENDING_RELEASE",
+      accessGrant: "RELEASED",
+      module: "PLACEMENTS",
       changesAuthUser: false,
       deletesLegacyUser: false,
-      grantsModuleAccess: false,
+      grantsModuleAccess: true,
+      reversible: true,
     });
     const source = readFileSync(
       path.resolve(process.cwd(), "src/server/services/student-management/login-links.ts"),
       "utf8",
     );
-    expect(source).not.toContain("grantModuleAccess");
     expect(source).not.toContain("auth.admin");
     expect(source).not.toContain("deleteUser");
+    expect(source).toContain("access_grant_status: \"REVOKED\"");
   });
 });
