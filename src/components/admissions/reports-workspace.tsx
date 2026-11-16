@@ -130,7 +130,7 @@ function ExportMenu({
   pdfHref: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; right: number } | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -140,11 +140,21 @@ function ExportMenu({
     function place() {
       const rect = buttonRef.current?.getBoundingClientRect();
       if (!rect) return;
+      const pad = 8;
+      const menuWidth = menuRef.current?.offsetWidth ?? 200;
       const menuHeight = menuRef.current?.offsetHeight ?? 180;
       const spaceBelow = window.innerHeight - rect.bottom;
       const top =
-        spaceBelow < menuHeight + 8 ? Math.max(8, rect.top - menuHeight - 4) : rect.bottom + 4;
-      setCoords({ top, right: Math.max(8, window.innerWidth - rect.right) });
+        spaceBelow < menuHeight + pad
+          ? Math.max(pad, rect.top - menuHeight - 4)
+          : rect.bottom + 4;
+      // Prefer right-align to the trigger, then clamp fully inside the viewport.
+      const preferredLeft = rect.right - menuWidth;
+      const left = Math.min(
+        Math.max(pad, preferredLeft),
+        Math.max(pad, window.innerWidth - menuWidth - pad),
+      );
+      setCoords({ top, left });
     }
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
@@ -155,11 +165,13 @@ function ExportMenu({
       if (event.key === "Escape") setOpen(false);
     }
     place();
+    const raf = window.requestAnimationFrame(place);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKey);
     return () => {
+      window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
       document.removeEventListener("mousedown", onPointerDown);
@@ -190,8 +202,8 @@ function ExportMenu({
               ref={menuRef}
               id={menuId}
               role="menu"
-              className="fixed z-[90] min-w-[11.5rem] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] py-1 shadow-lg"
-              style={{ top: coords.top, right: coords.right }}
+              className="fixed z-[90] min-w-[11.5rem] max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] py-1 shadow-lg"
+              style={{ top: coords.top, left: coords.left }}
             >
               <a
                 role="menuitem"
