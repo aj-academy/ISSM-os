@@ -337,7 +337,10 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       session.moduleRoles,
       data.role_code,
     ),
-    studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
+    studentCommunication: resolveStudentCommunicationCapabilities({
+      canManageLeadOps,
+      isAdmissionsCounsellor: data.role_code === "COUNSELLOR",
+    }),
   };
   return withStoredCommunicationOverrides(staff);
 });

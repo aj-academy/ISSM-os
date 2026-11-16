@@ -2,57 +2,62 @@
 
 Preferred hosting:
 
-- **One** Vercel project
+- **One** Vercel project (`issm-os` → `https://issm-os.vercel.app`)
 - **One** production deployment from `main`
-- **Preview deployments are currently disabled** (production `main` only)
+- **Selective** Preview deployments via `scripts/vercel-ignore-build.mjs` (most branches skipped)
 
-When previews are re-enabled later, use branch previews for `feature/academics`, `feature/admissions`, and `feature/placements` against the **development** Supabase project — never production student data.
+## Shared-scope risk (current dashboard state)
 
-Do not create three production Vercel projects. This is still one Next.js application.
+`NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` have been scoped **Production, Preview**. That means a Preview build without branch overrides inherits the Production Supabase project (`ulfpefapjpglqrqbmgxp`).
 
-## Expected mapping
+**Required operator fix:** Production-only scope for those keys; QA-only overrides for any approved Preview branch. See [`docs/audits/supabase-preview-isolation-checklist.md`](audits/supabase-preview-isolation-checklist.md).
 
-| Git branch | Preview |
+## Code fail-closed guard
+
+Even before dashboard scopes are fixed, this app refuses to initialize Supabase clients when:
+
+- `VERCEL_ENV=preview` (or inlined `ISSM_DEPLOYMENT_SURFACE=preview`) and the URL is Production
+- Preview is missing `ISSM_EXPECTED_SUPABASE_REF=wfjfqrhrvfxhtehipnwv`
+- Production URL points at QA
+- Local process uses Production URL without an explicit expected Production ref
+
+Build: `node scripts/check-supabase-deployment-isolation.mjs` (also first step of `npm run build`).  
+Runtime: `src/instrumentation.ts` + every Supabase client factory.
+
+There is **no** generic Preview→Production bypass.
+
+## Expected mapping (after scope split)
+
+| Git / surface | Supabase |
 |---|---|
-| `main` | Production (when the team lead promotes this project) |
-| `feature/academics` | Academics developer preview |
-| `feature/admissions` | Admissions developer preview |
-| `feature/placements` | Placements developer preview |
-
-A pull request from any of those branches also gets a Vercel Preview URL.
-
-This repository has no `vercel.json` override. Next.js App Router on Vercel uses the default build (`npm run build` / `next start`). That is enough for previews.
-
-## Connect the project (team lead)
-
-1. Import [aj-academy/ISSM-os](https://github.com/aj-academy/ISSM-os) into **one** Vercel project.
-2. Set **Production Branch** to `main`.
-3. Leave Preview Deployments enabled for other branches / PRs.
-4. Do not point Preview at a production student database.
-
-Until that import is confirmed in the Vercel dashboard, previews will not appear automatically. The Git layout still supports them.
-
-## Environment groups
-
-Separate **Production**, **Preview**, and **Development** in Vercel.
-
-| Group | Purpose | Supabase |
-|---|---|---|
-| Development | `npm run dev` on a laptop (`.env.local`) | Current **development** project only |
-| Preview | `feature/*` and PR deployments | Same **development** Supabase until a dedicated preview project exists |
-| Production | `main` go-live (later) | A **future production** Supabase project — not the current Free-tier development database, and never production student data on preview |
+| Production (`main`) | `ulfpefapjpglqrqbmgxp` only |
+| Approved QA Preview branch | `wfjfqrhrvfxhtehipnwv` only + `ISSM_EXPECTED_SUPABASE_REF` |
+| Local WhatsApp QA worktree | QA via `.env.local` / `.env.storage-qa.local` |
+| Unconfigured Preview | Ignore-build skip **or** fail closed if built |
 
 Do **not** connect preview branches to production student data.
 
-When Preview still uses development Supabase, TEST identities and TEST academic masters (`TEST_PA`, and so on) are acceptable. Real student records are not.
+## Safe Preview branch configuration
+
+1. Add **branch-scoped** Preview env vars for QA (URL, publishable, secret, expected ref, QA encryption key).
+2. Only then add the branch to `scripts/vercel-ignore-build.mjs` allowlist.
+3. Keep SSO deployment protection on Preview (`all_except_custom_domains`).
+4. Do not add WhatsApp `feature/admissions-whatsapp-cloud-api-complete` to the allowlist until step 1 is done.
+
+## Worker endpoint isolation
+
+- GitHub `ADMISSIONS_APP_URL` must remain the Production origin for the scheduled worker.
+- Preview must not steal the shared worker secret target.
+- Manual QA worker invokes use the Preview/local origin + QA `CRON_SECRET` only.
 
 ## What may go in the browser
 
-Only `NEXT_PUBLIC_*`:
+Only `NEXT_PUBLIC_*` (plus build-inlined non-secret `ISSM_DEPLOYMENT_SURFACE` / expected ref build mirror):
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-- `NEXT_PUBLIC_APP_URL` (set to the deployment URL; for Preview, Vercel can supply the preview host)
+- `NEXT_PUBLIC_APP_URL`
+- `NEXT_PUBLIC_ISSM_EXPECTED_SUPABASE_REF` (project ref only)
 
 ## What must stay server-only
 
@@ -61,8 +66,8 @@ Never prefix these with `NEXT_PUBLIC_`. Never put them in client components.
 - `SUPABASE_SECRET_KEY`
 - `CRON_SECRET`
 - `RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`
-- database passwords, personal access tokens
+- SMTP passwords, personal access tokens, Meta tokens, encryption keys
 
-PR CI must not require production secrets. The GitHub Actions workflow in this repo runs lint, typecheck, unit tests, build, and the client bundle secret scan with **no** production env.
+PR CI must not require production secrets. The GitHub Actions workflow runs lint/typecheck/unit/build/bundle secret scan with **no** production env.
 
-After each production or preview build, `npm run check:bundle-secrets` (CI) confirms privileged key **names and values** did not leak into `.next/static`.
+After each production or preview build, `npm run check:bundle-secrets` confirms privileged key **names and values** did not leak into `.next/static`.

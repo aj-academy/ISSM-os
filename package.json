@@ -5,7 +5,8 @@
   "description": "ISSM College OS — Academic Operations V1",
   "scripts": {
     "dev": "node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack",
-    "build": "next build",
+    "build": "node scripts/check-supabase-deployment-isolation.mjs && next build",
+    "check:supabase-isolation": "node scripts/check-supabase-deployment-isolation.mjs",
     "start": "node --use-system-ca ./node_modules/next/dist/bin/next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

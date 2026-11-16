@@ -9,6 +9,10 @@ export type EmailInlineAttachment = {
 
 export type EmailMessage = {
   to: string;
+  /** Optional CC recipients (already policy-validated). */
+  cc?: string[];
+  /** Optional BCC recipients (already policy-validated). */
+  bcc?: string[];
   subject: string;
   text: string;
   html: string;
@@ -16,10 +20,6 @@ export type EmailMessage = {
   /** Overrides EMAIL_FROM (e.g. an institution's configured sender). */
   from?: string;
   replyTo?: string;
-  /** Optional CC recipients (validated upstream). */
-  cc?: string[];
-  /** Optional BCC recipients (validated upstream). */
-  bcc?: string[];
   /** Prefer CID logo attachments for reliable client rendering. */
   attachments?: EmailInlineAttachment[];
 };

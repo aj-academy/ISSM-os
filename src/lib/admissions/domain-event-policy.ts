@@ -199,7 +199,18 @@ export function isRetryableCommunicationFailure(category: string) {
 }
 
 export function isPermanentCommunicationFailure(category: string) {
-  return ["INVALID_DATA", "AUTH_ERROR", "CONFIG_ERROR", "PERMANENT_FAILURE"].includes(category);
+  return [
+    "INVALID_DATA",
+    "AUTH_ERROR",
+    "CONFIG_ERROR",
+    "PERMANENT_FAILURE",
+    "CHANNEL_DISABLED",
+    "LIVE_KILL_SWITCH",
+    "CONSENT_REQUIRED",
+    "CONSENT_DENIED",
+    "OPTED_OUT",
+    "QA_DIAGNOSTIC_ONLY_BLOCKED",
+  ].includes(category);
 }
 
 /** Build deterministic job idempotency key (no secrets). */

@@ -7,10 +7,20 @@ const securityHeaders = [
   // CSP deferred: Next.js + Supabase Auth need a measured allowlist before enablement.
 ];
 
+const deploymentSurface =
+  process.env.VERCEL_ENV ||
+  (process.env.VERCEL === "1" ? "preview" : "local");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
+  // Inline non-secret deployment surface + expected project ref for client isolation checks.
+  // Values are project refs / env names only — never tokens.
+  env: {
+    ISSM_DEPLOYMENT_SURFACE: deploymentSurface,
+    ISSM_EXPECTED_SUPABASE_REF_BUILD: process.env.ISSM_EXPECTED_SUPABASE_REF || "",
+  },
   experimental: {
     // Public admissions forms accept FILE_UPLOAD answers (<= 5 MB each, <= 10 MB total).
     serverActions: { bodySizeLimit: "12mb" },

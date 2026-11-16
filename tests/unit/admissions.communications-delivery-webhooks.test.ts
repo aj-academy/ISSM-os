@@ -9,9 +9,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+const INSTITUTION_ID = "11111111-1111-4111-8111-111111111111";
+
 const state = vi.hoisted(() => ({
+  institutionId: "11111111-1111-4111-8111-111111111111",
   channel: {
     channelId: "channel-1",
+    enabled: true,
     secrets: { app_secret: "meta-app-secret-for-tests" } as Record<string, string>,
     config: { phone_number_id: "PN-1" } as Record<string, unknown>,
   },
@@ -22,6 +26,15 @@ const state = vi.hoisted(() => ({
 
 const updateJobDeliveryStatus = vi.hoisted(() => vi.fn(async () => undefined));
 const applyEmailJobDeliveryStatus = vi.hoisted(() => vi.fn(async () => "UPDATED" as const));
+const processWhatsAppInboundWebhook = vi.hoisted(() =>
+  vi.fn(async () => ({
+    ok: true as const,
+    duplicateWebhook: false,
+    inboundProcessed: 0,
+    inboundDuplicates: 0,
+    statusesProcessed: 1,
+  })),
+);
 
 vi.mock("@/lib/env/server", () => ({
   getServerEnv: () => ({ RESEND_WEBHOOK_SECRET: "whsec_test" }),
@@ -32,14 +45,19 @@ vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => ({
     from(table: string) {
       const builder: Record<string, unknown> = {};
-      for (const op of ["select", "update", "eq", "in"]) {
+      for (const op of ["select", "update", "eq", "in", "not"]) {
         builder[op] = (...args: unknown[]) => {
           state.calls.push({ table, op, args });
           return builder;
         };
       }
       builder.maybeSingle = async () => ({
-        data: table === "email_deliveries" ? state.deliveryRow : null,
+        data:
+          table === "email_deliveries"
+            ? state.deliveryRow
+            : table === "institutions"
+              ? { id: state.institutionId }
+              : null,
         error: null,
       });
       builder.then = (resolve: (value: unknown) => unknown) =>
@@ -61,7 +79,9 @@ vi.mock("@/server/services/admissions/communications/jobs", () => ({
   applyEmailJobDeliveryStatus,
 }));
 
-const INSTITUTION_ID = "11111111-1111-4111-8111-111111111111";
+vi.mock("@/server/services/admissions/communications/whatsapp-inbound", () => ({
+  processWhatsAppInboundWebhook,
+}));
 
 function statusPayload(phoneNumberId: string, status = "delivered") {
   return JSON.stringify({
@@ -99,6 +119,7 @@ async function postWhatsApp(body: string, signature: string | null) {
 beforeEach(() => {
   state.channel = {
     channelId: "channel-1",
+    enabled: true,
     secrets: { app_secret: "meta-app-secret-for-tests" },
     config: { phone_number_id: "PN-1" },
   };
@@ -107,20 +128,28 @@ beforeEach(() => {
   state.calls = [];
   updateJobDeliveryStatus.mockClear();
   applyEmailJobDeliveryStatus.mockClear();
+  processWhatsAppInboundWebhook.mockClear();
+  processWhatsAppInboundWebhook.mockResolvedValue({
+    ok: true,
+    duplicateWebhook: false,
+    inboundProcessed: 0,
+    inboundDuplicates: 0,
+    statusesProcessed: 1,
+  });
 });
 
 describe("WhatsApp delivery status webhook", () => {
   it("rejects unsigned status callbacks without touching jobs", async () => {
     const response = await postWhatsApp(statusPayload("PN-1"), null);
     expect(response.status).toBe(401);
-    expect(updateJobDeliveryStatus).not.toHaveBeenCalled();
+    expect(processWhatsAppInboundWebhook).not.toHaveBeenCalled();
   });
 
   it("rejects callbacks signed with a different secret", async () => {
     const body = statusPayload("PN-1");
     const response = await postWhatsApp(body, sign(body, "some-other-app-secret"));
     expect(response.status).toBe(401);
-    expect(updateJobDeliveryStatus).not.toHaveBeenCalled();
+    expect(processWhatsAppInboundWebhook).not.toHaveBeenCalled();
   });
 
   it("rejects callbacks when the institution has no app secret configured", async () => {
@@ -128,32 +157,34 @@ describe("WhatsApp delivery status webhook", () => {
     const body = statusPayload("PN-1");
     const response = await postWhatsApp(body, sign(body, "meta-app-secret-for-tests"));
     expect(response.status).toBe(401);
-    expect(updateJobDeliveryStatus).not.toHaveBeenCalled();
+    expect(processWhatsAppInboundWebhook).not.toHaveBeenCalled();
   });
 
   it("applies a correctly signed status for the institution's phone number", async () => {
     const body = statusPayload("PN-1");
     const response = await postWhatsApp(body, sign(body));
     expect(response.status).toBe(200);
-    expect(updateJobDeliveryStatus).toHaveBeenCalledWith({
-      institutionId: INSTITUTION_ID,
-      providerMessageId: "wamid.1",
-      status: "DELIVERED",
-    });
+    expect(processWhatsAppInboundWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        institutionId: INSTITUTION_ID,
+        phoneNumberIdExpected: "PN-1",
+        rawBody: body,
+      }),
+    );
   });
 
-  it("ignores signed statuses that belong to another phone number id", async () => {
+  it("still forwards signed payloads when phone ids differ (processor scopes events)", async () => {
     const body = statusPayload("PN-OTHER");
     const response = await postWhatsApp(body, sign(body));
     expect(response.status).toBe(200);
-    expect(updateJobDeliveryStatus).not.toHaveBeenCalled();
+    expect(processWhatsAppInboundWebhook).toHaveBeenCalled();
   });
 
   it("returns 400 for a signed but malformed body", async () => {
     const body = "{not json";
     const response = await postWhatsApp(body, sign(body));
     expect(response.status).toBe(400);
-    expect(updateJobDeliveryStatus).not.toHaveBeenCalled();
+    expect(processWhatsAppInboundWebhook).not.toHaveBeenCalled();
   });
 });
 

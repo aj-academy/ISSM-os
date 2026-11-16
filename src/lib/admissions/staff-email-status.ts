@@ -1,4 +1,5 @@
 import type { AdmissionCommunicationJob } from "@/types/admissions";
+import { staffWhatsAppDeliveryLabel } from "@/lib/admissions/communications/whatsapp-security";
 
 /** Staff-facing delivery label. Sent requires a recorded provider acceptance. */
 export type StaffEmailDeliveryLabel =
@@ -27,12 +28,26 @@ export function staffEmailDeliveryLabel(input: {
       return "Skipped";
     case "DELIVERED":
     case "READ":
+      // Email history historically collapsed these to Sent; WhatsApp uses
+      // staffCommunicationDeliveryLabel instead.
       return "Sent";
     case "SENT":
       return accepted ? "Sent" : "Processing";
     default:
       return "Queued";
   }
+}
+
+/** Channel-aware staff delivery label (WhatsApp preserves Delivered/Read). */
+export function staffCommunicationDeliveryLabel(input: {
+  channel: string;
+  status: string;
+  providerMessageId?: string | null;
+}): string {
+  if (input.channel === "WHATSAPP") {
+    return staffWhatsAppDeliveryLabel(input);
+  }
+  return staffEmailDeliveryLabel(input);
 }
 
 export function assessmentNoticeKind(job: Pick<AdmissionCommunicationJob, "channel" | "idempotency_key" | "variable_overrides">) {

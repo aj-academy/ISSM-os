@@ -15,11 +15,18 @@ export const NOTIFICATION_EVENT_KEYS = [
 
 export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
 
+/**
+ * Email-eligible Academics event keys exposed in institution email.events policy.
+ * Defaults remain false (DEC-08). MARKS/DOCUMENT/ATTENDANCE stay reserved until product approval.
+ */
 export const ACTIVE_EMAIL_EVENT_KEYS = [
   "TIMETABLE_CREATED",
   "TIMETABLE_UPDATED",
   "TIMETABLE_CANCELLED",
   "TIMETABLE_RESCHEDULED",
+  "ASSESSMENT_CREATED",
+  "ASSESSMENT_UPDATED",
+  "ANNOUNCEMENT_PUBLISHED",
 ] as const;
 
 export type ActiveEmailEventKey = (typeof ACTIVE_EMAIL_EVENT_KEYS)[number];

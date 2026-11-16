@@ -1,12 +1,13 @@
 "use client";
 
 export default function GlobalError({
-  error: _error,
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const reference = error.digest?.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
   return (
     <html lang="en">
       <body style={{ fontFamily: "Inter, Segoe UI, sans-serif", margin: 0, background: "#f6f8fb" }}>
@@ -32,8 +33,11 @@ export default function GlobalError({
           >
             <h1 style={{ margin: 0, fontSize: 24 }}>This page could not be loaded</h1>
             <p style={{ marginTop: 12, color: "#687386", lineHeight: 1.5 }}>
-              Retry to load the application again.
+              Retry to load the application again. This is not an access denial.
             </p>
+            {reference ? (
+              <p style={{ marginTop: 8, color: "#687386", fontSize: 12 }}>Reference {reference}</p>
+            ) : null}
             <button
               type="button"
               onClick={() => reset()}

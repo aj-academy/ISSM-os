@@ -1,5 +1,6 @@
 import type { RoleCode } from "@/types/roles";
 import { ROLE_PRIORITY } from "@/types/roles";
+import { sanitizeReturnPath } from "@/lib/auth/session-policy";
 import { type OsModule, parseOsModule } from "@/lib/modules/catalog";
 
 export const MODULE_LOGIN: Record<OsModule, string> = {
@@ -111,9 +112,10 @@ export function loginPathForNext(nextPath: string | null | undefined) {
 /**
  * Relative return path safe to place in a login `next` query.
  * Rejects open redirects and routes that would bounce through the retired home chooser.
+ * Strips password/token-like query keys while keeping filter and record context.
  */
 export function safeReturnPath(value: string | null | undefined) {
-  const safe = safeAppPath(value, "");
+  const safe = sanitizeReturnPath(safeAppPath(value, ""));
   if (!safe || safe === "/" || safe.length > 1024) return "";
   const pathname = safe.split("?")[0] ?? "";
   if (

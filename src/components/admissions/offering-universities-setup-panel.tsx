@@ -43,7 +43,7 @@ export function OfferingUniversitiesSetupPanel({
   return (
     <AdmissionsSectionCard
       title="Offering awarding universities"
-      description="Which awarding universities are allowed for the selected programme offering, with optional seat capacity."
+      description="Awarding universities mapped to the selected offering."
     >
       <div className="space-y-4">
         <label className="block text-xs font-semibold uppercase">

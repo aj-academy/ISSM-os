@@ -10,17 +10,36 @@
 import type { AdmissionDefaultTemplateCode } from "@/lib/admissions/communications/default-templates";
 import type { AdmissionDomainEventType } from "@/lib/admissions/domain-event-policy";
 
+export type AdmissionDefaultAutomationRecipientType =
+  | "APPLICANT"
+  | "ASSIGNED_COUNSELLOR"
+  | "LEAD";
+
 export type AdmissionDefaultAutomationRule = {
   /** Stable install key — never rename without a migration-style bump. */
   key: string;
   name: string;
   eventType: AdmissionDomainEventType;
   templateCode: AdmissionDefaultTemplateCode;
-  recipientType: "APPLICANT";
+  recipientType: AdmissionDefaultAutomationRecipientType;
   delaySeconds?: number;
 };
 
 export const ADMISSION_DEFAULT_AUTOMATION_RULES: readonly AdmissionDefaultAutomationRule[] = [
+  {
+    key: "LEAD_CREATED:EMAIL:LEAD",
+    name: "New enquiry — acknowledgement email",
+    eventType: "LEAD_CREATED",
+    templateCode: "ENQUIRY_ACKNOWLEDGEMENT",
+    recipientType: "LEAD",
+  },
+  {
+    key: "LEAD_ASSIGNED:EMAIL:ASSIGNED_COUNSELLOR",
+    name: "Lead assigned — counsellor email",
+    eventType: "LEAD_ASSIGNED",
+    templateCode: "LEAD_ASSIGNED_COUNSELLOR",
+    recipientType: "ASSIGNED_COUNSELLOR",
+  },
   {
     key: "APPLICATION_SUBMITTED:EMAIL:APPLICANT",
     name: "Application submitted — applicant email",

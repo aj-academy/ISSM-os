@@ -63,6 +63,7 @@ describe("auth error routing", () => {
     expect(safeReturnPath("//evil.example")).toBe("");
     expect(safeReturnPath("https://evil.example/academics")).toBe("");
     expect(safeReturnPath("/\\evil")).toBe("");
+    expect(safeReturnPath("/academics/admin?token=abc&week=1")).toBe("/academics/admin?week=1");
     expect(loginHrefWithReturn("//evil.example")).toBe(SMART_LOGIN);
     expect(loginHrefWithReturn("/academics/login?next=https://evil.example")).toBe(MODULE_LOGIN.ACADEMICS);
     expect(loginHrefWithReturn("/")).toBe(SMART_LOGIN);

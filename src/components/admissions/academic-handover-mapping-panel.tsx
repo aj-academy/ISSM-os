@@ -202,7 +202,7 @@ export function AcademicHandoverMappingPanel({
   }, []);
 
   return (
-    <AdmissionsSectionCard title="Academic handover mapping" description="Map each admission programme offering and awarding university to an Academics batch, semester, and section on this campus. Intake is not an academic batch — this mapping is required before student handover.">
+    <AdmissionsSectionCard title="Academic handover mapping" description="Map offering + university to Academics batch, semester, and section.">
           <div className="space-y-4">
         <label className="block text-xs font-semibold uppercase">
           Campus

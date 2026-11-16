@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import {
   isProtectedModulePath,
   loginPathForNext,
+  safeReturnPath,
 } from "@/lib/modules/paths";
 import { redirectWithSessionCookies, refreshSession } from "@/server/db/middleware-client";
 
@@ -25,7 +26,11 @@ export async function proxy(request: NextRequest) {
   if (isProtectedModulePath(pathname) && !user) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = loginPathForNext(pathname);
-    loginUrl.searchParams.set("next", pathname + request.nextUrl.search);
+    loginUrl.search = "";
+    const resume = safeReturnPath(pathname + request.nextUrl.search);
+    if (resume) {
+      loginUrl.searchParams.set("next", resume);
+    }
     // Preserve any cookie writes from the refresh attempt on the redirect.
     return redirectWithSessionCookies(loginUrl, cookiesToSet);
   }

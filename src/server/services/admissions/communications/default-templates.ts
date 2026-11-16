@@ -3,8 +3,10 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE } from "@/lib/admissions/communications/email-diagnostics-policy";
 import {
   ADMISSION_DEFAULT_TEMPLATES,
+  defaultTemplateByCode,
   replacementForShippedInterviewInvitation,
   unknownVariablesInDefaultTemplate,
   type AdmissionDefaultTemplateCode,
@@ -20,6 +22,12 @@ export type EnsureDefaultTemplatesResult = {
   created: string[];
   existing: string[];
 };
+
+export type EnsureDiagnosticTemplateResult =
+  | { status: "existing"; templateId: string }
+  | { status: "created"; templateId: string }
+  | { status: "missing_definition" }
+  | { status: "inactive"; templateId: string };
 
 /**
  * Installs the default admissions email templates for an institution.
@@ -100,6 +108,95 @@ export async function ensureDefaultAdmissionsTemplates(
   await upgradeShippedInterviewInvitation(scopedInstitutionId);
 
   return { created, existing };
+}
+
+/**
+ * Diagnostics-only seed: inserts SMTP_LIVE_QA when missing.
+ * Never installs other default templates and never upgrades interview copy.
+ */
+export async function ensureDiagnosticEmailTemplate(
+  institutionId: string,
+): Promise<EnsureDiagnosticTemplateResult> {
+  if (!isPublicSupabaseConfigured()) {
+    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+  }
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const scopedInstitutionId = resolveInstitutionId(ctx.session.user.institution_id, institutionId);
+  const definition = defaultTemplateByCode(ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE);
+  if (!definition || unknownVariablesInDefaultTemplate(definition).length > 0) {
+    return { status: "missing_definition" };
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const { data: existing, error: existingError } = await supabase
+    .from("admission_communication_templates")
+    .select("id, active")
+    .eq("institution_id", scopedInstitutionId)
+    .eq("code", ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE)
+    .eq("channel", "EMAIL")
+    .maybeSingle();
+  if (existingError) {
+    logger.error("ensureDiagnosticEmailTemplate lookup failed", { code: existingError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (existing?.id) {
+    if (existing.active !== true) {
+      return { status: "inactive", templateId: String(existing.id) };
+    }
+    return { status: "existing", templateId: String(existing.id) };
+  }
+
+  const { data: inserted, error } = await supabase
+    .from("admission_communication_templates")
+    .insert({
+      institution_id: scopedInstitutionId,
+      code: definition.code,
+      name: definition.name,
+      channel: "EMAIL",
+      active: true,
+      subject: definition.subject,
+      body_text: definition.bodyText,
+      body_html: null,
+      variable_map: {},
+      created_by: ctx.session.user.id,
+      updated_by: ctx.session.user.id,
+    })
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (error.code === "23505") {
+      const { data: raced } = await supabase
+        .from("admission_communication_templates")
+        .select("id, active")
+        .eq("institution_id", scopedInstitutionId)
+        .eq("code", ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE)
+        .eq("channel", "EMAIL")
+        .maybeSingle();
+      if (raced?.id) {
+        if (raced.active !== true) {
+          return { status: "inactive", templateId: String(raced.id) };
+        }
+        return { status: "existing", templateId: String(raced.id) };
+      }
+    }
+    logger.error("ensureDiagnosticEmailTemplate insert failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!inserted?.id) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  await writeAuditLog({
+    institutionId: scopedInstitutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "COMMUNICATION_DIAGNOSTIC_TEMPLATE_INSTALLED",
+    entityType: "ADMISSION_COMMUNICATION_TEMPLATE",
+    entityId: String(inserted.id),
+    after: { code: ADMISSION_EMAIL_DIAGNOSTIC_TEMPLATE_CODE },
+  });
+
+  return { status: "created", templateId: String(inserted.id) };
 }
 
 /** Replaces only an untouched shipped invitation. Custom subject, body, or HTML is left as saved. */

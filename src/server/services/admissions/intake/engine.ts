@@ -781,6 +781,14 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       payload.provider === "MANUAL_IMPORT" ? "LEAD_IMPORTED" : "LEAD_CREATED_FROM_INTEGRATION",
       `Created via ${payload.provider}`,
     );
+    if (assignment.assignedToUserId) {
+      await timeline(
+        receipt.institution_id,
+        lead.id,
+        "LEAD_ASSIGNED",
+        `Assigned via ${payload.provider} intake`,
+      );
+    }
     return intakeResultFromReceipt(finalized);
   }
 

@@ -68,7 +68,7 @@ export function InterviewSetupPanel({
 
   return (
     <div className="space-y-6">
-      <AdmissionsSectionCard title="Interview rounds" description="Configure offering-level interview rounds and scoring criteria.">
+      <AdmissionsSectionCard title="Interview rounds" description="Offering-level interview rounds and scoring criteria.">
           <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Programme offering
@@ -240,7 +240,7 @@ export function InterviewSetupPanel({
           </div>
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Interview criteria" description="Criteria belong to a selected round and feed panel scorecards.">
+      <AdmissionsSectionCard title="Interview criteria" description="Criteria for the selected round.">
           <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Round

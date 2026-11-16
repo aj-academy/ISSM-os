@@ -2,8 +2,13 @@
 # Vercel Hobby rejects sub-daily cron in vercel.json; GitHub Actions covers that gap.
 #
 # Required repository secrets:
-#   ADMISSIONS_APP_URL  — production app origin (e.g. https://os.example.com)
+#   ADMISSIONS_APP_URL  — target app origin for the intended environment (QA first)
 #   CRON_SECRET         — same value as the app's CRON_SECRET (>= 16 chars)
+#
+# Optional repository variable (Settings → Actions → Variables):
+#   ENABLE_INTAKE_AND_EMAIL_WORKERS = true
+# When unset/false, only domain-event + communication workers run (legacy behavior).
+# Do NOT enable against Production until QA verification is signed off.
 name: Admissions workers
 
 on:
@@ -46,5 +51,26 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           curl -fsS -X POST "${APP_URL%/}/api/internal/admissions-communication-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
+
+      # Gated: human must set ENABLE_INTAKE_AND_EMAIL_WORKERS=true after QA approval.
+      - name: Intake worker (gated)
+        if: steps.guard.outputs.skip != 'true' && vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${APP_URL%/}/api/internal/admissions-intake-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
+
+      - name: Academics email worker (gated)
+        if: steps.guard.outputs.skip != 'true' && vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${APP_URL%/}/api/internal/email-worker" \
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json"
