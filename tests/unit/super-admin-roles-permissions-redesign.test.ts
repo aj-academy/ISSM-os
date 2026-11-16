@@ -116,6 +116,7 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
       "audit",
       "organization",
       "hr",
+      "staff-wellbeing",
       "storage",
       "data-protection-trash",
       "data-protection-requests",

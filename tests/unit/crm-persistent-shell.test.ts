@@ -62,13 +62,13 @@ describe("CRM-grade persistent shell layouts", () => {
   });
 
   it("no hard internal navigation via window.location.assign/href assignment", () => {
-    const srcRoot = path.resolve("src");
-    // Intentional Clear-all hard navigations: App Router soft replace can stall behind
-    // Command Center / Leads RSC streaming and leave filters stuck (see main 1d4d8f62).
-    const allowedHardNav = new Set([
+    // Intentional Clear-all hard navigates (App Router soft replace can stall behind
+    // streaming/RSC remount and leave filters stuck). Keep this allowlist tiny.
+    const allowedHardNavigate = new Set([
       "src/components/admissions/command-center-filters-panel.tsx",
       "src/components/admissions/leads-workspace.tsx",
     ]);
+    const srcRoot = path.resolve("src");
     const offenders: string[] = [];
     function walk(dir: string) {
       for (const name of readdirSync(dir)) {
@@ -79,8 +79,8 @@ describe("CRM-grade persistent shell layouts", () => {
           continue;
         }
         if (!/\.(ts|tsx)$/.test(name)) continue;
-        const rel = path.relative(process.cwd(), full).split(path.sep).join("/");
-        if (allowedHardNav.has(rel)) continue;
+        const rel = path.relative(process.cwd(), full).replaceAll("\\", "/");
+        if (allowedHardNavigate.has(rel)) continue;
         const src = readFileSync(full, "utf8");
         if (/window\.location\.(href\s*=|assign\(|replace\()/.test(src)) {
           offenders.push(rel);

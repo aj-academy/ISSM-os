@@ -13,7 +13,8 @@
  * WhatsApp Cloud API QA Preview branch, navigation/filter performance (PR #339),
  * the Phase 4 performance integration rehearsal, the session network-logout
  * hotfix, and the counsellor lead isolation branch (PR #342) while VERCEL_ENV
- * is preview. All other branches remain ignored so we do not broadly re-enable
+ * is preview. Staff mood check-in ships via main (feature branch Preview stays
+ * ignored). All other branches remain ignored so we do not broadly re-enable
  * every feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
