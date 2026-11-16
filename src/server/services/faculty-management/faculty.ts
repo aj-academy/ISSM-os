@@ -246,6 +246,72 @@ export async function updateFaculty(id: string, input: unknown) {
   return data as FacultyProfile;
 }
 
+/** Faculty-owned personal fields only — never employee ID, official email, department, designation, or status. */
+export async function updateOwnFacultyProfile(input: {
+  fullName?: string | null;
+  phone?: string | null;
+}) {
+  requireConfigured();
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before, error: loadError } = await supabase
+    .from("faculty_profiles")
+    .select("id, user_id, full_name, phone, institution_id, status")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  if (loadError) throw new AppError("INTERNAL_ERROR");
+  if (!before) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
+  assertOwnsFaculty(session.user.id, before.user_id);
+
+  const fullNameRaw = String(input.fullName ?? "").trim();
+  if (fullNameRaw.length < 2) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { fullName: "Enter your display name." },
+    });
+  }
+  if (fullNameRaw.length > 120) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { fullName: "Display name is too long." },
+    });
+  }
+  const phoneRaw = input.phone?.trim() ?? "";
+  const phone = phoneRaw.length === 0 ? null : phoneRaw.slice(0, 20);
+
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .update({
+      full_name: fullNameRaw,
+      phone,
+      updated_by: session.user.id,
+    })
+    .eq("id", before.id)
+    .eq("user_id", session.user.id)
+    .select("*")
+    .single();
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  // Preserve employment status; only sync display name onto the app user row.
+  await syncAppUserStatus({
+    userId: session.user.id,
+    institutionId: before.institution_id,
+    status: userStatusForFaculty(before.status),
+    fullName: fullNameRaw,
+  });
+
+  await writeAuditLog({
+    institutionId: before.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "FACULTY",
+    action: "FACULTY_UPDATED",
+    entityType: "FACULTY_PROFILE",
+    entityId: before.id,
+    before: { full_name: before.full_name, phone: before.phone },
+    after: { full_name: data.full_name, phone: data.phone },
+    metadata: { self_service: true, fields: ["full_name", "phone"] },
+  });
+  return data as FacultyProfile;
+}
+
 export async function setFacultyStatus(input: unknown) {
   requireConfigured();
   const session = await requireAcademicAdmin();

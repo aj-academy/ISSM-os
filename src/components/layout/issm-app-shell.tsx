@@ -731,8 +731,18 @@ function IssmAppShellInner({
                 </Suspense>
               ) : null}
               {admissionsShell && pathname === "/admissions/dashboard" ? null : (
-                <div className="hidden shrink-0 md:block">
-                  <ModuleSwitcher modules={modules} current={module} />
+                <div
+                  className={
+                    roleLabel === "Student"
+                      ? "shrink-0"
+                      : "hidden shrink-0 md:block"
+                  }
+                >
+                  <ModuleSwitcher
+                    modules={modules}
+                    current={module}
+                    roleLabel={roleLabel}
+                  />
                 </div>
               )}
               {headerExtras}
