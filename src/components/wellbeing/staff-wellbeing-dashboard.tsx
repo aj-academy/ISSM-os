@@ -1,3 +1,4 @@
+import { MoodPrivacyNotice } from "@/components/wellbeing/mood-privacy-notice";
 import { STAFF_MOOD_OPTIONS } from "@/lib/wellbeing/mood-checkin";
 import type { StaffMoodAggregateDay } from "@/server/services/wellbeing/mood-checkin";
 
@@ -48,10 +49,10 @@ export function StaffWellbeingDashboard({
 
   return (
     <div className="space-y-6">
+      <MoodPrivacyNotice />
       <div className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface-muted)] px-4 py-3 text-sm text-[var(--issm-ink)]">
-        Aggregated participation only. Individual mood responses and comments stay private by default
-        and are not shown here. Mood data must not be used for performance ratings or access control.
-        Reporting timezone: {timeZone}. Range: {fromDate} → {toDate}.
+        Aggregated participation only within the 30-day retention window. Individual responses are
+        never listed here. Reporting timezone: {timeZone}. Range: {fromDate} → {toDate}.
       </div>
 
       {statusMessage ? (

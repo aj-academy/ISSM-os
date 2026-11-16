@@ -1,9 +1,14 @@
-import { civilTodayInTimeZone } from "@/lib/timetable/day-of-week";
+import { addCivilDays, civilTodayInTimeZone } from "@/lib/timetable/day-of-week";
 import type { ModuleRoleAssignment, RoleCode } from "@/types/roles";
 
 export const STAFF_MOOD_DEFAULT_TIMEZONE = "Asia/Kolkata";
 export const STAFF_MOOD_COMMENT_MAX = 500;
 export const STAFF_MOOD_HISTORY_LIMIT = 60;
+/** Approved retention: keep individual mood responses and comments for 30 local days. */
+export const STAFF_MOOD_RETENTION_DAYS = 30;
+
+export const STAFF_MOOD_PRIVACY_NOTICE =
+  "Optional staff wellbeing check-in. Participation is voluntary (Skip anytime). Your individual mood and comments are private to you. Authorized platform admins may see institution-level participation counts and aggregated mood trends only — never your individual responses. Records and comments are retained for 30 days, then deleted. Mood scores are never used for performance ratings or access control.";
 
 export const STAFF_MOOD_OPTIONS = [
   { score: 1, label: "Very Low", emoji: "😞" },
@@ -31,6 +36,24 @@ export function staffMoodCivilToday(timeZone: string | null | undefined): string
       ? timeZone.trim()
       : STAFF_MOOD_DEFAULT_TIMEZONE;
   return civilTodayInTimeZone(zone) ?? civilTodayInTimeZone(STAFF_MOOD_DEFAULT_TIMEZONE) ?? "1970-01-01";
+}
+
+/** Oldest retained civil check-in date (inclusive) for the institution timezone. */
+export function staffMoodRetentionCutoffDate(
+  timeZone: string | null | undefined,
+  retentionDays: number = STAFF_MOOD_RETENTION_DAYS,
+): string {
+  const days = Number.isFinite(retentionDays) ? Math.max(1, Math.floor(retentionDays)) : STAFF_MOOD_RETENTION_DAYS;
+  return addCivilDays(staffMoodCivilToday(timeZone), -days);
+}
+
+export function clampStaffMoodReportFromDate(
+  fromDate: string,
+  timeZone: string | null | undefined,
+  retentionDays: number = STAFF_MOOD_RETENTION_DAYS,
+): string {
+  const cutoff = staffMoodRetentionCutoffDate(timeZone, retentionDays);
+  return fromDate < cutoff ? cutoff : fromDate;
 }
 
 /**

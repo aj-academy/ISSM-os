@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MoodPrivacyNotice } from "@/components/wellbeing/mood-privacy-notice";
 import { staffMoodOptionFor, type StaffMoodScore } from "@/lib/wellbeing/mood-checkin";
 import type { StaffMoodHistoryItem } from "@/server/services/wellbeing/mood-checkin";
 
@@ -16,10 +17,10 @@ export function MoodCheckinHistory({
       <div>
         <h1 className="text-2xl font-bold text-[var(--issm-ink)]">My wellbeing check-ins</h1>
         <p className="mt-1 text-sm text-[var(--issm-muted)]">
-          Private history for your account only. Dates use {timeZone}. Mood scores are never used for
-          performance or permissions.
+          Private history for your account only (last 30 days). Dates use {timeZone}.
         </p>
       </div>
+      <MoodPrivacyNotice />
 
       {statusMessage ? (
         <p className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface-muted)] px-3 py-2 text-sm text-[var(--issm-ink)]">

@@ -28,6 +28,7 @@ describe("staff mood check-in UI wiring", () => {
     expect(dialog).toContain("{option.emoji}");
     expect(dialog).toContain("Skip");
     expect(dialog).toContain("Submit");
+    expect(dialog).toContain("MoodPrivacyNotice");
     expect(dialog).toContain('role="radiogroup"');
     expect(dialog).toContain("aria-label={`${option.score}. ${option.label}`}");
     expect(dialog).toContain("grid-cols-5");

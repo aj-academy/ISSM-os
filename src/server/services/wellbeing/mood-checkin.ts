@@ -5,9 +5,11 @@ import { addCivilDays } from "@/lib/timetable/day-of-week";
 import {
   STAFF_MOOD_COMMENT_MAX,
   STAFF_MOOD_HISTORY_LIMIT,
+  clampStaffMoodReportFromDate,
   isStaffMoodCheckinEligible,
   isStaffMoodScore,
   staffMoodCivilToday,
+  staffMoodRetentionCutoffDate,
   type StaffMoodResponseStatus,
   type StaffMoodScore,
 } from "@/lib/wellbeing/mood-checkin";
@@ -278,12 +280,14 @@ export async function listOwnStaffMoodHistory(): Promise<{
     throw new AppError("FORBIDDEN", "Daily check-in history is available to staff only.");
   }
 
+  const retainedFrom = staffMoodRetentionCutoffDate(timeZone);
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("staff_mood_checkins")
     .select("id, checkin_date, response_status, mood_score, comment, created_at")
     .eq("institution_id", session.user.institution_id)
     .eq("user_id", session.user.id)
+    .gte("checkin_date", retainedFrom)
     .order("checkin_date", { ascending: false })
     .limit(STAFF_MOOD_HISTORY_LIMIT);
 
@@ -348,10 +352,12 @@ export async function listStaffMoodInstitutionSummary(input?: {
     };
   }
   const toDate = input?.toDate && /^\d{4}-\d{2}-\d{2}$/.test(input.toDate) ? input.toDate : checkinDate;
-  const fromDate =
+  const requestedFrom =
     input?.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(input.fromDate)
       ? input.fromDate
       : addCivilDays(toDate, -13);
+  // Defense in depth: never request aggregates outside the 30-day retention window.
+  const fromDate = clampStaffMoodReportFromDate(requestedFrom, timeZone);
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("staff_mood_checkin_institution_summary", {

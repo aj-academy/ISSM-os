@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { MoodPrivacyNotice } from "@/components/wellbeing/mood-privacy-notice";
 import {
   STAFF_MOOD_COMMENT_MAX,
   STAFF_MOOD_OPTIONS,
@@ -203,9 +204,11 @@ export function DailyMoodCheckinDialog() {
           Daily Check-in
         </h2>
         <p id={descId} className="mt-1 text-sm text-[var(--issm-muted)]">
-          How are you feeling today? Optional and private to you. Skip anytime — this does not block
-          your dashboard.
+          How are you feeling today? Optional — this does not block your dashboard.
         </p>
+        <div className="mt-3">
+          <MoodPrivacyNotice />
+        </div>
 
         <div
           className="mt-4 grid grid-cols-5 gap-2"
