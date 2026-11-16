@@ -25,6 +25,7 @@ import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-mod
 import { HousesPanel } from "@/components/academic/houses-panel";
 import { MentorsPanel } from "@/components/academic/mentors-panel";
 import { SectionClassTeacherPanel } from "@/components/academic/section-class-teacher-panel";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -780,6 +781,7 @@ function StatusButton({
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, formAction, pending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
@@ -815,10 +817,19 @@ function StatusButton({
         onClick={() => {
           if (nextStatus === "ARCHIVED") setConfirmOpen(true);
           else {
-            const formData = new FormData();
-            formData.set("id", id);
-            formData.set("nextStatus", nextStatus);
-            void formAction(formData);
+            void (async () => {
+              if (pending) return;
+              const accepted = await ask("UPDATE", {
+                title: "Reactivate this record?",
+                message: "Are you sure you want to update this information?",
+                confirmLabel: "Update",
+              });
+              if (!accepted) return;
+              const formData = new FormData();
+              formData.set("id", id);
+              formData.set("nextStatus", nextStatus);
+              void formAction(formData);
+            })();
           }
         }}
       />

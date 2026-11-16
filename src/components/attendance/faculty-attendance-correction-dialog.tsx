@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { requestAttendanceCorrectionAction } from "@/server/actions/attendance";
 import {
@@ -37,8 +38,9 @@ export function FacultyAttendanceCorrectionDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const { ask, report } = useGuardedMutation();
 
-  function onSubmit() {
+  async function onSubmit() {
     if (pendingRequest) {
       setError("A pending correction already exists for this student.");
       return;
@@ -52,6 +54,12 @@ export function FacultyAttendanceCorrectionDialog({
       return;
     }
     setError(null);
+    const accepted = await ask("SAVE", {
+      title: "Submit this correction request?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     startTransition(async () => {
       const result = await requestAttendanceCorrectionAction({
         entryId,
@@ -61,8 +69,10 @@ export function FacultyAttendanceCorrectionDialog({
       });
       if (!result.ok) {
         setError(result.message);
+        report({ ok: false, message: result.message });
         return;
       }
+      report({ ok: true, message: "Correction request submitted." });
       router.refresh();
       onClose();
     });

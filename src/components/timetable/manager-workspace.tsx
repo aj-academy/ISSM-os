@@ -15,6 +15,7 @@ import {
   type TimetableSlotAssignmentInput,
 } from "@/components/timetable/timetable-slot-assign-dialog";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { intervalsOverlap } from "@/lib/timetable/periods";
@@ -117,6 +118,7 @@ export function TimetableManagerWorkspace({
   allowBatchPrepare?: boolean;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const { confirm } = useIssmConfirm();
   const searchParams = useSearchParams();
   const [pendingNav, startTransition] = useTransition();
@@ -408,8 +410,14 @@ export function TimetableManagerWorkspace({
     setAssignMessage("Allocation added as pending. Click Assign Timetable to save.");
   }
 
-  function assignTimetable() {
-    if (!appliedSectionId || pendingAllocations.length === 0) return;
+  async function assignTimetable() {
+    if (!appliedSectionId || pendingAllocations.length === 0 || assignPending) return;
+    const accepted = await ask("SAVE", {
+      title: "Assign this timetable?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     setAssignError(null);
     setAssignMessage(null);
     startAssignTransition(async () => {
@@ -425,16 +433,19 @@ export function TimetableManagerWorkspace({
         })),
       });
       if (!result.ok) {
-        setAssignError(result.message);
-        if (result.issues?.length) {
-          setAssignError(
-            `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim(),
-          );
-        }
+        const detail = result.issues?.length
+          ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
+          : result.message;
+        setAssignError(detail);
+        report({ ok: false, message: detail }, { error: "Unable to assign this timetable. Please try again." });
         return;
       }
       clearPending();
       setAssignMessage(result.message);
+      report(
+        { ok: true, message: result.message },
+        { partial: (result.issues?.length ?? 0) > 0, success: "Timetable assigned." },
+      );
       softRefresh();
     });
   }

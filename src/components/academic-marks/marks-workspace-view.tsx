@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import {
@@ -84,6 +84,7 @@ export function MarksWorkspaceView({
   const [correctionReason, setCorrectionReason] = useState("");
   const [reviewNote, setReviewNote] = useState("");
   const [pending, startTransition] = useTransition();
+  const gate = useRef(false);
 
   const display = marksListDisplayStatus(assessment.marksStatus);
   const editable = canSaveMarksDraft(assessment.marksStatus);
@@ -159,12 +160,29 @@ export function MarksWorkspaceView({
     });
   }
 
-  function saveDraft() {
+  async function confirmedRun(
+    action: "SAVE" | "UPDATE",
+    label: string,
+    work: () => Promise<{ ok: boolean; message?: string }>,
+    nextHint?: string,
+  ) {
+    if (gate.current || pending) return;
+    gate.current = true;
+    try {
+      const accepted = await confirm({ action });
+      if (!accepted) return;
+      run(label, work, nextHint);
+    } finally {
+      gate.current = false;
+    }
+  }
+
+  async function saveDraft() {
     if (clientIssues.length > 0) {
       setError(clientIssues[0] ?? "Fix validation issues before saving.");
       return;
     }
-    run("Save draft", async () => {
+    await confirmedRun("SAVE", "Save draft", async () => {
       const result = await saveAcademicAssessmentMarksDraftAction({
         assessmentId: assessment.id,
         entries: rows.map((row) => ({
@@ -240,7 +258,8 @@ export function MarksWorkspaceView({
                 variant="outline"
                 disabled={pending}
                 onClick={() =>
-                  run(
+                  void confirmedRun(
+                    "UPDATE",
                     "Lock",
                     async () => {
                       const result = await lockAcademicAssessmentMarksAction({
@@ -263,7 +282,8 @@ export function MarksWorkspaceView({
                 size="compact"
                 disabled={pending}
                 onClick={() =>
-                  run(
+                  void confirmedRun(
+                    "UPDATE",
                     "Publish",
                     async () => {
                       const result = await publishAcademicAssessmentResultsAction({
@@ -412,7 +432,7 @@ export function MarksWorkspaceView({
             variant="outline"
             disabled={pending || correctionReason.trim().length < 3}
             onClick={() =>
-              run("Correction request", async () => {
+              void confirmedRun("UPDATE", "Correction request", async () => {
                 const result = await requestAcademicAssessmentMarksCorrectionAction({
                   assessmentId: assessment.id,
                   reason: correctionReason,
@@ -446,7 +466,7 @@ export function MarksWorkspaceView({
               size="compact"
               disabled={pending}
               onClick={() =>
-                run("Approve correction", async () => {
+                void confirmedRun("UPDATE", "Approve correction", async () => {
                   const result = await reviewAcademicAssessmentMarksCorrectionAction({
                     requestId: pendingCorrection.id,
                     decision: "APPROVE",
@@ -464,7 +484,7 @@ export function MarksWorkspaceView({
               variant="outline"
               disabled={pending}
               onClick={() =>
-                run("Reject correction", async () => {
+                void confirmedRun("UPDATE", "Reject correction", async () => {
                   const result = await reviewAcademicAssessmentMarksCorrectionAction({
                     requestId: pendingCorrection.id,
                     decision: "REJECT",

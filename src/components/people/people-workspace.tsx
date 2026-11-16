@@ -23,6 +23,7 @@ import {
   StudentProfileActionModal,
 } from "@/components/academic/people-action-modals";
 import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
 import {
@@ -86,6 +87,7 @@ export function PeopleWorkspace({
     registerNumber: string;
   } | null>(null);
   const [bulkPending, startBulk] = useTransition();
+  const { ask, report } = useGuardedMutation();
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const base = kind === "students" ? "/academics/admin/students" : "/academics/admin/faculty";
   const title = kind === "students" ? "Students" : "Faculty";
@@ -124,15 +126,39 @@ export function PeopleWorkspace({
     setSelectedIds(checked ? [...new Set([...selected, id])] : selected.filter((item) => item !== id));
   }
 
-  function runBulkStatus(nextStatus: "ACTIVE" | "INACTIVE") {
+  async function runBulkStatus(nextStatus: "ACTIVE" | "INACTIVE") {
+    if (selected.length === 0 || bulkPending) return;
+    const accepted = await ask("UPDATE", {
+      title: nextStatus === "ACTIVE" ? "Activate selected records?" : "Deactivate selected records?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     const statusAction = kind === "students" ? setStudentStatusAction : setFacultyStatusAction;
     startBulk(async () => {
-      for (const id of selected) {
-        const formData = new FormData();
-        formData.set("id", id);
-        formData.set("status", nextStatus);
-        await statusAction(formData);
+      let failed = 0;
+      try {
+        for (const id of selected) {
+          const formData = new FormData();
+          formData.set("id", id);
+          formData.set("status", nextStatus);
+          const result = await statusAction(formData);
+          if (!result.ok) failed += 1;
+        }
+      } catch {
+        report(null, { error: "Unable to update the selected records. Please try again." });
+        return;
       }
+      const partial = failed > 0 && failed < selected.length;
+      report(
+        {
+          ok: failed === 0,
+          message: failed
+            ? `${failed} of ${selected.length} records could not be updated.`
+            : "Changes saved successfully.",
+        },
+        { partial, error: "Unable to update the selected records. Please try again." },
+      );
       setSelectedIds([]);
       router.refresh();
     });

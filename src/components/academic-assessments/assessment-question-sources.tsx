@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import {
   QUESTION_IMPORT_HEADERS,
@@ -29,6 +30,7 @@ export function AssessmentQuestionSources({
   onImport: (questions: AcademicAssessmentQuestion[]) => void;
 }) {
   const { confirm } = useIssmConfirm();
+  const { ask, report } = useGuardedMutation();
   const [source, setSource] = useState<Source>("native");
   const [preview, setPreview] = useState<QuestionImportPreview | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -266,10 +268,21 @@ export function AssessmentQuestionSources({
             disabled={!canManage || !formsCheck?.ok}
             onClick={() => {
               if (!formsCheck?.ok) return;
-              void saveAcademicAssessmentDeliveryAction({
-                assessmentId,
-                googleFormUrl: formsCheck.url,
-              }).then((saved) => setFormsMessage(saved.message));
+              const formsUrlToSave = formsCheck.url;
+              void (async () => {
+                const accepted = await ask("SAVE", {
+                  title: "Save this Google Form link?",
+                  message: "Are you sure you want to save these changes?",
+                  confirmLabel: "Save",
+                });
+                if (!accepted) return;
+                const saved = await saveAcademicAssessmentDeliveryAction({
+                  assessmentId,
+                  googleFormUrl: formsUrlToSave,
+                });
+                setFormsMessage(saved.message);
+                report(saved);
+              })();
             }}
           >
             Save Google Form link
