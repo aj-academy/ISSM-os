@@ -54,6 +54,7 @@ export function ClickableSurface({
   return (
     <Link
       href={href}
+      prefetch={false}
       aria-label={ariaLabel}
       data-testid={dataTestId}
       className={cn(

@@ -1,0 +1,707 @@
+{
+  "label": "assessments-prefetch-fix",
+  "baseUrl": "http://127.0.0.1:3394",
+  "target": "/admissions/assessments",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "generatedAt": "2026-11-14T07:52:58.523Z",
+  "soft": {
+    "trials": 20,
+    "urlMs": {
+      "n": 20,
+      "p50": 327,
+      "p95": 390,
+      "min": 278,
+      "max": 398
+    },
+    "usefulMs": {
+      "n": 20,
+      "p50": 2108,
+      "p95": 2345,
+      "min": 1977,
+      "max": 2399
+    },
+    "requestCount": {
+      "n": 20,
+      "p50": 7,
+      "p95": 10,
+      "min": 6,
+      "max": 11
+    },
+    "documentCount": {
+      "n": 20,
+      "p50": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0
+    },
+    "modes": [
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click",
+      "uninert-dom-click"
+    ],
+    "visibleCounts": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "first": {
+      "ok": true,
+      "mode": "uninert-dom-click",
+      "visibleCount": 0,
+      "attachedCount": 1,
+      "urlMs": 317,
+      "usefulMs": 2225,
+      "requestCount": 10,
+      "documentCount": 0,
+      "rscLikeCount": 8,
+      "byType": {
+        "fetch": 8,
+        "script": 2
+      },
+      "documentUrls": [],
+      "sampleUrls": [
+        "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+        "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+        "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+        "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+        "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+        "script:/_next/static/chunks/1jvw1w2i78nng.js",
+        "script:/_next/static/chunks/376u3dmztw2ah.js",
+        "fetch:/admissions/assessments",
+        "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+        "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+      ]
+    },
+    "samples": [
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 317,
+        "usefulMs": 2225,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 368,
+        "usefulMs": 2399,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 351,
+        "usefulMs": 2013,
+        "requestCount": 7,
+        "documentCount": 0,
+        "rscLikeCount": 5,
+        "byType": {
+          "fetch": 5,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 398,
+        "usefulMs": 2265,
+        "requestCount": 7,
+        "documentCount": 0,
+        "rscLikeCount": 5,
+        "byType": {
+          "fetch": 5,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 352,
+        "usefulMs": 2063,
+        "requestCount": 7,
+        "documentCount": 0,
+        "rscLikeCount": 5,
+        "byType": {
+          "fetch": 5,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 362,
+        "usefulMs": 2119,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 289,
+        "usefulMs": 2079,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 318,
+        "usefulMs": 1977,
+        "requestCount": 11,
+        "documentCount": 0,
+        "rscLikeCount": 9,
+        "byType": {
+          "fetch": 9,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/work?activityType=TASK&bucket=TODAY&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 314,
+        "usefulMs": 2084,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 321,
+        "usefulMs": 2242,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 313,
+        "usefulMs": 2236,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 330,
+        "usefulMs": 2345,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 327,
+        "usefulMs": 2060,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 337,
+        "usefulMs": 2157,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 390,
+        "usefulMs": 2251,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 360,
+        "usefulMs": 2108,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 278,
+        "usefulMs": 2108,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 321,
+        "usefulMs": 2037,
+        "requestCount": 9,
+        "documentCount": 0,
+        "rscLikeCount": 7,
+        "byType": {
+          "fetch": 7,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 337,
+        "usefulMs": 2026,
+        "requestCount": 6,
+        "documentCount": 0,
+        "rscLikeCount": 4,
+        "byType": {
+          "fetch": 4,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      },
+      {
+        "ok": true,
+        "mode": "uninert-dom-click",
+        "visibleCount": 0,
+        "attachedCount": 1,
+        "urlMs": 298,
+        "usefulMs": 2084,
+        "requestCount": 10,
+        "documentCount": 0,
+        "rscLikeCount": 8,
+        "byType": {
+          "fetch": 8,
+          "script": 2
+        },
+        "documentUrls": [],
+        "sampleUrls": [
+          "fetch:/admissions/assessments?_rsc=XA8TGLA5p2QGs-A0",
+          "fetch:/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/leads?leadStatus=NEW&_rsc=sYYufMV3MK0ENwdK",
+          "fetch:/admissions/confirmed?_rsc=ErmAeEhY9nhnXQ2S",
+          "fetch:/admissions/work?_rsc=ErmAeEhY9nhnXQ2S",
+          "script:/_next/static/chunks/1jvw1w2i78nng.js",
+          "script:/_next/static/chunks/376u3dmztw2ah.js",
+          "fetch:/admissions/assessments",
+          "fetch:/admissions/queues/assessments?_rsc=9Tck6AtHC3oV34sT",
+          "fetch:/admissions/queues/assessments?_rsc=Hk2SPr0KQRzdOtcs"
+        ]
+      }
+    ]
+  },
+  "hard": {
+    "trials": 3,
+    "usefulMs": {
+      "n": 3,
+      "p50": 2211,
+      "p95": 2426,
+      "min": 2145,
+      "max": 2426
+    },
+    "requestCount": {
+      "n": 3,
+      "p50": 26,
+      "p95": 26,
+      "min": 26,
+      "max": 26
+    },
+    "documentCount": {
+      "n": 3,
+      "p50": 1,
+      "p95": 1,
+      "min": 1,
+      "max": 1
+    },
+    "samples": [
+      {
+        "ok": true,
+        "usefulMs": 2145,
+        "requestCount": 26,
+        "documentCount": 1,
+        "byType": {
+          "document": 1,
+          "font": 1,
+          "stylesheet": 2,
+          "image": 1,
+          "script": 18,
+          "fetch": 3
+        }
+      },
+      {
+        "ok": true,
+        "usefulMs": 2426,
+        "requestCount": 26,
+        "documentCount": 1,
+        "byType": {
+          "document": 1,
+          "font": 1,
+          "stylesheet": 2,
+          "image": 1,
+          "script": 18,
+          "fetch": 3
+        }
+      },
+      {
+        "ok": true,
+        "usefulMs": 2211,
+        "requestCount": 26,
+        "documentCount": 1,
+        "byType": {
+          "document": 1,
+          "font": 1,
+          "stylesheet": 2,
+          "image": 1,
+          "script": 18,
+          "fetch": 3
+        }
+      }
+    ]
+  }
+}

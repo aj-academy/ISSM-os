@@ -1,0 +1,81 @@
+{
+  "label": "integrated-filter",
+  "baseUrl": "http://127.0.0.1:3394",
+  "generatedAt": "2026-11-14T07:38:28.799Z",
+  "usefulMs": {
+    "n": 10,
+    "p50": 2593,
+    "p95": 4010,
+    "min": 2453,
+    "max": 4010
+  },
+  "requestCount": {
+    "n": 10,
+    "p50": 58,
+    "p95": 66,
+    "min": 43,
+    "max": 66
+  },
+  "samples": [
+    {
+      "ok": true,
+      "usefulMs": 2744,
+      "requestCount": 61,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 2880,
+      "requestCount": 57,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 2585,
+      "requestCount": 58,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 2535,
+      "requestCount": 58,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 2593,
+      "requestCount": 57,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4010,
+      "requestCount": 50,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 3036,
+      "requestCount": 66,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 2567,
+      "requestCount": 61,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 2453,
+      "requestCount": 43,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 3005,
+      "requestCount": 62,
+      "docs": 1
+    }
+  ]
+}

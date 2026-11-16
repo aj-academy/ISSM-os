@@ -1,0 +1,276 @@
+{
+  "label": "final-mobile",
+  "baseUrl": "http://127.0.0.1:3394",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "viewportName": "mobile",
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "generatedAt": "2026-11-14T09:37:50.297Z",
+  "trialsRequested": 20,
+  "results": {
+    "assess": {
+      "name": "assess",
+      "trials": 20,
+      "clickToFeedbackMs": {
+        "n": 20,
+        "p50": 49,
+        "p95": 62,
+        "min": 26,
+        "max": 62
+      },
+      "urlMs": {
+        "n": 20,
+        "p50": 351,
+        "p95": 394,
+        "min": 316,
+        "max": 814
+      },
+      "rscCompleteMs": {
+        "n": 20,
+        "p50": 2425,
+        "p95": 9214,
+        "min": 2265,
+        "max": 10426
+      },
+      "usefulContentMs": {
+        "n": 20,
+        "p50": 2446,
+        "p95": 3043,
+        "min": 2280,
+        "max": 4475
+      },
+      "correctResultsMs": {
+        "n": 20,
+        "p50": 8992,
+        "p95": 10429,
+        "min": 8409,
+        "max": 12965
+      },
+      "requestCount": {
+        "n": 20,
+        "p50": 7,
+        "p95": 7,
+        "min": 7,
+        "max": 8
+      },
+      "documentCount": {
+        "n": 20,
+        "p50": 0,
+        "p95": 0,
+        "min": 0,
+        "max": 0
+      },
+      "rscLikeCount": {
+        "n": 20,
+        "p50": 5,
+        "p95": 5,
+        "min": 5,
+        "max": 6
+      },
+      "samples": [
+        {
+          "clickToFeedbackMs": 55,
+          "urlMs": 351,
+          "rscCompleteMs": 2419,
+          "usefulContentMs": 2480,
+          "correctResultsMs": 8913,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 53,
+          "urlMs": 363,
+          "rscCompleteMs": 8986,
+          "usefulContentMs": 2401,
+          "correctResultsMs": 8994,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 32,
+          "urlMs": 329,
+          "rscCompleteMs": 2425,
+          "usefulContentMs": 2446,
+          "correctResultsMs": 8842,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 33,
+          "urlMs": 323,
+          "rscCompleteMs": 9214,
+          "usefulContentMs": 2450,
+          "correctResultsMs": 9232,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 57,
+          "urlMs": 394,
+          "rscCompleteMs": 2434,
+          "usefulContentMs": 2451,
+          "correctResultsMs": 9271,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 36,
+          "urlMs": 814,
+          "rscCompleteMs": 4449,
+          "usefulContentMs": 4475,
+          "correctResultsMs": 12965,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 49,
+          "urlMs": 363,
+          "rscCompleteMs": 10426,
+          "usefulContentMs": 2582,
+          "correctResultsMs": 10429,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 34,
+          "urlMs": 317,
+          "rscCompleteMs": 2404,
+          "usefulContentMs": 2420,
+          "correctResultsMs": 9029,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 53,
+          "urlMs": 332,
+          "rscCompleteMs": 2335,
+          "usefulContentMs": 2344,
+          "correctResultsMs": 8590,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 62,
+          "urlMs": 356,
+          "rscCompleteMs": 2578,
+          "usefulContentMs": 2601,
+          "correctResultsMs": 8789,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 26,
+          "urlMs": 348,
+          "rscCompleteMs": 2515,
+          "usefulContentMs": 2535,
+          "correctResultsMs": 8789,
+          "requestCount": 8,
+          "documentCount": 0,
+          "rscLikeCount": 6
+        },
+        {
+          "clickToFeedbackMs": 34,
+          "urlMs": 317,
+          "rscCompleteMs": 8405,
+          "usefulContentMs": 2317,
+          "correctResultsMs": 8409,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 56,
+          "urlMs": 345,
+          "rscCompleteMs": 2265,
+          "usefulContentMs": 2280,
+          "correctResultsMs": 8559,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 34,
+          "urlMs": 316,
+          "rscCompleteMs": 3022,
+          "usefulContentMs": 3043,
+          "correctResultsMs": 9199,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 57,
+          "urlMs": 361,
+          "rscCompleteMs": 2346,
+          "usefulContentMs": 2358,
+          "correctResultsMs": 8609,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 46,
+          "urlMs": 339,
+          "rscCompleteMs": 2413,
+          "usefulContentMs": 2448,
+          "correctResultsMs": 8587,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 49,
+          "urlMs": 361,
+          "rscCompleteMs": 2319,
+          "usefulContentMs": 2337,
+          "correctResultsMs": 10275,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 36,
+          "urlMs": 389,
+          "rscCompleteMs": 2452,
+          "usefulContentMs": 2470,
+          "correctResultsMs": 9264,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 62,
+          "urlMs": 354,
+          "rscCompleteMs": 2424,
+          "usefulContentMs": 2434,
+          "correctResultsMs": 9029,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        },
+        {
+          "clickToFeedbackMs": 55,
+          "urlMs": 367,
+          "rscCompleteMs": 2404,
+          "usefulContentMs": 2415,
+          "correctResultsMs": 8992,
+          "requestCount": 7,
+          "documentCount": 0,
+          "rscLikeCount": 5
+        }
+      ]
+    }
+  }
+}

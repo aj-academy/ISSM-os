@@ -63,6 +63,7 @@ export function AdmissionsMobileBottomNav({
             <li key={item.link.key} className="min-w-0 flex-1">
               <Link
                 href={item.link.href}
+                prefetch={false}
                 className={cn(
                   "issm-adm-focus-ring flex h-full min-h-[44px] w-full flex-col items-center justify-center gap-0.5 rounded-[var(--issm-radius-control)] px-1 text-[10px] font-semibold no-underline",
                   active

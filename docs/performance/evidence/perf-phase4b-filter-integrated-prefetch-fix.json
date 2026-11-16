@@ -1,0 +1,141 @@
+{
+  "label": "integrated-prefetch-fix",
+  "baseUrl": "http://127.0.0.1:3394",
+  "generatedAt": "2026-11-14T07:48:54.898Z",
+  "usefulMs": {
+    "n": 20,
+    "p50": 8206,
+    "p95": 16089,
+    "min": 3006,
+    "max": 19349
+  },
+  "requestCount": {
+    "n": 20,
+    "p50": 39,
+    "p95": 40,
+    "min": 30,
+    "max": 40
+  },
+  "samples": [
+    {
+      "ok": true,
+      "usefulMs": 9951,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 16089,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4668,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 8666,
+      "requestCount": 30,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 8206,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 11663,
+      "requestCount": 40,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 19349,
+      "requestCount": 40,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 10365,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 6383,
+      "requestCount": 40,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 15397,
+      "requestCount": 36,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 9096,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 15450,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4819,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 7056,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4980,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4847,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4926,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 14620,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 4900,
+      "requestCount": 39,
+      "docs": 1
+    },
+    {
+      "ok": true,
+      "usefulMs": 3006,
+      "requestCount": 39,
+      "docs": 1
+    }
+  ]
+}

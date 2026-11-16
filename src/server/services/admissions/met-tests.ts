@@ -8,7 +8,7 @@ import type {
   AdmissionMetTestListItem,
 } from "@/lib/admissions/met-tests";
 import { htmlAssessmentPublishErrors } from "@/lib/admissions/html-assessment";
-import { chunkIds, APPLICATION_SEARCH_ID_CHUNK } from "@/lib/admissions/application-search";
+import { chunkIds } from "@/lib/admissions/application-search";
 import {
   summarizeAssessmentCenter,
   countsForTest,
@@ -42,9 +42,13 @@ function requireConfigured() {
 
 const TEST_COLUMNS =
   "id, institution_id, code, title, description, status, duration_minutes, pass_mark, attempts_allowed, available_from, available_until, auto_submit_on_timeout, randomize_questions, created_at, updated_at";
-const TEST_CENTER_COLUMNS =
+/** Assessment Center list projection — excludes bulky html_source payloads. */
+const TEST_CENTER_LIST_COLUMNS =
   TEST_COLUMNS +
-  ", delivery_mode, html_source, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen, content_version";
+  ", delivery_mode, instructions, camera_required, snapshot_interval_minutes, monitor_tab_switch, monitor_fullscreen, content_version";
+/** Soft-nav Overview/Library critical path — minimal columns only. */
+const TEST_CENTER_NAV_COLUMNS =
+  "id, institution_id, code, title, status, duration_minutes, pass_mark, delivery_mode, created_at, updated_at";
 
 function isMissingColumn(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
@@ -130,7 +134,7 @@ export async function listMetTests(): Promise<AdmissionMetTestListItem[]> {
   const supabase = await createAuthenticatedServerClient();
   const extended = await supabase
     .from("admission_met_tests")
-    .select(TEST_CENTER_COLUMNS as unknown as typeof TEST_COLUMNS)
+    .select(TEST_CENTER_LIST_COLUMNS as unknown as typeof TEST_COLUMNS)
     .eq("institution_id", ctx.session.user.institution_id)
     .neq("status", "ARCHIVED")
     .order("updated_at", { ascending: false });
@@ -711,16 +715,21 @@ const ATTEMPT_CENTER_COLUMNS =
   "id, met_test_id, application_id, status, result, score_verification, score, max_score";
 const ATTEMPT_CENTER_FALLBACK = "id, met_test_id, application_id, status, result";
 
+/** Left joins — missing applicant/offering must not drop the application row. */
 const APPLICATION_ENRICH_SELECT = `
   id,
   application_number,
-  admission_applicants!admission_applications_applicant_id_fkey!inner (
+  admission_applicants!admission_applications_applicant_id_fkey (
     first_name, middle_name, last_name
   ),
-  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
-    programmes!admission_program_offerings_programme_id_fkey!inner ( name )
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey (
+    programmes!admission_program_offerings_programme_id_fkey ( name )
   )
 `;
+
+/** Larger than search chunks: hydrate payloads are id.in filters only (no OR clauses). */
+const ATTEMPT_APPLICATION_HYDRATE_CHUNK = 100;
+const ATTEMPT_APPLICATION_HYDRATE_CONCURRENCY = 4;
 
 function oneJoin<T>(value: T | T[] | null | undefined): T | null {
   if (!value) return null;
@@ -735,7 +744,9 @@ async function hydrateAttemptApplications(
   const unique = [...new Set(applicationIds.filter(Boolean))];
   if (unique.length === 0) return map;
   const supabase = await createAuthenticatedServerClient();
-  for (const ids of chunkIds(unique, APPLICATION_SEARCH_ID_CHUNK)) {
+  const chunks = chunkIds(unique, ATTEMPT_APPLICATION_HYDRATE_CHUNK);
+
+  const runChunk = async (ids: string[]) => {
     const { data, error } = await supabase
       .from("admission_applications")
       .select(APPLICATION_ENRICH_SELECT)
@@ -766,16 +777,23 @@ async function hydrateAttemptApplications(
         programme_name: programme?.name ?? "—",
       });
     }
+  };
+
+  // Bounded parallelism — sequential 40-id chunks were the dominant correct-data cost.
+  for (let i = 0; i < chunks.length; i += ATTEMPT_APPLICATION_HYDRATE_CONCURRENCY) {
+    const batch = chunks.slice(i, i + ATTEMPT_APPLICATION_HYDRATE_CONCURRENCY);
+    await Promise.all(batch.map((ids) => runChunk(ids)));
   }
   return map;
 }
 
-export async function getAssessmentCenterSnapshot() {
-  requireConfigured();
-  const ctx = await requireAdmissionsApplicationsWriter();
-  const institutionId = ctx.session.user.institution_id;
-  const supabase = await createAuthenticatedServerClient();
-  const tests = await listMetTests();
+async function loadAttemptSnapshots(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+): Promise<{
+  rows: Record<string, unknown>[];
+  baseAttempts: AssessmentAttemptSnapshot[];
+}> {
   const extendedAttempts = await supabase
     .from("admission_met_attempts")
     .select(ATTEMPT_CENTER_COLUMNS as "id, met_test_id, application_id, status, result")
@@ -788,21 +806,8 @@ export async function getAssessmentCenterSnapshot() {
           .eq("institution_id", institutionId)
       : extendedAttempts;
   if (attemptQuery.error) throw new AppError("INTERNAL_ERROR");
-
-  const questionQuery = await supabase
-    .from("admission_met_questions")
-    .select("test_id, marks")
-    .eq("institution_id", institutionId);
-  if (questionQuery.error) throw new AppError("INTERNAL_ERROR");
-  const maxMarks = new Map<string, number>();
-  for (const row of questionQuery.data ?? []) {
-    const id = row.test_id as string;
-    maxMarks.set(id, (maxMarks.get(id) ?? 0) + Number(row.marks ?? 0));
-  }
-
-  const baseAttempts: AssessmentAttemptSnapshot[] = (
-    (attemptQuery.data ?? []) as unknown as Record<string, unknown>[]
-  ).map((row) => ({
+  const rows = (attemptQuery.data ?? []) as unknown as Record<string, unknown>[];
+  const baseAttempts: AssessmentAttemptSnapshot[] = rows.map((row) => ({
     id: row.id as string,
     met_test_id: row.met_test_id as string,
     application_id: row.application_id as string,
@@ -812,19 +817,121 @@ export async function getAssessmentCenterSnapshot() {
       (row.score_verification as AssessmentAttemptSnapshot["score_verification"]) ??
       (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
   }));
+  return { rows, baseAttempts };
+}
 
-  const applicationMeta = await hydrateAttemptApplications(
-    institutionId,
-    baseAttempts.map((attempt) => attempt.application_id),
-  );
+/**
+ * Critical Assessment Center path: test catalog only.
+ * Marks aggregation, attempt table scan, attempt-derived stats, and
+ * Assigned/Results hydrate run after paint via `listAssessmentCenterAttempts`
+ * so soft-nav can paint Overview/Library without waiting on heavy joins.
+ */
+async function listMetTestsForCenterNav(): Promise<{
+  tests: AdmissionMetTestListItem[];
+  assessmentSchemaReady: boolean;
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const supabase = await createAuthenticatedServerClient();
+  const extended = await supabase
+    .from("admission_met_tests")
+    .select(TEST_CENTER_NAV_COLUMNS as unknown as typeof TEST_COLUMNS)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .neq("status", "ARCHIVED")
+    .order("updated_at", { ascending: false });
+  if (extended.error && isMissingColumn(extended.error)) {
+    const fallback = await supabase
+      .from("admission_met_tests")
+      .select("id, institution_id, code, title, status, duration_minutes, pass_mark, created_at, updated_at")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .neq("status", "ARCHIVED")
+      .order("updated_at", { ascending: false });
+    if (fallback.error) throw new AppError("INTERNAL_ERROR");
+    return {
+      tests: ((fallback.data ?? []) as unknown as Record<string, unknown>[]).map((row) =>
+        mapTestRow(row),
+      ),
+      assessmentSchemaReady: false,
+    };
+  }
+  if (extended.error) throw new AppError("INTERNAL_ERROR");
+  return {
+    tests: ((extended.data ?? []) as unknown as Record<string, unknown>[]).map((row) =>
+      mapTestRow(row),
+    ),
+    assessmentSchemaReady: true,
+  };
+}
+
+export async function getAssessmentCenterSnapshot() {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  // Phase 5: QA/typical attempt volumes are small; a deferred server action paid a
+  // second full auth tax (~6s) that dwarfed the queries. Keep attempts+marks+hydrate
+  // on this RSC request so correct Overview/Assigned data shares catalog auth.
+  const [testsResult, attemptBundle, questionQuery] = await Promise.all([
+    supabase
+      .from("admission_met_tests")
+      .select(TEST_CENTER_NAV_COLUMNS as unknown as typeof TEST_COLUMNS)
+      .eq("institution_id", institutionId)
+      .neq("status", "ARCHIVED")
+      .order("updated_at", { ascending: false }),
+    loadAttemptSnapshots(supabase, institutionId),
+    supabase
+      .from("admission_met_questions")
+      .select("test_id, marks")
+      .eq("institution_id", institutionId),
+  ]);
+
+  let tests: AdmissionMetTestListItem[];
+  let assessmentSchemaReady = true;
+  if (testsResult.error && isMissingColumn(testsResult.error)) {
+    const fallback = await supabase
+      .from("admission_met_tests")
+      .select("id, institution_id, code, title, status, duration_minutes, pass_mark, created_at, updated_at")
+      .eq("institution_id", institutionId)
+      .neq("status", "ARCHIVED")
+      .order("updated_at", { ascending: false });
+    if (fallback.error) throw new AppError("INTERNAL_ERROR");
+    tests = ((fallback.data ?? []) as unknown as Record<string, unknown>[]).map((row) =>
+      mapTestRow(row),
+    );
+    assessmentSchemaReady = false;
+  } else if (testsResult.error) {
+    throw new AppError("INTERNAL_ERROR");
+  } else {
+    tests = ((testsResult.data ?? []) as unknown as Record<string, unknown>[]).map((row) =>
+      mapTestRow(row),
+    );
+  }
+  if (questionQuery.error) throw new AppError("INTERNAL_ERROR");
+
+  const maxMarks = new Map<string, number>();
+  for (const row of questionQuery.data ?? []) {
+    const id = row.test_id as string;
+    maxMarks.set(id, (maxMarks.get(id) ?? 0) + Number(row.marks ?? 0));
+  }
+  const { rows, baseAttempts } = attemptBundle;
   const testById = new Map(tests.map((test) => [test.id, test]));
+  const catalog: AssessmentTestSnapshot[] = tests.map((item) => ({
+    id: item.id,
+    code: item.code,
+    title: item.title,
+    status: item.status,
+    duration_minutes: item.duration_minutes,
+    pass_mark: item.pass_mark,
+    delivery_mode: item.delivery_mode,
+    max_marks: item.delivery_mode === "HTML" ? item.pass_mark : (maxMarks.get(item.id) ?? 0),
+  }));
 
-  const attempts: AssessmentCenterAttemptRow[] = (
-    (attemptQuery.data ?? []) as unknown as Record<string, unknown>[]
-  ).map((row) => {
+  // Accurate KPIs/marks/scores on RSC. Applicant labels hydrate after paint —
+  // Assigned/Results stay pending until names merge (placeholders never shown as final).
+  const attempts: AssessmentCenterAttemptRow[] = rows.map((row) => {
     const applicationId = row.application_id as string;
     const test = testById.get(row.met_test_id as string);
-    const app = applicationMeta.get(applicationId);
     const scoreRaw = row.score;
     const maxRaw = row.max_score;
     return {
@@ -836,9 +943,9 @@ export async function getAssessmentCenterSnapshot() {
       score_verification:
         (row.score_verification as AssessmentAttemptSnapshot["score_verification"]) ??
         (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
-      applicant_name: app?.applicant_name ?? "Applicant",
-      application_number: app?.application_number || "—",
-      programme_name: app?.programme_name ?? "—",
+      applicant_name: "Applicant",
+      application_number: "—",
+      programme_name: "—",
       test_title: test?.title ?? "Assessment",
       test_code: test?.code ?? "",
       score: scoreRaw == null || scoreRaw === "" ? null : Number(scoreRaw),
@@ -846,6 +953,56 @@ export async function getAssessmentCenterSnapshot() {
     };
   });
 
+  return {
+    tests: tests.map((item) => ({
+      ...item,
+      max_marks: item.delivery_mode === "HTML" ? null : (maxMarks.get(item.id) ?? 0),
+      ...countsForTest(item.id, baseAttempts),
+    })),
+    attempts,
+    // Stats are complete on RSC; only applicant-label hydrate is deferred.
+    deferAttempts: false as const,
+    deferApplicationHydrate: true as const,
+    stats: summarizeAssessmentCenter(catalog, baseAttempts),
+    assessmentSchemaReady,
+    assessmentCodesReady: false,
+  };
+}
+
+/**
+ * Attempt-derived Overview/Library correctness: snapshots + marks + stats.
+ * Application name/programme hydrate is a separate follow-up so KPI readiness
+ * is not blocked by Assigned/Results enrichment round-trips.
+ */
+export async function listAssessmentCenterAttempts(): Promise<{
+  attempts: AssessmentCenterAttemptRow[];
+  stats: ReturnType<typeof summarizeAssessmentCenter>;
+  testCounts: Record<string, { assigned: number; completed: number }>;
+  maxMarksByTestId: Record<string, number | null>;
+  applicationIds: string[];
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  // Minimal catalog (not full listMetTests) + attempts + marks in one wave.
+  const [nav, attemptBundle, questionQuery] = await Promise.all([
+    listMetTestsForCenterNav(),
+    loadAttemptSnapshots(supabase, institutionId),
+    supabase
+      .from("admission_met_questions")
+      .select("test_id, marks")
+      .eq("institution_id", institutionId),
+  ]);
+  if (questionQuery.error) throw new AppError("INTERNAL_ERROR");
+  const tests = nav.tests;
+  const maxMarks = new Map<string, number>();
+  for (const row of questionQuery.data ?? []) {
+    const id = row.test_id as string;
+    maxMarks.set(id, (maxMarks.get(id) ?? 0) + Number(row.marks ?? 0));
+  }
+  const { rows, baseAttempts } = attemptBundle;
+  const testById = new Map(tests.map((test) => [test.id, test]));
   const catalog: AssessmentTestSnapshot[] = tests.map((item) => ({
     id: item.id,
     code: item.code,
@@ -856,30 +1013,71 @@ export async function getAssessmentCenterSnapshot() {
     delivery_mode: item.delivery_mode,
     max_marks: item.delivery_mode === "HTML" ? item.pass_mark : (maxMarks.get(item.id) ?? 0),
   }));
-  const schemaProbe = await supabase
-    .from("admission_met_tests")
-    .select("delivery_mode")
-    .eq("institution_id", institutionId)
-    .limit(1);
-  const assessmentSchemaReady = !(schemaProbe.error && isMissingColumn(schemaProbe.error));
-  let assessmentCodesReady = false;
+  const testCounts: Record<string, { assigned: number; completed: number }> = {};
+  const maxMarksByTestId: Record<string, number | null> = {};
+  for (const test of tests) {
+    testCounts[test.id] = countsForTest(test.id, baseAttempts);
+    maxMarksByTestId[test.id] =
+      test.delivery_mode === "HTML" ? null : (maxMarks.get(test.id) ?? 0);
+  }
+  // Placeholders until hydrateAssessmentCenterApplications runs — Assigned/Results
+  // stay pending in the UI until names are merged.
+  const attempts = rows.map((row) => {
+    const applicationId = row.application_id as string;
+    const test = testById.get(row.met_test_id as string);
+    const scoreRaw = row.score;
+    const maxRaw = row.max_score;
+    return {
+      id: row.id as string,
+      met_test_id: row.met_test_id as string,
+      application_id: applicationId,
+      status: row.status as string,
+      result: (row.result as "PASS" | "FAIL" | null) ?? null,
+      score_verification:
+        (row.score_verification as AssessmentAttemptSnapshot["score_verification"]) ??
+        (row.status === "PENDING_REVIEW" ? "PENDING_REVIEW" : "SERVER"),
+      applicant_name: "Applicant",
+      application_number: "—",
+      programme_name: "—",
+      test_title: test?.title ?? "Assessment",
+      test_code: test?.code ?? "",
+      score: scoreRaw == null || scoreRaw === "" ? null : Number(scoreRaw),
+      max_score: maxRaw == null || maxRaw === "" ? null : Number(maxRaw),
+    };
+  });
+  return {
+    attempts,
+    stats: summarizeAssessmentCenter(catalog, baseAttempts),
+    testCounts,
+    maxMarksByTestId,
+    applicationIds: [...new Set(baseAttempts.map((attempt) => attempt.application_id))],
+  };
+}
+
+/** Assigned/Results applicant/programme labels — kept off Overview KPI readiness. */
+export async function hydrateAssessmentCenterApplications(
+  applicationIds: string[],
+): Promise<Record<string, { application_number: string; applicant_name: string; programme_name: string }>> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const meta = await hydrateAttemptApplications(
+    ctx.session.user.institution_id,
+    applicationIds,
+  );
+  const out: Record<string, { application_number: string; applicant_name: string; programme_name: string }> =
+    {};
+  for (const [id, value] of meta) out[id] = value;
+  return out;
+}
+
+export async function probeAssessmentCodesReady(): Promise<boolean> {
+  requireConfigured();
+  await requireAdmissionsApplicationsWriter();
   try {
     const service = createServiceRoleClient();
     const codeProbe = await service.rpc("admissions_assessment_codes_ready");
-    assessmentCodesReady = codeProbe.data === true;
+    return codeProbe.data === true;
   } catch {
-    assessmentCodesReady = false;
+    return false;
   }
-
-  return {
-    tests: tests.map((item) => ({
-      ...item,
-      max_marks: item.delivery_mode === "HTML" ? null : (maxMarks.get(item.id) ?? 0),
-      ...countsForTest(item.id, baseAttempts),
-    })),
-    attempts,
-    stats: summarizeAssessmentCenter(catalog, baseAttempts),
-    assessmentSchemaReady,
-    assessmentCodesReady,
-  };
 }

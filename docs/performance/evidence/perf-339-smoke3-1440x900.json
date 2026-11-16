@@ -1,0 +1,295 @@
+{
+  "label": "smoke3",
+  "environment": "local-production-mode",
+  "baseUrl": "http://127.0.0.1:3391",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "commit": "c8dbe8ae",
+  "loginMs": 7437,
+  "generatedAt": "2026-11-13T04:53:21.547Z",
+  "scenarios": [
+    {
+      "name": "soft_nav_dashboard_to_applications",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 2.6999999284744263,
+        "p95": 4.100000023841858,
+        "min": 2.6999999284744263,
+        "max": 4.100000023841858
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 156,
+        "p95": 196,
+        "min": 156,
+        "max": 196
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 1,
+        "p95": 5,
+        "min": 1,
+        "max": 5
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 2.6999999284744263,
+          "usefulContentMs": 196,
+          "requestCount": 5
+        },
+        {
+          "ok": true,
+          "feedbackMs": 4.100000023841858,
+          "usefulContentMs": 156,
+          "requestCount": 1
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_applications_to_leads",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 1.600000023841858,
+        "p95": 12.899999976158142,
+        "min": 1.600000023841858,
+        "max": 12.899999976158142
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 619,
+        "p95": 1288,
+        "min": 619,
+        "max": 1288
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 8,
+        "p95": 10,
+        "min": 8,
+        "max": 10
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 1.600000023841858,
+          "usefulContentMs": 1288,
+          "requestCount": 10
+        },
+        {
+          "ok": true,
+          "feedbackMs": 12.899999976158142,
+          "usefulContentMs": 619,
+          "requestCount": 8
+        }
+      ]
+    },
+    {
+      "name": "filter_applications_status_submitted",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 16,
+        "p95": 16,
+        "min": 16,
+        "max": 16
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 3359,
+        "p95": 3727,
+        "min": 3359,
+        "max": 3727
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 49,
+        "p95": 58,
+        "min": 49,
+        "max": 58
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3727,
+          "requestCount": 49
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3359,
+          "requestCount": 58
+        }
+      ]
+    },
+    {
+      "name": "search_applications_no_match",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 50,
+        "p95": 50,
+        "min": 50,
+        "max": 50
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 4811,
+        "p95": 7872,
+        "min": 4811,
+        "max": 7872
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 2,
+        "p95": 20,
+        "min": 2,
+        "max": 20
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 7872,
+          "requestCount": 2
+        },
+        {
+          "ok": true,
+          "feedbackMs": 50,
+          "usefulContentMs": 4811,
+          "requestCount": 20
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_assessments",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 2,
+        "p95": 2.5999999046325684,
+        "min": 2,
+        "max": 2.5999999046325684
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 45342,
+        "p95": 45344,
+        "min": 45342,
+        "max": 45344
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 22,
+        "p95": 23,
+        "min": 22,
+        "max": 23
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 2.5999999046325684,
+          "usefulContentMs": 45342,
+          "requestCount": 22
+        },
+        {
+          "ok": true,
+          "feedbackMs": 2,
+          "usefulContentMs": 45344,
+          "requestCount": 23
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_interviews",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 1.600000023841858,
+        "p95": 12.600000023841858,
+        "min": 1.600000023841858,
+        "max": 12.600000023841858
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 45482,
+        "p95": 45484,
+        "min": 45482,
+        "max": 45484
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 21,
+        "p95": 21,
+        "min": 21,
+        "max": 21
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 1.600000023841858,
+          "usefulContentMs": 45484,
+          "requestCount": 21
+        },
+        {
+          "ok": true,
+          "feedbackMs": 12.600000023841858,
+          "usefulContentMs": 45482,
+          "requestCount": 21
+        }
+      ]
+    },
+    {
+      "name": "hard_nav_applications",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 16,
+        "p95": 16,
+        "min": 16,
+        "max": 16
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 3498,
+        "p95": 4027,
+        "min": 3498,
+        "max": 4027
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 39,
+        "p95": 55,
+        "min": 39,
+        "max": 55
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 4027,
+          "requestCount": 39
+        },
+        {
+          "ok": true,
+          "feedbackMs": 16,
+          "usefulContentMs": 3498,
+          "requestCount": 55
+        }
+      ]
+    }
+  ]
+}

@@ -35,6 +35,11 @@ import {
 import { copyMetAttemptLinkAction } from "@/server/actions/admissions-met-runner";
 import { listTestAttemptMonitoringSummariesAction } from "@/server/actions/admissions-assessment-monitoring";
 import {
+  loadAssessmentCenterApplicationsAction,
+  loadAssessmentCenterAttemptsAction,
+  loadAssessmentCodesReadyAction,
+} from "@/server/actions/admissions-assessment-center";
+import {
   assignedAttemptRows,
   formatAttemptMarks,
   resultAttemptRows,
@@ -63,13 +68,15 @@ function attemptStatusLabel(status: string) {
 
 export function AssessmentCenterWorkspace({
   tests,
-  attempts = [],
+  attempts: initialAttempts = [],
   stats,
   institutionId,
   canManage,
   loadError,
   assessmentSchemaReady = true,
-  assessmentCodesReady = false,
+  assessmentCodesReady: initialCodesReady = false,
+  deferAttempts = false,
+  deferApplicationHydrate = false,
 }: {
   tests: AssessmentCenterRow[];
   attempts?: AssessmentCenterAttemptRow[];
@@ -81,18 +88,150 @@ export function AssessmentCenterWorkspace({
   assessmentSchemaReady?: boolean;
   /** False when the code allocator is not on this database yet. */
   assessmentCodesReady?: boolean;
+  /** When true, attempt snapshots + KPIs hydrate after paint via server action. */
+  deferAttempts?: boolean;
+  /** When true, applicant labels hydrate after paint (KPIs already accurate). */
+  deferApplicationHydrate?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [liveTests, setLiveTests] = useState(tests);
+  const [liveStats, setLiveStats] = useState(stats);
+  const [attempts, setAttempts] = useState(initialAttempts);
+  /** Overview/Library KPI readiness (accurate without applicant hydrate). */
+  const [statsPending, setStatsPending] = useState(deferAttempts && initialAttempts.length === 0);
+  /** Assigned/Results row labels — waits for application hydrate. */
+  const [attemptsPending, setAttemptsPending] = useState(
+    (deferAttempts && initialAttempts.length === 0) ||
+      (deferApplicationHydrate && initialAttempts.length > 0),
+  );
+  const [assessmentCodesReady, setAssessmentCodesReady] = useState(initialCodesReady);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return tests;
-    return tests.filter((test) =>
+    if (!needle) return liveTests;
+    return liveTests.filter((test) =>
       `${test.title} ${test.code} ${test.status} ${test.delivery_mode}`.toLowerCase().includes(needle),
     );
-  }, [query, tests]);
+  }, [query, liveTests]);
   const assignedRows = useMemo(() => assignedAttemptRows(attempts), [attempts]);
   const resultRows = useMemo(() => resultAttemptRows(attempts), [attempts]);
+  const attemptStat = (value: number) => (statsPending ? "—" : value);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync RSC soft-nav props into mutable workspace state
+    setLiveTests(tests);
+  }, [tests]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync RSC soft-nav props into mutable workspace state
+    setLiveStats(stats);
+  }, [stats]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync RSC attempt snapshot before deferred hydrate
+    setAttempts(initialAttempts);
+  }, [initialAttempts]);
+
+  useEffect(() => {
+    if (!deferAttempts) return;
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mark pending before async attempt hydrate starts
+    setStatsPending(true);
+    setAttemptsPending(true);
+    void (async () => {
+      const result = await loadAssessmentCenterAttemptsAction();
+      if (cancelled) return;
+      if (result.ok) {
+        setAttempts(result.attempts);
+        setLiveStats(result.stats);
+        setLiveTests((prev) =>
+          prev.map((test) => ({
+            ...test,
+            assigned: result.testCounts[test.id]?.assigned ?? test.assigned,
+            completed: result.testCounts[test.id]?.completed ?? test.completed,
+            max_marks:
+              test.id in result.maxMarksByTestId
+                ? result.maxMarksByTestId[test.id]
+                : test.max_marks,
+          })),
+        );
+        setStatsPending(false);
+        if (result.applicationIds.length === 0) {
+          setAttemptsPending(false);
+          return;
+        }
+        const apps = await loadAssessmentCenterApplicationsAction(result.applicationIds);
+        if (cancelled) return;
+        if (apps.ok) {
+          setAttempts((prev) =>
+            prev.map((row) => {
+              const meta = apps.applications[row.application_id];
+              if (!meta) return row;
+              return {
+                ...row,
+                applicant_name: meta.applicant_name,
+                application_number: meta.application_number,
+                programme_name: meta.programme_name,
+              };
+            }),
+          );
+        }
+      } else {
+        setStatsPending(false);
+      }
+      setAttemptsPending(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [deferAttempts]);
+
+  useEffect(() => {
+    if (deferAttempts || !deferApplicationHydrate) return;
+    if (initialAttempts.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- no applicants to hydrate; clear pending flag
+      setAttemptsPending(false);
+      return;
+    }
+    let cancelled = false;
+    setAttemptsPending(true);
+    const applicationIds = [...new Set(initialAttempts.map((row) => row.application_id))];
+    void (async () => {
+      const apps = await loadAssessmentCenterApplicationsAction(applicationIds);
+      if (cancelled) return;
+      if (apps.ok) {
+        setAttempts((prev) =>
+          prev.map((row) => {
+            const meta = apps.applications[row.application_id];
+            if (!meta) return row;
+            return {
+              ...row,
+              applicant_name: meta.applicant_name,
+              application_number: meta.application_number,
+              programme_name: meta.programme_name,
+            };
+          }),
+        );
+      }
+      setAttemptsPending(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [deferAttempts, deferApplicationHydrate, initialAttempts]);
+
+  useEffect(() => {
+    if (!canManage || initialCodesReady) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await loadAssessmentCodesReadyAction();
+      if (cancelled || !result.ok) return;
+      setAssessmentCodesReady(result.ready);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canManage, initialCodesReady]);
 
   const create = async (formData: FormData) => {
     const result = await createMetTestAction(formData);
@@ -130,15 +269,39 @@ export function AssessmentCenterWorkspace({
             id: "overview",
             label: "Overview",
             content: (
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <AdmissionsStatCard label="Total assessments" value={stats.total} />
-                <AdmissionsStatCard label="Active assessments" value={stats.active} tone="brand" />
-                <AdmissionsStatCard label="Assigned candidates" value={stats.assigned} />
-                <AdmissionsStatCard label="Completed attempts" value={stats.completed} tone="success" />
-                <AdmissionsStatCard label="Pending attempts" value={stats.pendingAttempts} tone="warning" />
-                <AdmissionsStatCard label="Pending evaluations" value={stats.pendingEvaluations} tone="warning" />
-                <AdmissionsStatCard label="Passed candidates" value={stats.passed} tone="success" />
-                <AdmissionsStatCard label="Failed candidates" value={stats.failed} tone="danger" />
+              <div
+                className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                aria-busy={statsPending}
+                data-assessment-stats-pending={statsPending ? "true" : "false"}
+              >
+                <AdmissionsStatCard label="Total assessments" value={liveStats.total} />
+                <AdmissionsStatCard label="Active assessments" value={liveStats.active} tone="brand" />
+                <AdmissionsStatCard label="Assigned candidates" value={attemptStat(liveStats.assigned)} />
+                <AdmissionsStatCard
+                  label="Completed attempts"
+                  value={attemptStat(liveStats.completed)}
+                  tone="success"
+                />
+                <AdmissionsStatCard
+                  label="Pending attempts"
+                  value={attemptStat(liveStats.pendingAttempts)}
+                  tone="warning"
+                />
+                <AdmissionsStatCard
+                  label="Pending evaluations"
+                  value={attemptStat(liveStats.pendingEvaluations)}
+                  tone="warning"
+                />
+                <AdmissionsStatCard
+                  label="Passed candidates"
+                  value={attemptStat(liveStats.passed)}
+                  tone="success"
+                />
+                <AdmissionsStatCard
+                  label="Failed candidates"
+                  value={attemptStat(liveStats.failed)}
+                  tone="danger"
+                />
               </div>
             ),
           },
@@ -164,6 +327,7 @@ export function AssessmentCenterWorkspace({
                     institutionId={institutionId}
                     canManage={canManage}
                     onMessage={setMessage}
+                    countsPending={statsPending}
                   />
                 )}
               </div>
@@ -186,12 +350,14 @@ export function AssessmentCenterWorkspace({
           {
             id: "assigned",
             label: "Assigned",
-            content: <AssignedAttemptsPanel rows={assignedRows} />,
+            content: (
+              <AssignedAttemptsPanel rows={assignedRows} pending={attemptsPending} />
+            ),
           },
           {
             id: "results",
             label: "Results",
-            content: <ResultsAttemptsPanel rows={resultRows} />,
+            content: <ResultsAttemptsPanel rows={resultRows} pending={attemptsPending} />,
           },
           {
             id: "interviews",
@@ -213,10 +379,18 @@ export function AssessmentCenterWorkspace({
             content: (
               <AdmissionsSectionCard title="Assessment report" description="Counts from the current institution.">
                 <ul className="m-0 list-disc space-y-1 pl-5 text-sm">
-                  <li>{stats.active} published assessments</li>
-                  <li>{stats.completed} completed attempts</li>
-                  <li>{stats.pendingEvaluations} pending evaluations</li>
-                  <li>{stats.passed} passed and {stats.failed} failed on official results</li>
+                  <li>{liveStats.active} published assessments</li>
+                  <li>
+                    {statsPending ? "—" : liveStats.completed} completed attempts
+                  </li>
+                  <li>
+                    {statsPending ? "—" : liveStats.pendingEvaluations} pending evaluations
+                  </li>
+                  <li>
+                    {statsPending
+                      ? "Official pass/fail counts load with Results"
+                      : `${liveStats.passed} passed and ${liveStats.failed} failed on official results`}
+                  </li>
                 </ul>
                 <div className="mt-3">
                   <Button
@@ -703,7 +877,16 @@ function MethodCard({
   );
 }
 
-function AssignedAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] }) {
+function AssignedAttemptsPanel({
+  rows,
+  pending = false,
+}: {
+  rows: AssessmentCenterAttemptRow[];
+  pending?: boolean;
+}) {
+  if (pending && rows.length === 0) {
+    return <p className="text-sm text-[var(--issm-muted)]">Loading assignments…</p>;
+  }
   if (rows.length === 0) {
     return (
       <AdmissionsEmptyState
@@ -791,7 +974,16 @@ function AssignedAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] })
   );
 }
 
-function ResultsAttemptsPanel({ rows }: { rows: AssessmentCenterAttemptRow[] }) {
+function ResultsAttemptsPanel({
+  rows,
+  pending = false,
+}: {
+  rows: AssessmentCenterAttemptRow[];
+  pending?: boolean;
+}) {
+  if (pending && rows.length === 0) {
+    return <p className="text-sm text-[var(--issm-muted)]">Loading results…</p>;
+  }
   if (rows.length === 0) {
     return (
       <AdmissionsEmptyState
@@ -894,11 +1086,13 @@ function LibraryTable({
   institutionId,
   canManage,
   onMessage,
+  countsPending = false,
 }: {
   tests: AssessmentCenterRow[];
   institutionId: string;
   canManage: boolean;
   onMessage: (message: string | null) => void;
+  countsPending?: boolean;
 }) {
   const router = useRouter();
   const [aboutTest, setAboutTest] = useState<AssessmentCenterRow | null>(null);
@@ -1075,10 +1269,12 @@ function LibraryTable({
               </td>
               <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
               <td>{test.duration_minutes} min</td>
-              <td>{test.max_marks == null ? "In HTML" : test.max_marks}</td>
+              <td>
+                {countsPending ? "—" : test.max_marks == null ? "In HTML" : test.max_marks}
+              </td>
               <td>{test.pass_mark}</td>
-              <td>{test.assigned}</td>
-              <td>{test.completed}</td>
+              <td>{countsPending ? "—" : test.assigned}</td>
+              <td>{countsPending ? "—" : test.completed}</td>
               <td>
                 <AdmissionsStatusBadge label={statusLabel(test.status)} />
               </td>

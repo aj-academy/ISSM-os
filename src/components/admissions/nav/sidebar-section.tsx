@@ -35,7 +35,10 @@ export function AdmissionsSidebarSection({
           aria-hidden
         />
       </button>
-      {open ? <div className="space-y-0.5">{children}</div> : null}
+      {/* Keep links mounted when collapsed for instant soft-nav clicks; prefetch is disabled. */}
+      <div className={cn("space-y-0.5", !open && "hidden")} hidden={!open} inert={!open ? true : undefined}>
+        {children}
+      </div>
     </div>
   );
 }

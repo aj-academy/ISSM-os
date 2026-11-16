@@ -9,9 +9,11 @@
  * active Admissions UI reconstruction branch (and its PR commits), the
  * Mobile + PWA integration branch, the Next.js security hotfix branch, the
  * email-integration-completion branch, the website-crm-integration-completion
- * branch, the application-wide auth email reliability branch (PR #334), and the
- * WhatsApp Cloud API QA Preview branch while VERCEL_ENV is preview. All other
- * branches remain ignored so we do not broadly re-enable every feature preview.
+ * branch, the application-wide auth email reliability branch (PR #334), the
+ * WhatsApp Cloud API QA Preview branch, navigation/filter performance (PR #339),
+ * and the Phase 4 performance integration rehearsal while VERCEL_ENV is preview.
+ * All other branches remain ignored so we do not broadly re-enable every
+ * feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
  * change: Production Branch → `release/production-hold` (see
@@ -53,6 +55,19 @@ const authEmailReliabilityPreview =
   vercelEnv === "preview" &&
   ref === "fix/application-wide-auth-email-reliability";
 
+/** Temporary: PR #339 navigation/filter performance QA Preview only — do not broaden. */
+const navigationFiltersPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/issm-navigation-filters-20261113";
+
+/**
+ * Temporary: Phase 4 performance integration rehearsal Preview only.
+ * Stack tip (#345) and phase2 heads stay ignored; this branch is main + full stack.
+ */
+const performanceIntegrationPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/issm-performance-integration-phase4-20261113";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -60,7 +75,9 @@ process.exit(
     emailPreview ||
     websitePreview ||
     authEmailReliabilityPreview ||
-    whatsappQaPreview
+    whatsappQaPreview ||
+    navigationFiltersPerfPreview ||
+    performanceIntegrationPreview
     ? 1
     : 0,
 );

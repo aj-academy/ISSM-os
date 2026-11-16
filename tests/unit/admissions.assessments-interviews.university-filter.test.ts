@@ -222,14 +222,17 @@ describe("interview university filter and completeness", () => {
     ).rejects.toBeInstanceOf(BoundedPageFetchError);
   });
 
-  it("loads interviews with bounded pages, institution scope, and current application university", () => {
+  it("loads interviews with database-backed pagination, institution scope, and current application university", () => {
     const service = read("src/server/services/admissions/interviews.ts");
     const list = service.slice(service.indexOf("export async function listInterviews"));
+    expect(list).toContain("INTERVIEW_LIST_PAGE_SIZE");
     expect(list).toContain("collectBoundedPages");
     expect(list).toContain('.eq("institution_id", institutionId)');
     expect(list).toContain('.is("admission_applications.awarding_university_id", null)');
     expect(list).toContain('.order("scheduled_at", { ascending: false })');
     expect(list).toContain('.order("id", { ascending: false })');
+    expect(list).toContain(".range(from, to)");
+    expect(list).toContain('["SCHEDULED", "IN_PROGRESS"]');
     expect(list).toContain("INTERVIEW_LIST_BATCH_SIZE");
     expect(list).toContain("admission_interview_panel_assignments");
     expect(list).toContain("requireAdmissionsUser");
@@ -239,9 +242,11 @@ describe("interview university filter and completeness", () => {
     const workspace = read("src/components/admissions/interviews-workspace.tsx");
     expect(page).toContain("listAwardingUniversities");
     expect(page).toContain("guardAdmissionsStaffRoute");
+    expect(page).toContain("INTERVIEW_LIST_PAGE_SIZE");
     expect(workspace).toContain("All Universities");
     expect(workspace).toContain("University Not Set");
     expect(workspace).toContain('url.searchParams.set("filter", next)');
     expect(workspace).toContain("/admissions/interviews/${interview.id}");
+    expect(workspace).toContain("setPage");
   });
 });

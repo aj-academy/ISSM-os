@@ -1,0 +1,95 @@
+{
+  "label": "phase3-smoke",
+  "environment": "local-production-mode",
+  "baseUrl": "http://127.0.0.1:3393",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "commit": "phase3-wip",
+  "loginMs": 11686,
+  "generatedAt": "2026-11-13T17:56:12.775Z",
+  "scenarios": [
+    {
+      "name": "soft_nav_to_assessments",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 1.899999976158142,
+        "p95": 3.399999976158142,
+        "min": 1.899999976158142,
+        "max": 3.399999976158142
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 465,
+        "p95": 531,
+        "min": 465,
+        "max": 531
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 9,
+        "p95": 9,
+        "min": 9,
+        "max": 9
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 3.399999976158142,
+          "usefulContentMs": 531,
+          "requestCount": 9
+        },
+        {
+          "ok": true,
+          "feedbackMs": 1.899999976158142,
+          "usefulContentMs": 465,
+          "requestCount": 9
+        }
+      ]
+    },
+    {
+      "name": "soft_nav_to_interviews",
+      "trialsRequested": 2,
+      "trialsOk": 2,
+      "feedbackMs": {
+        "n": 2,
+        "p50": 2.299999952316284,
+        "p95": 3.299999952316284,
+        "min": 2.299999952316284,
+        "max": 3.299999952316284
+      },
+      "usefulContentMs": {
+        "n": 2,
+        "p50": 474,
+        "p95": 477,
+        "min": 474,
+        "max": 477
+      },
+      "requestCount": {
+        "n": 2,
+        "p50": 9,
+        "p95": 9,
+        "min": 9,
+        "max": 9
+      },
+      "samples": [
+        {
+          "ok": true,
+          "feedbackMs": 2.299999952316284,
+          "usefulContentMs": 474,
+          "requestCount": 9
+        },
+        {
+          "ok": true,
+          "feedbackMs": 3.299999952316284,
+          "usefulContentMs": 477,
+          "requestCount": 9
+        }
+      ]
+    }
+  ]
+}
