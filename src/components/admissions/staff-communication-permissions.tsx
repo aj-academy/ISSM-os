@@ -317,9 +317,7 @@ function PermissionRow({
               : `Explicit override (${state.override ? "Allow" : "Deny"})`}
           </p>
           {restricted ? (
-            <p className="m-0 text-xs text-[var(--issm-muted)]">
-              Restricted capability beyond single approved template to one student.
-            </p>
+            <p className="m-0 text-xs text-[var(--issm-muted)]">Restricted</p>
           ) : null}
         </div>
         {!editing ? (
@@ -408,9 +406,7 @@ export function StaffCommunicationPermissionsPanel({
         <h1 className="m-0 text-xl font-bold tracking-tight text-[var(--issm-ink)] sm:text-2xl">
           Staff Access
         </h1>
-        <p className="m-0 text-sm text-[var(--issm-muted)]">
-          {filtered.length} staff · Communication permissions for this institution
-        </p>
+        <p className="m-0 text-sm text-[var(--issm-muted)]">{filtered.length} staff</p>
       </header>
 
       <form method="get" className="space-y-3" role="search">
@@ -459,7 +455,6 @@ export function StaffCommunicationPermissionsPanel({
             </select>
           </label>
         </div>
-        <p className="m-0 text-xs text-[var(--issm-muted)]">Press Enter to search.</p>
       </form>
 
       {filtered.length === 0 ? (
@@ -534,11 +529,6 @@ export function StaffCommunicationPermissionsPanel({
       >
         {selected ? (
           <div className="space-y-5 pb-8">
-            <p className="m-0 text-xs text-[var(--issm-muted)]">
-              Explicit overrides replace the role default for that capability only. Counsellors
-              cannot change these grants, including their own.
-            </p>
-
             <section aria-labelledby="email-caps-title">
               <h3
                 id="email-caps-title"
@@ -563,7 +553,7 @@ export function StaffCommunicationPermissionsPanel({
                 id="other-caps-title"
                 className="m-0 text-xs font-semibold uppercase tracking-wide text-[var(--issm-muted)]"
               >
-                Other communications
+                Other
               </h3>
               <div>
                 {OTHER_CAPS.map((capability) => (
@@ -576,11 +566,6 @@ export function StaffCommunicationPermissionsPanel({
                 ))}
               </div>
             </section>
-
-            <p className="m-0 text-xs text-[var(--issm-muted)]">
-              Manage grants stays on the Admissions Admin / Lead Ops role and cannot be toggled
-              per staff.
-            </p>
           </div>
         ) : null}
       </AdmissionsDrawer>

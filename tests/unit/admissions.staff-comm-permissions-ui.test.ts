@@ -30,9 +30,9 @@ describe("staff communication permissions premium UI", () => {
     expect(panel).toContain("Manage Communication Permissions");
     expect(panel).toContain("View Application Access");
     expect(panel).toContain("/admissions/team");
-    expect(panel).toContain("Press Enter to search");
     expect(panel).toContain("Role default");
     expect(panel).toContain("Explicit override");
+    expect(panel).not.toMatch(/Explicit overrides replace/);
     expect(panel).not.toMatch(/ISSM \(ISSM\)/);
     expect(panel).not.toContain(">Search</Button>");
   });
