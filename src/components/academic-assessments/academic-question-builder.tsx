@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -52,6 +54,7 @@ export function AcademicQuestionBuilder({
 }) {
   const router = useRouter();
   const { confirm } = useIssmConfirm();
+  const { report } = useGuardedMutation();
   const [questions, setQuestions] = useState<AcademicAssessmentQuestion[]>(
     initialQuestions.length > 0 ? initialQuestions : [blankQuestion(0)],
   );
@@ -90,7 +93,7 @@ export function AcademicQuestionBuilder({
     });
   };
 
-  const [, saveAction, savePending] = useActionState(
+  const [saveResult, saveAction, savePending] = useActionState(
     async (_prev: AcademicAssessmentQuestionsActionResult | null, formData: FormData) => {
       const draft = questionsRef.current;
       const ready = questionsReadyToSave(draft);
@@ -118,6 +121,7 @@ export function AcademicQuestionBuilder({
     },
     null,
   );
+  useActionResultToast(saveResult);
 
   return (
     <section
@@ -305,7 +309,21 @@ export function AcademicQuestionBuilder({
             </Button>
             <form data-issm-confirm="save" action={saveAction}>
               <input type="hidden" name="assessmentId" value={assessmentId} />
-              <Button type="submit" size="compact" disabled={savePending}>
+              <Button
+                type="submit"
+                size="compact"
+                disabled={savePending}
+                onClick={(event) => {
+                  const draft = questionsRef.current;
+                  const ready = questionsReadyToSave(draft);
+                  if (draft.length === 0 || ready.length > 0) return;
+                  event.preventDefault();
+                  const nextMessage = "Each question needs a prompt.";
+                  setMessage(null);
+                  setError(nextMessage);
+                  report({ ok: false, message: nextMessage });
+                }}
+              >
                 {savePending ? "Saving…" : "Save questions"}
               </Button>
             </form>
