@@ -11,7 +11,9 @@
  * email-integration-completion branch, the website-crm-integration-completion
  * branch, the application-wide auth email reliability branch (PR #334), the
  * WhatsApp Cloud API QA Preview branch, navigation/filter performance (PR #339),
- * and the Phase 4 performance integration rehearsal while VERCEL_ENV is preview.
+ * the Phase 4 performance integration rehearsal, the session network-logout
+ * hotfix Preview branch, and the staff daily mood check-in QA Preview branch
+ * while VERCEL_ENV is preview.
  * All other branches remain ignored so we do not broadly re-enable every
  * feature preview.
  *
@@ -76,6 +78,11 @@ const sessionNetworkLogoutHotfixPreview =
   vercelEnv === "preview" &&
   ref === "hotfix/session-network-logout-20261116";
 
+/** Temporary: staff daily mood check-in QA Preview only — do not broaden. */
+const staffMoodCheckinPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/staff-daily-mood-checkin-20261116";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -86,7 +93,8 @@ process.exit(
     whatsappQaPreview ||
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
-    sessionNetworkLogoutHotfixPreview
+    sessionNetworkLogoutHotfixPreview ||
+    staffMoodCheckinPreview
     ? 1
     : 0,
 );
