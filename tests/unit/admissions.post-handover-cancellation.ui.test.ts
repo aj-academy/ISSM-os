@@ -36,6 +36,9 @@ describe("admissions post-handover cancellation UI", () => {
     expect(panel).toContain("cancellationContext");
     expect(detail).toContain("AdmissionCancellationForm");
     expect(detail).toContain("getAdmissionCancellationContext");
-    expect(detail).toMatch(/Cancel admission/i);
+    const detailWorkspace = read(
+      "src/components/admissions/admission-confirmation-detail-workspace.tsx",
+    );
+    expect(detailWorkspace).toMatch(/Cancel admission/i);
   });
 });
