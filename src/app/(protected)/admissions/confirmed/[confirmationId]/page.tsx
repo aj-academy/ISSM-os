@@ -1,20 +1,14 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
+import {
+  AdmissionConfirmationDetailWorkspace,
+  type ConfirmationTimelineEvent,
+} from "@/components/admissions/admission-confirmation-detail-workspace";
 import { AdmissionTransferPanel } from "@/components/admissions/admission-transfer-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSION_CONFIRMATION_STATUS_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import {
   getAdmissionCancellationContext,
@@ -24,6 +18,8 @@ import {
   getStudentHandover,
   getStudentHandoverReadiness,
 } from "@/server/services/admissions/student-handover";
+import { getStudentCurrentCampusLabel } from "@/server/services/campuses/transfer-display";
+import { listStudentCampusTransferHistory } from "@/server/services/campuses/transfer";
 
 export const dynamic = "force-dynamic";
 
@@ -44,13 +40,9 @@ function confirmationCampusSnapshotLabel(confirmation: {
   snapshot_campus_name?: string | null;
   snapshot_campus_code?: string | null;
 }) {
-  const row = confirmation as {
-    snapshot_campus_name?: string | null;
-    snapshot_campus_code?: string | null;
-  };
-  const name = row.snapshot_campus_name?.trim() ?? "";
+  const name = confirmation.snapshot_campus_name?.trim() ?? "";
   if (name) return name;
-  const code = row.snapshot_campus_code?.trim() ?? "";
+  const code = confirmation.snapshot_campus_code?.trim() ?? "";
   return code || "—";
 }
 
@@ -92,186 +84,140 @@ export default async function AdmissionsConfirmationDetailPage({
     events: handoverEvents,
     canExecute: readiness.canExecute,
   };
+
+  const studentProfileId = handoverPanel.handover?.student_profile_id ?? null;
+  let currentCampusLabel = "Not assigned";
+  const timeline: ConfirmationTimelineEvent[] = [];
+
+  for (const event of events) {
+    timeline.push({
+      id: event.id,
+      source: "confirmation",
+      label: event.event_type.replaceAll("_", " "),
+      at: event.performed_at,
+      atLabel: formatDateTime(event.performed_at),
+      detail: [event.reason, event.remarks].filter(Boolean).join(" · ") || null,
+    });
+  }
+  for (const event of handoverEvents) {
+    timeline.push({
+      id: event.id,
+      source: "handover",
+      label: event.event_type.replaceAll("_", " "),
+      at: event.performed_at,
+      atLabel: formatDateTime(event.performed_at),
+      detail: [event.reason, event.remarks].filter(Boolean).join(" · ") || null,
+    });
+  }
+
+  if (studentProfileId) {
+    try {
+      currentCampusLabel = await getStudentCurrentCampusLabel(studentProfileId);
+    } catch {
+      currentCampusLabel = "Not assigned";
+    }
+    try {
+      const transfers = await listStudentCampusTransferHistory(studentProfileId);
+      for (const row of transfers) {
+        const at = row.completedAt ?? row.effectiveOn ?? confirmation.confirmed_at;
+        timeline.push({
+          id: row.id,
+          source: "transfer",
+          label: `Campus transfer ${row.status.replaceAll("_", " ").toLowerCase()}`,
+          at,
+          atLabel: formatDateTime(at),
+          detail: [row.fromCampusName, row.toCampusName].filter(Boolean).join(" → ") || null,
+        });
+      }
+    } catch {
+      // Timeline remains confirmation + handover only when transfer history is unavailable.
+    }
+  }
+
+  const admissionCampus = confirmationCampusSnapshotLabel(confirmation);
+
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Admission confirmation"
-      />
+      <ShellPageChrome pageTitle="Admission confirmation" />
 
-
-      <div className="space-y-6">
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link href="/admissions/confirmed">Back to confirmed</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href={`/admissions/applications/${confirmation.application_id}`}>
-              View application
-            </Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href={`/admissions/confirmed/${confirmation.id}/letter`}>
-              Printable letter
-            </Link>
-          </Button>
-          {handoverPanel.handover?.student_profile_id ? (
-            <Button asChild variant="outline">
-              <Link
-                href={`/academics/admin/students/${handoverPanel.handover.student_profile_id}`}
-              >
-                Student profile
-              </Link>
-            </Button>
-          ) : null}
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>{confirmation.admission_number}</CardTitle>
-            <CardDescription>
-              {ADMISSION_CONFIRMATION_STATUS_LABELS[confirmation.status]} · Offer{" "}
-              {confirmation.snapshot_offer_number} (v{confirmation.snapshot_offer_version})
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-sm md:grid-cols-2">
-            <p>
-              <span className="font-semibold">Applicant:</span>{" "}
-              {confirmation.applicant_name || confirmation.snapshot_applicant_name || "—"}
-            </p>
-            <p>
-              <span className="font-semibold">Application:</span>{" "}
-              {confirmation.application_number ||
-                confirmation.snapshot_application_number ||
-                "—"}
-            </p>
-            <p>
-              <span className="font-semibold">Campus:</span>{" "}
-              {confirmationCampusSnapshotLabel(confirmation)}
-            </p>
-            <p>
-              <span className="font-semibold">Awarding University:</span>{" "}
-              {confirmation.snapshot_awarding_university_name ||
-                confirmation.snapshot_awarding_university_code ||
-                "—"}
-            </p>
-            <p>
-              <span className="font-semibold">Programme:</span>{" "}
-              {confirmation.programme_name || confirmation.snapshot_programme_name || "—"}
-            </p>
-            <p>
-              <span className="font-semibold">Confirmed:</span>{" "}
-              {formatDateTime(confirmation.confirmed_at)}
-            </p>
-            <p>
-              <span className="font-semibold">Intake:</span>{" "}
-              {confirmation.snapshot_intake_name || "—"}
-            </p>
-            <p>
-              <span className="font-semibold">Cycle:</span>{" "}
-              {confirmation.snapshot_cycle_name || "—"}
-            </p>
-            {confirmation.outstanding_conditions ? (
-              <p className="md:col-span-2">
-                <span className="font-semibold">Outstanding conditions:</span>{" "}
-                {confirmation.outstanding_conditions}
-              </p>
-            ) : null}
-            {confirmation.confirmation_remarks ? (
-              <p className="md:col-span-2">
-                <span className="font-semibold">Remarks:</span>{" "}
-                {confirmation.confirmation_remarks}
-              </p>
-            ) : null}
-            {confirmation.cancellation_reason ? (
-              <p className="md:col-span-2">
-                <span className="font-semibold">Cancellation reason:</span>{" "}
-                {confirmation.cancellation_reason}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-
-        <ApplicationStudentHandoverPanel
-          applicationId={confirmation.application_id}
-          institutionId={ctx.session.user.institution_id}
-          panel={handoverPanel}
-          canManage={ctx.canManageConfirmations}
-        />
-
-        {handoverPanel.handover?.student_profile_id ? (
-          <AdmissionTransferPanel
-            studentProfileId={handoverPanel.handover.student_profile_id}
-            studentName={
-              confirmation.applicant_name || confirmation.snapshot_applicant_name || "Student"
-            }
-            snapshotCampusName={confirmation.snapshot_campus_name}
-            snapshotCampusCode={confirmation.snapshot_campus_code}
-            session={ctx.session}
+      <AdmissionConfirmationDetailWorkspace
+        summary={{
+          id: confirmation.id,
+          admissionNumber: confirmation.admission_number,
+          status: confirmation.status,
+          applicantName:
+            confirmation.applicant_name || confirmation.snapshot_applicant_name || "—",
+          applicationId: confirmation.application_id,
+          applicationNumber:
+            confirmation.application_number ||
+            confirmation.snapshot_application_number ||
+            "—",
+          programmeName:
+            confirmation.programme_name || confirmation.snapshot_programme_name || "—",
+          intakeName: confirmation.snapshot_intake_name || "—",
+          cycleName: confirmation.snapshot_cycle_name || "—",
+          awardingUniversity:
+            confirmation.snapshot_awarding_university_name ||
+            confirmation.snapshot_awarding_university_code ||
+            "—",
+          admissionCampus,
+          currentCampus: currentCampusLabel,
+          confirmedAtLabel: formatDateTime(confirmation.confirmed_at),
+          offerNumber: confirmation.snapshot_offer_number,
+          offerVersion: confirmation.snapshot_offer_version,
+          outstandingConditions: confirmation.outstanding_conditions,
+          remarks: confirmation.confirmation_remarks,
+          cancellationReason: confirmation.cancellation_reason,
+          studentProfileId,
+        }}
+        handoverStatus={handoverPanel.handover?.status ?? null}
+        timeline={timeline}
+        canManageConfirmations={ctx.canManageConfirmations}
+        handoverPanel={
+          <ApplicationStudentHandoverPanel
+            applicationId={confirmation.application_id}
+            institutionId={ctx.session.user.institution_id}
+            panel={handoverPanel}
+            canManage={ctx.canManageConfirmations}
           />
-        ) : null}
-
-        {ctx.canManageConfirmations && confirmation.status === "CONFIRMED" ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Cancel admission</CardTitle>
-              <CardDescription>
-                Soft-cancels this confirmation. After student handover, Academic Enrollment is
-                closed explicitly while Student identity and history are preserved.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <AdmissionCancellationForm
-                confirmationId={confirmation.id}
-                applicationId={confirmation.application_id}
-                institutionId={ctx.session.user.institution_id}
-                context={cancellationContext}
-              />
-            </CardContent>
-          </Card>
-        ) : null}
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Letter preview</CardTitle>
-            <CardDescription>Durable confirmation letter HTML snapshot.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {letterHtml ? (
-              <iframe
-                title="Admission confirmation letter preview"
-                srcDoc={letterHtml}
-                className="min-h-[28rem] w-full rounded border border-[var(--issm-border)] bg-white"
-              />
-            ) : (
-              <p className="text-sm text-[var(--issm-muted)]">No letter stored.</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>History</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-2 text-sm">
-              {events.map((event) => (
-                <li key={event.id} className="border-b border-[var(--issm-border)] pb-2">
-                  <p className="font-medium">{event.event_type.replaceAll("_", " ")}</p>
-                  <p className="text-xs text-[var(--issm-muted)]">
-                    {formatDateTime(event.performed_at)}
-                    {event.reason ? ` · ${event.reason}` : ""}
-                    {event.remarks ? ` · ${event.remarks}` : ""}
-                  </p>
-                </li>
-              ))}
-              {events.length === 0 ? (
-                <li className="text-[var(--issm-muted)]">No events recorded.</li>
-              ) : null}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
-    
+        }
+        transferPanel={
+          studentProfileId ? (
+            <AdmissionTransferPanel
+              studentProfileId={studentProfileId}
+              studentName={
+                confirmation.applicant_name ||
+                confirmation.snapshot_applicant_name ||
+                "Student"
+              }
+              snapshotCampusName={confirmation.snapshot_campus_name}
+              snapshotCampusCode={confirmation.snapshot_campus_code}
+              session={ctx.session}
+            />
+          ) : null
+        }
+        cancellationForm={
+          ctx.canManageConfirmations && confirmation.status === "CONFIRMED" ? (
+            <AdmissionCancellationForm
+              confirmationId={confirmation.id}
+              applicationId={confirmation.application_id}
+              institutionId={ctx.session.user.institution_id}
+              context={cancellationContext}
+            />
+          ) : null
+        }
+        letterPreview={
+          letterHtml ? (
+            <iframe
+              title="Admission confirmation letter preview"
+              srcDoc={letterHtml}
+              className="min-h-[28rem] w-full rounded border border-[var(--issm-line)] bg-white"
+            />
+          ) : (
+            <p className="m-0 text-sm text-[var(--issm-muted)]">No letter stored.</p>
+          )
+        }
+      />
     </>
   );
 }

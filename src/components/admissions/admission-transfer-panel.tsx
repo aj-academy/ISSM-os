@@ -115,7 +115,7 @@ export async function AdmissionTransferPanel({
   return (
     <AdmissionsSectionCard
       title="Campus transfer"
-      description="Original admission campus stays on the confirmation. Current campus is the student's operational campus."
+      description="Original admission campus stays on the confirmation. Current campus is the student's operational campus on the student profile (may remain Not assigned after handover until Academics assigns or transfers it)."
       actions={
         canInitiate ? (
           <TransferCampusLauncher
@@ -143,6 +143,11 @@ export async function AdmissionTransferPanel({
             Current Campus
           </div>
           <p className="mt-1 text-[14px] font-semibold text-[var(--issm-ink)]">{currentCampusLabel}</p>
+          {currentCampusLabel === "Not assigned" ? (
+            <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
+              No operational campus on the student profile yet. This does not undo handover.
+            </p>
+          ) : null}
         </article>
       </div>
 
