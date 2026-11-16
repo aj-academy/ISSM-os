@@ -22,17 +22,21 @@ describe("admissions setup hub UI", () => {
     expect(hub).toContain("Structure");
     expect(hub).toContain("Evaluation");
     expect(hub).toContain("Sources & Access");
+    expect(hub).toContain('title: "Cycles"');
+    expect(hub).toContain('title: "Intakes"');
+    expect(hub).toContain('title: "Offerings"');
+    expect(hub).toContain('title: "Interviews"');
+    expect(hub).toContain('title: "Eligibility"');
+    expect(hub).toContain('title: "Documents"');
+    expect(hub).toContain('title: "Lead Sources"');
     expect(hub).toContain("Admission Cycles");
-    expect(hub).toContain("Intakes");
     expect(hub).toContain("Programme Offerings");
-    expect(hub).toContain("Interview Rounds");
-    expect(hub).toContain("Eligibility Rules");
-    expect(hub).toContain("Document Types");
-    expect(hub).toContain("Lead Sources");
+    expect(hub).toContain("wordBreak: \"normal\"");
     expect(hub).toContain("/admissions/assessments");
     expect(hub).toContain("/admissions/settings/communication-permissions");
     expect(hub).toContain("AdmissionsDrawer");
     expect(hub).not.toMatch(/soft archive only|Phase 1–2B|internal database/i);
+    expect(hub).not.toContain("break-words");
   });
 
   it("keeps masters create/edit inside a single panel with modal forms and More status actions", () => {

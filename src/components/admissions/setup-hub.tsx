@@ -65,36 +65,38 @@ function HubManageCard({
   card: HubCard;
   onOpen: (id: SetupHubPanelId) => void;
 }) {
+  const meta =
+    typeof card.count === "number" ? String(card.count) : card.href ? "Open" : "Manage";
+
   const content = (
     <>
-      <span
-        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--issm-surface-muted)] text-[var(--issm-navy)]"
-        aria-hidden
-      >
-        <AdmissionsIcon name={card.icon} className="h-4 w-4" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block break-words text-sm font-bold text-[var(--issm-ink)]">
-          {card.title}
+      <span className="flex items-start justify-between gap-2">
+        <span
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--issm-surface-muted)] text-[var(--issm-navy)]"
+          aria-hidden
+        >
+          <AdmissionsIcon name={card.icon} className="h-4 w-4" />
         </span>
-        {typeof card.count === "number" ? (
-          <span className="mt-0.5 block text-xs text-[var(--issm-muted)]">{card.count}</span>
-        ) : card.href ? (
-          <span className="mt-0.5 block text-xs text-[var(--issm-muted)]">Open</span>
+        {card.href ? (
+          <ExternalLink className="mt-1 h-4 w-4 shrink-0 text-[var(--issm-muted)]" aria-hidden />
         ) : (
-          <span className="mt-0.5 block text-xs text-[var(--issm-muted)]">Manage</span>
+          <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-[var(--issm-muted)]" aria-hidden />
         )}
       </span>
-      {card.href ? (
-        <ExternalLink className="h-4 w-4 shrink-0 text-[var(--issm-muted)]" aria-hidden />
-      ) : (
-        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--issm-muted)]" aria-hidden />
-      )}
+      <span className="min-w-0 space-y-0.5">
+        <span
+          className="block text-[13px] font-bold leading-snug text-[var(--issm-ink)] sm:text-sm"
+          style={{ overflowWrap: "normal", wordBreak: "normal", hyphens: "none" }}
+        >
+          {card.title}
+        </span>
+        <span className="block text-xs text-[var(--issm-muted)]">{meta}</span>
+      </span>
     </>
   );
 
   const className = cn(
-    "flex min-h-[72px] w-full min-w-0 items-center gap-3 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-3 text-left shadow-[var(--issm-shadow-soft)] transition-colors",
+    "flex min-h-[96px] w-full min-w-0 flex-col gap-2.5 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-3 text-left shadow-[var(--issm-shadow-soft)] transition-colors",
     "hover:border-[var(--issm-brand)]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-brand)]",
     card.disabled && "cursor-not-allowed opacity-55 hover:border-[var(--issm-line)]",
   );
@@ -157,11 +159,13 @@ export function AdmissionsSetupHub({
   const [activePanel, setActivePanel] = useState<SetupHubPanelId | null>(null);
 
   const groups = useMemo<HubGroup[]>(() => {
+    // Compact hub labels + vertical tiles so 2-col mobile never mid-breaks words.
+    // Drawer titles remain full names via PANEL_TITLES.
     const structure: HubCard[] = [
       {
         id: "cycles",
         panelId: "cycles",
-        title: "Admission Cycles",
+        title: "Cycles",
         icon: "settings",
         count: counts.cycles,
       },
@@ -175,21 +179,21 @@ export function AdmissionsSetupHub({
       {
         id: "offerings",
         panelId: "offerings",
-        title: "Programme Offerings",
+        title: "Offerings",
         icon: "applications",
         count: counts.offerings,
       },
       {
         id: "awarding-universities",
         panelId: "awarding-universities",
-        title: "Awarding Universities",
+        title: "Awarding Uni",
         icon: "confirmation",
         count: counts.awardingUniversities,
       },
       {
         id: "offering-universities",
         panelId: "offering-universities",
-        title: "Offering Universities",
+        title: "Offering Uni",
         icon: "offers",
       },
     ];
@@ -204,28 +208,28 @@ export function AdmissionsSetupHub({
       {
         id: "interviews",
         panelId: "interviews",
-        title: "Interview Rounds",
+        title: "Interviews",
         icon: "interview",
         count: counts.interviewRounds,
       },
       {
         id: "eligibility",
         panelId: "eligibility",
-        title: "Eligibility Rules",
+        title: "Eligibility",
         icon: "security",
         count: counts.eligibilityRules,
       },
       {
         id: "documents",
         panelId: "documents",
-        title: "Document Types",
+        title: "Documents",
         icon: "documents",
         count: counts.documentTypes,
       },
       {
         id: "academic-handover",
         panelId: "academic-handover",
-        title: "Academic Handover",
+        title: "Handover",
         icon: "handover",
       },
     ];
@@ -241,7 +245,7 @@ export function AdmissionsSetupHub({
       {
         id: "lead-assignment",
         panelId: "lead-assignment",
-        title: "Lead Assignment",
+        title: "Assignment",
         icon: "staff",
       },
     ];
@@ -249,7 +253,7 @@ export function AdmissionsSetupHub({
     if (canManageCommunicationPermissions) {
       sources.push({
         id: "communication-permissions",
-        title: "Staff Communication Permissions",
+        title: "Staff Permissions",
         icon: "email",
         href: "/admissions/settings/communication-permissions",
       });
