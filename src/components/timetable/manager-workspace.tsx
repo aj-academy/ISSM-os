@@ -14,6 +14,7 @@ import {
   TimetableSlotAssignDialog,
   type TimetableSlotAssignmentInput,
 } from "@/components/timetable/timetable-slot-assign-dialog";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { intervalsOverlap } from "@/lib/timetable/periods";
@@ -116,6 +117,7 @@ export function TimetableManagerWorkspace({
   allowBatchPrepare?: boolean;
 }) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
   const searchParams = useSearchParams();
   const [pendingNav, startTransition] = useTransition();
   const [assignPending, startAssignTransition] = useTransition();
@@ -323,9 +325,15 @@ export function TimetableManagerWorkspace({
     });
   }
 
-  function confirmDiscardPending(message: string) {
+  async function confirmDiscardPending(message: string) {
     if (pendingAllocations.length === 0) return true;
-    return window.confirm(message);
+    return confirm({
+      action: "CUSTOM",
+      title: "Discard pending allocations?",
+      message,
+      confirmLabel: "Continue",
+      destructive: true,
+    });
   }
 
   function clearPending() {
@@ -336,12 +344,12 @@ export function TimetableManagerWorkspace({
     setAssignError(null);
   }
 
-  function applyContext(sectionId = draftSectionId) {
+  async function applyContext(sectionId = draftSectionId) {
     if (!sectionId) return;
     if (
       appliedSectionId &&
       sectionId !== appliedSectionId &&
-      !confirmDiscardPending("Switching section discards pending allocations. Continue?")
+      !(await confirmDiscardPending("Switching section discards pending allocations. Continue?"))
     ) {
       return;
     }
@@ -462,11 +470,12 @@ export function TimetableManagerWorkspace({
                     value={draftProgrammeId}
                     onChange={(event) => {
                       const next = event.target.value;
+                      void (async () => {
                       if (
                         appliedSectionId &&
-                        !confirmDiscardPending(
+                        !(await confirmDiscardPending(
                           "Changing programme discards pending allocations. Continue?",
-                        )
+                        ))
                       ) {
                         return;
                       }
@@ -485,6 +494,7 @@ export function TimetableManagerWorkspace({
                           }),
                         );
                       }
+                      })();
                     }}
                     className="block h-[34px] w-full min-w-0 rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)] sm:min-w-[160px]"
                   >
@@ -502,11 +512,12 @@ export function TimetableManagerWorkspace({
                     value={draftAcademicYearId}
                     onChange={(event) => {
                       const next = event.target.value;
+                      void (async () => {
                       if (
                         appliedSectionId &&
-                        !confirmDiscardPending(
+                        !(await confirmDiscardPending(
                           "Changing academic year discards pending allocations. Continue?",
-                        )
+                        ))
                       ) {
                         return;
                       }
@@ -524,6 +535,7 @@ export function TimetableManagerWorkspace({
                           }),
                         );
                       }
+                      })();
                     }}
                     className="block h-[34px] w-full min-w-0 rounded-md border border-input px-3 text-[13px] text-[var(--issm-ink)] sm:min-w-[140px]"
                   >

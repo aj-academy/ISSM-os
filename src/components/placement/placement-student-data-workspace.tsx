@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Mail, Phone, Plus, Search, Upload } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
@@ -294,6 +295,8 @@ function StudentFields({
 }
 
 export function PlacementStudentDataWorkspace() {
+  const { confirm } = useIssmConfirm();
+  const closeLock = useRef(false);
   const [students, setStudents] = useState<ConsolidatedStudent[]>([]);
   const [mentors, setMentors] = useState<MentorOption[]>([]);
   const [search, setSearch] = useState("");
@@ -447,8 +450,20 @@ export function PlacementStudentDataWorkspace() {
   }
 
   function requestCloseForm() {
-    if (JSON.stringify(form) !== JSON.stringify(formBaseline) && !window.confirm("Discard changes?")) return;
-    setFormMode(null);
+    if (JSON.stringify(form) === JSON.stringify(formBaseline)) return true;
+    if (closeLock.current) return false;
+    closeLock.current = true;
+    void confirm({
+      action: "CUSTOM",
+      title: "Discard changes?",
+      message: "You have unsaved changes. If you leave now, those changes will be lost.",
+      confirmLabel: "Discard",
+      destructive: true,
+    }).then((ok) => {
+      closeLock.current = false;
+      if (ok) setFormMode(null);
+    });
+    return false;
   }
 
   async function onSearchExisting() {
@@ -800,7 +815,8 @@ export function PlacementStudentDataWorkspace() {
         <PlacementModal
           title={formMode === "edit" ? "Update Student" : "Add Student Data"}
           size="lg"
-          onClose={requestCloseForm}
+          beforeClose={requestCloseForm}
+          onClose={() => setFormMode(null)}
         >
           {formMode === "add" ? (
             <div className="mb-4 flex flex-wrap gap-2">
@@ -829,7 +845,13 @@ export function PlacementStudentDataWorkspace() {
           ) : null}
           <StudentFields form={form} onChange={setForm} mentors={mentors} preserveMentor={preserveMentor} />
           <PlacementModalFooter>
-            <Button type="button" variant="outline" onClick={requestCloseForm}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (requestCloseForm()) setFormMode(null);
+              }}
+            >
               Cancel
             </Button>
             <Button type="button" disabled={pending} onClick={() => void onSave()}>

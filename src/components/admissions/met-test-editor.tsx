@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -59,6 +60,7 @@ export function AdmissionsMetTestEditor({
   building?: boolean;
 }) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
   const [questions, setQuestions] = useState<AdmissionMetQuestion[]>(
     test.questions.length > 0 ? test.questions : [blankQuestion(0)],
   );
@@ -87,11 +89,18 @@ export function AdmissionsMetTestEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [builderDirty]);
 
-  const confirmLeave = (event: { preventDefault(): void }) => {
+  const confirmLeave = (href: string) => (event: { preventDefault(): void }) => {
     if (!builderDirty) return;
-    if (!window.confirm("Leave this assessment? Unsaved builder changes will be lost.")) {
-      event.preventDefault();
-    }
+    event.preventDefault();
+    void confirm({
+      action: "CUSTOM",
+      title: "Leave this assessment?",
+      message: "Unsaved builder changes will be lost.",
+      confirmLabel: "Leave",
+      destructive: true,
+    }).then((ok) => {
+      if (ok) router.push(href);
+    });
   };
   const hasShortText = questions.some((q) => questionKindOf(q) === "DESCRIPTIVE" || questionKindOf(q) === "SHORT_ANSWER");
   const htmlProblems = test.delivery_mode === "HTML" ? htmlAssessmentPublishErrors(htmlSource) : [];
@@ -143,13 +152,13 @@ export function AdmissionsMetTestEditor({
           <div className="flex flex-wrap gap-2">
             {building ? (
               <Button asChild size="sm" variant="outline">
-                <Link href={detailsHref} onClick={confirmLeave}>
+                <Link href={detailsHref} onClick={confirmLeave(detailsHref)}>
                   Back
                 </Link>
               </Button>
             ) : null}
             <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/assessments?tab=library" onClick={confirmLeave}>
+              <Link href="/admissions/assessments?tab=library" onClick={confirmLeave("/admissions/assessments?tab=library")}>
                 Assessment Library
               </Link>
             </Button>
@@ -321,7 +330,14 @@ export function AdmissionsMetTestEditor({
           <form
             className="mt-3"
             action={async (formData) => {
-              if (!window.confirm("Publish this HTML assessment? It cannot be edited in place after publishing.")) return;
+              const ok = await confirm({
+                action: "UPDATE",
+                title: "Publish this HTML assessment?",
+                message: "Are you sure you want to update this information?",
+                consequence: "It cannot be edited in place after publishing.",
+                confirmLabel: "Publish",
+              });
+              if (!ok) return;
               await run(publishMetTestAction, formData);
             }}
           >
@@ -500,13 +516,15 @@ export function AdmissionsMetTestEditor({
               </form>
               <form
                 action={async (formData) => {
-                  if (
-                    !window.confirm(
-                      "Publish this assessment? Published tests cannot be edited in place. Use New version after publishing.",
-                    )
-                  ) {
-                    return;
-                  }
+                  const ok = await confirm({
+                    action: "UPDATE",
+                    title: "Publish this assessment?",
+                    message: "Are you sure you want to update this information?",
+                    consequence:
+                      "Published tests cannot be edited in place. Use New version after publishing.",
+                    confirmLabel: "Publish",
+                  });
+                  if (!ok) return;
                   await run(publishMetTestAction, formData);
                 }}
               >

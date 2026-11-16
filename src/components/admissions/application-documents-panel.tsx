@@ -2,6 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { AdmissionsEmptyState, AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
@@ -57,6 +58,7 @@ export function ApplicationDocumentsPanel({
   documentRecoveryEnabled?: boolean;
 }) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -316,14 +318,18 @@ export function ApplicationDocumentsPanel({
                     onSubmit={(event) => {
                       event.preventDefault();
                       const form = event.currentTarget;
-                      if (
-                        !window.confirm(
-                          "Remove this document from the application? It will be quarantined and only a Global Super Admin can restore it.",
-                        )
-                      ) {
-                        return;
-                      }
-                      runVerify(new FormData(form), quarantineApplicationDocumentAction);
+                      void (async () => {
+                        const ok = await confirm({
+                          action: "DELETE",
+                          title: "Remove document?",
+                          message: "Are you sure you want to delete this record?",
+                          consequence:
+                            "It will be quarantined and only a Global Super Admin can restore it.",
+                          confirmLabel: "Remove",
+                        });
+                        if (!ok) return;
+                        runVerify(new FormData(form), quarantineApplicationDocumentAction);
+                      })();
                     }}
                   >
                     <input type="hidden" name="applicationId" value={applicationId} />

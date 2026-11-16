@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import {
   QUESTION_IMPORT_HEADERS,
@@ -27,6 +28,7 @@ export function AssessmentQuestionSources({
   canManage: boolean;
   onImport: (questions: AcademicAssessmentQuestion[]) => void;
 }) {
+  const { confirm } = useIssmConfirm();
   const [source, setSource] = useState<Source>("native");
   const [preview, setPreview] = useState<QuestionImportPreview | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -36,12 +38,17 @@ export function AssessmentQuestionSources({
 
   const formsCheck = useMemo(() => (formsUrl.trim() ? validateGoogleFormsUrl(formsUrl) : null), [formsUrl]);
 
-  function warnSourceChange(next: Source) {
+  async function warnSourceChange(next: Source) {
     if (next === source) return;
     if (preview?.questions.length || formsUrl || pdfName) {
-      if (!window.confirm("Changing the question source clears the unsaved import on this step. Continue?")) {
-        return;
-      }
+      const ok = await confirm({
+        action: "CUSTOM",
+        title: "Change question source?",
+        message: "Changing the question source clears the unsaved import on this step. Continue?",
+        confirmLabel: "Continue",
+        destructive: true,
+      });
+      if (!ok) return;
     }
     setSource(next);
     setPreview(null);

@@ -20,7 +20,7 @@
 | Module | Inventory status | Confirm coverage | Toast coverage |
 |--------|------------------|------------------|----------------|
 | Global Super Admin | Partial (workspace greps) | Existing custom dialogs in users/campuses/module-admins — **not fully migrated** | Via protected layout provider |
-| Admissions / Lead CRM / Applications | Partial | Existing `AdmissionsConfirmDialog` reused; **not all Save/Update wired to IssmConfirm** | Via protected layout provider |
+| Admissions / Lead CRM / Applications | Partial | Archive, bulk lead archive, document quarantine, MET publish/leave use `useIssmConfirm`. Most other submits still have no confirm. `AdmissionsConfirmDialog` has no callers. | Via protected layout provider |
 | Academics admin / mapping / houses | Partial | Existing `AcademicConfirmDialog` reused | Via provider |
 | Faculty self-profile | Implemented | IssmConfirm SAVE | Toast after server result |
 | Student self-profile | Implemented | IssmConfirm SAVE | Toast after server result |
@@ -47,9 +47,22 @@ Patterns searched: `AcademicConfirmDialog`, `AdmissionsConfirmDialog`, `window.c
 4. Wired: faculty self-profile Save, student self-profile Save, people Create/Update, sign-out-all-devices
 5. Removed Academics-only toast nesting (single provider)
 
-## Explicitly unimplemented (follow-up)
+## Follow-up from inventory ([Inventory confirm toast mutations](d2db3060-1dbd-4027-8995-24cc8664bc88))
 
-- Migrating every Admissions/Placement/HR/Attendance mutation to `IssmConfirm`
-- Replacing every existing Academic/Admissions confirm instance (intentionally retained to avoid duplicate dialogs)
-- Autosave flows (left unchanged)
+Verified counts (string hits, not unique buttons):
+
+- `type="submit"` under components: ~311 (Admissions ~185, Placement ~76)
+- `window.confirm` call sites before this follow-up: 13 across 10 files
+- `AcademicConfirmDialog` JSX sites: 14 (retained)
+- `AdmissionsConfirmDialog`: exported only — **no runtime consumers** (not “reused”)
+- `useIssmToast`: alias only; call sites still use `useAcademicToast`
+
+`window.confirm` removed from application components. Those flows now use `useIssmConfirm`. Sync modal `beforeClose` handlers open the dialog and return false until the user confirms.
+
+## Explicitly unimplemented
+
+- Migrating every Admissions/Placement/HR/Attendance submit (~300) onto `ConfirmSubmitButton`
+- Replacing the 14 `AcademicConfirmDialog` sites (kept to avoid duplicate dialogs)
+- Rewiring unused `AdmissionsConfirmDialog` or student-journey `StudentConfirmDialog`
+- Autosave / `beforeunload` guards (left unchanged)
 - Full E2E matrix per module against live backends

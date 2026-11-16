@@ -7,6 +7,7 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -75,6 +76,7 @@ export function MarksWorkspaceView({
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
   const basePath = marksBasePathForRole(role);
   const [rows, setRows] = useState(() => toDraftRows(roster));
   const [message, setMessage] = useState<string | null>(null);
@@ -176,14 +178,19 @@ export function MarksWorkspaceView({
     });
   }
 
-  function submit() {
+  async function submit() {
     if (notEvaluatedCount > 0) {
       setError(`${notEvaluatedCount} student(s) still marked Not evaluated.`);
       return;
     }
-    if (!window.confirm("Submit marks? Editing will be blocked until review or correction.")) {
-      return;
-    }
+    const ok = await confirm({
+      action: "UPDATE",
+      title: "Submit marks?",
+      message: "Are you sure you want to update this information?",
+      consequence: "Editing will be blocked until review or correction.",
+      confirmLabel: "Submit",
+    });
+    if (!ok) return;
     run(
       "Submit",
       async () => {

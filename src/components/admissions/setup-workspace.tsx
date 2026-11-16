@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -90,6 +91,7 @@ export function AdmissionsSetupWorkspace({
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
   const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) ?? null;
   const selectedIntake = intakes.find((intake) => intake.id === selectedIntakeId) ?? null;
   const showCycles = section === "all" || section === "cycles";
@@ -168,7 +170,13 @@ export function AdmissionsSetupWorkspace({
     confirmArchive: boolean,
   ) {
     if (confirmArchive && status === "ARCHIVED") {
-      const ok = window.confirm("Archive this record? Archiving cannot be undone from Setup.");
+      const ok = await confirm({
+        action: "DELETE",
+        title: "Archive this record?",
+        message: "Are you sure you want to delete this record?",
+        consequence: "Archiving cannot be undone from Setup.",
+        confirmLabel: "Archive",
+      });
       if (!ok) return;
     }
     const formData = new FormData();

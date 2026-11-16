@@ -20,6 +20,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
   normalizeIssmDataTablePageSize,
@@ -245,6 +246,8 @@ function ManagePlacementModal({
   onClose: () => void;
   onSuccess: (msg: string) => void;
 }) {
+  const { confirm } = useIssmConfirm();
+  const leaveLock = useRef(false);
   const isActionable = row.is_actionable;
   const category = rosterRowCategory(row);
   const isReadOnly = !isActionable;
@@ -333,23 +336,32 @@ function ManagePlacementModal({
   }, [anyPending]);
 
   function unsavedPrompt() {
-    return window.confirm(
-      "This step has unsaved changes. They stay in the form until you save. Continue?",
-    );
+    return confirm({
+      action: "CUSTOM",
+      title: "Unsaved changes",
+      message: "This step has unsaved changes. They stay in the form until you save. Continue?",
+      confirmLabel: "Continue",
+    });
   }
 
-  function tryStep(next: PlacementWorkflowStepId) {
+  async function tryStep(next: PlacementWorkflowStepId) {
     const target = workflow.steps.find((item) => item.id === next);
     if (!target || target.visual === "blocked" || next === step) return;
-    if (dirty && !unsavedPrompt()) return;
+    if (dirty && !(await unsavedPrompt())) return;
     setConfirmDecision(false);
     setStep(next);
   }
 
   function requestLeave() {
     if (anyPending) return false;
-    if (dirty && !unsavedPrompt()) return false;
-    return true;
+    if (!dirty) return true;
+    if (leaveLock.current) return false;
+    leaveLock.current = true;
+    void unsavedPrompt().then((ok) => {
+      leaveLock.current = false;
+      if (ok) onClose();
+    });
+    return false;
   }
 
   async function openOfferLetter(mode: "view" | "download") {

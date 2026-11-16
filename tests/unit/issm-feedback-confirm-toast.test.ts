@@ -59,4 +59,24 @@ describe("ISSM feedback wiring", () => {
     expect(read("src/components/layout/sign-out-button.tsx")).toContain("useIssmConfirm");
     expect(read("src/components/layout/sign-out-button.tsx")).not.toContain("window.confirm");
   });
+
+  it("replaces browser confirms inventoried in mutation workspaces", () => {
+    const files = [
+      "src/components/timetable/manager-workspace.tsx",
+      "src/components/placement/placement-student-data-workspace.tsx",
+      "src/components/placement/offers-joining-simplified-workspace.tsx",
+      "src/components/admissions/setup-workspace.tsx",
+      "src/components/admissions/met-test-editor.tsx",
+      "src/components/admissions/leads-workspace.tsx",
+      "src/components/admissions/application-documents-panel.tsx",
+      "src/components/academic-marks/marks-workspace-view.tsx",
+      "src/components/academic-assessments/assessment-question-sources.tsx",
+      "src/components/academic-assessments/academic-question-builder.tsx",
+    ];
+    for (const file of files) {
+      const source = read(file);
+      expect(source, file).not.toContain("window.confirm");
+      expect(source, file).toContain("useIssmConfirm");
+    }
+  });
 });
