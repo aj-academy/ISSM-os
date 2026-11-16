@@ -30,3 +30,6 @@
 20261115130000_admission_lead_crm_inbound_email_event_types.sql
 # RULES_ISOLATION=DISABLE_NON_TEST before Email Production deploy:
 20261115143000_email_disable_non_test_automation_rules.sql
+# Staff daily mood check-in (PR #353) — additive RLS table + 30d retention purge:
+20261116120000_staff_daily_mood_checkin.sql
+20261116130000_staff_mood_checkin_retention_30d.sql
