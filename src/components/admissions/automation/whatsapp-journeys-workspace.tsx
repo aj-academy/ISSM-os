@@ -96,7 +96,7 @@ function JourneyCard({
       ) : null}
 
       {canManage ? (
-        <form action={saveAction} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <form data-issm-confirm="save" action={saveAction} className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           <input type="hidden" name="journeyKey" value={journey.definition.key} />
           <input type="hidden" name="enabled" value={enabled ? "true" : "false"} />
 
@@ -270,7 +270,7 @@ export function WhatsAppJourneysWorkspace({
         description="Twelve admissions journeys reuse the existing automation engine. All default disabled. Student WhatsApp still requires channel enabled, live kill switch, consent, and an approved Meta template at send time. Counsellor escalations use internal email — never Meta."
       >
         {canManage ? (
-          <form action={ensureAction} className="flex flex-wrap items-center gap-3">
+          <form data-issm-confirm="save" action={ensureAction} className="flex flex-wrap items-center gap-3">
             <Button type="submit" variant="outline" size="sm" disabled={ensurePending}>
               {ensurePending ? "Installing…" : "Install / refresh journey catalog"}
             </Button>

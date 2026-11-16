@@ -168,7 +168,7 @@ export function ApplicationInterviewPanel({
         ) : null}
 
         {canSchedule && panel.canSchedule && panel.rounds.length > 0 ? (
-          <form action={scheduleAction} className="space-y-3 rounded border border-[var(--issm-border)] p-4">
+          <form data-issm-confirm="save" action={scheduleAction} className="space-y-3 rounded border border-[var(--issm-border)] p-4">
             <p className="text-sm font-semibold">Schedule interview</p>
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
@@ -392,7 +392,7 @@ export function ApplicationInterviewPanel({
 
                 {canLifecycle && interview.status === "SCHEDULED" ? (
                   <div className="flex flex-wrap gap-2">
-                    <form
+                    <form data-issm-confirm="save"
                       action={async (formData) => {
                         await refreshOnOk(startInterviewAction, formData);
                       }}
@@ -415,7 +415,7 @@ export function ApplicationInterviewPanel({
                     >
                       Reschedule
                     </Button>
-                    <form
+                    <form data-issm-confirm="save"
                       action={async (formData) => {
                         await refreshOnOk(markInterviewNoShowAction, formData);
                       }}
@@ -431,7 +431,7 @@ export function ApplicationInterviewPanel({
                 ) : null}
 
                 {canLifecycle && isOpen ? (
-                  <form
+                  <form data-issm-confirm="save"
                     className="flex flex-wrap items-end gap-2"
                     action={async (formData) => {
                       await refreshOnOk(cancelInterviewAction, formData);
@@ -455,7 +455,7 @@ export function ApplicationInterviewPanel({
                 ) : null}
 
                 {canLifecycle && rescheduleId === interview.id ? (
-                  <form
+                  <form data-issm-confirm="save"
                     className="grid gap-2 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2"
                     action={async (formData) => {
                       await refreshOnOk(rescheduleInterviewAction, formData);

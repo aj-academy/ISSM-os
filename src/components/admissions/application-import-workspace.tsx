@@ -79,7 +79,7 @@ export function AdmissionsApplicationImportWorkspace({
             You do not have permission to import applications.
           </p>
         ) : (
-          <form
+          <form data-issm-confirm="save"
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();

@@ -691,7 +691,7 @@ function Running({
 
       <ErrorSummary errors={topErrors} errorRef={errorRef} links={errorLinks} />
 
-      <form
+      <form data-issm-confirm="save"
         className="mt-6 space-y-6"
         noValidate
         onSubmit={(event) => {

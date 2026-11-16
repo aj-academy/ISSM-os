@@ -49,7 +49,7 @@ export function AutomationRulesWorkspace({
     <div className="space-y-5">
       {canManage ? (
         <AdmissionsSectionCard title="New rule" description="Trigger an outbound message when a domain event occurs.">
-          <form action={createAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={createAction} className="grid gap-3 md:grid-cols-2">
             <label className="text-sm">
               Name
               <Input name="name" required className="mt-1" />
@@ -157,7 +157,7 @@ export function AutomationRulesWorkspace({
                     tone={rule.enabled ? "success" : "neutral"}
                   />
                   {canManage ? (
-                    <form
+                    <form data-issm-confirm="save"
                       action={async (formData) => {
                         await toggleAutomationRuleAction(formData);
                       }}

@@ -551,7 +551,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
                       </Button>
                     ) : null}
                     {!isCompletedBucket && item.activityType === "FOLLOW_UP" && item.status === "OPEN" ? (
-                      <form action={followupQuickAction}>
+                      <form data-issm-confirm="save" action={followupQuickAction}>
                         <input type="hidden" name="id" value={item.id} />
                         <input type="hidden" name="intent" value="complete" />
                         <Button type="submit" size="sm" disabled={followupQuickPending}>
@@ -562,7 +562,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
                     {!isCompletedBucket &&
                     item.activityType === "TASK" &&
                     (item.status === "OPEN" || item.status === "IN_PROGRESS") ? (
-                      <form action={taskQuickAction}>
+                      <form data-issm-confirm="save" action={taskQuickAction}>
                         <input type="hidden" name="id" value={item.id} />
                         <input type="hidden" name="intent" value="complete" />
                         <Button type="submit" size="sm" disabled={taskQuickPending}>

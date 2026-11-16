@@ -141,7 +141,7 @@ export function ApplicationR1ProgressionPanel({
           </Button>
         ) : null}
         {ui.showWaive ? (
-          <form action={onWaive} className="space-y-2">
+          <form data-issm-confirm="save" action={onWaive} className="space-y-2">
             <label htmlFor="r1-waiver-reason" className="text-xs font-semibold uppercase">
               Reason R1 is not required
             </label>

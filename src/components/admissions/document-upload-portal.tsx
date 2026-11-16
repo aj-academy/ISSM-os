@@ -94,7 +94,7 @@ function DocumentRow({
       ) : null}
 
       {item.canUpload ? (
-        <form
+        <form data-issm-confirm="save"
           className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={async (event) => {
             event.preventDefault();

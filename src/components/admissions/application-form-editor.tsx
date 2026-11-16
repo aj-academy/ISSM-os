@@ -316,7 +316,7 @@ export function AdmissionsApplicationFormEditor({
                   {savePending ? "Saving…" : "Save Draft"}
                 </Button>
                 {form.status === "PUBLISHED" ? (
-                  <form
+                  <form data-issm-confirm="save"
                     action={async (formData) => {
                       await run(unpublishFormAction, formData);
                     }}
@@ -328,7 +328,7 @@ export function AdmissionsApplicationFormEditor({
                     </Button>
                   </form>
                 ) : (
-                  <form
+                  <form data-issm-confirm="save"
                     action={async (formData) => {
                       await run(publishFormAction, formData);
                     }}
@@ -340,7 +340,7 @@ export function AdmissionsApplicationFormEditor({
                     </Button>
                   </form>
                 )}
-                <form
+                <form data-issm-confirm="save"
                   action={async (formData) => {
                     const result = await run(duplicateFormAction, formData);
                     if (result.ok && result.id) {
@@ -356,7 +356,7 @@ export function AdmissionsApplicationFormEditor({
                     Duplicate
                   </Button>
                 </form>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
                     await run(archiveFormAction, formData);
                   }}
@@ -466,7 +466,7 @@ export function AdmissionsApplicationFormEditor({
               </div>
               {canManage ? (
                 <div className="flex flex-wrap gap-2">
-                  <form
+                  <form data-issm-confirm="save"
                     action={async (formData) => {
                       const result = await run(ensurePublicLinkAction, formData);
                       if (result.ok && result.slug) {
@@ -559,7 +559,7 @@ export function AdmissionsApplicationFormEditor({
           description="Draft schema only. Published submissions keep the published version."
           actions={
             canManage ? (
-              <form action={saveQuestionsAction}>
+              <form data-issm-confirm="save" action={saveQuestionsAction}>
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="formId" value={form.id} />
                 <Button type="submit" size="sm" disabled={savePending || !questionsDirty}>

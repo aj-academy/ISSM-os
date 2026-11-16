@@ -94,7 +94,7 @@ export function ApplicationEligibilityPanel({
           </p>
         </div>
         {!review && canReview ? (
-          <form action={startAction}>
+          <form data-issm-confirm="save" action={startAction}>
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <Button type="submit" disabled={startPending}>
@@ -142,7 +142,7 @@ export function ApplicationEligibilityPanel({
                     {result.is_mandatory === false ? " · Optional" : " · Mandatory"}
                   </p>
                   {canReview && review.status === "IN_REVIEW" ? (
-                    <form
+                    <form data-issm-confirm="save"
                       className="mt-2 flex flex-wrap items-end gap-2"
                       action={async (formData) => {
                         await refreshOnOk(updateEligibilityRuleResultAction, formData);
@@ -194,7 +194,7 @@ export function ApplicationEligibilityPanel({
                 <p className="text-sm font-semibold">Finalize decision</p>
                 {(["ELIGIBLE", "CONDITIONALLY_ELIGIBLE", "NOT_ELIGIBLE", "PENDING_INFORMATION"] as const).map(
                   (status) => (
-                    <form
+                    <form data-issm-confirm="save"
                       key={status}
                       className="space-y-2"
                       action={async (formData) => {
@@ -239,7 +239,7 @@ export function ApplicationEligibilityPanel({
             {canReview &&
             review.status !== "IN_REVIEW" &&
             review.status !== "PENDING" ? (
-              <form
+              <form data-issm-confirm="save"
                 action={async (formData) => {
                   await refreshOnOk(reopenEligibilityReviewAction, formData);
                 }}

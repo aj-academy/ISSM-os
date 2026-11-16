@@ -714,7 +714,7 @@ function IntakeRow({
       <td className="px-2 py-3">
         <div className="flex items-center gap-1">
           {retryable ? (
-            <form action={retryAction}>
+            <form data-issm-confirm="save" action={retryAction}>
               <input type="hidden" name="eventId" value={event.id} />
               <Button type="submit" size="sm" variant="outline" disabled={retryPending}>
                 Retry
@@ -843,7 +843,7 @@ function ReceiptDetails({
           </DetailLine>
         </dl>
         {retryable ? (
-          <form action={retryAction} className="mt-3">
+          <form data-issm-confirm="save" action={retryAction} className="mt-3">
             <input type="hidden" name="eventId" value={event.id} />
             <Button type="submit" size="sm" disabled={retryPending}>
               Retry

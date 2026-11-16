@@ -324,7 +324,7 @@ export function AdmissionsCallsWorkspace({
         </div>
       ) : null}
 
-      <form
+      <form data-issm-confirm="save"
         className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3"
         onSubmit={applyFilters}
       >

@@ -263,7 +263,7 @@ function AddPortalConnectionForm({
   }
 
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
+    <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="provider" value={provider} />
       <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[220px]">
         Display name
@@ -315,7 +315,7 @@ function ShikshaTestLeadForm({
       title="Test Lead (mock fixture)"
       description="Processes a documented mock payload. Does not call any live Shiksha endpoint."
     >
-      <form action={action} className="space-y-2">
+      <form data-issm-confirm="save" action={action} className="space-y-2">
         <label className="flex flex-col gap-1 text-xs text-[var(--issm-muted)]">
           Connection
           <select
@@ -418,7 +418,7 @@ function ProgrammeMappingEditor({
             )}
 
             {canConfigure ? (
-              <form action={action} className="flex flex-wrap items-end gap-2">
+              <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id || primaryId} />
                 <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[180px]">
                   External value
@@ -663,7 +663,7 @@ function AcknowledgementsPanel({
           title="Retry acknowledgement"
           description="Admin action — provide the acknowledgement record id to re-queue a FAILED delivery."
         >
-          <form action={action} className="flex flex-wrap items-end gap-2">
+          <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
             <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[260px]">
               Acknowledgement id
               <input

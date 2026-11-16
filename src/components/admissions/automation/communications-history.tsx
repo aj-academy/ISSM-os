@@ -122,7 +122,7 @@ function CommunicationJobRow({
       <div className="flex flex-col items-end gap-1">
         <AdmissionsStatusBadge label={delivery} tone={toneForStatus(job.status)} />
         {showRetry ? (
-          <form action={action}>
+          <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="jobId" value={job.id} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "Retrying…" : "Retry"}

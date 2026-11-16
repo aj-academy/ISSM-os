@@ -148,7 +148,7 @@ export function WhatsAppOpsWorkspace({
       </AdmissionsSectionCard>
 
       <AdmissionsSectionCard title="Filters" description="Institution-scoped WhatsApp jobs only.">
-        <form
+        <form data-issm-confirm="save"
           className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
           onSubmit={(event) => {
             event.preventDefault();
@@ -278,7 +278,7 @@ function KillSwitchForm({ liveEnabled }: { liveEnabled: boolean }) {
     null,
   );
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form data-issm-confirm="save" action={action} className="flex flex-wrap items-center gap-2">
       <Button type="submit" size="sm" variant="outline" disabled={pending || !liveEnabled}>
         {pending ? "Updating…" : liveEnabled ? "Force kill switch OFF" : "Confirm kill switch OFF"}
       </Button>
@@ -318,7 +318,7 @@ function AlertRow({ alert }: { alert: WhatsAppOpsAlertView }) {
           ) : null}
         </div>
         {!alert.acknowledgedAt ? (
-          <form action={action}>
+          <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="alertKey" value={alert.alertKey} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "…" : "Acknowledge"}
@@ -367,7 +367,7 @@ function JobRow({ job }: { job: WhatsAppOpsJobView }) {
       <td className="py-2">
         <div className="flex flex-wrap gap-2">
           {job.retryEligible ? (
-            <form action={retryAction}>
+            <form data-issm-confirm="save" action={retryAction}>
               <input type="hidden" name="jobId" value={job.id} />
               <Button type="submit" size="sm" variant="outline" disabled={retryPending}>
                 {retryPending ? "…" : "Retry"}
@@ -375,7 +375,7 @@ function JobRow({ job }: { job: WhatsAppOpsJobView }) {
             </form>
           ) : null}
           {job.status === "PENDING" ? (
-            <form action={cancelAction}>
+            <form data-issm-confirm="save" action={cancelAction}>
               <input type="hidden" name="jobId" value={job.id} />
               <Button type="submit" size="sm" variant="outline" disabled={cancelPending}>
                 {cancelPending ? "…" : "Cancel"}
@@ -433,7 +433,7 @@ function WebhookRow({ row }: { row: WhatsAppOpsWebhookView }) {
       </td>
       <td className="py-2">
         {row.hasSanitizedEnvelope && ["FAILED", "PROCESSED", "PENDING"].includes(row.process_status) ? (
-          <form action={action}>
+          <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="eventId" value={row.id} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "…" : "Safe replay"}

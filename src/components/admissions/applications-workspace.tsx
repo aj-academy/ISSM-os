@@ -1128,7 +1128,7 @@ export function AdmissionsApplicationsWorkspace({
             )}
 
             {createApplicantOpen ? (
-              <form
+              <form data-issm-confirm="save"
                 action={createApplicantFormAction}
                 className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-4"
               >
@@ -1170,7 +1170,7 @@ export function AdmissionsApplicationsWorkspace({
             ) : null}
 
             {selectedApplicant ? (
-              <form
+              <form data-issm-confirm="save"
                 action={createAppFormAction}
                 className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-4"
               >

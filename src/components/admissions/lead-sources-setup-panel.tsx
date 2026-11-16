@@ -143,7 +143,7 @@ export function AdmissionsLeadSourcesSetupPanel({
                         >
                           Edit
                         </Button>
-                        <form action={statusAction}>
+                        <form data-issm-confirm="delete" action={statusAction}>
                           <input type="hidden" name="id" value={source.id} />
                           <input
                             type="hidden"
@@ -193,7 +193,7 @@ export function AdmissionsLeadSourcesSetupPanel({
           </>
         }
       >
-        <form id="lead-source-form" action={createAction} className="space-y-3">
+        <form data-issm-confirm="save" id="lead-source-form" action={createAction} className="space-y-3">
           <input type="hidden" name="institutionId" value={institutionId} />
           {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
           <AdmissionsField id="name" label="Source name" required>

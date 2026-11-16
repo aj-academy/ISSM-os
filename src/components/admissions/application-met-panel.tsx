@@ -194,7 +194,7 @@ export function ApplicationMetPanel({
             No published MET tests. Publish a test in Applications → MET tests first.
           </p>
         ) : (
-          <form action={onSend} className="grid gap-3 md:grid-cols-2" noValidate>
+          <form data-issm-confirm="save" action={onSend} className="grid gap-3 md:grid-cols-2" noValidate>
             <input type="hidden" name="applicationId" value={applicationId} />
             <AdmissionsField id="met-test" label="MET test" required className="md:col-span-2">
               <select

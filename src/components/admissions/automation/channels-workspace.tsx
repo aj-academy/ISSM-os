@@ -60,7 +60,7 @@ function ChannelForm({
       </div>
       {canManage ? (
         <div className="space-y-4">
-          <form action={configAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={configAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="channel" value={channel.channel} />
             <label className="text-sm">
               Enabled
@@ -121,7 +121,7 @@ function ChannelForm({
             </div>
           </form>
 
-          <form action={secretAction} className="grid gap-3 md:grid-cols-2 border-t pt-4">
+          <form data-issm-confirm="save" action={secretAction} className="grid gap-3 md:grid-cols-2 border-t pt-4">
             <input type="hidden" name="channel" value={channel.channel} />
             {channel.channel === "WHATSAPP" ? (
               <>
@@ -179,7 +179,7 @@ export function AutomationChannelsWorkspace({
     <div className="space-y-5">
       {canManage && channels.length === 0 ? (
         <AdmissionsSectionCard title="Channels" description="Create WhatsApp and Email channel rows.">
-          <form action={ensureAction}>
+          <form data-issm-confirm="save" action={ensureAction}>
             <Button type="submit" disabled={ensurePending}>
               {ensurePending ? "Creating…" : "Initialize channels"}
             </Button>

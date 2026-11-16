@@ -167,7 +167,7 @@ export function ApplicationDocumentsPanel({
         ) : null}
 
         {canRequestDocuments && requestable.length > 0 ? (
-          <form
+          <form data-issm-confirm="save"
             className="rounded-lg border border-[var(--issm-line)] px-3 py-3"
             onSubmit={(event) => {
               event.preventDefault();
@@ -360,7 +360,7 @@ export function ApplicationDocumentsPanel({
                 ) : null}
 
                 {canReplace ? (
-                  <form action={uploadAction} className="mt-3 flex flex-wrap items-end gap-2">
+                  <form data-issm-confirm="save" action={uploadAction} className="mt-3 flex flex-wrap items-end gap-2">
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="applicationId" value={applicationId} />
                     <input type="hidden" name="documentTypeId" value={item.document_type_id} />
@@ -390,7 +390,7 @@ export function ApplicationDocumentsPanel({
                 {canDecide ? (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {canStartReview ? (
-                      <form
+                      <form data-issm-confirm="save"
                         onSubmit={(event) => {
                           event.preventDefault();
                           runVerify(new FormData(event.currentTarget), markDocumentUnderReviewAction);
@@ -405,7 +405,7 @@ export function ApplicationDocumentsPanel({
                         </Button>
                       </form>
                     ) : null}
-                    <form
+                    <form data-issm-confirm="save"
                       onSubmit={(event) => {
                         event.preventDefault();
                         runVerify(new FormData(event.currentTarget), verifyApplicationDocumentAction);
@@ -433,7 +433,7 @@ export function ApplicationDocumentsPanel({
                 ) : null}
 
                 {rejectingId === current?.id ? (
-                  <form
+                  <form data-issm-confirm="save"
                     className="mt-3 space-y-2"
                     onSubmit={(event) => {
                       event.preventDefault();

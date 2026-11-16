@@ -146,7 +146,7 @@ export function ApplicationAssessmentPanel({
               </div>
 
               {canSchedule && panel.canSchedule && !hasScheduled && used < mapping.maximum_attempts ? (
-                <form action={scheduleAction} className="grid gap-2 md:grid-cols-2">
+                <form data-issm-confirm="save" action={scheduleAction} className="grid gap-2 md:grid-cols-2">
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="applicationId" value={applicationId} />
                   <input type="hidden" name="programAssessmentId" value={mapping.id} />
@@ -202,7 +202,7 @@ export function ApplicationAssessmentPanel({
                     </p>
                     {attempt.attempt_status === "SCHEDULED" && canSchedule ? (
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <form
+                        <form data-issm-confirm="save"
                           action={async (formData) => {
                             await refreshOnOk(cancelAssessmentAction, formData);
                           }}
@@ -214,7 +214,7 @@ export function ApplicationAssessmentPanel({
                             Cancel
                           </Button>
                         </form>
-                        <form
+                        <form data-issm-confirm="save"
                           action={async (formData) => {
                             await refreshOnOk(markAssessmentNoShowAction, formData);
                           }}
@@ -231,7 +231,7 @@ export function ApplicationAssessmentPanel({
                     {canEvaluate &&
                     (attempt.attempt_status === "SCHEDULED" ||
                       attempt.attempt_status === "COMPLETED") ? (
-                      <form
+                      <form data-issm-confirm="save"
                         className="mt-2 flex flex-wrap items-end gap-2"
                         action={async (formData) => {
                           await refreshOnOk(recordAssessmentResultAction, formData);

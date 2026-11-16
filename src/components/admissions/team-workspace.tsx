@@ -325,7 +325,7 @@ export function AdmissionsTeamWorkspace({
             description="Invite a new staff member with Add Staff, or they already have an Admissions membership."
           />
         ) : (
-          <form
+          <form data-issm-confirm="save"
             action={assignAction}
             className="grid gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(12rem,0.9fr)_auto] md:items-end"
           >
@@ -626,7 +626,7 @@ export function AdmissionsTeamWorkspace({
           </AdmissionsDialogActions>
         }
       >
-        <form id="add-staff-form" action={inviteAction} className="space-y-3">
+        <form data-issm-confirm="save" id="add-staff-form" action={inviteAction} className="space-y-3">
           <AdmissionsField id="fullName" label="Full name" required>
             <Input id="fullName" name="fullName" required maxLength={80} autoComplete="name" />
           </AdmissionsField>
@@ -846,7 +846,7 @@ function TeamRowMenu({
               >
                 View Details
               </button>
-              <form
+              <form data-issm-confirm="save"
                 action={resetAction}
                 onSubmit={() => setOpen(false)}
                 className="block"
@@ -951,7 +951,7 @@ function ChangeRoleModal({
       }
     >
       {row ? (
-        <form id="change-role-form" action={action} className="space-y-3">
+        <form data-issm-confirm="save" id="change-role-form" action={action} className="space-y-3">
           <input type="hidden" name="id" value={row.id} />
           <AdmissionsField id="change-staff" label="Staff">
             <Input id="change-staff" value={`${row.full_name} · ${row.email}`} readOnly />
@@ -1046,7 +1046,7 @@ function StatusConfirmModal({
         </AdmissionsDialogActions>
       }
     >
-      <form id="status-confirm-form" action={action}>
+      <form data-issm-confirm="save" id="status-confirm-form" action={action}>
         <input type="hidden" name="id" value={row.id} />
         <input type="hidden" name="status" value={status} />
         {result && !result.ok ? (
@@ -1168,7 +1168,7 @@ function RemoveStaffModalBody({
         </AdmissionsDialogActions>
       }
     >
-      <form id="remove-staff-form" action={action} className="space-y-3">
+      <form data-issm-confirm="delete" id="remove-staff-form" action={action} className="space-y-3">
         <input type="hidden" name="id" value={row.id} />
         {needsReassign && reassignTo ? (
           <input type="hidden" name="reassignToUserId" value={reassignTo} />

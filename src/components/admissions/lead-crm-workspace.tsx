@@ -655,7 +655,7 @@ function ActionModal({
         </>
       }
     >
-      <form id={formId} action={action} className="space-y-3">
+      <form data-issm-confirm="save" id={formId} action={action} className="space-y-3">
         {children}
         {result && !result.ok ? (
           <AdmissionsErrorState title="Could not save" description={result.message} />

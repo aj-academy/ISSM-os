@@ -68,7 +68,7 @@ export function ApplicationCounsellorPanel({
       )}
 
       {canManage && !completed ? (
-        <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form data-issm-confirm="save" action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <input type="hidden" name="applicationId" value={applicationId} />
           <input type="hidden" name="institutionId" value={institutionId} />
           <AdmissionsField id="interestLevel" label="Interest level" className="sm:col-span-2">

@@ -224,7 +224,7 @@ export function ApplicationStudentHandoverPanel({
         ) : null}
 
         {showReview ? (
-          <form action={reviewAction} className="space-y-3 rounded border border-amber-700/40 bg-amber-50 p-3">
+          <form data-issm-confirm="delete" action={reviewAction} className="space-y-3 rounded border border-amber-700/40 bg-amber-50 p-3">
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="confirmationId" value={confirmationId!} />
             <p className="text-sm font-semibold text-amber-950">Resolve identity review</p>

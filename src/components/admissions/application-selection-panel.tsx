@@ -160,7 +160,7 @@ export function ApplicationSelectionPanel({
         ) : null}
 
         {canManage ? (
-          <form
+          <form data-issm-confirm="save"
             action={decideAction}
             className="space-y-3 rounded border border-[var(--issm-border)] p-3"
           >

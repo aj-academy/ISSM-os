@@ -281,7 +281,7 @@ export function ApplicationAdmissionPanel({
         ) : null}
 
         {needsUniversityBeforeConfirm ? (
-          <form action={univAction} className="space-y-3 rounded border border-amber-200 bg-amber-50/40 p-3">
+          <form data-issm-confirm="save" action={univAction} className="space-y-3 rounded border border-amber-200 bg-amber-50/40 p-3">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <p className="text-sm font-semibold text-amber-900">Assign awarding university</p>
@@ -329,7 +329,7 @@ export function ApplicationAdmissionPanel({
         ) : null}
 
         {canManage && panel.canConfirm && persistedUniversityId ? (
-          <form action={confirmAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+          <form data-issm-confirm="save" action={confirmAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <p className="text-sm font-semibold">Confirm admission</p>

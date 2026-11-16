@@ -246,7 +246,7 @@ function PermissionChangeForm({
   );
 
   return (
-    <form action={action} className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+    <form data-issm-confirm="save" action={action} className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
       <input type="hidden" name="staffUserId" value={row.userId} />
       <input type="hidden" name="capability" value={capability} />
       <input type="hidden" name="allowed" value={nextAllowed ? "true" : "false"} />

@@ -432,7 +432,7 @@ export function EmailDiagnosticsWorkspace({
             </Button>
           </div>
         ) : (
-          <form action={action} className="space-y-3">
+          <form data-issm-confirm="save" action={action} className="space-y-3">
             <input type="hidden" name="operationKey" value={operationKey} />
             <div>
               <label

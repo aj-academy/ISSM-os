@@ -911,7 +911,7 @@ function VendorFormModal({
       title={mode === "create" ? "Create Vendor" : "Edit Vendor"}
       size="lg"
     >
-      <form
+      <form data-issm-confirm="update"
         className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();

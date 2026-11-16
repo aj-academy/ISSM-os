@@ -249,7 +249,7 @@ export function AdmissionsSetupWorkspace({
                 </>
               }
             >
-              <form id="setup-cycle-form" action={cycleFormAction} className="grid gap-3 sm:grid-cols-2">
+              <form data-issm-confirm="save" id="setup-cycle-form" action={cycleFormAction} className="grid gap-3 sm:grid-cols-2">
                 <input type="hidden" name="institutionId" value={institutionId} />
                 {editingCycle ? <input type="hidden" name="id" value={editingCycle.id} /> : null}
                 <div>
@@ -447,7 +447,7 @@ export function AdmissionsSetupWorkspace({
                     </>
                   }
                 >
-                  <form
+                  <form data-issm-confirm="save"
                     id="setup-intake-form"
                     action={intakeFormAction}
                     className="grid gap-3 sm:grid-cols-2"
@@ -656,7 +656,7 @@ export function AdmissionsSetupWorkspace({
                     </>
                   }
                 >
-                  <form
+                  <form data-issm-confirm="save"
                     id="setup-offering-form"
                     action={offeringFormAction}
                     className="grid gap-3 sm:grid-cols-2"

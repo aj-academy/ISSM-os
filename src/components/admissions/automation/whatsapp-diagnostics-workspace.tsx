@@ -162,7 +162,7 @@ export function WhatsAppDiagnosticsWorkspace({
       </AdmissionsSectionCard>
 
       <AdmissionsSectionCard title="Queue diagnostic" description="Exact allowlisted numbers only. Explicit test consent required.">
-        <form action={action} className="grid max-w-xl gap-3">
+        <form data-issm-confirm="save" action={action} className="grid max-w-xl gap-3">
           <input type="hidden" name="operationKey" value={operationKey} />
           <input type="hidden" name="confirmSend" value={confirmSend ? "true" : "false"} />
           <input

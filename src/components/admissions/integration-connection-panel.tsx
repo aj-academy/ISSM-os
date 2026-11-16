@@ -158,7 +158,7 @@ export function FieldMappingEditor({
     .filter((row) => row.external_field);
 
   return (
-    <form
+    <form data-issm-confirm="save"
       action={action}
       className="space-y-2 rounded border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
     >
@@ -371,7 +371,7 @@ export function IntegrationConnectionPanel({
           ) : null}
 
           {showActivate ? (
-          <form action={configAction} className="flex flex-wrap items-end gap-2">
+          <form data-issm-confirm="save" action={configAction} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="integrationId" value={integration.id} />
             <input
               type="hidden"
@@ -397,7 +397,7 @@ export function IntegrationConnectionPanel({
           ) : null}
 
           {showConnection && provider === "META_LEAD_ADS" ? (
-            <form action={secretAction} className="grid gap-2 md:grid-cols-3">
+            <form data-issm-confirm="save" action={secretAction} className="grid gap-2 md:grid-cols-3">
               <input type="hidden" name="integrationId" value={integration.id} />
               <SecretField
                 name="secret_verify_token"
@@ -426,7 +426,7 @@ export function IntegrationConnectionPanel({
           ) : null}
 
           {showConnection && provider === "GOOGLE_ADS_LEAD_FORMS" ? (
-            <form action={secretAction} className="flex flex-wrap items-end gap-2">
+            <form data-issm-confirm="save" action={secretAction} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <SecretField
                 name="secret_webhook_key"
@@ -445,7 +445,7 @@ export function IntegrationConnectionPanel({
           ) : null}
 
           {showConnection && portalProvider ? (
-            <form action={secretAction} className="flex flex-wrap items-end gap-2">
+            <form data-issm-confirm="save" action={secretAction} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <SecretField
                 name="secret_api_key"
@@ -479,7 +479,7 @@ export function IntegrationConnectionPanel({
                 out of a link, then reads the tab with a service account or access token saved on
                 the server. Nothing is imported until Sync now.
               </p>
-              <form action={configAction} className="flex flex-wrap items-end gap-2">
+              <form data-issm-confirm="save" action={configAction} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id} />
                 <input
                   type="hidden"
@@ -536,7 +536,7 @@ export function IntegrationConnectionPanel({
                   Save sheet
                 </Button>
               </form>
-              <form action={secretAction} className="flex flex-col gap-2">
+              <form data-issm-confirm="save" action={secretAction} className="flex flex-col gap-2">
                 <input type="hidden" name="integrationId" value={integration.id} />
                 <label className="text-xs text-[var(--issm-muted)]">
                   Service account JSON
@@ -554,7 +554,7 @@ export function IntegrationConnectionPanel({
                   </Button>
                 </div>
               </form>
-              <form action={secretAction} className="flex flex-wrap items-end gap-2">
+              <form data-issm-confirm="save" action={secretAction} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id} />
                 <SecretField
                   name="secret_access_token"
@@ -568,7 +568,7 @@ export function IntegrationConnectionPanel({
               </>
               ) : null}
               {showTest ? (
-              <form action={syncAction}>
+              <form data-issm-confirm="save" action={syncAction}>
                 <input type="hidden" name="integrationId" value={integration.id} />
                 <Button type="submit" size="sm" disabled={syncPending}>
                   {syncPending ? "Syncing…" : "Sync now"}
@@ -602,7 +602,7 @@ export function IntegrationConnectionPanel({
           ) : null}
 
           {showConnection && provider === "WEBSITE_API" ? (
-            <form action={keyAction} className="flex flex-wrap items-center gap-2">
+            <form data-issm-confirm="save" action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" disabled={keyPending}>
                 {keyPending ? "Generating…" : "Generate API key"}
@@ -628,7 +628,7 @@ export function IntegrationConnectionPanel({
           {showTest ? (
           <>
           <div className="flex flex-wrap gap-2">
-            <form action={testAction}>
+            <form data-issm-confirm="save" action={testAction}>
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" variant="outline" disabled={testPending}>
                 {testPending ? "Testing…" : "Test Connection"}

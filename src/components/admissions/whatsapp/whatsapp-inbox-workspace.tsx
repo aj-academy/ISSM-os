@@ -436,7 +436,7 @@ export function WhatsAppInboxWorkspace({
                     </Button>
                   ) : null}
                   {thread.canAssign || thread.canReply ? (
-                    <form action={statusAction}>
+                    <form data-issm-confirm="save" action={statusAction}>
                       <input type="hidden" name="conversationId" value={thread.conversation.id} />
                       <input
                         type="hidden"
@@ -471,7 +471,7 @@ export function WhatsAppInboxWorkspace({
             <div className="grid gap-3 border-t border-[var(--issm-line)] p-3 sm:p-4">
               {thread.canAssign ? (
                 <AdmissionsSectionCard title="Assignment" description="Managers can assign or unassign counsellors.">
-                  <form action={assignAction} className="flex flex-wrap items-end gap-2">
+                  <form data-issm-confirm="save" action={assignAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="conversationId" value={thread.conversation.id} />
                     <label className="grid min-w-[180px] flex-1 gap-1 text-sm">
                       <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
@@ -512,7 +512,7 @@ export function WhatsAppInboxWorkspace({
                   title="Link lead"
                   description="Manually attach an unmatched or ambiguous number. Do not guess when multiple students share a mobile."
                 >
-                  <form action={linkAction} className="flex flex-wrap items-end gap-2">
+                  <form data-issm-confirm="save" action={linkAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="conversationId" value={thread.conversation.id} />
                     <label className="grid min-w-[220px] flex-1 gap-1 text-sm">
                       <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
@@ -584,7 +584,7 @@ export function WhatsAppInboxWorkspace({
                   ) : null}
 
                   {composerMode === "session" ? (
-                    <form action={sessionAction} className="grid gap-2">
+                    <form data-issm-confirm="save" action={sessionAction} className="grid gap-2">
                       <input type="hidden" name="conversationId" value={thread.conversation.id} />
                       <input type="hidden" name="operationKey" value={operationKey} />
                       <label className="grid gap-1 text-sm">
@@ -618,7 +618,7 @@ export function WhatsAppInboxWorkspace({
                   ) : null}
 
                   {composerMode === "template" ? (
-                    <form action={templateAction} className="grid gap-2">
+                    <form data-issm-confirm="save" action={templateAction} className="grid gap-2">
                       <input type="hidden" name="conversationId" value={thread.conversation.id} />
                       <input
                         type="hidden"
@@ -687,7 +687,7 @@ export function WhatsAppInboxWorkspace({
                   ) : null}
 
                   {composerMode === "media" ? (
-                    <form action={mediaAction} className="grid gap-2">
+                    <form data-issm-confirm="save" action={mediaAction} className="grid gap-2">
                       <input type="hidden" name="conversationId" value={thread.conversation.id} />
                       <input type="hidden" name="operationKey" value={operationKey} />
                       <label className="grid gap-1 text-sm">

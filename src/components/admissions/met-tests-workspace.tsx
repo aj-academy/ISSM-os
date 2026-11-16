@@ -85,7 +85,7 @@ export function AdmissionsMetTestsWorkspace({
 
       {showCreate && canManage ? (
         <AdmissionsSectionCard title="Create MET test">
-          <form action={createAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={createAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <AdmissionsField id="title" label="Title" required>
               <Input id="title" name="title" required />

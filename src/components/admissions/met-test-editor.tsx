@@ -202,7 +202,7 @@ export function AdmissionsMetTestEditor({
 
       {canManage && test.status === "DRAFT" ? (
         <AdmissionsSectionCard title="Test configuration">
-          <form
+          <form data-issm-confirm="save"
             className="grid gap-3 md:grid-cols-2"
             action={async (formData) => {
               await run(updateMetTestDraftAction, formData);
@@ -286,7 +286,7 @@ export function AdmissionsMetTestEditor({
 
       {test.delivery_mode === "HTML" && canManage && test.status === "DRAFT" ? (
         <AdmissionsSectionCard title="Custom HTML" description={HTML_ASSESSMENT_GUIDE}>
-          <form
+          <form data-issm-confirm="save"
             className="space-y-3"
             action={async (formData) => {
               formData.set("htmlSource", htmlSource);
@@ -379,7 +379,7 @@ export function AdmissionsMetTestEditor({
           title="Published version"
           description="Published assessments stay locked and keep their code. New version creates a separate draft and assigns the next code."
         >
-          <form
+          <form data-issm-confirm="save"
             className="flex flex-wrap items-end gap-2"
             action={async (formData) => {
               const result = await run(duplicateMetTestAction, formData);
@@ -534,7 +534,7 @@ export function AdmissionsMetTestEditor({
                   Publish Assessment
                 </Button>
               </form>
-              <form
+              <form data-issm-confirm="delete"
                 action={async (formData) => {
                   await run(archiveMetTestAction, formData);
                 }}

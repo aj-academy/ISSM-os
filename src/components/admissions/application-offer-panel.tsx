@@ -107,7 +107,7 @@ export function ApplicationOfferPanel({
         ) : null}
 
         {canManage && selected && !activeOffer ? (
-          <form
+          <form data-issm-confirm="save"
             action={createAction}
             className="space-y-3 rounded border border-[var(--issm-border)] p-3"
           >
@@ -271,7 +271,7 @@ function OfferLifecycleForms({
 
       {offer.status === "DRAFT" ? (
         <>
-          <form action={updateAction} className="space-y-3">
+          <form data-issm-confirm="save" action={updateAction} className="space-y-3">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="id" value={offer.id} />
@@ -307,7 +307,7 @@ function OfferLifecycleForms({
               {updatePending ? "Saving…" : "Update draft"}
             </Button>
           </form>
-          <form action={issueAction}>
+          <form data-issm-confirm="save" action={issueAction}>
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="id" value={offer.id} />
@@ -320,7 +320,7 @@ function OfferLifecycleForms({
 
       {offer.status === "ISSUED" ? (
         <div className="flex flex-wrap gap-3">
-          <form action={acceptAction} className="space-y-2">
+          <form data-issm-confirm="save" action={acceptAction} className="space-y-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="id" value={offer.id} />
@@ -335,7 +335,7 @@ function OfferLifecycleForms({
               {acceptPending ? "Accepting…" : "Accept offer"}
             </Button>
           </form>
-          <form action={declineAction} className="space-y-2">
+          <form data-issm-confirm="save" action={declineAction} className="space-y-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="id" value={offer.id} />
@@ -351,7 +351,7 @@ function OfferLifecycleForms({
               {declinePending ? "Declining…" : "Decline offer"}
             </Button>
           </form>
-          <form action={withdrawAction} className="space-y-2">
+          <form data-issm-confirm="save" action={withdrawAction} className="space-y-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="id" value={offer.id} />
@@ -394,7 +394,7 @@ function ReissueForm({
   );
 
   return (
-    <form action={action} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+    <form data-issm-confirm="save" action={action} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
       <input type="hidden" name="institutionId" value={institutionId} />
       <input type="hidden" name="applicationId" value={applicationId} />
       <input type="hidden" name="id" value={offer.id} />

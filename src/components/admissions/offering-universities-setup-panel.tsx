@@ -72,7 +72,7 @@ export function OfferingUniversitiesSetupPanel({
           </p>
         ) : (
           <>
-            <form action={action} className="grid gap-3 md:grid-cols-3">
+            <form data-issm-confirm="save" action={action} className="grid gap-3 md:grid-cols-3">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input
                 type="hidden"
@@ -147,7 +147,7 @@ export function OfferingUniversitiesSetupPanel({
                         {row.seat_capacity ?? "unlimited"}
                       </p>
                     </div>
-                    <form action={action} className="flex items-center gap-2">
+                    <form data-issm-confirm="save" action={action} className="flex items-center gap-2">
                       <input type="hidden" name="institutionId" value={institutionId} />
                       <input
                         type="hidden"

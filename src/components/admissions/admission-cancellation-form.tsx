@@ -47,7 +47,7 @@ export function AdmissionCancellationForm({
   );
 
   return (
-    <form
+    <form data-issm-confirm="save"
       action={cancelAction}
       className={
         compact

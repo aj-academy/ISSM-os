@@ -202,7 +202,7 @@ function LeadAssignDialogBody({
         </>
       }
     >
-      <form id="lead-assign-form" action={action} className="space-y-4">
+      <form data-issm-confirm="save" id="lead-assign-form" action={action} className="space-y-4">
         {target.mode === "single" && isReassign ? (
           <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-sm">
             <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">

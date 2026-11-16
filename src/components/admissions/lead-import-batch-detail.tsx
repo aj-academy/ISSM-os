@@ -447,7 +447,7 @@ export function AdmissionsLeadImportBatchDetail({
               {exportPending ? "Exporting…" : `Download Duplicate Rows (${duplicateRows.length})`}
             </Button>
             {canManageLeadOps && batch.status === "PREVIEWED" && needsReviewRows.length > 0 ? (
-              <form action={discardAction}>
+              <form data-issm-confirm="save" action={discardAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" variant="outline" disabled={discardPending}>
                   {discardPending
@@ -457,7 +457,7 @@ export function AdmissionsLeadImportBatchDetail({
               </form>
             ) : null}
             {canManageLeadOps && batch.status === "PREVIEWED" ? (
-              <form action={confirmAction}>
+              <form data-issm-confirm="save" action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending || !canConfirm}>
                   {confirmPending
@@ -469,7 +469,7 @@ export function AdmissionsLeadImportBatchDetail({
               </form>
             ) : null}
             {canManageLeadOps && batch.status === "IMPORTING" ? (
-              <form action={continueAction}>
+              <form data-issm-confirm="save" action={continueAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={continuePending}>
                   {continuePending ? "Importing…" : "Continue import"}
@@ -479,7 +479,7 @@ export function AdmissionsLeadImportBatchDetail({
             {canManageLeadOps &&
             batch.status === "FAILED" &&
             batch.failure_message === "STALE_IMPORTING" ? (
-              <form action={resumeAction}>
+              <form data-issm-confirm="save" action={resumeAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={resumePending}>
                   {resumePending ? "Resuming…" : "Resume stale import"}

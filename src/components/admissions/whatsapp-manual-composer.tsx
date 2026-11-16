@@ -91,7 +91,7 @@ export function WhatsAppManualComposer({
           </p>
         </div>
 
-        <form
+        <form data-issm-confirm="save"
           key={consentStatus ?? "none"}
           action={consentAction}
           className="flex flex-wrap items-end gap-2"
@@ -128,7 +128,7 @@ export function WhatsAppManualComposer({
           ) : null}
         </form>
 
-        <form action={sendAction} className="grid gap-3">
+        <form data-issm-confirm="save" action={sendAction} className="grid gap-3">
           <input type="hidden" name="channel" value="WHATSAPP" />
           <input type="hidden" name="recipientType" value="LEAD" />
           <input type="hidden" name="leadId" value={leadId} />

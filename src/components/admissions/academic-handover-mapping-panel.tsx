@@ -54,7 +54,7 @@ function MappingForm({
   );
 
   return (
-    <form action={action} className="grid gap-3 md:grid-cols-2">
+    <form data-issm-confirm="save" action={action} className="grid gap-3 md:grid-cols-2">
       <input type="hidden" name="institutionId" value={institutionId} />
       <input type="hidden" name="admissionProgramOfferingId" value={selectedOfferingId} />
       <input type="hidden" name="awardingUniversityId" value={awardingUniversityId} />

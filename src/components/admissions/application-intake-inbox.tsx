@@ -91,7 +91,7 @@ function InboxRow({
       <td>
         {canManage ? (
           <div className="space-y-1">
-            <form action={action} className="flex flex-wrap items-center gap-2">
+            <form data-issm-confirm="save" action={action} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="receiptId" value={item.id} />
               <select
                 name="offeringId"

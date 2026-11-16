@@ -180,7 +180,7 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
       </td>
       <td className="py-2">
         {canRetry ? (
-          <form action={action}>
+          <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="jobId" value={job.id} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "…" : "Retry"}
