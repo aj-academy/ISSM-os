@@ -38,6 +38,7 @@ import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
 } from "@/lib/super-admin/user-categories";
+import { applyExcludeSyntheticEmails } from "@/lib/identity/data-class";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
@@ -676,6 +677,7 @@ type UsersDirectoryQuery = PromiseLike<{
   eq: (column: string, value: string) => UsersDirectoryQuery;
   in: (column: string, values: string[]) => UsersDirectoryQuery;
   or: (filters: string) => UsersDirectoryQuery;
+  not: (column: string, operator: string, value: string) => UsersDirectoryQuery;
   order: (column: string, options: { ascending: boolean }) => UsersDirectoryQuery;
   range: (
     from: number,
@@ -724,6 +726,8 @@ function applyDirectoryScope(
   },
 ): UsersDirectoryQuery {
   let next = query.eq("institution_id", input.institutionId);
+  // Institutional GSA directory excludes synthetic developer identities.
+  next = applyExcludeSyntheticEmails(next);
   if (input.ids) next = next.in("id", [...input.ids]);
   if (input.status && input.status !== "ALL") next = next.eq("status", input.status);
   if (input.searchOr) next = next.or(input.searchOr);

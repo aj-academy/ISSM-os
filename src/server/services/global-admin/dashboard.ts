@@ -10,6 +10,7 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
+import { applyExcludeSyntheticEmails } from "@/lib/identity/data-class";
 import { combineOperationalStatuses, mergeOperationalUserIds } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -128,21 +129,27 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   if (!populationIds) {
     const [total, active, inactive] = await Promise.all([
       countHead(() =>
-        supabase.from("users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
+        applyExcludeSyntheticEmails(
+          supabase.from("users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
+        ),
       ),
       countHead(() =>
-        supabase
-          .from("users")
-          .select("id", { count: "exact", head: true })
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE"),
+        applyExcludeSyntheticEmails(
+          supabase
+            .from("users")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", institutionId)
+            .eq("status", "ACTIVE"),
+        ),
       ),
       countHead(() =>
-        supabase
-          .from("users")
-          .select("id", { count: "exact", head: true })
-          .eq("institution_id", institutionId)
-          .in("status", ["INACTIVE", "SUSPENDED"]),
+        applyExcludeSyntheticEmails(
+          supabase
+            .from("users")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", institutionId)
+            .in("status", ["INACTIVE", "SUSPENDED"]),
+        ),
       ),
     ]);
     totalUsers = total;
@@ -152,11 +159,13 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     const ids = [...populationIds];
     for (let index = 0; index < ids.length; index += 100) {
       const chunk = ids.slice(index, index + 100);
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, status")
-        .eq("institution_id", institutionId)
-        .in("id", chunk);
+      const { data, error } = await applyExcludeSyntheticEmails(
+        supabase
+          .from("users")
+          .select("id, status")
+          .eq("institution_id", institutionId)
+          .in("id", chunk),
+      );
       if (error) {
         logger.error("Dashboard campus user status failed", { code: error.code });
         throw new AppError("INTERNAL_ERROR");
