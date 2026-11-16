@@ -62,7 +62,9 @@ export function DailyMoodCheckinDialog() {
         const result = await getStaffMoodTodayStatusAction();
         if (cancelled || !result.ok || !result.today) return;
         const today = result.today;
-        if (!today.eligible || !today.shouldPrompt || today.status !== "READY") return;
+        if (!today.enabled || !today.eligible || !today.shouldPrompt || today.status !== "READY") {
+          return;
+        }
 
         if (readSessionFlag(moodCheckinSessionKey(today.userId, today.checkinDate))) return;
 

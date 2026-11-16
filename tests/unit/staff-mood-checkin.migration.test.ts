@@ -63,8 +63,30 @@ describe("staff daily mood check-in migration", () => {
     );
   });
 
+  it("requires authenticated super-admin caller and scopes aggregates to caller institution", () => {
+    expect(migration).toContain("if auth.uid() is null or not public.is_super_admin() then");
+    expect(migration).toContain("v_institution := public.current_app_user_institution_id()");
+    expect(migration).toContain("where c.institution_id = v_institution");
+    expect(migration).toContain(
+      "grant execute on function public.staff_mood_checkin_institution_summary(date, date)",
+    );
+    expect(migration).toContain(
+      "revoke all on function public.staff_mood_checkin_institution_summary(date, date)",
+    );
+  });
+
   it("is not production-allowlisted", () => {
     expect(allowlist).not.toContain("20261116120000_staff_daily_mood_checkin.sql");
     expect(migration).toMatch(/Do NOT apply to Production without explicit approval/i);
+  });
+
+  it("is additive and does not alter auth users or other module tables", () => {
+    expect(migration).toContain("create table if not exists public.staff_mood_checkins");
+    expect(migration).not.toMatch(/alter table public\.users/i);
+    expect(migration).not.toMatch(/drop table/i);
+    expect(migration).not.toMatch(/truncate /i);
+    expect(migration).not.toMatch(/admissions_/i);
+    expect(migration).not.toMatch(/whatsapp/i);
+    expect(migration).not.toMatch(/email\.events/i);
   });
 });

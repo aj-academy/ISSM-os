@@ -7,6 +7,7 @@ import {
   staffMoodCivilToday,
   staffMoodOptionFor,
 } from "@/lib/wellbeing/mood-checkin";
+import { isStaffMoodCheckinEnabled } from "@/lib/wellbeing/staff-mood-feature";
 
 describe("staff mood check-in helpers", () => {
   it("exposes five accessible mood options", () => {
@@ -48,5 +49,13 @@ describe("staff mood check-in helpers", () => {
     expect(moodCheckinSessionKey("user-1", "2026-11-16")).toBe(
       "issm-staff-mood-checkin:user-1:2026-11-16",
     );
+  });
+
+  it("keeps the master feature flag OFF by default", () => {
+    expect(isStaffMoodCheckinEnabled(undefined)).toBe(false);
+    expect(isStaffMoodCheckinEnabled("")).toBe(false);
+    expect(isStaffMoodCheckinEnabled("false")).toBe(false);
+    expect(isStaffMoodCheckinEnabled("true")).toBe(true);
+    expect(isStaffMoodCheckinEnabled("1")).toBe(true);
   });
 });

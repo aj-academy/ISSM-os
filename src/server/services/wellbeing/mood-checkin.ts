@@ -11,6 +11,7 @@ import {
   type StaffMoodResponseStatus,
   type StaffMoodScore,
 } from "@/lib/wellbeing/mood-checkin";
+import { isStaffMoodCheckinEnabled } from "@/lib/wellbeing/staff-mood-feature";
 import {
   requireActiveUser,
   requireGlobalSuperAdmin,
@@ -25,6 +26,7 @@ export type StaffMoodSchemaStatus = "READY" | "SCHEMA_NOT_APPLIED" | "ERROR";
 export type StaffMoodTodayStatus = {
   status: StaffMoodSchemaStatus;
   eligible: boolean;
+  enabled: boolean;
   shouldPrompt: boolean;
   checkinDate: string;
   timeZone: string;
@@ -78,11 +80,27 @@ export async function getStaffMoodTodayStatus(): Promise<StaffMoodTodayStatus> {
   const session = await requireActiveUser();
   const { timeZone, checkinDate } = await resolveCivilContext(session);
   const eligible = isStaffMoodCheckinEligible(session.roles, session.moduleRoles);
+  const enabled = isStaffMoodCheckinEnabled();
+
+  if (!enabled) {
+    return {
+      status: "READY",
+      eligible,
+      enabled: false,
+      shouldPrompt: false,
+      checkinDate,
+      timeZone,
+      userId: session.user.id,
+      existingStatus: null,
+      message: "Staff mood check-in is disabled.",
+    };
+  }
 
   if (!eligible) {
     return {
       status: "READY",
       eligible: false,
+      enabled: true,
       shouldPrompt: false,
       checkinDate,
       timeZone,
@@ -105,6 +123,7 @@ export async function getStaffMoodTodayStatus(): Promise<StaffMoodTodayStatus> {
       return {
         status: "SCHEMA_NOT_APPLIED",
         eligible: true,
+        enabled: true,
         shouldPrompt: false,
         checkinDate,
         timeZone,
@@ -117,6 +136,7 @@ export async function getStaffMoodTodayStatus(): Promise<StaffMoodTodayStatus> {
     return {
       status: "ERROR",
       eligible: true,
+      enabled: true,
       shouldPrompt: false,
       checkinDate,
       timeZone,
@@ -134,6 +154,7 @@ export async function getStaffMoodTodayStatus(): Promise<StaffMoodTodayStatus> {
   return {
     status: "READY",
     eligible: true,
+    enabled: true,
     shouldPrompt: existingStatus == null,
     checkinDate,
     timeZone,
@@ -146,6 +167,9 @@ export async function submitStaffMoodCheckin(input: {
   moodScore: number;
   comment?: string | null;
 }): Promise<{ ok: true; checkinDate: string } | { ok: false; message: string; code?: string }> {
+  if (!isStaffMoodCheckinEnabled()) {
+    return { ok: false, message: "Staff mood check-in is disabled.", code: "DISABLED" };
+  }
   const session = await requireActiveUser();
   if (!isStaffMoodCheckinEligible(session.roles, session.moduleRoles)) {
     return { ok: false, message: "Daily check-in is available to staff only.", code: "FORBIDDEN" };
@@ -198,6 +222,9 @@ export async function submitStaffMoodCheckin(input: {
 export async function skipStaffMoodCheckin(): Promise<
   { ok: true; checkinDate: string } | { ok: false; message: string; code?: string }
 > {
+  if (!isStaffMoodCheckinEnabled()) {
+    return { ok: false, message: "Staff mood check-in is disabled.", code: "DISABLED" };
+  }
   const session = await requireActiveUser();
   if (!isStaffMoodCheckinEligible(session.roles, session.moduleRoles)) {
     return { ok: false, message: "Daily check-in is available to staff only.", code: "FORBIDDEN" };
@@ -241,6 +268,9 @@ export async function listOwnStaffMoodHistory(): Promise<{
   timeZone: string;
   message?: string;
 }> {
+  if (!isStaffMoodCheckinEnabled()) {
+    throw new AppError("FORBIDDEN", "Staff mood check-in is disabled.");
+  }
   const session = await requireActiveUser();
   const { timeZone } = await resolveCivilContext(session);
 
@@ -305,6 +335,18 @@ export async function listStaffMoodInstitutionSummary(input?: {
 }> {
   const session = await requireGlobalSuperAdmin();
   const { timeZone, checkinDate } = await resolveCivilContext(session);
+  if (!isStaffMoodCheckinEnabled()) {
+    return {
+      status: "READY",
+      days: [],
+      timeZone,
+      fromDate: input?.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(input.fromDate)
+        ? input.fromDate
+        : addCivilDays(checkinDate, -13),
+      toDate: input?.toDate && /^\d{4}-\d{2}-\d{2}$/.test(input.toDate) ? input.toDate : checkinDate,
+      message: "Staff mood check-in is disabled until authorized activation.",
+    };
+  }
   const toDate = input?.toDate && /^\d{4}-\d{2}-\d{2}$/.test(input.toDate) ? input.toDate : checkinDate;
   const fromDate =
     input?.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(input.fromDate)

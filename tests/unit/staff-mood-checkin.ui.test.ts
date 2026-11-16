@@ -12,9 +12,11 @@ const HISTORY_PAGE = "src/app/(protected)/account/wellbeing/page.tsx";
 const DASHBOARD_PAGE = "src/app/(protected)/super-admin/staff-wellbeing/page.tsx";
 
 describe("staff mood check-in UI wiring", () => {
-  it("mounts a non-blocking dialog from the protected layout", () => {
+  it("mounts a non-blocking dialog from the protected layout only when enabled", () => {
     const layout = read(LAYOUT);
     expect(layout).toContain("DailyMoodCheckinDialog");
+    expect(layout).toContain("isStaffMoodCheckinEnabled");
+    expect(layout).toContain("moodCheckinEnabled ? <DailyMoodCheckinDialog /> : null");
     expect(layout).toContain("{children}");
   });
 
