@@ -417,6 +417,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/email-center",
+      label: "Email Center",
+      key: "email-center",
+      icon: "Mail",
+      group: "Operations",
+    },
+    showAutomation,
+  );
+  push(
+    links,
+    {
       href: "/admissions/reports",
       label: "Reports",
       key: "reports",
