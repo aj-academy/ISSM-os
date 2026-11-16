@@ -60,6 +60,10 @@ export function isRealDataClass(input: {
   return resolveDataClass(input) === "REAL";
 }
 
+export function sameDataClass(actor: DataClass, record: DataClass): boolean {
+  return actor === record;
+}
+
 /**
  * Apply a PostgREST exclusion for known @issm.test fixture mailboxes.
  * Exclusion-only — never used to grant elevated access.
