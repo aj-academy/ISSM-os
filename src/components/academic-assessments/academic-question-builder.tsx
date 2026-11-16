@@ -303,7 +303,7 @@ export function AcademicQuestionBuilder({
             >
               Add question
             </Button>
-            <form action={saveAction}>
+            <form data-issm-confirm="save" action={saveAction}>
               <input type="hidden" name="assessmentId" value={assessmentId} />
               <Button type="submit" size="compact" disabled={savePending}>
                 {savePending ? "Saving…" : "Save questions"}

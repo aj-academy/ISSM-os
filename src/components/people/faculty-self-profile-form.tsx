@@ -49,7 +49,7 @@ export function FacultySelfProfileForm({
   );
 
   return (
-    <form
+    <form data-issm-confirm="update"
       ref={formRef}
       action={action}
       className="space-y-3 rounded-md border border-[var(--issm-line)] p-3"

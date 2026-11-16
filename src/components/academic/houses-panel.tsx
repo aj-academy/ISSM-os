@@ -183,7 +183,7 @@ function HouseFormDialog({
         </>
       }
     >
-      <form id="house-form" action={formAction} className="grid gap-3 sm:grid-cols-2">
+      <form data-issm-confirm="save" id="house-form" action={formAction} className="grid gap-3 sm:grid-cols-2">
         {house ? <input type="hidden" name="houseId" value={house.id} /> : null}
         {house ? <input type="hidden" name="status" value={house.status} /> : null}
         <p className="sm:col-span-2 text-[13px] text-[var(--issm-muted)]">Campus {campusName}</p>

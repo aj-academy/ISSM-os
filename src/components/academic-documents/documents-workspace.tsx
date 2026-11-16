@@ -366,7 +366,7 @@ export function DocumentsWorkspace(
             setUploadMessage(null);
           }}
         >
-          <form
+          <form data-issm-confirm="save"
             className="space-y-2 text-[13px]"
             action={(formData) => {
               startTransition(async () => {

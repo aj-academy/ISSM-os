@@ -748,7 +748,7 @@ function MasterFormDialog({
         </>
       }
     >
-      <form id="master-form" action={formAction} className="space-y-4">
+      <form data-issm-confirm="save" id="master-form" action={formAction} className="space-y-4">
         {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
         {tab === "sections" ? (
           <p className="text-[13px] text-[var(--issm-muted)]">

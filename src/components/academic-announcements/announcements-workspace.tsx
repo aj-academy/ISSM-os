@@ -61,7 +61,7 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
       </div>
 
       {data.composeEnabled ? (
-        <form
+        <form data-issm-confirm="save"
           className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3 text-[13px]"
           action={(formData) => {
             formData.set("role", data.role);

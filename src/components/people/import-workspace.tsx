@@ -135,7 +135,7 @@ export function ImportWorkspace({
             <li>Review valid, invalid, and conflict rows</li>
             <li>Confirm import — only valid rows are created</li>
           </ol>
-          <form action={previewAction} className="space-y-4">
+          <form data-issm-confirm="save" action={previewAction} className="space-y-4">
             <input type="hidden" name="type" value={type} />
             <input
               type="file"
@@ -183,7 +183,7 @@ export function ImportWorkspace({
 
             <div className="flex flex-wrap gap-2">
               {currentJob.status !== "COMPLETED" ? (
-                <form action={confirmAction}>
+                <form data-issm-confirm="save" action={confirmAction}>
                   <input type="hidden" name="jobId" value={currentJob.id} />
                   <input type="hidden" name="type" value={type} />
                   <Button type="submit" size="compact" disabled={confirmPending || currentJob.valid_rows === 0 && currentJob.status === "PREVIEWED"}>

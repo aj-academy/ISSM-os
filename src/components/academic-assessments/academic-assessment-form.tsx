@@ -262,7 +262,7 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
   const submitDisabled = !wired || pending;
 
   return (
-    <form
+    <form data-issm-confirm="save"
       onSubmit={handleSubmit}
       noValidate
       data-wiring-state={wired ? "wired" : "unwired"}

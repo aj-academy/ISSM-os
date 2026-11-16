@@ -33,7 +33,7 @@ export function StudentSelfProfileForm({
   );
 
   return (
-    <form action={action} className="space-y-3 rounded-md border border-[var(--issm-line)] p-3">
+    <form data-issm-confirm="update" action={action} className="space-y-3 rounded-md border border-[var(--issm-line)] p-3">
       <p className="text-[13px] font-semibold text-[var(--issm-ink)]">Complete your contact details</p>
       <p className="text-[12px] text-[var(--issm-muted)]">
         Programme, semester, and section are managed by Academics Admin. Update your mobile number

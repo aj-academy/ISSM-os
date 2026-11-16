@@ -52,7 +52,7 @@ function ActionForm({
     null,
   );
   return (
-    <form action={formAction} className="issm-stack">
+    <form data-issm-confirm="save" action={formAction} className="issm-stack">
       {Object.entries(hidden).map(([name, value]) => (
         <input key={name} type="hidden" name={name} value={value} />
       ))}

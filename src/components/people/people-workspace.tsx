@@ -533,7 +533,7 @@ function PeopleFormDialog({
         </>
       }
     >
-      <form id="people-form" action={formAction} className="space-y-4">
+      <form data-issm-confirm="save" id="people-form" action={formAction} className="space-y-4">
         {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
         {kind === "students" ? (
           <StudentForm defaults={studentDefaults(editing)} result={result} pending={pending} hideSubmit />
@@ -629,7 +629,7 @@ function StatusButton({
   const label = nextStatus === "INACTIVE" ? "Deactivate" : "Reactivate";
 
   return (
-    <form action={formAction} className="inline">
+    <form data-issm-confirm="delete" action={formAction} className="inline">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={nextStatus} />
       <AcademicIconAction
