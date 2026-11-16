@@ -26,7 +26,10 @@ describe("admissions leads UI contracts", () => {
     expect(newLeadModal).toContain("Open Existing Lead");
     expect(newLeadModal).toContain("Create Lead");
     expect(newLeadModal).toContain("Possible existing lead");
+    expect(newLeadModal).toContain('name="alternateMobile"');
+    expect(newLeadModal).toContain("Alternate mobile");
     expect(newLeadModal).toContain("router.push(`/admissions/leads/${result.id}`)");
+    expect(leadsService).toContain("if (data.alternateMobile) patch.alternate_mobile = data.alternateMobile");
     expect(workspace).toContain("My Leads");
     expect(workspace).toContain("Overdue");
     expect(workspace).toContain("Unassigned");
