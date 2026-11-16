@@ -1,5 +1,10 @@
 import "server-only";
 
+import {
+  isUniqueViolation,
+  staffOpsAlertCivilDay,
+  staffVendorAckBacklogAlertKey,
+} from "@/lib/admissions/communications/staff-ops-alert-dedupe";
 import { plainTextBodyToEmailHtml } from "@/lib/email/institution-email-layout";
 import { filterDeliverableOutboundRecipients } from "@/lib/email/outbound-recipient-policy";
 import { prepareInstitutionEmail } from "@/lib/email/prepare-institution-email";
@@ -209,6 +214,52 @@ export async function notifyStaffCriticalIntakeFailure(input: {
   return { sent };
 }
 
+/**
+ * Claim one send slot for this institution + IST civil day.
+ * SMTP does not honor Idempotency-Key, so the intake cron would otherwise
+ * re-mail Admissions Manager/Admin on every pass while FAILED acks remain.
+ * Reuses admission_whatsapp_ops_alerts unique (institution_id, alert_key) as a
+ * durable ledger (STAFF_EMAIL:* keys are filtered out of WhatsApp ops UI).
+ */
+async function claimVendorAckBacklogAlertDay(input: {
+  institutionId: string;
+  failedCount: number;
+  stuckProcessingCount: number;
+  stuckReceiptCount: number;
+  civilDay: string;
+}): Promise<boolean> {
+  const service = createServiceRoleClient();
+  const alertKey = staffVendorAckBacklogAlertKey(input.institutionId, input.civilDay);
+  const summary = [
+    `Failed=${input.failedCount}`,
+    `StuckProcessing=${input.stuckProcessingCount}`,
+    `StuckReceipts=${input.stuckReceiptCount}`,
+    `Day=${input.civilDay}`,
+  ]
+    .join("; ")
+    .slice(0, 500);
+  const { error } = await service.from("admission_whatsapp_ops_alerts").insert({
+    institution_id: input.institutionId,
+    alert_key: alertKey,
+    severity: "WARNING",
+    title: "Vendor ack backlog email claimed",
+    summary,
+    metric_value: input.failedCount + input.stuckProcessingCount + input.stuckReceiptCount,
+    last_seen_at: new Date().toISOString(),
+  });
+  if (!error) return true;
+  if (isUniqueViolation(error)) {
+    logger.info("Vendor ack backlog staff alert already claimed for civil day", {
+      civilDay: input.civilDay,
+    });
+    return false;
+  }
+  logger.warn("Vendor ack backlog alert claim failed; skipping send to avoid SMTP spam", {
+    code: error.code,
+  });
+  return false;
+}
+
 export async function notifyStaffVendorAckBacklog(input: {
   institutionId: string;
   failedCount: number;
@@ -217,11 +268,14 @@ export async function notifyStaffVendorAckBacklog(input: {
 }): Promise<{ sent: number }> {
   const total = input.failedCount + input.stuckProcessingCount + input.stuckReceiptCount;
   if (total <= 0) return { sent: 0 };
+  const civilDay = staffOpsAlertCivilDay();
+  const claimed = await claimVendorAckBacklogAlertDay({ ...input, civilDay });
+  if (!claimed) return { sent: 0 };
+
   const recipients = await resolveOpsRecipients(input.institutionId);
   if (recipients.length === 0) return { sent: 0 };
   const provider = createEmailProvider();
-  const day = new Date().toISOString().slice(0, 10);
-  const idempotencyKey = `${ALERT_MARKER}:vendor-ack-backlog:${input.institutionId}:${day}`;
+  const idempotencyKey = `${ALERT_MARKER}:vendor-ack-backlog:${input.institutionId}:${civilDay}`;
   const subject = "Vendor acknowledgement backlog requires attention";
   const text = maskSupportCopy([
     "Vendor acknowledgement / receipt backlog summary:",
