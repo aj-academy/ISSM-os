@@ -365,7 +365,7 @@ export function FinalSelectionWorkspace({
           <div className="flex flex-wrap items-center gap-3">
             <PlacementFinalSelectionStatusBadge status={header.status} />
             {header.status === "DRAFT" ? (
-              <form action={transitionAction}>
+              <form data-issm-confirm="save" action={transitionAction}>
                 <input type="hidden" name="driveId" value={driveId} />
                 <input type="hidden" name="id" value={header.id} />
                 <input type="hidden" name="expectedStatus" value="DRAFT" />
@@ -734,7 +734,7 @@ export function FinalSelectionWorkspace({
           size="sm"
           onClose={() => setModal(null)}
         >
-          <form action={deleteAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={deleteAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="resultId" value={modal.resultId} />
             {deleteResult && !deleteResult.ok ? (
@@ -806,7 +806,7 @@ function ResultModal({
       size="md"
       onClose={onClose}
     >
-      <form action={action} className="space-y-4 px-5 pb-5">
+      <form data-issm-confirm="save" action={action} className="space-y-4 px-5 pb-5">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="finalSelectionId" value={finalSelectionId} />
         <input type="hidden" name="studentId" value={studentId} />
@@ -924,7 +924,7 @@ function CorrectModal({
       size="md"
       onClose={onClose}
     >
-      <form action={action} className="space-y-4 px-5 pb-5">
+      <form data-issm-confirm="save" action={action} className="space-y-4 px-5 pb-5">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="resultId" value={resultId} />
         <p className="text-sm text-[var(--issm-muted)]">

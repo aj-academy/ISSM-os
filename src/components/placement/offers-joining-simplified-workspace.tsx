@@ -507,7 +507,7 @@ function ManagePlacementModal({
 
           {/* Create offer (actionable, no offer yet) */}
           {isActionable && !row.offer_id ? (
-            <form id="offer-create-form" action={createOfferAction} className="space-y-3" onInput={() => setDirty(true)}>
+            <form data-issm-confirm="save" id="offer-create-form" action={createOfferAction} className="space-y-3" onInput={() => setDirty(true)}>
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input
                 type="hidden"
@@ -579,7 +579,7 @@ function ManagePlacementModal({
                   <p>Status: {row.offer_status}</p>
                 </div>
               ) : (
-                <form
+                <form data-issm-confirm="save"
                   id="offer-draft-form"
                   action={updateDraftAction}
                   className="space-y-3"
@@ -695,7 +695,7 @@ function ManagePlacementModal({
               {!isReadOnly ? (
                 <div className="flex flex-wrap gap-2">
                   {row.offer_status === "DRAFT" ? (
-                    <form action={transitionAction}>
+                    <form data-issm-confirm="save" action={transitionAction}>
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value="DRAFT" />
@@ -706,7 +706,7 @@ function ManagePlacementModal({
                     </form>
                   ) : null}
                   {row.offer_status === "READY_TO_PUBLISH" && canPublish ? (
-                    <form action={transitionAction}>
+                    <form data-issm-confirm="save" action={transitionAction}>
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -717,7 +717,7 @@ function ManagePlacementModal({
                     </form>
                   ) : null}
                   {row.offer_status === "READY_TO_PUBLISH" ? (
-                    <form action={transitionAction}>
+                    <form data-issm-confirm="save" action={transitionAction}>
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -729,7 +729,7 @@ function ManagePlacementModal({
                   ) : null}
                   {(row.offer_status === "PUBLISHED" || row.offer_status === "ACCEPTED") &&
                   canPublish ? (
-                    <form action={transitionAction} className="flex flex-wrap items-end gap-2">
+                    <form data-issm-confirm="save" action={transitionAction} className="flex flex-wrap items-end gap-2">
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value={row.offer_status} />
@@ -832,7 +832,7 @@ function ManagePlacementModal({
               </p>
             ) : null}
             {!isReadOnly && canPublish ? (
-              <form
+              <form data-issm-confirm="save"
                 action={letterUploadAction}
                 className="space-y-2"
                 onSubmit={(event) => {
@@ -889,7 +889,7 @@ function ManagePlacementModal({
               </form>
             ) : null}
             {!isReadOnly && canPublish && !row.offer_letter_received_at ? (
-              <form action={letterReceivedAction} className="space-y-2">
+              <form data-issm-confirm="save" action={letterReceivedAction} className="space-y-2">
                 <input type="hidden" name="offerId" value={row.offer_id} />
                 <Button
                   type="submit"
@@ -917,7 +917,7 @@ function ManagePlacementModal({
             <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
           ) : null}
           {row.offer_status === "PUBLISHED" && canRecordDecision && !isReadOnly ? (
-            <form action={decisionAction} className="space-y-3">
+            <form data-issm-confirm="save" action={decisionAction} className="space-y-3">
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input type="hidden" name="offerId" value={row.offer_id ?? ""} />
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1050,7 +1050,7 @@ function ManagePlacementModal({
             ) : null}
 
           {row.offer_status === "ACCEPTED" && !row.joining_id && !isReadOnly ? (
-            <form action={createJoinAction}>
+            <form data-issm-confirm="save" action={createJoinAction}>
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input type="hidden" name="offerId" value={row.offer_id ?? ""} />
               <Button type="submit" disabled={createJoinPending}>
@@ -1061,7 +1061,7 @@ function ManagePlacementModal({
 
           {row.joining_id && row.joining_status === "AWAITING_JOINING" && !isReadOnly ? (
             <div className="space-y-3">
-              <form action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
+              <form data-issm-confirm="save" action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
                 <input type="hidden" name="driveId" value={row.drive_id} />
                 <input type="hidden" name="joiningId" value={row.joining_id} />
                 <label className={FIELD_LABEL}>
@@ -1086,7 +1086,7 @@ function ManagePlacementModal({
               </form>
               {canFinalizeJoining ? (
                 <div className="flex flex-wrap gap-3">
-                  <form action={joinJoinedAction} className="flex items-end gap-2">
+                  <form data-issm-confirm="save" action={joinJoinedAction} className="flex items-end gap-2">
                     <input type="hidden" name="driveId" value={row.drive_id} />
                     <input type="hidden" name="joiningId" value={row.joining_id} />
                     <label className={FIELD_LABEL}>
@@ -1102,7 +1102,7 @@ function ManagePlacementModal({
                       Confirm Joining
                     </Button>
                   </form>
-                  <form action={joinNotAction} className="flex flex-wrap items-end gap-2">
+                  <form data-issm-confirm="save" action={joinNotAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="driveId" value={row.drive_id} />
                     <input type="hidden" name="joiningId" value={row.joining_id} />
                     <label className={FIELD_LABEL}>

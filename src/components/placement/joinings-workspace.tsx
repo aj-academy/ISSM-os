@@ -434,7 +434,7 @@ export function JoiningsWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={createAction} className="space-y-4">
+          <form data-issm-confirm="save" action={createAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
               Eligible ACCEPTED offer
@@ -481,7 +481,7 @@ export function JoiningsWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={editAction} className="space-y-4">
+          <form data-issm-confirm="save" action={editAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="joiningId" value={modal.joining.id} />
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
@@ -531,7 +531,7 @@ export function JoiningsWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={joinedAction} className="space-y-4">
+          <form data-issm-confirm="save" action={joinedAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="joiningId" value={modal.joining.id} />
             <dl className="grid gap-2 text-sm text-[var(--issm-navy)]">
@@ -580,7 +580,7 @@ export function JoiningsWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={notJoinedAction} className="space-y-4">
+          <form data-issm-confirm="save" action={notJoinedAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="joiningId" value={modal.joining.id} />
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
@@ -635,7 +635,7 @@ export function JoiningsWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={correctAction} className="space-y-4">
+          <form data-issm-confirm="save" action={correctAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="joiningId" value={modal.joining.id} />
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">

@@ -495,7 +495,7 @@ function DriveFormModal({
       contained={mode !== "schedule"}
       onClose={onClose}
     >
-      <form
+      <form data-issm-confirm="update"
         action={formAction}
         className={mode === "schedule" ? "space-y-4" : "flex min-h-0 flex-1 flex-col gap-4"}
       >

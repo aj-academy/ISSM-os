@@ -519,7 +519,7 @@ function AttendanceMarkModal({
       size="sm"
       onClose={onClose}
     >
-      <form action={formAction} className="space-y-4">
+      <form data-issm-confirm="save" action={formAction} className="space-y-4">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="studentId" value={row.student_id} />
         <label className="block space-y-1 text-sm">

@@ -342,7 +342,7 @@ export function EligibilityWorkspace({
               {PLACEMENT_APPLICATION_AUDIENCE_LABELS[audience]}
             </p>
             {audienceLocked ? null : (
-              <form action={audienceAction} className="mt-3 flex flex-wrap items-center gap-2">
+              <form data-issm-confirm="save" action={audienceAction} className="mt-3 flex flex-wrap items-center gap-2">
                 <input type="hidden" name="id" value={driveId} />
                 <select
                   name="applicationAudience"
@@ -394,7 +394,7 @@ export function EligibilityWorkspace({
               readOnly
             />
           ) : (
-            <form action={saveAction} className="space-y-4">
+            <form data-issm-confirm="save" action={saveAction} className="space-y-4">
               <input type="hidden" name="driveId" value={driveId} />
               <EligibilityRuleForm
                 options={options}

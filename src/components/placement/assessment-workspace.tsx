@@ -336,7 +336,7 @@ function CreateAssessmentModal({
       size="md"
       onClose={onClose}
     >
-      <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+      <form data-issm-confirm="save" action={formAction} className="grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="driveId" value={driveId} />
         <div className="sm:col-span-2 space-y-1">
           <label className="text-sm font-medium">Name</label>
@@ -882,7 +882,7 @@ function GenerateParticipantsForm({
   );
 
   return (
-    <form action={formAction} className="flex flex-wrap items-end gap-3">
+    <form data-issm-confirm="save" action={formAction} className="flex flex-wrap items-end gap-3">
       <input type="hidden" name="driveId" value={driveId} />
       <input type="hidden" name="assessmentId" value={assessmentId} />
       <div className="space-y-1">
@@ -946,7 +946,7 @@ function ResultEntryModal({
       size="md"
       onClose={onClose}
     >
-      <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+      <form data-issm-confirm="save" action={formAction} className="grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="assessmentId" value={assessmentId} />
         <input type="hidden" name="studentId" value={participant.student_id} />
@@ -1036,7 +1036,7 @@ function CsvImportForm({
         title="Import results CSV"
         description="Columns: register_number or student_id, optional score, optional outcome."
       />
-      <form action={formAction} className="mt-3 space-y-3">
+      <form data-issm-confirm="save" action={formAction} className="mt-3 space-y-3">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="assessmentId" value={assessmentId} />
         <textarea

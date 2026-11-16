@@ -569,7 +569,7 @@ export function SelectionStageWorkspace({
                   Final publication to students requires Placement Head.
                 </p>
               ) : null}
-              <form action={transitionAction} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <form data-issm-confirm="save" action={transitionAction} className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 <input type="hidden" name="driveId" value={driveId} />
                 <input type="hidden" name="id" value={selected.id} />
                 <input type="hidden" name="expectedStatus" value={selected.status} />
@@ -818,7 +818,7 @@ export function SelectionStageWorkspace({
                   description="Bulk import is available while the stage is Open or Results draft."
                 />
               ) : (
-                <form action={importAction} className="grid gap-3">
+                <form data-issm-confirm="save" action={importAction} className="grid gap-3">
                   <input type="hidden" name="driveId" value={driveId} />
                   <input type="hidden" name="stageId" value={selected.id} />
                   <textarea
@@ -956,7 +956,7 @@ function CreateStageModal({
       size="md"
       onClose={onClose}
     >
-      <form action={formAction} className="grid gap-3">
+      <form data-issm-confirm="save" action={formAction} className="grid gap-3">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="sequenceNo" value={String(nextSequence)} />
         <input type="hidden" name="stageMode" value="" />
@@ -1022,7 +1022,7 @@ function GenerateCandidatesModal({
       size="md"
       onClose={onClose}
     >
-      <form action={formAction} className="grid gap-3">
+      <form data-issm-confirm="save" action={formAction} className="grid gap-3">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="stageId" value={stageId} />
         <label className="grid gap-1 text-sm">
@@ -1137,7 +1137,7 @@ function DecisionModal({
       size="md"
       onClose={onClose}
     >
-      <form action={formAction} className="grid gap-3">
+      <form data-issm-confirm="save" action={formAction} className="grid gap-3">
         <input type="hidden" name="driveId" value={driveId} />
         <input type="hidden" name="stageId" value={stage.id} />
         {manual ? (

@@ -665,7 +665,7 @@ export function InterviewWorkspace({
                                   <Pencil className="h-4 w-4" aria-hidden />
                                 </Button>
                                 {canTransitionInterviewSession(row.status, "SCHEDULED") ? (
-                                  <form action={sessionAction}>
+                                  <form data-issm-confirm="save" action={sessionAction}>
                                     <input type="hidden" name="driveId" value={driveId} />
                                     <input type="hidden" name="intent" value="transition" />
                                     <input type="hidden" name="id" value={row.id} />
@@ -690,7 +690,7 @@ export function InterviewWorkspace({
                                 label={`More actions for ${row.title?.trim() || "session"}`}
                               >
                                 {row.status === "DRAFT" ? (
-                                  <form action={sessionAction}>
+                                  <form data-issm-confirm="delete" action={sessionAction}>
                                     <input type="hidden" name="driveId" value={driveId} />
                                     <input type="hidden" name="intent" value="delete" />
                                     <input type="hidden" name="id" value={row.id} />
@@ -775,7 +775,7 @@ export function InterviewWorkspace({
                         </td>
                         <td className={PLACEMENT_TD}>
                           {canOperate && selectedSession.status !== "CANCELLED" ? (
-                            <form action={panelAction}>
+                            <form data-issm-confirm="delete" action={panelAction}>
                               <input type="hidden" name="driveId" value={driveId} />
                               <input type="hidden" name="intent" value="delete" />
                               <input type="hidden" name="id" value={row.id} />
@@ -887,7 +887,7 @@ export function InterviewWorkspace({
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               {canOperate && canMarkInterviewAttendance(row.status) ? (
                                 <>
-                                  <form action={appointmentAction}>
+                                  <form data-issm-confirm="save" action={appointmentAction}>
                                     <input type="hidden" name="driveId" value={driveId} />
                                     <input type="hidden" name="intent" value="mark" />
                                     <input type="hidden" name="appointmentId" value={row.id} />
@@ -901,7 +901,7 @@ export function InterviewWorkspace({
                                       Completed
                                     </Button>
                                   </form>
-                                  <form action={appointmentAction}>
+                                  <form data-issm-confirm="save" action={appointmentAction}>
                                     <input type="hidden" name="driveId" value={driveId} />
                                     <input type="hidden" name="intent" value="mark" />
                                     <input type="hidden" name="appointmentId" value={row.id} />
@@ -1025,7 +1025,7 @@ export function InterviewWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={sessionAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={sessionAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="create" />
             <input type="hidden" name="stageId" value={selectedStage.id} />
@@ -1082,7 +1082,7 @@ export function InterviewWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={sessionAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="update" action={sessionAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="update" />
             <input type="hidden" name="id" value={modal.session.id} />
@@ -1160,7 +1160,7 @@ export function InterviewWorkspace({
 
       {modal?.kind === "cancel-session" ? (
         <PlacementModal title="Cancel interview session" size="sm" onClose={() => setModal(null)}>
-          <form action={sessionAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={sessionAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="transition" />
             <input type="hidden" name="id" value={modal.session.id} />
@@ -1197,7 +1197,7 @@ export function InterviewWorkspace({
 
       {modal?.kind === "panelist" && selectedSession ? (
         <PlacementModal title="Add panelist" size="md" onClose={() => setModal(null)}>
-          <form action={panelAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={panelAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="upsert" />
             <input type="hidden" name="sessionId" value={selectedSession.id} />
@@ -1259,7 +1259,7 @@ export function InterviewWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={appointmentAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={appointmentAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="schedule" />
             <input type="hidden" name="sessionId" value={selectedSession.id} />
@@ -1325,7 +1325,7 @@ export function InterviewWorkspace({
           size="sm"
           onClose={() => setModal(null)}
         >
-          <form action={appointmentAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="bulk" action={appointmentAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="bulk" />
             <input type="hidden" name="sessionId" value={selectedSession.id} />
@@ -1355,7 +1355,7 @@ export function InterviewWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={appointmentAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={appointmentAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="reschedule" />
             <input type="hidden" name="appointmentId" value={modal.appointment.id} />
@@ -1416,7 +1416,7 @@ export function InterviewWorkspace({
 
       {modal?.kind === "cancel-appointment" ? (
         <PlacementModal title="Cancel appointment" size="sm" onClose={() => setModal(null)}>
-          <form action={appointmentAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={appointmentAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="cancel" />
             <input type="hidden" name="appointmentId" value={modal.appointment.id} />
@@ -1452,7 +1452,7 @@ export function InterviewWorkspace({
           size="sm"
           onClose={() => setModal(null)}
         >
-          <form action={appointmentAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={appointmentAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="correct" />
             <input type="hidden" name="appointmentId" value={modal.appointment.id} />
@@ -1501,7 +1501,7 @@ export function InterviewWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={appointmentAction} className="space-y-4 px-5 pb-5">
+          <form data-issm-confirm="save" action={appointmentAction} className="space-y-4 px-5 pb-5">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="intent" value="feedback" />
             <input type="hidden" name="appointmentId" value={modal.appointment.id} />

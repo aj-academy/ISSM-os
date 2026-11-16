@@ -218,7 +218,7 @@ export function PlacementActionDialog({
 
   return (
     <PlacementModal title={title} description={message} size={size} onClose={onClose}>
-      <form action={formAction} className="space-y-4">
+      <form data-issm-confirm="save" action={formAction} className="space-y-4">
         {Object.entries(fields).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
         ))}

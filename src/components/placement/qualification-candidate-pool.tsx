@@ -321,7 +321,7 @@ export function QualificationCandidatePool({
             Audience · {audience === "OPEN" ? "Open" : "Restricted"}
           </p>
           {audienceLocked ? null : (
-            <form action={audienceAction} className="mt-3">
+            <form data-issm-confirm="save" action={audienceAction} className="mt-3">
               <input type="hidden" name="id" value={driveId} />
               <input
                 type="hidden"
