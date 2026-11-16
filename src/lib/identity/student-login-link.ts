@@ -34,3 +34,63 @@ export function evaluateStudentLoginLink(input: {
     reason: "Linking requires the same institution and the same register number.",
   };
 }
+
+export type StudentLinkProposalStatus = "PROPOSED" | "CONFIRMED" | "REJECTED";
+
+export type StudentLoginLinkRow = {
+  id: string;
+  canonical_user_id: string;
+  legacy_user_id: string;
+  student_profile_id: string | null;
+  status: StudentLinkProposalStatus;
+  evidence: string;
+  access_grant_status: string;
+  created_at: string;
+};
+
+export type StudentLinkPlan =
+  | { action: "insert" }
+  | { action: "reopen" }
+  | { action: "reject"; reason: string };
+
+/**
+ * Decide whether a staff reviewer may store a proposal.
+ * Confirmation of that proposal does not merge Auth users.
+ */
+export function planStudentLoginLink(input: {
+  sameInstitution: boolean;
+  sameCampus: boolean;
+  sameRegisterNumber: boolean;
+  sameDataClass: boolean;
+  sameName?: boolean;
+  sameEmail?: boolean;
+  existingStatus?: StudentLinkProposalStatus | null;
+}): StudentLinkPlan {
+  const evidence = evaluateStudentLoginLink(input);
+  if (!evidence.allowed) return { action: "reject", reason: evidence.reason };
+  if (!input.sameDataClass) {
+    return { action: "reject", reason: "The two logins are not in the same data scope." };
+  }
+  if (!input.sameCampus) {
+    return { action: "reject", reason: "The two student profiles are on different campuses." };
+  }
+  if (input.existingStatus === "CONFIRMED") {
+    return { action: "reject", reason: "This login already has a confirmed link." };
+  }
+  if (input.existingStatus === "PROPOSED") {
+    return { action: "reject", reason: "A proposal for this login is already waiting for review." };
+  }
+  if (input.existingStatus === "REJECTED") return { action: "reopen" };
+  return { action: "insert" };
+}
+
+/** Confirmed links wait for a later release. They do not change Auth users or module grants. */
+export function planStudentLoginConfirmation() {
+  return {
+    status: "CONFIRMED" as const,
+    accessGrant: "PENDING_RELEASE" as const,
+    changesAuthUser: false,
+    deletesLegacyUser: false,
+    grantsModuleAccess: false,
+  };
+}

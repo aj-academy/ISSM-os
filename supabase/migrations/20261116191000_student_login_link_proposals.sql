@@ -15,10 +15,13 @@ create table if not exists public.student_login_link_proposals (
   created_at timestamptz not null default now(),
   confirmed_at timestamptz,
   confirmed_by uuid references public.users (id) on delete restrict,
+  access_grant_status text not null default 'NOT_GRANTED',
   constraint student_login_link_proposals_evidence_check
     check (evidence in ('REGISTER_NUMBER')),
   constraint student_login_link_proposals_status_check
     check (status in ('PROPOSED', 'CONFIRMED', 'REJECTED')),
+  constraint student_login_link_proposals_grant_check
+    check (access_grant_status in ('NOT_GRANTED', 'PENDING_RELEASE', 'RELEASED')),
   constraint student_login_link_proposals_distinct_users
     check (canonical_user_id <> legacy_user_id),
   constraint student_login_link_proposals_legacy_key unique (legacy_user_id)

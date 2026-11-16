@@ -59,6 +59,13 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "Governance",
   },
   {
+    href: "/super-admin/student-login-links",
+    label: "Student login links",
+    key: "student-login-links",
+    icon: "Link",
+    group: "Governance",
+  },
+  {
     href: "/super-admin/organization",
     label: "Organization",
     key: "organization",
