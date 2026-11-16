@@ -10,6 +10,13 @@ import {
   emailCenterFiltersToParams,
   parseEmailCenterFilters,
 } from "@/lib/admissions/email-center/filters";
+import {
+  attachTemplateToJob,
+  buildTemplateMap,
+  EMAIL_CENTER_JOBS_SELECT,
+  isFragileEmailCenterJobSelect,
+  uniqueTemplateIds,
+} from "@/lib/admissions/email-center/job-query";
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { escapeCsvCell, toCsv } from "@/lib/imports/csv";
 import { getAdmissionsNavLinks } from "@/lib/navigation/module-links";
@@ -99,6 +106,57 @@ describe("Email Center IST date boundaries", () => {
     const params = emailCenterFiltersToParams(filters);
     expect(params.get("tab")).toBe("history");
     expect(params.get("status")).toBe("FAILED");
+  });
+});
+
+describe("Email Center Production query regression", () => {
+  it("uses star select and rejects fragile template embeds / custom_subject lists", () => {
+    expect(EMAIL_CENTER_JOBS_SELECT).toBe("*");
+    expect(isFragileEmailCenterJobSelect("*")).toBe(false);
+    expect(
+      isFragileEmailCenterJobSelect(
+        "id, custom_subject, admission_communication_templates ( id, code, name, subject )",
+      ),
+    ).toBe(true);
+    expect(isFragileEmailCenterJobSelect("id, status, custom_subject")).toBe(true);
+
+    const service = read("src/server/services/admissions/communications/email-center.ts");
+    expect(service).toContain("EMAIL_CENTER_JOBS_SELECT");
+    expect(service).toContain("loadTemplatesForJobs");
+    expect(service).not.toMatch(/admission_communication_templates\s*\(/);
+    expect(service).not.toContain("JOB_SELECT");
+  });
+
+  it("joins templates in memory and keeps honest subject fallbacks", () => {
+    const templates = buildTemplateMap([
+      { id: "t1", code: "ENQUIRY_ACKNOWLEDGEMENT", name: "Enquiry", subject: "Thanks for enquiring" },
+    ]);
+    const enriched = attachTemplateToJob(
+      {
+        id: "j1",
+        template_id: "t1",
+        variable_overrides: {},
+      },
+      templates,
+    );
+    expect(enriched.template_code).toBe("ENQUIRY_ACKNOWLEDGEMENT");
+    expect(enriched.template_subject).toBe("Thanks for enquiring");
+    expect(uniqueTemplateIds([{ template_id: "t1" }, { template_id: null }, { template_id: "t1" }])).toEqual([
+      "t1",
+    ]);
+    expect(resolveEmailCenterSubject(enriched)).toBe("Thanks for enquiring");
+    expect(
+      resolveEmailCenterSubject(
+        attachTemplateToJob({ id: "j2", template_id: "missing", variable_overrides: {} }, templates),
+      ),
+    ).toBe("Subject not stored");
+  });
+
+  it("page exposes Retry for load failures and keeps lead-ops gate", () => {
+    const page = read("src/app/(protected)/admissions/email-center/page.tsx");
+    expect(page).toContain("Retry");
+    expect(page).toContain("canManageLeadOps");
+    expect(page).toContain("Unable to load Email Center");
   });
 });
 

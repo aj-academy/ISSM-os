@@ -16,6 +16,14 @@ import {
   type EmailCenterFilters,
   type EmailCenterOriginFilter,
 } from "@/lib/admissions/email-center/filters";
+import {
+  attachTemplateToJob,
+  buildTemplateMap,
+  EMAIL_CENTER_JOBS_SELECT,
+  EMAIL_CENTER_TEMPLATES_SELECT,
+  uniqueTemplateIds,
+  type EmailCenterTemplateRow,
+} from "@/lib/admissions/email-center/job-query";
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
@@ -26,15 +34,10 @@ import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 import { addCivilDays } from "@/lib/timetable/day-of-week";
 
-type TemplateJoin = {
-  id: string;
-  code: string | null;
-  name: string | null;
-  subject: string | null;
-} | null;
-
 type JobRow = AdmissionCommunicationJob & {
-  admission_communication_templates?: TemplateJoin | TemplateJoin[];
+  template_code?: string | null;
+  template_subject?: string | null;
+  template_name?: string | null;
 };
 
 export type EmailCenterJobView = {
@@ -111,31 +114,21 @@ export type EmailCenterReportResult = {
   summary: Array<{ label: string; value: string | number }>;
 };
 
-const JOB_SELECT =
-  "id, institution_id, domain_event_id, rule_id, template_id, channel, status, recipient_type, recipient_key, recipient_address_redacted, lead_id, application_id, idempotency_key, attempt_count, retry_attempt_base, max_attempts, claim_token, next_attempt_at, provider_message_id, last_error_category, last_error_message, scheduled_for, trigger_source, created_by_user_id, manual_stage, custom_subject, variable_overrides, sent_at, delivered_at, read_at, created_at, updated_at, admission_communication_templates ( id, code, name, subject )";
-
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
 }
 
-function unwrapTemplate(job: JobRow): TemplateJoin {
-  const raw = job.admission_communication_templates;
-  if (Array.isArray(raw)) return raw[0] ?? null;
-  return raw ?? null;
-}
-
 function toJobView(job: JobRow, timeZone: string): EmailCenterJobView {
-  const template = unwrapTemplate(job);
   const like = {
     trigger_source: job.trigger_source,
     recipient_type: job.recipient_type,
     custom_subject: job.custom_subject,
     variable_overrides: job.variable_overrides,
-    template_code: template?.code ?? null,
-    template_subject: template?.subject ?? null,
-    template_name: template?.name ?? null,
+    template_code: job.template_code ?? null,
+    template_subject: job.template_subject ?? null,
+    template_name: job.template_name ?? null,
   };
   const emailType = classifyEmailCenterType(like);
   const origin =
@@ -173,8 +166,8 @@ function toJobView(job: JobRow, timeZone: string): EmailCenterJobView {
     lastErrorCategory: job.last_error_category,
     lastErrorMessage: job.last_error_message,
     deliveryNote: emailCenterDeliveryNote(job),
-    templateCode: template?.code ?? null,
-    templateName: template?.name ?? null,
+    templateCode: job.template_code ?? null,
+    templateName: job.template_name ?? null,
     triggerSource: job.trigger_source,
     recipientType: job.recipient_type,
     leadId: job.lead_id,
@@ -244,12 +237,50 @@ async function countEmailJobs(input: {
   if (input.toIso) query = query.lte(field, input.toIso);
   const { count, error } = await query;
   if (error) {
-    logger.error("email center count failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    logger.error("email center count failed", {
+      code: error.code,
+      message: error.message?.slice(0, 180),
+    });
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Email counts could not be loaded. Please retry.",
+    );
   }
   return count ?? 0;
 }
 
+async function loadTemplatesForJobs(
+  institutionId: string,
+  jobs: AdmissionCommunicationJob[],
+): Promise<Map<string, EmailCenterTemplateRow>> {
+  const ids = uniqueTemplateIds(jobs);
+  if (ids.length === 0) return new Map();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_communication_templates")
+    .select(EMAIL_CENTER_TEMPLATES_SELECT)
+    .eq("institution_id", institutionId)
+    .in("id", ids);
+  if (error) {
+    // Subjects fall back to custom_subject / staff_subject / "Subject not stored".
+    logger.warn("email center template enrich failed", { code: error.code });
+    return new Map();
+  }
+  return buildTemplateMap((data ?? []) as EmailCenterTemplateRow[]);
+}
+
+function enrichJobsWithTemplates(
+  jobs: AdmissionCommunicationJob[],
+  templates: Map<string, EmailCenterTemplateRow>,
+): JobRow[] {
+  return jobs.map((job) => attachTemplateToJob(job, templates) as JobRow);
+}
+
+/**
+ * List EMAIL jobs for the institution.
+ * Uses select("*") (same proven path as Automation Operations) and joins
+ * templates in a second query — never embeds templates on the jobs select.
+ */
 async function fetchEmailJobsInRange(input: {
   institutionId: string;
   fromIso: string | null;
@@ -260,11 +291,11 @@ async function fetchEmailJobsInRange(input: {
   const supabase = await createAuthenticatedServerClient();
   const pageSize = 1000;
   const maxRows = input.limit ?? 5000;
-  const rows: JobRow[] = [];
+  const rows: AdmissionCommunicationJob[] = [];
   for (let from = 0; from < maxRows; from += pageSize) {
     let query = supabase
       .from("admission_communication_jobs")
-      .select(JOB_SELECT)
+      .select(EMAIL_CENTER_JOBS_SELECT)
       .eq("institution_id", input.institutionId)
       .eq("channel", "EMAIL")
       .order("created_at", { ascending: false })
@@ -274,14 +305,21 @@ async function fetchEmailJobsInRange(input: {
     if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
     const { data, error } = await query;
     if (error) {
-      logger.error("email center list failed", { code: error.code });
-      throw new AppError("INTERNAL_ERROR");
+      logger.error("email center list failed", {
+        code: error.code,
+        message: error.message?.slice(0, 180),
+      });
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Email history could not be loaded. Please retry. If this continues, contact support.",
+      );
     }
-    const batch = (data ?? []) as JobRow[];
+    const batch = (data ?? []) as AdmissionCommunicationJob[];
     rows.push(...batch);
     if (batch.length < pageSize) break;
   }
-  return rows;
+  const templates = await loadTemplatesForJobs(input.institutionId, rows);
+  return enrichJobsWithTemplates(rows, templates);
 }
 
 function emptyTrend(days: number, timeZone: string, now = new Date()) {
@@ -451,17 +489,30 @@ export async function getEmailCenterHistory(filters: EmailCenterFilters): Promis
       const supabase = await createAuthenticatedServerClient();
       const { data, error } = await supabase
         .from("admission_communication_jobs")
-        .select(JOB_SELECT)
+        .select(EMAIL_CENTER_JOBS_SELECT)
         .eq("institution_id", institutionId)
         .eq("channel", "EMAIL")
         .eq("id", filters.jobId)
         .maybeSingle();
       if (error) {
-        logger.error("email center detail failed", { code: error.code });
-        throw new AppError("INTERNAL_ERROR");
+        logger.error("email center detail failed", {
+          code: error.code,
+          message: error.message?.slice(0, 180),
+        });
+        throw new AppError(
+          "INTERNAL_ERROR",
+          "Email detail could not be loaded. Please retry.",
+        );
       }
       if (data) {
-        const view = toJobView(data as JobRow, timeZone);
+        const templates = await loadTemplatesForJobs(institutionId, [
+          data as AdmissionCommunicationJob,
+        ]);
+        const enriched = enrichJobsWithTemplates(
+          [data as AdmissionCommunicationJob],
+          templates,
+        )[0];
+        const view = toJobView(enriched, timeZone);
         detail = { ...view, attempts: await loadAttempts(view.id, timeZone) };
       }
     } else {

@@ -1,8 +1,8 @@
 "use client";
 
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import { automationControlClassName } from "@/components/admissions/automation/automation-shell";
 import {
   EMAIL_CENTER_DATE_PRESETS,
@@ -20,52 +20,72 @@ const DATE_LABELS: Record<(typeof EMAIL_CENTER_DATE_PRESETS)[number], string> = 
   LAST_30_DAYS: "Last 30 Days",
   THIS_MONTH: "This Month",
   PREVIOUS_MONTH: "Previous Month",
-  CUSTOM: "Custom Date Range",
+  CUSTOM: "Custom",
 };
+
+function buildNextFilters(filters: EmailCenterFilters, data: FormData): EmailCenterFilters {
+  return {
+    ...filters,
+    datePreset: String(data.get("datePreset") ?? filters.datePreset) as EmailCenterFilters["datePreset"],
+    customFrom: String(data.get("from") ?? "").trim() || null,
+    customTo: String(data.get("to") ?? "").trim() || null,
+    status: String(data.get("status") ?? "ALL") as EmailCenterFilters["status"],
+    emailType: String(data.get("emailType") ?? "ALL") as EmailCenterFilters["emailType"],
+    origin: String(data.get("origin") ?? "ALL") as EmailCenterFilters["origin"],
+    recipientQuery: String(data.get("recipient") ?? "").trim(),
+    subjectQuery: String(data.get("subject") ?? "").trim(),
+    report: String(data.get("report") ?? filters.report) as EmailCenterFilters["report"],
+    trendDays: String(data.get("trendDays") ?? filters.trendDays) === "30" ? 30 : 7,
+    page: 1,
+    jobId: null,
+  };
+}
 
 export function EmailCenterFiltersForm({
   filters,
   showSearch = false,
   showReport = false,
   showTrend = false,
+  compactPrimary = true,
 }: {
   filters: EmailCenterFilters;
   showSearch?: boolean;
   showReport?: boolean;
   showTrend?: boolean;
+  /** Mobile-first: date + apply first; advanced filters collapsed. */
+  compactPrimary?: boolean;
 }) {
   const router = useRouter();
+  const hasAdvanced =
+    filters.status !== "ALL" ||
+    filters.emailType !== "ALL" ||
+    filters.origin !== "ALL" ||
+    Boolean(filters.recipientQuery) ||
+    Boolean(filters.subjectQuery) ||
+    filters.datePreset === "CUSTOM" ||
+    (showReport && filters.report !== "daily") ||
+    (showTrend && filters.trendDays === 30);
+  const [advancedOpen, setAdvancedOpen] = useState(hasAdvanced);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const params = emailCenterFiltersToParams(buildNextFilters(filters, data));
+    const qs = params.toString();
+    router.push(qs ? `/admissions/email-center?${qs}` : "/admissions/email-center");
+  }
 
   return (
-    <AdmissionsSectionCard title="Filters" description="Institution-scoped email jobs. Dates use Asia/Kolkata (or institution timezone).">
-      <form
-        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const next: EmailCenterFilters = {
-            ...filters,
-            datePreset: String(data.get("datePreset") ?? filters.datePreset) as EmailCenterFilters["datePreset"],
-            customFrom: String(data.get("from") ?? "").trim() || null,
-            customTo: String(data.get("to") ?? "").trim() || null,
-            status: String(data.get("status") ?? "ALL") as EmailCenterFilters["status"],
-            emailType: String(data.get("emailType") ?? "ALL") as EmailCenterFilters["emailType"],
-            origin: String(data.get("origin") ?? "ALL") as EmailCenterFilters["origin"],
-            recipientQuery: String(data.get("recipient") ?? "").trim(),
-            subjectQuery: String(data.get("subject") ?? "").trim(),
-            report: String(data.get("report") ?? filters.report) as EmailCenterFilters["report"],
-            trendDays: String(data.get("trendDays") ?? filters.trendDays) === "30" ? 30 : 7,
-            page: 1,
-            jobId: null,
-          };
-          const params = emailCenterFiltersToParams(next);
-          const qs = params.toString();
-          router.push(qs ? `/admissions/email-center?${qs}` : "/admissions/email-center");
-        }}
-      >
-        <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
+    <form onSubmit={submit} className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)]">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-[9.5rem] flex-1 flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
           Date range
-          <select name="datePreset" defaultValue={filters.datePreset} className={automationControlClassName}>
+          <select
+            name="datePreset"
+            defaultValue={filters.datePreset}
+            className={automationControlClassName}
+            aria-label="Date range"
+          >
             {EMAIL_CENTER_DATE_PRESETS.map((p) => (
               <option key={p} value={p}>
                 {DATE_LABELS[p]}
@@ -73,23 +93,41 @@ export function EmailCenterFiltersForm({
             ))}
           </select>
         </label>
+        {showSearch ? (
+          <label className="min-w-[10rem] flex-[2] flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            Search
+            <input
+              name="recipient"
+              defaultValue={filters.recipientQuery}
+              placeholder="Recipient"
+              className={automationControlClassName}
+              aria-label="Recipient search"
+            />
+          </label>
+        ) : null}
+        <Button type="submit" size="sm" className="shrink-0">
+          Apply
+        </Button>
+        {compactPrimary ? (
+          <button
+            type="button"
+            className="shrink-0 text-sm font-medium text-[var(--issm-brand)] underline-offset-2 hover:underline"
+            onClick={() => setAdvancedOpen((v) => !v)}
+            aria-expanded={advancedOpen}
+          >
+            {advancedOpen ? "Hide filters" : "Advanced filters"}
+          </button>
+        ) : null}
+      </div>
+
+      <div className={compactPrimary && !advancedOpen ? "hidden" : "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"}>
         <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
           From (custom)
-          <input
-            type="date"
-            name="from"
-            defaultValue={filters.customFrom ?? ""}
-            className={automationControlClassName}
-          />
+          <input type="date" name="from" defaultValue={filters.customFrom ?? ""} className={automationControlClassName} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
           To (custom)
-          <input
-            type="date"
-            name="to"
-            defaultValue={filters.customTo ?? ""}
-            className={automationControlClassName}
-          />
+          <input type="date" name="to" defaultValue={filters.customTo ?? ""} className={automationControlClassName} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
           Status
@@ -144,33 +182,23 @@ export function EmailCenterFiltersForm({
           </label>
         ) : null}
         {showSearch ? (
-          <>
-            <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
-              Recipient search
-              <input
-                name="recipient"
-                defaultValue={filters.recipientQuery}
-                placeholder="email fragment"
-                className={automationControlClassName}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
-              Subject search
-              <input
-                name="subject"
-                defaultValue={filters.subjectQuery}
-                placeholder="subject fragment"
-                className={automationControlClassName}
-              />
-            </label>
-          </>
-        ) : null}
-        <div className="flex items-end">
-          <Button type="submit" size="sm">
-            Apply filters
-          </Button>
-        </div>
-      </form>
-    </AdmissionsSectionCard>
+          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
+            Subject search
+            <input
+              name="subject"
+              defaultValue={filters.subjectQuery}
+              placeholder="subject fragment"
+              className={automationControlClassName}
+            />
+          </label>
+        ) : (
+          // Keep recipient field present for form parsing when search row is hidden.
+          <input type="hidden" name="recipient" defaultValue={filters.recipientQuery} />
+        )}
+      </div>
+      <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+        Institution-scoped email jobs. Dates use institution timezone (Asia/Kolkata when configured).
+      </p>
+    </form>
   );
 }
