@@ -840,9 +840,18 @@ export function AdmissionsLeadsWorkspace({
               <Button
                 type="button"
                 size="sm"
-                onClick={() =>
-                  setAssignTarget({ mode: "bulk", leadIds: Array.from(selectedLeadIds) })
-                }
+                onClick={() => {
+                  const selected = leads.filter((lead) => selectedLeadIds.has(lead.id));
+                  const unassignedCount = selected.filter((lead) => !lead.assigned_to_user_id).length;
+                  const assignedCount = selected.filter((lead) => Boolean(lead.assigned_to_user_id))
+                    .length;
+                  setAssignTarget({
+                    mode: "bulk",
+                    leadIds: Array.from(selectedLeadIds),
+                    unassignedCount,
+                    assignedCount,
+                  });
+                }}
               >
                 Assign
               </Button>

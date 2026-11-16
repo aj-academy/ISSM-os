@@ -713,6 +713,9 @@ export const admissionLeadAssignSchema = z
   .object({
     id: z.string().uuid("Select a valid lead."),
     assignedToUserId: optionalUuid,
+    /** Optional on first assignment; required by service logic when reassigning an owned lead. */
+    reason: optionalTrimmed(1000),
+    adminRemarks: optionalTrimmed(2000),
   })
   .strict();
 
@@ -1056,14 +1059,13 @@ export const admissionLeadBulkAssignSchema = z
     leadIds: admissionLeadIdListSchema,
     assigneeUserId: optionalUuid,
     fromCounsellorUserId: optionalUuid,
-    reason: z
-      .union([z.string().trim().max(1000), z.literal(""), z.null()])
-      .optional()
-      .transform((value) => (value ? value : null)),
-    adminRemarks: z
-      .union([z.string().trim().max(2000), z.literal(""), z.null()])
-      .optional()
-      .transform((value) => (value ? value : null)),
+    /**
+     * Optional for bulk first-assignment-only batches.
+     * Server rejects empty reason when any selected lead already has an owner
+     * that would be reassigned.
+     */
+    reason: optionalTrimmed(1000),
+    adminRemarks: optionalTrimmed(2000),
     useEngine: z
       .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
       .optional()

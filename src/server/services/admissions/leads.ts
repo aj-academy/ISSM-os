@@ -1283,6 +1283,15 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   if (previousOwner === nextOwner) return before as AdmissionLead;
   await assertCanSetLeadOwner(ctx, supabase, previousOwner, nextOwner);
 
+  const isReassignment = previousOwner != null && nextOwner != null;
+  const operatorReason = data.reason?.trim() || null;
+  if (isReassignment && !operatorReason) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "A reason is required to reassign this lead.",
+    );
+  }
+
   const { data: row, error } = await supabase
     .from("admission_leads")
     .update({
@@ -1295,16 +1304,17 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     .single();
   if (error) mapWriteError(error, "Unable to assign lead.");
 
-  const isReassignment = previousOwner != null && nextOwner != null;
   const selfClaim = previousOwner === null && nextOwner === ctx.session.user.id;
   const eventType = isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
   const reason = isReassignment
-    ? "Manual reassignment."
-    : selfClaim
-      ? "Self-claim."
-      : previousOwner != null && nextOwner == null
-        ? "Owner cleared."
-        : "Manual assignment.";
+    ? operatorReason!
+    : operatorReason
+      ? operatorReason
+      : selfClaim
+        ? "System: self-claim."
+        : previousOwner != null && nextOwner == null
+          ? "System: owner cleared."
+          : "System: manual first assignment.";
 
   await supabase.from("admission_lead_assignment_events").insert({
     institution_id: ctx.session.user.institution_id,
@@ -1314,6 +1324,7 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     new_owner_user_id: nextOwner,
     assignment_mode: null,
     reason,
+    admin_remarks: data.adminRemarks ?? null,
     performed_by: ctx.session.user.id,
   });
   await recordCrmEvent(supabase, {
@@ -1331,7 +1342,11 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED",
     row!.id,
     admissionLeadAuditSnapshot(before as AdmissionLead),
-    admissionLeadAuditSnapshot(row as AdmissionLead),
+    {
+      ...admissionLeadAuditSnapshot(row as AdmissionLead),
+      reason,
+      admin_remarks: data.adminRemarks ?? null,
+    },
   );
   return row as AdmissionLead;
 }

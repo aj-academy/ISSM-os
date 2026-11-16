@@ -30,6 +30,10 @@ type BulkTarget = {
   mode: "bulk";
   leadIds: string[];
   fromCounsellorUserId?: string | null;
+  /** Selected leads with no current owner (first assignment). */
+  unassignedCount?: number;
+  /** Selected leads that already have an owner (reassignment). */
+  assignedCount?: number;
 };
 
 export type LeadAssignTarget = SingleTarget | BulkTarget;
@@ -43,7 +47,7 @@ function roleLabel(code: string) {
 
 function assignDialogKey(target: LeadAssignTarget) {
   return target.mode === "bulk"
-    ? `bulk:${target.leadIds.join(",")}:${target.fromCounsellorUserId ?? ""}`
+    ? `bulk:${target.leadIds.join(",")}:${target.fromCounsellorUserId ?? ""}:${target.assignedCount ?? ""}:${target.unassignedCount ?? ""}`
     : `single:${target.leadId}:${target.currentOwnerId ?? "none"}`;
 }
 
@@ -89,13 +93,38 @@ function LeadAssignDialogBody({
   const [selectedId, setSelectedId] = useState("");
   const [useEngine, setUseEngine] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
-  const [bulkReason, setBulkReason] = useState("");
+  const [reason, setReason] = useState("");
   const [adminRemarks, setAdminRemarks] = useState("");
+
   const isReassign = target.mode === "single" && Boolean(target.currentOwnerId);
-  const needsReassignConfirm = isReassign || target.mode === "bulk";
+  const bulkAssignedCount =
+    target.mode === "bulk"
+      ? typeof target.assignedCount === "number"
+        ? target.assignedCount
+        : target.fromCounsellorUserId
+          ? target.leadIds.length
+          : null
+      : null;
+  const bulkUnassignedCount =
+    target.mode === "bulk"
+      ? typeof target.unassignedCount === "number"
+        ? target.unassignedCount
+        : bulkAssignedCount == null
+          ? null
+          : Math.max(0, target.leadIds.length - bulkAssignedCount)
+      : null;
+  const bulkNeedsReason =
+    target.mode === "bulk" &&
+    (bulkAssignedCount == null ? true : bulkAssignedCount > 0);
+  const needsReassignConfirm = isReassign || (target.mode === "bulk" && bulkNeedsReason);
+  const showReasonField = isReassign || target.mode === "bulk" || target.mode === "single";
+  const reasonRequired = isReassign || bulkNeedsReason;
+
   const title =
     target.mode === "bulk"
-      ? `Assign ${target.leadIds.length} leads`
+      ? bulkNeedsReason
+        ? `Assign / reassign ${target.leadIds.length} leads`
+        : `Assign ${target.leadIds.length} leads`
       : isReassign
         ? "Reassign Lead"
         : "Assign Lead";
@@ -118,18 +147,20 @@ function LeadAssignDialogBody({
   const [result, action, pending] = useActionState(
     async (_prev: Result | null, formData: FormData): Promise<Result> => {
       const assignee = String(formData.get("assigneeUserId") ?? "").trim();
-      const reason = String(formData.get("reason") ?? "").trim();
+      const nextReason = String(formData.get("reason") ?? "").trim();
       const remarks = String(formData.get("adminRemarks") ?? "").trim();
       formData.delete("assigneeChoice");
 
       if (target.mode === "bulk") {
-        if (!reason) return { ok: false, message: "A reason is required for bulk assignment." };
-        if (!confirmed) {
+        if (bulkNeedsReason && !nextReason) {
+          return { ok: false, message: "A reason is required when reassigning one or more leads." };
+        }
+        if (needsReassignConfirm && !confirmed) {
           return { ok: false, message: "Confirm reassignment before continuing." };
         }
         const bulkData = new FormData();
         bulkData.set("leadIds", target.leadIds.join(","));
-        bulkData.set("reason", reason);
+        if (nextReason) bulkData.set("reason", nextReason);
         if (remarks) bulkData.set("adminRemarks", remarks);
         if (target.fromCounsellorUserId) {
           bulkData.set("fromCounsellorUserId", target.fromCounsellorUserId);
@@ -156,14 +187,14 @@ function LeadAssignDialogBody({
       if (!assignee) return { ok: false, message: "Select a team member." };
 
       if (target.currentOwnerId) {
-        if (!reason) return { ok: false, message: "A reason is required to reassign." };
+        if (!nextReason) return { ok: false, message: "A reason is required to reassign." };
         if (!confirmed) {
           return { ok: false, message: "Confirm reassignment before continuing." };
         }
         const reassignData = new FormData();
         reassignData.set("leadId", target.leadId);
         reassignData.set("newAssigneeUserId", assignee);
-        reassignData.set("reason", reason);
+        reassignData.set("reason", nextReason);
         if (remarks) reassignData.set("adminRemarks", remarks);
         reassignData.set("expectedPreviousOwnerUserId", target.currentOwnerId);
         const reassign = await reassignLeadAction(reassignData);
@@ -179,6 +210,8 @@ function LeadAssignDialogBody({
       assignData.set("id", target.leadId);
       assignData.set("assignedToUserId", assignee);
       assignData.set("institutionId", institutionId);
+      if (nextReason) assignData.set("reason", nextReason);
+      if (remarks) assignData.set("adminRemarks", remarks);
       const assign = await assignLeadAction(assignData);
       if (assign.ok) {
         router.refresh();
@@ -196,7 +229,7 @@ function LeadAssignDialogBody({
     pending ||
     (needsReassignConfirm && !confirmed) ||
     (!selectedId && !(target.mode === "bulk" && useEngine)) ||
-    (target.mode === "bulk" && !bulkReason.trim());
+    (reasonRequired && !reason.trim());
 
   return (
     <AdmissionsModal
@@ -218,9 +251,11 @@ function LeadAssignDialogBody({
             {pending
               ? "Assigning…"
               : target.mode === "bulk"
-                ? `Assign ${target.leadIds.length} leads`
+                ? bulkNeedsReason
+                  ? `Reassign ${target.leadIds.length} leads`
+                  : `Assign ${target.leadIds.length} leads`
                 : isReassign
-                  ? "Reassign Lead"
+                  ? "Confirm Reassignment"
                   : "Assign Lead"}
           </Button>
         </>
@@ -230,16 +265,47 @@ function LeadAssignDialogBody({
         {target.mode === "single" && isReassign ? (
           <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-sm">
             <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Current owner
+              Current Counselor
             </p>
             <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
               {target.currentOwnerName ?? "Assigned"}
             </p>
-            {selectedStaff ? (
-              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
-                → New owner: <span className="font-semibold text-[var(--issm-ink)]">{selectedStaff.full_name}</span>
+            <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+              New Counselor
+            </p>
+            <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
+              {selectedStaff ? selectedStaff.full_name : "Select a team member below"}
+            </p>
+          </div>
+        ) : null}
+
+        {target.mode === "bulk" ? (
+          <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-sm">
+            <p className="m-0 font-semibold text-[var(--issm-ink)]">
+              {target.leadIds.length} lead{target.leadIds.length === 1 ? "" : "s"} selected
+            </p>
+            {bulkAssignedCount != null && bulkUnassignedCount != null ? (
+              <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                {bulkUnassignedCount} first assignment
+                {bulkUnassignedCount === 1 ? "" : "s"}
+                {" · "}
+                {bulkAssignedCount} reassignment{bulkAssignedCount === 1 ? "" : "s"}
               </p>
-            ) : null}
+            ) : (
+              <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                Ownership will be re-checked on the server before applying changes.
+              </p>
+            )}
+            {bulkNeedsReason ? (
+              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
+                A reason is required because one or more selected leads already have an owner.
+              </p>
+            ) : (
+              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
+                Reason is optional for first assignment. Any reason you enter is stored on the audit
+                event.
+              </p>
+            )}
           </div>
         ) : null}
 
@@ -315,40 +381,46 @@ function LeadAssignDialogBody({
           </label>
         ) : null}
 
-        {isReassign || target.mode === "bulk" ? (
+        {showReasonField ? (
           <AdmissionsField
             id="reason"
-            label="Reason"
-            help={target.mode === "bulk" ? "Required for bulk assignment." : "Required when reassigning."}
+            label={
+              reasonRequired ? "Reason for Reassignment (Required)" : "Reason (Optional)"
+            }
+            help={
+              reasonRequired
+                ? "Enter a meaningful reason. Empty or whitespace-only values are rejected."
+                : "Optional. If provided, it is stored on the assignment audit event."
+            }
           >
             <textarea
               id="reason"
               name="reason"
               rows={2}
-              required
-              value={target.mode === "bulk" ? bulkReason : undefined}
-              onChange={target.mode === "bulk" ? (event) => setBulkReason(event.target.value) : undefined}
-              defaultValue={
-                target.mode === "single" ? "Manual reassignment from Lead Command Desk" : undefined
-              }
+              required={reasonRequired}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
               className={admissionsControlClassName}
+              placeholder={
+                reasonRequired
+                  ? "Why is this lead being reassigned?"
+                  : "Optional assignment note"
+              }
             />
           </AdmissionsField>
         ) : null}
 
-        {needsReassignConfirm ? (
-          <AdmissionsField id="admin-remarks" label="Admin remarks" help="Optional notes for the audit trail.">
-            <textarea
-              id="admin-remarks"
-              name="adminRemarks"
-              rows={2}
-              value={adminRemarks}
-              onChange={(event) => setAdminRemarks(event.target.value)}
-              className={admissionsControlClassName}
-              placeholder="Internal note (optional)"
-            />
-          </AdmissionsField>
-        ) : null}
+        <AdmissionsField id="admin-remarks" label="Optional Remarks" help="Internal note for the audit trail.">
+          <textarea
+            id="admin-remarks"
+            name="adminRemarks"
+            rows={2}
+            value={adminRemarks}
+            onChange={(event) => setAdminRemarks(event.target.value)}
+            className={admissionsControlClassName}
+            placeholder="Internal note (optional)"
+          />
+        </AdmissionsField>
 
         {needsReassignConfirm ? (
           <label className="flex items-start gap-2 text-sm text-[var(--issm-ink)]">
@@ -359,8 +431,8 @@ function LeadAssignDialogBody({
               className="mt-1"
             />
             <span>
-              I confirm this reassignment is intentional and understand ownership (and open follow-ups tied to the
-              previous owner) will move to the new counsellor.
+              Confirm Reassignment — I understand ownership and open follow-ups tied to the previous
+              counsellor will move to the new counsellor.
             </span>
           </label>
         ) : null}

@@ -244,6 +244,8 @@ export function LeadInactivityWorkspace({
                 mode: "bulk",
                 leadIds: Array.from(selectedIds),
                 fromCounsellorUserId: counsellorUserId ?? undefined,
+                assignedCount: selectedIds.size,
+                unassignedCount: 0,
               })
             }
           >

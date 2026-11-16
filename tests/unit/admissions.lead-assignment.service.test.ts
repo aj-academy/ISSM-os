@@ -111,6 +111,13 @@ describe("admissions lead assignment engine — validation & authz", () => {
     ).toBe(true);
     expect(
       admissionLeadBulkAssignSchema.safeParse({
+        leadIds: [UUID_A, UUID_B],
+        assigneeUserId: UUID_B,
+        reason: "Portfolio rebalance for inactive leads.",
+      }).success,
+    ).toBe(true);
+    expect(
+      admissionLeadBulkAssignSchema.safeParse({
         leadIds: [UUID_A],
       }).success,
     ).toBe(false);
@@ -120,6 +127,22 @@ describe("admissions lead assignment engine — validation & authz", () => {
         useEngine: "true",
       }).success,
     ).toBe(true);
+    expect(
+      admissionLeadReassignSchema.safeParse({
+        leadId: UUID_A,
+        newAssigneeUserId: UUID_B,
+        reason: "   ",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects silent bulk reassignment fallbacks and persists operator reasons", () => {
+    expect(service).not.toContain("Bulk reassignment by lead-ops manager.");
+    expect(service).not.toContain('reason: "Bulk assignment."');
+    expect(service).toContain("A reason is required when reassigning one or more leads.");
+    expect(service).toContain("System: bulk first assignment.");
+    expect(service).toContain("operation_batch_id: operationBatchId");
+    expect(service).toContain("operatorReason");
   });
 
   it("resolves assignment modes per the documented engine rules", () => {

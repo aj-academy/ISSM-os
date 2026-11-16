@@ -665,13 +665,47 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const operationBatchId = crypto.randomUUID();
-  const bulkReason =
-    (data.reason && data.reason.trim()) || "Bulk reassignment by lead-ops manager.";
+  const operatorReason = data.reason?.trim() || null;
 
   if (data.assigneeUserId) {
     await assertAssigneeEligible(supabase, institutionId, data.assigneeUserId);
   }
 
+  // Fresh ownership snapshot — never trust the client for reason gating.
+  const { data: ownershipRows, error: ownershipError } = await supabase
+    .from("admission_leads")
+    .select("id, assigned_to_user_id, status")
+    .eq("institution_id", institutionId)
+    .in("id", data.leadIds);
+  if (ownershipError) throw new AppError("INTERNAL_ERROR");
+
+  const ownershipById = new Map(
+    (ownershipRows ?? []).map((row) => [
+      row.id as string,
+      {
+        assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
+        status: row.status as string,
+      },
+    ]),
+  );
+
+  const needsReassignmentReason = data.leadIds.some((leadId) => {
+    const row = ownershipById.get(leadId);
+    if (!row || row.status === "CONVERTED") return false;
+    if (!row.assignedToUserId) return false;
+    if (data.assigneeUserId && row.assignedToUserId === data.assigneeUserId) return false;
+    // Owned lead will move (explicit assignee differs, or engine may reassign).
+    return true;
+  });
+
+  if (needsReassignmentReason && !operatorReason) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "A reason is required when reassigning one or more leads.",
+    );
+  }
+
+  const firstAssignReason = operatorReason ?? "System: bulk first assignment.";
   const result: BulkAssignResult = { assigned: 0, skipped: [] };
 
   for (const leadId of data.leadIds) {
@@ -720,7 +754,9 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
           previous_owner_user_id: null,
           new_owner_user_id: assigneeUserId,
           assignment_mode: mode,
-          reason: "Bulk assignment.",
+          reason: firstAssignReason,
+          admin_remarks: data.adminRemarks ?? null,
+          operation_batch_id: operationBatchId,
           performed_by: ctx.session.user.id,
         });
         const claimed = (Array.isArray(claimedRow) ? claimedRow[0] : claimedRow) as AdmissionLead | null;
@@ -735,6 +771,9 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
               : { assigned_to_user_id: assigneeUserId }),
             assignment_mode: mode,
             bulk: true,
+            reason: firstAssignReason,
+            operation_batch_id: operationBatchId,
+            admin_remarks: data.adminRemarks ?? null,
           },
         );
         result.assigned += 1;
@@ -746,14 +785,23 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         continue;
       }
 
+      if (!operatorReason) {
+        // Defense in depth if ownership changed after the pre-check.
+        result.skipped.push({
+          leadId,
+          reason: "A reason is required when reassigning one or more leads.",
+        });
+        continue;
+      }
+
       await reassignLeadInternal({
         leadId,
         assigneeUserId,
-        reason: bulkReason,
+        reason: operatorReason,
         mode,
         operationBatchId,
         adminRemarks: data.adminRemarks ?? null,
-        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? null,
+        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? lead.assigned_to_user_id,
       });
       result.assigned += 1;
     } catch (error) {
@@ -767,7 +815,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
     assigned: result.assigned,
     skipped: result.skipped.length,
     operation_batch_id: operationBatchId,
-    reason: bulkReason,
+    reason: operatorReason ?? firstAssignReason,
   });
 
   return result;
