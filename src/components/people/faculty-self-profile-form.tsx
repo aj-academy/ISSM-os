@@ -12,9 +12,19 @@ import { updateOwnFacultyProfileAction } from "@/server/actions/faculty";
 export function FacultySelfProfileForm({
   initialFullName,
   initialPhone,
+  initialAlternatePhone,
+  initialPersonalEmail,
+  initialAddress,
+  initialQualifications,
+  initialSpecialization,
 }: {
   initialFullName: string;
   initialPhone: string | null;
+  initialAlternatePhone?: string | null;
+  initialPersonalEmail?: string | null;
+  initialAddress?: string | null;
+  initialQualifications?: string | null;
+  initialSpecialization?: string | null;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
@@ -72,6 +82,66 @@ export function FacultySelfProfileForm({
         />
         {result?.fieldErrors?.phone ? (
           <span className="mt-1 block text-sm text-destructive">{result.fieldErrors.phone}</span>
+        ) : null}
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block text-muted-foreground">Alternate phone (optional)</span>
+        <input
+          name="alternatePhone"
+          defaultValue={initialAlternatePhone ?? ""}
+          className="h-9 w-full max-w-md rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+          autoComplete="tel"
+        />
+        {result?.fieldErrors?.alternatePhone ? (
+          <span className="mt-1 block text-sm text-destructive">{result.fieldErrors.alternatePhone}</span>
+        ) : null}
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block text-muted-foreground">Personal email (optional)</span>
+        <input
+          name="personalEmail"
+          type="email"
+          defaultValue={initialPersonalEmail ?? ""}
+          className="h-9 w-full max-w-md rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+          autoComplete="email"
+        />
+        {result?.fieldErrors?.personalEmail ? (
+          <span className="mt-1 block text-sm text-destructive">{result.fieldErrors.personalEmail}</span>
+        ) : null}
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block text-muted-foreground">Address (optional)</span>
+        <textarea
+          name="address"
+          defaultValue={initialAddress ?? ""}
+          rows={2}
+          className="w-full max-w-md rounded-md border border-[var(--issm-line)] bg-white px-3 py-2 text-sm"
+        />
+        {result?.fieldErrors?.address ? (
+          <span className="mt-1 block text-sm text-destructive">{result.fieldErrors.address}</span>
+        ) : null}
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block text-muted-foreground">Qualifications (optional)</span>
+        <textarea
+          name="qualifications"
+          defaultValue={initialQualifications ?? ""}
+          rows={2}
+          className="w-full max-w-md rounded-md border border-[var(--issm-line)] bg-white px-3 py-2 text-sm"
+        />
+        {result?.fieldErrors?.qualifications ? (
+          <span className="mt-1 block text-sm text-destructive">{result.fieldErrors.qualifications}</span>
+        ) : null}
+      </label>
+      <label className="block text-sm">
+        <span className="mb-1 block text-muted-foreground">Specialization (optional)</span>
+        <input
+          name="specialization"
+          defaultValue={initialSpecialization ?? ""}
+          className="h-9 w-full max-w-md rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+        />
+        {result?.fieldErrors?.specialization ? (
+          <span className="mt-1 block text-sm text-destructive">{result.fieldErrors.specialization}</span>
         ) : null}
       </label>
       {result ? (

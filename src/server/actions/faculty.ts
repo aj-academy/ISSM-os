@@ -51,6 +51,11 @@ export async function updateOwnFacultyProfileAction(formData: FormData) {
     await updateOwnFacultyProfile({
       fullName: String(formData.get("fullName") ?? ""),
       phone: String(formData.get("phone") ?? ""),
+      alternatePhone: String(formData.get("alternatePhone") ?? ""),
+      personalEmail: String(formData.get("personalEmail") ?? ""),
+      address: String(formData.get("address") ?? ""),
+      qualifications: String(formData.get("qualifications") ?? ""),
+      specialization: String(formData.get("specialization") ?? ""),
     });
     revalidatePath("/faculty/profile");
     revalidatePath("/faculty");

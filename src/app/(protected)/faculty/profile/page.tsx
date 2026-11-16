@@ -81,6 +81,11 @@ export default async function FacultyOwnProfilePage() {
           <FacultySelfProfileForm
             initialFullName={profile.full_name}
             initialPhone={profile.phone}
+            initialAlternatePhone={profile.alternate_phone}
+            initialPersonalEmail={profile.personal_email}
+            initialAddress={profile.address}
+            initialQualifications={profile.qualifications}
+            initialSpecialization={profile.specialization}
           />
         </div>
       ) : null}
