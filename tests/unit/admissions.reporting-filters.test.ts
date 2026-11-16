@@ -15,6 +15,12 @@ describe("resolveReportingDateRange", () => {
     expect(range.toIso).toBe("2026-06-15T23:59:59.999Z");
   });
 
+  it("resolves YESTERDAY to the prior full UTC day", () => {
+    const range = resolveReportingDateRange({ datePreset: "YESTERDAY", from: null, to: null }, NOW);
+    expect(range.fromIso).toBe("2026-06-14T00:00:00.000Z");
+    expect(range.toIso).toBe("2026-06-14T23:59:59.999Z");
+  });
+
   it("resolves LAST_7_DAYS as a 7-day inclusive window ending today", () => {
     const range = resolveReportingDateRange(
       { datePreset: "LAST_7_DAYS", from: null, to: null },
@@ -97,6 +103,20 @@ describe("parseReportingFilters", () => {
     const uuid = "11111111-1111-4111-8111-111111111111";
     const filters = parseReportingFilters({ programmeId: uuid });
     expect(filters.programmeId).toBe(uuid);
+    expect(filters.programmeIds).toEqual([uuid]);
+  });
+
+  it("parses multi-select programmeIds and counsellorUserIds from CSV params", () => {
+    const a = "11111111-1111-4111-8111-111111111111";
+    const b = "22222222-2222-4222-8222-222222222222";
+    const filters = parseReportingFilters({
+      programmeIds: `${a},${b}`,
+      counsellorUserIds: `${a},${b}`,
+    });
+    expect(filters.programmeIds).toEqual([a, b]);
+    expect(filters.counsellorUserIds).toEqual([a, b]);
+    expect(filters.programmeId).toBe(a);
+    expect(filters.counsellorUserId).toBe(a);
   });
 
   it("parses from URLSearchParams the same as a plain record", () => {

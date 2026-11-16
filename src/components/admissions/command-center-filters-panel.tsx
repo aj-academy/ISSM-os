@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SlidersHorizontal, X } from "lucide-react";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
@@ -25,6 +26,26 @@ import {
 function toggleValue(current: string[], value: string, checked: boolean) {
   if (checked) return current.includes(value) ? current : [...current, value];
   return current.filter((entry) => entry !== value);
+}
+
+/** Fresh empty filter object so draft edits never mutate the shared constant. */
+function emptyFilters(): CommandCenterFilters {
+  return {
+    ...EMPTY_COMMAND_CENTER_FILTERS,
+    cycleIds: [],
+    programmeIds: [],
+    counsellorIds: [],
+    sources: [],
+    vendorIds: [],
+    leadStatuses: [],
+    stages: [],
+    applicationStatuses: [],
+    outcomes: [],
+    from: null,
+    to: null,
+    unassigned: false,
+    datePreset: EMPTY_COMMAND_CENTER_FILTERS.datePreset,
+  };
 }
 
 function OptionGroup({
@@ -95,6 +116,7 @@ export function CommandCenterFiltersPanel({
   const requestId = useRef(0);
   const count = commandCenterFilterCount(filters);
   const chips = commandCenterFilterChips(filters, options);
+  const clearHref = commandCenterFiltersHref("/admissions/dashboard", emptyFilters());
 
   function openPanel() {
     setDraft(filters);
@@ -104,10 +126,13 @@ export function CommandCenterFiltersPanel({
   function apply(next: CommandCenterFilters) {
     const token = ++requestId.current;
     const href = commandCenterFiltersHref("/admissions/dashboard", next);
+    setOpen(false);
+    // Navigate outside startTransition so Suspense remount cannot cancel the URL update.
+    if (!isLatestNavigation(token, requestId.current)) return;
+    router.replace(href);
+    router.refresh();
     startTransition(() => {
-      if (!isLatestNavigation(token, requestId.current)) return;
-      router.push(href);
-      setOpen(false);
+      setDraft(next);
     });
   }
 
@@ -128,14 +153,17 @@ export function CommandCenterFiltersPanel({
           ) : null}
         </Button>
         {count > 0 ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="min-h-[40px]"
-            onClick={() => apply(EMPTY_COMMAND_CENTER_FILTERS)}
-          >
-            Clear all
+          <Button asChild type="button" size="sm" variant="ghost" className="min-h-[40px]">
+            <Link
+              href={clearHref}
+              prefetch={false}
+              onClick={() => {
+                setOpen(false);
+                setDraft(emptyFilters());
+              }}
+            >
+              Clear all
+            </Link>
           </Button>
         ) : null}
       </div>
@@ -165,7 +193,11 @@ export function CommandCenterFiltersPanel({
         className="sm:max-w-4xl"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setDraft(EMPTY_COMMAND_CENTER_FILTERS)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => apply(emptyFilters())}
+            >
               Clear All
             </Button>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>

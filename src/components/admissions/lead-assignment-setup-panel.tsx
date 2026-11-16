@@ -62,7 +62,7 @@ export function AdmissionsLeadAssignmentSetupPanel({
   return (
     <AdmissionsSectionCard
       title="Lead assignment"
-      description="Configure how new and imported leads are routed to counsellors."
+      description="Route new and imported leads to counsellors."
     >
       <div className="space-y-5">
         {canManageLeadOps ? (

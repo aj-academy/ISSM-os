@@ -1,4 +1,5 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
+import { AdmissionsSetupHub } from "@/components/admissions/setup-hub";
 import { AdmissionsSetupWorkspace } from "@/components/admissions/setup-workspace";
 import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-panel";
 import { EligibilityAssessmentSetupPanel } from "@/components/admissions/eligibility-assessment-setup-panel";
@@ -10,7 +11,6 @@ import { AdmissionsLeadAssignmentSetupPanel } from "@/components/admissions/lead
 import { AdmissionsLeadSourcesSetupPanel } from "@/components/admissions/lead-sources-setup-panel";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsSetupRoute } from "@/server/authz/admissions";
 import {
   getOfferingAcademicMapping,
@@ -211,69 +211,101 @@ export default async function AdmissionsSettingsPage({
   const filteredOfferings = selectedIntakeId
     ? offerings.filter((offering) => offering.admission_intake_id === selectedIntakeId)
     : offerings;
+  const cycleScopedIntakes = selectedCycleId
+    ? intakes.filter((intake) => intake.admission_cycle_id === selectedCycleId)
+    : [];
 
-  const roleLabel =
-    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN"
-      ? "Global Super Admin"
-      : ctx.admissionsRole === "MODULE_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
-        ? "Admin"
-        : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
+  const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) ?? null;
+  const selectedIntake = cycleScopedIntakes.find((intake) => intake.id === selectedIntakeId) ?? null;
+  const contextParts = [
+    selectedCycle
+      ? `${selectedCycle.name} (${selectedCycle.academic_year_label})`
+      : null,
+    selectedIntake ? selectedIntake.name : null,
+  ].filter(Boolean);
+  const contextLabel = contextParts.length > 0 ? contextParts.join(" · ") : undefined;
+
+  const mastersProps = {
+    cycles,
+    intakes: cycleScopedIntakes,
+    offerings: filteredOfferings,
+    programmes,
+    selectedCycleId,
+    selectedIntakeId,
+    institutionId: ctx.session.user.institution_id,
+    configured,
+    loadError,
+    roleLabel: "Setup",
+    embedded: true as const,
+  };
 
   return (
     <>
       <ShellPageChrome pageTitle="Admissions Setup" />
 
-
-      <div className="space-y-8">
-        {ctx.studentCommunication.canManageCommunicationPermissions ? (
-          <p className="text-sm">
-            <a className="underline" href="/admissions/settings/communication-permissions">
-              Staff communication permissions
-            </a>
-          </p>
-        ) : null}
-        <AdmissionsSetupWorkspace
-          cycles={cycles}
-          intakes={
-            selectedCycleId
-              ? intakes.filter((intake) => intake.admission_cycle_id === selectedCycleId)
-              : []
-          }
-          offerings={filteredOfferings}
-          programmes={programmes}
-          selectedCycleId={selectedCycleId}
-          selectedIntakeId={selectedIntakeId}
-          institutionId={ctx.session.user.institution_id}
-          configured={configured}
-          loadError={loadError}
-          roleLabel={roleLabel}
-        />
-        {configured && !loadError ? (
-          <AdmissionsLeadSourcesSetupPanel
-            sources={leadSources}
-            canManageLeadSources={ctx.canManageLeadSources}
-            institutionId={ctx.session.user.institution_id}
-          />
-        ) : null}
-        {configured && !loadError && assignmentSettings ? (
-          <AdmissionsLeadAssignmentSetupPanel
-            settings={assignmentSettings}
-            rules={assignmentRules}
-            counsellors={eligibleCounsellors}
-            programmes={programmes}
-            offerings={filteredOfferings.map((offering) => ({
-              id: offering.id,
-              label: `${offering.programme_code} — ${offering.programme_name}`,
-            }))}
-            canManageLeadOps={ctx.canManageLeadOps}
-          />
-        ) : null}
-        {configured && !loadError ? (
-          <>
+      <AdmissionsSetupHub
+        configured={configured}
+        loadError={loadError}
+        contextLabel={contextLabel}
+        canManageCommunicationPermissions={
+          ctx.studentCommunication.canManageCommunicationPermissions
+        }
+        counts={{
+          cycles: cycles.length,
+          intakes: cycleScopedIntakes.length,
+          offerings: filteredOfferings.length,
+          documentTypes: documentTypes.length,
+          eligibilityRules: selectedOfferingId
+            ? eligibilityRules.filter(
+                (row) => row.admission_program_offering_id === selectedOfferingId,
+              ).length
+            : 0,
+          interviewRounds: selectedOfferingId
+            ? interviewRounds.filter(
+                (row) => row.admission_program_offering_id === selectedOfferingId,
+              ).length
+            : 0,
+          leadSources: leadSources.length,
+          awardingUniversities: awardingUniversities.length,
+        }}
+        panels={{
+          cycles: (
+            <AdmissionsSetupWorkspace {...mastersProps} section="cycles" />
+          ),
+          intakes: (
+            <AdmissionsSetupWorkspace {...mastersProps} section="intakes" />
+          ),
+          offerings: (
+            <AdmissionsSetupWorkspace {...mastersProps} section="offerings" />
+          ),
+          "lead-sources": configured && !loadError ? (
+            <AdmissionsLeadSourcesSetupPanel
+              sources={leadSources}
+              canManageLeadSources={ctx.canManageLeadSources}
+              institutionId={ctx.session.user.institution_id}
+            />
+          ) : null,
+          "lead-assignment":
+            configured && !loadError && assignmentSettings ? (
+              <AdmissionsLeadAssignmentSetupPanel
+                settings={assignmentSettings}
+                rules={assignmentRules}
+                counsellors={eligibleCounsellors}
+                programmes={programmes}
+                offerings={filteredOfferings.map((offering) => ({
+                  id: offering.id,
+                  label: `${offering.programme_code} — ${offering.programme_name}`,
+                }))}
+                canManageLeadOps={ctx.canManageLeadOps}
+              />
+            ) : null,
+          "awarding-universities": configured && !loadError ? (
             <AwardingUniversitiesSetupPanel
               universities={awardingUniversities}
               institutionId={ctx.session.user.institution_id}
             />
+          ) : null,
+          "offering-universities": configured && !loadError ? (
             <OfferingUniversitiesSetupPanel
               offerings={filteredOfferings}
               selectedOfferingId={selectedOfferingId}
@@ -281,6 +313,8 @@ export default async function AdmissionsSettingsPage({
               mappings={offeringUniversityMappings}
               institutionId={ctx.session.user.institution_id}
             />
+          ) : null,
+          documents: configured && !loadError ? (
             <DocumentsSetupPanel
               documentTypes={documentTypes}
               requirements={
@@ -294,6 +328,8 @@ export default async function AdmissionsSettingsPage({
               selectedOfferingId={selectedOfferingId}
               institutionId={ctx.session.user.institution_id}
             />
+          ) : null,
+          eligibility: configured && !loadError ? (
             <EligibilityAssessmentSetupPanel
               eligibilityRules={
                 selectedOfferingId
@@ -314,6 +350,8 @@ export default async function AdmissionsSettingsPage({
               selectedOfferingId={selectedOfferingId}
               institutionId={ctx.session.user.institution_id}
             />
+          ) : null,
+          interviews: configured && !loadError ? (
             <InterviewSetupPanel
               rounds={
                 selectedOfferingId
@@ -327,6 +365,8 @@ export default async function AdmissionsSettingsPage({
               selectedOfferingId={selectedOfferingId}
               institutionId={ctx.session.user.institution_id}
             />
+          ) : null,
+          "academic-handover": configured && !loadError ? (
             <AcademicHandoverMappingPanel
               offerings={filteredOfferings}
               selectedOfferingId={selectedOfferingId}
@@ -343,10 +383,9 @@ export default async function AdmissionsSettingsPage({
               sections={sections}
               institutionId={ctx.session.user.institution_id}
             />
-          </>
-        ) : null}
-      </div>
-    
+          ) : null,
+        }}
+      />
     </>
   );
 }

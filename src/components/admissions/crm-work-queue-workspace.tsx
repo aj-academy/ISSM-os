@@ -362,12 +362,12 @@ export function AdmissionsCrmWorkQueueWorkspace({
 
       {blockQueueBody ? null : (
       <>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 auto-rows-fr gap-2 lg:grid-cols-5">
         <Link
           href="/admissions/leads?status=NEW"
-          className="rounded-lg border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-amber)] bg-white px-3 py-2 no-underline"
+          className="col-span-2 flex min-h-[4.75rem] h-full flex-col justify-between rounded-lg border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-amber)] bg-white px-3 py-2.5 no-underline lg:col-span-1"
         >
-          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+          <p className="m-0 line-clamp-2 min-h-[2.25em] text-[10px] font-semibold uppercase leading-snug tracking-wide text-[var(--issm-muted)]">
             Awaiting First Contact
           </p>
           <p className="m-0 mt-1 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
@@ -380,11 +380,11 @@ export function AdmissionsCrmWorkQueueWorkspace({
             href={hrefFor({ bucket: bucket.key })}
             className={
               filters.bucket === bucket.key
-                ? "rounded-lg border border-[var(--issm-brand)]/40 border-l-4 border-l-[var(--issm-brand)] bg-[var(--issm-brand-soft)] px-3 py-2 no-underline"
-                : "rounded-lg border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-navy)] bg-white px-3 py-2 no-underline"
+                ? "flex min-h-[4.75rem] h-full flex-col justify-between rounded-lg border border-[var(--issm-brand)]/40 border-l-4 border-l-[var(--issm-brand)] bg-[var(--issm-brand-soft)] px-3 py-2.5 no-underline"
+                : "flex min-h-[4.75rem] h-full flex-col justify-between rounded-lg border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-navy)] bg-white px-3 py-2.5 no-underline"
             }
           >
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+            <p className="m-0 line-clamp-2 min-h-[2.25em] text-[10px] font-semibold uppercase leading-snug tracking-wide text-[var(--issm-muted)]">
               {bucket.key === "TODAY" ? "Due Today" : bucket.label}
             </p>
             <p className="m-0 mt-1 text-lg font-bold tabular-nums text-[var(--issm-ink)]">
@@ -394,14 +394,15 @@ export function AdmissionsCrmWorkQueueWorkspace({
         ))}
       </div>
 
-      <AdmissionsFilterBar className="items-center">
-        <div className="flex flex-wrap gap-2">
+      <AdmissionsFilterBar className="items-stretch sm:items-center">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-1 sm:flex-wrap">
           {buckets.map((bucket) => (
             <Button
               key={bucket.key}
               asChild
               size="sm"
               variant={filters.bucket === bucket.key ? "default" : "outline"}
+              className="w-full justify-center sm:w-auto"
             >
               <Link href={hrefFor({ bucket: bucket.key })}>
                 {bucket.label} ({bucket.count})
@@ -409,11 +410,12 @@ export function AdmissionsCrmWorkQueueWorkspace({
             </Button>
           ))}
         </div>
-        <div className="ml-auto">
+        <div className="w-full sm:ml-auto sm:w-auto">
           <Button
             type="button"
             size="sm"
             variant={hasAdvancedFilters || filtersOpen ? "default" : "outline"}
+            className="w-full sm:w-auto"
             onClick={openFilters}
           >
             <Filter className="mr-1.5 h-3.5 w-3.5" aria-hidden />

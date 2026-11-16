@@ -1,0 +1,19 @@
+{
+  "label": "final-desktop",
+  "baseUrl": "http://127.0.0.1:3394",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "viewportName": "desktop",
+  "qaProjectRef": "wfjfqrhrvfxhtehipnwv",
+  "generatedAt": "2026-11-14T09:23:07.650Z",
+  "trialsRequested": 20,
+  "results": {
+    "prefetch": {
+      "admissionsLinks": 90,
+      "prefetchFalseAttr": 0,
+      "idleRscAfterDashboardSettle": 0
+    }
+  }
+}

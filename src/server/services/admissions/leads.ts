@@ -530,9 +530,15 @@ export async function listLeads(
     countRequest,
   ]);
   if (error || countError) {
-    logger.error("Admissions lead list failed", {
-      code: error?.code ?? countError?.code ?? "UNKNOWN",
-    });
+    const code = error?.code ?? countError?.code ?? "UNKNOWN";
+    const detail = error?.message ?? countError?.message ?? "";
+    logger.error("Admissions lead list failed", { code });
+    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Leads are taking too long to load under current load. Please retry.",
+      );
+    }
     throw new AppError("INTERNAL_ERROR");
   }
   return {
@@ -597,15 +603,7 @@ export async function countLeadQueues(
     return q;
   };
 
-  const [
-    { count: all },
-    { count: mine },
-    { count: unassigned },
-    { count: needsFollowUp },
-    { count: overdue },
-    { count: qualified },
-    { count: converted },
-  ] = await Promise.all([
+  const results = await Promise.all([
     base(),
     base().eq("assigned_to_user_id", ctx.session.user.id),
     counsellorScoped
@@ -624,15 +622,34 @@ export async function countLeadQueues(
     base().eq("status", "CONVERTED"),
   ]);
 
+  const failed = results.find((result) => result.error);
+  if (failed?.error) {
+    const code = failed.error.code ?? "UNKNOWN";
+    logger.error("Admissions lead queue count failed", { code });
+    if (code === "57014" || /timeout|canceling statement/i.test(failed.error.message ?? "")) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    // Never coerce a failed count query into a genuine zero.
+    throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+  }
+
+  const [all, mine, unassigned, needsFollowUp, overdue, qualified, converted] = results.map(
+    (result) => result.count ?? 0,
+  );
+
   return {
-    // For counsellors, ALL == MY (assigned portfolio only).
-    ALL: all ?? 0,
-    MY: mine ?? 0,
-    UNASSIGNED: unassigned ?? 0,
-    NEEDS_FOLLOW_UP: needsFollowUp ?? 0,
-    OVERDUE: overdue ?? 0,
-    QUALIFIED: qualified ?? 0,
-    CONVERTED: converted ?? 0,
+    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
+    // Do not coerce with ?? 0 here — failed counts already throw above.
+    ALL: all,
+    MY: mine,
+    UNASSIGNED: unassigned,
+    NEEDS_FOLLOW_UP: needsFollowUp,
+    OVERDUE: overdue,
+    QUALIFIED: qualified,
+    CONVERTED: converted,
   };
 }
 

@@ -73,6 +73,7 @@ describe("admissions confirmation UI contracts", () => {
     expect(workspace).toContain("pre-confirmation");
     expect(workspace).toContain("not Ready for Academics");
     expect(detailPage).toContain("admission_number");
+    expect(detailPage).toContain("AdmissionConfirmationDetailWorkspace");
     expect(detailPage).toContain("AdmissionCancellationForm");
     expect(letterPage).toMatch(/letter/i);
   });

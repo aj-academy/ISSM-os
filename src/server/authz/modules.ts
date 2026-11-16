@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
-import { AppError } from "@/lib/errors/app-error";
+import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, OS_MODULES, isOsModule } from "@/lib/modules/catalog";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -46,14 +46,45 @@ export const listAuthorizedModules = cache(async (userId: string): Promise<OsMod
     }
   }
 
-  const { data, error } = await supabase
-    .from("user_module_access")
-    .select("module")
-    .eq("user_id", userId)
-    .eq("status", "ACTIVE");
-
-  if (error) {
-    logger.error("Failed to load module access", { userId, code: error.code });
+  // Transient PostgREST/connection failures under concurrent staff load must
+  // not permanently deny module access for an otherwise valid session.
+  const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
+  let data: { module: string }[] | null = null;
+  try {
+    const result = await withBoundedRetry(
+      async () => {
+        const probe = await supabase
+          .from("user_module_access")
+          .select("module")
+          .eq("user_id", userId)
+          .eq("status", "ACTIVE");
+        if (probe.error) {
+          const code = probe.error.code ?? "";
+          const message = probe.error.message ?? "";
+          if (
+            code === "57014" ||
+            code === "PGRST301" ||
+            /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
+          ) {
+            throw Object.assign(new Error(message || code || "module_access_transient"), {
+              code,
+            });
+          }
+          logger.error("Failed to load module access", { userId, code });
+          throw new AppError("INTERNAL_ERROR");
+        }
+        return probe.data;
+      },
+      { attempts: 3, baseDelayMs: 200 },
+    );
+    data = result;
+  } catch (error) {
+    if (isAppError(error)) throw error;
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "UNKNOWN")
+        : "UNKNOWN";
+    logger.error("Failed to load module access", { userId, code });
     throw new AppError("INTERNAL_ERROR");
   }
 

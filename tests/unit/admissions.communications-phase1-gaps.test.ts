@@ -147,9 +147,22 @@ describe("phase-1 P0 gap closures (invariants)", () => {
   });
 
   it("does not install WhatsApp default automation rules", () => {
-    expect(ADMISSION_DEFAULT_AUTOMATION_RULES.every((rule) => rule.recipientType === "APPLICANT")).toBe(
-      true,
-    );
+    expect(
+      ADMISSION_DEFAULT_AUTOMATION_RULES.every(
+        (rule) =>
+          rule.recipientType === "APPLICANT" ||
+          rule.recipientType === "ASSIGNED_COUNSELLOR" ||
+          rule.recipientType === "LEAD",
+      ),
+    ).toBe(true);
+    expect(
+      ADMISSION_DEFAULT_AUTOMATION_RULES.some(
+        (rule) =>
+          rule.eventType === "LEAD_ASSIGNED" &&
+          rule.recipientType === "ASSIGNED_COUNSELLOR" &&
+          rule.templateCode === "LEAD_ASSIGNED_COUNSELLOR",
+      ),
+    ).toBe(true);
     const blob = ADMISSION_DEFAULT_AUTOMATION_RULES.map((r) => r.key).join("\n");
     expect(blob).not.toMatch(/WHATSAPP/i);
   });

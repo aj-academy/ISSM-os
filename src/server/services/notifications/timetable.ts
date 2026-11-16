@@ -16,7 +16,10 @@ function weekDateFromEntry(entry: Pick<TimetableEntry, "specific_date" | "effect
 async function institutionName(institutionId: string) {
   const supabase = await createAuthenticatedServerClient();
   const { data } = await supabase.from("institutions").select("name").eq("id", institutionId).maybeSingle();
-  return data?.name ?? "Your college";
+  const { resolveInstitutionEmailName } = await import(
+    "@/lib/notifications/resolve-institution-email-name"
+  );
+  return resolveInstitutionEmailName({ lookedUpInstitutionName: data?.name ?? null });
 }
 
 export async function notifyTimetableAudience(input: {
@@ -36,8 +39,9 @@ export async function notifyTimetableAudience(input: {
 }): Promise<TimetableChangeContext> {
   const assignmentIds = uniqueAssignmentIds(input.assignmentIds);
   const weekDate = weekDateFromEntry(input.entry, input.affectedDate);
+  const resolvedInstitutionName = await institutionName(input.institutionId);
   const copy = renderTimetableInApp(input.eventKey, {
-    institutionName: await institutionName(input.institutionId),
+    institutionName: resolvedInstitutionName,
     subjectName: input.subjectName,
     sectionName: input.sectionName,
     date: weekDate,
@@ -63,6 +67,7 @@ export async function notifyTimetableAudience(input: {
     importance: input.eventKey === "TIMETABLE_CANCELLED" ? "IMPORTANT" : "NORMAL",
     templateKey: templateKeyForEvent(input.eventKey),
     metadata: {
+      institutionName: resolvedInstitutionName,
       subjectName: input.subjectName,
       sectionName: input.sectionName,
       date: weekDate,

@@ -10,9 +10,11 @@
  * Mobile + PWA integration branch, the Next.js security hotfix branch, the
  * email-integration-completion branch, the website-crm-integration-completion
  * branch, the application-wide auth email reliability branch (PR #334), the
- * WhatsApp Cloud API QA Preview branch, and the counsellor lead isolation
- * branch (PR #342) while VERCEL_ENV is preview. All other branches remain
- * ignored so we do not broadly re-enable every feature preview.
+ * WhatsApp Cloud API QA Preview branch, navigation/filter performance (PR #339),
+ * the Phase 4 performance integration rehearsal, the session network-logout
+ * hotfix, and the counsellor lead isolation branch (PR #342) while VERCEL_ENV
+ * is preview. All other branches remain ignored so we do not broadly re-enable
+ * every feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
  * change: Production Branch → `release/production-hold` (see
@@ -54,6 +56,27 @@ const authEmailReliabilityPreview =
   vercelEnv === "preview" &&
   ref === "fix/application-wide-auth-email-reliability";
 
+/** Temporary: PR #339 navigation/filter performance QA Preview only — do not broaden. */
+const navigationFiltersPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/issm-navigation-filters-20261113";
+
+/**
+ * Temporary: Phase 4 performance integration rehearsal Preview only.
+ * Stack tip (#345) and phase2 heads stay ignored; this branch is main + full stack.
+ */
+const performanceIntegrationPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/issm-performance-integration-phase4-20261113";
+
+/**
+ * Temporary: Production logout root-cause proxy hardening Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const sessionNetworkLogoutHotfixPreview =
+  vercelEnv === "preview" &&
+  ref === "hotfix/session-network-logout-20261116";
+
 /** Temporary: PR #342 counsellor lead isolation Preview only — do not broaden. */
 const counsellorScopePreview =
   vercelEnv === "preview" &&
@@ -67,6 +90,9 @@ process.exit(
     websitePreview ||
     authEmailReliabilityPreview ||
     whatsappQaPreview ||
+    navigationFiltersPerfPreview ||
+    performanceIntegrationPreview ||
+    sessionNetworkLogoutHotfixPreview ||
     counsellorScopePreview
     ? 1
     : 0,

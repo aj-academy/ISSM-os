@@ -50,7 +50,9 @@ describe("Session cookie propagation (LOGIN-SESSION regression)", () => {
   it("LOGIN-SESSION-06 explicit signOut remains the logout path", () => {
     expect(authActions).toContain("export async function logoutAction");
     expect(authActions).not.toMatch(/export async function logoutAction[\s\S]*redirect\("\/"\)/);
-    expect(read("src/components/layout/sign-out-button.tsx")).toContain('router.replace("/login")');
+    expect(read("src/components/layout/sign-out-button.tsx")).toContain(
+      'router.replace("/login?reason=signed_out")',
+    );
     expect(authActions).toContain("signOut");
   });
 });

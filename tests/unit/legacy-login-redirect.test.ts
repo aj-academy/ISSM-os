@@ -128,8 +128,10 @@ describe("legacy module selector cannot be a login destination", () => {
     expect(root).toContain("resolvePostLoginLanding");
     expect(denied).not.toContain("Back to Module Selection");
     expect(denied).toContain("AccessRecovery");
-    expect(signOut).toContain('router.replace("/login")');
+    // Explicit logout carries a safe reason code; must not bounce to the legacy module chooser.
+    expect(signOut).toContain('router.replace("/login?reason=signed_out")');
     expect(signOut).not.toContain('router.replace("/")');
+    expect(signOut).not.toMatch(/router\.replace\("\/login"\)\s*;/);
   });
 
   it("invalid credentials stay on the login action and missing access is not a module chooser", () => {

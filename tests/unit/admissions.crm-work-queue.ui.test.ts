@@ -25,6 +25,9 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("canManageLeadOps");
     expect(workspace).toContain("Awaiting First Contact");
     expect(workspace).toContain("Due Today");
+    expect(workspace).toContain("auto-rows-fr");
+    expect(workspace).toContain("min-h-[4.75rem]");
+    expect(workspace).toContain('grid w-full grid-cols-2 gap-2');
     expect(workspace).toContain("You're clear for today");
     expect(workspace).toContain("No overdue items");
     expect(workspace).toContain("Nothing upcoming");

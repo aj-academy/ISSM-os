@@ -13,6 +13,7 @@ import {
   loadInstitutionUser,
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
+import { assertRecipientMayReceiveEmail } from "@/server/services/email/consent-store";
 import {
   cancelWhatsAppJourneysForLifecycleEvent,
   evaluateWhatsAppAutomationEnqueue,
@@ -202,6 +203,22 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       jobsSkipped += 1;
       continue;
     }
+    // Automatic EMAIL to leads/applicants must honour consent ledger (same gate
+    // as manual composer). Assigned-counsellor notifications are institution
+    // staff addresses and are not suppressed by applicant consent revoke.
+    if (rule.channel === "EMAIL" && rule.recipient_type !== "ASSIGNED_COUNSELLOR") {
+      const consent = await assertRecipientMayReceiveEmail({
+        institutionId: event.institution_id,
+        messageClass: "TRANSACTIONAL",
+        email: recipient.address,
+        leadId: recipient.leadId,
+        applicationId: recipient.applicationId,
+      });
+      if (!consent.ok) {
+        jobsSkipped += 1;
+        continue;
+      }
+    }
 
     let delaySeconds = rule.delay_seconds;
     if (rule.channel === "WHATSAPP") {
@@ -220,7 +237,6 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       }
       delaySeconds = gate.delaySeconds;
     }
-
     const result = await insertAutomationJobIdempotent({
       institutionId: event.institution_id,
       domainEventId: event.id,

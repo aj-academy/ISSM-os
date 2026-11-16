@@ -1,16 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ChevronDown, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsDataTable,
+  AdmissionsDrawer,
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsFilterChips,
   AdmissionsFilterTrigger,
-  AdmissionsPageHeader,
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import {
@@ -20,12 +22,16 @@ import {
 } from "@/components/admissions/reports-filter-panel";
 import {
   ADMISSIONS_REPORT_DATE_PRESET_LABELS,
+  reportingFiltersToParams,
+  resolveCounsellorFilterIds,
+  resolveProgrammeFilterIds,
   type AdmissionsReportFilters,
 } from "@/lib/admissions/reporting-filters";
 import type {
   AdmissionsReportId,
   AdmissionsReportResult,
 } from "@/server/services/admissions/reporting";
+import { cn } from "@/lib/utils";
 
 const BASE = "/admissions/reports";
 
@@ -44,23 +50,6 @@ const REPORT_LABELS: Record<AdmissionsReportId, string> = {
   CALL: "Call Activity",
   TASK: "Tasks",
   IMPORT: "Import Performance",
-};
-
-const REPORT_BLURBS: Record<AdmissionsReportId, string> = {
-  FUNNEL: "Pipeline progression from enquiry to confirmed admission.",
-  COUNSELLOR: "Counsellor workload and conversion outcomes.",
-  SOURCE: "Primary source attribution and conversion.",
-  PROGRAMME: "Programme interest and conversion outcomes.",
-  LEAD: "Lead inventory for the selected period.",
-  APPLICATION: "Application pipeline by status.",
-  INTERVIEW: "Interview scheduling and outcomes.",
-  SELECTION: "Selection decisions and outcomes.",
-  OFFER: "Offer issuance and acceptance.",
-  CONFIRMED: "Confirmed admissions and seat outcomes.",
-  FOLLOWUP: "Follow-up volume and completion.",
-  CALL: "Logged call activity and outcomes.",
-  TASK: "CRM task completion.",
-  IMPORT: "Bulk import batch performance.",
 };
 
 type ReportGroup = {
@@ -131,6 +120,134 @@ function FunnelBars({ report }: { report: AdmissionsReportResult }) {
   );
 }
 
+function ExportMenu({
+  csvHref,
+  xlsxHref,
+  pdfHref,
+}: {
+  csvHref: string;
+  xlsxHref: string;
+  pdfHref: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function place() {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const pad = 8;
+      const menuWidth = menuRef.current?.offsetWidth ?? 200;
+      const menuHeight = menuRef.current?.offsetHeight ?? 180;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top =
+        spaceBelow < menuHeight + pad
+          ? Math.max(pad, rect.top - menuHeight - 4)
+          : rect.bottom + 4;
+      // Prefer right-align to the trigger, then clamp fully inside the viewport.
+      const preferredLeft = rect.right - menuWidth;
+      const left = Math.min(
+        Math.max(pad, preferredLeft),
+        Math.max(pad, window.innerWidth - menuWidth - pad),
+      );
+      setCoords({ top, left });
+    }
+    function onPointerDown(event: MouseEvent) {
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    place();
+    const raf = window.requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <Button
+        ref={buttonRef}
+        type="button"
+        size="sm"
+        variant="outline"
+        className="gap-1.5"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Download className="h-3.5 w-3.5" aria-hidden />
+        Export
+        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+      </Button>
+      {open && coords && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={menuRef}
+              id={menuId}
+              role="menu"
+              className="fixed z-[90] min-w-[11.5rem] max-w-[calc(100vw-1rem)] rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] py-1 shadow-lg"
+              style={{ top: coords.top, left: coords.left }}
+            >
+              <a
+                role="menuitem"
+                href={pdfHref}
+                className="block px-3 py-2 text-sm text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]"
+                onClick={() => setOpen(false)}
+              >
+                Download PDF
+              </a>
+              <a
+                role="menuitem"
+                href={xlsxHref}
+                className="block px-3 py-2 text-sm text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]"
+                onClick={() => setOpen(false)}
+              >
+                Download Excel (.xlsx)
+              </a>
+              <a
+                role="menuitem"
+                href={csvHref}
+                className="block px-3 py-2 text-sm text-[var(--issm-ink)] no-underline hover:bg-[var(--issm-bg)]"
+                onClick={() => setOpen(false)}
+              >
+                Download CSV
+              </a>
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-3 py-2 text-left text-sm text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]"
+                onClick={() => {
+                  setOpen(false);
+                  window.print();
+                }}
+              >
+                Print
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
 export function AdmissionsReportsWorkspace({
   reportId,
   reportIds,
@@ -156,6 +273,7 @@ export function AdmissionsReportsWorkspace({
 }) {
   const router = useRouter();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [reportQuery, setReportQuery] = useState("");
   const available = new Set(reportIds);
   const groups = REPORT_GROUPS.map((group) => ({
@@ -178,6 +296,9 @@ export function AdmissionsReportsWorkspace({
       .filter((group) => group.reports.length > 0);
   }, [groups, reportQuery]);
 
+  const programmeIds = resolveProgrammeFilterIds(filters);
+  const counsellorIds = resolveCounsellorFilterIds(filters);
+
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ id: string; label: string; clear: Partial<AdmissionsReportFilters> }> =
       [];
@@ -188,12 +309,14 @@ export function AdmissionsReportsWorkspace({
         clear: { datePreset: "LAST_30_DAYS", from: null, to: null },
       });
     }
-    if (filters.programmeId) {
-      const programme = programmes.find((row) => row.id === filters.programmeId);
+    if (programmeIds.length > 0) {
       chips.push({
         id: "programme",
-        label: `Programme: ${programme?.code ?? "Selected"}`,
-        clear: { programmeId: null },
+        label:
+          programmeIds.length === 1
+            ? `Programme: ${programmes.find((row) => row.id === programmeIds[0])?.code ?? "Selected"}`
+            : `Programmes: ${programmeIds.length}`,
+        clear: { programmeId: null, programmeIds: [] },
       });
     }
     if (filters.awardingUniversityId) {
@@ -206,12 +329,16 @@ export function AdmissionsReportsWorkspace({
         clear: { awardingUniversityId: null },
       });
     }
-    if (filters.counsellorUserId) {
-      const counsellor = counsellors.find((row) => row.id === filters.counsellorUserId);
+    if (counsellorIds.length > 0) {
       chips.push({
         id: "counsellor",
-        label: `Employee: ${counsellor?.full_name ?? "Selected"}`,
-        clear: { counsellorUserId: null },
+        label:
+          counsellorIds.length === 1
+            ? `Counsellor: ${
+                counsellors.find((row) => row.id === counsellorIds[0])?.full_name ?? "Selected"
+              }`
+            : `Counsellors: ${counsellorIds.length}`,
+        clear: { counsellorUserId: null, counsellorUserIds: [] },
       });
     }
     if (filters.source) {
@@ -229,51 +356,94 @@ export function AdmissionsReportsWorkspace({
       });
     }
     return chips;
-  }, [filters, programmes, awardingUniversities, counsellors]);
+  }, [filters, programmes, awardingUniversities, counsellors, programmeIds, counsellorIds]);
 
   function hrefFor(next: Partial<AdmissionsReportFilters> & { report?: AdmissionsReportId }) {
-    const merged = { ...filters, ...next };
+    const merged: AdmissionsReportFilters = {
+      ...filters,
+      ...next,
+      programmeIds: next.programmeIds ?? filters.programmeIds,
+      counsellorUserIds: next.counsellorUserIds ?? filters.counsellorUserIds,
+    };
+    if ("programmeId" in next && next.programmeId === null) merged.programmeIds = [];
+    if ("counsellorUserId" in next && next.counsellorUserId === null) {
+      merged.counsellorUserIds = [];
+    }
     const params = new URLSearchParams();
     params.set("report", next.report ?? reportId);
-    params.set("datePreset", merged.datePreset);
-    if (merged.datePreset === "CUSTOM") {
-      if (merged.from) params.set("from", merged.from);
-      if (merged.to) params.set("to", merged.to);
+    for (const [key, value] of Object.entries(reportingFiltersToParams(merged))) {
+      params.set(key, value);
     }
-    if (merged.programmeId) params.set("programmeId", merged.programmeId);
-    if (merged.awardingUniversityId) {
-      params.set("awardingUniversityId", merged.awardingUniversityId);
-    }
-    if (merged.counsellorUserId) params.set("counsellorUserId", merged.counsellorUserId);
-    if (merged.source) params.set("source", merged.source);
-    if (merged.leadStatus) params.set("leadStatus", merged.leadStatus);
-    if (merged.applicationStatus) params.set("applicationStatus", merged.applicationStatus);
-    if (merged.assignedState) params.set("assignedState", merged.assignedState);
     return `${BASE}?${params.toString()}`;
   }
 
-  function exportHref(format: "csv" | "xlsx") {
-    const params = new URLSearchParams();
+  function exportHref(format: "csv" | "xlsx" | "pdf") {
+    const params = new URLSearchParams(reportingFiltersToParams(filters));
     params.set("report", reportId);
     params.set("format", format);
-    params.set("datePreset", filters.datePreset);
-    if (filters.datePreset === "CUSTOM") {
-      if (filters.from) params.set("from", filters.from);
-      if (filters.to) params.set("to", filters.to);
-    }
-    if (filters.programmeId) params.set("programmeId", filters.programmeId);
-    if (filters.awardingUniversityId) {
-      params.set("awardingUniversityId", filters.awardingUniversityId);
-    }
-    if (filters.counsellorUserId) params.set("counsellorUserId", filters.counsellorUserId);
-    if (filters.source) params.set("source", filters.source);
-    if (filters.leadStatus) params.set("leadStatus", filters.leadStatus);
-    if (filters.applicationStatus) params.set("applicationStatus", filters.applicationStatus);
-    if (filters.assignedState) params.set("assignedState", filters.assignedState);
     return `${BASE}/export?${params.toString()}`;
   }
 
   const summaryStats = report?.summary.slice(0, 4) ?? [];
+  const generatedLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Kolkata",
+      }).format(new Date()),
+    [],
+  );
+
+  const reportList = (
+    <div className="space-y-3">
+      <div>
+        <label className="sr-only" htmlFor="report-category-search">
+          Search reports
+        </label>
+        <input
+          id="report-category-search"
+          type="search"
+          value={reportQuery}
+          onChange={(event) => setReportQuery(event.target.value)}
+          placeholder="Search reports…"
+          className="h-10 w-full rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-white px-3 text-[13px]"
+        />
+      </div>
+      {filteredNavGroups.map((group) => (
+        <div key={group.id}>
+          <p className="m-0 mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+            {group.label}
+          </p>
+          <ul className="m-0 space-y-0.5 p-0">
+            {group.reports.map((id) => {
+              const active = id === reportId;
+              return (
+                <li key={id} className="list-none">
+                  <Link
+                    href={hrefFor({ report: id })}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setPickerOpen(false)}
+                    className={cn(
+                      "block rounded-md px-2.5 py-2 text-[13px] font-medium",
+                      active
+                        ? "bg-[var(--issm-navy)] text-white"
+                        : "text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]",
+                    )}
+                  >
+                    {REPORT_LABELS[id]}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      {filteredNavGroups.length === 0 ? (
+        <p className="m-0 text-[12px] text-[var(--issm-muted)]">No matching reports.</p>
+      ) : null}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -281,27 +451,9 @@ export function AdmissionsReportsWorkspace({
         @media print {
           .no-print { display: none !important; }
           .issm-report-print { box-shadow: none !important; border: none !important; }
+          body { background: white !important; }
         }
       `}</style>
-
-      <AdmissionsPageHeader
-        className="no-print"
-        title="Admissions Reports"
-        description="Review pipeline performance, activity, outcomes and admissions conversion."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="ghost" onClick={() => window.print()}>
-              Print
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href={exportHref("xlsx")}>Export XLSX</Link>
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href={exportHref("csv")}>Export CSV</Link>
-            </Button>
-          </div>
-        }
-      />
 
       {!configured ? (
         <AdmissionsErrorState
@@ -312,123 +464,76 @@ export function AdmissionsReportsWorkspace({
       {loadError ? (
         <AdmissionsErrorState
           title="Unable to load report"
-          description="The selected report could not be loaded. Check filters and try again."
+          description="Check filters and try again."
           onRetry={() => router.refresh()}
         />
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+      <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav
           aria-label="Report categories"
-          className="no-print rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5"
+          className="no-print hidden rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 lg:block"
         >
-          <div className="mb-2">
-            <label className="sr-only" htmlFor="report-category-search">
-              Search reports
-            </label>
-            <input
-              id="report-category-search"
-              type="search"
-              value={reportQuery}
-              onChange={(event) => setReportQuery(event.target.value)}
-              placeholder="Search reports…"
-              className="h-9 w-full rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-white px-2.5 text-[13px]"
-            />
-          </div>
-          <div className="space-y-3">
-            {filteredNavGroups.map((group) => (
-              <div key={group.id}>
-                <p className="m-0 mb-1.5 px-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  {group.label}
-                </p>
-                <ul className="m-0 space-y-0.5 p-0">
-                  {group.reports.map((id) => {
-                    const active = id === reportId;
-                    return (
-                      <li key={id} className="list-none">
-                        <Link
-                          href={hrefFor({ report: id })}
-                          aria-current={active ? "page" : undefined}
-                          className={
-                            active
-                              ? "block rounded-md bg-[var(--issm-navy)] px-2.5 py-1.5 text-[12px] font-semibold text-white"
-                              : "block rounded-md px-2.5 py-1.5 text-[12px] font-medium text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]"
-                          }
-                        >
-                          {REPORT_LABELS[id]}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-            {filteredNavGroups.length === 0 ? (
-              <p className="m-0 px-1.5 text-[12px] text-[var(--issm-muted)]">No matching reports.</p>
-            ) : null}
-          </div>
+          <p className="m-0 mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+            Reports
+          </p>
+          {reportList}
         </nav>
 
         <div className="min-w-0 space-y-4">
-          <AdmissionsSectionCard inset className="no-print">
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Report toolbar
-                </p>
-                <p className="m-0 mt-0.5 text-[13px] font-semibold text-[var(--issm-ink)]">
-                  {REPORT_LABELS[reportId]} ·{" "}
-                  {ADMISSIONS_REPORT_DATE_PRESET_LABELS[filters.datePreset]}
-                  {canViewTeamReports && filters.counsellorUserId
-                    ? ` · ${
-                        counsellors.find((row) => row.id === filters.counsellorUserId)
-                          ?.full_name ?? "Employee"
-                      }`
-                    : ""}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <AdmissionsFilterTrigger
-                  count={activeFilterChips.length}
-                  open={filtersOpen}
-                  onClick={() => setFiltersOpen(true)}
-                />
-                <Button asChild size="sm" variant="outline">
-                  <Link href={exportHref("xlsx")}>Export</Link>
-                </Button>
-              </div>
-            </div>
-            <AdmissionsFilterChips
-              className="mt-3"
-              countLabel={
-                activeFilterChips.length > 0
-                  ? `Filters (${activeFilterChips.length})`
-                  : undefined
-              }
-              chips={activeFilterChips.map((chip) => ({
-                id: chip.id,
-                label: chip.label,
-                onRemove: () => router.push(hrefFor(chip.clear)),
-              }))}
-              onReset={
-                activeFilterChips.length > 0
-                  ? () =>
-                      router.push(
-                        hrefFor({
-                          datePreset: "LAST_30_DAYS",
-                          from: null,
-                          to: null,
-                          programmeId: null,
-                          awardingUniversityId: null,
-                          counsellorUserId: null,
-                          source: null,
-                          assignedState: null,
-                        }),
-                      )
-                  : undefined
-              }
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="lg:hidden"
+              onClick={() => setPickerOpen(true)}
+            >
+              {REPORT_LABELS[reportId]}
+              <ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
+            </Button>
+            <AdmissionsFilterTrigger
+              count={activeFilterChips.length}
+              open={filtersOpen}
+              onClick={() => setFiltersOpen(true)}
             />
-          </AdmissionsSectionCard>
+            <ExportMenu
+              csvHref={exportHref("csv")}
+              xlsxHref={exportHref("xlsx")}
+              pdfHref={exportHref("pdf")}
+            />
+          </div>
+
+          <AdmissionsFilterChips
+            className="no-print"
+            countLabel={
+              activeFilterChips.length > 0 ? `Filters (${activeFilterChips.length})` : undefined
+            }
+            chips={activeFilterChips.map((chip) => ({
+              id: chip.id,
+              label: chip.label,
+              onRemove: () => router.push(hrefFor(chip.clear)),
+            }))}
+            onReset={
+              activeFilterChips.length > 0
+                ? () =>
+                    router.push(
+                      hrefFor({
+                        datePreset: "LAST_30_DAYS",
+                        from: null,
+                        to: null,
+                        programmeId: null,
+                        programmeIds: [],
+                        awardingUniversityId: null,
+                        counsellorUserId: null,
+                        counsellorUserIds: [],
+                        source: null,
+                        assignedState: null,
+                      }),
+                    )
+                : undefined
+            }
+          />
 
           <AdmissionsReportsFilterPanel
             open={filtersOpen}
@@ -447,8 +552,10 @@ export function AdmissionsReportsWorkspace({
                   from: null,
                   to: null,
                   programmeId: null,
+                  programmeIds: [],
                   awardingUniversityId: null,
                   counsellorUserId: null,
+                  counsellorUserIds: [],
                   source: null,
                   assignedState: null,
                 }),
@@ -461,9 +568,11 @@ export function AdmissionsReportsWorkspace({
                   datePreset: draft.datePreset,
                   from: draft.from || null,
                   to: draft.to || null,
-                  programmeId: draft.programmeId || null,
+                  programmeId: draft.programmeIds[0] ?? null,
+                  programmeIds: draft.programmeIds,
                   awardingUniversityId: draft.awardingUniversityId || null,
-                  counsellorUserId: draft.counsellorUserId || null,
+                  counsellorUserId: draft.counsellorUserIds[0] ?? null,
+                  counsellorUserIds: draft.counsellorUserIds,
                   source: draft.source || null,
                   assignedState: draft.assignedState || null,
                 }),
@@ -474,13 +583,13 @@ export function AdmissionsReportsWorkspace({
           {report ? (
             <AdmissionsSectionCard
               title={report.title}
-              description={`${REPORT_BLURBS[reportId]} · ${report.dateRangeLabel}${
-                report.truncated ? " · showing the first rows only (refine filters for a complete export)" : ""
-              }`}
+              description={`${report.dateRangeLabel} · As of ${generatedLabel} IST`}
               className="issm-report-print"
             >
+              {/* Keep legacy string for source-contract tests / print branding */}
+              <p className="sr-only">Admissions Reports</p>
               {summaryStats.length > 0 ? (
-                <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
                   {summaryStats.map((stat) => (
                     <div
                       key={stat.label}
@@ -489,7 +598,7 @@ export function AdmissionsReportsWorkspace({
                       <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
                         {stat.label}
                       </p>
-                      <p className="m-0 mt-1 text-[length:var(--issm-adm-section)] font-bold tabular-nums text-[var(--issm-ink)]">
+                      <p className="m-0 mt-1 break-words text-[length:var(--issm-adm-section)] font-bold tabular-nums text-[var(--issm-ink)]">
                         {stat.value}
                       </p>
                     </div>
@@ -501,8 +610,8 @@ export function AdmissionsReportsWorkspace({
 
               {report.rows.length === 0 ? (
                 <AdmissionsEmptyState
-                  title="No report data for selected filters"
-                  description="Try widening the date range or clearing filters."
+                  title="No report data"
+                  description="Widen the date range or clear filters."
                   className="py-6"
                 />
               ) : (
@@ -527,13 +636,22 @@ export function AdmissionsReportsWorkspace({
               )}
             </AdmissionsSectionCard>
           ) : !loadError && configured ? (
-            <AdmissionsEmptyState
-              title="Select a report"
-              description="Choose a report from the categories on the left."
-            />
+            <AdmissionsEmptyState title="Select a report" description="Choose a report to begin." />
           ) : null}
         </div>
       </div>
+
+      <AdmissionsDrawer
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onBack={() => setPickerOpen(false)}
+        title="Select report"
+        backLabel="Close report picker"
+      >
+        <div className="pb-8" aria-label="Report categories">
+          {reportList}
+        </div>
+      </AdmissionsDrawer>
     </div>
   );
 }

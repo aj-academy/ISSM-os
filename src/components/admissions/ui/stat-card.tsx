@@ -56,7 +56,7 @@ export function AdmissionsStatCard({
 
   if (href) {
     return (
-      <Link href={href} className="block h-full no-underline">
+      <Link href={href} prefetch={false} className="block h-full no-underline">
         {body}
       </Link>
     );

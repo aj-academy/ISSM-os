@@ -391,6 +391,7 @@ export default async function AdmissionsApplicationDetailPage({
         canRetryCommunications={ctx.canManageLeadOps}
         canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
         canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+        canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
         metAttempts={metAttempts}
         metPublishedTests={metPublishedTests}
         metEmailTemplates={metEmailTemplates}

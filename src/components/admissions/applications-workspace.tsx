@@ -1,6 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Filter, Inbox, Plus, Search } from "lucide-react";
@@ -15,6 +22,9 @@ import {
   createManualApplicationIntakeAction,
   type AdmissionsIntakeActionResult,
 } from "@/server/actions/admissions-application-intake";
+import { enrichApplicationsJourneyAction } from "@/server/actions/admissions-applications-journey-enrich";
+import { loadApplicationsOperationsAnalyticsAction } from "@/server/actions/admissions-applications-analytics";
+import { loadApplicationsFilterChromeAction } from "@/server/actions/admissions-applications-filter-chrome";
 import {
   ADMISSION_BUSINESS_ROUND_LABELS,
   ADMISSION_BUSINESS_ROUNDS,
@@ -187,20 +197,23 @@ export function AdmissionsApplicationsWorkspace({
   cycles,
   intakes,
   programmes,
-  openOfferings,
-  offeringUniversities = [],
-  awardingUniversities = [],
+  openOfferings: initialOpenOfferings,
+  offeringUniversities: initialOfferingUniversities = [],
+  awardingUniversities: initialAwardingUniversities = [],
   searchedApplicants,
   institutionId,
-  campusLabel = "",
+  campusLabel: initialCampusLabel = "",
   canManageApplications,
   configured,
   loadError,
   roleLabel,
   scopeLabel,
   analytics,
+  analyticsScope,
+  deferAnalytics = false,
+  deferFilterChrome = false,
   initialMode = "list",
-  timeZone = null,
+  timeZone: initialTimeZone = null,
 }: {
   applications: AdmissionApplicationListItem[];
   total: number;
@@ -223,21 +236,93 @@ export function AdmissionsApplicationsWorkspace({
   roleLabel: string;
   scopeLabel: string;
   analytics?: ApplicationsOperationsAnalytics | null;
+  /** Scope used when deferring ops analytics off the RSC critical path. */
+  analyticsScope?: AdmissionsPopulationScope;
+  deferAnalytics?: boolean;
+  /** Load offerings/university/campus chrome after paint on list/search/status paths. */
+  deferFilterChrome?: boolean;
   initialMode?: "list" | "new";
   /** Institution IANA zone. Omitted values display in UTC, never the browser zone. */
   timeZone?: string | null;
 }) {
   const router = useRouter();
+  const [isFilterPending, startFilterTransition] = useTransition();
+  const [pendingRoundStatus, setPendingRoundStatus] = useState<string | null>(null);
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );
+  const [liveCycles, setLiveCycles] = useState(cycles);
+  const [liveIntakes, setLiveIntakes] = useState(intakes);
+  const [liveProgrammes, setLiveProgrammes] = useState(programmes);
+  const [liveOpenOfferings, setLiveOpenOfferings] = useState(initialOpenOfferings);
+  const [liveOfferingUniversities, setLiveOfferingUniversities] = useState(
+    initialOfferingUniversities,
+  );
+  const [liveAwardingUniversities, setLiveAwardingUniversities] = useState(
+    initialAwardingUniversities,
+  );
+  const [liveCampusLabel, setLiveCampusLabel] = useState(initialCampusLabel);
+  const [liveTimeZone, setLiveTimeZone] = useState(initialTimeZone);
+  const openOfferings = liveOpenOfferings;
+  const awardingUniversities = liveAwardingUniversities;
+  const campusLabel = liveCampusLabel;
+  const timeZone = liveTimeZone;
   const [createOfferingId, setCreateOfferingId] = useState(filters.offeringId || "");
   const [selectedApplicant, setSelectedApplicant] = useState<AdmissionApplicant | null>(null);
   const createUniversityOptions = useMemo(
     () =>
-      offeringUniversities.filter((row) => row.offeringId === createOfferingId),
-    [createOfferingId, offeringUniversities],
+      liveOfferingUniversities.filter((row) => row.offeringId === createOfferingId),
+    [createOfferingId, liveOfferingUniversities],
   );
+  // Sync server-provided chrome after soft navigation without wiping deferred client fills.
+  const [chromePropEpoch, setChromePropEpoch] = useState({
+    cycles,
+    intakes,
+    programmes,
+    openOfferings: initialOpenOfferings,
+    offeringUniversities: initialOfferingUniversities,
+    awardingUniversities: initialAwardingUniversities,
+    campusLabel: initialCampusLabel,
+    timeZone: initialTimeZone,
+  });
+  const hasServerChrome =
+    cycles.length > 0 ||
+    intakes.length > 0 ||
+    programmes.length > 0 ||
+    initialOpenOfferings.length > 0 ||
+    initialOfferingUniversities.length > 0 ||
+    initialAwardingUniversities.length > 0 ||
+    Boolean(initialCampusLabel);
+  if (
+    hasServerChrome &&
+    (cycles !== chromePropEpoch.cycles ||
+      intakes !== chromePropEpoch.intakes ||
+      programmes !== chromePropEpoch.programmes ||
+      initialOpenOfferings !== chromePropEpoch.openOfferings ||
+      initialOfferingUniversities !== chromePropEpoch.offeringUniversities ||
+      initialAwardingUniversities !== chromePropEpoch.awardingUniversities ||
+      initialCampusLabel !== chromePropEpoch.campusLabel ||
+      initialTimeZone !== chromePropEpoch.timeZone)
+  ) {
+    setChromePropEpoch({
+      cycles,
+      intakes,
+      programmes,
+      openOfferings: initialOpenOfferings,
+      offeringUniversities: initialOfferingUniversities,
+      awardingUniversities: initialAwardingUniversities,
+      campusLabel: initialCampusLabel,
+      timeZone: initialTimeZone,
+    });
+    setLiveCycles(cycles);
+    setLiveIntakes(intakes);
+    setLiveProgrammes(programmes);
+    setLiveOpenOfferings(initialOpenOfferings);
+    setLiveOfferingUniversities(initialOfferingUniversities);
+    setLiveAwardingUniversities(initialAwardingUniversities);
+    setLiveCampusLabel(initialCampusLabel);
+    setLiveTimeZone(initialTimeZone);
+  }
   const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -249,6 +334,158 @@ export function AdmissionsApplicationsWorkspace({
     awardingUniversityId: filters.awardingUniversityId,
     intakeId: filters.intakeId,
   });
+  const applicationsKey = useMemo(
+    () => applications.map((row) => row.id).join("|"),
+    [applications],
+  );
+  const [journeyById, setJourneyById] = useState<
+    Record<
+      string,
+      {
+        business_round_label: string;
+        business_round_id: string | null;
+        business_next_action: string;
+        business_round_status: string;
+      }
+    >
+  >({});
+  const [journeyKey, setJourneyKey] = useState(applicationsKey);
+  const [deferredAnalytics, setDeferredAnalytics] =
+    useState<ApplicationsOperationsAnalytics | null>(null);
+  const analyticsScopeKey = useMemo(
+    () =>
+      [
+        analyticsScope?.cycleId ?? "",
+        analyticsScope?.programmeId ?? "",
+        analyticsScope?.offeringId ?? "",
+        analyticsScope?.intakeId ?? "",
+        analyticsScope?.awardingUniversityId ?? "",
+      ].join("|"),
+    [
+      analyticsScope?.cycleId,
+      analyticsScope?.programmeId,
+      analyticsScope?.offeringId,
+      analyticsScope?.intakeId,
+      analyticsScope?.awardingUniversityId,
+    ],
+  );
+  const [deferredAnalyticsKey, setDeferredAnalyticsKey] = useState(analyticsScopeKey);
+
+  const liveAnalytics =
+    analytics ??
+    (deferredAnalyticsKey === analyticsScopeKey ? deferredAnalytics : null);
+
+  const displayedApplications = useMemo(() => {
+    if (journeyKey !== applicationsKey) return applications;
+    return applications.map((row) => {
+      const enrich = journeyById[row.id];
+      if (!enrich) return row;
+      return {
+        ...row,
+        business_round_label: enrich.business_round_label,
+        business_round_id: enrich.business_round_id,
+        business_next_action: enrich.business_next_action,
+        business_round_status: enrich.business_round_status,
+      };
+    });
+  }, [applications, applicationsKey, journeyById, journeyKey]);
+
+  useEffect(() => {
+    const needsServerJourney =
+      filters.businessRound !== "ALL" ||
+      filters.reachedRound !== "ALL" ||
+      filters.roundStatus !== "ALL";
+    if (needsServerJourney || applications.length === 0) return;
+
+    let cancelled = false;
+    void (async () => {
+      const result = await enrichApplicationsJourneyAction(
+        applications.map((row) => ({
+          id: row.id,
+          status: row.status,
+          offeringId: row.admission_program_offering_id,
+        })),
+      );
+      if (cancelled || !result.ok) return;
+      const next: typeof journeyById = {};
+      for (const row of result.rows) {
+        next[row.id] = {
+          business_round_label: row.business_round_label,
+          business_round_id: row.business_round_id,
+          business_next_action: row.business_next_action,
+          business_round_status: row.business_round_status,
+        };
+      }
+      setJourneyById(next);
+      setJourneyKey(applicationsKey);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applications, applicationsKey, filters.businessRound, filters.reachedRound, filters.roundStatus]);
+
+  useEffect(() => {
+    if (!deferAnalytics || !configured || analytics) return;
+    if (!analyticsScope) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await loadApplicationsOperationsAnalyticsAction(analyticsScope);
+      if (cancelled || !result.ok) return;
+      setDeferredAnalytics(result.analytics);
+      setDeferredAnalyticsKey(analyticsScopeKey);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    analytics,
+    analyticsScope,
+    analyticsScopeKey,
+    configured,
+    deferAnalytics,
+  ]);
+
+  useEffect(() => {
+    if (!deferFilterChrome || !configured) return;
+    const hasChrome =
+      liveCycles.length > 0 ||
+      liveProgrammes.length > 0 ||
+      liveOpenOfferings.length > 0 ||
+      liveAwardingUniversities.length > 0;
+    if (hasChrome) return;
+    let cancelled = false;
+    void (async () => {
+      const result = await loadApplicationsFilterChromeAction();
+      if (cancelled || !result.ok) return;
+      setLiveCycles(result.chrome.cycles);
+      setLiveIntakes(result.chrome.intakes);
+      setLiveProgrammes(result.chrome.programmes);
+      setLiveOpenOfferings(result.chrome.openOfferings);
+      setLiveOfferingUniversities(result.chrome.offeringUniversities);
+      setLiveAwardingUniversities(result.chrome.awardingUniversities);
+      setLiveCampusLabel(result.chrome.campusLabel);
+      setLiveTimeZone(result.chrome.timeZone);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    configured,
+    deferFilterChrome,
+    liveAwardingUniversities.length,
+    liveCycles.length,
+    liveOpenOfferings.length,
+    liveProgrammes.length,
+  ]);
+
+  function navigateWithFilters(href: string, optimistic?: { roundStatus?: string }) {
+    if (optimistic?.roundStatus != null) {
+      setPendingRoundStatus(optimistic.roundStatus);
+    }
+    startFilterTransition(() => {
+      router.push(href);
+    });
+  }
 
   useEffect(() => {
     if (!intakeOpen) return;
@@ -288,8 +525,8 @@ export function AdmissionsApplicationsWorkspace({
   }
 
   const selectedProgramme = useMemo(
-    () => programmes.find((programme) => programme.id === filters.programmeId) ?? null,
-    [filters.programmeId, programmes],
+    () => liveProgrammes.find((programme) => programme.id === filters.programmeId) ?? null,
+    [filters.programmeId, liveProgrammes],
   );
 
   const scopedOfferings = useMemo(() => {
@@ -304,8 +541,8 @@ export function AdmissionsApplicationsWorkspace({
   }, [filters.cycleId, filters.intakeId, openOfferings, selectedProgramme]);
 
   const draftProgramme = useMemo(
-    () => programmes.find((programme) => programme.id === draftScope.programmeId) ?? null,
-    [draftScope.programmeId, programmes],
+    () => liveProgrammes.find((programme) => programme.id === draftScope.programmeId) ?? null,
+    [draftScope.programmeId, liveProgrammes],
   );
 
   const draftScopedOfferings = useMemo(() => {
@@ -406,7 +643,7 @@ export function AdmissionsApplicationsWorkspace({
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<WorkspaceFilters> }> = [];
     if (filters.cycleId) {
-      const cycle = cycles.find((row) => row.id === filters.cycleId);
+      const cycle = liveCycles.find((row) => row.id === filters.cycleId);
       chips.push({
         key: "cycleId",
         label: `Cycle: ${cycle?.code ?? "Selected"}`,
@@ -414,7 +651,7 @@ export function AdmissionsApplicationsWorkspace({
       });
     }
     if (filters.programmeId) {
-      const programme = programmes.find((row) => row.id === filters.programmeId);
+      const programme = liveProgrammes.find((row) => row.id === filters.programmeId);
       chips.push({
         key: "programmeId",
         label: `Programme: ${programme?.code ?? "Selected"}`,
@@ -430,7 +667,7 @@ export function AdmissionsApplicationsWorkspace({
       });
     }
     if (filters.intakeId && !filters.offeringId) {
-      const intake = intakes.find((row) => row.id === filters.intakeId);
+      const intake = liveIntakes.find((row) => row.id === filters.intakeId);
       chips.push({
         key: "intakeId",
         label: `Intake: ${intake?.code ?? "Selected"}`,
@@ -480,7 +717,7 @@ export function AdmissionsApplicationsWorkspace({
       });
     }
     return chips;
-  }, [awardingUniversities, cycles, filters, intakes, openOfferings, programmes]);
+  }, [awardingUniversities, filters, liveCycles, liveIntakes, liveProgrammes, openOfferings]);
 
   const clearAllFiltersHref = hrefFor({
     cycleId: "",
@@ -498,10 +735,14 @@ export function AdmissionsApplicationsWorkspace({
   const filterBadgeCount = activeFilterChips.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const creating = mode === "new";
-  const overview = analytics?.overview;
-  const seatHealth = analytics?.seatHealth;
-  const funnel = analytics?.funnel ?? [];
-  const processQueue = analytics?.processQueue ?? [];
+  const overview = liveAnalytics?.overview;
+  const seatHealth = liveAnalytics?.seatHealth;
+  const funnel = liveAnalytics?.funnel ?? [];
+  const processQueue = liveAnalytics?.processQueue ?? [];
+  const roundStatusValue =
+    pendingRoundStatus != null && pendingRoundStatus !== filters.roundStatus
+      ? pendingRoundStatus
+      : filters.roundStatus;
 
   return (
     <div className="max-w-full min-w-0 space-y-3 overflow-x-hidden">
@@ -520,7 +761,7 @@ export function AdmissionsApplicationsWorkspace({
           onSubmit={(event) => {
             event.preventDefault();
             const formData = new FormData(event.currentTarget);
-            router.push(
+            navigateWithFilters(
               hrefFor({
                 search: String(formData.get("search") ?? ""),
                 page: 1,
@@ -646,8 +887,11 @@ export function AdmissionsApplicationsWorkspace({
         />
       ) : null}
 
-      {!creating && analytics ? (
-        <div className="grid grid-cols-2 items-stretch gap-2 sm:grid-cols-3 xl:grid-cols-6">
+      {!creating && liveAnalytics ? (
+        <div
+          className="grid grid-cols-2 items-stretch gap-2 sm:grid-cols-3 xl:grid-cols-6"
+          aria-busy={isFilterPending || undefined}
+        >
           <AdmissionsStatCard
             label="Applications"
             value={overview?.applications ?? 0}
@@ -1054,8 +1298,11 @@ export function AdmissionsApplicationsWorkspace({
             </div>
           ) : null}
 
-          <AdmissionsSectionCard title="Applications">
-            {applications.length === 0 ? (
+          <AdmissionsSectionCard
+            title="Applications"
+            description={isFilterPending ? "Updating results…" : undefined}
+          >
+            {displayedApplications.length === 0 ? (
               <AdmissionsEmptyState
                 title="No applications match these filters"
                 description="Adjust filters or create a new application to get started."
@@ -1070,7 +1317,7 @@ export function AdmissionsApplicationsWorkspace({
             ) : (
               <AdmissionsDataTable
                 stickyHeader
-                cards={applications.map((row) => {
+                cards={displayedApplications.map((row) => {
                   const stage = {
                     currentStage: row.business_round_label ?? "—",
                     roundStatus: row.business_round_status ?? "—",
@@ -1161,13 +1408,15 @@ export function AdmissionsApplicationsWorkspace({
                     <th className="hidden sm:table-cell">
                       <TableHeaderFilter
                         label="Round Status"
-                        value={filters.roundStatus}
+                        value={roundStatusValue}
                         options={BUSINESS_ROUND_STATUS_FILTERS.map((status) => ({
                           value: status,
                           label: status,
                         }))}
                         onChange={(value) => {
-                          router.push(hrefFor({ roundStatus: value, page: 1 }));
+                          navigateWithFilters(hrefFor({ roundStatus: value, page: 1 }), {
+                            roundStatus: value,
+                          });
                         }}
                       />
                     </th>
@@ -1177,7 +1426,7 @@ export function AdmissionsApplicationsWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {applications.map((row) => {
+                  {displayedApplications.map((row) => {
                     const stage = {
                       currentStage: row.business_round_label ?? "—",
                       roundStatus: row.business_round_status ?? "—",
@@ -1274,13 +1523,18 @@ export function AdmissionsApplicationsWorkspace({
               variant="outline"
               onClick={() => {
                 setFiltersOpen(false);
-                router.push(clearAllFiltersHref);
+                navigateWithFilters(clearAllFiltersHref);
               }}
             >
               Reset
             </Button>
-            <Button type="submit" size="sm" form="applications-filters-form">
-              Apply filters
+            <Button
+              type="submit"
+              size="sm"
+              form="applications-filters-form"
+              disabled={isFilterPending}
+            >
+              {isFilterPending ? "Applying…" : "Apply filters"}
             </Button>
           </>
         }
@@ -1292,7 +1546,7 @@ export function AdmissionsApplicationsWorkspace({
             event.preventDefault();
             const formData = new FormData(event.currentTarget);
             setFiltersOpen(false);
-            router.push(
+            navigateWithFilters(
               hrefFor({
                 cycleId: draftScope.cycleId,
                 programmeId: draftScope.programmeId,
@@ -1338,7 +1592,7 @@ export function AdmissionsApplicationsWorkspace({
                   }}
                 >
                   <option value="">All cycles</option>
-                  {cycles.map((cycle) => (
+                  {liveCycles.map((cycle) => (
                     <option key={cycle.id} value={cycle.id}>
                       {cycle.code} — {cycle.name}
                     </option>
@@ -1352,7 +1606,7 @@ export function AdmissionsApplicationsWorkspace({
                   value={draftScope.programmeId}
                   onChange={(event) => {
                     const programmeId = event.target.value;
-                    const programme = programmes.find((row) => row.id === programmeId) ?? null;
+                    const programme = liveProgrammes.find((row) => row.id === programmeId) ?? null;
                     const offeringStillValid =
                       draftScope.offeringId &&
                       openOfferings.some(
@@ -1369,7 +1623,7 @@ export function AdmissionsApplicationsWorkspace({
                   }}
                 >
                   <option value="">All programmes</option>
-                  {programmes.map((programme) => (
+                  {liveProgrammes.map((programme) => (
                     <option key={programme.id} value={programme.id}>
                       {programme.code} — {programme.name}
                     </option>
@@ -1386,7 +1640,7 @@ export function AdmissionsApplicationsWorkspace({
                     const offering = openOfferings.find((row) => row.id === offeringId) ?? null;
                     const programme =
                       offering &&
-                      programmes.find((row) => row.code === offering.programme_code);
+                      liveProgrammes.find((row) => row.code === offering.programme_code);
                     setDraftScope((prev) => ({
                       ...prev,
                       offeringId,
@@ -1442,8 +1696,8 @@ export function AdmissionsApplicationsWorkspace({
                 >
                   <option value="">All intakes</option>
                   {(draftScope.cycleId
-                    ? intakes.filter((intake) => intake.admission_cycle_id === draftScope.cycleId)
-                    : intakes
+                    ? liveIntakes.filter((intake) => intake.admission_cycle_id === draftScope.cycleId)
+                    : liveIntakes
                   ).map((intake) => (
                     <option key={intake.id} value={intake.id}>
                       {intake.code} — {intake.name}

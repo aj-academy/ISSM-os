@@ -42,23 +42,40 @@ function staffComposeFromVars(vars: Record<string, string | null | undefined>): 
 export async function sendCommunicationEmail(
   input: {
     to: string;
+    cc?: string[];
+    bcc?: string[];
     template: AdmissionCommunicationTemplate;
     vars: Record<string, string | null | undefined>;
     idempotencyKey: string;
+    /** When set, bypass template subject/body (manual custom composer). */
+    customSubject?: string | null;
+    customBodyText?: string | null;
+    customBodyHtml?: string | null;
     /** Extra file attachments for manual compose (same-request send). */
     extraAttachments?: EmailInlineAttachment[];
   },
   provider: EmailProvider = createEmailProvider(),
 ): Promise<EmailSendResult> {
+  const customSubject = input.customSubject?.trim() || "";
+  const customBodyText = input.customBodyText?.trim() || "";
+  const useCustom = customSubject.length > 0 && customBodyText.length > 0;
   const staff = staffComposeFromVars(input.vars);
-  const subject = staff
-    ? staff.subject
-    : renderTemplate(input.template.subject ?? "Admissions update", input.vars);
-  const text = staff
-    ? staff.text
-    : renderTemplate(input.template.body_text ?? "", input.vars);
-  const bodyHtml = staff
-    ? plainTextToHtmlTemplate(staff.text)
+  const subject = useCustom
+    ? customSubject
+    : staff
+      ? staff.subject
+      : renderTemplate(input.template.subject ?? "Admissions update", input.vars);
+  const text = useCustom
+    ? customBodyText
+    : staff
+      ? staff.text
+      : renderTemplate(input.template.body_text ?? "", input.vars);
+  const bodyHtml = useCustom
+    ? input.customBodyHtml?.trim()
+      ? input.customBodyHtml
+      : plainTextToHtmlTemplate(customBodyText)
+    : staff
+      ? plainTextToHtmlTemplate(staff.text)
     : renderTemplateHtml(
         input.template.body_html?.trim()
           ? input.template.body_html
@@ -85,8 +102,12 @@ export async function sendCommunicationEmail(
     };
   }
 
-  const cc = (staff?.cc ?? []).filter((email) => !isNonDeliverableOutboundEmail(email));
-  const bcc = (staff?.bcc ?? []).filter((email) => !isNonDeliverableOutboundEmail(email));
+  const cc = parseRecipientList([...(input.cc ?? []), ...(staff?.cc ?? [])]).filter(
+    (email) => !isNonDeliverableOutboundEmail(email),
+  );
+  const bcc = parseRecipientList([...(input.bcc ?? []), ...(staff?.bcc ?? [])]).filter(
+    (email) => !isNonDeliverableOutboundEmail(email),
+  );
   const attachments = [
     ...(prepared.logoAttachment ? [prepared.logoAttachment] : []),
     ...(input.extraAttachments ?? []),

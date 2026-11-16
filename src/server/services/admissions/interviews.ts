@@ -4,6 +4,7 @@ import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bou
 import { chunkIds, APPLICATION_SEARCH_ID_CHUNK } from "@/lib/admissions/application-search";
 import {
   INTERVIEW_LIST_BATCH_SIZE,
+  INTERVIEW_LIST_PAGE_SIZE,
   mergeInterviewsBySchedule,
 } from "@/lib/admissions/interview-list";
 import { normalizeOperationalQueueUniversityId } from "@/lib/admissions/operational-queue";
@@ -167,7 +168,28 @@ function mapInterviewRow(row: InterviewJoinRow): AdmissionInterview {
 }
 
 const INTERVIEW_LIST_SELECT = `
-  *,
+  id,
+  institution_id,
+  application_id,
+  interview_round_id,
+  attempt_number,
+  scheduled_at,
+  duration_minutes,
+  mode,
+  venue,
+  meeting_link,
+  status,
+  started_at,
+  completed_at,
+  final_score,
+  final_recommendation,
+  remarks,
+  finalized_by,
+  finalized_at,
+  created_at,
+  updated_at,
+  created_by,
+  updated_by,
   admission_interview_rounds!admission_interviews_interview_round_id_fkey!inner (code, name, interview_type),
   admission_applications!admission_interviews_application_id_fkey!inner (
     application_number,
@@ -291,14 +313,34 @@ export async function getApplicationInterviewPanel(
   };
 }
 
+export type ListInterviewsResult = {
+  rows: AdmissionInterview[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
 export async function listInterviews(
-  input: { mineOnly?: boolean; upcomingOnly?: boolean; awardingUniversityId?: string } = {},
-) {
+  input: {
+    mineOnly?: boolean;
+    upcomingOnly?: boolean;
+    awardingUniversityId?: string;
+    page?: number;
+    pageSize?: number;
+  } = {},
+): Promise<ListInterviewsResult> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
   const awardingUniversityId = normalizeOperationalQueueUniversityId(input.awardingUniversityId);
+  const pageSize = Math.min(
+    Math.max(1, Number(input.pageSize) || INTERVIEW_LIST_PAGE_SIZE),
+    INTERVIEW_LIST_PAGE_SIZE,
+  );
+  const page = Math.max(1, Number(input.page) || 1);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   function applyUniversity(request: any): any {
@@ -311,65 +353,58 @@ export async function listInterviews(
     return request;
   }
 
-  async function fetchInterviewPages(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-    applyExtra: (request: any) => any,
-  ): Promise<AdmissionInterview[]> {
-    const countQuery = applyExtra(
-      applyUniversity(
-        supabase
-          .from("admission_interviews")
-          .select(INTERVIEW_LIST_SELECT, { count: "exact", head: true })
-          .eq("institution_id", institutionId),
-      ),
-    );
-    const { count, error: countError } = await countQuery;
-    if (countError) throw new AppError("INTERNAL_ERROR");
-    try {
-      const pageRows = await collectBoundedPages(
-        async (from, to) => {
-          const { data, error } = await applyExtra(
-            applyUniversity(
-              supabase
-                .from("admission_interviews")
-                .select(INTERVIEW_LIST_SELECT)
-                .eq("institution_id", institutionId)
-                .order("scheduled_at", { ascending: false })
-                .order("id", { ascending: false }),
-            ),
-          ).range(from, to);
-          if (error) {
-            return {
-              rows: [],
-              error: {
-                code: error.code,
-                message: error.message,
-                details: error.details,
-                hint: error.hint,
-              },
-            };
-          }
-          return { rows: (data ?? []) as Array<{ id: string; scheduled_at: string }> };
-        },
-        {
-          pageSize: INTERVIEW_LIST_BATCH_SIZE,
-          expectedTotal: typeof count === "number" ? count : null,
-        },
-      );
-      return (pageRows as InterviewJoinRow[]).map((row) => mapInterviewRow(row));
-    } catch (error) {
-      if (error instanceof BoundedPageFetchError) {
-        logger.error("Admissions interview list fetch failed", {
-          message: error.message,
-          code: error.causeError?.code ?? error.code,
-        });
-        throw new AppError("INTERNAL_ERROR");
-      }
-      throw error;
-    }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  function applyUpcoming(request: any): any {
+    if (!input.upcomingOnly) return request;
+    return request.in("status", ["SCHEDULED", "IN_PROGRESS"]);
   }
 
-  let rows: AdmissionInterview[] = [];
+  async function fetchInterviewPage(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+    applyExtra: (request: any) => any,
+  ): Promise<ListInterviewsResult> {
+    const countQuery = applyUpcoming(
+      applyExtra(
+        applyUniversity(
+          supabase
+            .from("admission_interviews")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", institutionId),
+        ),
+      ),
+    );
+    const dataQuery = applyUpcoming(
+      applyExtra(
+        applyUniversity(
+          supabase
+            .from("admission_interviews")
+            .select(INTERVIEW_LIST_SELECT)
+            .eq("institution_id", institutionId)
+            .order("scheduled_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ),
+      ),
+    );
+    const [{ count, error: countError }, { data, error }] = await Promise.all([
+      countQuery,
+      dataQuery,
+    ]);
+    if (countError || error) {
+      logger.error("Admissions interview list failed", {
+        code: (countError ?? error)?.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const mapped = ((data ?? []) as InterviewJoinRow[]).map((row) => mapInterviewRow(row));
+    const withNames = await attachInterviewerNames(supabase, institutionId, mapped);
+    return {
+      rows: withNames,
+      total: count ?? 0,
+      page,
+      pageSize,
+    };
+  }
 
   if (input.mineOnly) {
     const { count, error: countError } = await supabase
@@ -382,7 +417,7 @@ export async function listInterviews(
     let assignments: Array<{ id: string; interview_id: string }> = [];
     try {
       assignments = await collectBoundedPages(
-        async (from, to) => {
+        async (rangeFrom, rangeTo) => {
           const { data, error } = await supabase
             .from("admission_interview_panel_assignments")
             .select("id, interview_id")
@@ -390,7 +425,7 @@ export async function listInterviews(
             .eq("user_id", ctx.session.user.id)
             .eq("status", "ACTIVE")
             .order("id", { ascending: true })
-            .range(from, to);
+            .range(rangeFrom, rangeTo);
           if (error) {
             return {
               rows: [],
@@ -420,23 +455,51 @@ export async function listInterviews(
       throw error;
     }
     const interviewIds = [...new Set(assignments.map((row) => row.interview_id))];
-    if (interviewIds.length === 0) return [] as AdmissionInterview[];
-    const parts: AdmissionInterview[] = [];
-    for (const ids of chunkIds(interviewIds, APPLICATION_SEARCH_ID_CHUNK)) {
-      parts.push(...(await fetchInterviewPages((request) => request.in("id", ids))));
+    if (interviewIds.length === 0) {
+      return { rows: [], total: 0, page, pageSize };
     }
-    rows = mergeInterviewsBySchedule(parts);
-  } else {
-    rows = await fetchInterviewPages((request) => request);
+    // Resolve schedule order with stub pages, then hydrate only the visible page.
+    const stubs: Array<{ id: string; scheduled_at: string }> = [];
+    for (const ids of chunkIds(interviewIds, APPLICATION_SEARCH_ID_CHUNK)) {
+      const stubQuery = applyUpcoming(
+        applyUniversity(
+          supabase
+            .from("admission_interviews")
+            .select("id, scheduled_at")
+            .eq("institution_id", institutionId)
+            .in("id", ids)
+            .order("scheduled_at", { ascending: false })
+            .order("id", { ascending: false }),
+        ),
+      );
+      const { data, error } = await stubQuery;
+      if (error) throw new AppError("INTERNAL_ERROR");
+      stubs.push(...((data ?? []) as Array<{ id: string; scheduled_at: string }>));
+    }
+    const ordered = mergeInterviewsBySchedule(stubs);
+    const pageIds = ordered.slice(from, from + pageSize).map((row) => row.id);
+    if (pageIds.length === 0) {
+      return { rows: [], total: ordered.length, page, pageSize };
+    }
+    const { data, error } = await applyUniversity(
+      supabase
+        .from("admission_interviews")
+        .select(INTERVIEW_LIST_SELECT)
+        .eq("institution_id", institutionId)
+        .in("id", pageIds),
+    );
+    if (error) throw new AppError("INTERNAL_ERROR");
+    const byId = new Map(
+      ((data ?? []) as InterviewJoinRow[]).map((row) => [row.id as string, mapInterviewRow(row)]),
+    );
+    const mapped = pageIds
+      .map((id) => byId.get(id))
+      .filter((row): row is AdmissionInterview => Boolean(row));
+    const withNames = await attachInterviewerNames(supabase, institutionId, mapped);
+    return { rows: withNames, total: ordered.length, page, pageSize };
   }
 
-  rows = await attachInterviewerNames(supabase, institutionId, rows);
-
-  if (input.upcomingOnly) {
-    return rows.filter((row) => row.status === "SCHEDULED" || row.status === "IN_PROGRESS");
-  }
-
-  return rows;
+  return fetchInterviewPage((request) => request);
 }
 
 async function attachInterviewerNames(

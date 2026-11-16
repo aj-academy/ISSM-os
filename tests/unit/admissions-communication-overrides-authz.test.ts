@@ -90,6 +90,7 @@ describe("admissions communication overrides vs authorization", () => {
       overrides: [],
     });
     expect(caps.canSendStudentRecordEmail).toBe(true);
+    // Custom content still requires an explicit write_custom override.
     expect(caps.canWriteCustomEmailContent).toBe(false);
   });
 

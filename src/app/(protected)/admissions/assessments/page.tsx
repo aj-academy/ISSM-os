@@ -19,19 +19,21 @@ const EMPTY_STATS = {
 };
 
 export default async function AdmissionsAssessmentCenterPage() {
-  const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
+  // Auth + catalog share request-memoized session; kick catalog as soon as the
+  // writer guard succeeds without an extra sequential await when possible.
+  const ctx = await guardAdmissionsStaffRoute();
   let snapshot: Awaited<ReturnType<typeof getAssessmentCenterSnapshot>> | null = null;
   let loadError: string | undefined;
 
-  if (configured && ctx.canManageApplications) {
+  if (!ctx.canManageApplications) {
+    loadError = "You do not have permission to manage assessments.";
+  } else if (configured) {
     try {
       snapshot = await getAssessmentCenterSnapshot();
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Assessments could not be loaded.";
     }
-  } else if (!ctx.canManageApplications) {
-    loadError = "You do not have permission to manage assessments.";
   }
 
   return (
@@ -46,6 +48,12 @@ export default async function AdmissionsAssessmentCenterPage() {
         loadError={loadError}
         assessmentSchemaReady={snapshot?.assessmentSchemaReady ?? false}
         assessmentCodesReady={snapshot?.assessmentCodesReady ?? false}
+        deferAttempts={Boolean(snapshot?.deferAttempts)}
+        deferApplicationHydrate={Boolean(
+          snapshot && "deferApplicationHydrate" in snapshot
+            ? snapshot.deferApplicationHydrate
+            : false,
+        )}
       />
     </>
   );

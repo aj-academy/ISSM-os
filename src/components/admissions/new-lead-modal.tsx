@@ -205,7 +205,20 @@ export function NewLeadModal({
                 <Input id="middleName" name="middleName" />
               </AdmissionsField>
               <AdmissionsField id="mobile" label="Mobile number" required>
-                <Input id="mobile" name="mobile" required inputMode="tel" />
+                <Input id="mobile" name="mobile" required inputMode="tel" autoComplete="tel" />
+              </AdmissionsField>
+              <AdmissionsField
+                id="alternateMobile"
+                label="Alternate mobile"
+                help="Optional second contact number. Stored on the lead record."
+              >
+                <Input
+                  id="alternateMobile"
+                  name="alternateMobile"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="Optional"
+                />
               </AdmissionsField>
               <AdmissionsField id="email" label="Email">
                 <Input id="email" name="email" type="email" />

@@ -38,6 +38,9 @@ import {
 } from "@/server/authz/assessment-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { requireActiveUser } from "@/server/authz/require-user";
+import { maybeNotifyAssessmentLifecycle } from "@/server/services/notifications/assessment-notify";
+import type { AssessmentDetail } from "@/lib/academic/assessment-ui";
+import type { AcademicAssessmentAction } from "@/types/academic-assessments";
 import type {
   CancelAcademicAssessmentInput,
   RescheduleAcademicAssessmentInput,
@@ -300,6 +303,7 @@ async function scheduleAssessmentInternal(input: { id: string }): Promise<Assess
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be scheduled." };
   }
+  void maybeNotifyAssessmentFromDetail(detail.assessment, "SCHEDULE");
   return { ok: true, id: row.id };
 }
 
@@ -338,6 +342,10 @@ async function rescheduleAssessmentInternal(
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be rescheduled." };
   }
+  void maybeNotifyAssessmentFromDetail(
+    { ...detail.assessment, startsAt: instants.startsAt, endsAt: instants.endsAt },
+    "RESCHEDULE",
+  );
   return { ok: true, id: row.id };
 }
 
@@ -401,7 +409,37 @@ async function cancelAssessmentInternal(
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be cancelled." };
   }
+  void maybeNotifyAssessmentFromDetail(detail.assessment, "CANCEL");
   return { ok: true, id: row.id };
+}
+
+async function maybeNotifyAssessmentFromDetail(
+  assessment: AssessmentDetail,
+  action: Extract<AcademicAssessmentAction, "SCHEDULE" | "RESCHEDULE" | "CANCEL" | "COMPLETE">,
+) {
+  try {
+    const session = await requireActiveUser();
+    const institutionId = session.user.institution_id;
+    if (!institutionId) return;
+    await maybeNotifyAssessmentLifecycle({
+      action,
+      assessmentId: assessment.id,
+      assessmentTitle: assessment.title,
+      subjectLabel: assessment.subjectLabel || "Subject",
+      sectionLabel: assessment.sectionLabel || "Section",
+      scheduleLabel: assessment.startsAt,
+      scope: {
+        institutionId,
+        programmeId: assessment.programmeId,
+        batchId: assessment.batchId,
+        semesterId: assessment.semesterId,
+        sectionId: assessment.sectionId,
+        subjectId: assessment.subjectId,
+      },
+    });
+  } catch {
+    // Never fail the assessment mutation for notification issues.
+  }
 }
 
 async function listStudentAssessments(

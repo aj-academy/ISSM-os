@@ -1,5 +1,10 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  requestHasSupabaseAuthCookie,
+  resolveAuthProbe,
+  type AuthProbeResult,
+} from "@/lib/auth/proxy-auth-probe";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 import { assertPublicSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 
@@ -8,6 +13,8 @@ export type SessionCookie = {
   value: string;
   options?: CookieOptions;
 };
+
+export type { AuthProbeResult };
 
 /** Apply refreshed auth cookies onto a response (e.g. redirects). */
 export function applySessionCookies(response: NextResponse, cookiesToSet: SessionCookie[]) {
@@ -24,6 +31,12 @@ export function redirectWithSessionCookies(
   return applySessionCookies(NextResponse.redirect(url), cookiesToSet);
 }
 
+/**
+ * Refresh/validate the Auth user for edge routing.
+ * Uses getUser() (not getSession) for security decisions.
+ * Transient Auth/network failures with existing auth cookies must not
+ * be reported as a verified missing user, and must not clear cookies.
+ */
 export async function refreshSession(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-issm-pathname", request.nextUrl.pathname);
@@ -35,7 +48,7 @@ export async function refreshSession(request: NextRequest) {
   const cookiesToSet: SessionCookie[] = [];
 
   if (!isPublicSupabaseConfigured()) {
-    return { response, user: null, cookiesToSet };
+    return { response, user: null, cookiesToSet, authProbe: "missing" as AuthProbeResult };
   }
 
   assertPublicSupabaseDeploymentIsolationFromEnv();
@@ -61,9 +74,51 @@ export async function refreshSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const hasAuthCookie = requestHasSupabaseAuthCookie(request.cookies.getAll());
 
-  return { response, user, supabase, cookiesToSet };
+  let user: Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"] = null;
+  let error: unknown | null = null;
+
+  try {
+    const result = await supabase.auth.getUser();
+    user = result.data.user;
+    error = result.error ?? null;
+  } catch (thrown) {
+    // Transport/runtime failure contacting Auth — never invent a logout.
+    error = thrown;
+    user = null;
+  }
+
+  const authProbe = resolveAuthProbe({
+    userId: user?.id ?? null,
+    error,
+    hasAuthCookie,
+  });
+
+  if (user && authProbe === "ok") {
+    return { response, user, supabase, cookiesToSet, authProbe };
+  }
+
+  if (authProbe === "unreachable") {
+    // Do not propagate failed-refresh cookie clears — keep the request cookies intact.
+    const clean = NextResponse.next({
+      request: { headers: requestHeaders },
+    });
+    clean.headers.set("x-issm-auth-probe", "unreachable");
+    return {
+      response: clean,
+      user: null,
+      supabase,
+      cookiesToSet: [],
+      authProbe,
+    };
+  }
+
+  return {
+    response,
+    user: null,
+    supabase,
+    cookiesToSet,
+    authProbe: "missing" as AuthProbeResult,
+  };
 }

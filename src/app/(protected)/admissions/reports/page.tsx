@@ -32,10 +32,23 @@ export default async function AdmissionsReportsPage({
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
 
+  const teamOnlyReportIds = new Set([
+    "APPLICATION",
+    "INTERVIEW",
+    "SELECTION",
+    "OFFER",
+    "CONFIRMED",
+    "IMPORT",
+  ]);
+  const allowedReportIds = ctx.canViewTeamReports
+    ? ADMISSIONS_REPORT_IDS
+    : ADMISSIONS_REPORT_IDS.filter((id) => !teamOnlyReportIds.has(id));
   const requestedReport = first(params.report) ?? "FUNNEL";
-  const reportId: AdmissionsReportId = isAdmissionsReportId(requestedReport)
-    ? requestedReport
-    : "FUNNEL";
+  const reportId: AdmissionsReportId =
+    isAdmissionsReportId(requestedReport) &&
+    (allowedReportIds as readonly string[]).includes(requestedReport)
+      ? requestedReport
+      : "FUNNEL";
   const filters = parseReportingFilters(params);
 
   let loadError: string | undefined;
@@ -78,7 +91,7 @@ export default async function AdmissionsReportsPage({
 
       <AdmissionsReportsWorkspace
         reportId={reportId}
-        reportIds={[...ADMISSIONS_REPORT_IDS]}
+        reportIds={[...allowedReportIds]}
         report={report}
         filters={filters}
         programmes={programmes}
@@ -88,7 +101,6 @@ export default async function AdmissionsReportsPage({
         configured={configured}
         loadError={loadError}
       />
-    
     </>
   );
 }

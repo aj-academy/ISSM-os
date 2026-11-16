@@ -6,6 +6,8 @@ import { toCsv } from "@/lib/imports/csv";
 import { logger } from "@/lib/logger/logger";
 import {
   parseReportingFilters,
+  resolveCounsellorFilterIds,
+  resolveProgrammeFilterIds,
   resolveReportingDateRange,
   type AdmissionsReportFilters,
   type AdmissionsResolvedDateRange,
@@ -222,14 +224,23 @@ async function resolveOfferingIdsForCycle(
 async function resolveApplicationIdsForProgramme(
   supabase: SupabaseClient,
   institutionId: string,
-  programmeId: string | null,
+  programmeId: string | string[] | null,
 ): Promise<string[] | null> {
-  if (!programmeId) return null;
-  const { data, error } = await supabase
+  const ids = Array.isArray(programmeId)
+    ? programmeId
+    : programmeId
+      ? [programmeId]
+      : [];
+  if (ids.length === 0) return null;
+  let query = supabase
     .from("admission_applications")
     .select("id, admission_program_offerings!inner ( programme_id )")
-    .eq("institution_id", institutionId)
-    .eq("admission_program_offerings.programme_id", programmeId);
+    .eq("institution_id", institutionId);
+  query =
+    ids.length === 1
+      ? query.eq("admission_program_offerings.programme_id", ids[0])
+      : query.in("admission_program_offerings.programme_id", ids);
+  const { data, error } = await query;
   if (error) {
     logger.error("Admissions reporting programme->application resolve failed", {
       code: error.code ?? "UNKNOWN",
@@ -237,6 +248,16 @@ async function resolveApplicationIdsForProgramme(
     throw new AppError("INTERNAL_ERROR");
   }
   return (data ?? []).map((row) => row.id as string);
+}
+
+/** Apply single `.eq` or multi `.in` for UUID dimension filters. */
+function applyIdFilter<T extends { eq: (column: string, value: string) => T; in: (column: string, values: string[]) => T }>(
+  query: T,
+  column: string,
+  ids: string[],
+): T {
+  if (ids.length === 0) return query;
+  return ids.length === 1 ? query.eq(column, ids[0]) : query.in(column, ids);
 }
 
 /**
@@ -269,9 +290,10 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
   const applicationIds = await resolveApplicationIdsForProgramme(
     supabase,
     institutionId,
-    filters.programmeId,
+    resolveProgrammeFilterIds(filters),
   );
-  const noApplicationsForProgramme = filters.programmeId !== null && applicationIds?.length === 0;
+  const noApplicationsForProgramme =
+    resolveProgrammeFilterIds(filters).length > 0 && applicationIds?.length === 0;
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
@@ -285,7 +307,7 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso);
-  if (filters.programmeId) leadsQuery = leadsQuery.eq("programme_id", filters.programmeId);
+  leadsQuery = applyIdFilter(leadsQuery, "programme_id", resolveProgrammeFilterIds(filters));
   if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
   if (filters.leadStatus) leadsQuery = leadsQuery.eq("status", filters.leadStatus);
   if (cycleOfferingIds) {
@@ -439,13 +461,19 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
 // 2. Counsellor Performance Report
 // ---------------------------------------------------------------------------
 
+/* multi-counsellor filter uses resolveCounsellorFilterIds */
 export async function getCounsellorPerformanceReport(
   rawFilters: unknown = {},
 ): Promise<AdmissionsReportResult> {
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
-  const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
+  const selectedCounsellorIds = resolveCounsellorFilterIds(filters);
+  // Personal viewers are always forced to self; managers may multi-select.
+  const personalScopedId = resolvePersonalScope(
+    ctx,
+    ctx.canViewTeamReports ? null : (selectedCounsellorIds[0] ?? filters.counsellorUserId),
+  );
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const nowIso = new Date().toISOString();
@@ -476,10 +504,14 @@ export async function getCounsellorPerformanceReport(
       if (!user || user.status !== "ACTIVE") return null;
       return { id: user.id, name: user.full_name };
     })
-    .filter(
-      (row): row is { id: string; name: string } =>
-        row !== null && (!scopedCounsellorId || row.id === scopedCounsellorId),
-    );
+    .filter((row): row is { id: string; name: string } => {
+      if (!row) return false;
+      if (personalScopedId) return row.id === personalScopedId;
+      if (selectedCounsellorIds.length > 0) {
+        return selectedCounsellorIds.includes(row.id);
+      }
+      return true;
+    });
 
   if (counsellors.length === 0) {
     return {
@@ -521,9 +553,11 @@ export async function getCounsellorPerformanceReport(
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso)
     .limit(MAX_REPORT_ROWS);
-  if (filters.programmeId) {
-    currentOwnerQuery = currentOwnerQuery.eq("programme_id", filters.programmeId);
-  }
+  currentOwnerQuery = applyIdFilter(
+    currentOwnerQuery,
+    "programme_id",
+    resolveProgrammeFilterIds(filters),
+  );
   if (filters.source) currentOwnerQuery = currentOwnerQuery.eq("source", filters.source);
   if (cycleOfferingIds) {
     currentOwnerQuery =
@@ -590,7 +624,7 @@ export async function getCounsellorPerformanceReport(
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
       .in("id", allLeadIds);
-    if (filters.programmeId) detailQuery = detailQuery.eq("programme_id", filters.programmeId);
+    detailQuery = applyIdFilter(detailQuery, "programme_id", resolveProgrammeFilterIds(filters));
     if (filters.source) detailQuery = detailQuery.eq("source", filters.source);
     if (cycleOfferingIds) {
       detailQuery =
@@ -740,7 +774,7 @@ export async function getSourcePerformanceReport(
       .lte("created_at", dateRange.toIso)
       .order("created_at", { ascending: true })
       .range(from, from + pageSize - 1);
-    if (filters.programmeId) query = query.eq("programme_id", filters.programmeId);
+    query = applyIdFilter(query, "programme_id", resolveProgrammeFilterIds(filters));
     if (filters.source) query = query.eq("source", filters.source);
     if (cycleOfferingIds) {
       query =
@@ -1009,7 +1043,15 @@ export async function getProgrammePerformanceReport(
       .not("programme_id", "is", null)
       .order("created_at", { ascending: true })
       .range(from, from + pageSize - 1);
-    if (filters.programmeId) leadsQuery = leadsQuery.eq("programme_id", filters.programmeId);
+    {
+      // Inline filter avoids TS2589 deep instantiation on this paginated builder.
+      const programmeFilterIds = resolveProgrammeFilterIds(filters);
+      if (programmeFilterIds.length === 1) {
+        leadsQuery = leadsQuery.eq("programme_id", programmeFilterIds[0]);
+      } else if (programmeFilterIds.length > 1) {
+        leadsQuery = leadsQuery.in("programme_id", programmeFilterIds);
+      }
+    }
     if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
     if (filters.offeringId) {
       leadsQuery = leadsQuery.eq("admission_program_offering_id", filters.offeringId);
@@ -1189,7 +1231,7 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
     .order("created_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
   if (scopedCounsellorId) query = query.eq("assigned_to_user_id", scopedCounsellorId);
-  if (filters.programmeId) query = query.eq("programme_id", filters.programmeId);
+  query = applyIdFilter(query, "programme_id", resolveProgrammeFilterIds(filters));
   if (filters.offeringId) query = query.eq("admission_program_offering_id", filters.offeringId);
   if (filters.source) query = query.eq("source", filters.source);
   if (filters.leadStatus) query = query.eq("status", filters.leadStatus);
@@ -1307,9 +1349,11 @@ export async function getApplicationPipelineReport(
   if (filters.awardingUniversityId) {
     query = query.eq("awarding_university_id", filters.awardingUniversityId);
   }
-  if (filters.programmeId) {
-    query = query.eq("admission_program_offerings.programme_id", filters.programmeId);
-  }
+  query = applyIdFilter(
+    query,
+    "admission_program_offerings.programme_id",
+    resolveProgrammeFilterIds(filters),
+  );
   if (filters.intakeId) {
     query = query.eq("admission_program_offerings.admission_intake_id", filters.intakeId);
   }
@@ -1534,12 +1578,11 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
     .order("scheduled_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
   query = applyCoalescedDateFilter(query, "completed_at", "scheduled_at", dateRange);
-  if (filters.programmeId) {
-    query = query.eq(
-      "admission_applications.admission_program_offerings.programme_id",
-      filters.programmeId,
-    );
-  }
+  query = applyIdFilter(
+    query,
+    "admission_applications.admission_program_offerings.programme_id",
+    resolveProgrammeFilterIds(filters),
+  );
 
   const { data, error, count } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
@@ -1652,12 +1695,11 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
     .lte("created_at", dateRange.toIso)
     .order("created_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
-  if (filters.programmeId) {
-    query = query.eq(
-      "admission_applications.admission_program_offerings.programme_id",
-      filters.programmeId,
-    );
-  }
+  query = applyIdFilter(
+    query,
+    "admission_applications.admission_program_offerings.programme_id",
+    resolveProgrammeFilterIds(filters),
+  );
 
   const { data, error, count } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
@@ -1736,7 +1778,7 @@ export async function getOfferReport(rawFilters: unknown = {}): Promise<Admissio
   const applicationIds = await resolveApplicationIdsForProgramme(
     supabase,
     institutionId,
-    filters.programmeId,
+    resolveProgrammeFilterIds(filters),
   );
 
   let query = supabase
@@ -1822,7 +1864,7 @@ export async function getConfirmedAdmissionsReport(
   const applicationIds = await resolveApplicationIdsForProgramme(
     supabase,
     institutionId,
-    filters.programmeId,
+    resolveProgrammeFilterIds(filters),
   );
 
   let query = supabase

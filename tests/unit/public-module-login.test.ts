@@ -59,7 +59,8 @@ describe("Public module login pages", () => {
     expect(isProtectedModulePath("/admissions/dashboard")).toBe(true);
     expect(isProtectedModulePath("/placements/admin")).toBe(true);
     expect(isProtectedModulePath("/super-admin/dashboard")).toBe(true);
-    expect(proxy).toContain("isProtectedModulePath(pathname) && !user");
+    expect(proxy).toContain("isProtectedModulePath(pathname) && missingSession");
+    expect(proxy).toContain('authProbe !== "unreachable"');
   });
 
   it("LOGIN-PUBLIC-05 post-auth module denial stays on login with generic wording", () => {

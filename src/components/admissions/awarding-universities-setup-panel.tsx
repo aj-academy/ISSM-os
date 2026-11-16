@@ -30,7 +30,7 @@ export function AwardingUniversitiesSetupPanel({
   return (
     <AdmissionsSectionCard
       title="Awarding universities"
-      description="Institution master for universities that can award the programme. Assign them to programme offerings below."
+      description="Universities that can award the programme."
     >
       <div className="space-y-4">
         <form action={action} className="grid gap-3 md:grid-cols-2">

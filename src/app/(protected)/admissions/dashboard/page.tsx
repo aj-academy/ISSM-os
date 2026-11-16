@@ -4,6 +4,7 @@ import { DashboardMetricsPanel } from "@/app/(protected)/admissions/dashboard/da
 import {
   commandCenterEnumOptions,
   commandCenterFilterCount,
+  commandCenterFiltersHref,
   parseCommandCenterFilters,
   type CommandCenterFilterOptions,
 } from "@/lib/admissions/command-center-filters";
@@ -29,7 +30,11 @@ function PrimaryMetricsFallback({
 }) {
   return (
     <div className="space-y-4">
-      <CommandCenterFiltersPanel filters={filters} options={filterOptions} />
+      <CommandCenterFiltersPanel
+        key={commandCenterFiltersHref("/admissions/dashboard", filters)}
+        filters={filters}
+        options={filterOptions}
+      />
       <div
         className="rounded-[10px] border border-dashed border-[var(--issm-line)] px-4 py-10"
         aria-busy="true"

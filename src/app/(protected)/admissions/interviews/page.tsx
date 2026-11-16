@@ -1,6 +1,7 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { InterviewsWorkspace } from "@/components/admissions/interviews-workspace";
 import { retainAllowedIds } from "@/lib/admissions/command-center-filters";
+import { INTERVIEW_LIST_PAGE_SIZE } from "@/lib/admissions/interview-list";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
@@ -31,28 +32,43 @@ export default async function AdmissionsInterviewsPage({
     ? params.awardingUniversityId[0]
     : params.awardingUniversityId;
   const awardingUniversityId = normalizeOperationalQueueUniversityId(awardingRaw);
+  const pageRaw = Array.isArray(params.page) ? params.page[0] : params.page;
+  const page = Math.max(1, Number(pageRaw) || 1);
 
   let loadError: string | undefined;
-  let interviews: Awaited<ReturnType<typeof listInterviews>> = [];
+  let interviews: Awaited<ReturnType<typeof listInterviews>> = {
+    rows: [],
+    total: 0,
+    page,
+    pageSize: INTERVIEW_LIST_PAGE_SIZE,
+  };
   let universities: Array<{ id: string; name: string }> = [];
 
   if (configured) {
     try {
-      universities = await listAwardingUniversities({ status: "ACTIVE" });
-    } catch {
-      universities = [];
-    }
-    try {
-      const drill = await commandCenterDrillDownForParams(params);
-      interviews = retainAllowedIds(
-        await listInterviews({
+      const [univRows, drill, listed] = await Promise.all([
+        listAwardingUniversities({ status: "ACTIVE" }).catch(() => [] as typeof universities),
+        commandCenterDrillDownForParams(params),
+        listInterviews({
           mineOnly: filter === "mine",
           upcomingOnly: filter === "upcoming",
           awardingUniversityId,
+          page,
+          pageSize: INTERVIEW_LIST_PAGE_SIZE,
         }),
+      ]);
+      universities = univRows.map((row) => ({ id: row.id, name: row.name }));
+      const filteredRows = retainAllowedIds(
+        listed.rows,
         (row) => row.application_id,
         drill ? drill.applicationIds : null,
       );
+      interviews = {
+        ...listed,
+        rows: filteredRows,
+        // When Command Center drill is active, total reflects the page after retain.
+        total: drill ? filteredRows.length : listed.total,
+      };
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -69,13 +85,13 @@ export default async function AdmissionsInterviewsPage({
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="Interviews"
-      />
-
+      <ShellPageChrome pageTitle="Interviews" />
 
       <InterviewsWorkspace
-        interviews={interviews}
+        interviews={interviews.rows}
+        total={interviews.total}
+        page={interviews.page}
+        pageSize={interviews.pageSize}
         filter={filter}
         universities={universities}
         awardingUniversityId={awardingUniversityId}
@@ -83,7 +99,6 @@ export default async function AdmissionsInterviewsPage({
         loadError={loadError}
         roleLabel={roleLabel}
       />
-    
     </>
   );
 }

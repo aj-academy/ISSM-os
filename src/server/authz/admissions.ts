@@ -351,7 +351,10 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       session.moduleRoles,
       data.role_code,
     ),
-    studentCommunication: resolveStudentCommunicationCapabilities({ canManageLeadOps }),
+    studentCommunication: resolveStudentCommunicationCapabilities({
+      canManageLeadOps,
+      isAdmissionsCounsellor: data.role_code === "COUNSELLOR",
+    }),
   };
   return withStoredCommunicationOverrides(staff);
 });
@@ -485,6 +488,7 @@ export async function guardAdmissionsSetupRoute() {
   try {
     return await requireAdmissionsSetupManager();
   } catch (error) {
+    // Prefer main's settle helper: transient failures must not look like denial.
     return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }

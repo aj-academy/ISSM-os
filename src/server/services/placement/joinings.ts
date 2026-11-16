@@ -242,7 +242,19 @@ export async function finalizePlacementJoiningJoined(input: unknown) {
     p_actual_joining_date: parsed.data.actualJoiningDate,
   });
   if (error) mapJoiningRpcError(error);
-  return mapJoining((data ?? {}) as Record<string, unknown>);
+  const joining = mapJoining((data ?? {}) as Record<string, unknown>);
+  const { maybeSendPlacementTransactionalEmail } = await import(
+    "@/server/services/placement/placement-email-notify"
+  );
+  void maybeSendPlacementTransactionalEmail({
+    eventKey: "PLACEMENT_JOINING_FINALIZED",
+    toEmail: null,
+    recipientName: "Student",
+    summaryLine: "Your placement joining status was updated. Open Placements for details.",
+    idempotencyKey: `placement:PLACEMENT_JOINING_FINALIZED:${joining.id}:JOINED`,
+    ctaPath: "/placements",
+  });
+  return joining;
 }
 
 export async function finalizePlacementJoiningNotJoined(input: unknown) {
