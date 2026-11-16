@@ -84,7 +84,7 @@ export function DocumentsSetupPanel({
 
   return (
     <div className="space-y-6">
-      <AdmissionsSectionCard title="Document types" description="Institution-wide catalogue used by programme offering requirements.">
+      <AdmissionsSectionCard title="Document types" description="Institution catalogue for offering requirements.">
           <div className="space-y-4">
           <form action={typeAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
@@ -218,7 +218,7 @@ export function DocumentsSetupPanel({
           </div>
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Programme offering requirements" description="Map required and optional documents to the selected programme offering.">
+      <AdmissionsSectionCard title="Programme offering requirements" description="Required and optional documents for the selected offering.">
           <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Programme offering

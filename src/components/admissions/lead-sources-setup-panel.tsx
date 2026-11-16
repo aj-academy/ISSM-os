@@ -60,7 +60,7 @@ export function AdmissionsLeadSourcesSetupPanel({
   return (
     <AdmissionsSectionCard
       title="Lead Sources"
-      description="Authorised acquisition sources for New Lead and Import. Deactivate instead of deleting."
+      description="Authorised sources for New Lead and Import."
       actions={
         canManageLeadSources ? (
           <Button

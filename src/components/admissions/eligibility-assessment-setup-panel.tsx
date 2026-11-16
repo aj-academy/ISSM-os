@@ -75,7 +75,7 @@ export function EligibilityAssessmentSetupPanel({
 
   return (
     <div className="space-y-6">
-      <AdmissionsSectionCard title="Eligibility rules" description="Configure offering-level eligibility requirements for human review.">
+      <AdmissionsSectionCard title="Eligibility rules" description="Offering-level eligibility for human review.">
           <div className="space-y-4">
           <label className="block text-xs font-semibold uppercase">
             Programme offering
@@ -197,7 +197,7 @@ export function EligibilityAssessmentSetupPanel({
           </div>
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Assessment definitions" description="Institution catalogue for MET and related admissions assessments.">
+      <AdmissionsSectionCard title="Assessment definitions" description="Institution catalogue for MET and related assessments.">
           <div className="space-y-4">
           <form action={assessmentAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
@@ -283,7 +283,7 @@ export function EligibilityAssessmentSetupPanel({
           </div>
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Programme assessment mapping" description="Attach assessments to the selected programme offering.">
+      <AdmissionsSectionCard title="Programme assessment mapping" description="Attach assessments to the selected offering.">
           <div className="space-y-4">
           {selectedOfferingId ? (
             <form action={mapAction} className="grid gap-3 md:grid-cols-2">
