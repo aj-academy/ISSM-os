@@ -68,6 +68,14 @@ const performanceIntegrationPreview =
   vercelEnv === "preview" &&
   ref === "perf/issm-performance-integration-phase4-20261113";
 
+/**
+ * Temporary: Production logout root-cause proxy hardening Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const sessionNetworkLogoutHotfixPreview =
+  vercelEnv === "preview" &&
+  ref === "hotfix/session-network-logout-20261116";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -77,7 +85,8 @@ process.exit(
     authEmailReliabilityPreview ||
     whatsappQaPreview ||
     navigationFiltersPerfPreview ||
-    performanceIntegrationPreview
+    performanceIntegrationPreview ||
+    sessionNetworkLogoutHotfixPreview
     ? 1
     : 0,
 );
