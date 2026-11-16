@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { MoreHorizontal, Plus, RefreshCw } from "lucide-react";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
 import {
   createVendorAndInviteAction,
@@ -19,6 +20,10 @@ import type {
   VendorInviteStatus,
   VendorMasterStatus,
 } from "@/types/vendor-portal";
+
+const VENDOR_NOTICE_KEY = "issm-vendor-mutation-notice";
+
+type VendorNotice = { ok: boolean; message?: string | null; partial?: boolean };
 
 type VendorInviteResult = {
   membershipId: string;
@@ -178,6 +183,19 @@ export function VendorsAdminWorkspace({
   const [confirm, setConfirm] = useState<ConfirmKind>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const { ask, report } = useGuardedMutation();
+
+  useEffect(() => {
+    const raw = sessionStorage.getItem(VENDOR_NOTICE_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(VENDOR_NOTICE_KEY);
+    try {
+      const notice = JSON.parse(raw) as VendorNotice;
+      report({ ok: Boolean(notice.ok), message: notice.message }, { partial: notice.partial });
+    } catch {
+      sessionStorage.removeItem(VENDOR_NOTICE_KEY);
+    }
+  }, [report]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -211,9 +229,26 @@ export function VendorsAdminWorkspace({
 
   const totalPages = Math.max(1, Math.ceil(Math.max(filtered.length, total) / pageSize));
 
-  function refreshFromServer() {
-    // Soft refresh via navigation; parent is server-rendered.
+  function refreshFromServer(notice?: VendorNotice) {
+    if (notice) {
+      sessionStorage.setItem(
+        VENDOR_NOTICE_KEY,
+        JSON.stringify({
+          ok: notice.ok,
+          message: notice.message ?? "",
+          partial: Boolean(notice.partial),
+        }),
+      );
+    }
     window.location.reload();
+  }
+
+  function finishVendorMutation(result: VendorNotice) {
+    if (!result.ok && !result.partial) {
+      report({ ok: false, message: result.message });
+      return;
+    }
+    refreshFromServer(result);
   }
 
   function handleInviteResult(result: VendorInviteActionResult) {
@@ -393,13 +428,27 @@ export function VendorsAdminWorkspace({
                           type="button"
                           className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--issm-brand-dark)]"
                           disabled={pending}
-                          onClick={() =>
-                            startTransition(async () => {
-                              const result = await resendVendorInviteAction(row.membershipId!);
-                              handleInviteResult(result);
-                              refreshFromServer();
-                            })
-                          }
+                          onClick={() => {
+                            const membershipId = row.membershipId;
+                            if (!membershipId) return;
+                            void (async () => {
+                              const accepted = await ask("SAVE", {
+                                title: "Retry this vendor invite?",
+                                message: "Are you sure you want to save these changes?",
+                                confirmLabel: "Save",
+                              });
+                              if (!accepted) return;
+                              startTransition(async () => {
+                                const result = await resendVendorInviteAction(membershipId);
+                                handleInviteResult(result);
+                                finishVendorMutation({
+                                  ok: result.ok,
+                                  message: result.message,
+                                  partial: result.invite?.inviteStatus === "FAILED",
+                                });
+                              });
+                            })();
+                          }}
                         >
                           <RefreshCw className="h-3 w-3" /> Retry
                         </button>
@@ -438,7 +487,13 @@ export function VendorsAdminWorkspace({
                         startTransition={startTransition}
                         onInviteResult={handleInviteResult}
                         onConfirm={setConfirm}
-                        onDone={refreshFromServer}
+                        onDone={(notice) => {
+                          if (notice && !notice.ok && !notice.partial) {
+                            report(notice);
+                            return;
+                          }
+                          refreshFromServer(notice);
+                        }}
                       />
                     ) : null}
                   </td>
@@ -531,16 +586,33 @@ export function VendorsAdminWorkspace({
                     type="button"
                     className="rounded-md bg-[var(--issm-navy)] px-3 py-1.5 text-xs font-semibold text-white"
                     disabled={pending || !row.contact_email || !row.primary_contact_name}
-                    onClick={() =>
-                      startTransition(async () => {
-                        const fd = new FormData();
-                        fd.set("vendorId", row.id);
-                        fd.set("fullName", row.primary_contact_name ?? "");
-                        fd.set("email", row.contact_email ?? "");
-                        handleInviteResult(await inviteVendorUserAction(fd));
-                        refreshFromServer();
-                      })
-                    }
+                    onClick={() => {
+                      if (!row.contact_email || !row.primary_contact_name) return;
+                      const vendorId = row.id;
+                      const fullName = row.primary_contact_name;
+                      const email = row.contact_email;
+                      void (async () => {
+                        const accepted = await ask("SAVE", {
+                          title: "Create this vendor login?",
+                          message: "Are you sure you want to save these changes?",
+                          confirmLabel: "Save",
+                        });
+                        if (!accepted) return;
+                        startTransition(async () => {
+                          const fd = new FormData();
+                          fd.set("vendorId", vendorId);
+                          fd.set("fullName", fullName);
+                          fd.set("email", email);
+                          const result = await inviteVendorUserAction(fd);
+                          handleInviteResult(result);
+                          finishVendorMutation({
+                            ok: result.ok,
+                            message: result.message,
+                            partial: result.invite?.inviteStatus === "FAILED",
+                          });
+                        });
+                      })();
+                    }}
                   >
                     Create Login
                   </button>
@@ -576,22 +648,28 @@ export function VendorsAdminWorkspace({
               const result = await createVendorAndInviteAction(fd);
               if (!result.ok && !result.invite) {
                 setFormError(result.message);
+                report(result);
                 return;
               }
               setCreateOpen(false);
               setEditRow(null);
               handleInviteResult(result);
-              refreshFromServer();
+              finishVendorMutation({
+                ok: result.ok,
+                message: result.message,
+                partial: result.invite?.inviteStatus === "FAILED",
+              });
               return;
             }
             const result = await upsertAdmissionVendorAction(fd);
             if (!result.ok) {
               setFormError(result.message);
+              report(result);
               return;
             }
             setCreateOpen(false);
             setEditRow(null);
-            refreshFromServer();
+            finishVendorMutation(result);
           });
         }}
       />
@@ -670,13 +748,27 @@ export function VendorsAdminWorkspace({
                   type="button"
                   disabled={pending}
                   className="rounded-md bg-[var(--issm-navy)] px-3 py-2 text-xs font-semibold text-white"
-                  onClick={() =>
-                    startTransition(async () => {
-                      const result = await resendVendorInviteAction(inviteResult.membershipId);
-                      handleInviteResult(result);
-                      refreshFromServer();
-                    })
-                  }
+                  onClick={() => {
+                    const membershipId = inviteResult.membershipId;
+                    if (!membershipId) return;
+                    void (async () => {
+                      const accepted = await ask("SAVE", {
+                        title: "Retry this vendor invite?",
+                        message: "Are you sure you want to save these changes?",
+                        confirmLabel: "Save",
+                      });
+                      if (!accepted) return;
+                      startTransition(async () => {
+                        const result = await resendVendorInviteAction(membershipId);
+                        handleInviteResult(result);
+                        finishVendorMutation({
+                          ok: result.ok,
+                          message: result.message,
+                          partial: result.invite?.inviteStatus === "FAILED",
+                        });
+                      });
+                    })();
+                  }}
                 >
                   Retry Invite
                 </button>
@@ -779,18 +871,22 @@ export function VendorsAdminWorkspace({
               className="rounded-md bg-red-700 px-3 py-2 text-xs font-semibold text-white"
               onClick={() => {
                 if (!confirm) return;
+                const current = confirm;
                 startTransition(async () => {
-                  if (confirm.kind === "delete-account") {
-                    await deleteVendorUserAccountAction(confirm.membershipId);
-                  } else if (confirm.kind === "deactivate-vendor") {
-                    await setAdmissionVendorStatusAction(confirm.vendorId, "INACTIVE");
-                  } else if (confirm.kind === "suspend-login") {
-                    await setVendorUserStatusAction(confirm.membershipId, "SUSPENDED");
-                  } else if (confirm.kind === "reactivate-login") {
-                    await setVendorUserStatusAction(confirm.membershipId, "ACTIVE");
+                  const result =
+                    current.kind === "delete-account"
+                      ? await deleteVendorUserAccountAction(current.membershipId)
+                      : current.kind === "deactivate-vendor"
+                        ? await setAdmissionVendorStatusAction(current.vendorId, "INACTIVE")
+                        : current.kind === "suspend-login"
+                          ? await setVendorUserStatusAction(current.membershipId, "SUSPENDED")
+                          : await setVendorUserStatusAction(current.membershipId, "ACTIVE");
+                  if (!result.ok) {
+                    report(result);
+                    return;
                   }
                   setConfirm(null);
-                  refreshFromServer();
+                  finishVendorMutation(result);
                 });
               }}
             >
@@ -904,6 +1000,7 @@ function VendorFormModal({
   onClose: () => void;
   onSave: (fd: FormData, withLogin: boolean) => void;
 }) {
+  const { ask } = useGuardedMutation();
   return (
     <AdmissionsModal
       open={open}
@@ -1040,8 +1137,16 @@ function VendorFormModal({
               className="rounded-md bg-[var(--issm-navy)] px-3 py-2 text-xs font-semibold text-white"
               onClick={(e) => {
                 const form = (e.currentTarget as HTMLButtonElement).closest("form");
-                if (!form) return;
-                onSave(new FormData(form), true);
+                if (!(form instanceof HTMLFormElement) || !form.reportValidity()) return;
+                void (async () => {
+                  const accepted = await ask("SAVE", {
+                    title: "Save this vendor and create a login?",
+                    message: "Are you sure you want to save these changes?",
+                    confirmLabel: "Save",
+                  });
+                  if (!accepted) return;
+                  onSave(new FormData(form), true);
+                })();
               }}
             >
               {pending ? "Working…" : "Save & Create Login"}
@@ -1072,8 +1177,9 @@ function ActionMenu({
   startTransition: (cb: () => void) => void;
   onInviteResult: (result: VendorInviteActionResult) => void;
   onConfirm: (c: ConfirmKind) => void;
-  onDone: () => void;
+  onDone: (notice?: VendorNotice) => void;
 }) {
+  const { ask } = useGuardedMutation();
   const item = (label: string, onClick: () => void, danger = false) => (
     <button
       type="button"
@@ -1095,34 +1201,79 @@ function ActionMenu({
       {item("View", onView)}
       {item("Edit", onEdit)}
       {row.portalLoginStatus === "NOT_CREATED"
-        ? item("Create Login", () =>
-            startTransition(async () => {
-              const fd = new FormData();
-              fd.set("vendorId", row.id);
-              fd.set("fullName", row.primary_contact_name ?? "");
-              fd.set("email", row.contact_email ?? "");
-              onInviteResult(await inviteVendorUserAction(fd));
-              onDone();
-            }),
-          )
+        ? item("Create Login", () => {
+            if (!row.contact_email || !row.primary_contact_name) {
+              onDone({ ok: false, message: "Vendor contact name and email are required." });
+              return;
+            }
+            const vendorId = row.id;
+            const fullName = row.primary_contact_name;
+            const email = row.contact_email;
+            void (async () => {
+              const accepted = await ask("SAVE", {
+                title: "Create this vendor login?",
+                message: "Are you sure you want to save these changes?",
+                confirmLabel: "Save",
+              });
+              if (!accepted) return;
+              startTransition(async () => {
+                const fd = new FormData();
+                fd.set("vendorId", vendorId);
+                fd.set("fullName", fullName);
+                fd.set("email", email);
+                const result = await inviteVendorUserAction(fd);
+                onInviteResult(result);
+                onDone({
+                  ok: result.ok,
+                  message: result.message,
+                  partial: result.invite?.inviteStatus === "FAILED",
+                });
+              });
+            })();
+          })
         : null}
       {row.membershipId &&
       row.portalLoginStatus !== "NOT_CREATED" &&
       row.inviteStatus !== "ACCEPTED"
-        ? item("Resend Invite", () =>
-            startTransition(async () => {
-              onInviteResult(await resendVendorInviteAction(row.membershipId!));
-              onDone();
-            }),
-          )
+        ? item("Resend Invite", () => {
+            const membershipId = row.membershipId;
+            if (!membershipId) return;
+            void (async () => {
+              const accepted = await ask("SAVE", {
+                title: "Resend this vendor invite?",
+                message: "Are you sure you want to save these changes?",
+                confirmLabel: "Save",
+              });
+              if (!accepted) return;
+              startTransition(async () => {
+                const result = await resendVendorInviteAction(membershipId);
+                onInviteResult(result);
+                onDone({
+                  ok: result.ok,
+                  message: result.message,
+                  partial: result.invite?.inviteStatus === "FAILED",
+                });
+              });
+            })();
+          })
         : null}
       {row.membershipId && row.portalLoginStatus === "ACTIVE"
-        ? item("Send Password Reset", () =>
-            startTransition(async () => {
-              await resetVendorUserAccessAction(row.membershipId!);
-              onDone();
-            }),
-          )
+        ? item("Send Password Reset", () => {
+            const membershipId = row.membershipId;
+            if (!membershipId) return;
+            void (async () => {
+              const accepted = await ask("UPDATE", {
+                title: "Send a password reset?",
+                message: "Are you sure you want to update this information?",
+                confirmLabel: "Update",
+              });
+              if (!accepted) return;
+              startTransition(async () => {
+                const result = await resetVendorUserAccessAction(membershipId);
+                onDone(result);
+              });
+            })();
+          })
         : null}
       {row.membershipId && row.portalLoginStatus === "ACTIVE"
         ? item("Suspend Login", () =>

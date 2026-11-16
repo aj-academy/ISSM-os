@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,6 +45,8 @@ export function AutomationTemplatesWorkspace({
     },
     null,
   );
+  useActionResultToast(installResult);
+  useActionResultToast(result);
 
   return (
     <div className="space-y-5">

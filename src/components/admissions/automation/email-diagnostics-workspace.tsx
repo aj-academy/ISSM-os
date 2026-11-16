@@ -2,6 +2,7 @@
 
 import { useActionState, useId, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsSectionCard,
@@ -223,6 +224,9 @@ export function EmailDiagnosticsWorkspace({
     },
     null,
   );
+  useActionResultToast(result, {
+    partial: Boolean(result?.ok && result.duplicate),
+  });
 
   const sendEnabled =
     canManage &&

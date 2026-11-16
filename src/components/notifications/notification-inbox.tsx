@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ToastedServerActionForm } from "@/components/feedback/toasted-server-action-form";
 import { markAllNotificationsReadAction, markNotificationReadAction } from "@/server/actions/notifications";
 import { Button } from "@/components/ui/button";
 import { safeCtaPath } from "@/lib/notifications/cta";
@@ -8,11 +9,11 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
   return (
     <div className="space-y-4">
       {items.some((item) => !item.readAt) ? (
-        <form data-issm-confirm="save" action={markAllNotificationsReadAction}>
+        <ToastedServerActionForm action={markAllNotificationsReadAction} success="All notifications marked as read.">
           <Button type="submit" size="sm" variant="outline">
             Mark all read
           </Button>
-        </form>
+        </ToastedServerActionForm>
       ) : null}
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">No notifications yet.</p>
@@ -31,12 +32,12 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
                     </Link>
                   ) : null}
                   {!item.readAt ? (
-                    <form data-issm-confirm="save" action={markNotificationReadAction}>
+                    <ToastedServerActionForm action={markNotificationReadAction} success="Marked as read.">
                       <input type="hidden" name="id" value={item.id} />
                       <Button type="submit" size="sm" variant="ghost">
                         Mark read
                       </Button>
-                    </form>
+                    </ToastedServerActionForm>
                   ) : (
                     <span className="text-xs text-muted-foreground">Read</span>
                   )}

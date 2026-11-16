@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -38,6 +39,7 @@ function JourneyCard({
     ) => previewWhatsAppJourneyAction(formData),
     null,
   );
+  useActionResultToast(saveResult);
   const [enabled, setEnabled] = useState(journey.config.enabled);
   const channelTemplates = templates.filter((t) => t.channel === journey.definition.channel);
 
@@ -253,6 +255,7 @@ export function WhatsAppJourneysWorkspace({
     async (_prev: AdmissionsCommunicationsActionResult | null) => ensureWhatsAppJourneysAction(),
     null,
   );
+  useActionResultToast(ensureResult);
 
   if (journeys.length === 0 && !canManage) {
     return (

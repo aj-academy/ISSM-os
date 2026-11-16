@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,6 +46,8 @@ export function AutomationRulesWorkspace({
       saveAutomationRuleAction(formData),
     null,
   );
+  const { report } = useGuardedMutation();
+  useActionResultToast(createResult);
 
   return (
     <div className="space-y-5">
@@ -159,7 +163,7 @@ export function AutomationRulesWorkspace({
                   {canManage ? (
                     <form data-issm-confirm="save"
                       action={async (formData) => {
-                        await toggleAutomationRuleAction(formData);
+                        report(await toggleAutomationRuleAction(formData));
                       }}
                     >
                       <input type="hidden" name="ruleId" value={rule.id} />

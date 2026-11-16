@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -277,6 +278,7 @@ function KillSwitchForm({ liveEnabled }: { liveEnabled: boolean }) {
       disableWhatsAppLiveKillSwitchAction(),
     null,
   );
+  useActionResultToast(result);
   return (
     <form data-issm-confirm="save" action={action} className="flex flex-wrap items-center gap-2">
       <Button type="submit" size="sm" variant="outline" disabled={pending || !liveEnabled}>
@@ -299,6 +301,7 @@ function AlertRow({ alert }: { alert: WhatsAppOpsAlertView }) {
       acknowledgeWhatsAppOpsAlertAction(formData),
     null,
   );
+  useActionResultToast(result);
   return (
     <li className="rounded-md border border-[var(--issm-line)] p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -344,6 +347,8 @@ function JobRow({ job }: { job: WhatsAppOpsJobView }) {
       cancelPendingWhatsAppJobAction(formData),
     null,
   );
+  useActionResultToast(retryResult);
+  useActionResultToast(cancelResult);
 
   return (
     <tr className="border-b border-[var(--issm-line)] align-top">
@@ -405,6 +410,7 @@ function WebhookRow({ row }: { row: WhatsAppOpsWebhookView }) {
       replayWhatsAppWebhookEventAction(formData),
     null,
   );
+  useActionResultToast(result);
   return (
     <tr className="border-b border-[var(--issm-line)] align-top">
       <td className="py-2 pr-3 text-[12px]">

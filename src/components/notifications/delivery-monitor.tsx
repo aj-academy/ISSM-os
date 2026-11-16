@@ -1,3 +1,4 @@
+import { ToastedServerActionForm } from "@/components/feedback/toasted-server-action-form";
 import { retryEmailDeliveryAction } from "@/server/actions/notifications";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,12 +53,12 @@ export function DeliveryMonitor({
                   {row.lastErrorMessage ? <p className="text-destructive">{row.lastErrorMessage}</p> : null}
                 </div>
                 {row.status === "FAILED" ? (
-                  <form data-issm-confirm="save" action={retryEmailDeliveryAction}>
+                  <ToastedServerActionForm action={retryEmailDeliveryAction} success="Retry queued.">
                     <input type="hidden" name="id" value={row.id} />
                     <Button type="submit" size="sm" variant="outline">
                       Retry
                     </Button>
-                  </form>
+                  </ToastedServerActionForm>
                 ) : null}
               </div>
             ))

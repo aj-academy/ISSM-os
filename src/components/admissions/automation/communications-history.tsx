@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsEmptyState,
@@ -72,6 +73,7 @@ function CommunicationJobRow({
     },
     null,
   );
+  useActionResultToast(result);
   const failure = sanitizeFailureDetail(job);
   const delivery = staffCommunicationDeliveryLabel({
     channel: job.channel,

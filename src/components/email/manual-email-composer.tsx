@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { AdmissionsField, AdmissionsModal } from "@/components/admissions/ui";
 import {
@@ -86,6 +87,7 @@ function ManualEmailComposerSession({
   onClose,
 }: ComposerSessionProps) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const formId = useId();
   const [to, setTo] = useState(suggestedTo);
   const [cc, setCc] = useState("");
@@ -124,6 +126,13 @@ function ManualEmailComposerSession({
   }
 
   async function onSaveDraft() {
+    if (pending) return;
+    if (!to.trim() || !subject.trim()) {
+      setResult({ ok: false, message: "Enter a recipient and subject before saving a draft." });
+      return;
+    }
+    const accepted = await ask("SAVE", { title: "Save this draft?", confirmLabel: "Save" });
+    if (!accepted) return;
     setPending(true);
     setResult(null);
     try {
@@ -142,6 +151,7 @@ function ManualEmailComposerSession({
         bodyHtml: useHtml ? bodyHtml : null,
       });
       setResult(next);
+      report(next, { success: "Draft saved.", error: "Unable to save this draft. Please try again." });
       if (next.ok && next.draftId) setDraftId(next.draftId);
     } finally {
       setPending(false);
@@ -153,10 +163,19 @@ function ManualEmailComposerSession({
       onClose();
       return;
     }
+    if (pending) return;
+    const accepted = await ask("DELETE", {
+      title: "Discard this draft?",
+      message: "Are you sure you want to delete this record?",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!accepted) return;
     setPending(true);
     try {
       const next = await discardManualEmailDraftAction(draftId, moduleCode);
       setResult(next);
+      report(next, { success: "Draft discarded.", error: "Unable to discard this draft. Please try again." });
       if (next.ok) {
         setDraftId(null);
         onClose();
@@ -189,6 +208,7 @@ function ManualEmailComposerSession({
         messageClass: "TRANSACTIONAL",
       });
       setResult(next);
+      report(next, { success: "Email queued.", error: "Unable to send this email. Please try again." });
       if (next.ok) {
         router.refresh();
       }

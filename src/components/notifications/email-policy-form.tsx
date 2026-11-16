@@ -1,3 +1,4 @@
+import { ToastedServerActionForm } from "@/components/feedback/toasted-server-action-form";
 import { updateEmailPolicyAction } from "@/server/actions/notifications";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,7 +24,7 @@ export function EmailPolicyForm({ policy }: { policy: Record<ActiveEmailEventKey
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form data-issm-confirm="save" action={updateEmailPolicyAction} className="space-y-4">
+        <ToastedServerActionForm action={updateEmailPolicyAction} success="Email policy saved." className="space-y-4">
           {ACTIVE_EMAIL_EVENT_KEYS.map((key) => (
             <label key={key} className="flex items-center gap-2 text-sm">
               <input type="checkbox" name={key} defaultChecked={policy[key]} />
@@ -31,7 +32,7 @@ export function EmailPolicyForm({ policy }: { policy: Record<ActiveEmailEventKey
             </label>
           ))}
           <Button type="submit">Save email policy</Button>
-        </form>
+        </ToastedServerActionForm>
       </CardContent>
     </Card>
   );

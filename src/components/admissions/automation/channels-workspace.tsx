@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -34,6 +35,8 @@ function ChannelForm({
       saveCommunicationChannelSecretsAction(formData),
     null,
   );
+  useActionResultToast(configResult);
+  useActionResultToast(secretResult);
 
   const label = ADMISSION_COMMUNICATION_CHANNEL_LABELS[channel.channel];
   const phoneNumberId =
@@ -174,6 +177,7 @@ export function AutomationChannelsWorkspace({
     async () => ensureCommunicationChannelsAction(),
     null,
   );
+  useActionResultToast(ensureResult);
 
   return (
     <div className="space-y-5">
