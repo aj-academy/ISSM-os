@@ -3,6 +3,7 @@
 import { Input } from "@/components/ui/input";
 import {
   AdmissionsFilterDateRange,
+  AdmissionsFilterMultiSelect,
   AdmissionsFilterPanel,
   AdmissionsFilterSearchableSelect,
   AdmissionsFilterSection,
@@ -25,9 +26,9 @@ export type ReportsFilterDraft = {
   datePreset: AdmissionsReportFilters["datePreset"];
   from: string;
   to: string;
-  programmeId: string;
+  programmeIds: string[];
   awardingUniversityId: string;
-  counsellorUserId: string;
+  counsellorUserIds: string[];
   source: string;
   assignedState: "" | "ASSIGNED" | "UNASSIGNED";
 };
@@ -37,9 +38,19 @@ export function reportsDraftFromFilters(filters: AdmissionsReportFilters): Repor
     datePreset: filters.datePreset,
     from: filters.from ?? "",
     to: filters.to ?? "",
-    programmeId: filters.programmeId ?? "",
+    programmeIds:
+      filters.programmeIds.length > 0
+        ? filters.programmeIds
+        : filters.programmeId
+          ? [filters.programmeId]
+          : [],
     awardingUniversityId: filters.awardingUniversityId ?? "",
-    counsellorUserId: filters.counsellorUserId ?? "",
+    counsellorUserIds:
+      filters.counsellorUserIds.length > 0
+        ? filters.counsellorUserIds
+        : filters.counsellorUserId
+          ? [filters.counsellorUserId]
+          : [],
     source: filters.source ?? "",
     assignedState: filters.assignedState ?? "",
   };
@@ -75,17 +86,12 @@ export function AdmissionsReportsFilterPanel({
       open={open}
       onClose={onClose}
       title="Report filters"
-      description="Date, programme and counsellor scope for the selected report."
+      description="Period and scope for this report."
       desktopVariant="popover"
       onCancel={onClose}
       onReset={onReset}
       onApply={() => {
-        if (
-          draft.datePreset === "CUSTOM" &&
-          draft.from &&
-          draft.to &&
-          draft.from > draft.to
-        ) {
+        if (draft.datePreset === "CUSTOM" && draft.from && draft.to && draft.from > draft.to) {
           return;
         }
         onApply(draft);
@@ -115,18 +121,16 @@ export function AdmissionsReportsFilterPanel({
         </AdmissionsFilterSection>
 
         <AdmissionsFilterSection title="Scope">
-          <AdmissionsFilterSearchableSelect
+          <AdmissionsFilterMultiSelect
             id="report-filter-programme"
-            label="Programme"
-            value={draft.programmeId}
-            onChange={(programmeId) => setDraft({ ...draft, programmeId })}
+            label="Programmes"
+            values={draft.programmeIds}
+            onChange={(programmeIds) => setDraft({ ...draft, programmeIds })}
             options={programmes.map((programme) => ({
               value: programme.id,
               label: `${programme.code} — ${programme.name}`,
             }))}
             searchPlaceholder="Search programmes…"
-            emptyValue=""
-            placeholder="All"
           />
           <AdmissionsFilterSearchableSelect
             id="report-filter-university"
@@ -142,18 +146,16 @@ export function AdmissionsReportsFilterPanel({
             placeholder="All"
           />
           {canViewTeamReports ? (
-            <AdmissionsFilterSearchableSelect
+            <AdmissionsFilterMultiSelect
               id="report-filter-counsellor"
-              label="Counsellor"
-              value={draft.counsellorUserId}
-              onChange={(counsellorUserId) => setDraft({ ...draft, counsellorUserId })}
+              label="Counsellors"
+              values={draft.counsellorUserIds}
+              onChange={(counsellorUserIds) => setDraft({ ...draft, counsellorUserIds })}
               options={counsellors.map((counsellor) => ({
                 value: counsellor.id,
                 label: counsellor.full_name,
               }))}
               searchPlaceholder="Search employees…"
-              emptyValue=""
-              placeholder="All"
             />
           ) : null}
           <AdmissionsField id="report-filter-source" label="Source">
