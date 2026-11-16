@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { logoutAction, signOutAllDevicesAction } from "@/server/auth/actions";
 import { clearPwaStateAfterSignOut } from "@/components/pwa/clear-pwa-state";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ export function SignOutButton({
   className?: string;
 } = {}) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
   const [pending, startTransition] = useTransition();
 
   function signOut() {
@@ -41,11 +43,17 @@ export function SignOutButton({
     });
   }
 
-  function signOutAllDevices() {
-    const confirmed = window.confirm(
-      "Sign out of every device using this account? This device and the others will need to sign in again.",
-    );
-    if (!confirmed) return;
+  async function signOutAllDevices() {
+    if (pending) return;
+    const ok = await confirm({
+      action: "CUSTOM",
+      title: "Sign out all devices?",
+      message:
+        "Sign out of every device using this account? This device and the others will need to sign in again.",
+      confirmLabel: "Sign out everywhere",
+      destructive: true,
+    });
+    if (!ok) return;
     startTransition(async () => {
       await signOutAllDevicesAction();
       finishHere();
@@ -86,7 +94,9 @@ export function SignOutButton({
           size="sm"
           className="mt-1 min-h-[36px] px-2 text-xs"
           disabled={pending}
-          onClick={signOutAllDevices}
+          onClick={() => {
+            void signOutAllDevices();
+          }}
         >
           Sign out all devices
         </Button>

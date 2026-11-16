@@ -22,6 +22,7 @@ import {
   StudentAcademicActionModal,
   StudentProfileActionModal,
 } from "@/components/academic/people-action-modals";
+import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
 import {
@@ -515,9 +516,20 @@ function PeopleFormDialog({
           <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" size="compact" form="people-form" disabled={pending}>
-            {pending ? "Saving..." : mode === "edit" ? "Save changes" : "Create"}
-          </Button>
+          <ConfirmSubmitButton
+            action={mode === "edit" ? "UPDATE" : "SAVE"}
+            form="people-form"
+            size="compact"
+            pending={pending}
+            recordLabel={
+              editing
+                ? String(editing.full_name ?? "")
+                : undefined
+            }
+            confirmLabel={mode === "edit" ? "Save changes" : "Create"}
+          >
+            {mode === "edit" ? "Save changes" : "Create"}
+          </ConfirmSubmitButton>
         </>
       }
     >

@@ -1,12 +1,12 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
-import { Button } from "@/components/ui/button";
+import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { updateOwnFacultyProfileAction } from "@/server/actions/faculty";
 
 export function FacultySelfProfileForm({
@@ -18,6 +18,7 @@ export function FacultySelfProfileForm({
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const formRef = useRef<HTMLFormElement>(null);
   const [result, action, pending] = useActionState(
     async (
       _prev: { ok: boolean; message: string; fieldErrors?: Record<string, string> } | null,
@@ -29,7 +30,7 @@ export function FacultySelfProfileForm({
         router.refresh();
       } else {
         toast.error(
-          academicFeedbackMessage(next.message, "Unable to update profile. Please try again."),
+          academicFeedbackMessage(next.message, "Unable to save changes. Please try again."),
         );
       }
       return next;
@@ -38,7 +39,11 @@ export function FacultySelfProfileForm({
   );
 
   return (
-    <form action={action} className="space-y-3 rounded-md border border-[var(--issm-line)] p-3">
+    <form
+      ref={formRef}
+      action={action}
+      className="space-y-3 rounded-md border border-[var(--issm-line)] p-3"
+    >
       <p className="text-[13px] font-semibold text-[var(--issm-ink)]">Edit personal information</p>
       <p className="text-[12px] text-[var(--issm-muted)]">
         Employee ID, official email, department, designation, and employment status are managed by
@@ -74,9 +79,9 @@ export function FacultySelfProfileForm({
           {result.message}
         </p>
       ) : null}
-      <Button type="submit" size="compact" disabled={pending}>
-        {pending ? "Saving..." : "Save changes"}
-      </Button>
+      <ConfirmSubmitButton action="SAVE" pending={pending} size="compact">
+        Save changes
+      </ConfirmSubmitButton>
     </form>
   );
 }
