@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -31,6 +33,7 @@ export function ApplicationEligibilityPanel({
   canReview: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const review = detail.review;
@@ -57,6 +60,7 @@ export function ApplicationEligibilityPanel({
       refreshOnOk(startEligibilityReviewAction, formData),
     null,
   );
+  useActionResultToast(startResult);
 
   const satisfied = detail.results.filter((row) => row.result_status === "SATISFIED").length;
   const mandatory = detail.results.filter((row) => row.is_mandatory !== false).length;
@@ -145,7 +149,7 @@ export function ApplicationEligibilityPanel({
                     <form data-issm-confirm="save"
                       className="mt-2 flex flex-wrap items-end gap-2"
                       action={async (formData) => {
-                        await refreshOnOk(updateEligibilityRuleResultAction, formData);
+                        report(await refreshOnOk(updateEligibilityRuleResultAction, formData));
                       }}
                     >
                       <input type="hidden" name="institutionId" value={institutionId} />
@@ -198,7 +202,7 @@ export function ApplicationEligibilityPanel({
                       key={status}
                       className="space-y-2"
                       action={async (formData) => {
-                        await refreshOnOk(finalizeEligibilityReviewAction, formData);
+                        report(await refreshOnOk(finalizeEligibilityReviewAction, formData));
                       }}
                     >
                       <input type="hidden" name="institutionId" value={institutionId} />
@@ -241,7 +245,7 @@ export function ApplicationEligibilityPanel({
             review.status !== "PENDING" ? (
               <form data-issm-confirm="save"
                 action={async (formData) => {
-                  await refreshOnOk(reopenEligibilityReviewAction, formData);
+                  report(await refreshOnOk(reopenEligibilityReviewAction, formData));
                 }}
               >
                 <input type="hidden" name="institutionId" value={institutionId} />

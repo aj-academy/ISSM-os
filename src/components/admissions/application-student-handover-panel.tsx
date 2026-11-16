@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import Link from "next/link";
@@ -70,6 +71,7 @@ export function ApplicationStudentHandoverPanel({
     },
     null,
   );
+  useActionResultToast(reviewResult);
 
   return (
     <AdmissionsSectionCard

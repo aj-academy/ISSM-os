@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -49,6 +50,7 @@ export function AdmissionsApplicationFormsWorkspace({
     },
     null,
   );
+  useActionResultToast(createResult);
 
   return (
     <div className="space-y-4">

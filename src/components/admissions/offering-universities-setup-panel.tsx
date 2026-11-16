@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,6 +37,7 @@ export function OfferingUniversitiesSetupPanel({
     },
     null,
   );
+  useActionResultToast(result);
 
   const activeUniversities = universities.filter((row) => row.status === "ACTIVE");
   const mappedIds = new Set(mappings.map((row) => row.awarding_university_id));

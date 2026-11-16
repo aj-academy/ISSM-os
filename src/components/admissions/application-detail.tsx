@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -378,6 +379,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(updateResult);
 
   const [submitResult, submitAction, submitPending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -387,6 +389,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(submitResult);
 
   const [cancelResult, cancelAction, cancelPending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -396,6 +399,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(cancelResult);
 
   const [univResult, univAction, univPending] = useActionState(
     async (
@@ -408,6 +412,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(univResult);
 
   const universityLocked = confirmationPanel.confirmation?.status === "CONFIRMED";
   const blockingOffer =

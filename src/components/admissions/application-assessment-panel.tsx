@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -46,6 +48,7 @@ export function ApplicationAssessmentPanel({
   canEvaluate: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +73,7 @@ export function ApplicationAssessmentPanel({
       refreshOnOk(scheduleAssessmentAction, formData),
     null,
   );
+  useActionResultToast(scheduleResult);
 
   return (
     <AdmissionsSectionCard
@@ -204,7 +208,7 @@ export function ApplicationAssessmentPanel({
                       <div className="mt-2 flex flex-wrap gap-2">
                         <form data-issm-confirm="save"
                           action={async (formData) => {
-                            await refreshOnOk(cancelAssessmentAction, formData);
+                            report(await refreshOnOk(cancelAssessmentAction, formData));
                           }}
                         >
                           <input type="hidden" name="institutionId" value={institutionId} />
@@ -216,7 +220,7 @@ export function ApplicationAssessmentPanel({
                         </form>
                         <form data-issm-confirm="save"
                           action={async (formData) => {
-                            await refreshOnOk(markAssessmentNoShowAction, formData);
+                            report(await refreshOnOk(markAssessmentNoShowAction, formData));
                           }}
                         >
                           <input type="hidden" name="institutionId" value={institutionId} />
@@ -234,7 +238,7 @@ export function ApplicationAssessmentPanel({
                       <form data-issm-confirm="save"
                         className="mt-2 flex flex-wrap items-end gap-2"
                         action={async (formData) => {
-                          await refreshOnOk(recordAssessmentResultAction, formData);
+                          report(await refreshOnOk(recordAssessmentResultAction, formData));
                         }}
                       >
                         <input type="hidden" name="institutionId" value={institutionId} />

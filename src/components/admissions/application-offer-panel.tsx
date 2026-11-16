@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -89,6 +90,7 @@ export function ApplicationOfferPanel({
       refreshOnOk(createOfferAction, formData),
     null,
   );
+  useActionResultToast(createResult);
 
   return (
     <AdmissionsSectionCard title="Offers" description={panel.confirmation.summary}>
@@ -229,26 +231,31 @@ function OfferLifecycleForms({
       onAction(updateDraftOfferAction, formData),
     null,
   );
+  useActionResultToast(updateResult);
   const [issueResult, issueAction, issuePending] = useActionState(
     async (_prev: AdmissionsSelectionOfferActionResult | null, formData: FormData) =>
       onAction(issueOfferAction, formData),
     null,
   );
+  useActionResultToast(issueResult);
   const [acceptResult, acceptAction, acceptPending] = useActionState(
     async (_prev: AdmissionsSelectionOfferActionResult | null, formData: FormData) =>
       onAction(acceptOfferAction, formData),
     null,
   );
+  useActionResultToast(acceptResult);
   const [declineResult, declineAction, declinePending] = useActionState(
     async (_prev: AdmissionsSelectionOfferActionResult | null, formData: FormData) =>
       onAction(declineOfferAction, formData),
     null,
   );
+  useActionResultToast(declineResult);
   const [withdrawResult, withdrawAction, withdrawPending] = useActionState(
     async (_prev: AdmissionsSelectionOfferActionResult | null, formData: FormData) =>
       onAction(withdrawOfferAction, formData),
     null,
   );
+  useActionResultToast(withdrawResult);
 
   const actionError =
     (updateResult && !updateResult.ok && updateResult.message) ||
@@ -392,6 +399,7 @@ function ReissueForm({
       onAction(reissueOfferAction, formData),
     null,
   );
+  useActionResultToast(result);
 
   return (
     <form data-issm-confirm="save" action={action} className="space-y-3 rounded border border-[var(--issm-border)] p-3">

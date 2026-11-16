@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -61,6 +62,7 @@ export function WhatsAppManualComposer({
     },
     null,
   );
+  useActionResultToast(sendResult);
 
   const [consentResult, consentAction, consentPending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -70,6 +72,7 @@ export function WhatsAppManualComposer({
     },
     null,
   );
+  useActionResultToast(consentResult);
 
   if (!canManage) return null;
 

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import {
   useActionState,
@@ -598,6 +599,7 @@ export function AdmissionsApplicationsWorkspace({
     },
     null,
   );
+  useActionResultToast(createApplicantResult);
 
   const [createAppResult, createAppFormAction, createAppPending] = useActionState(
     async (_prev: AdmissionsIntakeActionResult | null, formData: FormData) => {
@@ -609,6 +611,7 @@ export function AdmissionsApplicationsWorkspace({
     },
     null,
   );
+  useActionResultToast(createAppResult);
 
   function hrefFor(next: Partial<WorkspaceFilters> & { page?: number; mode?: "list" | "new" }) {
     const params = new URLSearchParams();

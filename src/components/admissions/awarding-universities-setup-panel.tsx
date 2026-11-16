@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,7 @@ export function AwardingUniversitiesSetupPanel({
     },
     null,
   );
+  useActionResultToast(result);
 
   return (
     <AdmissionsSectionCard

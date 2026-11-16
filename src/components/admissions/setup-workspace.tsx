@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -91,6 +93,7 @@ export function AdmissionsSetupWorkspace({
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const { confirm } = useIssmConfirm();
   const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) ?? null;
   const selectedIntake = intakes.find((intake) => intake.id === selectedIntakeId) ?? null;
@@ -120,6 +123,7 @@ export function AdmissionsSetupWorkspace({
     },
     null,
   );
+  useActionResultToast(cycleResult);
 
   const intakeAction =
     intakeMode === "edit" ? updateAdmissionIntakeAction : createAdmissionIntakeAction;
@@ -135,6 +139,7 @@ export function AdmissionsSetupWorkspace({
     },
     null,
   );
+  useActionResultToast(intakeResult);
 
   const offeringAction =
     offeringMode === "edit"
@@ -152,6 +157,7 @@ export function AdmissionsSetupWorkspace({
     },
     null,
   );
+  useActionResultToast(offeringResult);
 
   function hrefFor(next: { cycleId?: string; intakeId?: string }) {
     const params = new URLSearchParams();
@@ -183,7 +189,8 @@ export function AdmissionsSetupWorkspace({
     formData.set("id", id);
     formData.set("status", status);
     formData.set("institutionId", institutionId);
-    await action(formData);
+    const result = await action(formData);
+    report(result);
     router.refresh();
   }
 

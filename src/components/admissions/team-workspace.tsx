@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -156,6 +157,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(assignResult);
   const [inviteResult, inviteAction, invitePending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await inviteAdmissionsStaffAction(formData);
@@ -167,6 +169,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(inviteResult);
   const [updateResult, updateAction, updatePending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await updateAdmissionsRoleAction(formData);
@@ -178,6 +181,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(updateResult);
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await setAdmissionsMembershipStatusAction(formData);
@@ -189,6 +193,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(statusResult);
   const [resetResult, resetAction, resetPending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await sendAdmissionsStaffPasswordResetAction(formData);
@@ -197,6 +202,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(resetResult);
   const [removeResult, removeAction, removePending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await removeAdmissionsStaffAction(formData);
@@ -208,6 +214,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(removeResult);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const pending =

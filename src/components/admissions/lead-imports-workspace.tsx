@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -146,6 +147,7 @@ export function AdmissionsLeadImportsWorkspace({
     },
     null,
   );
+  useActionResultToast(previewResult);
 
   const usedTargets = useMemo(() => {
     return new Set(

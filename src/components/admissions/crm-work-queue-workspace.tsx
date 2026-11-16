@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -138,7 +139,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<AdvancedDraft>(() => draftFromFilters(filters));
 
-  const [, followupQuickAction, followupQuickPending] = useActionState(
+  const [followupQuickResult, followupQuickAction, followupQuickPending] = useActionState(
     async (
       _prev: AdmissionsCrmActionResult | null,
       formData: FormData,
@@ -153,8 +154,9 @@ export function AdmissionsCrmWorkQueueWorkspace({
     },
     null,
   );
+  useActionResultToast(followupQuickResult);
 
-  const [, taskQuickAction, taskQuickPending] = useActionState(
+  const [taskQuickResult, taskQuickAction, taskQuickPending] = useActionState(
     async (
       _prev: AdmissionsCrmActionResult | null,
       formData: FormData,
@@ -169,6 +171,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
     },
     null,
   );
+  useActionResultToast(taskQuickResult);
 
   function hrefFor(next: Partial<WorkQueueFilters>) {
     const merged = { ...filters, ...next };

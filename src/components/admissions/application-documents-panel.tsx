@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -58,6 +60,7 @@ export function ApplicationDocumentsPanel({
   documentRecoveryEnabled?: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const { confirm } = useIssmConfirm();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +84,7 @@ export function ApplicationDocumentsPanel({
     },
     null,
   );
+  useActionResultToast(uploadResult);
 
   function runVerify(formData: FormData, action: (fd: FormData) => Promise<AdmissionsDocumentsActionResult>) {
     startTransition(async () => {
@@ -95,6 +99,7 @@ export function ApplicationDocumentsPanel({
         setMessage(null);
         setError(result.message);
       }
+      report(result);
     });
   }
 
@@ -115,6 +120,7 @@ export function ApplicationDocumentsPanel({
         setMessage(null);
         setError(result.message);
       }
+      report(result);
     });
   }
 
@@ -125,6 +131,7 @@ export function ApplicationDocumentsPanel({
       const result = await getFormAttachmentUrlAction(fd);
       if (!result.ok || !result.url) {
         setError(result.message);
+        report(result);
         return;
       }
       window.open(result.url, "_blank", "noopener,noreferrer");
@@ -138,6 +145,7 @@ export function ApplicationDocumentsPanel({
       const result = await getSecureDocumentUrlAction(fd);
       if (!result.ok || !result.url) {
         setError(result.message);
+        report(result);
         return;
       }
       window.open(result.url, "_blank", "noopener,noreferrer");

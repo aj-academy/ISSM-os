@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -153,6 +154,7 @@ export function FieldMappingEditor({
       saveFieldMappingsAction(formData),
     null,
   );
+  useActionResultToast(result);
   const cleaned = rows
     .map((row) => ({ external_field: row.external_field.trim(), issm_field: row.issm_field }))
     .filter((row) => row.external_field);
@@ -257,26 +259,31 @@ export function IntegrationConnectionPanel({
       updateIntegrationConfigAction(formData),
     null,
   );
+  useActionResultToast(configResult);
   const [secretResult, secretAction, secretPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
       saveIntegrationSecretsAction(formData),
     null,
   );
+  useActionResultToast(secretResult);
   const [testResult, testAction, testPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
       testIntegrationAction(formData),
     null,
   );
+  useActionResultToast(testResult);
   const [syncResult, syncAction, syncPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
       syncGoogleSheetsAction(formData),
     null,
   );
+  useActionResultToast(syncResult);
   const [keyResult, keyAction, keyPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
       generateWebsiteApiKeyAction(formData),
     null,
   );
+  useActionResultToast(keyResult);
 
   const provider = integration.provider;
   const label =

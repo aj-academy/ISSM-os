@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,6 +38,7 @@ export function InterviewSetupPanel({
   institutionId: string;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [selectedRoundId, setSelectedRoundId] = useState(
     rounds.find((round) => round.status === "ACTIVE")?.id ?? rounds[0]?.id ?? "",
   );
@@ -48,6 +51,7 @@ export function InterviewSetupPanel({
     },
     null,
   );
+  useActionResultToast(roundResult);
 
   const [criterionResult, criterionAction, criterionPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
@@ -57,6 +61,7 @@ export function InterviewSetupPanel({
     },
     null,
   );
+  useActionResultToast(criterionResult);
 
   const effectiveRoundId =
     selectedRoundId && rounds.some((round) => round.id === selectedRoundId)
@@ -214,7 +219,7 @@ export function InterviewSetupPanel({
                 </button>
                 <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setInterviewRoundStatusAction(formData);
+                    report(await setInterviewRoundStatusAction(formData));
                     router.refresh();
                   }}
                 >
@@ -328,7 +333,7 @@ export function InterviewSetupPanel({
                 </div>
                 <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setInterviewCriterionStatusAction(formData);
+                    report(await setInterviewCriterionStatusAction(formData));
                     router.refresh();
                   }}
                 >

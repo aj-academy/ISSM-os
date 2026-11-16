@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -74,6 +76,7 @@ export function InterviewDetailWorkspace({
   canSchedule: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const interview = detail.interview;
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +133,7 @@ export function InterviewDetailWorkspace({
       refreshOnOk(finalizeInterviewAction, formData),
     null,
   );
+  useActionResultToast(finalizeResult);
 
   const [draftResult, draftAction, draftPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
@@ -138,6 +142,7 @@ export function InterviewDetailWorkspace({
     },
     null,
   );
+  useActionResultToast(draftResult);
 
   const [submitResult, submitAction, submitPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
@@ -162,6 +167,7 @@ export function InterviewDetailWorkspace({
     },
     null,
   );
+  useActionResultToast(submitResult);
 
   const evaluationOpen =
     interview.status === "SCHEDULED" || interview.status === "IN_PROGRESS";
@@ -254,7 +260,7 @@ export function InterviewDetailWorkspace({
           <CardContent className="flex flex-wrap gap-2">
             <form data-issm-confirm="save"
               action={async (formData) => {
-                await refreshOnOk(startInterviewAction, formData);
+                report(await refreshOnOk(startInterviewAction, formData));
               }}
             >
               <input type="hidden" name="institutionId" value={institutionId} />
@@ -266,7 +272,7 @@ export function InterviewDetailWorkspace({
             </form>
             <form data-issm-confirm="save"
               action={async (formData) => {
-                await refreshOnOk(markInterviewNoShowAction, formData);
+                report(await refreshOnOk(markInterviewNoShowAction, formData));
               }}
             >
               <input type="hidden" name="institutionId" value={institutionId} />
@@ -279,7 +285,7 @@ export function InterviewDetailWorkspace({
             <form data-issm-confirm="save"
               className="flex flex-wrap items-end gap-2"
               action={async (formData) => {
-                await refreshOnOk(cancelInterviewAction, formData);
+                report(await refreshOnOk(cancelInterviewAction, formData));
               }}
             >
               <input type="hidden" name="institutionId" value={institutionId} />

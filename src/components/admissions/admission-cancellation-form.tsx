@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -45,6 +46,7 @@ export function AdmissionCancellationForm({
     },
     null,
   );
+  useActionResultToast(cancelResult);
 
   return (
     <form data-issm-confirm="save"

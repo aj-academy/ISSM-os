@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -253,6 +254,7 @@ function AddPortalConnectionForm({
       createPortalConnectionAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   if (!canConfigure) {
     return (
@@ -298,6 +300,7 @@ function ShikshaTestLeadForm({
       processShikshaTestLeadAction(formData),
     null,
   );
+  useActionResultToast(result);
   const defaultPayload = `{
   "external_lead_id": "shiksha-test-001",
   "candidate_name": "Test Candidate",
@@ -368,6 +371,7 @@ function ProgrammeMappingEditor({
       saveProgrammeMappingAction(formData),
     null,
   );
+  useActionResultToast(result);
   const primaryId = integrations[0]?.id ?? "";
 
   if (integrations.length === 0) {
@@ -589,6 +593,7 @@ function AcknowledgementsPanel({
       retryVendorAcknowledgementAction(formData),
     null,
   );
+  useActionResultToast(result);
   const ackEvents = events.filter(
     (event) => event.acknowledgement_status != null && String(event.acknowledgement_status).trim(),
   );

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -50,12 +51,14 @@ export function AdmissionsLeadSourcesSetupPanel({
     },
     null,
   );
+  useActionResultToast(createResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsLeadSourcesActionResult | null, formData: FormData) =>
       setLeadSourceActiveAction(formData),
     null,
   );
+  useActionResultToast(statusResult);
 
   return (
     <AdmissionsSectionCard

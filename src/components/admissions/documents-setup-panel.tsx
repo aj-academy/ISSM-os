@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -55,6 +56,7 @@ export function DocumentsSetupPanel({
     },
     null,
   );
+  useActionResultToast(typeResult);
 
   const [reqResult, reqAction, reqPending] = useActionState(
     async (_prev: AdmissionsDocumentsActionResult | null, formData: FormData) => {
@@ -64,6 +66,7 @@ export function DocumentsSetupPanel({
     },
     null,
   );
+  useActionResultToast(reqResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsDocumentsActionResult | null, formData: FormData) => {
@@ -77,6 +80,7 @@ export function DocumentsSetupPanel({
     },
     null,
   );
+  useActionResultToast(statusResult);
 
   const activeTypes = documentTypes.filter((row) => row.status === "ACTIVE");
   const selectedOffering =

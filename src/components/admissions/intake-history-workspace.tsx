@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -229,6 +230,7 @@ export function AdmissionsIntakeHistoryWorkspace({
     },
     null,
   );
+  useActionResultToast(retryResult);
 
   const integrationName = useMemo(() => {
     const map = new Map(integrations.map((row) => [row.id, row.displayName]));

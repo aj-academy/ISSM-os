@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -52,6 +53,7 @@ function MappingForm({
     },
     null,
   );
+  useActionResultToast(result);
 
   return (
     <form data-issm-confirm="save" action={action} className="grid gap-3 md:grid-cols-2">

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -244,6 +245,7 @@ function PermissionChangeForm({
     },
     null,
   );
+  useActionResultToast(result);
 
   return (
     <form data-issm-confirm="save" action={action} className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">

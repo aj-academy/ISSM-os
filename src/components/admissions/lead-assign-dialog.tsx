@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -166,6 +167,7 @@ function LeadAssignDialogBody({
     },
     null,
   );
+  useActionResultToast(result);
 
   const selectedStaff = staffOptions.find((s) => s.id === selectedId);
 

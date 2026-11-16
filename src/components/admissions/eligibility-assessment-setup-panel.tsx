@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
@@ -44,6 +46,7 @@ export function EligibilityAssessmentSetupPanel({
   institutionId: string;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const activeAssessments = assessmentDefinitions.filter((row) => row.status === "ACTIVE");
 
   const [ruleResult, ruleAction, rulePending] = useActionState(
@@ -54,6 +57,7 @@ export function EligibilityAssessmentSetupPanel({
     },
     null,
   );
+  useActionResultToast(ruleResult);
 
   const [assessmentResult, assessmentAction, assessmentPending] = useActionState(
     async (_prev: AdmissionsPhase5ActionResult | null, formData: FormData) => {
@@ -63,6 +67,7 @@ export function EligibilityAssessmentSetupPanel({
     },
     null,
   );
+  useActionResultToast(assessmentResult);
 
   const [mapResult, mapAction, mapPending] = useActionState(
     async (_prev: AdmissionsPhase5ActionResult | null, formData: FormData) => {
@@ -72,6 +77,7 @@ export function EligibilityAssessmentSetupPanel({
     },
     null,
   );
+  useActionResultToast(mapResult);
 
   return (
     <div className="space-y-6">
@@ -173,7 +179,7 @@ export function EligibilityAssessmentSetupPanel({
                 </div>
                 <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setEligibilityRuleStatusAction(formData);
+                    report(await setEligibilityRuleStatusAction(formData));
                     router.refresh();
                   }}
                 >
@@ -262,7 +268,7 @@ export function EligibilityAssessmentSetupPanel({
                 </div>
                 <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setAssessmentDefinitionStatusAction(formData);
+                    report(await setAssessmentDefinitionStatusAction(formData));
                     router.refresh();
                   }}
                 >
@@ -366,7 +372,7 @@ export function EligibilityAssessmentSetupPanel({
                 </div>
                 <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setProgramAssessmentStatusAction(formData);
+                    report(await setProgramAssessmentStatusAction(formData));
                     router.refresh();
                   }}
                 >

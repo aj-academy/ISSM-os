@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
@@ -46,18 +47,21 @@ export function AdmissionsLeadAssignmentSetupPanel({
       updateAssignmentSettingsAction(formData),
     null,
   );
+  useActionResultToast(settingsResult);
 
   const [ruleResult, ruleAction, rulePending] = useActionState(
     async (_prev: AdmissionsLeadAssignmentActionResult | null, formData: FormData) =>
       upsertProgrammeAssignmentRuleAction(formData),
     null,
   );
+  useActionResultToast(ruleResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsLeadAssignmentActionResult | null, formData: FormData) =>
       deactivateProgrammeAssignmentRuleAction(formData),
     null,
   );
+  useActionResultToast(statusResult);
 
   return (
     <AdmissionsSectionCard

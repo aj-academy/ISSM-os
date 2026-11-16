@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -66,6 +67,7 @@ function InboxRow({
     },
     null,
   );
+  useActionResultToast(result);
   const { identity } = item;
   const name = [identity.firstName, identity.lastName].filter(Boolean).join(" ") || "—";
   const hint =

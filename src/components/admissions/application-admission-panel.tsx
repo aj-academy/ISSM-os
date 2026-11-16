@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -99,6 +100,7 @@ export function ApplicationAdmissionPanel({
       refreshOnOk(confirmAdmissionAction, formData),
     null,
   );
+  useActionResultToast(confirmResult);
 
   const [univResult, univAction, univPending] = useActionState(
     async (
@@ -118,6 +120,7 @@ export function ApplicationAdmissionPanel({
     },
     null,
   );
+  useActionResultToast(univResult);
 
   const checklist = [
     {

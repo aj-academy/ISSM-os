@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
@@ -159,6 +160,7 @@ export function WhatsAppInboxWorkspace({
     },
     null,
   );
+  useActionResultToast(sessionResult);
 
   const [templateResult, templateAction, templatePending] = useActionState(
     async (_prev: WhatsAppInboxActionResult | null, formData: FormData) => {
@@ -171,6 +173,7 @@ export function WhatsAppInboxWorkspace({
     },
     null,
   );
+  useActionResultToast(templateResult);
 
   const [mediaResult, mediaAction, mediaPending] = useActionState(
     async (_prev: WhatsAppInboxActionResult | null, formData: FormData) => {
@@ -183,6 +186,7 @@ export function WhatsAppInboxWorkspace({
     },
     null,
   );
+  useActionResultToast(mediaResult);
 
   const [assignResult, assignAction, assignPending] = useActionState(
     async (_prev: WhatsAppInboxActionResult | null, formData: FormData) => {
@@ -192,6 +196,7 @@ export function WhatsAppInboxWorkspace({
     },
     null,
   );
+  useActionResultToast(assignResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: WhatsAppInboxActionResult | null, formData: FormData) => {
@@ -201,6 +206,7 @@ export function WhatsAppInboxWorkspace({
     },
     null,
   );
+  useActionResultToast(statusResult);
 
   const [linkResult, linkAction, linkPending] = useActionState(
     async (_prev: WhatsAppInboxActionResult | null, formData: FormData) => {
@@ -210,6 +216,7 @@ export function WhatsAppInboxWorkspace({
     },
     null,
   );
+  useActionResultToast(linkResult);
 
   const windowOpen = thread?.windowOpen ?? false;
   const canReply = thread?.canReply ?? false;

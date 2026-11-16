@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -65,6 +67,7 @@ export function ApplicationInterviewPanel({
   canManage: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<"OFFLINE" | "ONLINE">("ONLINE");
@@ -124,12 +127,14 @@ export function ApplicationInterviewPanel({
       refreshOnOk(scheduleInterviewAction, formData),
     null,
   );
+  useActionResultToast(scheduleResult);
 
   const [scheduleSendResult, scheduleSendAction, scheduleSendPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) =>
       refreshOnOk(scheduleInterviewAndSendAction, formData),
     null,
   );
+  useActionResultToast(scheduleSendResult);
 
   const togglePanelMember = (userId: string) => {
     setSelectedPanel((current) =>
@@ -394,7 +399,7 @@ export function ApplicationInterviewPanel({
                   <div className="flex flex-wrap gap-2">
                     <form data-issm-confirm="save"
                       action={async (formData) => {
-                        await refreshOnOk(startInterviewAction, formData);
+                        report(await refreshOnOk(startInterviewAction, formData));
                       }}
                     >
                       <input type="hidden" name="institutionId" value={institutionId} />
@@ -417,7 +422,7 @@ export function ApplicationInterviewPanel({
                     </Button>
                     <form data-issm-confirm="save"
                       action={async (formData) => {
-                        await refreshOnOk(markInterviewNoShowAction, formData);
+                        report(await refreshOnOk(markInterviewNoShowAction, formData));
                       }}
                     >
                       <input type="hidden" name="institutionId" value={institutionId} />
@@ -434,7 +439,7 @@ export function ApplicationInterviewPanel({
                   <form data-issm-confirm="save"
                     className="flex flex-wrap items-end gap-2"
                     action={async (formData) => {
-                      await refreshOnOk(cancelInterviewAction, formData);
+                      report(await refreshOnOk(cancelInterviewAction, formData));
                     }}
                   >
                     <input type="hidden" name="institutionId" value={institutionId} />
@@ -458,7 +463,7 @@ export function ApplicationInterviewPanel({
                   <form data-issm-confirm="save"
                     className="grid gap-2 rounded border border-[var(--issm-border)] p-3 md:grid-cols-2"
                     action={async (formData) => {
-                      await refreshOnOk(rescheduleInterviewAction, formData);
+                      report(await refreshOnOk(rescheduleInterviewAction, formData));
                     }}
                   >
                     <input type="hidden" name="institutionId" value={institutionId} />
