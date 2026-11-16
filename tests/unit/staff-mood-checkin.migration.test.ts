@@ -75,8 +75,8 @@ describe("staff daily mood check-in migration", () => {
     );
   });
 
-  it("is not production-allowlisted", () => {
-    expect(allowlist).not.toContain("20261116120000_staff_daily_mood_checkin.sql");
+  it("is production-allowlisted after explicit go-live approval", () => {
+    expect(allowlist).toContain("20261116120000_staff_daily_mood_checkin.sql");
     expect(migration).toMatch(/Do NOT apply to Production without explicit approval/i);
   });
 

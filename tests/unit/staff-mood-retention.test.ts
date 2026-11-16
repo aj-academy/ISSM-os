@@ -60,8 +60,8 @@ describe("staff mood 30-day retention", () => {
     expect(migration).toContain("current_app_user_institution_id()");
   });
 
-  it("is not production-allowlisted", () => {
-    expect(read(ALLOWLIST)).not.toContain("20261116130000_staff_mood_checkin_retention_30d.sql");
+  it("is production-allowlisted after explicit go-live approval", () => {
+    expect(read(ALLOWLIST)).toContain("20261116130000_staff_mood_checkin_retention_30d.sql");
   });
 
   it("secures the cleanup cron behind CRON_SECRET and an explicit enable flag", () => {
