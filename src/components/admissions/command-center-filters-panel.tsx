@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SlidersHorizontal, X } from "lucide-react";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
@@ -15,6 +14,7 @@ import {
   commandCenterFilterCount,
   commandCenterFiltersHref,
   EMPTY_COMMAND_CENTER_FILTERS,
+  isCommandCenterFilterEmpty,
   isLatestNavigation,
   withoutCommandCenterFilterValue,
   type CommandCenterFilterChip,
@@ -116,7 +116,6 @@ export function CommandCenterFiltersPanel({
   const requestId = useRef(0);
   const count = commandCenterFilterCount(filters);
   const chips = commandCenterFilterChips(filters, options);
-  const clearHref = commandCenterFiltersHref("/admissions/dashboard", emptyFilters());
 
   function openPanel() {
     setDraft(filters);
@@ -127,8 +126,15 @@ export function CommandCenterFiltersPanel({
     const token = ++requestId.current;
     const href = commandCenterFiltersHref("/admissions/dashboard", next);
     setOpen(false);
+    setDraft(next);
     // Navigate outside startTransition so Suspense remount cannot cancel the URL update.
     if (!isLatestNavigation(token, requestId.current)) return;
+    // Clearing to the bare dashboard must hard-navigate: App Router soft replace to the
+    // same pathname often stalls behind Command Center streaming and leaves filters stuck.
+    if (isCommandCenterFilterEmpty(next) && typeof window !== "undefined") {
+      window.location.assign(href);
+      return;
+    }
     router.replace(href);
     router.refresh();
     startTransition(() => {
@@ -153,17 +159,14 @@ export function CommandCenterFiltersPanel({
           ) : null}
         </Button>
         {count > 0 ? (
-          <Button asChild type="button" size="sm" variant="ghost" className="min-h-[40px]">
-            <Link
-              href={clearHref}
-              prefetch={false}
-              onClick={() => {
-                setOpen(false);
-                setDraft(emptyFilters());
-              }}
-            >
-              Clear all
-            </Link>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="min-h-[40px]"
+            onClick={() => apply(emptyFilters())}
+          >
+            Clear all
           </Button>
         ) : null}
       </div>
