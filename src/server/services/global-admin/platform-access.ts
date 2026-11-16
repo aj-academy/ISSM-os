@@ -38,7 +38,7 @@ import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
 } from "@/lib/super-admin/user-categories";
-import { applyExcludeSyntheticEmails } from "@/lib/identity/data-class";
+import { applyInstitutionalUserScope, dataClassColumnMissing } from "@/lib/identity/data-class";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
@@ -715,6 +715,16 @@ function readDirectoryRows(data: unknown): DirectorySlimRow[] {
   });
 }
 
+async function storedDataClassReady(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+): Promise<boolean> {
+  const { error } = await supabase.from("users").select("data_class").limit(1);
+  if (!error) return true;
+  if (dataClassColumnMissing(error)) return false;
+  logger.error("Platform user scope probe failed", { code: error.code });
+  throw new AppError("INTERNAL_ERROR");
+}
+
 function applyDirectoryScope(
   query: UsersDirectoryQuery,
   input: {
@@ -723,11 +733,11 @@ function applyDirectoryScope(
     searchOr: string | null;
     ids?: readonly string[];
     clauses: readonly DirectoryRelationClause[];
+    storedDataClass: boolean;
   },
 ): UsersDirectoryQuery {
   let next = query.eq("institution_id", input.institutionId);
-  // Institutional GSA directory excludes synthetic developer identities.
-  next = applyExcludeSyntheticEmails(next);
+  next = applyInstitutionalUserScope(next, { storedDataClass: input.storedDataClass });
   if (input.ids) next = next.in("id", [...input.ids]);
   if (input.status && input.status !== "ALL") next = next.eq("status", input.status);
   if (input.searchOr) next = next.or(input.searchOr);
@@ -767,6 +777,7 @@ async function loadDirectoryWindow(
   },
 ) {
   const clauses = input.clauses ?? [];
+  const storedDataClass = await storedDataClassReady(supabase);
   const bounds = operationalPageBounds(input.page, input.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
   const run = (from: number, to: number, withCount: boolean) => {
     const order = usersDirectoryOrderColumns(input.sort);
@@ -784,6 +795,7 @@ async function loadDirectoryWindow(
       searchOr: input.searchOr,
       ids: input.ids,
       clauses,
+      storedDataClass,
     })
       .order(order.column, { ascending: order.ascending })
       .order("id", { ascending: true })
@@ -858,11 +870,13 @@ async function countDirectoryClauses(
 ): Promise<number> {
   const prepared = prepareDirectoryClauses(input.clauses);
   if (!prepared) return 0;
+  const storedDataClass = await storedDataClassReady(supabase);
   const { count, error } = await applyDirectoryScope(openDirectoryQuery(supabase, prepared, "count"), {
     institutionId: input.institutionId,
     status: input.status,
     searchOr: input.searchOr,
     clauses: prepared,
+    storedDataClass,
   });
   if (error) {
     logger.error("Failed to count filtered platform users", { code: error.code });
@@ -932,6 +946,7 @@ async function fetchDirectoryPrefix(
 ): Promise<DirectorySlimRow[]> {
   const prepared = prepareDirectoryClauses(input.clauses);
   if (!prepared || input.limit <= 0) return [];
+  const storedDataClass = await storedDataClassReady(supabase);
   const rows: DirectorySlimRow[] = [];
   let from = 0;
   while (rows.length < input.limit) {
@@ -945,6 +960,7 @@ async function fetchDirectoryPrefix(
       status: input.status,
       searchOr: input.searchOr,
       clauses: prepared,
+      storedDataClass,
     })
       .order(order.column, { ascending: order.ascending })
       .order("id", { ascending: true })

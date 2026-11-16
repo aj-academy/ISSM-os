@@ -77,3 +77,27 @@ export function applyExcludeSyntheticEmails<
     .not(column, "ilike", "%@issm.example")
     .not(column, "ilike", "%@pending-email.issm.invalid");
 }
+
+/**
+ * Institutional counts. Email exclusion stays as a compatibility net.
+ * Stored REAL membership is added only after users.data_class is present.
+ * Unknown rows are not moved into TEST by this filter.
+ */
+export function applyInstitutionalUserScope<T>(
+  query: T,
+  options: { storedDataClass: boolean },
+  column = "email",
+): T {
+  const excluded = applyExcludeSyntheticEmails(
+    query as Parameters<typeof applyExcludeSyntheticEmails>[0],
+    column,
+  );
+  if (!options.storedDataClass) return excluded as T;
+  return (excluded as unknown as { eq: (column: string, value: string) => T }).eq("data_class", "REAL");
+}
+
+export function dataClassColumnMissing(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const message = error.message ?? "";
+  return error.code === "42703" || error.code === "PGRST204" || message.includes("data_class");
+}

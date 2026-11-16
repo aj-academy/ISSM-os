@@ -108,3 +108,26 @@ where is_test is true;
 -- D. Safety: blocked destructive stubs (intentionally invalid)
 -- ============================================================================
 -- delete from public.users where false; -- never broaden this predicate without owner approval
+
+-- ============================================================================
+-- E. Allowlisted verification (still read-only). Counts stay UNKNOWN until a
+-- verified Production read. An @issm.test address is not a deletion allowlist.
+-- ============================================================================
+-- CONFIRMED_DUMMY_COUNT: UNKNOWN
+-- AMBIGUOUS_COUNT: UNKNOWN
+-- DELETION_EXECUTION: BLOCKED
+--
+-- Backup before any future approved cleanup:
+--   1. Take a verified full database backup and a storage-object inventory.
+--   2. Export the explicit UUID allowlist to a ticket attachment.
+--   3. Run the before-count query below and store the result with the ticket.
+-- Restore: load that backup. Do not reconstruct rows from this file.
+--
+-- Before/after count for an explicit allowlist. Empty array returns zero rows.
+-- select count(*) as allowlisted_users
+-- from public.users
+-- where id = any(array[]::uuid[])
+--   and data_class = 'TEST';
+--
+-- Retain: audit_logs, payment records, and any row whose data_class is REAL
+-- or NULL. Do not delete those by name, email, or creator address.

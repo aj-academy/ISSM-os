@@ -10,7 +10,7 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
-import { applyExcludeSyntheticEmails } from "@/lib/identity/data-class";
+import { applyInstitutionalUserScope, dataClassColumnMissing } from "@/lib/identity/data-class";
 import { combineOperationalStatuses, mergeOperationalUserIds } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -92,6 +92,13 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
       .limit(12),
   ]);
 
+  const { error: classProbeError } = await supabase.from("users").select("data_class").limit(1);
+  if (classProbeError && !dataClassColumnMissing(classProbeError)) {
+    logger.error("Dashboard data class probe failed", { code: classProbeError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const storedDataClass = !classProbeError;
+
   const campusView = await loadSuperAdminCampusView();
   const selectedCampus = campusView?.selected ?? null;
   let populationIds: Set<string> | null = null;
@@ -129,26 +136,29 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   if (!populationIds) {
     const [total, active, inactive] = await Promise.all([
       countHead(() =>
-        applyExcludeSyntheticEmails(
+        applyInstitutionalUserScope(
           supabase.from("users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
+          { storedDataClass },
         ),
       ),
       countHead(() =>
-        applyExcludeSyntheticEmails(
+        applyInstitutionalUserScope(
           supabase
             .from("users")
             .select("id", { count: "exact", head: true })
             .eq("institution_id", institutionId)
             .eq("status", "ACTIVE"),
+          { storedDataClass },
         ),
       ),
       countHead(() =>
-        applyExcludeSyntheticEmails(
+        applyInstitutionalUserScope(
           supabase
             .from("users")
             .select("id", { count: "exact", head: true })
             .eq("institution_id", institutionId)
             .in("status", ["INACTIVE", "SUSPENDED"]),
+          { storedDataClass },
         ),
       ),
     ]);
@@ -159,12 +169,13 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     const ids = [...populationIds];
     for (let index = 0; index < ids.length; index += 100) {
       const chunk = ids.slice(index, index + 100);
-      const { data, error } = await applyExcludeSyntheticEmails(
+      const { data, error } = await applyInstitutionalUserScope(
         supabase
           .from("users")
           .select("id, status")
           .eq("institution_id", institutionId)
           .in("id", chunk),
+        { storedDataClass },
       );
       if (error) {
         logger.error("Dashboard campus user status failed", { code: error.code });
