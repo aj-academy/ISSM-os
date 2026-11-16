@@ -14,6 +14,11 @@ import {
   AssessmentScopeSummary,
   FacultyAssignmentScopeField,
 } from "@/components/academic-assessments/assessment-scope-fields";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import {
   CreateAssessmentQuestionSection,
@@ -117,6 +122,8 @@ function initialValues(props: AcademicAssessmentFormProps): AssessmentFormValues
 export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
   const { mode, basePath, cancelHref, timeZone, onSubmit, facultyAssignments } = props;
   const router = useRouter();
+  const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
   const idPrefix = useId();
   const [values, setValues] = useState<AssessmentFormValues>(() => initialValues(props));
   const [questionDraft, setQuestionDraft] = useState<CreateQuestionDraft>(() => emptyCreateQuestionDraft());
@@ -147,6 +154,9 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
 
   function applyResult(result: AssessmentMutationResult, intent: SubmitIntent = "draft") {
     if (result.ok) {
+      toast.success(
+        intent === "schedule" ? "Assessment updated successfully." : "Changes saved successfully.",
+      );
       if (mode === "create" && intent === "draft") {
         router.push(assessmentBuildHref(basePath, result.id));
       } else {
@@ -155,7 +165,12 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
       router.refresh();
       return;
     }
-    setErrors({ ...(result.fieldErrors ?? {}), form: result.message });
+    const message = academicFeedbackMessage(
+      result.message,
+      "Unable to save changes. Please try again.",
+    );
+    setErrors({ ...(result.fieldErrors ?? {}), form: message });
+    toast.error(message);
   }
 
   async function attachQuestions(assessmentId: string, draft: CreateQuestionDraft) {
@@ -184,7 +199,7 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
     return null;
   }
 
-  function submit(intent: SubmitIntent) {
+  async function submit(intent: SubmitIntent) {
     if (!onSubmit) return;
     if (mode === "create") {
       const questionError = validateCreateQuestionDraft(
@@ -204,6 +219,8 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
         return;
       }
       setErrors({});
+      const accepted = await confirm({ action: intent === "schedule" ? "UPDATE" : "SAVE" });
+      if (!accepted) return;
       startTransition(async () => {
         let assessmentId = createdId;
         if (!assessmentId) {
@@ -212,7 +229,12 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
             input: { ...validated.data, scheduleOnCreate: false },
           });
           if (!created.ok) {
-            setErrors({ ...(created.fieldErrors ?? {}), form: created.message });
+            const message = academicFeedbackMessage(
+              created.message,
+              "Unable to save changes. Please try again.",
+            );
+            setErrors({ ...(created.fieldErrors ?? {}), form: message });
+            toast.error(message);
             return;
           }
           assessmentId = created.id;
@@ -220,18 +242,20 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
         }
         const attachError = await attachQuestions(assessmentId, questionDraft);
         if (attachError) {
-          setErrors({
-            form: `${attachError} The assessment draft exists, and the questions are still on this form.`,
-          });
+          const message = `${attachError} The assessment draft exists, and the questions are still on this form.`;
+          setErrors({ form: message });
+          toast.warning(message);
           return;
         }
         if (intent === "schedule") {
           const scheduled = await scheduleAcademicAssessmentAction({ id: assessmentId });
           if (!scheduled.ok) {
+            const message = `${scheduled.message} Questions stay on this form. The assessment was not scheduled.`;
             setErrors({
               ...(scheduled.fieldErrors ?? {}),
-              form: `${scheduled.message} Questions stay on this form. The assessment was not scheduled.`,
+              form: message,
             });
+            toast.warning(message);
             return;
           }
         }
@@ -247,6 +271,8 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
       return;
     }
     setErrors({});
+    const accepted = await confirm({ action: "UPDATE" });
+    if (!accepted) return;
     startTransition(async () => {
       applyResult(await onSubmit({ mode: "edit", input: validated.data }));
     });
@@ -262,7 +288,7 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
   const submitDisabled = !wired || pending;
 
   return (
-    <form data-issm-confirm="save"
+    <form
       onSubmit={handleSubmit}
       noValidate
       data-wiring-state={wired ? "wired" : "unwired"}
