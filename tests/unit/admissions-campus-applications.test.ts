@@ -466,15 +466,20 @@ describe("admissions campus confirmation and mapping", () => {
 
     const workspace = read("src/components/admissions/confirmed-admissions-workspace.tsx");
     const detail = read("src/app/(protected)/admissions/confirmed/[confirmationId]/page.tsx");
+    const detailWorkspace = read(
+      "src/components/admissions/admission-confirmation-detail-workspace.tsx",
+    );
     const service = read("src/server/services/admissions/admission-confirmations.ts");
     expect(workspace).toContain("confirmationCampusSnapshotLabel");
     expect(workspace).toContain("snapshot_campus_name");
     expect(workspace).toContain("snapshot_awarding_university_name");
     expect(workspace).toContain("Awarding University");
-    expect(detail).toContain("Campus:");
-    expect(detail).toContain("Awarding University:");
+    // Premium confirmation detail owns campus / awarding university labels.
+    expect(detail).toContain("AdmissionConfirmationDetailWorkspace");
     expect(detail).toContain("snapshot_campus_name");
     expect(detail).toContain("snapshot_awarding_university_name");
+    expect(detailWorkspace).toContain('label="Campus"');
+    expect(detailWorkspace).toContain('label="Awarding university"');
     expect(service).not.toMatch(/update\(\{[^}]*snapshot_campus_name/);
     expect(workspace).not.toMatch(/snapshot_campus_name\s*[:=]/);
   });
