@@ -2,6 +2,10 @@ import "server-only";
 
 import { cache } from "react";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  classifySessionProbeError,
+  isTransientSessionFailure,
+} from "@/lib/auth/session-validation";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, isOsModule } from "@/lib/modules/catalog";
@@ -96,7 +100,23 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     error,
   } = await supabase.auth.getUser();
 
-  if (error || !authUser) {
+  if (error) {
+    const status = classifySessionProbeError(error);
+    // Temporary Auth/network failures must not become login redirects.
+    if (isTransientSessionFailure(status)) {
+      logger.warn("Auth getUser probe failed transiently", {
+        status,
+        code: typeof error === "object" && error && "code" in error ? String(error.code) : undefined,
+      });
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Authentication service temporarily unavailable. Please retry.",
+      );
+    }
+    throw new AppError("UNAUTHENTICATED");
+  }
+
+  if (!authUser) {
     throw new AppError("UNAUTHENTICATED");
   }
 

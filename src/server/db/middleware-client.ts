@@ -1,5 +1,9 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  classifySessionProbeError,
+  isTransientSessionFailure,
+} from "@/lib/auth/session-validation";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 import { assertPublicSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
 
@@ -8,6 +12,8 @@ export type SessionCookie = {
   value: string;
   options?: CookieOptions;
 };
+
+export type AuthProbeResult = "ok" | "missing" | "unreachable";
 
 /** Apply refreshed auth cookies onto a response (e.g. redirects). */
 export function applySessionCookies(response: NextResponse, cookiesToSet: SessionCookie[]) {
@@ -24,6 +30,17 @@ export function redirectWithSessionCookies(
   return applySessionCookies(NextResponse.redirect(url), cookiesToSet);
 }
 
+function hasSupabaseAuthCookie(request: NextRequest) {
+  return request.cookies.getAll().some((cookie) => {
+    const name = cookie.name.toLowerCase();
+    return (
+      name.includes("auth-token") ||
+      (name.includes("sb-") && name.includes("auth")) ||
+      (name.startsWith("sb-") && Boolean(cookie.value))
+    );
+  });
+}
+
 export async function refreshSession(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-issm-pathname", request.nextUrl.pathname);
@@ -35,7 +52,7 @@ export async function refreshSession(request: NextRequest) {
   const cookiesToSet: SessionCookie[] = [];
 
   if (!isPublicSupabaseConfigured()) {
-    return { response, user: null, cookiesToSet };
+    return { response, user: null, cookiesToSet, authProbe: "missing" as AuthProbeResult };
   }
 
   assertPublicSupabaseDeploymentIsolationFromEnv();
@@ -63,7 +80,35 @@ export async function refreshSession(request: NextRequest) {
 
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
 
-  return { response, user, supabase, cookiesToSet };
+  if (user) {
+    return { response, user, supabase, cookiesToSet, authProbe: "ok" as AuthProbeResult };
+  }
+
+  if (error && hasSupabaseAuthCookie(request)) {
+    const status = classifySessionProbeError(error);
+    if (isTransientSessionFailure(status)) {
+      // Do not propagate failed-refresh cookie clears — keep the request cookies intact.
+      const clean = NextResponse.next({
+        request: { headers: requestHeaders },
+      });
+      return {
+        response: clean,
+        user: null,
+        supabase,
+        cookiesToSet: [],
+        authProbe: "unreachable" as AuthProbeResult,
+      };
+    }
+  }
+
+  return {
+    response,
+    user: null,
+    supabase,
+    cookiesToSet,
+    authProbe: "missing" as AuthProbeResult,
+  };
 }

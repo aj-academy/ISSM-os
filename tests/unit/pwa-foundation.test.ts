@@ -484,9 +484,9 @@ describe("logout and unregister", () => {
 
   it("clears PWA state only after sign-out succeeds", () => {
     const source = readSource("src/components/layout/sign-out-button.tsx");
-    const logoutAt = source.indexOf("await logoutAction()");
+    const logoutAt = source.indexOf('await logoutAction({ scope: "local" })');
     const clearAt = source.indexOf("await clearPwaStateAfterSignOut()");
-    const replaceAt = source.indexOf('router.replace("/login")');
+    const replaceAt = source.indexOf('router.replace("/login?reason=signed_out")');
     expect(logoutAt).toBeGreaterThan(-1);
     expect(clearAt).toBeGreaterThan(logoutAt);
     expect(replaceAt).toBeGreaterThan(clearAt);

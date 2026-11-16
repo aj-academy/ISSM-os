@@ -21,11 +21,12 @@ export function SignOutButton({
 
   function signOut() {
     startTransition(async () => {
-      await logoutAction();
+      // Local scope only — does not revoke other devices.
+      await logoutAction({ scope: "local" });
       try {
         await clearPwaStateAfterSignOut();
       } finally {
-        router.replace("/login");
+        router.replace("/login?reason=signed_out");
       }
     });
   }
@@ -35,7 +36,7 @@ export function SignOutButton({
       try {
         await clearPwaStateAfterSignOut();
       } finally {
-        router.replace("/login");
+        router.replace("/login?reason=signed_out");
       }
     });
   }

@@ -50,12 +50,11 @@ describe("application sign-out scope", () => {
   const allDevices = auth.slice(auth.indexOf("export async function signOutAllDevicesAction"));
 
   it("ordinary logout and failed login cleanup stay on this device", () => {
-    expect(logout.slice(0, logout.indexOf("export async function signOutAllDevicesAction"))).toContain(
-      'signOut({ scope: "local" })',
-    );
-    expect(logout.slice(0, logout.indexOf("export async function signOutAllDevicesAction"))).not.toContain(
-      'scope: "global"',
-    );
+    const logoutBody = logout.slice(0, logout.indexOf("export async function signOutAllDevicesAction"));
+    expect(logoutBody).toContain('options?.scope === "global" ? "global" : "local"');
+    expect(logoutBody).toContain("await supabase.auth.signOut({ scope })");
+    // Ordinary Sign out button forces local; global stays on the confirmed all-devices action.
+    expect(button).toContain('await logoutAction({ scope: "local" })');
     expect(auth).toContain('await supabase.auth.signOut({ scope: "local" })');
     expect(vendor).toContain('await supabase.auth.signOut({ scope: "local" })');
     expect(vendor).not.toContain('scope: "global"');
@@ -66,7 +65,7 @@ describe("application sign-out scope", () => {
     expect(button).toContain("signOutAllDevicesAction");
     expect(button).toContain("window.confirm");
     expect(button).toContain("Sign out all devices");
-    expect(button).toContain("await logoutAction()");
+    expect(button).toContain('await logoutAction({ scope: "local" })');
     expect(button).not.toContain("onClick={signOutAllDevicesAction}");
   });
 

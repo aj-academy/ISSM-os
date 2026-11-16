@@ -15,6 +15,7 @@ import {
   moduleDeniedPath,
   safeReturnPath,
 } from "@/lib/modules/paths";
+import { withAuthReason } from "@/lib/session/auth-reasons";
 
 export type AuthFailureScope = OsModule | "GLOBAL" | "VENDOR" | "SMART";
 
@@ -66,7 +67,10 @@ export async function settleRouteAuthFailure(
 
   if (isAppError(error) && error.code === "UNAUTHENTICATED") {
     const next = await requestReturnPath();
-    redirect(loginHrefWithReturn(next, fallbackLogin(scope)));
+    // Preserve validated return path and explain why login is required.
+    redirect(
+      withAuthReason(loginHrefWithReturn(next, fallbackLogin(scope)), "session_expired"),
+    );
   }
 
   if (isAppError(error) && error.code === "NOT_FOUND") {
