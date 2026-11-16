@@ -796,7 +796,10 @@ export function AdmissionsLeadsWorkspace({
               onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
             }))}
             resetLabel="Clear all"
-            onReset={() => router.push(BASE)}
+            onReset={() => {
+              // Hard-clear query filters; soft push can stall behind leads RSC remount.
+              window.location.assign(BASE);
+            }}
           />
         ) : null}
       </div>
