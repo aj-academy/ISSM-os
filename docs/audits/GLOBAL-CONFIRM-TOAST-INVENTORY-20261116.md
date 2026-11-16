@@ -59,6 +59,18 @@ Verified counts (string hits, not unique buttons):
 
 `window.confirm` removed from application components. Those flows now use `useIssmConfirm`. Sync modal `beforeClose` handlers open the dialog and return false until the user confirms.
 
+## Coverage after the remaining-upgrade pass
+
+| Action class | Implemented | Not implemented |
+|--------------|-------------|-----------------|
+| Save / Update | Faculty profile, student contact, people create/update via `ConfirmSubmitButton` | Most of ~311 `type="submit"` controls, especially Admissions (~185) and Placements (~76) |
+| Edit (open only) | People edit still opens the editor; confirm is on Save | No extra confirm on every Edit button |
+| Delete | People deactivate dialog retained; document quarantine, setup archive, question remove | Other delete/remove buttons that never had a confirm |
+| Bulk | Lead archive | Other bulk mutations |
+| Toast | Protected + vendor shells via `IssmFeedbackProvider` | Admissions still mostly inline alerts; `useIssmToast` is unused at call sites (`useAcademicToast` remains) |
+
+This is not whole-application mutation coverage.
+
 ## Explicitly unimplemented
 
 - Migrating every Admissions/Placement/HR/Attendance submit (~300) onto `ConfirmSubmitButton`
