@@ -8,7 +8,7 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
   return (
     <div className="space-y-4">
       {items.some((item) => !item.readAt) ? (
-        <form action={markAllNotificationsReadAction}>
+        <form data-issm-confirm="save" action={markAllNotificationsReadAction}>
           <Button type="submit" size="sm" variant="outline">
             Mark all read
           </Button>
@@ -31,7 +31,7 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
                     </Link>
                   ) : null}
                   {!item.readAt ? (
-                    <form action={markNotificationReadAction}>
+                    <form data-issm-confirm="save" action={markNotificationReadAction}>
                       <input type="hidden" name="id" value={item.id} />
                       <Button type="submit" size="sm" variant="ghost">
                         Mark read

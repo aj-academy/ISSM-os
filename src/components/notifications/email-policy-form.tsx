@@ -23,7 +23,7 @@ export function EmailPolicyForm({ policy }: { policy: Record<ActiveEmailEventKey
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form action={updateEmailPolicyAction} className="space-y-4">
+        <form data-issm-confirm="save" action={updateEmailPolicyAction} className="space-y-4">
           {ACTIVE_EMAIL_EVENT_KEYS.map((key) => (
             <label key={key} className="flex items-center gap-2 text-sm">
               <input type="checkbox" name={key} defaultChecked={policy[key]} />

@@ -16,7 +16,7 @@ export function VendorSubmitLeadForm() {
   );
 
   return (
-    <form action={formAction} className="mx-auto max-w-xl space-y-4 rounded-xl border border-[#d7e0ea] bg-white p-5">
+    <form data-issm-confirm="save" action={formAction} className="mx-auto max-w-xl space-y-4 rounded-xl border border-[#d7e0ea] bg-white p-5">
       <div>
         <label className="text-xs font-semibold" htmlFor="studentName">
           Student name *

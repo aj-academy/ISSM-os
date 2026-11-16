@@ -205,7 +205,7 @@ function ManualEmailComposerSession({
       description={`Custom message for ${recordLabel}. Send is explicit — nothing is sent until you confirm.`}
       size="lg"
     >
-      <form id={formId} className="space-y-3" onSubmit={onSubmit}>
+      <form data-issm-confirm="save" id={formId} className="space-y-3" onSubmit={onSubmit}>
         <AdmissionsField label="To" id={`${formId}-to`}>
           <input
             id={`${formId}-to`}

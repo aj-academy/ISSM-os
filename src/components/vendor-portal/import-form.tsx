@@ -27,7 +27,7 @@ export function VendorImportForm() {
 
   return (
     <div className="space-y-4">
-      <form
+      <form data-issm-confirm="save"
         action={formAction}
         className="rounded-xl border border-[#d7e0ea] bg-white p-5"
         encType="multipart/form-data"

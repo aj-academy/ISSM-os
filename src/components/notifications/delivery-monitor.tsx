@@ -52,7 +52,7 @@ export function DeliveryMonitor({
                   {row.lastErrorMessage ? <p className="text-destructive">{row.lastErrorMessage}</p> : null}
                 </div>
                 {row.status === "FAILED" ? (
-                  <form action={retryEmailDeliveryAction}>
+                  <form data-issm-confirm="save" action={retryEmailDeliveryAction}>
                     <input type="hidden" name="id" value={row.id} />
                     <Button type="submit" size="sm" variant="outline">
                       Retry
