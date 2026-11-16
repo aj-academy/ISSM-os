@@ -85,6 +85,7 @@ describe("external side effects", () => {
     expect(externalSideEffectsAllowed("TEST")).toBe(false);
     expect(externalSideEffectsAllowed("REAL")).toBe(true);
     expect(externalSideEffectsAllowed(null)).toBe(true);
+    expect(externalSideEffectsAllowed("UNKNOWN")).toBe(false);
     const gate = evaluateWhatsAppSendGate({
       channelEnabled: true,
       liveEnabled: true,

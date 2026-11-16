@@ -23,6 +23,7 @@ import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsUser, type AdmissionsAccessContext } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { assertCommunicationDeliveryAllowed } from "@/server/services/admissions/communications/delivery-scope";
 import {
   cancelStudentRecordEmailJob,
   createManualJob,
@@ -178,6 +179,12 @@ export async function queueStudentRecordEmail(input: {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanSendStudentRecordEmail(ctx.studentCommunication);
+  await assertCommunicationDeliveryAllowed(createServiceRoleClient(), {
+    creatorUserId: ctx.session.user.id,
+    leadId: input.leadId ?? null,
+    applicationId: input.applicationId ?? null,
+    triggerSource: "MANUAL",
+  });
 
   const clientRequestId = stableClientRequestId(input.clientRequestId);
   const customSubject = (input.customSubject ?? "").trim();
@@ -377,6 +384,12 @@ export async function queueManualStudentRecordEmail(input: {
   const ctx = await requireAdmissionsUser();
   assertCanSendStudentRecordEmail(ctx.studentCommunication);
   assertCanWriteCustomEmailContent(ctx.studentCommunication);
+  await assertCommunicationDeliveryAllowed(createServiceRoleClient(), {
+    creatorUserId: ctx.session.user.id,
+    leadId: input.leadId ?? null,
+    applicationId: input.applicationId ?? null,
+    triggerSource: "MANUAL",
+  });
 
   const {
     validateManualComposerInput,

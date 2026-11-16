@@ -79,8 +79,9 @@ export function applyExcludeSyntheticEmails<
 }
 
 /**
- * Institutional counts. Email exclusion stays as a compatibility net.
- * Stored REAL membership is added only after users.data_class is present.
+ * Institutional counts.
+ * Before users.data_class exists, known synthetic emails are excluded.
+ * When the column exists, stored REAL membership replaces that email filter.
  * Unknown rows are not moved into TEST by this filter.
  */
 export function applyInstitutionalUserScope<T>(
@@ -88,12 +89,16 @@ export function applyInstitutionalUserScope<T>(
   options: { storedDataClass: boolean },
   column = "email",
 ): T {
-  const excluded = applyExcludeSyntheticEmails(
-    query as Parameters<typeof applyExcludeSyntheticEmails>[0],
-    column,
+  if (!options.storedDataClass) {
+    return applyExcludeSyntheticEmails(
+      query as Parameters<typeof applyExcludeSyntheticEmails>[0],
+      column,
+    ) as T;
+  }
+  return (query as unknown as { eq: (column: string, value: string) => T }).eq(
+    "data_class",
+    "REAL",
   );
-  if (!options.storedDataClass) return excluded as T;
-  return (excluded as unknown as { eq: (column: string, value: string) => T }).eq("data_class", "REAL");
 }
 
 export function dataClassColumnMissing(error: { code?: string; message?: string } | null): boolean {

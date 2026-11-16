@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyInstitutionalUserScope } from "@/lib/identity/data-class";
-import { liveDeliveryDecision } from "@/lib/identity/live-delivery";
+import { combineParentReads, liveDeliveryDecision } from "@/lib/identity/live-delivery";
 import { linkedPlacementIdentityForCaller } from "@/lib/identity/student-login-link";
 
 const caller = "student-a";
@@ -47,13 +47,80 @@ describe("live delivery scope", () => {
         triggerSource: "MANUAL",
       }).code,
     ).toBe("AMBIGUOUS_SCOPE");
+    for (const triggerSource of ["AUTOMATION", "REMINDER"]) {
+      expect(
+        liveDeliveryDecision({
+          creator: null,
+          recipient: null,
+          triggerSource,
+        }).code,
+      ).toBe("AMBIGUOUS_SCOPE");
+    }
+  });
+
+  it("sends automation only from a verified REAL parent and rejects forged scope", () => {
     expect(
       liveDeliveryDecision({
         creator: null,
         recipient: null,
+        parent: { readable: true, dataClass: "REAL" },
         triggerSource: "AUTOMATION",
       }).deliver,
     ).toBe(true);
+    expect(
+      liveDeliveryDecision({
+        creator: null,
+        recipient: null,
+        parent: { readable: true, dataClass: "TEST" },
+        triggerSource: "REMINDER",
+      }).code,
+    ).toBe("TEST_SCOPE");
+    expect(
+      liveDeliveryDecision({
+        creator: null,
+        recipient: null,
+        parent: { readable: true, dataClass: null },
+        triggerSource: "AUTOMATION",
+      }).code,
+    ).toBe("AMBIGUOUS_SCOPE");
+    expect(
+      liveDeliveryDecision({
+        creator: { present: true, readable: true, dataClass: "REAL" },
+        recipient: null,
+        parent: { readable: true, dataClass: null },
+        triggerSource: "MANUAL",
+      }).deliver,
+    ).toBe(true);
+    expect(
+      liveDeliveryDecision({
+        creator: null,
+        recipient: null,
+        parent: { readable: false, dataClass: null },
+        triggerSource: "AUTOMATION",
+      }).code,
+    ).toBe("AMBIGUOUS_SCOPE");
+    expect(
+      liveDeliveryDecision({
+        creator: { present: true, readable: true, dataClass: "REAL" },
+        recipient: null,
+        parent: { readable: true, dataClass: "REAL" },
+        recordClass: "TEST",
+        triggerSource: "AUTOMATION",
+      }).code,
+    ).toBe("TEST_SCOPE");
+    expect(
+      combineParentReads([
+        { readable: true, dataClass: "REAL" },
+        null,
+      ])?.dataClass,
+    ).toBe("REAL");
+    expect(
+      combineParentReads([
+        { readable: true, dataClass: "REAL" },
+        { readable: true, dataClass: "TEST" },
+      ])?.dataClass,
+    ).toBe("TEST");
+    expect(combineParentReads([null, null])).toBeNull();
   });
 
   it("keeps current mail working when the data_class column is absent", () => {
@@ -103,6 +170,24 @@ describe("student login release", () => {
     expect(migration).toContain("canonical_user_id = auth.uid()");
     expect(migration).toContain("'REVOKED'");
     expect(migration.toLowerCase()).not.toContain("delete from");
+    const scopeGuard = readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20261116220000_operational_scope_guard.sql"),
+      "utf8",
+    );
+    expect(scopeGuard).toContain("operational_scope_visible");
+    expect(scopeGuard.toLowerCase()).not.toContain("update public.admission_leads");
+    expect(scopeGuard.toLowerCase()).not.toContain("update public.placement_");
+    const worker = readFileSync(
+      path.resolve(process.cwd(), "src/server/services/admissions/communications/worker.ts"),
+      "utf8",
+    );
+    const deliveryScope = readFileSync(
+      path.resolve(process.cwd(), "src/server/services/admissions/communications/delivery-scope.ts"),
+      "utf8",
+    );
+    expect(worker).toContain("communicationDeliveryDecision");
+    expect(deliveryScope).toContain('readParentScope(service, "admission_leads"');
+    expect(deliveryScope).toContain('readParentScope(service, "admission_applications"');
     const service = readFileSync(
       path.resolve(process.cwd(), "src/server/services/student-management/login-links.ts"),
       "utf8",
@@ -127,7 +212,19 @@ describe("institutional counts", () => {
     };
     applyInstitutionalUserScope(query, { storedDataClass: false });
     expect(calls).not.toContain("data_class:REAL");
-    applyInstitutionalUserScope(query, { storedDataClass: true });
-    expect(calls).toContain("data_class:REAL");
+    expect(calls).toContain("not");
+    const storedCalls: string[] = [];
+    const storedQuery = {
+      not() {
+        storedCalls.push("not");
+        return this;
+      },
+      eq(column: string, value: string) {
+        storedCalls.push(`${column}:${value}`);
+        return this;
+      },
+    };
+    applyInstitutionalUserScope(storedQuery, { storedDataClass: true });
+    expect(storedCalls).toEqual(["data_class:REAL"]);
   });
 });

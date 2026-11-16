@@ -10,8 +10,7 @@ import {
 } from "@/lib/admissions/communications/policy";
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { isWhatsAppDiagnosticCommunicationJob } from "@/lib/admissions/communications/whatsapp-diagnostics-policy";
-import { dataClassColumnMissing } from "@/lib/identity/data-class";
-import { liveDeliveryDecision } from "@/lib/identity/live-delivery";
+import { communicationDeliveryDecision } from "@/server/services/admissions/communications/delivery-scope";
 import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-revalidation";
 import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -719,23 +718,10 @@ async function jobDeliveryDecision(
   service: ReturnType<typeof createServiceRoleClient>,
   job: AdmissionCommunicationJobClaimed,
 ) {
-  const creatorId = job.created_by_user_id;
-  if (!creatorId) {
-    return liveDeliveryDecision({
-      creator: null,
-      recipient: null,
-      triggerSource: job.trigger_source,
-    });
-  }
-  const { data, error } = await service.from("users").select("data_class").eq("id", creatorId).maybeSingle();
-  const columnMissing = dataClassColumnMissing(error);
-  return liveDeliveryDecision({
-    creator: {
-      present: true,
-      readable: columnMissing ? false : true,
-      dataClass: error || !data ? null : ((data as { data_class?: string | null }).data_class ?? null),
-    },
-    recipient: null,
+  return communicationDeliveryDecision(service, {
+    creatorUserId: job.created_by_user_id ?? null,
+    leadId: job.lead_id,
+    applicationId: job.application_id,
     triggerSource: job.trigger_source,
   });
 }

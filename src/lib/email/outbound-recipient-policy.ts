@@ -23,9 +23,15 @@ const NON_DELIVERABLE_DOMAINS = new Set([
   "pending-email.issm.invalid",
 ]);
 
-/** TEST scope work must not send live email, even to a real-looking address. */
+/**
+ * A stored class other than REAL cannot send.
+ * Null means the event metadata has no class; the caller must already have
+ * verified the recipient or parent. An explicit unknown value does not send.
+ */
 export function externalSideEffectsAllowed(dataClass: string | null | undefined): boolean {
-  return String(dataClass ?? "REAL").trim().toUpperCase() !== "TEST";
+  const value = String(dataClass ?? "").trim().toUpperCase();
+  if (!value) return true;
+  return value === "REAL";
 }
 
 export function normalizeOutboundEmail(value: string): string {

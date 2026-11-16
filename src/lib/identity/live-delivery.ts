@@ -1,16 +1,14 @@
 /**
  * Decides whether a live email or WhatsApp send may leave ISSM.
- * An explicit TEST class always blocks.
- * A missing data_class column stays deliverable so current real mail is not stopped
- * before the prepared migration exists.
- * A missing creator is not treated as REAL. Only the system automation allowlist
- * may send in that case, and only when no TEST class is known.
+ * TEST always blocks. Unknown scope blocks.
+ * A missing creator is not REAL, including AUTOMATION and REMINDER jobs.
+ * Those jobs send only when a trusted parent or another stored party is REAL.
+ * A missing data_class column still allows ordinary mail that is not an
+ * automation or reminder, so current real mail is not stopped before migration.
  */
 
-const REAL_AUTOMATION_TRIGGERS = new Set(["AUTOMATION", "REMINDER"]);
-
 export type StoredClassRead = {
-  /** False when the data_class column is not available yet. */
+  /** False when the scope column is not available yet. */
   readable: boolean;
   dataClass: string | null;
 };
@@ -28,33 +26,57 @@ function isReal(value: string | null | undefined) {
   return String(value ?? "").trim().toUpperCase() === "REAL";
 }
 
+function isAutomation(triggerSource: string | null | undefined) {
+  const trigger = String(triggerSource ?? "").trim().toUpperCase();
+  return trigger === "AUTOMATION" || trigger === "REMINDER";
+}
+
+/**
+ * One parent class from a lead and an application.
+ * A missing id is omitted by the caller. A missing row or unverified kind
+ * stays unknown. TEST on either parent wins.
+ */
+export function combineParentReads(
+  reads: Array<StoredClassRead | null>,
+): StoredClassRead | null {
+  const present = reads.filter((read): read is StoredClassRead => read !== null);
+  if (present.length === 0) return null;
+  if (present.some((read) => read.readable && isTest(read.dataClass))) {
+    return { readable: true, dataClass: "TEST" };
+  }
+  if (present.some((read) => read.readable && !isReal(read.dataClass))) {
+    return { readable: true, dataClass: null };
+  }
+  if (present.some((read) => read.readable && isReal(read.dataClass))) {
+    return { readable: true, dataClass: "REAL" };
+  }
+  return { readable: false, dataClass: null };
+}
+
 export function liveDeliveryDecision(input: {
   creator: ({ present: true } & StoredClassRead) | null;
   recipient: StoredClassRead | null;
-  /** Explicit class stored on the message or owning record. Null is unknown, not REAL. */
+  /** Class stored on the message itself. Null is unknown, not REAL. */
   recordClass?: string | null;
+  /** Class read from the trusted lead or application. Never a client field. */
+  parent?: StoredClassRead | null;
   triggerSource?: string | null;
 }): LiveDeliveryDecision {
-  if (isTest(input.recordClass)) return { deliver: false, code: "TEST_SCOPE" };
-  if (input.creator?.readable && isTest(input.creator.dataClass)) {
+  const reads = [input.creator, input.recipient, input.parent ?? null];
+  if (isTest(input.recordClass) || reads.some((read) => read?.readable && isTest(read.dataClass))) {
     return { deliver: false, code: "TEST_SCOPE" };
   }
-  if (input.recipient?.readable && isTest(input.recipient.dataClass)) {
-    return { deliver: false, code: "TEST_SCOPE" };
-  }
-  if (input.recipient?.readable && isReal(input.recipient.dataClass)) {
+  if (reads.some((read) => read?.readable && isReal(read.dataClass))) {
     return { deliver: true, code: "OK" };
   }
-  if (input.recipient?.readable) return { deliver: false, code: "AMBIGUOUS_SCOPE" };
-  if (input.creator?.readable && isReal(input.creator.dataClass)) {
-    return { deliver: true, code: "OK" };
-  }
-  if (input.creator?.readable) return { deliver: false, code: "AMBIGUOUS_SCOPE" };
-  // Column not deployed yet. Current real mail keeps its existing path.
-  if (input.recipient && !input.recipient.readable) return { deliver: true, code: "OK" };
-  if (input.creator && !input.creator.readable) return { deliver: true, code: "OK" };
-  if (!input.creator && !REAL_AUTOMATION_TRIGGERS.has(String(input.triggerSource ?? "").toUpperCase())) {
+  if (reads.some((read) => read?.readable)) {
     return { deliver: false, code: "AMBIGUOUS_SCOPE" };
   }
-  return { deliver: true, code: "OK" };
+  if (
+    !isAutomation(input.triggerSource) &&
+    ((input.recipient && !input.recipient.readable) || (input.creator && !input.creator.readable))
+  ) {
+    return { deliver: true, code: "OK" };
+  }
+  return { deliver: false, code: "AMBIGUOUS_SCOPE" };
 }
