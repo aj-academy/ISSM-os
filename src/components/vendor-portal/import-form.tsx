@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { importVendorLeadsAction } from "@/server/actions/vendor-portal";
@@ -24,6 +25,7 @@ export function VendorImportForm() {
       importVendorLeadsAction(formData),
     initialState,
   );
+  useActionResultToast(state);
 
   return (
     <div className="space-y-4">
