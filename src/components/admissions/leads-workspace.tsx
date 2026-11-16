@@ -164,6 +164,7 @@ export function AdmissionsLeadsWorkspace({
   pageSize,
   filters,
   queueCounts,
+  queueCountsUnavailable = false,
   staffOptions,
   programmes,
   openOfferings,
@@ -176,6 +177,7 @@ export function AdmissionsLeadsWorkspace({
   sourceExtrasByLeadId = {},
   configured,
   loadError,
+  secondaryError,
   roleLabel: _roleLabel,
   initialMode = "list",
   deskData = null,
@@ -214,6 +216,8 @@ export function AdmissionsLeadsWorkspace({
     followUpTo: string;
   };
   queueCounts: LeadQueueCounts;
+  /** True when KPI queries failed — show unavailable, never fake zeros. */
+  queueCountsUnavailable?: boolean;
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
@@ -238,6 +242,8 @@ export function AdmissionsLeadsWorkspace({
   canManageLeadOps?: boolean;
   configured: boolean;
   loadError?: string;
+  /** Non-fatal filter/option failures — does not hide a successful lead list. */
+  secondaryError?: string;
   roleLabel: string;
   initialMode?: "list" | "create";
   deskData?: LeadWorkspaceDeskData | null;
@@ -652,7 +658,18 @@ export function AdmissionsLeadsWorkspace({
       {loadError ? (
         <AdmissionsErrorState
           title="Unable to load leads"
-          description="Leads could not be loaded. Check your connection and try again."
+          description={
+            loadError.trim() ||
+            "Leads could not be loaded. Check your connection and try again."
+          }
+          onRetry={() => router.refresh()}
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!loadError && secondaryError ? (
+        <AdmissionsErrorState
+          title="Some lead filters could not be loaded"
+          description={secondaryError}
           onRetry={() => router.refresh()}
           retryLabel="Retry"
         />
@@ -679,9 +696,11 @@ export function AdmissionsLeadsWorkspace({
                 <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
               </div>
               <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
-                {card.count}
+                {queueCountsUnavailable ? "—" : card.count}
               </p>
-              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{card.hint}</p>
+              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+                {queueCountsUnavailable ? "Counts unavailable — retry" : card.hint}
+              </p>
             </Link>
           );
         })}

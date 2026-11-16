@@ -80,6 +80,11 @@ describe("admissions leads UI contracts", () => {
     expect(leadsService).toContain("assertCanSetLeadOwner");
     expect(assignmentService).toContain("bulkAssignLeads");
     expect(listPage).toContain("countLeadQueues");
+    expect(listPage).toContain("Promise.allSettled");
+    expect(listPage).toContain("queueCountsUnavailable");
+    expect(workspace).toContain("queueCountsUnavailable");
+    expect(workspace).toContain("Counts unavailable — retry");
+    expect(leadsService).toContain("Never coerce a failed count query into a genuine zero");
   });
 
   it("supports follow-up logging and conversion with applicant reuse", () => {

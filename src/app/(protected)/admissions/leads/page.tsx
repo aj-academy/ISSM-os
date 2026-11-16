@@ -57,6 +57,10 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+function toLoadFailureMessage(error: unknown, fallback: string) {
+  return isAppError(error) ? error.safeMessage : fallback;
+}
+
 async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<LeadWorkspaceDeskData | null> {
   try {
     const lead = await getLead(leadId);
@@ -189,6 +193,8 @@ export default async function AdmissionsLeadsPage({
     QUALIFIED: 0,
     CONVERTED: 0,
   };
+  let queueCountsUnavailable = false;
+  let secondaryError: string | undefined;
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
   let timeZone: string | null = null;
@@ -208,62 +214,104 @@ export default async function AdmissionsLeadsPage({
       const drill = isCommandCenterFilterEmpty(commandFilters)
         ? null
         : await commandCenterDrillDownForParams(params);
+      const drillOpts = drill
+        ? {
+            leadIds: drill.leadIds,
+            suppressSource: suppressions.leadSource,
+            suppressStatus: suppressions.leadStatus,
+            suppressProgramme: suppressions.leadProgramme,
+            suppressCreated: suppressions.leadCreated,
+          }
+        : null;
+
+      // Core list + KPIs settle independently so a counts failure cannot wipe rows,
+      // and a failed counts query is never coerced into genuine zeros.
+      const [listOutcome, countsOutcome] = await Promise.allSettled([
+        listLeads(query, drillOpts),
+        countLeadQueues(drillOpts),
+      ]);
+
+      if (listOutcome.status === "fulfilled") {
+        leads = listOutcome.value;
+      } else {
+        loadError = toLoadFailureMessage(listOutcome.reason, "Leads could not be loaded.");
+        queueCountsUnavailable = true;
+      }
+
+      if (countsOutcome.status === "fulfilled") {
+        queueCounts = countsOutcome.value;
+      } else {
+        // Keep the list when only KPIs fail — never paint failed counts as real zeros.
+        queueCountsUnavailable = true;
+      }
+
       const supabase = await createAuthenticatedServerClient();
-      const [leadRows, staff, offerings, programmeRows, duplicates, desk, counts, sources] =
-        await Promise.all([
-          listLeads(
-            query,
-            drill
-              ? {
-                  leadIds: drill.leadIds,
-                  suppressSource: suppressions.leadSource,
-                  suppressStatus: suppressions.leadStatus,
-                  suppressProgramme: suppressions.leadProgramme,
-                  suppressCreated: suppressions.leadCreated,
-                }
-              : null,
-          ),
-          listAssignableLeadStaff(),
-          listOpenOfferingsForApplications(),
-          supabase
-            .from("programmes")
-            .select("id, code, name")
-            .eq("institution_id", ctx.session.user.institution_id)
-            .eq("status", "ACTIVE")
-            .order("code"),
-          draftMobile || draftEmail
-            ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-            : Promise.resolve({ leads: [], applicants: [] }),
-          deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
-          countLeadQueues(
-            drill
-              ? {
-                  leadIds: drill.leadIds,
-                  suppressSource: suppressions.leadSource,
-                  suppressStatus: suppressions.leadStatus,
-                  suppressProgramme: suppressions.leadProgramme,
-                  suppressCreated: suppressions.leadCreated,
-                }
-              : null,
-          ).catch(() => queueCounts),
-          listLeadSources({ activeOnly: true }).catch(() => [] as Awaited<ReturnType<typeof listLeadSources>>),
-        ]);
-      leads = leadRows;
-      staffOptions = staff;
-      openOfferings = offerings;
-      programmes = (programmeRows.data ?? []) as typeof programmes;
-      duplicateLeads = duplicates.leads;
-      duplicateApplicants = duplicates.applicants;
-      deskData = desk;
-      deskLoadFailed = Boolean(deskId) && desk === null;
-      queueCounts = counts;
-      activeSources = sources;
-      sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
-        leadRows.rows.map((row: { id: string }) => row.id),
-      ).catch(() => ({}));
-      if (programmeRows.error) loadError = "Some filter options could not be loaded.";
+      const secondaryResults = await Promise.allSettled([
+        listAssignableLeadStaff(),
+        listOpenOfferingsForApplications(),
+        supabase
+          .from("programmes")
+          .select("id, code, name")
+          .eq("institution_id", ctx.session.user.institution_id)
+          .eq("status", "ACTIVE")
+          .order("code"),
+        draftMobile || draftEmail
+          ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
+          : Promise.resolve({ leads: [], applicants: [] }),
+        deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
+        listLeadSources({ activeOnly: true }),
+      ]);
+
+      const [staffResult, offeringsResult, programmeResult, duplicatesResult, deskResult, sourcesResult] =
+        secondaryResults;
+
+      if (staffResult.status === "fulfilled") {
+        staffOptions = staffResult.value;
+      } else {
+        secondaryError = toLoadFailureMessage(
+          staffResult.reason,
+          "Team filter options could not be loaded.",
+        );
+      }
+
+      if (offeringsResult.status === "fulfilled") {
+        openOfferings = offeringsResult.value;
+      }
+
+      if (programmeResult.status === "fulfilled") {
+        if (programmeResult.value.error) {
+          secondaryError = secondaryError ?? "Some filter options could not be loaded.";
+        } else {
+          programmes = (programmeResult.value.data ?? []) as typeof programmes;
+        }
+      } else {
+        secondaryError = secondaryError ?? "Some filter options could not be loaded.";
+      }
+
+      if (duplicatesResult.status === "fulfilled") {
+        duplicateLeads = duplicatesResult.value.leads;
+        duplicateApplicants = duplicatesResult.value.applicants;
+      }
+
+      if (deskResult.status === "fulfilled") {
+        deskData = deskResult.value;
+        deskLoadFailed = Boolean(deskId) && deskResult.value === null;
+      } else if (deskId) {
+        deskLoadFailed = true;
+      }
+
+      if (sourcesResult.status === "fulfilled") {
+        activeSources = sourcesResult.value;
+      }
+
+      if (listOutcome.status === "fulfilled" && leads.rows.length > 0) {
+        sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
+          leads.rows.map((row: { id: string }) => row.id),
+        ).catch(() => ({}));
+      }
     } catch (error) {
-      loadError = isAppError(error) ? error.safeMessage : "Leads could not be loaded.";
+      loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
+      queueCountsUnavailable = true;
       if (deskId) deskLoadFailed = true;
     }
   } else if (deskId) {
@@ -312,6 +360,7 @@ export default async function AdmissionsLeadsPage({
           followUpTo: query.followUpTo,
         }}
         queueCounts={queueCounts}
+        queueCountsUnavailable={queueCountsUnavailable}
         staffOptions={staffOptions}
         programmes={programmes}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
@@ -324,6 +373,7 @@ export default async function AdmissionsLeadsPage({
         sourceExtrasByLeadId={sourceExtrasByLeadId}
         configured={configured}
         loadError={loadError}
+        secondaryError={secondaryError}
         roleLabel={roleLabel}
         initialMode={createMode ? "create" : "list"}
         deskData={deskData}
