@@ -4,6 +4,8 @@ import {
   externalSideEffectsAllowed,
   isNonDeliverableOutboundEmail,
 } from "@/lib/email/outbound-recipient-policy";
+import { dataClassColumnMissing } from "@/lib/identity/data-class";
+import { liveDeliveryDecision } from "@/lib/identity/live-delivery";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { getEmailWorkerBatchSize, isOutboundEmailConfigured, isServiceRoleConfigured } from "@/lib/env/server";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -106,13 +108,24 @@ export async function processClaimedDelivery(
     .eq("id", row.user_id)
     .maybeSingle();
   const recipientClass = (classLookup.data as { data_class?: string | null } | null)?.data_class;
-  if (!classLookup.error && !externalSideEffectsAllowed(recipientClass)) {
+  const columnMissing = dataClassColumnMissing(classLookup.error);
+  const recipientDecision = liveDeliveryDecision({
+    creator: null,
+    recipient:
+      classLookup.error && !columnMissing
+        ? { readable: true, dataClass: null }
+        : { readable: !classLookup.error, dataClass: recipientClass ?? null },
+  });
+  if (!recipientDecision.deliver) {
     await deps.supabase
       .from("email_deliveries")
       .update({
         status: "SKIPPED",
-        last_error_code: "TEST_SCOPE_BLOCKED",
-        last_error_message: "TEST scope cannot send live email.",
+        last_error_code: recipientDecision.code === "TEST_SCOPE" ? "TEST_SCOPE_BLOCKED" : "AMBIGUOUS_SCOPE",
+        last_error_message:
+          recipientDecision.code === "TEST_SCOPE"
+            ? "TEST scope cannot send live email."
+            : "Recipient scope is not verified.",
         failed_at: new Date().toISOString(),
       })
       .eq("id", row.id)
