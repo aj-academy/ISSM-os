@@ -224,20 +224,18 @@ export default async function AdmissionsLeadsPage({
           }
         : null;
 
-      // Core list + KPIs settle independently so a counts failure cannot wipe rows,
-      // and a failed counts query is never coerced into genuine zeros.
-      const [listOutcome, countsOutcome] = await Promise.allSettled([
-        listLeads(query, drillOpts),
-        countLeadQueues(drillOpts),
-      ]);
-
-      if (listOutcome.status === "fulfilled") {
-        leads = listOutcome.value;
-      } else {
-        loadError = toLoadFailureMessage(listOutcome.reason, "Leads could not be loaded.");
+      // List first, then KPIs. Running both in parallel against admission_leads
+      // under multi-user load has produced PostgreSQL 57014 (~statement timeout).
+      // Counts still settle independently so a KPI failure cannot wipe rows or
+      // coerce into genuine zeros.
+      try {
+        leads = await listLeads(query, drillOpts);
+      } catch (error) {
+        loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
         queueCountsUnavailable = true;
       }
 
+      const [countsOutcome] = await Promise.allSettled([countLeadQueues(drillOpts)]);
       if (countsOutcome.status === "fulfilled") {
         queueCounts = countsOutcome.value;
       } else {
@@ -304,7 +302,7 @@ export default async function AdmissionsLeadsPage({
         activeSources = sourcesResult.value;
       }
 
-      if (listOutcome.status === "fulfilled" && leads.rows.length > 0) {
+      if (!loadError && leads.rows.length > 0) {
         sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
           leads.rows.map((row: { id: string }) => row.id),
         ).catch(() => ({}));
