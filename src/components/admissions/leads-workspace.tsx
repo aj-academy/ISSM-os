@@ -165,6 +165,7 @@ export function AdmissionsLeadsWorkspace({
   filters,
   queueCounts,
   queueCountsUnavailable = false,
+  queueSummarySlot,
   staffOptions,
   programmes,
   openOfferings,
@@ -215,9 +216,11 @@ export function AdmissionsLeadsWorkspace({
     followUpFrom: string;
     followUpTo: string;
   };
-  queueCounts: LeadQueueCounts;
+  queueCounts?: LeadQueueCounts;
   /** True when KPI queries failed — show unavailable, never fake zeros. */
   queueCountsUnavailable?: boolean;
+  /** Optional streamed/suspense queue summary slot. */
+  queueSummarySlot?: React.ReactNode;
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
@@ -373,56 +376,59 @@ export function AdmissionsLeadsWorkspace({
     { key: "UNASSIGNED", label: "Unassigned" },
   ] as const;
 
-  const summaryCards = [
-    {
-      key: "ALL",
-      label: "Total Leads",
-      count: queueCounts.ALL,
-      hint: "All enquiries",
-      icon: Inbox,
-      tone: "default" as const,
-    },
-    {
-      key: "MY",
-      label: "My Leads",
-      count: queueCounts.MY,
-      hint: "Assigned to you",
-      icon: UserRound,
-      tone: "brand" as const,
-    },
-    {
-      key: "UNASSIGNED",
-      label: "Unassigned",
-      count: queueCounts.UNASSIGNED,
-      hint: "Needs assignment",
-      icon: Users,
-      tone: "warning" as const,
-    },
-    {
-      key: "NEEDS_FOLLOW_UP",
-      label: "Needs Follow-up",
-      count: queueCounts.NEEDS_FOLLOW_UP,
-      hint: "Due today",
-      icon: Clock3,
-      tone: "info" as const,
-    },
-    {
-      key: "OVERDUE",
-      label: "Overdue",
-      count: queueCounts.OVERDUE,
-      hint: "Follow-up required",
-      icon: AlertTriangle,
-      tone: "danger" as const,
-    },
-    {
-      key: "CONVERTED",
-      label: "Converted",
-      count: queueCounts.CONVERTED,
-      hint: "Applications created",
-      icon: CheckCircle2,
-      tone: "success" as const,
-    },
-  ];
+  const summaryCards = useMemo(() => {
+    if (!queueCounts) return [];
+    return [
+      {
+        key: "ALL",
+        label: "Total Leads",
+        count: queueCounts.ALL,
+        hint: "All enquiries",
+        icon: Inbox,
+        tone: "default" as const,
+      },
+      {
+        key: "MY",
+        label: "My Leads",
+        count: queueCounts.MY,
+        hint: "Assigned to you",
+        icon: UserRound,
+        tone: "brand" as const,
+      },
+      {
+        key: "UNASSIGNED",
+        label: "Unassigned",
+        count: queueCounts.UNASSIGNED,
+        hint: "Needs assignment",
+        icon: Users,
+        tone: "warning" as const,
+      },
+      {
+        key: "NEEDS_FOLLOW_UP",
+        label: "Needs Follow-up",
+        count: queueCounts.NEEDS_FOLLOW_UP,
+        hint: "Due today",
+        icon: Clock3,
+        tone: "info" as const,
+      },
+      {
+        key: "OVERDUE",
+        label: "Overdue",
+        count: queueCounts.OVERDUE,
+        hint: "Follow-up required",
+        icon: AlertTriangle,
+        tone: "danger" as const,
+      },
+      {
+        key: "CONVERTED",
+        label: "Converted",
+        count: queueCounts.CONVERTED,
+        hint: "Applications created",
+        icon: CheckCircle2,
+        tone: "success" as const,
+      },
+    ];
+  }, [queueCounts]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -675,36 +681,39 @@ export function AdmissionsLeadsWorkspace({
         />
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-        {summaryCards.map((card) => {
-          const Icon = card.icon;
-          const active = filters.queue === card.key;
-          return (
-            <Link
-              key={card.key}
-              href={hrefFor({ queue: card.key, page: 1 })}
-              className={
-                active
-                  ? `block rounded-lg border border-[var(--issm-brand)]/40 border-l-4 bg-[var(--issm-brand-soft)] px-3 py-3 no-underline ${toneBorder[card.tone]}`
-                  : `block rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 no-underline transition hover:border-[var(--issm-brand)]/35 ${toneBorder[card.tone]}`
-              }
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  {card.label}
-                </p>
-                <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
-              </div>
-              <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
-                {queueCountsUnavailable ? "—" : card.count}
-              </p>
-              <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-                {queueCountsUnavailable ? "Counts unavailable — retry" : card.hint}
-              </p>
-            </Link>
-          );
-        })}
-      </div>
+      {queueSummarySlot ??
+        (summaryCards.length > 0 ? (
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+            {summaryCards.map((card) => {
+              const Icon = card.icon;
+              const active = filters.queue === card.key;
+              return (
+                <Link
+                  key={card.key}
+                  href={hrefFor({ queue: card.key, page: 1 })}
+                  className={
+                    active
+                      ? `block rounded-lg border border-[var(--issm-brand)]/40 border-l-4 bg-[var(--issm-brand-soft)] px-3 py-3 no-underline ${toneBorder[card.tone]}`
+                      : `block rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 no-underline transition hover:border-[var(--issm-brand)]/35 ${toneBorder[card.tone]}`
+                  }
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                      {card.label}
+                    </p>
+                    <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
+                  </div>
+                  <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
+                    {queueCountsUnavailable ? "—" : card.count}
+                  </p>
+                  <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
+                    {queueCountsUnavailable ? "Counts unavailable — retry" : card.hint}
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        ) : null)}
 
       <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
         <form
