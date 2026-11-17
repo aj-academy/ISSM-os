@@ -42,7 +42,19 @@ vi.mock("@/server/authz/admissions", () => ({
   requireAdmissionsUser: async () => h.ctx,
   requireAdmissionsLeadOpsManager: async () => {
     if (!h.leadOpsAllowed) {
-      throw new AppError("FORBIDDEN", "Only a lead-ops manager can reassign leads.");
+      throw new AppError("FORBIDDEN", "Only a lead-ops manager can manage assignment settings.");
+    }
+    return h.ctx;
+  },
+  requireAdmissionsAssignLeads: async () => {
+    if (!h.leadOpsAllowed) {
+      throw new AppError("FORBIDDEN", "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.");
+    }
+    return h.ctx;
+  },
+  requireAdmissionsReassignLeads: async () => {
+    if (!h.leadOpsAllowed) {
+      throw new AppError("FORBIDDEN", "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.");
     }
     return h.ctx;
   },

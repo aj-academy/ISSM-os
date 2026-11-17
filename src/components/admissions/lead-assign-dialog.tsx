@@ -28,6 +28,7 @@ type SingleTarget = {
 
 type BulkTarget = {
   mode: "bulk";
+  operationType?: "assign" | "reassign";
   leadIds: string[];
   fromCounsellorUserId?: string | null;
   /** Selected leads with no current owner (first assignment). */
@@ -54,12 +55,14 @@ function assignDialogKey(target: LeadAssignTarget) {
 export function LeadAssignDialog({
   open,
   onClose,
+  onSuccess,
   target,
   staffOptions,
   institutionId,
 }: {
   open: boolean;
   onClose: () => void;
+  onSuccess?: () => void;
   target: LeadAssignTarget | null;
   staffOptions: StaffOption[];
   institutionId: string;
@@ -70,6 +73,7 @@ export function LeadAssignDialog({
     <LeadAssignDialogBody
       key={assignDialogKey(target)}
       onClose={onClose}
+      onSuccess={onSuccess}
       target={target}
       staffOptions={staffOptions}
       institutionId={institutionId}
@@ -79,11 +83,13 @@ export function LeadAssignDialog({
 
 function LeadAssignDialogBody({
   onClose,
+  onSuccess,
   target,
   staffOptions,
   institutionId,
 }: {
   onClose: () => void;
+  onSuccess?: () => void;
   target: LeadAssignTarget;
   staffOptions: StaffOption[];
   institutionId: string;
@@ -111,20 +117,31 @@ function LeadAssignDialogBody({
         ? target.unassignedCount
         : bulkAssignedCount == null
           ? null
-          : Math.max(0, target.leadIds.length - bulkAssignedCount)
+          : Math.max(0, target.leadIds.length - (bulkAssignedCount ?? 0))
       : null;
+  const isMixed =
+    target.mode === "bulk" &&
+    bulkAssignedCount !== null &&
+    bulkUnassignedCount !== null &&
+    bulkAssignedCount > 0 &&
+    bulkUnassignedCount > 0;
+  const isPureReassign =
+    target.mode === "bulk" &&
+    (target.operationType === "reassign" || (bulkAssignedCount !== null && bulkAssignedCount > 0 && bulkUnassignedCount === 0));
   const bulkNeedsReason =
     target.mode === "bulk" &&
-    (bulkAssignedCount == null ? true : bulkAssignedCount > 0);
-  const needsReassignConfirm = isReassign || (target.mode === "bulk" && bulkNeedsReason);
+    (target.operationType === "reassign" || (bulkAssignedCount == null ? true : bulkAssignedCount > 0));
+  const needsReassignConfirm = isReassign || isPureReassign || (target.mode === "bulk" && bulkNeedsReason && !isMixed);
   const showReasonField = isReassign || target.mode === "bulk" || target.mode === "single";
-  const reasonRequired = isReassign || bulkNeedsReason;
+  const reasonRequired = isReassign || isPureReassign;
 
   const title =
     target.mode === "bulk"
-      ? bulkNeedsReason
-        ? `Assign / reassign ${target.leadIds.length} leads`
-        : `Assign ${target.leadIds.length} leads`
+      ? isMixed
+        ? `Mixed Lead Selection (${target.leadIds.length} leads)`
+        : isPureReassign
+          ? `Reassign ${target.leadIds.length} lead${target.leadIds.length === 1 ? "" : "s"}`
+          : `Assign ${target.leadIds.length} lead${target.leadIds.length === 1 ? "" : "s"}`
       : isReassign
         ? "Reassign Lead"
         : "Assign Lead";
@@ -152,7 +169,14 @@ function LeadAssignDialogBody({
       formData.delete("assigneeChoice");
 
       if (target.mode === "bulk") {
-        if (bulkNeedsReason && !nextReason) {
+        if (isMixed) {
+          return {
+            ok: false,
+            message:
+              "Selected leads contain both unassigned and assigned leads. Please process first assignments and reassignments separately.",
+          };
+        }
+        if (reasonRequired && !nextReason) {
           return { ok: false, message: "A reason is required when reassigning one or more leads." };
         }
         if (needsReassignConfirm && !confirmed) {
@@ -173,6 +197,7 @@ function LeadAssignDialogBody({
         }
         const bulk = await bulkAssignLeadsAction(bulkData);
         if (bulk.ok) {
+          onSuccess?.();
           router.refresh();
           onClose();
           return {
@@ -199,6 +224,7 @@ function LeadAssignDialogBody({
         reassignData.set("expectedPreviousOwnerUserId", target.currentOwnerId);
         const reassign = await reassignLeadAction(reassignData);
         if (reassign.ok) {
+          onSuccess?.();
           router.refresh();
           onClose();
           return { ok: true, message: reassign.message };
@@ -214,6 +240,7 @@ function LeadAssignDialogBody({
       if (remarks) assignData.set("adminRemarks", remarks);
       const assign = await assignLeadAction(assignData);
       if (assign.ok) {
+        onSuccess?.();
         router.refresh();
         onClose();
         return { ok: true, message: assign.message };
@@ -227,6 +254,7 @@ function LeadAssignDialogBody({
 
   const submitDisabled =
     pending ||
+    isMixed ||
     (needsReassignConfirm && !confirmed) ||
     (!selectedId && !(target.mode === "bulk" && useEngine)) ||
     (reasonRequired && !reason.trim());
@@ -238,7 +266,9 @@ function LeadAssignDialogBody({
       title={title}
       description={
         target.mode === "bulk"
-          ? `Assign ${target.leadIds.length} selected lead${target.leadIds.length === 1 ? "" : "s"} to one counsellor.`
+          ? isPureReassign
+            ? `Reassign ${target.leadIds.length} selected lead${target.leadIds.length === 1 ? "" : "s"} to another counsellor.`
+            : `Assign ${target.leadIds.length} selected lead${target.leadIds.length === 1 ? "" : "s"} to one counsellor.`
           : target.leadLabel
       }
       size="md"
@@ -251,7 +281,7 @@ function LeadAssignDialogBody({
             {pending
               ? "Assigning…"
               : target.mode === "bulk"
-                ? bulkNeedsReason
+                ? isPureReassign || (!target.operationType && bulkNeedsReason && !isMixed)
                   ? `Reassign ${target.leadIds.length} leads`
                   : `Assign ${target.leadIds.length} leads`
                 : isReassign
@@ -284,6 +314,16 @@ function LeadAssignDialogBody({
             <p className="m-0 font-semibold text-[var(--issm-ink)]">
               {target.leadIds.length} lead{target.leadIds.length === 1 ? "" : "s"} selected
             </p>
+            {isPureReassign ? (
+              <>
+                <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  New Counselor
+                </p>
+                <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
+                  {selectedStaff ? selectedStaff.full_name : "Select a team member below"}
+                </p>
+              </>
+            ) : null}
             {bulkAssignedCount != null && bulkUnassignedCount != null ? (
               <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
                 {bulkUnassignedCount} first assignment
@@ -296,7 +336,12 @@ function LeadAssignDialogBody({
                 Ownership will be re-checked on the server before applying changes.
               </p>
             )}
-            {bulkNeedsReason ? (
+            {isMixed ? (
+              <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs font-semibold text-amber-900">
+                Mixed selection detected ({bulkUnassignedCount} first assignment(s) and {bulkAssignedCount} reassignment(s)).
+                Mixed assignment is disabled. Please cancel and process first assignments and reassignments separately.
+              </div>
+            ) : isPureReassign || bulkNeedsReason ? (
               <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">
                 A reason is required because one or more selected leads already have an owner.
               </p>

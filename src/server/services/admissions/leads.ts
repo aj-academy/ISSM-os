@@ -377,6 +377,8 @@ export async function listLeads(
     applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
   } else if (query.queue === "UNASSIGNED") {
     applyBoth((q) => q.is("assigned_to_user_id", null));
+  } else if (query.queue === "ASSIGNED") {
+    applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   } else if (query.assignedToUserIds?.length > 1) {
     applyBoth((q) => q.in("assigned_to_user_id", query.assignedToUserIds));
   } else if (ownerScope.forcedOwnerId) {
@@ -578,6 +580,7 @@ export async function countLeadQueues(
       ALL: 0,
       MY: 0,
       UNASSIGNED: 0,
+      ASSIGNED: 0,
       NEEDS_FOLLOW_UP: 0,
       OVERDUE: 0,
       QUALIFIED: 0,
@@ -609,6 +612,9 @@ export async function countLeadQueues(
     counsellorScoped
       ? Promise.resolve({ count: 0 })
       : base().is("assigned_to_user_id", null).in("status", openStatuses),
+    counsellorScoped
+      ? Promise.resolve({ count: 0 })
+      : base().not("assigned_to_user_id", "is", null),
     base()
       .in("status", openStatuses)
       .not("next_follow_up_at", "is", null)
@@ -636,7 +642,7 @@ export async function countLeadQueues(
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
-  const [all, mine, unassigned, needsFollowUp, overdue, qualified, converted] = results.map(
+  const [all, mine, unassigned, assigned, needsFollowUp, overdue, qualified, converted] = results.map(
     (result) => result.count ?? 0,
   );
 
@@ -646,6 +652,7 @@ export async function countLeadQueues(
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
+    ASSIGNED: assigned,
     NEEDS_FOLLOW_UP: needsFollowUp,
     OVERDUE: overdue,
     QUALIFIED: qualified,

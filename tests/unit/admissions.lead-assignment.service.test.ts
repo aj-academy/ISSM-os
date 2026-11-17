@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  assertCanAssignLeads,
   assertCanManageAdmissionsLeadOps,
+  assertCanReassignLeads,
   canManageAdmissionsLeadOps,
 } from "@/lib/admissions/access";
 import {
@@ -32,6 +34,7 @@ const UUID_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 describe("admissions lead assignment engine — validation & authz", () => {
   it("restricts lead-ops management to admins/managers, excluding counsellors", () => {
     expect(canManageAdmissionsLeadOps(["SUPER_ADMIN"], true)).toBe(true);
+    expect(canManageAdmissionsLeadOps(["MODULE_ADMIN"], true, [], "ADMISSIONS_ADMIN")).toBe(true);
     expect(canManageAdmissionsLeadOps([], true, [], "ADMISSIONS_ADMIN")).toBe(true);
     expect(canManageAdmissionsLeadOps([], true, [], "ADMISSIONS_MANAGER")).toBe(true);
     expect(canManageAdmissionsLeadOps([], true, [], "COUNSELLOR")).toBe(false);
@@ -40,6 +43,12 @@ describe("admissions lead assignment engine — validation & authz", () => {
       expect(canManageAdmissionsLeadOps([], true, [], role)).toBe(false);
     }
     expect(() => assertCanManageAdmissionsLeadOps(false)).toThrow(AppError);
+    expect(() => assertCanAssignLeads(false)).toThrow(
+      "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.",
+    );
+    expect(() => assertCanReassignLeads(false)).toThrow(
+      "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.",
+    );
   });
 
   it("documents the four assignment modes and the active workload statuses", () => {
@@ -162,22 +171,24 @@ describe("admissions lead assignment engine — validation & authz", () => {
     expect(service).toContain("LEAD_REASSIGNED");
   });
 
-  it("gates settings, programme rules, reassignment, and bulk assign behind the lead-ops manager guard", () => {
+  it("gates settings and rules behind lead-ops manager and assign/reassign behind dedicated guards", () => {
     expect(authz).toContain("requireAdmissionsLeadOpsManager");
+    expect(authz).toContain("requireAdmissionsAssignLeads");
+    expect(authz).toContain("requireAdmissionsReassignLeads");
     expect(access).toContain("canManageAdmissionsLeadOps");
     expect(service).toContain("requireAdmissionsLeadOpsManager");
-    const managerGatedFns = [
-      "upsertAssignmentSettings",
-      "upsertProgrammeAssignmentRule",
-      "deactivateProgrammeAssignmentRule",
-      "reassignLeadInternal",
-      "bulkAssignLeads",
+    const expectedGuards: Array<[string, string]> = [
+      ["upsertAssignmentSettings", "requireAdmissionsLeadOpsManager"],
+      ["upsertProgrammeAssignmentRule", "requireAdmissionsLeadOpsManager"],
+      ["deactivateProgrammeAssignmentRule", "requireAdmissionsLeadOpsManager"],
+      ["reassignLeadInternal", "requireAdmissionsReassignLeads"],
+      ["bulkAssignLeads", "requireAdmissionsAssignLeads"],
     ];
-    for (const fn of managerGatedFns) {
+    for (const [fn, guard] of expectedGuards) {
       const fnStart = service.indexOf(`function ${fn}`);
       expect(fnStart).toBeGreaterThan(-1);
       const fnBody = service.slice(fnStart, fnStart + 400);
-      expect(fnBody).toContain("requireAdmissionsLeadOpsManager");
+      expect(fnBody).toContain(guard);
     }
   });
 

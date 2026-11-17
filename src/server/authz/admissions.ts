@@ -10,6 +10,8 @@ import {
   assertCanViewAdmissionsReports,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanAssignLeads,
+  assertCanReassignLeads,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsConfirmations,
@@ -96,6 +98,8 @@ export {
   assertCanManageAdmissionsCrmOperations,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanAssignLeads,
+  assertCanReassignLeads,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsSelection,
@@ -466,9 +470,23 @@ export async function requireAdmissionsConfirmationManager(): Promise<Admissions
   return ctx;
 }
 
-export async function requireAdmissionsLeadOpsManager(): Promise<AdmissionsAccessContext> {
+export async function requireAdmissionsLeadOpsManager(
+  context: "assign" | "reassign" | "settings" | "default" = "default",
+): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
-  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
+  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps, context);
+  return ctx;
+}
+
+export async function requireAdmissionsAssignLeads(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanAssignLeads(ctx.canManageLeadOps);
+  return ctx;
+}
+
+export async function requireAdmissionsReassignLeads(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanReassignLeads(ctx.canManageLeadOps);
   return ctx;
 }
 

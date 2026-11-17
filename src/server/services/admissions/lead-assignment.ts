@@ -13,8 +13,10 @@ import {
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
+  requireAdmissionsAssignLeads,
   requireAdmissionsLeadOpsManager,
   requireAdmissionsLeadsWriter,
+  requireAdmissionsReassignLeads,
   requireAdmissionsUser,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
@@ -531,7 +533,7 @@ async function reassignLeadInternal(params: {
   adminRemarks?: string | null;
   expectedPreviousOwnerUserId?: string | null;
 }): Promise<AdmissionLead> {
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsReassignLeads();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -660,7 +662,7 @@ export type BulkAssignResult = {
 
 export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsAssignLeads();
   const data = parseOrThrow(admissionLeadBulkAssignSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -870,6 +872,48 @@ export async function listAssignmentEvents(leadId: string): Promise<AdmissionLea
       performed_by_name: performer?.full_name ?? null,
       previous_owner_name: previousOwner?.full_name ?? null,
       new_owner_name: newOwner?.full_name ?? null,
+    };
+  });
+}
+
+export async function listRecentAssignmentHistory(
+  limit = 100,
+): Promise<AdmissionLeadAssignmentEvent[]> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_assignment_events")
+    .select(
+      `*,
+      performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
+      previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
+      new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name ),
+      lead:admission_leads!admission_lead_assignment_events_lead_fkey ( lead_number, first_name, last_name )`,
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .order("performed_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    logger.error("Failed to load assignment history", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []).map((row) => {
+    const performer = one(row.performer as { full_name: string } | { full_name: string }[] | null);
+    const previousOwner = one(row.previous_owner as { full_name: string } | { full_name: string }[] | null);
+    const newOwner = one(row.new_owner as { full_name: string } | { full_name: string }[] | null);
+    const lead = one(row.lead as { lead_number: string; first_name: string; last_name: string | null } | null);
+    const { performer: _perf, previous_owner: _prev, new_owner: _new, lead: _ld, ...rest } = row as Record<
+      string,
+      unknown
+    >;
+    return {
+      ...(rest as AdmissionLeadAssignmentEvent),
+      performed_by_name: performer?.full_name ?? null,
+      previous_owner_name: previousOwner?.full_name ?? null,
+      new_owner_name: newOwner?.full_name ?? null,
+      lead_number: lead?.lead_number ?? null,
+      lead_name: lead ? [lead.first_name, lead.last_name].filter(Boolean).join(" ") : null,
     };
   });
 }

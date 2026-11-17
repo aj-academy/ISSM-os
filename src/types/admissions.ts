@@ -2633,11 +2633,16 @@ export type AdmissionLeadAssignmentEvent = {
   assignment_mode: AdmissionLeadAssignmentMode | null;
   reason: string | null;
   import_batch_id: string | null;
+  operation_batch_id?: string | null;
+  admin_remarks?: string | null;
+  expected_previous_owner_user_id?: string | null;
   performed_by: string | null;
   performed_at: string;
   performed_by_name?: string | null;
   previous_owner_name?: string | null;
   new_owner_name?: string | null;
+  lead_number?: string | null;
+  lead_name?: string | null;
 };
 
 export type AdmissionLeadEligibleCounsellor = {

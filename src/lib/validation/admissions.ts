@@ -893,7 +893,17 @@ export const admissionsLeadsListQuerySchema = z
       input.mine === "yes";
     const queueRaw = typeof input.queue === "string" ? input.queue : "ALL";
     const queue = (
-      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED", "UNASSIGNED"] as const
+      [
+        "ALL",
+        "MY",
+        "NEEDS_FOLLOW_UP",
+        "OVERDUE",
+        "QUALIFIED",
+        "CONVERTED",
+        "UNASSIGNED",
+        "ASSIGNED",
+        "HISTORY",
+      ] as const
     ).includes(queueRaw as "ALL")
       ? (queueRaw as
           | "ALL"
@@ -902,7 +912,9 @@ export const admissionsLeadsListQuerySchema = z
           | "OVERDUE"
           | "QUALIFIED"
           | "CONVERTED"
-          | "UNASSIGNED")
+          | "UNASSIGNED"
+          | "ASSIGNED"
+          | "HISTORY")
       : "ALL";
     const journeyRaw = typeof input.journey === "string" ? input.journey : "ALL";
     const journey = (["ALL", "NOT_APPLIED", "HAS_APPLICATION"] as const).includes(

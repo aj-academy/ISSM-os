@@ -40,6 +40,7 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import { listRecentAssignmentHistory } from "@/server/services/admissions/lead-assignment";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import {
   listLeadSourceAttributionExtrasForLeads,
@@ -173,7 +174,7 @@ export default async function AdmissionsLeadsPage({
   const listQuery = { ...query };
   if (!ctx.canManageLeadOps) {
     const queue = (listQuery.queue ?? "").trim();
-    if (!queue || queue === "ALL" || queue === "UNASSIGNED") {
+    if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED" || queue === "HISTORY") {
       listQuery.queue = "MY";
     }
   }
@@ -195,6 +196,7 @@ export default async function AdmissionsLeadsPage({
     ALL: 0,
     MY: 0,
     UNASSIGNED: 0,
+    ASSIGNED: 0,
     NEEDS_FOLLOW_UP: 0,
     OVERDUE: 0,
     QUALIFIED: 0,
@@ -205,6 +207,7 @@ export default async function AdmissionsLeadsPage({
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
   let timeZone: string | null = null;
+  let assignmentHistory: Awaited<ReturnType<typeof listRecentAssignmentHistory>> = [];
 
   if (configured) {
     try {
@@ -318,6 +321,10 @@ export default async function AdmissionsLeadsPage({
           leads.rows.map((row: { id: string }) => row.id),
         ).catch(() => ({}));
       }
+
+      if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
+        assignmentHistory = await listRecentAssignmentHistory(100).catch(() => []);
+      }
     } catch (error) {
       loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
       queueCountsUnavailable = true;
@@ -394,6 +401,7 @@ export default async function AdmissionsLeadsPage({
         canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
         institutionSenderLabel={institutionSenderLabel}
         whatsAppProviderConfigured={false}
+        assignmentHistory={assignmentHistory}
       />
     
     </>
