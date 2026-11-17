@@ -303,7 +303,7 @@ async function runVariantB(session) {
       (r) => r.count ?? 0
     );
     queueCounts = [all, mine, unassigned, needsFollowUp, overdue, qualified, converted];
-  } catch (err) {
+  } catch {
     errorCount++;
   }
 
@@ -342,10 +342,6 @@ const statsSingleA = stats(singleA.map((r) => r.totalDuration));
 const statsSingleB = stats(singleB.map((r) => r.totalDuration));
 const statsRowsA = stats(singleA.map((r) => r.timeToRows));
 const statsRowsB = stats(singleB.map((r) => r.timeToRows));
-const statsListA = stats(singleA.map((r) => r.listDuration));
-const statsListB = stats(singleB.map((r) => r.listDuration));
-const statsKpiA = stats(singleA.map((r) => r.kpiDuration));
-const statsKpiB = stats(singleB.map((r) => r.kpiDuration));
 
 console.log(`\nSingle User Total Duration:`);
 console.log(`  Variant A (Baseline)  : p50 = ${statsSingleA.p50}ms, p95 = ${statsSingleA.p95}ms, avg = ${statsSingleA.avg}ms`);
