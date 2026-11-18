@@ -1,0 +1,55 @@
+export const ACTIVE_AUTH_USER_STORAGE_KEY = "issm:active-auth-user-id";
+export const ACTIVE_AUTH_BROADCAST_CHANNEL = "issm-auth-identity";
+export const SIGNED_OUT_SENTINEL = "__SIGNED_OUT__";
+
+export type ActiveAuthIdentityMessage = {
+  userId: string | null;
+};
+
+/**
+ * Normalize the serialized localStorage value into either a user UUID or null (signed out).
+ */
+export function parseStoredActiveAuthUser(rawValue: string | null): string | null {
+  if (!rawValue) return null;
+  const trimmed = rawValue.trim();
+  if (!trimmed || trimmed === SIGNED_OUT_SENTINEL) return null;
+  return trimmed;
+}
+
+/**
+ * Returns true when the browser's active authenticated user differs from the
+ * user identity that originally rendered the current protected tab.
+ */
+export function hasActiveAuthUserChanged(
+  renderedUserId: string,
+  observedUserId: string | null,
+): boolean {
+  if (!renderedUserId) return false;
+  return observedUserId !== renderedUserId;
+}
+
+/**
+ * Announce the current browser tab's authenticated user (or sign-out) to all
+ * other tabs in the same origin so stale tabs immediately reload instead of
+ * displaying permissions from a prior account.
+ */
+export function broadcastActiveAuthUser(userId: string | null): void {
+  if (typeof window === "undefined") return;
+
+  const serialized = userId ?? SIGNED_OUT_SENTINEL;
+  try {
+    window.localStorage.setItem(ACTIVE_AUTH_USER_STORAGE_KEY, serialized);
+  } catch {
+    // Ignore storage quota or private-mode restrictions; BroadcastChannel and focus probe still apply.
+  }
+
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(ACTIVE_AUTH_BROADCAST_CHANNEL);
+      channel.postMessage({ userId } satisfies ActiveAuthIdentityMessage);
+      channel.close();
+    } catch {
+      // Ignore BroadcastChannel failures in restricted environments.
+    }
+  }
+}

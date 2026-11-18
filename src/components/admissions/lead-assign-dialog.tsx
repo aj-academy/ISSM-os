@@ -59,6 +59,7 @@ export function LeadAssignDialog({
   target,
   staffOptions,
   institutionId,
+  expectedActorUserId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -66,6 +67,7 @@ export function LeadAssignDialog({
   target: LeadAssignTarget | null;
   staffOptions: StaffOption[];
   institutionId: string;
+  expectedActorUserId?: string;
 }) {
   if (!target || !open) return null;
 
@@ -77,6 +79,7 @@ export function LeadAssignDialog({
       target={target}
       staffOptions={staffOptions}
       institutionId={institutionId}
+      expectedActorUserId={expectedActorUserId}
     />
   );
 }
@@ -87,12 +90,14 @@ function LeadAssignDialogBody({
   target,
   staffOptions,
   institutionId,
+  expectedActorUserId,
 }: {
   onClose: () => void;
   onSuccess?: () => void;
   target: LeadAssignTarget;
   staffOptions: StaffOption[];
   institutionId: string;
+  expectedActorUserId?: string;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -186,6 +191,7 @@ function LeadAssignDialogBody({
         bulkData.set("leadIds", target.leadIds.join(","));
         if (nextReason) bulkData.set("reason", nextReason);
         if (remarks) bulkData.set("adminRemarks", remarks);
+        if (expectedActorUserId) bulkData.set("expectedActorUserId", expectedActorUserId);
         if (target.fromCounsellorUserId) {
           bulkData.set("fromCounsellorUserId", target.fromCounsellorUserId);
         }
@@ -222,6 +228,7 @@ function LeadAssignDialogBody({
         reassignData.set("reason", nextReason);
         if (remarks) reassignData.set("adminRemarks", remarks);
         reassignData.set("expectedPreviousOwnerUserId", target.currentOwnerId);
+        if (expectedActorUserId) reassignData.set("expectedActorUserId", expectedActorUserId);
         const reassign = await reassignLeadAction(reassignData);
         if (reassign.ok) {
           onSuccess?.();
@@ -238,6 +245,7 @@ function LeadAssignDialogBody({
       assignData.set("institutionId", institutionId);
       if (nextReason) assignData.set("reason", nextReason);
       if (remarks) assignData.set("adminRemarks", remarks);
+      if (expectedActorUserId) assignData.set("expectedActorUserId", expectedActorUserId);
       const assign = await assignLeadAction(assignData);
       if (assign.ok) {
         onSuccess?.();
@@ -483,7 +491,16 @@ function LeadAssignDialogBody({
         ) : null}
 
         {result && !result.ok ? (
-          <AdmissionsErrorState title="Assignment failed" description={result.message} />
+          <div className="space-y-2">
+            <AdmissionsErrorState title="Assignment failed" description={result.message} />
+            {/active session switched/i.test(result.message) ? (
+              <div className="flex justify-end">
+                <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()}>
+                  Refresh workspace
+                </Button>
+              </div>
+            ) : null}
+          </div>
         ) : null}
         {result?.ok && result.skipped && result.skipped.length > 0 ? (
           <div className="rounded-lg border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-xs">

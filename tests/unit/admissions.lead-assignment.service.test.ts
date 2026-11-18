@@ -187,7 +187,7 @@ describe("admissions lead assignment engine — validation & authz", () => {
     for (const [fn, guard] of expectedGuards) {
       const fnStart = service.indexOf(`function ${fn}`);
       expect(fnStart).toBeGreaterThan(-1);
-      const fnBody = service.slice(fnStart, fnStart + 400);
+      const fnBody = service.slice(fnStart, fnStart + 500);
       expect(fnBody).toContain(guard);
     }
   });

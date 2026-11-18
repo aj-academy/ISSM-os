@@ -1289,6 +1289,18 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   const ctx = await requireAdmissionsLeadsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadAssignSchema, input);
+  if (data.expectedActorUserId && data.expectedActorUserId !== ctx.session.user.id) {
+    if (!ctx.canManageLeadOps) {
+      throw new AppError(
+        "FORBIDDEN",
+        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+      );
+    }
+    throw new AppError(
+      "CONFLICT",
+      "Your active session switched to another account in another tab. Refresh this page before continuing.",
+    );
+  }
   const supabase = await createAuthenticatedServerClient();
   const { data: before, error: beforeError } = await supabase
     .from("admission_leads")

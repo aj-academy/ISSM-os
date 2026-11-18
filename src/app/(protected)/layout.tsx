@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AuthIdentityGuard } from "@/components/auth/auth-identity-guard";
 import { SessionInactivityGuard } from "@/components/auth/session-inactivity-guard";
 import { SessionResumeNotice } from "@/components/auth/session-resume-notice";
 import { DailyMoodCheckinDialog } from "@/components/wellbeing/daily-mood-checkin-dialog";
@@ -13,8 +14,10 @@ export default async function ProtectedLayout({
 }: {
   children: React.ReactNode;
 }) {
+  let renderedUserId: string | null = null;
   try {
-    await requireActiveUser();
+    const session = await requireActiveUser();
+    renderedUserId = session.user.id;
   } catch (error) {
     await settleRouteAuthFailure(error, "SMART");
   }
@@ -22,12 +25,14 @@ export default async function ProtectedLayout({
   const moodCheckinEnabled = isStaffMoodCheckinEnabled();
 
   return (
-    <SessionInactivityGuard>
-      <Suspense fallback={null}>
-        <SessionResumeNotice />
-      </Suspense>
-      {children}
-      {moodCheckinEnabled ? <DailyMoodCheckinDialog /> : null}
-    </SessionInactivityGuard>
+    <AuthIdentityGuard renderedUserId={renderedUserId}>
+      <SessionInactivityGuard>
+        <Suspense fallback={null}>
+          <SessionResumeNotice />
+        </Suspense>
+        {children}
+        {moodCheckinEnabled ? <DailyMoodCheckinDialog /> : null}
+      </SessionInactivityGuard>
+    </AuthIdentityGuard>
   );
 }

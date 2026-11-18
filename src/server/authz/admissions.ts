@@ -478,14 +478,39 @@ export async function requireAdmissionsLeadOpsManager(
   return ctx;
 }
 
-export async function requireAdmissionsAssignLeads(): Promise<AdmissionsAccessContext> {
+export function assertLeadAssignmentActorMatchesSession(
+  ctx: AdmissionsAccessContext,
+  expectedActorUserId?: string | null,
+) {
+  if (!expectedActorUserId || expectedActorUserId === ctx.session.user.id) {
+    return;
+  }
+  if (!ctx.canManageLeadOps) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+    );
+  }
+  throw new AppError(
+    "CONFLICT",
+    "Your active session switched to another account in another tab. Refresh this page before continuing.",
+  );
+}
+
+export async function requireAdmissionsAssignLeads(
+  expectedActorUserId?: string | null,
+): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
+  assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
   assertCanAssignLeads(ctx.canManageLeadOps);
   return ctx;
 }
 
-export async function requireAdmissionsReassignLeads(): Promise<AdmissionsAccessContext> {
+export async function requireAdmissionsReassignLeads(
+  expectedActorUserId?: string | null,
+): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
+  assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
   assertCanReassignLeads(ctx.canManageLeadOps);
   return ctx;
 }

@@ -716,6 +716,7 @@ export const admissionLeadAssignSchema = z
     /** Optional on first assignment; required by service logic when reassigning an owned lead. */
     reason: optionalTrimmed(1000),
     adminRemarks: optionalTrimmed(2000),
+    expectedActorUserId: optionalUuid,
   })
   .strict();
 
@@ -1007,6 +1008,7 @@ export const admissionLeadReassignSchema = z
       .optional()
       .transform((value) => (value ? value : null)),
     expectedPreviousOwnerUserId: optionalUuid,
+    expectedActorUserId: optionalUuid,
   })
   .strict();
 
@@ -1071,6 +1073,7 @@ export const admissionLeadBulkAssignSchema = z
     leadIds: admissionLeadIdListSchema,
     assigneeUserId: optionalUuid,
     fromCounsellorUserId: optionalUuid,
+    expectedActorUserId: optionalUuid,
     /**
      * Optional for bulk first-assignment-only batches.
      * Server rejects empty reason when any selected lead already has an owner

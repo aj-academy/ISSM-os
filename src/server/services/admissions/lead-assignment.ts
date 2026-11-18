@@ -523,6 +523,18 @@ async function transferOpenLeadResponsibility(params: {
     .in("status", ["OPEN", "IN_PROGRESS"]);
 }
 
+function extractOptionalActorUserId(input: unknown): string | null {
+  if (!input || typeof input !== "object" || !("expectedActorUserId" in input)) {
+    return null;
+  }
+  const raw = (input as { expectedActorUserId?: unknown }).expectedActorUserId;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(trimmed)
+    ? trimmed
+    : null;
+}
+
 async function reassignLeadInternal(params: {
   leadId: string;
   assigneeUserId: string;
@@ -532,8 +544,9 @@ async function reassignLeadInternal(params: {
   operationBatchId?: string | null;
   adminRemarks?: string | null;
   expectedPreviousOwnerUserId?: string | null;
+  expectedActorUserId?: string | null;
 }): Promise<AdmissionLead> {
-  const ctx = await requireAdmissionsReassignLeads();
+  const ctx = await requireAdmissionsReassignLeads(params.expectedActorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -648,6 +661,7 @@ export async function reassignLead(input: unknown): Promise<AdmissionLead> {
     reason: data.reason,
     adminRemarks: data.adminRemarks ?? null,
     expectedPreviousOwnerUserId: data.expectedPreviousOwnerUserId ?? null,
+    expectedActorUserId: data.expectedActorUserId ?? null,
   });
 }
 
@@ -662,7 +676,7 @@ export type BulkAssignResult = {
 
 export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult> {
   requireConfigured();
-  const ctx = await requireAdmissionsAssignLeads();
+  const ctx = await requireAdmissionsAssignLeads(extractOptionalActorUserId(input));
   const data = parseOrThrow(admissionLeadBulkAssignSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
@@ -804,6 +818,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         operationBatchId,
         adminRemarks: data.adminRemarks ?? null,
         expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? lead.assigned_to_user_id,
+        expectedActorUserId: data.expectedActorUserId ?? null,
       });
       result.assigned += 1;
     } catch (error) {

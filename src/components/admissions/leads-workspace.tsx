@@ -174,6 +174,7 @@ export function AdmissionsLeadsWorkspace({
   duplicateLeads,
   duplicateApplicants,
   institutionId,
+  currentUserId,
   canManageLeads,
   canManageLeadOps = false,
   activeSources = [],
@@ -242,6 +243,7 @@ export function AdmissionsLeadsWorkspace({
   >;
   duplicateApplicants: AdmissionApplicant[];
   institutionId: string;
+  currentUserId?: string;
   canManageLeads: boolean;
   canManageLeadOps?: boolean;
   configured: boolean;
@@ -1534,6 +1536,7 @@ export function AdmissionsLeadsWorkspace({
           target={assignTarget}
           staffOptions={staffOptions}
           institutionId={institutionId}
+          expectedActorUserId={currentUserId}
         />
       ) : null}
 

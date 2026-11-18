@@ -383,6 +383,7 @@ export default async function AdmissionsLeadsPage({
         duplicateLeads={duplicateLeads}
         duplicateApplicants={duplicateApplicants}
         institutionId={ctx.session.user.institution_id}
+        currentUserId={ctx.session.user.id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
         activeSources={activeSources}
