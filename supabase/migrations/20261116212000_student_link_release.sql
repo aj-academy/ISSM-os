@@ -10,6 +10,20 @@
 --   2. Leave proposal rows in place. They are not operational student records.
 --   3. Columns added below may stay. Dropping them is optional and must not cascade.
 
+do $$
+begin
+  if to_regclass('public.student_login_link_proposals') is null
+     or not exists (
+       select 1
+       from information_schema.columns
+       where table_schema = 'public'
+         and table_name = 'users'
+         and column_name = 'data_class'
+     ) then
+    raise exception '20261116212000 requires 20261116180000, 20261116191000, and 20261116211000';
+  end if;
+end $$;
+
 alter table public.student_login_link_proposals
   add column if not exists grant_created boolean not null default false;
 
@@ -25,7 +39,7 @@ returns uuid
 language plpgsql
 stable
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_inst uuid;

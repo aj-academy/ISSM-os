@@ -3,6 +3,13 @@
 -- Does not add restrictive policies on admissions, academics, placements, HR, finance, or storage.
 -- Do not apply to Production or shared QA without owner approval and a verified backup.
 
+do $$
+begin
+  if to_regprocedure('public.current_app_user_data_class()') is null then
+    raise exception '20261116210000 requires 20261116180000 and 20261116190000';
+  end if;
+end $$;
+
 create table if not exists public.data_scopes (
   id uuid primary key default gen_random_uuid(),
   institution_id uuid not null references public.institutions (id) on delete restrict,
@@ -134,7 +141,7 @@ create or replace function public.sync_user_data_scope_membership()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_real_scope uuid;

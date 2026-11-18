@@ -263,11 +263,18 @@ describe("institutional counts", () => {
     expect(m180).toContain("check (data_class in ('REAL', 'TEST', 'UNKNOWN'))");
     expect(m180).toContain("users_data_class_evidence_check");
     expect(m180).toContain("classify_user_data_class");
+    expect(m180).toContain("bootstrap_first_real_global_super_admin");
+    expect(m180).toContain("BOOTSTRAP_ALREADY_COMPLETED");
+    expect(m180).toContain("SYNTHETIC_EMAIL_CANNOT_BE_REAL");
+    expect(m180).toContain("issm.data_class_write_target");
     expect(m180).toContain("CLASSIFY_USER_SELF_FORBIDDEN");
     expect(m180).toContain(
       "revoke all on function public.classify_user_data_class(uuid, text, text, text) from public, anon, authenticated",
     );
-    expect(m180.toLowerCase()).not.toContain("like '%@issm.test'");
+    expect(m180).toContain(
+      "revoke all on function public.bootstrap_first_real_global_super_admin(uuid, text, text) from public, anon, authenticated",
+    );
+    expect(m180.toLowerCase()).not.toContain("set data_class = 'test'");
 
     const m190 = readFileSync(
       path.resolve(process.cwd(), "supabase/migrations/20261116190000_data_class_same_scope_rls.sql"),

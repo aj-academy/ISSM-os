@@ -2,12 +2,25 @@
 -- Does not classify or delete operational rows (leads, marks, payments, etc.).
 -- Service role still bypasses RLS. Apply only with owner approval — not Production/QA from this branch.
 
+do $$
+begin
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'users'
+      and column_name = 'data_class'
+  ) then
+    raise exception '20261116190000 requires public.users.data_class from 20261116180000';
+  end if;
+end $$;
+
 create or replace function public.current_app_user_data_class()
 returns text
 language sql
 stable
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
   select coalesce(u.data_class, 'UNKNOWN')
   from public.users u
@@ -25,7 +38,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
   select case
     when coalesce(public.current_app_user_data_class(), 'UNKNOWN') = 'TEST'

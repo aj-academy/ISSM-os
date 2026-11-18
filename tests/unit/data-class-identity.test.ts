@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyExcludeSyntheticEmails,
   evaluateAccountClassification,
+  evaluateFirstRealAdminBootstrap,
   isIdentityVisibleToActor,
   isRealDataClass,
   isSyntheticIdentityEmail,
@@ -47,6 +48,13 @@ describe("data-class identity helpers", () => {
     ).toBe(false);
     expect(
       evaluateAccountClassification({
+        proposedClass: "REAL",
+        evidence: "ADMIN_VERIFIED",
+        email: "gsa-ui@issm.test",
+      }).ok,
+    ).toBe(false);
+    expect(
+      evaluateAccountClassification({
         proposedClass: "TEST",
         evidence: "INSTITUTIONAL_ROSTER",
       }).ok,
@@ -55,6 +63,7 @@ describe("data-class identity helpers", () => {
       evaluateAccountClassification({
         proposedClass: "REAL",
         evidence: "INSTITUTIONAL_ROSTER",
+        email: "dean@issm.edu.in",
       }),
     ).toEqual({
       ok: true,
@@ -70,6 +79,77 @@ describe("data-class identity helpers", () => {
       ok: true,
       dataClass: "TEST",
       evidence: "PROVISION_MANIFEST",
+    });
+  });
+
+  it("enforces one-time privileged bootstrap rules for the first REAL Global Super Admin", () => {
+    expect(
+      evaluateFirstRealAdminBootstrap({
+        privilegedContext: false,
+        existingRealGsaCount: 0,
+        targetStatus: "ACTIVE",
+        targetCurrentClass: "UNKNOWN",
+        targetHasGsaRole: true,
+        targetEmail: "owner@issm.edu.in",
+        evidence: "INSTITUTIONAL_ROSTER",
+        reason: "Owner-approved initial GSA bootstrap",
+      }),
+    ).toMatchObject({ ok: false, code: "BOOTSTRAP_PRIVILEGED_CONTEXT_REQUIRED" });
+
+    expect(
+      evaluateFirstRealAdminBootstrap({
+        privilegedContext: true,
+        existingRealGsaCount: 1,
+        targetStatus: "ACTIVE",
+        targetCurrentClass: "UNKNOWN",
+        targetHasGsaRole: true,
+        targetEmail: "owner2@issm.edu.in",
+        evidence: "INSTITUTIONAL_ROSTER",
+        reason: "Owner-approved initial GSA bootstrap",
+      }),
+    ).toMatchObject({ ok: false, code: "BOOTSTRAP_ALREADY_COMPLETED" });
+
+    expect(
+      evaluateFirstRealAdminBootstrap({
+        privilegedContext: true,
+        existingRealGsaCount: 0,
+        targetStatus: "ACTIVE",
+        targetCurrentClass: "UNKNOWN",
+        targetHasGsaRole: true,
+        targetEmail: "gsa-ui@issm.test",
+        evidence: "ADMIN_VERIFIED",
+        reason: "Attempt to bootstrap synthetic GSA",
+      }),
+    ).toMatchObject({ ok: false, code: "SYNTHETIC_EMAIL_CANNOT_BE_REAL" });
+
+    expect(
+      evaluateFirstRealAdminBootstrap({
+        privilegedContext: true,
+        existingRealGsaCount: 0,
+        targetStatus: "ACTIVE",
+        targetCurrentClass: "TEST",
+        targetHasGsaRole: true,
+        targetEmail: "owner@issm.edu.in",
+        evidence: "ADMIN_VERIFIED",
+        reason: "Attempt to bootstrap TEST account",
+      }),
+    ).toMatchObject({ ok: false, code: "BOOTSTRAP_TARGET_MUST_BE_UNKNOWN" });
+
+    expect(
+      evaluateFirstRealAdminBootstrap({
+        privilegedContext: true,
+        existingRealGsaCount: 0,
+        targetStatus: "ACTIVE",
+        targetCurrentClass: "UNKNOWN",
+        targetHasGsaRole: true,
+        targetEmail: "owner@issm.edu.in",
+        evidence: "INSTITUTIONAL_ROSTER",
+        reason: "Owner-approved initial GSA bootstrap",
+      }),
+    ).toEqual({
+      ok: true,
+      dataClass: "REAL",
+      evidence: "INSTITUTIONAL_ROSTER",
     });
   });
 

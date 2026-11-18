@@ -20,6 +20,13 @@ alter table public.users
 alter table public.users
   drop constraint if exists users_data_class_check;
 
+-- Idempotency guard: if an earlier partial draft set REAL/TEST without provenance evidence,
+-- reset those unverified rows to UNKNOWN before adding the evidence check constraint.
+update public.users
+set data_class = 'UNKNOWN'
+where data_class in ('REAL', 'TEST')
+  and (data_class_evidence is null or btrim(data_class_evidence) = '');
+
 alter table public.users
   add constraint users_data_class_check
   check (data_class in ('REAL', 'TEST', 'UNKNOWN'));
@@ -52,25 +59,52 @@ comment on column public.users.data_class_evidence is
 create index if not exists users_institution_data_class_idx
   on public.users (institution_id, data_class);
 
--- Prevent ordinary authenticated/anon clients from setting or flipping data_class.
+-- Prevent any direct INSERT/UPDATE of data_class or provenance columns outside classify_user_data_class().
 create or replace function public.users_guard_data_class()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_jwt_role text := coalesce(auth.role(), '');
   v_actor uuid := auth.uid();
   v_actor_class text;
   v_internal_write boolean := current_setting('issm.data_class_write', true) = '1';
+  v_write_target text := coalesce(current_setting('issm.data_class_write_target', true), '');
 begin
+  if tg_op = 'INSERT' then
+    if coalesce(new.data_class, 'UNKNOWN') = 'UNKNOWN'
+       and new.data_class_evidence is null
+       and new.data_class_verified_at is null
+       and new.data_class_verified_by is null then
+      return new;
+    end if;
+  elsif tg_op = 'UPDATE' then
+    if new.data_class is not distinct from old.data_class
+       and new.data_class_evidence is not distinct from old.data_class_evidence
+       and new.data_class_verified_at is not distinct from old.data_class_verified_at
+       and new.data_class_verified_by is not distinct from old.data_class_verified_by then
+      return new;
+    end if;
+  end if;
+
+  -- Every classification change must pass through classify_user_data_class() with target binding.
+  if not v_internal_write or v_write_target <> coalesce(new.id::text, '') then
+    raise exception 'data_class is server-controlled and must be modified via classify_user_data_class'
+      using errcode = '42501';
+  end if;
+
   if v_jwt_role = 'service_role'
-     or (v_actor is null and v_jwt_role not in ('authenticated', 'anon')) then
+     or (
+       v_actor is null
+       and v_jwt_role not in ('authenticated', 'anon')
+       and session_user in ('postgres', 'supabase_admin')
+     ) then
     return new;
   end if;
 
-  if v_internal_write and v_jwt_role = 'authenticated' and v_actor is not null then
+  if v_jwt_role = 'authenticated' and v_actor is not null then
     select u.data_class into v_actor_class
     from public.users u
     where u.id = v_actor;
@@ -83,28 +117,8 @@ begin
     end if;
   end if;
 
-  if tg_op = 'INSERT' then
-    if coalesce(new.data_class, 'UNKNOWN') <> 'UNKNOWN'
-       or new.data_class_evidence is not null
-       or new.data_class_verified_at is not null
-       or new.data_class_verified_by is not null then
-      raise exception 'data_class is server-controlled'
-        using errcode = '42501';
-    end if;
-    return new;
-  end if;
-
-  if tg_op = 'UPDATE'
-     and (
-       new.data_class is distinct from old.data_class
-       or new.data_class_evidence is distinct from old.data_class_evidence
-       or new.data_class_verified_at is distinct from old.data_class_verified_at
-       or new.data_class_verified_by is distinct from old.data_class_verified_by
-     ) then
-    raise exception 'data_class is server-controlled'
-      using errcode = '42501';
-  end if;
-  return new;
+  raise exception 'data_class is server-controlled'
+    using errcode = '42501';
 end;
 $$;
 
@@ -127,7 +141,7 @@ create or replace function public.classify_user_data_class(
 returns public.users
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_jwt_role text := coalesce(auth.role(), '');
@@ -137,9 +151,20 @@ declare
   v_updated public.users%rowtype;
   v_class text := upper(btrim(coalesce(p_data_class, '')));
   v_evidence text := nullif(upper(btrim(coalesce(p_evidence, ''))), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_email text;
 begin
+  if v_jwt_role = 'anon' then
+    raise exception 'CLASSIFY_USER_DATA_CLASS_FORBIDDEN'
+      using errcode = '42501';
+  end if;
+
   if v_jwt_role <> 'service_role'
-     and not (v_actor is null and v_jwt_role not in ('authenticated', 'anon')) then
+     and not (
+       v_actor is null
+       and v_jwt_role not in ('authenticated', 'anon')
+       and session_user in ('postgres', 'supabase_admin')
+     ) then
     if v_actor is null
        or not public.current_app_user_is_active()
        or not public.is_global_super_admin() then
@@ -164,6 +189,11 @@ begin
 
   if v_class not in ('REAL', 'TEST', 'UNKNOWN') then
     raise exception 'INVALID_DATA_CLASS'
+      using errcode = '22023';
+  end if;
+
+  if v_reason is null or length(v_reason) < 5 then
+    raise exception 'DATA_CLASS_REASON_REQUIRED'
       using errcode = '22023';
   end if;
 
@@ -199,6 +229,18 @@ begin
       using errcode = 'P0002';
   end if;
 
+  v_email := lower(btrim(coalesce(v_target.email, '')));
+  if v_class = 'REAL' and (
+    v_email like '%@issm.test'
+    or v_email like '%.issm.test'
+    or v_email like '%@issm.example'
+    or v_email like '%@pending-email.issm.invalid'
+    or v_email like '%.issm.invalid'
+  ) then
+    raise exception 'SYNTHETIC_EMAIL_CANNOT_BE_REAL'
+      using errcode = '22023';
+  end if;
+
   if v_actor is not null
      and v_jwt_role <> 'service_role'
      and v_target.institution_id is distinct from public.current_app_user_institution_id() then
@@ -207,6 +249,7 @@ begin
   end if;
 
   perform set_config('issm.data_class_write', '1', true);
+  perform set_config('issm.data_class_write_target', p_user_id::text, true);
 
   update public.users
   set
@@ -219,6 +262,7 @@ begin
   returning * into v_updated;
 
   perform set_config('issm.data_class_write', '0', true);
+  perform set_config('issm.data_class_write_target', '', true);
 
   insert into public.audit_logs (
     institution_id,
@@ -250,10 +294,10 @@ begin
       'data_class_verified_at', v_updated.data_class_verified_at,
       'data_class_verified_by', v_updated.data_class_verified_by
     ),
-    p_reason,
+    v_reason,
     jsonb_build_object(
       'evidence', v_evidence,
-      'reason', p_reason
+      'reason', v_reason
     )
   );
 
@@ -263,6 +307,131 @@ $$;
 
 revoke all on function public.classify_user_data_class(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.classify_user_data_class(uuid, text, text, text) to service_role;
+
+-- One-time privileged bootstrap for the FIRST legitimate REAL Global Super Admin in an institution.
+-- Resolves the initial UNKNOWN bootstrap deadlock without permitting self-elevation or synthetic-email promotion.
+create or replace function public.bootstrap_first_real_global_super_admin(
+  p_user_id uuid,
+  p_evidence text,
+  p_reason text
+)
+returns public.users
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_jwt_role text := coalesce(auth.role(), '');
+  v_actor uuid := auth.uid();
+  v_target public.users%rowtype;
+  v_evidence text := nullif(upper(btrim(coalesce(p_evidence, ''))), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_email text;
+  v_has_gsa_role boolean;
+  v_existing_real_gsa boolean;
+begin
+  -- Must run in privileged owner (SQL Editor / migration) or service_role context without a client actor.
+  if not (
+    (v_jwt_role = 'service_role' and v_actor is null)
+    or (
+      v_actor is null
+      and v_jwt_role not in ('authenticated', 'anon')
+      and session_user in ('postgres', 'supabase_admin')
+    )
+  ) then
+    raise exception 'BOOTSTRAP_PRIVILEGED_CONTEXT_REQUIRED'
+      using errcode = '42501';
+  end if;
+
+  if v_evidence is null or v_evidence not in ('INSTITUTIONAL_ROSTER', 'ADMIN_VERIFIED') then
+    raise exception 'BOOTSTRAP_EVIDENCE_INVALID'
+      using errcode = '22023';
+  end if;
+
+  if v_reason is null or length(v_reason) < 10 then
+    raise exception 'BOOTSTRAP_REASON_REQUIRED'
+      using errcode = '22023';
+  end if;
+
+  select * into v_target
+  from public.users
+  where id = p_user_id
+  for update;
+
+  if not found then
+    raise exception 'USER_NOT_FOUND'
+      using errcode = 'P0002';
+  end if;
+
+  -- Serialize bootstrap per institution.
+  perform 1
+  from public.institutions i
+  where i.id = v_target.institution_id
+  for update;
+
+  if v_target.status <> 'ACTIVE' then
+    raise exception 'BOOTSTRAP_TARGET_MUST_BE_ACTIVE'
+      using errcode = '22023';
+  end if;
+
+  if coalesce(v_target.data_class, 'UNKNOWN') <> 'UNKNOWN' then
+    raise exception 'BOOTSTRAP_TARGET_MUST_BE_UNKNOWN'
+      using errcode = '22023';
+  end if;
+
+  v_email := lower(btrim(coalesce(v_target.email, '')));
+  if v_email = ''
+     or v_email like '%@issm.test'
+     or v_email like '%.issm.test'
+     or v_email like '%@issm.example'
+     or v_email like '%@pending-email.issm.invalid'
+     or v_email like '%.issm.invalid' then
+    raise exception 'SYNTHETIC_EMAIL_CANNOT_BE_REAL'
+      using errcode = '22023';
+  end if;
+
+  select exists (
+    select 1
+    from public.user_roles ur
+    join public.roles r on r.id = ur.role_id
+    where ur.user_id = v_target.id
+      and ur.status = 'ACTIVE'
+      and r.code in ('GLOBAL_SUPER_ADMIN', 'SUPER_ADMIN')
+  ) into v_has_gsa_role;
+
+  if not v_has_gsa_role then
+    raise exception 'BOOTSTRAP_TARGET_MUST_HOLD_GSA_ROLE'
+      using errcode = '42501';
+  end if;
+
+  select exists (
+    select 1
+    from public.users u
+    join public.user_roles ur on ur.user_id = u.id
+    join public.roles r on r.id = ur.role_id
+    where u.institution_id = v_target.institution_id
+      and u.status = 'ACTIVE'
+      and u.data_class = 'REAL'
+      and ur.status = 'ACTIVE'
+      and r.code in ('GLOBAL_SUPER_ADMIN', 'SUPER_ADMIN')
+  ) into v_existing_real_gsa;
+
+  if v_existing_real_gsa then
+    raise exception 'BOOTSTRAP_ALREADY_COMPLETED'
+      using errcode = '42501';
+  end if;
+
+  return public.classify_user_data_class(
+    p_user_id,
+    'REAL',
+    v_evidence,
+    'BOOTSTRAP_FIRST_REAL_GSA: ' || v_reason
+  );
+end;
+$$;
+
+revoke all on function public.bootstrap_first_real_global_super_admin(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.bootstrap_first_real_global_super_admin(uuid, text, text) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Faculty self-service: update own personal fields only
@@ -288,14 +457,18 @@ create or replace function public.faculty_profiles_guard_self_update()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_jwt_role text := coalesce(auth.role(), '');
 begin
   -- Admins / service role / database owner sessions may change institution-controlled fields.
   if v_jwt_role = 'service_role'
-     or (auth.uid() is null and v_jwt_role not in ('authenticated', 'anon'))
+     or (
+       auth.uid() is null
+       and v_jwt_role not in ('authenticated', 'anon')
+       and session_user in ('postgres', 'supabase_admin')
+     )
      or public.is_global_super_admin()
      or public.is_academic_admin() then
     return new;
@@ -348,13 +521,17 @@ create or replace function public.student_profiles_guard_self_update()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_jwt_role text := coalesce(auth.role(), '');
 begin
   if v_jwt_role = 'service_role'
-     or (auth.uid() is null and v_jwt_role not in ('authenticated', 'anon'))
+     or (
+       auth.uid() is null
+       and v_jwt_role not in ('authenticated', 'anon')
+       and session_user in ('postgres', 'supabase_admin')
+     )
      or public.is_global_super_admin()
      or public.is_academic_admin() then
     return new;

@@ -80,11 +80,13 @@ export type AccountClassificationDecision =
  * Validates evidence-based account classification transitions.
  * - Unverified accounts stay UNKNOWN (never auto-promoted to REAL).
  * - Email naming conventions alone cannot classify an account as TEST or REAL.
+ * - Synthetic developer email addresses can never be promoted to REAL.
  * - Confirmed REAL and Confirmed TEST require explicit provenance evidence.
  */
 export function evaluateAccountClassification(input: {
   proposedClass: string | null | undefined;
   evidence?: string | null;
+  email?: string | null;
 }): AccountClassificationDecision {
   const proposed = String(input.proposedClass ?? "")
     .trim()
@@ -97,6 +99,13 @@ export function evaluateAccountClassification(input: {
       ok: false,
       resultingClass: "UNKNOWN",
       reason: "Invalid account data class.",
+    };
+  }
+  if (proposed === "REAL" && isSyntheticIdentityEmail(input.email)) {
+    return {
+      ok: false,
+      resultingClass: "UNKNOWN",
+      reason: "Synthetic developer email addresses cannot be classified as REAL.",
     };
   }
   const evidenceRaw = String(input.evidence ?? "")
@@ -133,6 +142,90 @@ export function evaluateAccountClassification(input: {
     ok: true,
     dataClass: proposed,
     evidence: evidenceRaw,
+  };
+}
+
+/**
+ * Mirrors SQL `public.bootstrap_first_real_global_super_admin`.
+ * Resolves the initial UNKNOWN bootstrap deadlock for the first legitimate
+ * Global Super Admin in an institution without allowing self-elevation or
+ * developer TEST super-admin promotion.
+ */
+export function evaluateFirstRealAdminBootstrap(input: {
+  privilegedContext: boolean;
+  existingRealGsaCount: number;
+  targetStatus: string | null | undefined;
+  targetCurrentClass: string | null | undefined;
+  targetHasGsaRole: boolean;
+  targetEmail: string | null | undefined;
+  evidence: string | null | undefined;
+  reason: string | null | undefined;
+}): { ok: true; dataClass: "REAL"; evidence: "INSTITUTIONAL_ROSTER" | "ADMIN_VERIFIED" } | { ok: false; code: string; reason: string } {
+  if (!input.privilegedContext) {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_PRIVILEGED_CONTEXT_REQUIRED",
+      reason: "Initial REAL admin bootstrap requires a privileged owner or service_role context.",
+    };
+  }
+  if (input.existingRealGsaCount > 0) {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_ALREADY_COMPLETED",
+      reason: "An active REAL Global Super Admin already exists for this institution.",
+    };
+  }
+  if (String(input.targetStatus ?? "").trim().toUpperCase() !== "ACTIVE") {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_TARGET_MUST_BE_ACTIVE",
+      reason: "Bootstrap target user must be ACTIVE.",
+    };
+  }
+  const currentClass = resolveStoredDataClass(input.targetCurrentClass);
+  if (currentClass !== "UNKNOWN") {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_TARGET_MUST_BE_UNKNOWN",
+      reason: "Bootstrap target user must currently have data_class = UNKNOWN.",
+    };
+  }
+  if (!input.targetHasGsaRole) {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_TARGET_MUST_HOLD_GSA_ROLE",
+      reason: "Bootstrap target user must hold an active GLOBAL_SUPER_ADMIN or SUPER_ADMIN role.",
+    };
+  }
+  const email = normalizeIdentityEmail(input.targetEmail);
+  if (!email || isSyntheticIdentityEmail(email)) {
+    return {
+      ok: false,
+      code: "SYNTHETIC_EMAIL_CANNOT_BE_REAL",
+      reason: "Synthetic developer mailboxes cannot be bootstrapped as REAL.",
+    };
+  }
+  const evidence = String(input.evidence ?? "")
+    .trim()
+    .toUpperCase();
+  if (evidence !== "INSTITUTIONAL_ROSTER" && evidence !== "ADMIN_VERIFIED") {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_EVIDENCE_INVALID",
+      reason: "Bootstrap requires INSTITUTIONAL_ROSTER or ADMIN_VERIFIED evidence.",
+    };
+  }
+  if (String(input.reason ?? "").trim().length < 10) {
+    return {
+      ok: false,
+      code: "BOOTSTRAP_REASON_REQUIRED",
+      reason: "Bootstrap requires a documented audit reason of at least 10 characters.",
+    };
+  }
+  return {
+    ok: true,
+    dataClass: "REAL",
+    evidence,
   };
 }
 

@@ -19,7 +19,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
   select target_scope is not null
      and exists (
@@ -35,16 +35,28 @@ returns uuid
 language sql
 stable
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
   select case
-    when coalesce(public.current_app_user_data_class(), 'UNKNOWN') = 'TEST' then (
-      select s.id
-      from public.data_scopes s
-      where s.institution_id = public.current_app_user_institution_id()
-        and s.kind = 'TEST'
-        and s.owner_user_id = auth.uid()
-      limit 1
+    when coalesce(public.current_app_user_data_class(), 'UNKNOWN') = 'TEST' then coalesce(
+      (
+        select s.id
+        from public.data_scopes s
+        where s.institution_id = public.current_app_user_institution_id()
+          and s.kind = 'TEST'
+          and s.owner_user_id = auth.uid()
+        limit 1
+      ),
+      (
+        select s.id
+        from public.data_scopes s
+        join public.data_scope_memberships m on m.scope_id = s.id
+        where s.institution_id = public.current_app_user_institution_id()
+          and s.kind = 'TEST'
+          and m.user_id = auth.uid()
+        order by m.created_at asc
+        limit 1
+      )
     )
     when coalesce(public.current_app_user_data_class(), 'UNKNOWN') = 'REAL' then (
       select s.id
@@ -62,7 +74,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
   select public.current_app_user_is_active()
      and case
@@ -99,7 +111,7 @@ create or replace function public.operational_row_assign_and_guard_scope()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = pg_catalog, public
 as $$
 declare
   v_jwt_role text := coalesce(auth.role(), '');
@@ -107,7 +119,11 @@ declare
   v_default_scope uuid;
 begin
   if v_jwt_role = 'service_role'
-     or (auth.uid() is null and v_jwt_role not in ('authenticated', 'anon')) then
+     or (
+       auth.uid() is null
+       and v_jwt_role not in ('authenticated', 'anon')
+       and session_user in ('postgres', 'supabase_admin')
+     ) then
     if tg_op = 'DELETE' then
       return old;
     end if;
