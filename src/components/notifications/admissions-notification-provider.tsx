@@ -1,0 +1,334 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { RealtimeClient, type RealtimeChannel } from "@supabase/realtime-js";
+import { NOTIFICATIONS_LOGOUT_EVENT } from "@/lib/notifications/client-device";
+import type { NotificationItemV1 } from "@/types/notifications";
+
+export type NotificationRealtimeStatus = "disabled" | "connecting" | "connected" | "fallback";
+
+type NotificationContextValue = {
+  enabled: boolean;
+  webPushEnabled: boolean;
+  vapidPublicKey: string | null;
+  items: NotificationItemV1[];
+  unreadCount: number;
+  loading: boolean;
+  error: string | null;
+  realtimeStatus: NotificationRealtimeStatus;
+  refresh: () => Promise<void>;
+  markRead: (id: string) => Promise<void>;
+  markAllRead: () => Promise<void>;
+};
+
+const AdmissionsNotificationContext = createContext<NotificationContextValue | null>(null);
+
+export function useAdmissionsNotifications() {
+  return useContext(AdmissionsNotificationContext);
+}
+
+const FALLBACK_COOLDOWN_MS = 30_000;
+
+type RealtimeTokenPayload = {
+  ok?: boolean;
+  realtimeUrl?: string;
+  apikey?: string;
+  topic?: string;
+  accessToken?: string;
+  userId?: string;
+  institutionId?: string;
+};
+
+export function AdmissionsNotificationProvider({
+  enabled,
+  webPushEnabled,
+  vapidPublicKey,
+  userId,
+  institutionId,
+  children,
+}: {
+  enabled: boolean;
+  webPushEnabled: boolean;
+  vapidPublicKey: string | null;
+  userId: string;
+  institutionId: string;
+  children: ReactNode;
+}) {
+  const [items, setItems] = useState<NotificationItemV1[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<NotificationRealtimeStatus>(
+    enabled ? "connecting" : "disabled",
+  );
+
+  const activeOwnerRef = useRef(`${institutionId}:${userId}`);
+  const lastFetchAtRef = useRef(0);
+  const fetchingRef = useRef(false);
+
+  const resetLocalState = useCallback(() => {
+    setItems([]);
+    setUnreadCount(0);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!enabled || !userId || !institutionId) return;
+    if (fetchingRef.current) return;
+    fetchingRef.current = true;
+    const ownerSnapshot = `${institutionId}:${userId}`;
+    setLoading((prev) => (items.length === 0 ? true : prev));
+    setError(null);
+    try {
+      const response = await fetch("/api/notifications?limit=15&page=1", {
+        method: "GET",
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (activeOwnerRef.current !== ownerSnapshot) return;
+      if (response.status === 401) {
+        resetLocalState();
+        return;
+      }
+      if (!response.ok) {
+        setError("Could not load notifications.");
+        return;
+      }
+      const data = (await response.json()) as {
+        ok?: boolean;
+        enabled?: boolean;
+        items?: NotificationItemV1[];
+        unreadCount?: number;
+      };
+      if (activeOwnerRef.current !== ownerSnapshot) return;
+      if (data.enabled === false) {
+        resetLocalState();
+        return;
+      }
+      setItems(Array.isArray(data.items) ? data.items : []);
+      setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+      lastFetchAtRef.current = Date.now();
+    } catch {
+      if (activeOwnerRef.current === ownerSnapshot) {
+        setError("Network error while loading notifications.");
+      }
+    } finally {
+      fetchingRef.current = false;
+      setLoading(false);
+    }
+  }, [enabled, institutionId, userId, items.length, resetLocalState]);
+
+  const markRead = useCallback(
+    async (id: string) => {
+      if (!enabled) return;
+      const target = items.find((item) => item.id === id);
+      const wasUnread = Boolean(target && !target.readAt);
+      const nowIso = new Date().toISOString();
+
+      if (wasUnread) {
+        setItems((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, readAt: nowIso } : item)),
+        );
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      }
+
+      try {
+        const res = await fetch(`/api/notifications/${encodeURIComponent(id)}/read`, {
+          method: "POST",
+          credentials: "same-origin",
+        });
+        if (!res.ok && wasUnread) {
+          void refresh();
+        }
+      } catch {
+        if (wasUnread) void refresh();
+      }
+    },
+    [enabled, items, refresh],
+  );
+
+  const markAllRead = useCallback(async () => {
+    if (!enabled) return;
+    const nowIso = new Date().toISOString();
+    setItems((prev) => prev.map((item) => (item.readAt ? item : { ...item, readAt: nowIso })));
+    setUnreadCount(0);
+    try {
+      const res = await fetch("/api/notifications/read-all", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!res.ok) void refresh();
+    } catch {
+      void refresh();
+    }
+  }, [enabled, refresh]);
+
+  // Reset state immediately if authenticated user or institution changes.
+  useEffect(() => {
+    const nextOwner = `${institutionId}:${userId}`;
+    if (activeOwnerRef.current !== nextOwner) {
+      activeOwnerRef.current = nextOwner;
+      resetLocalState();
+    }
+  }, [institutionId, userId, resetLocalState]);
+
+  // Initial load + single private Realtime Broadcast subscription per user session.
+  useEffect(() => {
+    if (!enabled || !userId || !institutionId) {
+      return;
+    }
+
+    let cancelled = false;
+    let client: RealtimeClient | null = null;
+    let channel: RealtimeChannel | null = null;
+
+    const cleanupConnection = () => {
+      if (channel && client) {
+        void client.removeChannel(channel).catch(() => {});
+      }
+      if (client) {
+        client.disconnect();
+      }
+      channel = null;
+      client = null;
+    };
+
+    const fetchTokenConfig = async (): Promise<RealtimeTokenPayload | null> => {
+      try {
+        const res = await fetch("/api/notifications/realtime-token", {
+          method: "GET",
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (!res.ok) return null;
+        const json = (await res.json()) as RealtimeTokenPayload;
+        if (!json.ok || !json.realtimeUrl || !json.apikey || !json.topic || !json.accessToken) {
+          return null;
+        }
+        if (json.userId !== userId || json.institutionId !== institutionId) {
+          resetLocalState();
+          return null;
+        }
+        return json;
+      } catch {
+        return null;
+      }
+    };
+
+    const initTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void refresh();
+
+      void fetchTokenConfig().then((cfg) => {
+        if (cancelled) return;
+        if (!cfg || !cfg.realtimeUrl || !cfg.apikey || !cfg.topic || !cfg.accessToken) {
+          setRealtimeStatus("fallback");
+          return;
+        }
+
+        client = new RealtimeClient(cfg.realtimeUrl, {
+          params: { apikey: cfg.apikey },
+          accessToken: async () => {
+            const next = await fetchTokenConfig();
+            return next?.accessToken ?? null;
+          },
+        });
+        client.setAuth(cfg.accessToken);
+        client.connect();
+
+        channel = client.channel(cfg.topic, { config: { private: true } });
+        channel
+          .on("broadcast", { event: "notification.created" }, () => {
+            if (!cancelled) void refresh();
+          })
+          .on("broadcast", { event: "notification.read" }, () => {
+            if (!cancelled) void refresh();
+          })
+          .subscribe((status) => {
+            if (cancelled) return;
+            if (status === "SUBSCRIBED") {
+              setRealtimeStatus("connected");
+            } else if (
+              status === "CHANNEL_ERROR" ||
+              status === "TIMED_OUT" ||
+              status === "CLOSED"
+            ) {
+              setRealtimeStatus("fallback");
+            }
+          });
+      });
+    }, 0);
+
+    const onVisibility = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      if (Date.now() - lastFetchAtRef.current >= FALLBACK_COOLDOWN_MS) {
+        void refresh();
+      }
+    };
+
+    const onLogoutCleanup = () => {
+      resetLocalState();
+      setRealtimeStatus("disabled");
+      cleanupConnection();
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(NOTIFICATIONS_LOGOUT_EVENT, onLogoutCleanup);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(NOTIFICATIONS_LOGOUT_EVENT, onLogoutCleanup);
+      cleanupConnection();
+    };
+  }, [enabled, institutionId, userId, refresh, resetLocalState]);
+
+  const effectiveRealtimeStatus: NotificationRealtimeStatus =
+    !enabled || !userId || !institutionId ? "disabled" : realtimeStatus;
+
+  const value = useMemo<NotificationContextValue>(
+    () => ({
+      enabled,
+      webPushEnabled,
+      vapidPublicKey,
+      items,
+      unreadCount,
+      loading,
+      error,
+      realtimeStatus: effectiveRealtimeStatus,
+      refresh,
+      markRead,
+      markAllRead,
+    }),
+    [
+      enabled,
+      webPushEnabled,
+      vapidPublicKey,
+      items,
+      unreadCount,
+      loading,
+      error,
+      effectiveRealtimeStatus,
+      refresh,
+      markRead,
+      markAllRead,
+    ],
+  );
+
+  return (
+    <AdmissionsNotificationContext.Provider value={value}>
+      {children}
+    </AdmissionsNotificationContext.Provider>
+  );
+}

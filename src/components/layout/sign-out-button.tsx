@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { logoutAction, signOutAllDevicesAction } from "@/server/auth/actions";
+import { revokeDevicePushBeforeSignOut } from "@/lib/notifications/client-device";
 import { clearPwaStateAfterSignOut } from "@/components/pwa/clear-pwa-state";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ export function SignOutButton({
 
   function signOut() {
     startTransition(async () => {
+      await revokeDevicePushBeforeSignOut();
       // Local scope only — does not revoke other devices.
       await logoutAction({ scope: "local" });
       try {
@@ -47,6 +49,7 @@ export function SignOutButton({
     );
     if (!confirmed) return;
     startTransition(async () => {
+      await revokeDevicePushBeforeSignOut();
       await signOutAllDevicesAction();
       finishHere();
     });

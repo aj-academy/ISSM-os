@@ -6,6 +6,12 @@ import { fireDueReminders, planReminders } from "@/server/services/admissions/co
 import { markStaleImportBatches } from "@/server/services/admissions/communications/import-recovery";
 import { createAdmissionDomainEventOutbox } from "@/server/services/admissions/domain-events";
 import { processImportingBatches } from "@/server/services/admissions/lead-import-chunks";
+import {
+  dispatchNotificationsForAdmissionDomainEvent,
+  notifyAdmissionsOperationalFailure,
+  processFollowupNotificationSweep,
+} from "@/server/services/notifications/admissions-events";
+import { processPendingPushDeliveries } from "@/server/services/notifications/push-dispatcher";
 
 export type DomainEventWorkerSummary = {
   claimed: number;
@@ -31,6 +37,7 @@ export async function processDomainEventBatch(options: {
   const staleImportsMarked = await markStaleImportBatches();
   const reminderPlan = await planReminders();
   const remindersFired = await fireDueReminders({ limit: 50 });
+  await processFollowupNotificationSweep().catch(() => ({ dueNotified: 0, overdueNotified: 0 }));
 
   const outbox = createAdmissionDomainEventOutbox();
   const claimed = await outbox.claim({ limit: options.limit ?? 25 });
@@ -41,6 +48,7 @@ export async function processDomainEventBatch(options: {
 
   for (const event of claimed) {
     try {
+      await dispatchNotificationsForAdmissionDomainEvent(event).catch(() => null);
       const result = await processDomainEvent(event);
       jobsCreated += result.jobsCreated;
       if (result.matchedRules === 0) {
@@ -59,8 +67,21 @@ export async function processDomainEventBatch(options: {
           error instanceof Error ? error.message : "Domain event worker error",
         ),
       });
+      await notifyAdmissionsOperationalFailure({
+        institutionId: event.institution_id,
+        eventType: "SYSTEM_WORKFLOW_FAILURE",
+        sourceEntityType: "ADMISSION_DOMAIN_EVENT",
+        sourceEntityId: event.id,
+        title: "Admissions workflow processing failed",
+        bodyText: `Background workflow event (${event.event_type}) encountered an error and was queued for retry.`,
+        ctaPath: "/admissions/automation/operations",
+        targetType: "AUTOMATION",
+        cooldownKey: `domain-event-fail:${event.event_type}`,
+      }).catch(() => null);
     }
   }
+
+  await processPendingPushDeliveries({ limit: 25 }).catch(() => null);
 
   return {
     claimed: claimed.length,

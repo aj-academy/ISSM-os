@@ -128,6 +128,22 @@ const ROUTE_CHROME: Array<{
     chrome: { pageTitle: "Team", sidebarCurrent: "team" },
   },
   {
+    match: /^\/admissions\/notifications(\/|$)/,
+    chrome: {
+      pageTitle: "Notifications",
+      pageSubtitle: "Admissions alerts and updates",
+      sidebarCurrent: "notifications",
+    },
+  },
+  {
+    match: /^\/admissions\/settings\/notifications(\/|$)/,
+    chrome: {
+      pageTitle: "Notification Settings",
+      pageSubtitle: "Preferences and push devices",
+      sidebarCurrent: "settings",
+    },
+  },
+  {
     match: /^\/admissions\/settings(\/|$)/,
     chrome: { pageTitle: "Settings", sidebarCurrent: "settings" },
   },

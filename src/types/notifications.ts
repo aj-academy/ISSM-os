@@ -11,6 +11,21 @@ export const NOTIFICATION_EVENT_KEYS = [
   "DOCUMENT_VERIFIED",
   "ANNOUNCEMENT_PUBLISHED",
   "ATTENDANCE_WARNING",
+  "NEW_LEAD_RECEIVED",
+  "LEAD_ASSIGNED",
+  "LEAD_REASSIGNED",
+  "FOLLOWUP_DUE",
+  "FOLLOWUP_OVERDUE",
+  "APPLICATION_SUBMITTED",
+  "APPLICATION_STATUS_CHANGED",
+  "INTERVIEW_SCHEDULED",
+  "INTERVIEW_RESCHEDULED",
+  "ASSESSMENT_PENDING",
+  "ADMISSION_STATUS_CHANGED",
+  "EMAIL_DELIVERY_FAILURE",
+  "WHATSAPP_DELIVERY_FAILURE",
+  "WEBSITE_INTEGRATION_FAILURE",
+  "SYSTEM_WORKFLOW_FAILURE",
 ] as const;
 
 export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
@@ -85,3 +100,57 @@ export type DeliveryMonitorSummary = {
   bounced: number;
   createdAt: string;
 };
+
+export type NotificationPriorityV1 = "LOW" | "NORMAL" | "HIGH" | "URGENT";
+
+export type NotificationCategoryV1 =
+  | "ADMISSIONS_LEADS"
+  | "ADMISSIONS_FOLLOWUPS"
+  | "ADMISSIONS_APPLICATIONS"
+  | "ADMISSIONS_INTERVIEWS"
+  | "ADMISSIONS_ASSESSMENTS"
+  | "ADMISSIONS_STATUS"
+  | "OPERATIONS_ALERTS";
+
+export type NotificationItemV1 = NotificationItem & {
+  eventType: string | null;
+  category: string;
+  priority: NotificationPriorityV1;
+  targetType: string | null;
+  targetId: string | null;
+};
+
+export type PaginatedNotificationsResult = {
+  enabled: boolean;
+  items: NotificationItemV1[];
+  unreadCount: number;
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+};
+
+export type NotificationPreferenceRow = {
+  category: NotificationCategoryV1;
+  label: string;
+  mandatoryInApp: boolean;
+  inAppEnabled: boolean;
+  pushEnabled: boolean;
+  nonCriticalEnabled: boolean;
+};
+
+export type PushDeviceItem = {
+  id: string;
+  deviceId: string;
+  deviceLabel: string;
+  platform: "DESKTOP_WEB" | "ANDROID_WEB" | "IOS_PWA" | "WEB" | "OTHER";
+  userAgentSummary: string | null;
+  enabled: boolean;
+  failureCount: number;
+  lastErrorCode: string | null;
+  createdAt: string;
+  lastSeenAt: string;
+  disabledAt: string | null;
+  disabledReason: string | null;
+};
+

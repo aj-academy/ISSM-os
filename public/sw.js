@@ -208,3 +208,89 @@ self.addEventListener("fetch", (event) => {
   if (!isRuntimeCacheablePath(url.pathname)) return;
   event.respondWith(networkFirstStatic(request));
 });
+
+function sanitizeNotificationTargetUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return "/admissions/notifications";
+  if (!rawUrl.startsWith("/") || rawUrl.startsWith("//") || rawUrl.indexOf("\\") !== -1) {
+    return "/admissions/notifications";
+  }
+  return rawUrl;
+}
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    if (event.data) {
+      payload = event.data.json() || {};
+    }
+  } catch {
+    payload = {};
+  }
+
+  const title =
+    typeof payload.title === "string" && payload.title.trim().length > 0
+      ? payload.title.trim().slice(0, 80)
+      : "ISSM Notification";
+  const body =
+    typeof payload.body === "string" && payload.body.trim().length > 0
+      ? payload.body.trim().slice(0, 160)
+      : "You have a new update in ISSM.";
+  const tag =
+    typeof payload.tag === "string" && payload.tag.trim().length > 0
+      ? payload.tag.trim().slice(0, 64)
+      : "issm-notification";
+  const targetUrl = sanitizeNotificationTargetUrl(payload.url);
+
+  event.waitUntil(
+    (async () => {
+      // Avoid duplicate visible OS push popups when an ISSM tab is already active and focused.
+      const windowClients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const hasFocusedClient = windowClients.some(
+        (client) => client && client.focused === true && client.visibilityState === "visible",
+      );
+      if (hasFocusedClient) {
+        return;
+      }
+      await self.registration.showNotification(title, {
+        body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag,
+        renotify: false,
+        data: { url: targetUrl },
+      });
+    })(),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const rawUrl = event.notification && event.notification.data ? event.notification.data.url : null;
+  const targetUrl = sanitizeNotificationTargetUrl(rawUrl);
+  const fullTargetUrl = absoluteUrl(targetUrl);
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if (client && typeof client.focus === "function") {
+          await client.focus();
+          if (typeof client.navigate === "function") {
+            await client.navigate(fullTargetUrl).catch(() => {});
+          }
+          return;
+        }
+      }
+      if (typeof self.clients.openWindow === "function") {
+        await self.clients.openWindow(fullTargetUrl);
+      }
+    })(),
+  );
+});
+

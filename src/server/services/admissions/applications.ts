@@ -1153,6 +1153,10 @@ export async function submitApplication(input: unknown, clientInstitutionId: str
       module: "ADMISSIONS",
     },
   );
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, submitted.id),
+  );
   return submitted;
 }
 

@@ -692,6 +692,28 @@ async function maybeAlertTerminalCommunicationFailure(
   } catch {
     // Never fail the worker because an alert failed; never recurse.
   }
+
+  try {
+    const { notifyAdmissionsOperationalFailure } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+    const isWhatsApp = job.channel === "WHATSAPP";
+    await notifyAdmissionsOperationalFailure({
+      institutionId: job.institution_id,
+      eventType: isWhatsApp ? "WHATSAPP_DELIVERY_FAILURE" : "EMAIL_DELIVERY_FAILURE",
+      sourceEntityType: "ADMISSION_COMMUNICATION_JOB",
+      sourceEntityId: job.id,
+      title: isWhatsApp ? "WhatsApp delivery failed" : "Email delivery failed",
+      bodyText: isWhatsApp
+        ? "An outbound WhatsApp message failed permanently. Open WhatsApp Ops to review."
+        : "An outbound admissions email failed permanently. Open Email Center to review.",
+      ctaPath: isWhatsApp ? "/admissions/automation/whatsapp-ops" : "/admissions/email-center",
+      targetType: isWhatsApp ? "WHATSAPP_OPS" : "EMAIL_CENTER",
+      cooldownKey: `${isWhatsApp ? "wa" : "email"}-fail:${job.institution_id}`,
+    });
+  } catch {
+    // Never fail the worker because a notification failed.
+  }
 }
 
 async function failPermanently(

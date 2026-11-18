@@ -27,6 +27,7 @@ const forbiddenNames = [
   "ISSM_BACKUP_DATABASE_URL",
   "ISSM_BACKUP_S3_SECRET_ACCESS_KEY",
   "ISSM_BACKUP_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON",
+  "VAPID_PRIVATE_KEY",
 ];
 const forbiddenValues = [
   process.env.SUPABASE_SECRET_KEY,
@@ -42,6 +43,7 @@ const forbiddenValues = [
   process.env.ISSM_BACKUP_DATABASE_URL,
   process.env.ISSM_BACKUP_S3_SECRET_ACCESS_KEY,
   process.env.ISSM_BACKUP_GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON,
+  process.env.VAPID_PRIVATE_KEY,
 ].filter((value) => typeof value === "string" && value.length > 8);
 
 function walk(dir) {

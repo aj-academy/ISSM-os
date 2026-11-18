@@ -577,6 +577,40 @@ export async function processAdmissionLeadIntake(
   } catch {
     logger.warn("Vendor acknowledgement queue skipped after intake");
   }
+  if (result.result === "CREATED" && result.leadId) {
+    try {
+      const { flushNotificationsForAggregateBestEffort } = await import(
+        "@/server/services/notifications/admissions-events"
+      );
+      await flushNotificationsForAggregateBestEffort(payload.institutionId, result.leadId);
+    } catch {
+      // Never block or roll back intake receipts.
+    }
+  }
+  if (
+    result.result === "AUTH_ERROR" ||
+    result.result === "PROVIDER_ERROR" ||
+    result.result === "PERMANENT_FAILURE"
+  ) {
+    try {
+      const { notifyAdmissionsOperationalFailure } = await import(
+        "@/server/services/notifications/admissions-events"
+      );
+      await notifyAdmissionsOperationalFailure({
+        institutionId: payload.institutionId,
+        eventType: "WEBSITE_INTEGRATION_FAILURE",
+        sourceEntityType: "ADMISSION_INTEGRATION_INTAKE",
+        sourceEntityId: result.intakeEventId ?? payload.integrationId ?? payload.institutionId,
+        title: "Lead integration delivery failure",
+        bodyText: `An inbound lead integration (${payload.provider}) reported ${result.result.toLowerCase().replace(/_/g, " ")}.`,
+        ctaPath: "/admissions/integrations/history",
+        targetType: "INTEGRATIONS",
+        cooldownKey: `intake-fail:${payload.provider}:${payload.integrationId ?? "default"}`,
+      });
+    } catch {
+      // Never block or roll back intake receipts because notifications failed.
+    }
+  }
   return result;
 }
 

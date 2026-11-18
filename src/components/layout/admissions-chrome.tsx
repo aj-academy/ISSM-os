@@ -12,6 +12,8 @@ import {
 import { usePathname } from "next/navigation";
 import { IssmAppShell } from "@/components/layout/issm-app-shell";
 import { AdmissionsMobileNavigation } from "@/components/admissions/nav";
+import { AdmissionsNotificationBell } from "@/components/notifications/admissions-notification-bell";
+import { AdmissionsNotificationProvider } from "@/components/notifications/admissions-notification-provider";
 import {
   deriveAdmissionsChrome,
   type AdmissionsChromeState,
@@ -69,6 +71,7 @@ export function AdmissionsAppFrame({
   institutionLabel,
   institutionShortName,
   campusView = null,
+  notificationConfig,
   children,
 }: {
   userName: string;
@@ -79,6 +82,13 @@ export function AdmissionsAppFrame({
   institutionShortName?: string | null;
   /** Loaded by the server layout. This frame is a client component and only forwards it. */
   campusView?: CampusView | null;
+  notificationConfig?: {
+    enabled: boolean;
+    webPushEnabled: boolean;
+    vapidPublicKey: string | null;
+    userId: string;
+    institutionId: string;
+  };
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/admissions/dashboard";
@@ -103,41 +113,52 @@ export function AdmissionsAppFrame({
     return <>{children}</>;
   }
 
+  const notificationsEnabled = Boolean(notificationConfig?.enabled);
+
   return (
     <AdmissionsChromeContext.Provider value={contextValue}>
-      <div className="issm-adm-frame-with-mobile-nav">
-        <IssmAppShell
-          module="ADMISSIONS"
-          pageTitle={chrome.pageTitle}
-          pageSubtitle={chrome.pageSubtitle}
-          userName={userName}
-          roleLabel={roleLabel}
-          sidebarLinks={sidebarLinks}
-          sidebarCurrent={chrome.sidebarCurrent}
-          modules={modules}
-          suppressPageTitle
-          institutionLabel={institutionLabel}
-          institutionShortName={institutionShortName}
-          campusView={campusView}
-        >
-          {children}
-        </IssmAppShell>
-        {/*
-          Integration cutover: mobile bottom nav + More drawer is the only Admissions
-          mobile navigation. Shell hamburger/drawer is suppressed via CSS under this frame.
-          Desktop AdmissionsSidebar is embedded inside IssmAppShell.
-        */}
-        <Suspense fallback={null}>
-          <AdmissionsMobileNavigation
-            links={sidebarLinks}
-            current={chrome.sidebarCurrent}
+      <AdmissionsNotificationProvider
+        enabled={notificationsEnabled}
+        webPushEnabled={Boolean(notificationConfig?.webPushEnabled)}
+        vapidPublicKey={notificationConfig?.vapidPublicKey ?? null}
+        userId={notificationConfig?.userId ?? ""}
+        institutionId={notificationConfig?.institutionId ?? ""}
+      >
+        <div className="issm-adm-frame-with-mobile-nav">
+          <IssmAppShell
+            module="ADMISSIONS"
+            pageTitle={chrome.pageTitle}
+            pageSubtitle={chrome.pageSubtitle}
             userName={userName}
             roleLabel={roleLabel}
+            sidebarLinks={sidebarLinks}
+            sidebarCurrent={chrome.sidebarCurrent}
+            modules={modules}
+            headerExtras={notificationsEnabled ? <AdmissionsNotificationBell /> : undefined}
+            suppressPageTitle
             institutionLabel={institutionLabel}
             institutionShortName={institutionShortName}
-          />
-        </Suspense>
-      </div>
+            campusView={campusView}
+          >
+            {children}
+          </IssmAppShell>
+          {/*
+            Integration cutover: mobile bottom nav + More drawer is the only Admissions
+            mobile navigation. Shell hamburger/drawer is suppressed via CSS under this frame.
+            Desktop AdmissionsSidebar is embedded inside IssmAppShell.
+          */}
+          <Suspense fallback={null}>
+            <AdmissionsMobileNavigation
+              links={sidebarLinks}
+              current={chrome.sidebarCurrent}
+              userName={userName}
+              roleLabel={roleLabel}
+              institutionLabel={institutionLabel}
+              institutionShortName={institutionShortName}
+            />
+          </Suspense>
+        </div>
+      </AdmissionsNotificationProvider>
     </AdmissionsChromeContext.Provider>
   );
 }

@@ -1,0 +1,597 @@
+import "server-only";
+
+import { createHash } from "node:crypto";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
+import {
+  MANDATORY_IN_APP_CATEGORIES,
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_CATEGORY_LABELS,
+  isNotificationsEnabled,
+  isSafeRelativeAppPath,
+  isWebPushEnabled,
+  sanitizeNotificationText,
+  type NotificationCategory,
+  type NotificationPriority,
+} from "@/lib/notifications/v1-config";
+import { requireAdmissionsUser } from "@/server/authz/admissions";
+import { requireActiveUser } from "@/server/authz/require-user";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { broadcastUserRealtimeSignal } from "@/server/services/notifications/service";
+import { isValidPushEndpointUrl } from "@/server/services/notifications/web-push-crypto";
+import type {
+  NotificationCategoryV1,
+  NotificationItemV1,
+  NotificationPreferenceRow,
+  PaginatedNotificationsResult,
+  PushDeviceItem,
+} from "@/types/notifications";
+
+const SAFE_DEVICE_ID_RE = /^[a-zA-Z0-9._:-]{8,128}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function decodeBase64UrlLength(raw: string): number {
+  const normalized = raw.trim().replace(/-/g, "+").replace(/_/g, "/");
+  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+  return Buffer.from(normalized + pad, "base64").length;
+}
+
+export async function listOwnNotificationsPaginated(options: {
+  filter?: "all" | "unread";
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<PaginatedNotificationsResult> {
+  const pageSize = Math.min(Math.max(options.pageSize ?? 20, 1), 50);
+  const page = Math.max(options.page ?? 1, 1);
+
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return {
+      enabled: false,
+      items: [],
+      unreadCount: 0,
+      total: 0,
+      page,
+      pageSize,
+      hasMore: false,
+    };
+  }
+
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  let listQuery = supabase
+    .from("notifications")
+    .select(
+      "id, title, body_text, cta_path, importance, event_type, category, priority, target_type, target_id, read_at, created_at",
+      { count: "exact" },
+    )
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, to);
+
+  if (options.filter === "unread") {
+    listQuery = listQuery.is("read_at", null);
+  }
+
+  const [listRes, unreadRes] = await Promise.all([
+    listQuery,
+    supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", session.user.id)
+      .eq("institution_id", session.user.institution_id)
+      .is("read_at", null),
+  ]);
+
+  if (listRes.error || unreadRes.error) {
+    logger.error("Failed to list own notifications", {
+      code: listRes.error?.code ?? unreadRes.error?.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const total = listRes.count ?? 0;
+  const items: NotificationItemV1[] = (listRes.data ?? []).map((row) => ({
+    id: String(row.id),
+    title: String(row.title),
+    bodyText: String(row.body_text),
+    ctaPath: isSafeRelativeAppPath(row.cta_path) ? row.cta_path : null,
+    importance: row.importance === "IMPORTANT" ? "IMPORTANT" : "NORMAL",
+    eventType: row.event_type ? String(row.event_type) : null,
+    category: row.category ? String(row.category) : "GENERAL",
+    priority: (row.priority as NotificationPriority) ?? "NORMAL",
+    targetType: row.target_type ? String(row.target_type) : null,
+    targetId: row.target_id ? String(row.target_id) : null,
+    readAt: row.read_at ? String(row.read_at) : null,
+    createdAt: String(row.created_at),
+  }));
+
+  return {
+    enabled: true,
+    items,
+    unreadCount: unreadRes.count ?? 0,
+    total,
+    page,
+    pageSize,
+    hasMore: from + items.length < total,
+  };
+}
+
+export async function markOwnNotificationReadV1(id: string): Promise<boolean> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return false;
+  }
+  if (!UUID_RE.test(id)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid notification identifier.");
+  }
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .is("read_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (data) {
+    void broadcastUserRealtimeSignal(createServiceRoleClient(), {
+      institutionId: session.user.institution_id,
+      userId: session.user.id,
+      event: "notification.read",
+      payload: { id },
+    });
+  }
+  return Boolean(data);
+}
+
+export async function markAllOwnNotificationsReadV1(): Promise<void> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return;
+  }
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .is("read_at", null);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  void broadcastUserRealtimeSignal(createServiceRoleClient(), {
+    institutionId: session.user.institution_id,
+    userId: session.user.id,
+    event: "notification.read",
+    payload: { all: true },
+  });
+}
+
+/**
+ * Re-validates the recipient's current authorization against the live target
+ * record before navigating from an older notification or push click.
+ */
+export async function resolveAuthorizedNotificationTarget(notificationId: string): Promise<{
+  allowed: boolean;
+  targetPath: string;
+}> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return { allowed: false, targetPath: "/admissions/dashboard" };
+  }
+  if (!UUID_RE.test(notificationId)) {
+    return { allowed: false, targetPath: "/admissions/notifications?notice=unavailable" };
+  }
+
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: notif, error } = await supabase
+    .from("notifications")
+    .select("id, cta_path, target_type, target_id, read_at")
+    .eq("id", notificationId)
+    .eq("user_id", ctx.session.user.id)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+
+  if (error || !notif) {
+    return { allowed: false, targetPath: "/admissions/notifications?notice=unavailable" };
+  }
+
+  if (!notif.read_at) {
+    await markOwnNotificationReadV1(notificationId).catch(() => false);
+  }
+
+  const fallback = "/admissions/notifications?notice=access-changed";
+  const targetType = notif.target_type ? String(notif.target_type) : null;
+  const targetId = notif.target_id ? String(notif.target_id) : null;
+
+  if (targetType === "ADMISSION_LEAD" && targetId) {
+    const { data: lead } = await supabase
+      .from("admission_leads")
+      .select("id, assigned_to_user_id, deleted_at")
+      .eq("id", targetId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (!lead) return { allowed: false, targetPath: fallback };
+    // Counsellors must not open leads reassigned away from them via stale notification links.
+    if (
+      ctx.admissionsRole === "COUNSELLOR" &&
+      String(lead.assigned_to_user_id ?? "") !== ctx.session.user.id
+    ) {
+      return { allowed: false, targetPath: fallback };
+    }
+  } else if (targetType === "ADMISSION_APPLICATION" && targetId) {
+    const { data: app } = await supabase
+      .from("admission_applications")
+      .select("id")
+      .eq("id", targetId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .maybeSingle();
+    if (!app) return { allowed: false, targetPath: fallback };
+
+    if (ctx.admissionsRole === "COUNSELLOR") {
+      const { data: linkedLead } = await supabase
+        .from("admission_leads")
+        .select("assigned_to_user_id")
+        .eq("institution_id", ctx.session.user.institution_id)
+        .eq("converted_application_id", targetId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (linkedLead && String(linkedLead.assigned_to_user_id ?? "") !== ctx.session.user.id) {
+        return { allowed: false, targetPath: fallback };
+      }
+    }
+  } else if (targetType === "ADMISSION_INTERVIEW" && targetId) {
+    const { data: interview } = await supabase
+      .from("admission_interviews")
+      .select("id")
+      .eq("id", targetId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .maybeSingle();
+    if (!interview) return { allowed: false, targetPath: fallback };
+  } else if (
+    targetType === "EMAIL_CENTER" ||
+    targetType === "WHATSAPP_OPS" ||
+    targetType === "INTEGRATIONS" ||
+    targetType === "AUTOMATION"
+  ) {
+    if (!ctx.canManageLeadOps && !ctx.canManageSetup && !ctx.canManageTeam) {
+      return { allowed: false, targetPath: fallback };
+    }
+  }
+
+  const safePath = isSafeRelativeAppPath(notif.cta_path)
+    ? notif.cta_path
+    : "/admissions/notifications";
+  return { allowed: true, targetPath: safePath };
+}
+
+export async function listOwnNotificationPreferences(): Promise<NotificationPreferenceRow[]> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return [];
+  }
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("notification_preferences")
+    .select("category, in_app_enabled, push_enabled, non_critical_enabled")
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const byCategory = new Map<
+    string,
+    { inApp: boolean; push: boolean; nonCritical: boolean }
+  >();
+  for (const row of data ?? []) {
+    byCategory.set(String(row.category), {
+      inApp: row.in_app_enabled !== false,
+      push: row.push_enabled !== false,
+      nonCritical: row.non_critical_enabled !== false,
+    });
+  }
+
+  return NOTIFICATION_CATEGORIES.map((category) => {
+    const stored = byCategory.get(category);
+    const mandatoryInApp = MANDATORY_IN_APP_CATEGORIES.has(category);
+    return {
+      category: category as NotificationCategoryV1,
+      label: NOTIFICATION_CATEGORY_LABELS[category],
+      mandatoryInApp,
+      inAppEnabled: mandatoryInApp ? true : (stored?.inApp ?? true),
+      pushEnabled: stored?.push ?? true,
+      nonCriticalEnabled: stored?.nonCritical ?? true,
+    };
+  });
+}
+
+export async function upsertOwnNotificationPreferences(
+  updates: Array<{
+    category: NotificationCategory;
+    inAppEnabled: boolean;
+    pushEnabled: boolean;
+    nonCriticalEnabled: boolean;
+  }>,
+): Promise<NotificationPreferenceRow[]> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    throw new AppError("FORBIDDEN", "Notifications are currently disabled.");
+  }
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+
+  const validSet = new Set<string>(NOTIFICATION_CATEGORIES);
+  const rows = updates
+    .filter((item) => validSet.has(item.category))
+    .map((item) => ({
+      institution_id: session.user.institution_id,
+      user_id: session.user.id,
+      category: item.category,
+      in_app_enabled: MANDATORY_IN_APP_CATEGORIES.has(item.category)
+        ? true
+        : Boolean(item.inAppEnabled),
+      push_enabled: Boolean(item.pushEnabled),
+      non_critical_enabled: Boolean(item.nonCriticalEnabled),
+    }));
+
+  if (rows.length > 0) {
+    const { error } = await supabase
+      .from("notification_preferences")
+      .upsert(rows, { onConflict: "institution_id,user_id,category" });
+    if (error) {
+      logger.error("Failed to save notification preferences", { code: error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+  }
+
+  return listOwnNotificationPreferences();
+}
+
+export async function listOwnPushDevices(): Promise<PushDeviceItem[]> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return [];
+  }
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("push_subscriptions")
+    .select(
+      "id, device_id, device_label, platform, user_agent_summary, enabled, failure_count, last_error_code, created_at, last_seen_at, disabled_at, disabled_reason",
+    )
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .order("last_seen_at", { ascending: false });
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    deviceId: String(row.device_id),
+    deviceLabel: String(row.device_label),
+    platform: (row.platform as PushDeviceItem["platform"]) ?? "WEB",
+    userAgentSummary: row.user_agent_summary ? String(row.user_agent_summary) : null,
+    enabled: Boolean(row.enabled),
+    failureCount: Number(row.failure_count ?? 0),
+    lastErrorCode: row.last_error_code ? String(row.last_error_code) : null,
+    createdAt: String(row.created_at),
+    lastSeenAt: String(row.last_seen_at),
+    disabledAt: row.disabled_at ? String(row.disabled_at) : null,
+    disabledReason: row.disabled_reason ? String(row.disabled_reason) : null,
+  }));
+}
+
+export async function registerOwnPushSubscription(input: {
+  deviceId: string;
+  deviceLabel: string;
+  platform: "DESKTOP_WEB" | "ANDROID_WEB" | "IOS_PWA" | "WEB" | "OTHER";
+  userAgentSummary?: string | null;
+  endpoint: string;
+  p256dh: string;
+  authSecret: string;
+}): Promise<PushDeviceItem> {
+  if (!isWebPushEnabled() || !isPublicSupabaseConfigured()) {
+    throw new AppError("FORBIDDEN", "Web push notifications are currently disabled.");
+  }
+  const session = await requireActiveUser();
+
+  const deviceId = input.deviceId.trim();
+  if (!SAFE_DEVICE_ID_RE.test(deviceId)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid device identifier.");
+  }
+  if (!isValidPushEndpointUrl(input.endpoint)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid push endpoint URL.");
+  }
+  if (decodeBase64UrlLength(input.p256dh) !== 65 || decodeBase64UrlLength(input.authSecret) !== 16) {
+    throw new AppError("VALIDATION_ERROR", "Invalid Web Push subscription keys.");
+  }
+
+  const endpointHash = createHash("sha256").update(input.endpoint).digest("hex");
+  const deviceLabel = sanitizeNotificationText(input.deviceLabel || "Browser", 60);
+  const userAgentSummary = input.userAgentSummary
+    ? sanitizeNotificationText(input.userAgentSummary, 140)
+    : null;
+  const nowIso = new Date().toISOString();
+
+  // Server-only client prevents any cross-user endpoint collision on shared browsers:
+  // remove stale ownership of this exact browser endpoint before binding to current user.
+  const service = createServiceRoleClient();
+  await service
+    .from("push_subscriptions")
+    .delete()
+    .eq("endpoint_hash", endpointHash)
+    .neq("user_id", session.user.id);
+
+  const { data, error } = await service
+    .from("push_subscriptions")
+    .upsert(
+      {
+        institution_id: session.user.institution_id,
+        user_id: session.user.id,
+        device_id: deviceId,
+        device_label: deviceLabel,
+        platform: input.platform,
+        user_agent_summary: userAgentSummary,
+        endpoint: input.endpoint,
+        endpoint_hash: endpointHash,
+        p256dh: input.p256dh.trim(),
+        auth_secret: input.authSecret.trim(),
+        enabled: true,
+        failure_count: 0,
+        last_error_code: null,
+        last_seen_at: nowIso,
+        disabled_at: null,
+        disabled_reason: null,
+      },
+      { onConflict: "user_id,device_id" },
+    )
+    .select(
+      "id, device_id, device_label, platform, user_agent_summary, enabled, failure_count, last_error_code, created_at, last_seen_at, disabled_at, disabled_reason",
+    )
+    .single();
+
+  if (error || !data) {
+    logger.error("Push subscription upsert failed", { code: error?.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  return {
+    id: String(data.id),
+    deviceId: String(data.device_id),
+    deviceLabel: String(data.device_label),
+    platform: (data.platform as PushDeviceItem["platform"]) ?? "WEB",
+    userAgentSummary: data.user_agent_summary ? String(data.user_agent_summary) : null,
+    enabled: Boolean(data.enabled),
+    failureCount: Number(data.failure_count ?? 0),
+    lastErrorCode: data.last_error_code ? String(data.last_error_code) : null,
+    createdAt: String(data.created_at),
+    lastSeenAt: String(data.last_seen_at),
+    disabledAt: data.disabled_at ? String(data.disabled_at) : null,
+    disabledReason: data.disabled_reason ? String(data.disabled_reason) : null,
+  };
+}
+
+export async function toggleOwnPushDevice(input: {
+  deviceId: string;
+  enabled: boolean;
+}): Promise<void> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    throw new AppError("FORBIDDEN", "Notifications are currently disabled.");
+  }
+  const session = await requireActiveUser();
+  const deviceId = input.deviceId.trim();
+  if (!SAFE_DEVICE_ID_RE.test(deviceId)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid device identifier.");
+  }
+  const service = createServiceRoleClient();
+  const nowIso = new Date().toISOString();
+  const { error } = await service
+    .from("push_subscriptions")
+    .update(
+      input.enabled
+        ? {
+            enabled: true,
+            disabled_at: null,
+            disabled_reason: null,
+            last_seen_at: nowIso,
+          }
+        : {
+            enabled: false,
+            disabled_at: nowIso,
+            disabled_reason: "USER_DISABLED",
+          },
+    )
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("device_id", deviceId);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+export async function deleteOwnPushDevice(deviceId: string): Promise<void> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return;
+  }
+  const session = await requireActiveUser();
+  const trimmed = deviceId.trim();
+  if (!SAFE_DEVICE_ID_RE.test(trimmed)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid device identifier.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { error } = await supabase
+    .from("push_subscriptions")
+    .delete()
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("device_id", trimmed);
+
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+}
+
+export async function revokePushDeviceOnLogout(deviceId: string | null | undefined): Promise<void> {
+  if (!isPublicSupabaseConfigured() || !deviceId) return;
+  const trimmed = deviceId.trim();
+  if (!SAFE_DEVICE_ID_RE.test(trimmed)) return;
+
+  try {
+    const session = await requireActiveUser();
+    const service = createServiceRoleClient();
+    await service
+      .from("push_subscriptions")
+      .update({
+        enabled: false,
+        disabled_at: new Date().toISOString(),
+        disabled_reason: "LOGOUT",
+      })
+      .eq("user_id", session.user.id)
+      .eq("institution_id", session.user.institution_id)
+      .eq("device_id", trimmed);
+  } catch {
+    // Session may already be expired; logout continues cleanly.
+  }
+}
+
+export async function revokeAllPushDevicesForUser(
+  userId: string,
+  institutionId: string,
+): Promise<void> {
+  if (!isPublicSupabaseConfigured() || !UUID_RE.test(userId) || !UUID_RE.test(institutionId)) {
+    return;
+  }
+  try {
+    const service = createServiceRoleClient();
+    await service
+      .from("push_subscriptions")
+      .update({
+        enabled: false,
+        disabled_at: new Date().toISOString(),
+        disabled_reason: "LOGOUT_ALL",
+      })
+      .eq("user_id", userId)
+      .eq("institution_id", institutionId)
+      .is("disabled_at", null);
+  } catch {
+    // Best-effort revocation during global sign-out.
+  }
+}
