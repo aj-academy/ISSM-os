@@ -18,8 +18,9 @@ try {
 }
 const API = `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/migrations`;
 
-function loadLocalEnv() {
-  const file = path.resolve(".env.local");
+const PRODUCTION_REF = "ulfpefapjpglqrqbmgxp";
+
+function parseEnvFile(file) {
   const map = {};
   if (!existsSync(file)) return map;
   for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
@@ -30,13 +31,43 @@ function loadLocalEnv() {
   return map;
 }
 
+function isProductionLinkedEnv(map) {
+  return [
+    map.NEXT_PUBLIC_SUPABASE_URL,
+    map.SUPABASE_URL,
+    map.DATABASE_URL,
+    map.SUPABASE_DB_URL,
+    map.ISSM_QA_DATABASE_URL,
+  ].some((value) => String(value ?? "").toLowerCase().includes(PRODUCTION_REF));
+}
+
+function loadLocalEnv(targetRef) {
+  const qaFile = path.resolve(".env.storage-qa.local");
+  const localFile = path.resolve(".env.local");
+  if (targetRef !== PRODUCTION_REF) {
+    if (existsSync(qaFile)) {
+      const qaMap = parseEnvFile(qaFile);
+      if (isProductionLinkedEnv(qaMap)) {
+        throw new Error("refused: QA env file references production project");
+      }
+      return qaMap;
+    }
+    const localMap = parseEnvFile(localFile);
+    if (isProductionLinkedEnv(localMap)) {
+      return {};
+    }
+    return localMap;
+  }
+  return parseEnvFile(localFile);
+}
+
 function redact(text) {
   return String(text ?? "")
     .replace(/sbp_[A-Za-z0-9]+/g, "[REDACTED]")
     .replace(/sb_secret_[A-Za-z0-9_]+/g, "[REDACTED]");
 }
 
-const env = loadLocalEnv();
+const env = loadLocalEnv(PROJECT_REF);
 const token = process.env.SUPABASE_ACCESS_TOKEN || env.SUPABASE_ACCESS_TOKEN || "";
 if (!token.startsWith("sbp_")) {
   console.error("status=MISSING_PAT");

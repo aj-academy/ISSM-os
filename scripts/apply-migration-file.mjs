@@ -11,16 +11,46 @@ import { resolveSqlTarget } from "./lib/sql-writer-guard.mjs";
 
 const ROOT = process.cwd();
 const ENV_FILE = path.join(ROOT, ".env.local");
+const QA_ENV_FILE = path.join(ROOT, ".env.storage-qa.local");
+const PRODUCTION_REF = "ulfpefapjpglqrqbmgxp";
 
-function loadEnv() {
+function parseEnvFile(file) {
   const map = {};
-  if (!existsSync(ENV_FILE)) return map;
-  for (const line of readFileSync(ENV_FILE, "utf8").split(/\r?\n/)) {
+  if (!existsSync(file)) return map;
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
     if (!line || line.trim().startsWith("#") || !line.includes("=")) continue;
     const i = line.indexOf("=");
     map[line.slice(0, i).trim()] = line.slice(i + 1).replace(/^['"]|['"]$/g, "");
   }
   return map;
+}
+
+function isProductionLinkedEnv(map) {
+  return [
+    map.NEXT_PUBLIC_SUPABASE_URL,
+    map.SUPABASE_URL,
+    map.DATABASE_URL,
+    map.SUPABASE_DB_URL,
+    map.ISSM_QA_DATABASE_URL,
+  ].some((value) => String(value ?? "").toLowerCase().includes(PRODUCTION_REF));
+}
+
+function loadEnv(targetRef) {
+  if (targetRef !== PRODUCTION_REF) {
+    if (existsSync(QA_ENV_FILE)) {
+      const qaMap = parseEnvFile(QA_ENV_FILE);
+      if (isProductionLinkedEnv(qaMap)) {
+        throw new Error("refused: QA env file references production project");
+      }
+      return qaMap;
+    }
+    const localMap = parseEnvFile(ENV_FILE);
+    if (isProductionLinkedEnv(localMap)) {
+      return {};
+    }
+    return localMap;
+  }
+  return parseEnvFile(ENV_FILE);
 }
 
 function redact(text) {
@@ -56,7 +86,7 @@ try {
   process.exit(1);
 }
 
-const env = loadEnv();
+const env = loadEnv(PROJECT_REF);
 for (const [k, v] of Object.entries(env)) {
   if (process.env[k] === undefined) process.env[k] = v;
 }
