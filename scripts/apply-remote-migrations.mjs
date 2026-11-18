@@ -45,7 +45,7 @@ function loadLocalEnv(targetRef) {
   const qaFile = path.resolve(".env.storage-qa.local");
   const localFile = path.resolve(".env.local");
   if (targetRef !== PRODUCTION_REF) {
-    if (existsSync(qaFile)) {
+    if (process.env.ISSM_SKIP_QA_ENV_FILE !== "1" && existsSync(qaFile)) {
       const qaMap = parseEnvFile(qaFile);
       if (isProductionLinkedEnv(qaMap)) {
         throw new Error("refused: QA env file references production project");

@@ -206,11 +206,19 @@ test("read-only production diagnostics stay available after exact confirmation",
 
 test("QA operations do not load credentials from a production-linked .env.local", () => {
   assertRefused(
-    run("scripts/apply-migration-file.mjs", confirmed(QA_PROJECT_REF), ["supabase/migrations/" + MIGRATION]),
+    run(
+      "scripts/apply-migration-file.mjs",
+      confirmed(QA_PROJECT_REF, { ISSM_SKIP_QA_ENV_FILE: "1" }),
+      ["supabase/migrations/" + MIGRATION],
+    ),
     /SUPABASE_ACCESS_TOKEN missing/,
   );
   assertRefused(
-    run("scripts/apply-remote-migrations.mjs", confirmed(QA_PROJECT_REF), ["list"]),
+    run(
+      "scripts/apply-remote-migrations.mjs",
+      confirmed(QA_PROJECT_REF, { ISSM_SKIP_QA_ENV_FILE: "1" }),
+      ["list"],
+    ),
     /status=MISSING_PAT/,
   );
 });

@@ -37,7 +37,7 @@ function isProductionLinkedEnv(map) {
 
 function loadEnv(targetRef) {
   if (targetRef !== PRODUCTION_REF) {
-    if (existsSync(QA_ENV_FILE)) {
+    if (process.env.ISSM_SKIP_QA_ENV_FILE !== "1" && existsSync(QA_ENV_FILE)) {
       const qaMap = parseEnvFile(QA_ENV_FILE);
       if (isProductionLinkedEnv(qaMap)) {
         throw new Error("refused: QA env file references production project");
@@ -98,7 +98,7 @@ if (!pat) {
 }
 
 const query = readFileSync(abs, "utf8");
-const name = path.basename(abs, ".sql").replace(/^\d+_/, "").slice(0, 80);
+const name = path.basename(abs, ".sql").slice(0, 120);
 
 console.log(`Applying migration name=${name} bytes=${query.length}`);
 
