@@ -49,7 +49,7 @@ describe("scoped record access", () => {
     ).toBe(true);
   });
 
-  it("lets REAL actors read unclassified rows and stops TEST actors from writing them", () => {
+  it("lets REAL and UNKNOWN actors read unclassified rows and stops TEST actors from writing them", () => {
     expect(
       canReadScopedRecord({
         actorKind: "REAL",
@@ -58,6 +58,30 @@ describe("scoped record access", () => {
         recordKind: null,
       }),
     ).toBe(true);
+    expect(
+      canReadScopedRecord({
+        actorKind: "UNKNOWN",
+        actorScopeIds: [],
+        recordScopeId: null,
+        recordKind: null,
+      }),
+    ).toBe(true);
+    expect(
+      canReadScopedRecord({
+        actorKind: "UNKNOWN",
+        actorScopeIds: [],
+        recordScopeId: REAL,
+        recordKind: "REAL",
+      }),
+    ).toBe(true);
+    expect(
+      canReadScopedRecord({
+        actorKind: "UNKNOWN",
+        actorScopeIds: [],
+        recordScopeId: TEST_A,
+        recordKind: "TEST",
+      }),
+    ).toBe(false);
     expect(
       canWriteScopedRecord({
         actorKind: "TEST",

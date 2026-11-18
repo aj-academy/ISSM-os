@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   applyExcludeSyntheticEmails,
+  evaluateAccountClassification,
+  isIdentityVisibleToActor,
   isRealDataClass,
   isSyntheticIdentityEmail,
   isTestDataClass,
+  isUnknownDataClass,
   resolveDataClass,
+  resolveStoredDataClass,
+  sameDataClass,
 } from "@/lib/identity/data-class";
 
 describe("data-class identity helpers", () => {
@@ -14,12 +19,72 @@ describe("data-class identity helpers", () => {
     expect(isSyntheticIdentityEmail("x@sub.issm.test")).toBe(true);
   });
 
-  it("prefers stored data_class over email heuristic", () => {
+  it("prefers stored data_class over email heuristic and preserves UNKNOWN", () => {
     expect(resolveDataClass({ dataClass: "REAL", email: "dev@issm.test" })).toBe("REAL");
     expect(resolveDataClass({ dataClass: "TEST", email: "real@college.edu" })).toBe("TEST");
+    expect(resolveDataClass({ dataClass: "UNKNOWN", email: "dean@college.edu" })).toBe("UNKNOWN");
     expect(resolveDataClass({ email: "dev@issm.test" })).toBe("TEST");
     expect(isRealDataClass({ email: "dean@college.edu" })).toBe(true);
     expect(isTestDataClass({ email: "qa@issm.test" })).toBe(true);
+    expect(resolveStoredDataClass(undefined)).toBe("UNKNOWN");
+    expect(resolveStoredDataClass("UNKNOWN")).toBe("UNKNOWN");
+    expect(isUnknownDataClass({ dataClass: null })).toBe(true);
+  });
+
+  it("requires provenance evidence to classify an account as REAL or TEST", () => {
+    expect(evaluateAccountClassification({ proposedClass: "UNKNOWN" })).toEqual({
+      ok: true,
+      dataClass: "UNKNOWN",
+      evidence: null,
+    });
+    expect(evaluateAccountClassification({ proposedClass: "REAL" }).ok).toBe(false);
+    expect(evaluateAccountClassification({ proposedClass: "TEST" }).ok).toBe(false);
+    expect(
+      evaluateAccountClassification({
+        proposedClass: "REAL",
+        evidence: "PROVISION_MANIFEST",
+      }).ok,
+    ).toBe(false);
+    expect(
+      evaluateAccountClassification({
+        proposedClass: "TEST",
+        evidence: "INSTITUTIONAL_ROSTER",
+      }).ok,
+    ).toBe(false);
+    expect(
+      evaluateAccountClassification({
+        proposedClass: "REAL",
+        evidence: "INSTITUTIONAL_ROSTER",
+      }),
+    ).toEqual({
+      ok: true,
+      dataClass: "REAL",
+      evidence: "INSTITUTIONAL_ROSTER",
+    });
+    expect(
+      evaluateAccountClassification({
+        proposedClass: "TEST",
+        evidence: "PROVISION_MANIFEST",
+      }),
+    ).toEqual({
+      ok: true,
+      dataClass: "TEST",
+      evidence: "PROVISION_MANIFEST",
+    });
+  });
+
+  it("does not treat UNKNOWN as verified REAL or TEST, while keeping non-TEST identities visible to non-TEST sessions", () => {
+    expect(sameDataClass("UNKNOWN", "REAL")).toBe(false);
+    expect(sameDataClass("REAL", "UNKNOWN")).toBe(false);
+    expect(sameDataClass("UNKNOWN", "UNKNOWN")).toBe(false);
+    expect(isIdentityVisibleToActor("REAL", "UNKNOWN")).toBe(true);
+    expect(isIdentityVisibleToActor("UNKNOWN", "REAL")).toBe(true);
+    expect(isIdentityVisibleToActor("REAL", "TEST")).toBe(false);
+    expect(isIdentityVisibleToActor("UNKNOWN", "TEST")).toBe(false);
+    expect(isIdentityVisibleToActor("TEST", "REAL")).toBe(false);
+    expect(isIdentityVisibleToActor("TEST", "UNKNOWN")).toBe(false);
+    expect(isIdentityVisibleToActor("TEST", "TEST")).toBe(true);
+    expect(isIdentityVisibleToActor("TEST", "REAL", true)).toBe(true);
   });
 
   it("applyExcludeSyntheticEmails chains .not for @issm.test", () => {

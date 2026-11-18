@@ -9,19 +9,39 @@ stable
 security definer
 set search_path = public
 as $$
-  select u.data_class
+  select coalesce(u.data_class, 'UNKNOWN')
   from public.users u
   where u.id = auth.uid()
 $$;
 
 comment on function public.current_app_user_data_class() is
-  'Server-owned REAL/TEST class for the current Auth user. Security definer so it does not recurse through users RLS.';
+  'Server-owned REAL/TEST/UNKNOWN class for the current Auth user. Security definer so it does not recurse through users RLS.';
 
 revoke all on function public.current_app_user_data_class() from public;
 grant execute on function public.current_app_user_data_class() to authenticated;
 
+create or replace function public.identity_data_class_visible(target_data_class text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when coalesce(public.current_app_user_data_class(), 'UNKNOWN') = 'TEST'
+      then coalesce(target_data_class, 'UNKNOWN') = 'TEST'
+    else coalesce(target_data_class, 'UNKNOWN') <> 'TEST'
+  end;
+$$;
+
+comment on function public.identity_data_class_visible(text) is
+  'TEST sessions read only TEST identities. Non-TEST (REAL and unclassified UNKNOWN) sessions read non-TEST identities and never read confirmed TEST identities.';
+
+revoke all on function public.identity_data_class_visible(text) from public;
+grant execute on function public.identity_data_class_visible(text) to authenticated;
+
 -- Restrictive policies AND with existing permissive policies.
--- A user can always read their own row. Everyone else must share data_class.
+-- A user can always read their own row. TEST is strictly isolated from REAL and UNKNOWN.
 
 drop policy if exists users_restrict_same_data_class on public.users;
 create policy users_restrict_same_data_class
@@ -31,11 +51,11 @@ for select
 to authenticated
 using (
   id = auth.uid()
-  or data_class = public.current_app_user_data_class()
+  or public.identity_data_class_visible(data_class)
 );
 
 comment on policy users_restrict_same_data_class on public.users is
-  'REAL sessions cannot read TEST users and TEST sessions cannot read REAL users, except self.';
+  'Non-TEST sessions cannot read TEST users and TEST sessions cannot read REAL or UNKNOWN users, except self.';
 
 drop policy if exists student_profiles_restrict_same_data_class on public.student_profiles;
 create policy student_profiles_restrict_same_data_class
@@ -49,7 +69,7 @@ using (
     select 1
     from public.users owner
     where owner.id = student_profiles.user_id
-      and owner.data_class = public.current_app_user_data_class()
+      and public.identity_data_class_visible(owner.data_class)
   )
 );
 
@@ -65,7 +85,7 @@ using (
     select 1
     from public.users owner
     where owner.id = faculty_profiles.user_id
-      and owner.data_class = public.current_app_user_data_class()
+      and public.identity_data_class_visible(owner.data_class)
   )
 );
 

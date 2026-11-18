@@ -9,8 +9,20 @@
  * directories and KPIs — never to grant elevated access.
  */
 
-export const DATA_CLASSES = ["REAL", "TEST"] as const;
+export const DATA_CLASSES = ["REAL", "TEST", "UNKNOWN"] as const;
 export type DataClass = (typeof DATA_CLASSES)[number];
+
+export const VERIFIED_DATA_CLASSES = ["REAL", "TEST"] as const;
+export type VerifiedDataClass = (typeof VERIFIED_DATA_CLASSES)[number];
+
+export const ACCOUNT_CLASSIFICATION_EVIDENCE = [
+  "PROVISION_MANIFEST",
+  "SEED_SCRIPT",
+  "INSTITUTIONAL_ROSTER",
+  "ADMIN_VERIFIED",
+  "USER_PROVISIONING",
+] as const;
+export type AccountClassificationEvidence = (typeof ACCOUNT_CLASSIFICATION_EVIDENCE)[number];
 
 /** Domains reserved for developer / fixture Auth identities. */
 const SYNTHETIC_EMAIL_DOMAINS = ["issm.test", "issm.example", "pending-email.issm.invalid"] as const;
@@ -32,8 +44,102 @@ export function isSyntheticIdentityEmail(value: string | null | undefined): bool
 }
 
 /**
- * Prefer an explicit server-stored class when present; otherwise fall back to
- * synthetic-email detection for exclusion-only paths.
+ * Authoritative stored classification without email guessing.
+ * Unverified or missing values stay UNKNOWN — never auto-promoted to REAL.
+ */
+export function resolveStoredDataClass(dataClass?: string | null): DataClass {
+  const stored = String(dataClass ?? "")
+    .trim()
+    .toUpperCase();
+  if (stored === "REAL" || stored === "TEST" || stored === "UNKNOWN") return stored;
+  return "UNKNOWN";
+}
+
+export function isAccountClassificationEvidence(
+  value: string | null | undefined,
+): value is AccountClassificationEvidence {
+  const normalized = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  return ACCOUNT_CLASSIFICATION_EVIDENCE.includes(normalized as AccountClassificationEvidence);
+}
+
+export type AccountClassificationDecision =
+  | {
+      ok: true;
+      dataClass: DataClass;
+      evidence: AccountClassificationEvidence | null;
+    }
+  | {
+      ok: false;
+      resultingClass: "UNKNOWN";
+      reason: string;
+    };
+
+/**
+ * Validates evidence-based account classification transitions.
+ * - Unverified accounts stay UNKNOWN (never auto-promoted to REAL).
+ * - Email naming conventions alone cannot classify an account as TEST or REAL.
+ * - Confirmed REAL and Confirmed TEST require explicit provenance evidence.
+ */
+export function evaluateAccountClassification(input: {
+  proposedClass: string | null | undefined;
+  evidence?: string | null;
+}): AccountClassificationDecision {
+  const proposed = String(input.proposedClass ?? "")
+    .trim()
+    .toUpperCase();
+  if (!proposed || proposed === "UNKNOWN") {
+    return { ok: true, dataClass: "UNKNOWN", evidence: null };
+  }
+  if (proposed !== "REAL" && proposed !== "TEST") {
+    return {
+      ok: false,
+      resultingClass: "UNKNOWN",
+      reason: "Invalid account data class.",
+    };
+  }
+  const evidenceRaw = String(input.evidence ?? "")
+    .trim()
+    .toUpperCase();
+  if (!isAccountClassificationEvidence(evidenceRaw)) {
+    return {
+      ok: false,
+      resultingClass: "UNKNOWN",
+      reason: "Confirmed REAL or TEST classification requires verified provenance evidence.",
+    };
+  }
+  if (
+    proposed === "REAL" &&
+    (evidenceRaw === "PROVISION_MANIFEST" || evidenceRaw === "SEED_SCRIPT")
+  ) {
+    return {
+      ok: false,
+      resultingClass: "UNKNOWN",
+      reason: "Developer seed or provision manifests cannot classify an account as REAL.",
+    };
+  }
+  if (
+    proposed === "TEST" &&
+    (evidenceRaw === "INSTITUTIONAL_ROSTER" || evidenceRaw === "USER_PROVISIONING")
+  ) {
+    return {
+      ok: false,
+      resultingClass: "UNKNOWN",
+      reason: "Institutional roster evidence cannot classify an account as TEST.",
+    };
+  }
+  return {
+    ok: true,
+    dataClass: proposed,
+    evidence: evidenceRaw,
+  };
+}
+
+/**
+ * Prefer an explicit server-stored class when present (REAL, TEST, or UNKNOWN);
+ * when the column is absent/unset, fall back to synthetic-email detection for
+ * exclusion-only pre-migration paths.
  */
 export function resolveDataClass(input: {
   dataClass?: string | null;
@@ -42,7 +148,7 @@ export function resolveDataClass(input: {
   const stored = String(input.dataClass ?? "")
     .trim()
     .toUpperCase();
-  if (stored === "TEST" || stored === "REAL") return stored;
+  if (stored === "TEST" || stored === "REAL" || stored === "UNKNOWN") return stored;
   return isSyntheticIdentityEmail(input.email) ? "TEST" : "REAL";
 }
 
@@ -60,8 +166,34 @@ export function isRealDataClass(input: {
   return resolveDataClass(input) === "REAL";
 }
 
+export function isUnknownDataClass(input: {
+  dataClass?: string | null;
+}): boolean {
+  return resolveStoredDataClass(input.dataClass) === "UNKNOWN";
+}
+
+/**
+ * Strict same-class check for verified operations (login-link release, cross-class assertions).
+ * UNKNOWN is never treated as verified REAL or verified TEST.
+ */
 export function sameDataClass(actor: DataClass, record: DataClass): boolean {
+  if (actor === "UNKNOWN" || record === "UNKNOWN") return false;
   return actor === record;
+}
+
+/**
+ * Mirrors SQL `public.identity_data_class_visible`.
+ * Confirmed TEST sessions read only TEST identities (and self).
+ * Non-TEST (REAL and unclassified UNKNOWN) sessions read non-TEST identities and never read TEST.
+ */
+export function isIdentityVisibleToActor(
+  actor: DataClass,
+  record: DataClass,
+  isSelf = false,
+): boolean {
+  if (isSelf) return true;
+  if (actor === "TEST") return record === "TEST";
+  return record !== "TEST";
 }
 
 /**
@@ -79,26 +211,40 @@ export function applyExcludeSyntheticEmails<
 }
 
 /**
- * Institutional counts.
- * Before users.data_class exists, known synthetic emails are excluded.
- * When the column exists, stored REAL membership replaces that email filter.
- * Unknown rows are not moved into TEST by this filter.
+ * Institutional counts and directory filtering.
+ * - Before `users.data_class` exists (`storedDataClass: false`), known synthetic emails are excluded.
+ * - When the column exists but verified REAL accounts have not been backfilled yet
+ *   (`storedDataClass: false, columnPresent: true`), confirmed TEST rows and synthetic emails
+ *   are excluded while UNKNOWN institutional accounts remain visible.
+ * - Once verified REAL accounts exist (`storedDataClass: true`), stored `data_class = 'REAL'` is required.
  */
 export function applyInstitutionalUserScope<T>(
   query: T,
-  options: { storedDataClass: boolean },
+  options: { storedDataClass: boolean; columnPresent?: boolean },
   column = "email",
 ): T {
-  if (!options.storedDataClass) {
-    return applyExcludeSyntheticEmails(
-      query as Parameters<typeof applyExcludeSyntheticEmails>[0],
-      column,
-    ) as T;
+  if (options.storedDataClass) {
+    return (query as unknown as { eq: (column: string, value: string) => T }).eq(
+      "data_class",
+      "REAL",
+    );
   }
-  return (query as unknown as { eq: (column: string, value: string) => T }).eq(
-    "data_class",
-    "REAL",
-  );
+  let next = applyExcludeSyntheticEmails(
+    query as Parameters<typeof applyExcludeSyntheticEmails>[0],
+    column,
+  ) as unknown as T;
+  if (options.columnPresent) {
+    const withNeq = next as unknown as {
+      neq?: (col: string, val: string) => T;
+      not?: (col: string, op: string, val: string) => T;
+    };
+    if (typeof withNeq.neq === "function") {
+      next = withNeq.neq("data_class", "TEST");
+    } else if (typeof withNeq.not === "function") {
+      next = withNeq.not("data_class", "eq", "TEST");
+    }
+  }
+  return next;
 }
 
 export function dataClassColumnMissing(error: { code?: string; message?: string } | null): boolean {

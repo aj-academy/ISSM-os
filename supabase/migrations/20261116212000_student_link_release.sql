@@ -53,15 +53,20 @@ begin
     return v_id;
   end if;
 
-  -- Only a confirmed link for this signed-in user. Another student's id is never accepted
-  -- from the caller.
+  -- Only a confirmed link for this signed-in user where both users share the same verified data_class.
+  -- Another student's id is never accepted from the caller.
   select p.placement_identity_id into v_id
   from public.student_login_link_proposals p
+  join public.users cu on cu.id = p.canonical_user_id
+  join public.users lu on lu.id = p.legacy_user_id
   where p.canonical_user_id = auth.uid()
     and p.institution_id = v_inst
+    and lu.institution_id = v_inst
     and p.status = 'CONFIRMED'
     and p.access_grant_status = 'RELEASED'
     and p.placement_identity_id is not null
+    and cu.data_class in ('REAL', 'TEST')
+    and cu.data_class = lu.data_class
   limit 1;
   if v_id is not null then
     return v_id;

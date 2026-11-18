@@ -63,8 +63,14 @@ export function liveDeliveryDecision(input: {
   triggerSource?: string | null;
 }): LiveDeliveryDecision {
   const reads = [input.creator, input.recipient, input.parent ?? null];
-  if (isTest(input.recordClass) || reads.some((read) => read?.readable && isTest(read.dataClass))) {
+  const explicitRecordClass = String(input.recordClass ?? "")
+    .trim()
+    .toUpperCase();
+  if (isTest(explicitRecordClass) || reads.some((read) => read?.readable && isTest(read.dataClass))) {
     return { deliver: false, code: "TEST_SCOPE" };
+  }
+  if (explicitRecordClass && !isReal(explicitRecordClass)) {
+    return { deliver: false, code: "AMBIGUOUS_SCOPE" };
   }
   if (reads.some((read) => read?.readable && isReal(read.dataClass))) {
     return { deliver: true, code: "OK" };

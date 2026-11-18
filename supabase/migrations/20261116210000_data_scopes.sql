@@ -37,14 +37,58 @@ alter table public.data_scopes force row level security;
 alter table public.data_scope_memberships enable row level security;
 alter table public.data_scope_memberships force row level security;
 
--- No authenticated policies. Service-role code reads these tables.
--- Ordinary clients cannot list scopes or memberships.
+revoke insert, update, delete on table public.data_scopes from public, anon, authenticated;
+revoke insert, update, delete on table public.data_scope_memberships from public, anon, authenticated;
+grant select on table public.data_scopes to authenticated;
+grant select on table public.data_scope_memberships to authenticated;
+
+-- Non-recursive SELECT policies for FORCE RLS safety.
+-- data_scopes policy does not reference data_scope_memberships, and
+-- data_scope_memberships policy does not reference data_scopes.
+drop policy if exists data_scopes_select_visible on public.data_scopes;
+create policy data_scopes_select_visible
+on public.data_scopes
+for select
+to authenticated
+using (
+  public.current_app_user_is_active()
+  and institution_id = public.current_app_user_institution_id()
+  and (
+    public.is_global_super_admin()
+    or owner_user_id = auth.uid()
+    or (
+      kind = 'REAL'
+      and coalesce(public.current_app_user_data_class(), 'UNKNOWN') <> 'TEST'
+    )
+  )
+);
+
+drop policy if exists data_scope_memberships_select_own_or_gsa on public.data_scope_memberships;
+create policy data_scope_memberships_select_own_or_gsa
+on public.data_scope_memberships
+for select
+to authenticated
+using (
+  public.current_app_user_is_active()
+  and (
+    user_id = auth.uid()
+    or (
+      public.is_global_super_admin()
+      and exists (
+        select 1
+        from public.users target_user
+        where target_user.id = data_scope_memberships.user_id
+          and target_user.institution_id = public.current_app_user_institution_id()
+      )
+    )
+  )
+);
 
 comment on table public.data_scopes is
   'REAL scope is shared institutional data. Each TEST scope is private to its owner until an explicit membership is added. Operational tables are not switched to this key in this migration.';
 
--- Membership follows users.data_class from 20261116180000.
--- Rows whose class is still the REAL default are compatibility members, not a fresh provenance review.
+-- Membership follows verified users.data_class from 20261116180000.
+-- UNKNOWN accounts are NOT enrolled into confirmed REAL or TEST scope memberships until verified.
 -- This statement does not scan email addresses and does not update admissions, academics, or placement rows.
 
 insert into public.data_scopes (institution_id, kind, label)
@@ -63,7 +107,7 @@ from public.users u
 join public.data_scopes s
   on s.institution_id = u.institution_id
  and s.kind = 'REAL'
-where coalesce(u.data_class, 'REAL') = 'REAL'
+where u.data_class = 'REAL'
 on conflict do nothing;
 
 insert into public.data_scopes (institution_id, kind, label, owner_user_id)
@@ -84,3 +128,88 @@ from public.data_scopes s
 where s.kind = 'TEST'
   and s.owner_user_id is not null
 on conflict do nothing;
+
+-- Keep scope registry and memberships synchronized when users are classified after migration.
+create or replace function public.sync_user_data_scope_membership()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_real_scope uuid;
+  v_test_scope uuid;
+begin
+  if new.data_class = 'REAL' then
+    insert into public.data_scopes (institution_id, kind, label)
+    select new.institution_id, 'REAL', 'Institutional records'
+    where not exists (
+      select 1
+      from public.data_scopes s
+      where s.institution_id = new.institution_id
+        and s.kind = 'REAL'
+    );
+
+    select s.id into v_real_scope
+    from public.data_scopes s
+    where s.institution_id = new.institution_id
+      and s.kind = 'REAL'
+    limit 1;
+
+    delete from public.data_scope_memberships m
+    using public.data_scopes s
+    where m.scope_id = s.id
+      and m.user_id = new.id
+      and (s.kind <> 'REAL' or s.institution_id <> new.institution_id);
+
+    if v_real_scope is not null then
+      insert into public.data_scope_memberships (scope_id, user_id)
+      values (v_real_scope, new.id)
+      on conflict do nothing;
+    end if;
+  elsif new.data_class = 'TEST' then
+    insert into public.data_scopes (institution_id, kind, label, owner_user_id)
+    select new.institution_id, 'TEST', 'Private developer workspace', new.id
+    where not exists (
+      select 1
+      from public.data_scopes s
+      where s.institution_id = new.institution_id
+        and s.kind = 'TEST'
+        and s.owner_user_id = new.id
+    );
+
+    select s.id into v_test_scope
+    from public.data_scopes s
+    where s.institution_id = new.institution_id
+      and s.kind = 'TEST'
+      and s.owner_user_id = new.id
+    limit 1;
+
+    delete from public.data_scope_memberships m
+    using public.data_scopes s
+    where m.scope_id = s.id
+      and m.user_id = new.id
+      and (s.kind = 'REAL' or s.institution_id <> new.institution_id);
+
+    if v_test_scope is not null then
+      insert into public.data_scope_memberships (scope_id, user_id)
+      values (v_test_scope, new.id)
+      on conflict do nothing;
+    end if;
+  else
+    -- UNKNOWN accounts are not automatically enrolled in confirmed REAL or TEST scopes.
+    delete from public.data_scope_memberships m
+    where m.user_id = new.id;
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.sync_user_data_scope_membership() from public, anon, authenticated;
+
+drop trigger if exists users_sync_data_scope_membership on public.users;
+create trigger users_sync_data_scope_membership
+after insert or update of data_class, institution_id on public.users
+for each row
+execute function public.sync_user_data_scope_membership();

@@ -226,5 +226,75 @@ describe("institutional counts", () => {
     };
     applyInstitutionalUserScope(storedQuery, { storedDataClass: true });
     expect(storedCalls).toEqual(["data_class:REAL"]);
+
+    const transitionCalls: string[] = [];
+    const transitionQuery = {
+      not() {
+        transitionCalls.push("not");
+        return this;
+      },
+      neq(column: string, value: string) {
+        transitionCalls.push(`neq:${column}:${value}`);
+        return this;
+      },
+      eq(column: string, value: string) {
+        transitionCalls.push(`${column}:${value}`);
+        return this;
+      },
+    };
+    applyInstitutionalUserScope(transitionQuery, {
+      storedDataClass: false,
+      columnPresent: true,
+    });
+    expect(transitionCalls).toContain("not");
+    expect(transitionCalls).toContain("neq:data_class:TEST");
+    expect(transitionCalls).not.toContain("data_class:REAL");
+  });
+
+  it("enforces evidence-based classification and FORCE RLS safety across migrations 180000, 190000, 210000, and 220000", () => {
+    const m180 = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261116180000_data_class_and_faculty_self_profile.sql",
+      ),
+      "utf8",
+    );
+    expect(m180).toContain("default 'UNKNOWN'");
+    expect(m180).toContain("check (data_class in ('REAL', 'TEST', 'UNKNOWN'))");
+    expect(m180).toContain("users_data_class_evidence_check");
+    expect(m180).toContain("classify_user_data_class");
+    expect(m180).toContain("CLASSIFY_USER_SELF_FORBIDDEN");
+    expect(m180).toContain(
+      "revoke all on function public.classify_user_data_class(uuid, text, text, text) from public, anon, authenticated",
+    );
+    expect(m180.toLowerCase()).not.toContain("like '%@issm.test'");
+
+    const m190 = readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20261116190000_data_class_same_scope_rls.sql"),
+      "utf8",
+    );
+    expect(m190).toContain("identity_data_class_visible");
+
+    const m210 = readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20261116210000_data_scopes.sql"),
+      "utf8",
+    );
+    expect(m210).toContain("data_scopes_select_visible");
+    expect(m210).toContain("data_scope_memberships_select_own_or_gsa");
+    expect(m210).toContain("where u.data_class = 'REAL'");
+    expect(m210).not.toContain("coalesce(u.data_class, 'REAL') = 'REAL'");
+    expect(m210).toContain("sync_user_data_scope_membership");
+
+    const m220 = readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20261116220000_operational_scope_guard.sql"),
+      "utf8",
+    );
+    expect(m220).toContain("_data_scope_idx");
+    expect(m220).not.toContain("left(tbl || '_scope_idx'");
+    expect(m220).toContain("operational_row_assign_and_guard_scope");
+    expect(m220).toContain("current_app_user_default_scope_id");
+    expect(m220).toContain("UNKNOWN actors cannot assign a verified scope_id");
+    expect(m220).toContain("Cross-scope modification is forbidden");
+    expect(m220).toContain("Cross-scope deletion is forbidden");
   });
 });

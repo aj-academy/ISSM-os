@@ -5,23 +5,27 @@
  */
 
 export type ScopeKind = "REAL" | "TEST";
+export type ActorScopeClass = ScopeKind | "UNKNOWN";
 
 export function canReadScopedRecord(input: {
-  actorKind: ScopeKind;
+  actorKind: ActorScopeClass;
   actorScopeIds: readonly string[];
   recordScopeId: string | null;
   recordKind: ScopeKind | null;
 }): boolean {
   if (!input.recordScopeId || !input.recordKind) {
-    return input.actorKind === "REAL";
+    return input.actorKind !== "TEST";
   }
-  if (input.actorKind !== input.recordKind) return false;
-  if (input.recordKind === "REAL") return input.actorKind === "REAL";
-  return input.actorScopeIds.includes(input.recordScopeId);
+  if (input.recordKind === "TEST") {
+    return input.actorKind === "TEST" && input.actorScopeIds.includes(input.recordScopeId);
+  }
+  if (input.actorKind === "TEST") return false;
+  if (input.actorKind === "UNKNOWN") return true;
+  return input.actorScopeIds.length === 0 || input.actorScopeIds.includes(input.recordScopeId);
 }
 
 export function canWriteScopedRecord(input: {
-  actorKind: ScopeKind;
+  actorKind: ActorScopeClass;
   actorScopeIds: readonly string[];
   recordScopeId: string | null;
   recordKind: ScopeKind | null;
