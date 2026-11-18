@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import path from "node:path";
 import { chromium } from "@playwright/test";
 
 const QA_REF = "wfjfqrhrvfxhtehipnwv";
