@@ -290,6 +290,116 @@ export function isIdentityVisibleToActor(
 }
 
 /**
+ * Mirrors SQL `public.user_id_data_class_visible(target_user_id uuid)`.
+ * Evaluates only the target user's stored data_class via SECURITY DEFINER without
+ * being blocked by the caller's `public.users` SELECT RLS policies.
+ * Returns false when the caller is unauthenticated or the target user is null/missing.
+ */
+export function isUserIdDataClassVisibleToActor(input: {
+  actorAuthenticated: boolean;
+  actorDataClass?: DataClass | null;
+  targetUserId?: string | null;
+  targetUserExists: boolean;
+  targetDataClass?: DataClass | null;
+}): boolean {
+  if (!input.actorAuthenticated) return false;
+  if (!input.targetUserId || !input.targetUserExists) return false;
+  const actorClass = resolveStoredDataClass(input.actorDataClass);
+  const targetClass = resolveStoredDataClass(input.targetDataClass);
+  return isIdentityVisibleToActor(actorClass, targetClass, false);
+}
+
+/**
+ * Combined PostgreSQL RLS evaluation for `public.student_profiles` and
+ * `public.faculty_profiles`:
+ *   effective_access = (at least one PERMISSIVE policy matches)
+ *                      AND (all RESTRICTIVE policies match)
+ * The restrictive `*_restrict_same_data_class` policy uses
+ * `user_id = auth.uid() OR public.user_id_data_class_visible(user_id)` so it
+ * never strips access granted by permissive policies due to `public.users` RLS,
+ * and never grants access when permissive policies deny the row.
+ */
+export function evaluateIdentityProfileRlsVisibility(input: {
+  actorUserId?: string | null;
+  actorInstitutionId: string;
+  actorCampusId?: string | null;
+  actorDataClass?: DataClass | null;
+  actorRole:
+    | "GLOBAL_SUPER_ADMIN"
+    | "ACADEMIC_ADMIN"
+    | "FACULTY_COORDINATOR"
+    | "CLASS_TEACHER"
+    | "FACULTY"
+    | "STUDENT"
+    | "UNPRIVILEGED";
+  profileUserId?: string | null;
+  profileOwnerExists?: boolean;
+  profileOwnerDataClass?: DataClass | null;
+  profileInstitutionId: string;
+  profileCampusId?: string | null;
+  /** Whether faculty/coordinator/class-teacher has academic scope/assignment for this student. */
+  hasAcademicMapping?: boolean;
+}): {
+  permissiveAllowed: boolean;
+  restrictiveAllowed: boolean;
+  visible: boolean;
+} {
+  if (!input.actorUserId) {
+    return { permissiveAllowed: false, restrictiveAllowed: false, visible: false };
+  }
+
+  const isSelf = Boolean(input.profileUserId && input.profileUserId === input.actorUserId);
+  const sameInstitution = input.actorInstitutionId === input.profileInstitutionId;
+  const sameCampus =
+    input.actorRole === "GLOBAL_SUPER_ADMIN" ||
+    (input.profileCampusId != null &&
+      input.actorCampusId != null &&
+      input.profileCampusId === input.actorCampusId) ||
+    (input.profileCampusId == null && input.actorCampusId == null);
+
+  let permissiveAllowed = false;
+  if (isSelf) {
+    permissiveAllowed = true;
+  } else if (sameInstitution) {
+    switch (input.actorRole) {
+      case "GLOBAL_SUPER_ADMIN":
+        permissiveAllowed = true;
+        break;
+      case "ACADEMIC_ADMIN":
+        permissiveAllowed = sameCampus;
+        break;
+      case "FACULTY_COORDINATOR":
+      case "FACULTY":
+        permissiveAllowed = sameCampus && Boolean(input.hasAcademicMapping);
+        break;
+      case "CLASS_TEACHER":
+        // Class teacher policy checks active enrolment + class teacher assignment in same institution.
+        permissiveAllowed = Boolean(input.hasAcademicMapping);
+        break;
+      default:
+        permissiveAllowed = false;
+        break;
+    }
+  }
+
+  const restrictiveAllowed =
+    isSelf ||
+    isUserIdDataClassVisibleToActor({
+      actorAuthenticated: true,
+      actorDataClass: input.actorDataClass,
+      targetUserId: input.profileUserId,
+      targetUserExists: input.profileOwnerExists ?? Boolean(input.profileUserId),
+      targetDataClass: input.profileOwnerDataClass,
+    });
+
+  return {
+    permissiveAllowed,
+    restrictiveAllowed,
+    visible: permissiveAllowed && restrictiveAllowed,
+  };
+}
+
+/**
  * Apply a PostgREST exclusion for known @issm.test fixture mailboxes.
  * Exclusion-only — never used to grant elevated access.
  */
