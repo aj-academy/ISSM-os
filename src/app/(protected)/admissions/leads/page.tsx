@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
+import {
+  LeadQueueSummaryCards,
+  LeadQueueSummaryCardsSkeleton,
+} from "@/components/admissions/lead-queue-cards";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -184,7 +189,7 @@ export default async function AdmissionsLeadsPage({
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
-  let queueCounts: LeadQueueCounts = {
+  const queueCounts: LeadQueueCounts = {
     ALL: 0,
     MY: 0,
     UNASSIGNED: 0,
@@ -198,6 +203,13 @@ export default async function AdmissionsLeadsPage({
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
   let timeZone: string | null = null;
+  let drillOpts: {
+    leadIds: string[];
+    suppressSource?: boolean;
+    suppressStatus?: boolean;
+    suppressProgramme?: boolean;
+    suppressCreated?: boolean;
+  } | null = null;
 
   if (configured) {
     try {
@@ -214,7 +226,7 @@ export default async function AdmissionsLeadsPage({
       const drill = isCommandCenterFilterEmpty(commandFilters)
         ? null
         : await commandCenterDrillDownForParams(params);
-      const drillOpts = drill
+      drillOpts = drill
         ? {
             leadIds: drill.leadIds,
             suppressSource: suppressions.leadSource,
@@ -224,24 +236,14 @@ export default async function AdmissionsLeadsPage({
           }
         : null;
 
-      // Core list + KPIs settle independently so a counts failure cannot wipe rows,
-      // and a failed counts query is never coerced into genuine zeros.
-      const [listOutcome, countsOutcome] = await Promise.allSettled([
-        listLeads(query, drillOpts),
-        countLeadQueues(drillOpts),
-      ]);
-
-      if (listOutcome.status === "fulfilled") {
-        leads = listOutcome.value;
-      } else {
-        loadError = toLoadFailureMessage(listOutcome.reason, "Leads could not be loaded.");
-        queueCountsUnavailable = true;
-      }
-
-      if (countsOutcome.status === "fulfilled") {
-        queueCounts = countsOutcome.value;
-      } else {
-        // Keep the list when only KPIs fail — never paint failed counts as real zeros.
+      // List rows first without blocking on secondary queue counts.
+      // Primary list rows stream to the browser immediately, while queue counts
+      // resolve independently inside a Suspense boundary without competing for
+      // initial connection slots.
+      try {
+        leads = await listLeads(query, drillOpts);
+      } catch (error) {
+        loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
         queueCountsUnavailable = true;
       }
 
@@ -304,7 +306,7 @@ export default async function AdmissionsLeadsPage({
         activeSources = sourcesResult.value;
       }
 
-      if (listOutcome.status === "fulfilled" && leads.rows.length > 0) {
+      if (!loadError && leads.rows.length > 0) {
         sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
           leads.rows.map((row: { id: string }) => row.id),
         ).catch(() => ({}));
@@ -361,6 +363,17 @@ export default async function AdmissionsLeadsPage({
         }}
         queueCounts={queueCounts}
         queueCountsUnavailable={queueCountsUnavailable}
+        queueSummarySlot={
+          <Suspense
+            fallback={<LeadQueueSummaryCardsSkeleton activeQueue={query.queue} />}
+          >
+            <LeadQueueSummaryCardsStreamed
+              drillOpts={drillOpts}
+              activeQueue={query.queue}
+              searchParams={params}
+            />
+          </Suspense>
+        }
         staffOptions={staffOptions}
         programmes={programmes}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
@@ -388,5 +401,51 @@ export default async function AdmissionsLeadsPage({
       />
     
     </>
+  );
+}
+
+async function LeadQueueSummaryCardsStreamed({
+  drillOpts,
+  activeQueue,
+  searchParams,
+}: {
+  drillOpts: {
+    leadIds: string[];
+    suppressSource?: boolean;
+    suppressStatus?: boolean;
+    suppressProgramme?: boolean;
+    suppressCreated?: boolean;
+  } | null;
+  activeQueue?: string;
+  searchParams: Record<string, string | string[] | undefined>;
+}) {
+  let queueCounts: LeadQueueCounts = {
+    ALL: 0,
+    MY: 0,
+    UNASSIGNED: 0,
+    NEEDS_FOLLOW_UP: 0,
+    OVERDUE: 0,
+    QUALIFIED: 0,
+    CONVERTED: 0,
+  };
+  let queueCountsUnavailable = false;
+
+  // Counts settle independently so a KPI failure cannot wipe rows or
+  // coerce into genuine zeros.
+  const [countsOutcome] = await Promise.allSettled([countLeadQueues(drillOpts)]);
+  if (countsOutcome.status === "fulfilled") {
+    queueCounts = countsOutcome.value;
+  } else {
+    // Keep the list when only KPIs fail — never paint failed counts as real zeros.
+    queueCountsUnavailable = true;
+  }
+
+  return (
+    <LeadQueueSummaryCards
+      queueCounts={queueCounts}
+      queueCountsUnavailable={queueCountsUnavailable}
+      activeQueue={activeQueue}
+      searchParams={searchParams}
+    />
   );
 }
