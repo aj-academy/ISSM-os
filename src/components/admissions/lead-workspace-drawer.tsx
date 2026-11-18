@@ -16,12 +16,14 @@ import {
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { extractLatestReassignmentHint } from "@/lib/admissions/lead-journey-hint";
 import { admissionsTelHref } from "@/lib/admissions/phone-links";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
   admissionLeadSourceLabel,
   admissionLeadDisplayName,
   type AdmissionCommunicationJob,
+  type AdmissionLeadAssignmentEvent,
   type AdmissionLeadCall,
   type AdmissionLeadFollowupRecord,
   type AdmissionLeadListItem,
@@ -51,6 +53,7 @@ export type LeadWorkspaceDeskData = {
   followups: AdmissionLeadFollowupRecord[];
   calls: AdmissionLeadCall[];
   crmEvents: AdmissionLeadCrmEvent[];
+  assignmentEvents?: AdmissionLeadAssignmentEvent[];
   communicationJobs: AdmissionCommunicationJob[];
   applicationStages: LifecycleStage[] | null;
   applicationNumber: string | null;
@@ -99,8 +102,38 @@ export function AdmissionsLeadWorkspaceDrawer({
     router.push(onClosePath);
   }
 
+  const assignmentEvents = data.assignmentEvents ?? [];
+  const previousCounsellorHint = extractLatestReassignmentHint(assignmentEvents);
+  const filteredCrmEvents =
+    assignmentEvents.length > 0
+      ? data.crmEvents.filter(
+          (event) => event.event_type !== "LEAD_ASSIGNED" && event.event_type !== "LEAD_REASSIGNED",
+        )
+      : data.crmEvents;
+
   const journeyItems: (TimelineItem & { time: string })[] = [
-    ...data.crmEvents.map((event) => ({
+    ...assignmentEvents.map((event) => ({
+      id: `assign-${event.id}`,
+      title: `${event.event_type.replaceAll("_", " ")}${
+        event.new_owner_name ? ` → ${event.new_owner_name}` : ""
+      }`,
+      detail:
+        [
+          event.previous_owner_name
+            ? `From: ${event.previous_owner_name}`
+            : event.previous_owner_user_id
+              ? "From: another counsellor"
+              : null,
+          event.reason,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined,
+      meta: `${formatDateTime(event.performed_at)}${
+        event.performed_by_name ? ` · ${event.performed_by_name}` : ""
+      }`,
+      time: event.performed_at,
+    })),
+    ...filteredCrmEvents.map((event) => ({
       id: `crm-${event.id}`,
       title: event.event_type.replaceAll("_", " "),
       detail: event.remarks ?? event.to_value ?? undefined,
@@ -300,7 +333,21 @@ export function AdmissionsLeadWorkspaceDrawer({
       ) : null}
 
       {tab === "journey" ? (
-        <div role="tabpanel" id="lead-panel-journey" aria-labelledby="lead-tab-journey">
+        <div role="tabpanel" id="lead-panel-journey" aria-labelledby="lead-tab-journey" className="space-y-3">
+          {previousCounsellorHint ? (
+            <div
+              className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs"
+              data-testid="drawer-journey-previous-counsellor-hint"
+            >
+              <p className="m-0 font-semibold text-[var(--issm-ink)]">
+                Previously handled by {previousCounsellorHint.previousCounsellorName}
+              </p>
+              <p className="m-0 mt-0.5 text-[11px] text-[var(--issm-muted)]">
+                Reassigned {formatDateTime(previousCounsellorHint.performedAt)}
+                {previousCounsellorHint.reason ? ` · ${previousCounsellorHint.reason}` : ""}
+              </p>
+            </div>
+          ) : null}
           {journeyItems.length === 0 ? (
             <AdmissionsEmptyState
               title="No journey events yet"

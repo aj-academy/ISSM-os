@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock3,
+  Download,
   Inbox,
   PanelRightOpen,
   UserCheck,
@@ -989,7 +990,19 @@ export function AdmissionsLeadsWorkspace({
       ) : null}
 
       {filters.queue === "HISTORY" ? (
-        <AdmissionsSectionCard title="Assignment History">
+        <AdmissionsSectionCard
+          title="Assignment History"
+          actions={
+            canManageLeadOps ? (
+              <Button asChild size="sm" variant="outline">
+                <a href="/admissions/leads/assignment-history/export" download>
+                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  Export CSV
+                </a>
+              </Button>
+            ) : null
+          }
+        >
           {!assignmentHistory || assignmentHistory.length === 0 ? (
             <AdmissionsEmptyState
               title="No assignment history found"

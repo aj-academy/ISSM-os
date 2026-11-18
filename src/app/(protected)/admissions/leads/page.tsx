@@ -40,7 +40,10 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
-import { listRecentAssignmentHistory } from "@/server/services/admissions/lead-assignment";
+import {
+  listAssignmentEvents,
+  listRecentAssignmentHistory,
+} from "@/server/services/admissions/lead-assignment";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import {
   listLeadSourceAttributionExtrasForLeads,
@@ -65,10 +68,11 @@ function toLoadFailureMessage(error: unknown, fallback: string) {
 async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<LeadWorkspaceDeskData | null> {
   try {
     const lead = await getLead(leadId);
-    const [followups, calls, crmEvents] = await Promise.all([
+    const [followups, calls, crmEvents, assignmentEvents] = await Promise.all([
       listLeadFollowups(leadId),
       listCallsForLead({ leadId }),
       listCrmEvents(leadId),
+      listAssignmentEvents(leadId).catch(() => []),
     ]);
     let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
     if (canManageLeadOps) {
@@ -130,6 +134,7 @@ async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<
       followups,
       calls,
       crmEvents,
+      assignmentEvents,
       communicationJobs,
       applicationStages,
       applicationNumber,
