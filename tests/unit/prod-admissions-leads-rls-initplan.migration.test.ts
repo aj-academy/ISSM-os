@@ -68,13 +68,14 @@ describe("Production-compatible admission_leads SELECT RLS 2-InitPlan migration"
     );
   });
 
-  it("includes exact Production rollback SQL and stays out of production allowlist prior to explicit approval", () => {
+  it("includes exact Production rollback SQL and is present in production allowlist after explicit approval", () => {
     expect(rawMigration).toMatch(/Do NOT apply to Production without explicit approval/i);
     expect(rawMigration).toMatch(/Rollback \(exact Production inverse\):/i);
-    expect(allowlist).not.toContain(
+    const refreshedAllowlist = read(ALLOWLIST);
+    expect(refreshedAllowlist).toContain(
       "20261118180000_prod_admissions_leads_select_rls_initplan.sql",
     );
-    expect(allowlist).not.toContain(
+    expect(refreshedAllowlist).not.toContain(
       "20261118103000_admissions_leads_select_rls_initplan.sql",
     );
   });

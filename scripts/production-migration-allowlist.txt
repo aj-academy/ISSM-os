@@ -33,3 +33,6 @@
 # Staff daily mood check-in (PR #353) — additive RLS table + 30d retention purge:
 20261116120000_staff_daily_mood_checkin.sql
 20261116130000_staff_mood_checkin_retention_30d.sql
+# Admissions Leads SELECT RLS InitPlan optimization (PR #358) — Production-compatible 2-InitPlan:
+20261118180000_prod_admissions_leads_select_rls_initplan.sql
+
