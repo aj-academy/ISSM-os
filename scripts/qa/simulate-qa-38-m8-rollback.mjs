@@ -29,8 +29,10 @@ import {
 } from "./classify-qa-38.mjs";
 import {
   DETERMINISTIC_BACKFILL_SQL,
+  LEDGER_STAMP_SQL,
   M8_SQL,
   M8_TABLES,
+  MIGRATION_SEQUENCE,
   POST_M8_SQL,
   PRE_M8_SQL,
   SECURITY_CHECKS_FUNCTIONS_SQL,
@@ -177,15 +179,33 @@ begin
 end $insp$;`;
 }
 
-const SIMULATE_M8_SQL = `BEGIN;
-${MATRIX_FUNCTIONS_38}
-${SECURITY_CHECKS_FUNCTIONS_SQL}
-DO $pA$
+function buildSimulateM8Sql(gate1AlreadyApplied) {
+  const phaseABlock = gate1AlreadyApplied
+    ? `DO $pA$
+declare
+  v_before jsonb;
+begin
+  if (select count(*) from public.users) <> 38
+     or (select count(*) from public.users where data_class <> 'TEST') <> 0
+     or (select count(*) from public.data_scopes where kind = 'TEST') <> 38
+     or (select count(*) from public.data_scope_memberships) <> 149 then
+    raise exception 'PRECONDITION_FAILED Gate 1 baseline drifted';
+  end if;
+  v_before := pg_temp.qa_matrix();
+  perform set_config('issm.sim_before', v_before::text, true);
+  perform set_config('issm.sim_after_a', v_before::text, true);
+end $pA$;`
+    : `DO $pA$
 declare${DECLARE_BLOCK_38}
 begin
   perform set_config('issm.sim_before', pg_temp.qa_matrix()::text, true);${APPLY_BLOCK_38}
   perform set_config('issm.sim_after_a', pg_temp.qa_matrix()::text, true);
-end $pA$;
+end $pA$;`;
+
+  const sql = `BEGIN;
+${MATRIX_FUNCTIONS_38}
+${SECURITY_CHECKS_FUNCTIONS_SQL}
+${phaseABlock}
 
 ${PRE_M8_SQL}
 
@@ -194,6 +214,8 @@ ${M8_SQL}
 ${DETERMINISTIC_BACKFILL_SQL}
 
 ${POST_M8_SQL}
+
+${LEDGER_STAMP_SQL}
 
 DO $pB$
 declare
@@ -205,6 +227,9 @@ declare
   v_null_cnt int;
   v_after_b jsonb;
   v_sec jsonb;
+  v_ledger_total int;
+  v_ledger_entries jsonb;
+  v_gate1 jsonb;
 begin
   select count(*)::int into v_m8_cols
   from information_schema.columns
@@ -220,6 +245,29 @@ begin
     v_remaining_null := v_remaining_null + v_null_cnt;
   end loop;
 
+  select count(*)::int into v_ledger_total from supabase_migrations.schema_migrations;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'version', sm.version,
+    'name', sm.name,
+    'stmtCount', cardinality(sm.statements),
+    'stmtLength', length(sm.statements[1]),
+    'createdBy', sm.created_by
+  ) order by sm.version), '[]'::jsonb)
+  into v_ledger_entries
+  from supabase_migrations.schema_migrations sm
+  where sm.version in (${MIGRATION_SEQUENCE.map((m) => `'${m.version}'`).join(", ")});
+
+  select jsonb_build_object(
+    'testUsers', (select count(*)::int from public.users where data_class = 'TEST'),
+    'unknownUsers', (select count(*)::int from public.users where data_class = 'UNKNOWN'),
+    'realUsers', (select count(*)::int from public.users where data_class = 'REAL'),
+    'totalScopes', (select count(*)::int from public.data_scopes),
+    'testScopes', (select count(*)::int from public.data_scopes where kind = 'TEST'),
+    'memberships', (select count(*)::int from public.data_scope_memberships),
+    'realScopeMemberships', (select count(*)::int from public.data_scope_memberships m join public.data_scopes s on s.id = m.scope_id where s.kind = 'REAL'),
+    'crossInstitutionMemberships', (select count(*)::int from public.data_scope_memberships m join public.data_scopes s on s.id = m.scope_id join public.users u on u.id = m.user_id where s.institution_id <> u.institution_id)
+  ) into v_gate1;
+
   v_after_b := pg_temp.qa_matrix();
   v_sec := pg_temp.qa_security_checks();
   raise exception 'M8_SIM_REPORT:%', jsonb_build_object(
@@ -228,6 +276,9 @@ begin
     'backfilledDeterministicTestRows', v_total_rows - v_remaining_null,
     'preservedNullScopeRows', v_remaining_null,
     'backfillLockBlockersEncountered', coalesce(nullif(current_setting('issm.sim_lock_blockers', true), ''), '[]')::jsonb,
+    'ledgerTotalInTx', v_ledger_total,
+    'ledgerStampedEntries', v_ledger_entries,
+    'gate1PreservedInTx', v_gate1,
     'securityChecks', v_sec,
     'before', current_setting('issm.sim_before')::jsonb,
     'afterPhaseA', current_setting('issm.sim_after_a')::jsonb,
@@ -236,8 +287,10 @@ begin
 end $pB$;
 ROLLBACK;`;
 
-if (!SIMULATE_M8_SQL.trimStart().startsWith("BEGIN;") || !SIMULATE_M8_SQL.trimEnd().endsWith("ROLLBACK;")) {
-  throw new Error("REFUSED: SIMULATE_M8_SQL is not rollback-wrapped");
+  if (!sql.trimStart().startsWith("BEGIN;") || !sql.trimEnd().endsWith("ROLLBACK;")) {
+    throw new Error("REFUSED: SIMULATE_M8_SQL is not rollback-wrapped");
+  }
+  return sql;
 }
 
 if (INSPECT_ONLY) {
@@ -275,11 +328,13 @@ if (INSPECT_ONLY) {
   );
 } else {
   const pre = await loadState();
-  const res = await mgmt(SIMULATE_M8_SQL, { readOnly: false });
+  const gate1AlreadyApplied = pre.users.filter((u) => u.data_class === "TEST").length === 38;
+  const simulateSql = buildSimulateM8Sql(gate1AlreadyApplied);
+  const res = await mgmt(simulateSql, { readOnly: false });
   const report = extractReport(res.text, "M8_SIM_REPORT:");
   const post = await loadState();
-  if (post.digest !== pre.digest || post.scopeIdColumns !== 0) {
-    throw new Error("CRITICAL: QA state changed after Phase A+B rollback-only simulation!");
+  if (post.digest !== pre.digest || post.scopeIdColumns !== 0 || post.ledger.n !== pre.ledger.n) {
+    throw new Error("CRITICAL: QA state changed after Gate 2 rollback-only simulation!");
   }
   if (!report) {
     console.error("Simulation failed:", res.status, res.text.slice(0, 2000));
@@ -288,10 +343,13 @@ if (INSPECT_ONLY) {
   console.log(
     JSON.stringify(
       {
-        mode: "SIMULATE_PHASE_A_AND_B_ROLLBACK_ONLY",
+        mode: gate1AlreadyApplied ? "SIMULATE_GATE2_WITH_LEDGER_ROLLBACK_ONLY" : "SIMULATE_PHASE_A_AND_B_ROLLBACK_ONLY",
         qaRef: QA_PROJECT_REF,
         zeroCommittedMutations: true,
         stateDigest: post.digest,
+        ledgerTotalInTx: report.ledgerTotalInTx,
+        ledgerStampedEntries: report.ledgerStampedEntries,
+        gate1PreservedInTx: report.gate1PreservedInTx,
         m8ScopeColumnsAddedInTx: report.m8ScopeColumnsAdded,
         m8TotalRows: report.m8TotalRows,
         backfilledDeterministicTestRows: report.backfilledDeterministicTestRows,

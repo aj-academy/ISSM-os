@@ -25,6 +25,7 @@ import {
 import { loadState, extractReport, MATRIX_FUNCTIONS_38 } from "./classify-qa-38.mjs";
 import {
   DETERMINISTIC_BACKFILL_SQL,
+  LEDGER_STAMP_SQL,
   M8_SQL,
   M8_TABLES,
   MIGRATION_SEQUENCE,
@@ -106,11 +107,6 @@ function phaseACompletedProblems(state) {
   return problems;
 }
 
-const LEDGER_STAMP_SQL = MIGRATION_SEQUENCE.map(
-  (m) =>
-    `insert into supabase_migrations.schema_migrations (version, name) values ('${m.version}', '${m.name}') on conflict (version) do nothing;`,
-).join("\n");
-
 const EXECUTE_ATOMIC_SQL = `BEGIN;
 ${PRE_M8_SQL}
 ${M8_SQL}
@@ -123,6 +119,8 @@ const VERIFY_RO_SQL = `
 select
   (select count(*)::int from information_schema.columns where table_schema = 'public' and column_name = 'scope_id' and table_name <> 'data_scope_memberships') as scope_id_columns,
   (select count(*)::int from supabase_migrations.schema_migrations where version in ('20261119100000', '20261116220000', '20261119110000')) as ledger_entries,
+  (select count(*)::int from supabase_migrations.schema_migrations where version in ('20261119100000', '20261116220000', '20261119110000') and cardinality(statements) = 1 and length(statements[1]) > 0 and coalesce(created_by, '') <> '') as ledger_valid_entries,
+  (select count(*)::int from supabase_migrations.schema_migrations) as ledger_total,
   (select to_regprocedure('public.operational_scope_visible(uuid)') is not null) as has_op_scope_fn,
   (select to_regprocedure('public.audit_log_row_visible(uuid,uuid,uuid)') is not null) as has_audit_fn,
   (select to_regprocedure('public.admission_documents_storage_can_access(text,boolean)') is not null) as has_adm_storage_fn,
@@ -143,7 +141,7 @@ ROLLBACK;`;
 if (MODE === "--preflight") {
   const [state, applied] = await Promise.all([
     loadState(),
-    readQuery(`select version, name from supabase_migrations.schema_migrations where version in ('20261119100000', '20261116220000', '20261119110000') order by version`),
+    readQuery(`select version, name from supabase_migrations.schema_migrations where version in ('20261119100000', '20261116220000', '20261119110000') or name in (${MIGRATION_SEQUENCE.map((m) => `'${m.name}'`).join(", ")}) order by version`),
   ]);
   const problems = phaseACompletedProblems(state);
   if (applied.length > 0) {
@@ -219,7 +217,7 @@ if (MODE === "--preflight") {
       2,
     ),
   );
-  if (!ro[0]?.has_op_scope_fn || ro[0]?.ledger_entries !== 3 || !rep) {
+  if (!ro[0]?.has_op_scope_fn || ro[0]?.ledger_valid_entries !== 3 || !rep) {
     process.exitCode = 1;
   }
 } else if (MODE === "--execute") {

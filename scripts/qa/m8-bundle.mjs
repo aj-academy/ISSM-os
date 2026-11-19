@@ -40,6 +40,68 @@ if (M8_TABLES.length !== 88) {
   throw new Error(`Expected 88 Migration 8 tables, parsed ${M8_TABLES.length}`);
 }
 
+const SQL_BY_VERSION = new Map([
+  ["20261119100000", PRE_M8_SQL],
+  ["20261116220000", M8_SQL],
+  ["20261119110000", POST_M8_SQL],
+]);
+
+function makeStatementArrayLiteral(version, body) {
+  const tag = `$issm_body_${version}$`;
+  if (body.includes(tag)) {
+    throw new Error(`Migration ${version} SQL unexpectedly contains delimiter ${tag}`);
+  }
+  const normalized = body.endsWith("\n") ? body : `${body}\n`;
+  return `array[${tag}${normalized}${tag}]::text[]`;
+}
+
+/**
+ * Atomic, fail-closed migration ledger stamp matching repository convention
+ * (`version`, `name`, `statements text[] NOT NULL`, `created_by text NOT NULL`).
+ * Ensures every migration is stamped exactly once without altering table constraints.
+ */
+export const LEDGER_STAMP_SQL = `
+do $issm_ledger_guard$
+begin
+  if exists (
+    select 1
+    from supabase_migrations.schema_migrations sm
+    where sm.version in (${MIGRATION_SEQUENCE.map((m) => `'${m.version}'`).join(", ")})
+       or sm.name in (${MIGRATION_SEQUENCE.map((m) => `'${m.name}'`).join(", ")})
+  ) then
+    raise exception 'LEDGER_ALREADY_STAMPED';
+  end if;
+end $issm_ledger_guard$;
+
+insert into supabase_migrations.schema_migrations (version, name, statements, created_by)
+values
+${MIGRATION_SEQUENCE.map((m) => {
+  const body = SQL_BY_VERSION.get(m.version);
+  if (!body) throw new Error(`Missing SQL body for ${m.version}`);
+  return `  ('${m.version}', '${m.name}', ${makeStatementArrayLiteral(m.version, body)}, current_user)`;
+}).join(",\n")};
+
+do $issm_ledger_check$
+declare
+  v_cnt int;
+  v_bad int;
+begin
+  select
+    count(*)::int,
+    count(*) filter (
+      where cardinality(statements) is distinct from 1
+         or coalesce(length(statements[1]), 0) = 0
+         or coalesce(nullif(created_by, ''), '') = ''
+    )::int
+  into v_cnt, v_bad
+  from supabase_migrations.schema_migrations
+  where version in (${MIGRATION_SEQUENCE.map((m) => `'${m.version}'`).join(", ")});
+
+  if v_cnt <> ${MIGRATION_SEQUENCE.length} or v_bad <> 0 then
+    raise exception 'LEDGER_STAMP_INVALID count=% bad=%', v_cnt, v_bad;
+  end if;
+end $issm_ledger_check$;`;
+
 /**
  * Deterministic owner-first scope_id backfill across Migration 8 operational tables.
  * Preserves any ambiguous/null-creator rows as NULL (never guesses ownership).

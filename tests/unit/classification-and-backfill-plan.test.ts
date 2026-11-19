@@ -133,5 +133,17 @@ describe("evidence-based REAL/TEST classification plan", () => {
     expect(sim38M8Script).toContain("BEGIN;");
     expect(sim38M8Script).toContain("ROLLBACK;");
     expect(sim38M8Script).toContain("M8_TABLES.length !== 88");
+    expect(sim38M8Script).toContain("LEDGER_STAMP_SQL");
+
+    const m8Bundle = read("scripts/qa/m8-bundle.mjs");
+    expect(m8Bundle).toContain("insert into supabase_migrations.schema_migrations (version, name, statements, created_by)");
+    expect(m8Bundle).toContain("LEDGER_ALREADY_STAMPED");
+    expect(m8Bundle).toContain("LEDGER_STAMP_INVALID");
+
+    const applyM8Script = read("scripts/qa/apply-migration8-and-backfill.mjs");
+    expect(applyM8Script).toContain("PRODUCTION_PROJECT_REF");
+    expect(applyM8Script).toContain("--confirm-qa=");
+    expect(applyM8Script).toContain("--snapshot=");
+    expect(applyM8Script).toContain("LEDGER_STAMP_SQL");
   });
 });
