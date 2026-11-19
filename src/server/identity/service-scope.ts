@@ -1,7 +1,11 @@
 import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
-import { dataClassColumnMissing, resolveStoredDataClass } from "@/lib/identity/data-class";
+import {
+  dataClassColumnMissing,
+  isIdentityVisibleToActor,
+  resolveStoredDataClass,
+} from "@/lib/identity/data-class";
 import {
   canReadScopedRecord,
   type ActorScopeClass,
@@ -323,4 +327,70 @@ export async function assertRowVisibleToActor(
   const scopeId = (res.data as { scope_id?: string | null }).scope_id ?? null;
   await resolveScopeKinds(ctx, [scopeId], service);
   assertScopeVisibleToActor(ctx, scopeId);
+}
+
+/**
+ * Resolves the default operational `scope_id` an acting user should stamp on new
+ * service-role writes (mirrors `current_app_user_default_scope_id()`).
+ */
+export async function resolveActorWriteScopeId(
+  userId: string,
+  institutionId: string,
+  service: ServiceClient = createServiceRoleClient(),
+): Promise<string | null> {
+  const ctx = await loadActorScopeContext(userId, service);
+  if (!ctx.scopesAvailable) return null;
+  if (ctx.actorKind === "TEST") {
+    const owned = await service
+      .from("data_scopes")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("kind", "TEST")
+      .eq("owner_user_id", userId)
+      .limit(1)
+      .maybeSingle();
+    if (!owned.error && owned.data?.id) return String(owned.data.id);
+    const memberScope = ctx.actorScopeIds.find((id) => ctx.scopeKindById.get(id) === "TEST");
+    return memberScope ?? null;
+  }
+  if (ctx.actorKind === "REAL") {
+    const instScope = await service
+      .from("data_scopes")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("kind", "REAL")
+      .limit(1)
+      .maybeSingle();
+    return !instScope.error && instScope.data?.id ? String(instScope.data.id) : null;
+  }
+  return null;
+}
+
+/**
+ * Checks whether a target user account's `data_class` is visible to `ctx`.
+ * Missing column or missing user degrades cleanly for legacy tests.
+ */
+export async function isUserDataClassVisibleToActor(
+  ctx: ActorScopeContext,
+  targetUserId: string | null | undefined,
+  service: ServiceClient = createServiceRoleClient(),
+  actorUserId?: string,
+): Promise<boolean> {
+  if (!targetUserId) return ctx.actorKind !== "TEST";
+  if (actorUserId && targetUserId === actorUserId) return true;
+  if (!ctx.scopesAvailable) return true;
+  const res = await service
+    .from("users")
+    .select("data_class")
+    .eq("id", targetUserId)
+    .maybeSingle();
+  if (res.error) {
+    if (dataClassColumnMissing(res.error)) return true;
+    return false;
+  }
+  if (!res.data) return false;
+  const targetClass = resolveStoredDataClass(
+    (res.data as { data_class?: string | null }).data_class,
+  );
+  return isIdentityVisibleToActor(ctx.actorKind, targetClass, actorUserId === targetUserId);
 }

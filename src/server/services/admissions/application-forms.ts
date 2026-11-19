@@ -1327,7 +1327,7 @@ export async function getFormAttachmentSecureUrl(answerId: string) {
 
   const { data: answer, error } = await supabase
     .from("admission_form_answers")
-    .select("id, value_json")
+    .select("id, submission_id, value_json")
     .eq("id", answerId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -1344,6 +1344,36 @@ export async function getFormAttachmentSecureUrl(answerId: string) {
   }
 
   const service = createServiceRoleClient();
+  const { assertRowVisibleToActor, loadActorScopeContext } = await import(
+    "@/server/identity/service-scope"
+  );
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  if (stored.application_document_id) {
+    await assertRowVisibleToActor(
+      scopeCtx,
+      "admission_application_documents",
+      stored.application_document_id,
+      { service },
+    );
+  }
+  if ((answer as { submission_id?: string | null }).submission_id) {
+    const { data: submission } = await service
+      .from("admission_form_submissions")
+      .select("application_id, lead_id")
+      .eq("id", String((answer as { submission_id?: string | null }).submission_id))
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (submission?.application_id) {
+      await assertRowVisibleToActor(scopeCtx, "admission_applications", String(submission.application_id), {
+        service,
+      });
+    }
+    if (submission?.lead_id) {
+      await assertRowVisibleToActor(scopeCtx, "admission_leads", String(submission.lead_id), {
+        service,
+      });
+    }
+  }
   const { data: signed, error: signError } = await service.storage
     .from(stored.storage_bucket)
     .createSignedUrl(stored.storage_path, FORM_ATTACHMENT_URL_TTL_SECONDS);

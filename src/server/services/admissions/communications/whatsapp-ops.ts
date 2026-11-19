@@ -30,6 +30,11 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  filterVisibleRows,
+  loadActorScopeContext,
+  selectWithOptionalScope,
+} from "@/server/identity/service-scope";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
 import { processWhatsAppInboundWebhook } from "@/server/services/admissions/communications/whatsapp-inbound";
@@ -82,6 +87,7 @@ export async function getWhatsAppOpsDashboard(input: {
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
   const offset = Math.max(input.offset ?? 0, 0);
   const now = new Date();
@@ -112,18 +118,25 @@ export async function getWhatsAppOpsDashboard(input: {
   }
   if (!security.wabaId) configIssues.push("WABA id is not configured.");
 
-  // Aggregate job counts (institution-scoped, WhatsApp only, rolling window for statuses)
-  const { data: jobAgg } = await service
-    .from("admission_communication_jobs")
-    .select(
-      "id, status, provider_message_id, attempt_count, last_error_category, updated_at, created_at",
-    )
-    .eq("institution_id", institutionId)
-    .eq("channel", "WHATSAPP")
-    .gte("created_at", windowStart)
-    .limit(2000);
+  // Aggregate job counts (institution-scoped, scope_id-filtered, WhatsApp only)
+  const { data: rawJobAgg } = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_communication_jobs")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .eq("channel", "WHATSAPP")
+        .gte("created_at", windowStart)
+        .limit(2000),
+    "id, status, provider_message_id, attempt_count, last_error_category, updated_at, created_at",
+  );
+  const jobAgg = await filterVisibleRows(
+    (rawJobAgg ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
 
-  for (const row of jobAgg ?? []) {
+  for (const row of jobAgg) {
     const bucket = classifyWhatsAppJobDeliveryBucket({
       status: String(row.status),
       providerMessageId: row.provider_message_id as string | null,
@@ -167,30 +180,28 @@ export async function getWhatsAppOpsDashboard(input: {
     }
   }
 
-  // Also count currently PENDING/PROCESSING regardless of window (ops queue depth)
-  const { count: pendingAll } = await service
-    .from("admission_communication_jobs")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .eq("channel", "WHATSAPP")
-    .eq("status", "PENDING");
-  const { count: processingAll } = await service
-    .from("admission_communication_jobs")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .eq("channel", "WHATSAPP")
-    .eq("status", "PROCESSING");
-  metrics.pending = pendingAll ?? metrics.pending;
-  metrics.processing = processingAll ?? metrics.processing;
-
-  const { data: stuckRows } = await service
-    .from("admission_communication_jobs")
-    .select("id, updated_at, status")
-    .eq("institution_id", institutionId)
-    .eq("channel", "WHATSAPP")
-    .eq("status", "PROCESSING")
-    .limit(200);
-  metrics.stuck = (stuckRows ?? []).filter((r) =>
+  // Also count currently PENDING/PROCESSING regardless of window (ops queue depth, scope-filtered)
+  const { data: rawOpenJobs } = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_communication_jobs")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .eq("channel", "WHATSAPP")
+        .in("status", ["PENDING", "PROCESSING"])
+        .limit(2000),
+    "id, status, updated_at",
+  );
+  const openJobs = await filterVisibleRows(
+    (rawOpenJobs ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
+  const openPendingCount = openJobs.filter((r) => String(r.status) === "PENDING").length;
+  const openProcessingRows = openJobs.filter((r) => String(r.status) === "PROCESSING");
+  metrics.pending = openPendingCount;
+  metrics.processing = openProcessingRows.length;
+  metrics.stuck = openProcessingRows.filter((r) =>
     isWhatsAppJobStuck({
       status: String(r.status),
       updatedAt: r.updated_at as string | null,
@@ -272,37 +283,41 @@ export async function getWhatsAppOpsDashboard(input: {
     .eq("active", false);
 
   // Job list with filters
-  let jobQuery = service
-    .from("admission_communication_jobs")
-    .select(
-      "id, status, channel, trigger_source, recipient_type, recipient_address_redacted, attempt_count, last_error_category, last_error_message, provider_message_id, created_at, updated_at, scheduled_for",
-    )
-    .eq("institution_id", institutionId)
-    .eq("channel", "WHATSAPP")
-    .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
+  const { data: rawJobRows } = await selectWithOptionalScope((cols) => {
+    let jobQuery = service
+      .from("admission_communication_jobs")
+      .select(cols)
+      .eq("institution_id", institutionId)
+      .eq("channel", "WHATSAPP")
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
 
-  if (input.status && input.status !== "ALL") {
-    if (input.status === "STUCK") {
-      jobQuery = jobQuery.eq("status", "PROCESSING");
-    } else if (input.status === "RETRY_ELIGIBLE") {
-      jobQuery = jobQuery.eq("status", "FAILED");
-    } else {
-      jobQuery = jobQuery.eq("status", input.status);
+    if (input.status && input.status !== "ALL") {
+      if (input.status === "STUCK") {
+        jobQuery = jobQuery.eq("status", "PROCESSING");
+      } else if (input.status === "RETRY_ELIGIBLE") {
+        jobQuery = jobQuery.eq("status", "FAILED");
+      } else {
+        jobQuery = jobQuery.eq("status", input.status);
+      }
     }
-  }
-  if (input.from) jobQuery = jobQuery.gte("created_at", input.from);
-  if (input.to) jobQuery = jobQuery.lte("created_at", input.to);
-  const q = String(input.q ?? "").trim();
-  if (q) {
-    jobQuery = jobQuery.or(
-      `recipient_address_redacted.ilike.%${q}%,last_error_category.ilike.%${q}%,provider_message_id.ilike.%${q}%,id.eq.${q}`,
-    );
-  }
-
-  const { data: jobRows } = await jobQuery;
+    if (input.from) jobQuery = jobQuery.gte("created_at", input.from);
+    if (input.to) jobQuery = jobQuery.lte("created_at", input.to);
+    const q = String(input.q ?? "").trim();
+    if (q) {
+      jobQuery = jobQuery.or(
+        `recipient_address_redacted.ilike.%${q}%,last_error_category.ilike.%${q}%,provider_message_id.ilike.%${q}%,id.eq.${q}`,
+      );
+    }
+    return jobQuery;
+  }, "id, status, channel, trigger_source, recipient_type, recipient_address_redacted, attempt_count, last_error_category, last_error_message, provider_message_id, created_at, updated_at, scheduled_for");
+  const jobRows = await filterVisibleRows(
+    (rawJobRows ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
   const jobs: WhatsAppOpsJobRow[] = [];
-  for (const row of jobRows ?? []) {
+  for (const row of jobRows) {
     const status = String(row.status);
     const attemptCount = Number(row.attempt_count ?? 0);
     const lastErrorCategory = row.last_error_category as string | null;

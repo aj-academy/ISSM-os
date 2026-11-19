@@ -13,6 +13,7 @@ import {
 export { attachmentMayBeDispatched };
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { assertRowVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
 
 export const INSTITUTION_EMAIL_ATTACHMENT_BUCKET = "institution-email-attachments";
 const SIGNED_URL_TTL_SECONDS = 120;
@@ -67,6 +68,8 @@ export async function uploadManualEmailAttachment(input: {
   }
 
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(input.actorUserId, service);
+  await assertRowVisibleToActor(scopeCtx, "institution_email_drafts", input.draftId, { service });
   const { data: draft } = await service
     .from("institution_email_drafts")
     .select("id, created_by_user_id, status")

@@ -9,6 +9,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { assertRowVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 
 /**
@@ -26,6 +27,8 @@ export async function fetchWhatsAppMediaForStaff(input: {
   }
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_whatsapp_messages", input.messageId, { service });
 
   const { data: message, error } = await service
     .from("admission_whatsapp_messages")
@@ -42,6 +45,12 @@ export async function fetchWhatsAppMediaForStaff(input: {
     throw new AppError("VALIDATION_ERROR", "This message has no retrievable media.");
   }
 
+  await assertRowVisibleToActor(
+    scopeCtx,
+    "admission_whatsapp_conversations",
+    String(message.conversation_id),
+    { service },
+  );
   const { data: conversation } = await service
     .from("admission_whatsapp_conversations")
     .select("id, assigned_counsellor_user_id, status")

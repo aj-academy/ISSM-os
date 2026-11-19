@@ -5,6 +5,7 @@ import { logger } from "@/lib/logger/logger";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { filterAuditLogsByDataClass, resolveInstitutionalUserScopeOptions } from "@/server/identity/user-scope";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 
 export type TimetableHistoryItem = {
@@ -55,7 +56,7 @@ export async function listTimetableEntryHistory(entryId: string): Promise<Timeta
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("audit_logs")
-    .select("id, action, actor_user_id, before, after, created_at")
+    .select("id, action, actor_user_id, entity_type, entity_id, before, after, created_at")
     .eq("institution_id", session.user.institution_id)
     .eq("entity_type", "TIMETABLE_ENTRY")
     .eq("entity_id", entryId)
@@ -66,7 +67,28 @@ export async function listTimetableEntryHistory(entryId: string): Promise<Timeta
     throw new AppError("INTERNAL_ERROR", "History could not be loaded.");
   }
 
-  const actorIds = [...new Set((data ?? []).map((row) => row.actor_user_id).filter(Boolean))];
+  const userScopeOpts = await resolveInstitutionalUserScopeOptions(
+    auth,
+    session.user.institution_id,
+    session.user.id,
+  );
+  const visibleLogs = await filterAuditLogsByDataClass(
+    auth,
+    (data ?? []) as Array<{
+      id: string;
+      action: string;
+      actor_user_id: string | null;
+      entity_type?: string | null;
+      entity_id?: string | null;
+      before: unknown;
+      after: unknown;
+      created_at: string;
+    }>,
+    session.user.id,
+    userScopeOpts,
+  );
+
+  const actorIds = [...new Set(visibleLogs.map((row) => row.actor_user_id).filter(Boolean))];
   const actors = new Map<string, string>();
   if (actorIds.length > 0) {
     const { data: users } = await service.from("users").select("id, full_name, email").in("id", actorIds);
@@ -75,7 +97,7 @@ export async function listTimetableEntryHistory(entryId: string): Promise<Timeta
     }
   }
 
-  return (data ?? []).map((row) => ({
+  return visibleLogs.map((row) => ({
     id: row.id,
     action: row.action,
     summary: summarize(

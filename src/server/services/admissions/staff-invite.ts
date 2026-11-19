@@ -12,6 +12,9 @@ import {
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsSuperAdmin } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { isUserDataClassVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { filterAuditLogsByDataClass, resolveInstitutionalUserScopeOptions } from "@/server/identity/user-scope";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { assignAdmissionsStaffRole } from "@/server/services/admissions/memberships";
@@ -139,6 +142,13 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     .maybeSingle();
   if (appUserError || !appUser) {
     throw new AppError("INTERNAL_ERROR", "The application user record was not created.");
+  }
+  const actorScopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  if (!(await isUserDataClassVisibleToActor(actorScopeCtx, appUser.id, service, ctx.session.user.id))) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This email belongs to a protected account outside your data scope and cannot be modified here.",
+    );
   }
   if (appUser.institution_id !== institutionId) {
     throw new AppError(
@@ -331,6 +341,7 @@ export async function listAdmissionsStaffHistory(
   }
 
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const { data: membership, error: membershipError } = await service
     .from("admissions_staff_memberships")
     .select("id, user_id, institution_id")
@@ -338,13 +349,22 @@ export async function listAdmissionsStaffHistory(
     .eq("institution_id", institutionId)
     .maybeSingle();
 
-  if (membershipError || !membership) {
+  if (
+    membershipError ||
+    !membership ||
+    !(await isUserDataClassVisibleToActor(
+      scopeCtx,
+      String(membership.user_id),
+      service,
+      ctx.session.user.id,
+    ))
+  ) {
     throw new AppError("NOT_FOUND", "The selected membership was not found.");
   }
 
   const { data: rows, error } = await service
     .from("audit_logs")
-    .select("id, action, created_at, actor_user_id, before_json, after_json, metadata, entity_id")
+    .select("id, action, created_at, actor_user_id, entity_type, before_json, after_json, metadata, entity_id")
     .eq("institution_id", institutionId)
     .eq("entity_type", "ADMISSIONS_STAFF_MEMBERSHIP")
     .or(`entity_id.eq.${membership.id},entity_id.eq.${membership.user_id}`)
@@ -356,9 +376,32 @@ export async function listAdmissionsStaffHistory(
     throw new AppError("INTERNAL_ERROR", "Staff history could not be loaded.");
   }
 
+  const authClient = await createAuthenticatedServerClient();
+  const userScopeOpts = await resolveInstitutionalUserScopeOptions(
+    authClient,
+    institutionId,
+    ctx.session.user.id,
+  );
+  const visibleRows = await filterAuditLogsByDataClass(
+    authClient,
+    (rows ?? []) as Array<{
+      id: string;
+      action: string;
+      created_at: string;
+      actor_user_id: string | null;
+      entity_type?: string | null;
+      before_json?: unknown;
+      after_json?: unknown;
+      metadata?: unknown;
+      entity_id?: string | null;
+    }>,
+    ctx.session.user.id,
+    userScopeOpts,
+  );
+
   const actorIds = [
     ...new Set(
-      (rows ?? [])
+      visibleRows
         .map((row) => row.actor_user_id)
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
@@ -375,7 +418,7 @@ export async function listAdmissionsStaffHistory(
   }
 
   return {
-    items: (rows ?? []).map((row) => ({
+    items: visibleRows.map((row) => ({
       id: String(row.id),
       action: String(row.action),
       created_at: String(row.created_at),

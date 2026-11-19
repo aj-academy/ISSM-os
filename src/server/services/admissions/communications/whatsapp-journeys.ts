@@ -32,6 +32,11 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  filterVisibleRows,
+  loadActorScopeContext,
+  selectWithOptionalScope,
+} from "@/server/identity/service-scope";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
 import type { RoleCode } from "@/types/roles";
@@ -280,6 +285,7 @@ export async function listWhatsAppJourneys(): Promise<WhatsAppJourneyView[]> {
 
   const supabase = await createAuthenticatedServerClient();
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const { data: configs } = await supabase
     .from("admission_whatsapp_journey_configs")
     .select("*")
@@ -344,13 +350,23 @@ export async function listWhatsAppJourneys(): Promise<WhatsAppJourneyView[]> {
 
     let pendingJobs = 0;
     if (config.automation_rule_id) {
-      const { count } = await service
-        .from("admission_communication_jobs")
-        .select("id", { count: "exact", head: true })
-        .eq("institution_id", institutionId)
-        .eq("rule_id", config.automation_rule_id)
-        .eq("status", "PENDING");
-      pendingJobs = count ?? 0;
+      const { data: pendingRows } = await selectWithOptionalScope(
+        (cols) =>
+          service
+            .from("admission_communication_jobs")
+            .select(cols)
+            .eq("institution_id", institutionId)
+            .eq("rule_id", config.automation_rule_id)
+            .eq("status", "PENDING")
+            .limit(500),
+        "id",
+      );
+      const visiblePending = await filterVisibleRows(
+        (pendingRows ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+        scopeCtx,
+        service,
+      );
+      pendingJobs = visiblePending.length;
     }
 
     const enableBlockers: string[] = [];

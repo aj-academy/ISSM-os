@@ -11,6 +11,15 @@ import {
 } from "@/lib/admissions/access";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  assertRowVisibleToActor,
+  filterVisibleRows,
+  isScopeColumnMissing,
+  isUserDataClassVisibleToActor,
+  loadActorScopeContext,
+  resolveActorWriteScopeId,
+  selectWithOptionalScope,
+} from "@/server/identity/service-scope";
 import { isServiceRoleConfigured } from "@/lib/env/server";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -88,18 +97,41 @@ export async function listVendorUsers(vendorId: string) {
   const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendors", vendorId, { service });
 
-  const { data, error } = await service
-    .from("admission_vendor_memberships")
-    .select(
-      "id, institution_id, vendor_id, user_id, status, invite_email, invite_status, invite_requested_at, last_invite_attempt_at, last_invite_error, invite_accepted_at, created_at, updated_at",
-    )
-    .eq("institution_id", institutionId)
-    .eq("vendor_id", vendorId)
-    .order("created_at", { ascending: false });
+  const { data, error } = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_vendor_memberships")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .eq("vendor_id", vendorId)
+        .order("created_at", { ascending: false }),
+    "id, institution_id, vendor_id, user_id, status, invite_email, invite_status, invite_requested_at, last_invite_attempt_at, last_invite_error, invite_accepted_at, created_at, updated_at",
+  );
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendor users.");
 
-  const userIds = (data ?? []).map((row) => row.user_id as string);
+  const visibleMemberships = await filterVisibleRows(
+    (data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
+  const filteredMemberships: Array<Record<string, unknown>> = [];
+  for (const row of visibleMemberships) {
+    if (
+      await isUserDataClassVisibleToActor(
+        scopeCtx,
+        String(row.user_id),
+        service,
+        ctx.session.user.id,
+      )
+    ) {
+      filteredMemberships.push(row);
+    }
+  }
+
+  const userIds = filteredMemberships.map((row) => row.user_id as string);
   const usersById = new Map<string, { full_name: string; email: string; status: string }>();
   if (userIds.length > 0) {
     const { data: users } = await service
@@ -116,7 +148,7 @@ export async function listVendorUsers(vendorId: string) {
     }
   }
 
-  return (data ?? []).map((row) => {
+  return filteredMemberships.map((row) => {
     const user = usersById.get(String(row.user_id));
     return {
       id: String(row.id),
@@ -158,6 +190,8 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
 
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendors", parsed.data.vendorId, { service });
   const nowIso = new Date().toISOString();
 
   const { data: vendor } = await service
@@ -261,6 +295,12 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
       "This email belongs to another institution and cannot be invited here.",
     );
   }
+  if (!(await isUserDataClassVisibleToActor(scopeCtx, String(appUser.id), service, ctx.session.user.id))) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This email belongs to a protected account outside your data scope and cannot be invited here.",
+    );
+  }
 
   const { data: existing } = await service
     .from("admission_vendor_memberships")
@@ -303,6 +343,7 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     invite_accepted_at: inviteStatus === "ACCEPTED" ? nowIso : null,
   };
 
+  const writeScopeId = await resolveActorWriteScopeId(ctx.session.user.id, institutionId, service);
   let { data: membership, error } = await service
     .from("admission_vendor_memberships")
     .insert({
@@ -312,10 +353,27 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
       status: membershipStatus,
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
+      ...(writeScopeId ? { scope_id: writeScopeId } : {}),
       ...invitePatch,
     })
     .select("*")
     .maybeSingle();
+
+  if (error && writeScopeId && isScopeColumnMissing(error)) {
+    ({ data: membership, error } = await service
+      .from("admission_vendor_memberships")
+      .insert({
+        institution_id: institutionId,
+        vendor_id: parsed.data.vendorId,
+        user_id: identity.id,
+        status: membershipStatus,
+        created_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+        ...invitePatch,
+      })
+      .select("*")
+      .maybeSingle());
+  }
 
   // Pre-migration environments: create membership without invite audit columns.
   if (
@@ -426,6 +484,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
 
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const nowIso = new Date().toISOString();
 
   const { data: membership } = await service
@@ -435,6 +494,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
     .eq("institution_id", institutionId)
     .maybeSingle();
   if (!membership) throw new AppError("NOT_FOUND", "Vendor user not found.");
+  await assertRowVisibleToActor(scopeCtx, "admission_vendors", String(membership.vendor_id), { service });
   // Allow retry when invite never delivered (FAILED + INACTIVE). Otherwise require reactivation.
   if (
     membership.status === "INACTIVE" &&
@@ -596,6 +656,8 @@ export async function setVendorUserStatus(
   const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendor_memberships", membershipId, { service });
 
   const { data: before } = await service
     .from("admission_vendor_memberships")
@@ -638,6 +700,8 @@ export async function resetVendorUserAccess(membershipId: string) {
   const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendor_memberships", membershipId, { service });
 
   const { data: membership } = await service
     .from("admission_vendor_memberships")
@@ -703,6 +767,8 @@ export async function deleteVendorUserAccount(membershipId: string) {
   const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendor_memberships", membershipId, { service });
 
   const { data: membership } = await service
     .from("admission_vendor_memberships")
