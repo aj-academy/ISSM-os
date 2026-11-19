@@ -226,6 +226,10 @@ declare
     'admission_lead_import_rows',
     'admission_application_import_batches',
     'admission_integration_batches',
+    -- Intake events are written by external providers with the service role (no actor),
+    -- so they keep NULL scope_id. Rows already marked is_test are the deterministic
+    -- TEST backfill source; authenticated reads still go through the restrictive guard.
+    'admission_integration_intake_events',
     'admission_whatsapp_conversations',
     'admission_whatsapp_messages',
     'institution_email_drafts',

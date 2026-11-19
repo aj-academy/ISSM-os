@@ -13,6 +13,10 @@ import {
   requireVendorPortalUser,
   type VendorPortalContext,
 } from "@/server/authz/vendor-portal";
+import {
+  assertRowVisibleToActor,
+  loadActorScopeContext,
+} from "@/server/identity/service-scope";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { processAdmissionLeadIntake } from "@/server/services/admissions/lead-intake";
 import type { VendorSubmitOutcome } from "@/types/vendor-portal";
@@ -131,6 +135,8 @@ export async function submitVendorPortalLead(
   ctx?: VendorPortalContext,
 ): Promise<VendorSubmitLeadResult> {
   const portal = ctx ?? (await requireVendorPortalUser());
+  const scopeCtx = await loadActorScopeContext(portal.session.user.id);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendors", portal.vendor.id);
   const parsed = submitSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
@@ -158,6 +164,7 @@ export async function submitVendorPortalLead(
     data.vendorReference ? `Vendor ref: ${data.vendorReference}` : null,
   ].filter(Boolean);
 
+  // Service-role intake keeps NULL scope_id by design (assignment happens on controlled TEST/REAL pathways).
   const intake = await processAdmissionLeadIntake({
     institutionId: portal.institutionId,
     provider: "VENDOR_PORTAL",

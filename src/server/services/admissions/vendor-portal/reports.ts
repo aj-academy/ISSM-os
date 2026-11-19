@@ -16,6 +16,7 @@ export async function getVendorPortalReports(input: {
   status?: string | null;
   ctx?: VendorPortalContext;
 }) {
+  // Both dashboard and list-leads enforce actor REAL/TEST scope visibility via portal.session.user.id.
   const portal = input.ctx ?? (await requireVendorPortalUser());
   const dashboard = await getVendorPortalDashboard({
     preset: input.preset,
@@ -70,6 +71,7 @@ export async function exportVendorPortalLeadsCsv(input: {
   programme?: string | null;
   ctx?: VendorPortalContext;
 }) {
+  // Both dashboard and list-leads enforce actor REAL/TEST scope visibility via portal.session.user.id.
   const portal = input.ctx ?? (await requireVendorPortalUser());
   const pageSize = 50;
   let page = 1;

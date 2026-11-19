@@ -79,9 +79,11 @@ describe("evidence-based REAL/TEST classification plan", () => {
     });
   });
 
-  it("extracts all 87 Migration 8 target tables and guards QA scripts fail-closed", () => {
+  it("extracts all 88 Migration 8 target tables and guards QA scripts fail-closed", () => {
     const m8Sql = read("supabase/migrations/20261116220000_operational_scope_guard.sql");
-    expect(extractMigration8TargetTables(m8Sql)).toHaveLength(87);
+    const m8Tables = extractMigration8TargetTables(m8Sql);
+    expect(m8Tables).toHaveLength(88);
+    expect(m8Tables).toContain("admission_integration_intake_events");
 
     const classifyScript = read("scripts/qa/classify-qa-accounts.mjs");
     expect(classifyScript).toContain("ulfpefapjpglqrqbmgxp");
@@ -107,5 +109,16 @@ describe("evidence-based REAL/TEST classification plan", () => {
     expect(rollbackSimScript).toContain("ROLLBACK;");
     expect(rollbackSimScript).toContain("ROLLBACK_ONLY_REPORT:");
     expect(rollbackSimScript).toMatch(/\\bCOMMIT\\b/);
+
+    const cohort16Script = read("scripts/qa/classify-qa-cohort16.mjs");
+    expect(cohort16Script).toContain("PRODUCTION_PROJECT_REF");
+    expect(cohort16Script).toContain("--confirm-qa");
+    expect(cohort16Script).toContain("--snapshot");
+    expect(cohort16Script).toContain("--migration8");
+    expect(cohort16Script).toContain("--backfill");
+    expect(cohort16Script).toContain("testUsers: 16");
+    expect(cohort16Script).toContain("unknownUsers: 22");
+    expect(cohort16Script).toContain("memberships: 256");
+    expect(cohort16Script).toContain("realScopeMemberships: 0");
   });
 });

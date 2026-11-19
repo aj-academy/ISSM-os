@@ -29,6 +29,10 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsLeadOpsManager, type AdmissionsAccessContext } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  assertRowVisibleToActor,
+  loadActorScopeContext,
+} from "@/server/identity/service-scope";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 import {
   loadInstitutionApplicant,
@@ -162,6 +166,7 @@ type ManualRecipient = {
  */
 async function resolveManualRecipient(input: {
   institutionId: string;
+  actorUserId?: string | null;
   channel: AdmissionCommunicationChannel;
   recipientType: AdmissionCommunicationRecipientType;
   leadId?: string | null;
@@ -175,6 +180,11 @@ async function resolveManualRecipient(input: {
   });
   if (!scoped) throw new AppError("NOT_FOUND", "Lead or application was not found.");
   const { leadId, applicationId } = scoped;
+  if (input.actorUserId) {
+    const scopeCtx = await loadActorScopeContext(input.actorUserId, service);
+    await assertRowVisibleToActor(scopeCtx, "admission_leads", leadId, { service });
+    await assertRowVisibleToActor(scopeCtx, "admission_applications", applicationId, { service });
+  }
   const unavailable = () => new AppError("VALIDATION_ERROR", "Recipient contact is unavailable.");
 
   if (input.recipientType === "CUSTOM_EMAIL") {
@@ -359,7 +369,11 @@ export async function createManualJob(input: {
     throw new AppError("VALIDATION_ERROR", "Template channel does not match.");
   }
 
-  const recipient = await resolveManualRecipient({ ...input, institutionId });
+  const recipient = await resolveManualRecipient({
+    ...input,
+    institutionId,
+    actorUserId: ctx.session.user.id,
+  });
 
   if (input.channel === "WHATSAPP") {
     if (!isValidWhatsAppE164(recipient.address)) {
