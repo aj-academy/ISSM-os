@@ -34,7 +34,7 @@ Failed Realtime broadcasts or Web Push deliveries never roll back or invalidate 
 ## 2. Files Changed / Added
 
 ### Database Migration (QA-ready, NOT applied to Production or shared QA)
-- `supabase/migrations/20261118120000_issm_notifications_v1.sql`
+- `supabase/migrations/20261119120000_issm_notifications_v1.sql`
 
 ### Shared Config, Env & Types
 - `src/lib/notifications/v1-config.ts`
@@ -145,7 +145,7 @@ Failed Realtime broadcasts or Web Push deliveries never roll back or invalidate 
 ---
 
 ## 8. Unresolved Blockers & Shared QA Next Steps
-- Shared QA Supabase (`wfjfqrhrvfxhtehipnwv`) migration `20261118120000_issm_notifications_v1.sql` has NOT been applied yet (requires explicit approval).
+- Shared QA Supabase (`wfjfqrhrvfxhtehipnwv`) migration `20261119120000_issm_notifications_v1.sql` has NOT been applied yet (requires explicit approval).
 - Real-device Desktop / Android / iOS Home Screen PWA push delivery and live multi-tab Realtime tests require QA deployment with QA VAPID keys and `ISSM_NOTIFICATIONS_ENABLED=true`, `ISSM_WEB_PUSH_ENABLED=true`.
 
 ---
@@ -159,7 +159,7 @@ Failed Realtime broadcasts or Web Push deliveries never roll back or invalidate 
 
 ## 10. Production Rollout Checklist (DO NOT EXECUTE WITHOUT EXPLICIT AUTHORIZATION)
 1. Complete QA Preview sign-off against `wfjfqrhrvfxhtehipnwv` (Desktop Chrome/Edge, Android Chrome/PWA, iOS 16.4+ Home Screen PWA, logout isolation, 50-user load check).
-2. Add `20261118120000_issm_notifications_v1.sql` to `scripts/production-migration-allowlist.txt` in a reviewed PR.
+2. Add `20261119120000_issm_notifications_v1.sql` to `scripts/production-migration-allowlist.txt` in a reviewed PR.
 3. Apply migration to Production (`ulfpefapjpglqrqbmgxp`) via `apply-one` only with explicit Production approval.
 4. Generate Production-only VAPID keypair (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) in Vercel Production secrets (never reuse QA VAPID keys).
 5. Enable `ISSM_NOTIFICATIONS_ENABLED=true` first (in-app + Realtime pilot), verify error rate & query latency, then enable `ISSM_WEB_PUSH_ENABLED=true`.

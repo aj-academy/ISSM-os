@@ -105,6 +105,7 @@ create index if not exists notifications_expires_idx
 create or replace function public.notifications_protect_immutable_columns()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 begin
   if new.id is distinct from old.id

@@ -227,9 +227,9 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
       .maybeSingle();
 
     if (!lead) return { allowed: false, targetPath: fallback };
-    // Counsellors must not open leads reassigned away from them via stale notification links.
+    // Non-lead-ops readers (including counsellors) must fail closed on leads not assigned to them (aligned with PR #342).
     if (
-      ctx.admissionsRole === "COUNSELLOR" &&
+      (ctx.admissionsRole === "COUNSELLOR" || !ctx.canManageLeadOps) &&
       String(lead.assigned_to_user_id ?? "") !== ctx.session.user.id
     ) {
       return { allowed: false, targetPath: fallback };

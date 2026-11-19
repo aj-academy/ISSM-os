@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
 const migration = readFileSync(
-  path.join(root, "supabase/migrations/20261118120000_issm_notifications_v1.sql"),
+  path.join(root, "supabase/migrations/20261119120000_issm_notifications_v1.sql"),
   "utf8",
 );
 const allowlist = readFileSync(
@@ -14,7 +14,15 @@ const allowlist = readFileSync(
 
 describe("Notifications V1 SQL & RLS security guarantees", () => {
   it("does not add the new notification migration to the production allowlist", () => {
-    expect(allowlist).not.toContain("20261118120000_issm_notifications_v1.sql");
+    expect(allowlist).not.toContain("20261119120000_issm_notifications_v1.sql");
+  });
+
+  it("pins search_path = public on notifications_protect_immutable_columns()", () => {
+    const fnMatch = migration.match(
+      /create or replace function public\.notifications_protect_immutable_columns\(\)[\s\S]*?as \$\$/i,
+    );
+    expect(fnMatch).not.toBeNull();
+    expect(fnMatch?.[0]).toMatch(/set search_path\s*=\s*public/i);
   });
 
   it("enables and forces RLS on all notification and push tables", () => {

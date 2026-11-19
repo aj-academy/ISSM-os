@@ -321,6 +321,77 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
     expect(result.targetPath).toBe("/admissions/notifications?notice=access-changed");
   });
 
+  it("fails closed on lead notification targets for non-lead-ops readers without assignment", async () => {
+    vi.doMock("@/lib/env/public", () => ({
+      isPublicSupabaseConfigured: () => true,
+    }));
+    vi.doMock("@/server/authz/admissions", () => ({
+      requireAdmissionsUser: async () => ({
+        session: { user: { id: USER_A, institution_id: INST_A } },
+        admissionsRole: "DOCUMENT_VERIFIER",
+        canManageLeadOps: false,
+        canManageSetup: false,
+        canManageTeam: false,
+      }),
+    }));
+    vi.doMock("@/server/db/authenticated-client", () => ({
+      createAuthenticatedServerClient: async () => ({
+        from: (table: string) => {
+          if (table === "notifications") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    eq: () => ({
+                      maybeSingle: async () => ({
+                        data: {
+                          id: NOTIF_1,
+                          cta_path: `/admissions/leads/${LEAD_1}`,
+                          target_type: "ADMISSION_LEAD",
+                          target_id: LEAD_1,
+                          read_at: "2026-11-18T10:00:00Z",
+                        },
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "admission_leads") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    is: () => ({
+                      maybeSingle: async () => ({
+                        data: {
+                          id: LEAD_1,
+                          assigned_to_user_id: null,
+                          deleted_at: null,
+                        },
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
+          throw new Error(`Unexpected table ${table}`);
+        },
+      }),
+    }));
+
+    const { resolveAuthorizedNotificationTarget } = await import(
+      "@/server/services/notifications/v1-inbox"
+    );
+    const result = await resolveAuthorizedNotificationTarget(NOTIF_1);
+    expect(result.allowed).toBe(false);
+    expect(result.targetPath).toBe("/admissions/notifications?notice=access-changed");
+  });
+
   it("revokes only the current device on local logout and preserves other devices", async () => {
     const updatedCalls: Array<{ payload: Record<string, unknown>; eqs: Record<string, unknown> }> = [];
     vi.doMock("@/lib/env/public", () => ({
