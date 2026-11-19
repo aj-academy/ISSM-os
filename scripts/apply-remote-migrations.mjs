@@ -76,21 +76,16 @@ const remoteMigrationNames = new Set(
   remoteRows.map((row) => String(row.name ?? "")).filter(Boolean),
 );
 
-/** True when ledger already has this file by version or Management API name alias. */
+/** True when ledger already has this file by version or exact Management API name. */
 function isRemoteMigrationPresent(fileBase) {
   const versionPrefix = /^(\d{14})/.exec(fileBase)?.[1] || "";
   if (versionPrefix && remoteVersions.has(versionPrefix)) return true;
   if (remoteMigrationNames.has(fileBase)) return true;
+  if (remoteMigrationNames.has(`${fileBase}.sql`)) return true;
   if (remoteNames.has(fileBase) || remoteNames.has(`${fileBase}.sql`)) return true;
-  // Management API stamps version as apply-time while keeping filename in `name`.
-  if (
-    versionPrefix &&
-    [...remoteMigrationNames].some(
-      (name) => name === versionPrefix || name.startsWith(`${versionPrefix}_`),
-    )
-  ) {
-    return true;
-  }
+  // Management API may store the basename (with or without .sql) while stamping
+  // a different apply-time version. Match the full basename only — never the
+  // bare 14-digit prefix, which collides with unrelated migrations.
   return false;
 }
 

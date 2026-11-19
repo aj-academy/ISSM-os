@@ -527,13 +527,26 @@ export async function listLeads(
     if (filters) applyBoth((q) => q.or(filters));
   }
 
-  const [{ data, error }, { count, error: countError }] = await Promise.all([
-    request,
-    countRequest,
-  ]);
-  if (error || countError) {
-    const code = error?.code ?? countError?.code ?? "UNKNOWN";
-    const detail = error?.message ?? countError?.message ?? "";
+  // Page rows before exact total. Parallel page+count on the joined select has
+  // competed with queue KPIs and other staff sessions for the same table (57014).
+  const { data, error } = await request;
+  if (error) {
+    const code = error.code ?? "UNKNOWN";
+    const detail = error.message ?? "";
+    logger.error("Admissions lead list failed", { code });
+    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Leads are taking too long to load under current load. Please retry.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const { count, error: countError } = await countRequest;
+  if (countError) {
+    const code = countError.code ?? "UNKNOWN";
+    const detail = countError.message ?? "";
     logger.error("Admissions lead list failed", { code });
     if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
       throw new AppError(
@@ -606,7 +619,9 @@ export async function countLeadQueues(
     return q;
   };
 
-  const results = await Promise.all([
+  // Two waves instead of seven concurrent exact counts — lowers peak PostgREST
+  // pressure on admission_leads when several counsellors open Leads together.
+  const wave1 = await Promise.all([
     base(),
     base().eq("assigned_to_user_id", ctx.session.user.id),
     counsellorScoped
@@ -615,6 +630,9 @@ export async function countLeadQueues(
     counsellorScoped
       ? Promise.resolve({ count: 0 })
       : base().not("assigned_to_user_id", "is", null),
+  ]);
+  const wave2 = await Promise.all([
+    base().eq("status", "QUALIFIED"),
     base()
       .in("status", openStatuses)
       .not("next_follow_up_at", "is", null)
@@ -624,9 +642,9 @@ export async function countLeadQueues(
       .in("status", openStatuses)
       .not("next_follow_up_at", "is", null)
       .lt("next_follow_up_at", todayStart),
-    base().eq("status", "QUALIFIED"),
     base().eq("status", "CONVERTED"),
   ]);
+  const results = [...wave1, ...wave2];
 
   const failed = results.find((result) => result.error);
   if (failed?.error) {
@@ -642,7 +660,7 @@ export async function countLeadQueues(
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
-  const [all, mine, unassigned, assigned, needsFollowUp, overdue, qualified, converted] = results.map(
+  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] = results.map(
     (result) => result.count ?? 0,
   );
 
