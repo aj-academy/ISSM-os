@@ -92,6 +92,8 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
       .limit(12),
   ]);
 
+  const campusView = await loadSuperAdminCampusView();
+
   const { data: realProbeRows, error: classProbeError } = await supabase
     .from("users")
     .select("data_class")
@@ -105,8 +107,6 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   const columnPresent = !classProbeError;
   const storedDataClass = columnPresent && (realProbeRows?.length ?? 0) > 0;
   const userScopeOptions = { storedDataClass, columnPresent };
-
-  const campusView = await loadSuperAdminCampusView();
   const selectedCampus = campusView?.selected ?? null;
   let populationIds: Set<string> | null = null;
   if (selectedCampus) {

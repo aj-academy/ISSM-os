@@ -111,8 +111,8 @@ function seed(): MemoryDb {
       admission_interviews: [],
       admission_assessment_attempts: [],
       users: [
-        { id: USER_A, institution_id: INST_A, email: "counsellor@a.test", full_name: "Counsellor A" },
-        { id: USER_B, institution_id: INST_B, email: "counsellor@b.test", full_name: "Counsellor B" },
+        { id: USER_A, institution_id: INST_A, email: "counsellor@a.test", full_name: "Counsellor A", data_class: "REAL" },
+        { id: USER_B, institution_id: INST_B, email: "counsellor@b.test", full_name: "Counsellor B", data_class: "REAL" },
       ],
       admission_communication_templates: [
         {
@@ -157,6 +157,7 @@ function job(overrides: Record<string, unknown>) {
     lead_id: LEAD_A,
     application_id: null,
     domain_event_id: null,
+    created_by_user_id: USER_A,
     idempotency_key: "k",
     trigger_source: "AUTOMATION",
     attempt_count: 1,

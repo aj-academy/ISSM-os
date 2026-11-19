@@ -72,7 +72,7 @@ describe("MOCKED: session validation taxonomy", () => {
     expect(logoutBody).toContain('options?.scope === "global" ? "global" : "local"');
     expect(button).toContain('await logoutAction({ scope: "local" })');
     expect(button).toContain("signOutAllDevicesAction");
-    expect(button).toContain("window.confirm");
+    expect(button).toContain("useIssmConfirm");
     // Simulated second device: global revoke is a separate confirmed action only.
     expect(auth).toContain('signOut({ scope: "global" })');
   });

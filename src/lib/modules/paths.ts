@@ -16,6 +16,7 @@ export const MODULE_DASHBOARD: Record<OsModule, string> = {
 };
 
 export const MODULE_DENIED = "/modules/denied";
+export const MODULE_SELECT_PATH = "/modules/select";
 
 const ACADEMIC_ROLE_HOME: Record<RoleCode, string> = {
   GLOBAL_SUPER_ADMIN: "/academics/admin",
@@ -121,6 +122,7 @@ export function safeReturnPath(value: string | null | undefined) {
   if (
     pathname === ACCESS_DENIED_PATH ||
     pathname === MODULE_DENIED ||
+    pathname === MODULE_SELECT_PATH ||
     pathname === "/access-pending" ||
     pathname === "/offline" ||
     isModuleLoginPath(pathname) ||
@@ -162,6 +164,7 @@ export function isGlobalSuperAdminPath(pathname: string) {
 
 export function isProtectedModulePath(pathname: string) {
   if (isModuleLoginPath(pathname)) return false;
+  if (pathname === MODULE_SELECT_PATH) return true;
   if (isVendorAppPath(pathname)) return !isVendorPublicPath(pathname);
   if (isGlobalSuperAdminPath(pathname)) return true;
   return Boolean(moduleFromPathname(pathname));

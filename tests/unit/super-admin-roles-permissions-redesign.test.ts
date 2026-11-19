@@ -114,6 +114,7 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
       "data-placements",
       "roles",
       "audit",
+      "student-login-links",
       "organization",
       "hr",
       "storage",

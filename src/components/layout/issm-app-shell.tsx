@@ -460,6 +460,9 @@ function IssmAppShellInner({
     setNavOpen((open) => !open);
   }
 
+  const hasModuleSwitcher = modules.some((moduleCode) => moduleCode !== module);
+  const showCampusStripBadge = showCampusViewingBadge && Boolean(indicatorName);
+
   const navToggleButton = (
     <button
       type="button"
@@ -645,12 +648,18 @@ function IssmAppShellInner({
         )}
       </aside>
       <div className="issm-main min-w-0">
-        {academicAdminChrome && showCampusViewingBadge && indicatorName ? (
-          <div
-            className="issm-campus-indicator flex shrink-0 items-center justify-end border-b border-[var(--issm-line)] bg-white px-4 py-2"
-            data-testid="campus-indicator"
-          >
-            <CampusViewingBadge name={indicatorName} />
+        {academicAdminChrome && (showCampusStripBadge || hasModuleSwitcher) ? (
+          <div className="issm-campus-indicator flex shrink-0 flex-wrap items-center justify-end gap-3 border-b border-[var(--issm-line)] bg-white px-4 py-2">
+            {hasModuleSwitcher ? (
+              <div data-testid="module-switcher-bar">
+                <ModuleSwitcher modules={modules} current={module} roleLabel={roleLabel} />
+              </div>
+            ) : null}
+            {showCampusStripBadge && indicatorName ? (
+              <div data-testid="campus-indicator">
+                <CampusViewingBadge name={indicatorName} />
+              </div>
+            ) : null}
           </div>
         ) : null}
         {academicAdminChrome ? (
@@ -666,8 +675,15 @@ function IssmAppShellInner({
                 ) : null}
               </div>
             </div>
-            {showCampusViewingBadge && indicatorName ? (
-              <CampusViewingBadge name={indicatorName} />
+            {hasModuleSwitcher || (showCampusStripBadge && indicatorName) ? (
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {hasModuleSwitcher ? (
+                  <ModuleSwitcher modules={modules} current={module} roleLabel={roleLabel} />
+                ) : null}
+                {showCampusStripBadge && indicatorName ? (
+                  <CampusViewingBadge name={indicatorName} />
+                ) : null}
+              </div>
             ) : null}
           </header>
         ) : null}

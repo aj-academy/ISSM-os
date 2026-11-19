@@ -149,9 +149,14 @@ test("buildSafeQaChildEnv shadows .env.local keys and strips PAT before launchin
   assert.equal(built.childEnv.NEXT_PUBLIC_APP_URL, "http://127.0.0.1:3015");
 });
 
-test("buildSafeQaChildEnv fails closed on current repository without QA publishable/secret keys", () => {
+test("buildSafeQaChildEnv fails closed when QA publishable/secret keys are absent", () => {
   const built = buildSafeQaChildEnv({
-    root: process.cwd(),
+    qaFileEnv: {
+      ISSM_QA_PROJECT_REF: QA_PROJECT_REF,
+      NEXT_PUBLIC_SUPABASE_URL: QA_SUPABASE_URL,
+      SUPABASE_ACCESS_TOKEN: "sbp_migration_only_token",
+    },
+    dotEnvLocalKeys: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"],
     baseEnv: {},
     port: "3015",
   });

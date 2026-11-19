@@ -36,3 +36,25 @@ describe("student login link evidence", () => {
     expect(decision.allowed).toBe(false);
   });
 });
+
+describe("privileged service-role operational scope guards", () => {
+  it("carries parent offer scope_id onto offer letter documents when available", () => {
+    const offerLetters = readFileSync(
+      path.resolve(process.cwd(), "src/server/services/placement/offer-letters.ts"),
+      "utf8",
+    );
+    expect(offerLetters).toContain("select(\"id, institution_id, status, scope_id\")");
+    expect(offerLetters).toContain("...(offerScopeId ? { scope_id: offerScopeId } : {})");
+  });
+
+  it("enforces authenticated application RLS visibility before creating upload portal tokens", () => {
+    const portal = readFileSync(
+      path.resolve(process.cwd(), "src/server/services/admissions/document-upload-portal.ts"),
+      "utf8",
+    );
+    const authedIdx = portal.indexOf("createAuthenticatedServerClient");
+    const serviceLoadIdx = portal.indexOf("loadPortalApplication(service");
+    expect(authedIdx).toBeGreaterThan(-1);
+    expect(serviceLoadIdx).toBeGreaterThan(authedIdx);
+  });
+});

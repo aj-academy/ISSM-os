@@ -32,6 +32,7 @@ import {
   requireAdmissionsLeadOpsManager,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   buildAdmissionDocumentStoragePath,
@@ -138,6 +139,19 @@ export async function createDocumentUploadAccess(
   if (!UUID_RE.test(input.applicationId ?? "")) {
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
+  const authed = await createAuthenticatedServerClient();
+  const { data: visibleApp, error: visibleErr } = await authed
+    .from("admission_applications")
+    .select("id")
+    .eq("id", input.applicationId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (visibleErr) {
+    logger.error("Document portal application RLS check failed", { code: visibleErr.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!visibleApp) throw new AppError("NOT_FOUND", "Application was not found.");
+
   const application = await loadPortalApplication(service, institutionId, input.applicationId);
   if (!application) throw new AppError("NOT_FOUND", "Application was not found.");
   if (application.status === "CANCELLED") {

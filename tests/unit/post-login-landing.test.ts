@@ -208,3 +208,89 @@ describe("pickBestLoginRole", () => {
     expect(pickBestLoginRole("ADMISSIONS", new Set(["FACULTY"]))).toBeNull();
   });
 });
+
+describe("single-grant vs dual-grant student post-login landing", () => {
+  it("single-grant Academics student goes straight to /academics/student", () => {
+    const decision = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS"],
+      destinations: [destinationForModuleRole("ACADEMICS", "STUDENT")],
+      nextPath: null,
+      entryModule: "SMART",
+    });
+    expect(decision).toEqual({
+      kind: "redirect",
+      path: "/academics/student",
+      reason: "single-module",
+    });
+  });
+
+  it("single-grant Placements student goes straight to /placements/my-drives", () => {
+    const decision = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["PLACEMENTS"],
+      destinations: [destinationForModuleRole("PLACEMENTS", "STUDENT")],
+      nextPath: null,
+      entryModule: "SMART",
+    });
+    expect(decision).toEqual({
+      kind: "redirect",
+      path: "/placements/my-drives",
+      reason: "single-module",
+    });
+  });
+
+  it("dual-grant student (ACADEMICS + PLACEMENTS) on SMART login goes to /modules/select", () => {
+    const decision = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS", "PLACEMENTS"],
+      destinations: [
+        destinationForModuleRole("ACADEMICS", "STUDENT"),
+        destinationForModuleRole("PLACEMENTS", "STUDENT"),
+      ],
+      nextPath: null,
+      entryModule: "SMART",
+    });
+    expect(decision).toEqual({
+      kind: "redirect",
+      path: "/modules/select",
+      reason: "student-module-choice",
+    });
+  });
+
+  it("dual-grant student honors direct module login preference (/placements/login)", () => {
+    const decision = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS", "PLACEMENTS"],
+      destinations: [
+        destinationForModuleRole("ACADEMICS", "STUDENT"),
+        destinationForModuleRole("PLACEMENTS", "STUDENT"),
+      ],
+      nextPath: null,
+      entryModule: "PLACEMENTS",
+    });
+    expect(decision).toEqual({
+      kind: "redirect",
+      path: "/placements/my-drives",
+      reason: "module-login-preference",
+    });
+  });
+
+  it("dual-grant student honors authorized deep link inside Placements", () => {
+    const decision = decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules: ["ACADEMICS", "PLACEMENTS"],
+      destinations: [
+        destinationForModuleRole("ACADEMICS", "STUDENT"),
+        destinationForModuleRole("PLACEMENTS", "STUDENT"),
+      ],
+      nextPath: "/placements/my-offers",
+      entryModule: "SMART",
+    });
+    expect(decision).toEqual({
+      kind: "redirect",
+      path: "/placements/my-offers",
+      reason: "authorized-deep-link",
+    });
+  });
+});

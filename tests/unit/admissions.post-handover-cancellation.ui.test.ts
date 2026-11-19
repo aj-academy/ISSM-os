@@ -32,10 +32,13 @@ describe("admissions post-handover cancellation UI", () => {
   it("wires cancellation form into confirmed detail and application panel", () => {
     const panel = read(panelPath);
     const detail = read(detailPagePath);
+    const detailWorkspace = read(
+      "src/components/admissions/admission-confirmation-detail-workspace.tsx",
+    );
     expect(panel).toContain("AdmissionCancellationForm");
     expect(panel).toContain("cancellationContext");
     expect(detail).toContain("AdmissionCancellationForm");
     expect(detail).toContain("getAdmissionCancellationContext");
-    expect(detail).toMatch(/Cancel admission/i);
+    expect(detailWorkspace).toMatch(/Cancel admission/i);
   });
 });
