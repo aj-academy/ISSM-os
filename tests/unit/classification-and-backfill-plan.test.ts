@@ -91,5 +91,21 @@ describe("evidence-based REAL/TEST classification plan", () => {
     const m8Script = read("scripts/qa/migration8-backfill-and-dryrun.mjs");
     expect(m8Script).toContain("ulfpefapjpglqrqbmgxp");
     expect(m8Script).toContain("REFUSED: Migration 8 apply");
+
+    const provenanceScript = read("scripts/qa/inspect-qa-operational-provenance.mjs");
+    expect(provenanceScript).toContain("PRODUCTION_PROJECT_REF");
+    expect(provenanceScript).toContain("read_only: true");
+    expect(provenanceScript).toContain("--execute");
+    expect(provenanceScript).toContain("--apply");
+    expect(provenanceScript).toContain("strictly read-only");
+
+    const rollbackSimScript = read("scripts/qa/simulate-classification-m8-rollback.mjs");
+    expect(rollbackSimScript).toContain("PRODUCTION_PROJECT_REF");
+    expect(rollbackSimScript).toContain("--commit");
+    expect(rollbackSimScript).toContain("--apply");
+    expect(rollbackSimScript).toContain("--execute");
+    expect(rollbackSimScript).toContain("ROLLBACK;");
+    expect(rollbackSimScript).toContain("ROLLBACK_ONLY_REPORT:");
+    expect(rollbackSimScript).toMatch(/\\bCOMMIT\\b/);
   });
 });

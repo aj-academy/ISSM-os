@@ -57,4 +57,18 @@ describe("privileged service-role operational scope guards", () => {
     expect(authedIdx).toBeGreaterThan(-1);
     expect(serviceLoadIdx).toBeGreaterThan(authedIdx);
   });
+
+  it("enforces authenticated parent draft visibility before signing manual attachment download URLs", () => {
+    const manualAttachments = readFileSync(
+      path.resolve(process.cwd(), "src/server/services/email/manual-attachments.ts"),
+      "utf8",
+    );
+    const fnStart = manualAttachments.indexOf("export async function createManualAttachmentDownloadUrl");
+    const fnBody = manualAttachments.slice(fnStart);
+    const draftCheckIdx = fnBody.indexOf('.from("institution_email_drafts")');
+    const signedUrlIdx = fnBody.indexOf(".createSignedUrl(");
+    expect(fnBody).toContain("await createAuthenticatedServerClient()");
+    expect(draftCheckIdx).toBeGreaterThan(-1);
+    expect(signedUrlIdx).toBeGreaterThan(draftCheckIdx);
+  });
 });
