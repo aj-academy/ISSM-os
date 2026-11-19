@@ -111,14 +111,27 @@ describe("evidence-based REAL/TEST classification plan", () => {
     expect(rollbackSimScript).toMatch(/\\bCOMMIT\\b/);
 
     const cohort16Script = read("scripts/qa/classify-qa-cohort16.mjs");
-    expect(cohort16Script).toContain("PRODUCTION_PROJECT_REF");
-    expect(cohort16Script).toContain("--confirm-qa");
-    expect(cohort16Script).toContain("--snapshot");
-    expect(cohort16Script).toContain("--migration8");
-    expect(cohort16Script).toContain("--backfill");
-    expect(cohort16Script).toContain("testUsers: 16");
-    expect(cohort16Script).toContain("unknownUsers: 22");
-    expect(cohort16Script).toContain("memberships: 256");
-    expect(cohort16Script).toContain("realScopeMemberships: 0");
+    expect(cohort16Script).toContain("SUPERSEDED by scripts/qa/classify-qa-38.mjs");
+
+    const qa38Script = read("scripts/qa/classify-qa-38.mjs");
+    expect(qa38Script).toContain("PRODUCTION_PROJECT_REF");
+    expect(qa38Script).toContain("--confirm-qa");
+    expect(qa38Script).toContain("--snapshot");
+    expect(qa38Script).toContain("--migration8");
+    expect(qa38Script).toContain("--backfill");
+    expect(qa38Script).toContain("testUsers: 38");
+    expect(qa38Script).toContain("unknownUsers: 0");
+    expect(qa38Script).toContain("realUsers: 0");
+    expect(qa38Script).toContain("crossInstitutionMemberships: 0");
+    expect(qa38Script).toContain("realScopeMemberships: 0");
+
+    const sim38M8Script = read("scripts/qa/simulate-qa-38-m8-rollback.mjs");
+    expect(sim38M8Script).toContain("PRODUCTION_PROJECT_REF");
+    expect(sim38M8Script).toContain("--apply");
+    expect(sim38M8Script).toContain("--commit");
+    expect(sim38M8Script).toContain("--execute");
+    expect(sim38M8Script).toContain("BEGIN;");
+    expect(sim38M8Script).toContain("ROLLBACK;");
+    expect(sim38M8Script).toContain("M8_TABLES.length !== 88");
   });
 });

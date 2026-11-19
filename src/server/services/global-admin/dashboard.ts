@@ -10,7 +10,11 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
-import { applyInstitutionalUserScope, dataClassColumnMissing } from "@/lib/identity/data-class";
+import { applyInstitutionalUserScope } from "@/lib/identity/data-class";
+import {
+  filterAuditLogsByDataClass,
+  resolveInstitutionalUserScopeOptions,
+} from "@/server/identity/user-scope";
 import { combineOperationalStatuses, mergeOperationalUserIds } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -80,7 +84,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
 
-  const [{ data: auditRows, error: auditError }] = await Promise.all([
+  const [{ data: rawAuditRows, error: auditError }] = await Promise.all([
     supabase
       .from("audit_logs")
       .select(
@@ -94,19 +98,18 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
 
   const campusView = await loadSuperAdminCampusView();
 
-  const { data: realProbeRows, error: classProbeError } = await supabase
-    .from("users")
-    .select("data_class")
-    .eq("institution_id", institutionId)
-    .eq("data_class", "REAL")
-    .limit(1);
-  if (classProbeError && !dataClassColumnMissing(classProbeError)) {
-    logger.error("Dashboard data class probe failed", { code: classProbeError.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  const columnPresent = !classProbeError;
-  const storedDataClass = columnPresent && (realProbeRows?.length ?? 0) > 0;
-  const userScopeOptions = { storedDataClass, columnPresent };
+  const userScopeOptions = await resolveInstitutionalUserScopeOptions(
+    supabase,
+    institutionId,
+    session.user.id,
+  );
+  const auditRows =
+    auditError || !rawAuditRows
+      ? rawAuditRows
+      : await filterAuditLogsByDataClass(supabase, rawAuditRows, session.user.id, {
+          columnPresent: userScopeOptions.columnPresent,
+          actorDataClass: userScopeOptions.actorDataClass,
+        });
   const selectedCampus = campusView?.selected ?? null;
   let populationIds: Set<string> | null = null;
   if (selectedCampus) {

@@ -423,9 +423,19 @@ export function applyExcludeSyntheticEmails<
  */
 export function applyInstitutionalUserScope<T>(
   query: T,
-  options: { storedDataClass: boolean; columnPresent?: boolean },
+  options: {
+    storedDataClass: boolean;
+    columnPresent?: boolean;
+    actorDataClass?: DataClass | null;
+  },
   column = "email",
 ): T {
+  if (options.columnPresent && options.actorDataClass === "TEST") {
+    return (query as unknown as { eq: (column: string, value: string) => T }).eq(
+      "data_class",
+      "TEST",
+    );
+  }
   if (options.storedDataClass) {
     return (query as unknown as { eq: (column: string, value: string) => T }).eq(
       "data_class",

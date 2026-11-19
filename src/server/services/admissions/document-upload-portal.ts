@@ -34,6 +34,7 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { selectWithOptionalScope } from "@/server/identity/service-scope";
 import {
   buildAdmissionDocumentStoragePath,
   removeOrphanAdmissionDocumentObject,
@@ -101,6 +102,7 @@ type PortalApplication = {
   application_number: string;
   status: string;
   admission_program_offering_id: string;
+  scope_id?: string | null;
 };
 
 async function loadPortalApplication(
@@ -109,13 +111,18 @@ async function loadPortalApplication(
   applicationId: string,
   applicantId?: string,
 ): Promise<PortalApplication | null> {
-  let query = service
-    .from("admission_applications")
-    .select("id, institution_id, applicant_id, application_number, status, admission_program_offering_id")
-    .eq("id", applicationId)
-    .eq("institution_id", institutionId);
-  if (applicantId) query = query.eq("applicant_id", applicantId);
-  const { data, error } = await query.maybeSingle();
+  const { data, error } = await selectWithOptionalScope(
+    (columns) => {
+      let query = service
+        .from("admission_applications")
+        .select(columns)
+        .eq("id", applicationId)
+        .eq("institution_id", institutionId);
+      if (applicantId) query = query.eq("applicant_id", applicantId);
+      return query.maybeSingle();
+    },
+    "id, institution_id, applicant_id, application_number, status, admission_program_offering_id",
+  );
   if (error) {
     logger.error("Document portal application lookup failed", { code: error.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");
@@ -646,6 +653,7 @@ export async function uploadDocumentByToken(input: {
     }
   }
 
+  const applicationScopeId = typeof application.scope_id === "string" ? application.scope_id : null;
   const { data: row, error: insertError } = await service
     .from("admission_application_documents")
     .insert({
@@ -663,6 +671,7 @@ export async function uploadDocumentByToken(input: {
       is_current: true,
       submitted_at: new Date().toISOString(),
       submitted_by: null,
+      ...(applicationScopeId ? { scope_id: applicationScopeId } : {}),
     })
     .select("id, document_type_id, document_status, version")
     .single();

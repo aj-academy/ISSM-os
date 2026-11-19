@@ -1,17 +1,7 @@
 /**
- * QA-only, fail-closed classification of the owner-selected 16-account TEST cohort
- * (QA Supabase wfjfqrhrvfxhtehipnwv, institution ISSM) plus the exact TEST scope memberships.
- *
- * Modes (exactly one):
- *   --preflight          (default) read-only checks + fresh logical snapshot written to .qa-snapshots/
- *   --simulate-rollback  applies the classification + memberships INSIDE a transaction that is always
- *                        rolled back, and reports the before/after authenticated access matrix
- *   --execute            REAL write. Requires --confirm-qa=wfjfqrhrvfxhtehipnwv and --snapshot=<file>
- *                        produced by --preflight (fresh, state digest must still match)
- *   --verify             read-only DB state checks + rolled-back authenticated access matrix
- *
- * Never touches Production (ulfpefapjpglqrqbmgxp), ignores .env.local, never prints tokens/secrets,
- * never applies Migration 8 or any operational backfill.
+ * SUPERSEDED by scripts/qa/classify-qa-38.mjs per 2026-11-19 owner decision
+ * (all 38 QA public.users accounts are TEST, 0 REAL, 0 UNKNOWN).
+ * Kept read-refusing so Cohort-16 cannot be executed by mistake.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -128,6 +118,10 @@ const url = String(storageEnv.NEXT_PUBLIC_SUPABASE_URL || qaEnv.NEXT_PUBLIC_SUPA
 const pat = String(storageEnv.SUPABASE_ACCESS_TOKEN || "").trim();
 if (!url.includes(QA_PROJECT_REF) || url.includes(PRODUCTION_PROJECT_REF) || !pat) {
   console.error("REFUSED: Missing QA credentials or non-QA target.");
+  process.exit(2);
+}
+if (MODE === "--execute" || MODE === "--simulate-rollback") {
+  console.error("REFUSED: SUPERSEDED by scripts/qa/classify-qa-38.mjs (all 38 QA users plan).");
   process.exit(2);
 }
 if (MODE === "--execute") {
@@ -566,7 +560,11 @@ if (MODE === "--preflight") {
   const report = extractReport(res.text, "COHORT16_REPORT:");
   printJson({ mode: "VERIFY", dbOk, dbState, dualModuleStudentGrantValid: dual.valid, accessMatrix: report?.after ?? null });
   if (!dbOk || !dual.valid || !report) process.exitCode = 1;
-} else if (MODE === "--execute") {
+} else if (MODE === "--execute" || MODE === "--simulate-rollback") {
+  console.error("REFUSED: SUPERSEDED by scripts/qa/classify-qa-38.mjs (all 38 QA users plan).");
+  process.exit(2);
+}
+if (MODE === "--execute") {
   const snapshotPath = path.resolve(flagValue("--snapshot"));
   if (!snapshotPath.startsWith(SNAPSHOT_DIR) || !fs.existsSync(snapshotPath)) {
     console.error("REFUSED: snapshot must exist inside .qa-snapshots/.");

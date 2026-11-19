@@ -23,6 +23,7 @@ import {
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { filterAuditLogsByDataClass } from "@/server/identity/user-scope";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const AUDIT_TRAIL_DEFAULT_PAGE_SIZE = 25;
@@ -327,7 +328,11 @@ export async function listPlatformAuditLogs(
     throw new AppError("INTERNAL_ERROR", "Audit activity could not be loaded.");
   }
 
-  const rows = (data ?? []) as RawAuditRow[];
+  const rows = await filterAuditLogsByDataClass(
+    supabase,
+    (data ?? []) as RawAuditRow[],
+    session.user.id,
+  );
   const nameIds = [
     ...new Set(
       rows.flatMap((row) =>
@@ -471,6 +476,14 @@ export async function getPlatformAuditDetail(id: string): Promise<PlatformAuditD
     throw new AppError("INTERNAL_ERROR", "Audit record could not be loaded.");
   }
   if (!data) throw new AppError("NOT_FOUND", "Audit record not found.");
+  const visibleRows = await filterAuditLogsByDataClass(
+    supabase,
+    [data as RawAuditRow],
+    session.user.id,
+  );
+  if (visibleRows.length === 0) {
+    throw new AppError("NOT_FOUND", "Audit record not found.");
+  }
 
   const nameById = await loadUserMap(
     supabase,
