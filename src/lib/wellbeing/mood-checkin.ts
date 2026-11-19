@@ -8,7 +8,7 @@ export const STAFF_MOOD_HISTORY_LIMIT = 60;
 export const STAFF_MOOD_RETENTION_DAYS = 30;
 
 export const STAFF_MOOD_PRIVACY_NOTICE =
-  "Optional staff wellbeing check-in. Participation is voluntary (Skip anytime). Your individual mood and comments are private to you. Authorized platform admins may see institution-level participation counts and aggregated mood trends only — never your individual responses. Records and comments are retained for 30 days, then deleted. Mood scores are never used for performance ratings or access control.";
+  "Optional check-in. Responses are private to you; admins only see aggregated trends (retained 30 days).";
 
 export const STAFF_MOOD_OPTIONS = [
   { score: 1, label: "Very Low", emoji: "😞" },
