@@ -61,9 +61,13 @@ export type AssessmentResultEntry = {
 export type AssessmentResultsSummary = {
   visible: boolean;
   met: AssessmentResultEntry | null;
+  /** Best official MET score when it differs from the latest attempt. */
+  metBest: AssessmentResultEntry | null;
   programmes: AssessmentResultEntry[];
   requiredCount: number;
   r1Waiver: { reason: string | null } | null;
+  /** True when the latest MET attempt has an official server score. */
+  metOfficialReady: boolean;
 };
 
 export type AssessmentResultsMetAttempt = {
@@ -104,9 +108,11 @@ function hiddenSummary(): AssessmentResultsSummary {
   return {
     visible: false,
     met: null,
+    metBest: null,
     programmes: [],
     requiredCount: 0,
     r1Waiver: null,
+    metOfficialReady: false,
   };
 }
 
@@ -320,15 +326,62 @@ export function buildAssessmentResultsSummary(input: {
   const required = input.mappings.filter(
     (mapping) => mapping.requirementLevel === "REQUIRED" && mapping.status === "ACTIVE",
   );
+  const met = summarizeMet(input.metAttempts);
+  const metBest = summarizeBestMet(input.metAttempts);
+  const metOfficialReady = Boolean(
+    met &&
+      (met.outcome === "PASS" || met.outcome === "FAIL") &&
+      met.marks.kind === "marks",
+  );
   return {
     visible: true,
-    met: summarizeMet(input.metAttempts),
+    met,
+    metBest:
+      metBest && met && metBest.attemptNumber !== met.attemptNumber ? metBest : null,
     programmes: required.map((mapping) => summarizeProgramme(mapping, input.programmeAttempts)),
     requiredCount: required.length,
     r1Waiver:
       input.r1Decision === "NOT_REQUIRED"
         ? { reason: input.r1WaiverReason?.trim() || null }
         : null,
+    metOfficialReady,
+  };
+}
+
+function summarizeBestMet(attempts: AssessmentResultsMetAttempt[]): AssessmentResultEntry | null {
+  const scored = attempts.filter(
+    (attempt) =>
+      attempt.status === "SUBMITTED" &&
+      attempt.scoreVerification === "SERVER" &&
+      attempt.score != null &&
+      Number.isFinite(attempt.score) &&
+      attempt.result != null,
+  );
+  if (scored.length === 0) return null;
+  const best = [...scored].sort((left, right) => {
+    const pctL = left.percentage ?? -1;
+    const pctR = right.percentage ?? -1;
+    if (pctR !== pctL) return pctR - pctL;
+    const scoreL = left.score ?? -1;
+    const scoreR = right.score ?? -1;
+    if (scoreR !== scoreL) return scoreR - scoreL;
+    return right.attemptNumber - left.attemptNumber;
+  })[0];
+  const marks = officialMarks({
+    score: best.score,
+    maximum: best.maxScore,
+    percentage: best.percentage,
+  });
+  return {
+    key: "met-best",
+    title: best.testTitle?.trim() || "Online MET (best)",
+    code: null,
+    outcome: marks.kind === "marks" && best.result ? best.result : "SCORE_NOT_RECORDED",
+    marks,
+    recordedAt: best.submittedAt,
+    recordedLabel: best.submittedAt ? "Submitted" : null,
+    attemptNumber: best.attemptNumber,
+    historyCount: attempts.length,
   };
 }
 

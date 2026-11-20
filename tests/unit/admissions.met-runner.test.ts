@@ -4,9 +4,14 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalizeMetAnswer,
   formatMetCountdown,
+  formatMetPublishedTestLabel,
   metSecondsRemaining,
+  pickBestOfficialMetAttempt,
+  pickLatestMetAttempt,
   seededShuffle,
   sortMetAnswerKeyByOptions,
+  type MetAttemptStaffRow,
+  type MetPublishedTestOption,
 } from "@/lib/admissions/met-runner";
 
 function read(file: string) {
@@ -74,6 +79,53 @@ describe("MET runner helpers", () => {
     expect(formatMetCountdown(75)).toBe("01:15");
     expect(formatMetCountdown(3725)).toBe("1:02:05");
   });
+
+  it("labels HTML exams without a misleading 0 Q count", () => {
+    const htmlTest = {
+      title: "MET HTML",
+      code: "MET-H",
+      duration_minutes: 45,
+      question_count: 0,
+      has_short_text: false,
+      delivery_mode: "HTML",
+    } as MetPublishedTestOption;
+    expect(formatMetPublishedTestLabel(htmlTest)).toContain("HTML exam");
+    expect(formatMetPublishedTestLabel(htmlTest)).not.toContain("0 Q");
+
+    const nativeTest = {
+      ...htmlTest,
+      delivery_mode: "NATIVE",
+      question_count: 40,
+    } as MetPublishedTestOption;
+    expect(formatMetPublishedTestLabel(nativeTest)).toContain("40 Q");
+  });
+
+  it("picks latest and best official MET attempts separately", () => {
+    const attempts = [
+      {
+        id: "a1",
+        attempt_number: 1,
+        status: "SUBMITTED",
+        score: 45,
+        percentage: 90,
+        result: "PASS",
+        score_verification: "SERVER",
+        created_at: "2026-10-01T09:00:00.000Z",
+      },
+      {
+        id: "a2",
+        attempt_number: 2,
+        status: "SUBMITTED",
+        score: 12,
+        percentage: 24,
+        result: "FAIL",
+        score_verification: "SERVER",
+        created_at: "2026-10-03T09:00:00.000Z",
+      },
+    ] as MetAttemptStaffRow[];
+    expect(pickLatestMetAttempt(attempts)?.id).toBe("a2");
+    expect(pickBestOfficialMetAttempt(attempts)?.id).toBe("a1");
+  });
 });
 
 describe("MET runner security wiring", () => {
@@ -125,5 +177,18 @@ describe("MET runner security wiring", () => {
     expect(lib).toContain("PENDING_REVIEW");
     expect(read("src/components/admissions/met-test-editor.tsx")).toContain("SHORT_TEXT");
     expect(panel).toContain("MET_SHORT_TEXT_WARNING");
+  });
+
+  it("supports cancel-and-replace retests and reschedule without parallel create paths", () => {
+    expect(service).toContain("cancelActiveFirst");
+    expect(service).toContain("retestReason");
+    expect(service).toContain("rescheduleMetAttempt");
+    expect(panel).toContain("rescheduleMetAttemptAction");
+    expect(panel).toContain("Cancel &amp; replace");
+    expect(panel).toContain("Asia/Kolkata");
+    expect(panel).toContain("formatMetPublishedTestLabel");
+    expect(read("src/server/actions/admissions-met-runner.ts")).toContain(
+      "rescheduleMetAttemptAction",
+    );
   });
 });
