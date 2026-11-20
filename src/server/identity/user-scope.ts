@@ -1,7 +1,7 @@
 import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
-import { isServiceRoleConfigured } from "@/lib/env/server";
+import { isServiceRoleConfigured as isEnvServiceRoleConfigured } from "@/lib/env/server";
 import {
   dataClassColumnMissing,
   isIdentityVisibleToActor,
@@ -10,7 +10,7 @@ import {
 } from "@/lib/identity/data-class";
 import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import * as serviceRoleClientModule from "@/server/db/service-role-client";
 
 type AuthedClient = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 
@@ -93,7 +93,11 @@ async function loadUserDataClasses(
   const map = new Map<string, DataClass>();
   if (unique.length === 0) return { columnPresent: true, map };
 
-  const reader = isServiceRoleConfigured() ? createServiceRoleClient() : supabase;
+  const serviceConfigured =
+    typeof serviceRoleClientModule.isServiceRoleConfigured === "function"
+      ? serviceRoleClientModule.isServiceRoleConfigured()
+      : isEnvServiceRoleConfigured();
+  const reader = serviceConfigured ? serviceRoleClientModule.createServiceRoleClient() : supabase;
   for (const part of chunk(unique, LOOKUP_CHUNK)) {
     const { data, error } = (await reader
       .from("users")
@@ -177,8 +181,14 @@ export async function filterAuditLogsByDataClass<
   }
 
   return rows.filter((row) => {
+    const isUserEntity =
+      typeof row.entity_type === "string" &&
+      row.entity_type.trim().toUpperCase() === "USER";
     const targetClass = row.entity_id ? map.get(row.entity_id) : undefined;
     if (targetClass && !isIdentityVisibleToActor(actorClass, targetClass, row.entity_id === actorUserId)) {
+      return false;
+    }
+    if (isUserEntity && row.entity_id && !targetClass) {
       return false;
     }
 
@@ -191,7 +201,7 @@ export async function filterAuditLogsByDataClass<
 
     const rowActorClass = map.get(row.actor_user_id);
     if (!rowActorClass) {
-      return actorClass !== "TEST";
+      return false;
     }
     return isIdentityVisibleToActor(actorClass, rowActorClass, row.actor_user_id === actorUserId);
   });

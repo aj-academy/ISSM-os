@@ -146,6 +146,18 @@ describe("institutional user & audit data_class scoping", () => {
     const realVisible = await filterAuditLogsByDataClass(realClient, auditRows, REAL_USER);
     expect(realVisible.map((r) => r.id)).toEqual(["real-1", "unk-1", "sys-1"]);
 
+    state.serviceConfigured = false;
+    state.authedUsers = [
+      { id: REAL_USER, institution_id: INST, data_class: "REAL" },
+      { id: UNKNOWN_USER, institution_id: INST, data_class: "UNKNOWN" },
+    ];
+    const rlsRealClient = makeUsersClient(state.authedUsers) as unknown as Parameters<
+      typeof filterAuditLogsByDataClass
+    >[0];
+    const rlsRealVisible = await filterAuditLogsByDataClass(rlsRealClient, auditRows, REAL_USER);
+    expect(rlsRealVisible.map((r) => r.id)).toEqual(["real-1", "unk-1", "sys-1"]);
+    state.serviceConfigured = true;
+
     state.authedUsers = [{ id: TEST_USER, institution_id: INST, data_class: "TEST" }];
     const testClient = makeUsersClient(state.authedUsers) as unknown as Parameters<
       typeof filterAuditLogsByDataClass
