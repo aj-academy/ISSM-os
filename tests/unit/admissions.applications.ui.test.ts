@@ -27,8 +27,8 @@ describe("admissions applications UI contracts", () => {
     expect(workspace).toContain("Use existing");
     expect(workspace).toContain("searchApplicantsAction");
     expect(workspace).toContain("Other intake");
-    expect(workspace).toContain("Online Forms");
     expect(workspace).toContain("Bulk Import");
+    expect(workspace).not.toContain("Online Forms");
     expect(workspace).toContain("Intake Inbox");
     expect(workspace).not.toContain("Search applicant");
     expect(workspace).toContain("OPEN offering");

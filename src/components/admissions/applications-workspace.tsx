@@ -133,7 +133,6 @@ const ROUND_ACTION: Partial<
 };
 
 const INTAKE_LINKS = [
-  { href: `${BASE}/forms`, label: "Online Forms", hint: "Published application forms" },
   { href: `${BASE}/import`, label: "Bulk Import", hint: "CSV / XLSX with validation" },
   { href: `${BASE}/intake-inbox`, label: "Intake Inbox", hint: "Failed intake retries" },
   { href: "/admissions/integrations", label: "Integrations", hint: "Website and channel intake" },

@@ -7,12 +7,14 @@ import { logger } from "@/lib/logger/logger";
 import {
   archiveForm,
   createForm,
+  deleteUnusedForm,
   duplicateForm,
   ensurePublicLink,
   getFormAttachmentSecureUrl,
   getFormDetail,
   listForms,
   publishForm,
+  restoreForm,
   saveFormQuestions,
   unpublishForm,
   updateFormDraft,
@@ -150,6 +152,20 @@ export async function archiveFormAction(formData: FormData) {
   const formId = String(formData.get("formId") ?? formData.get("id") ?? "");
   return run("Form archived.", () =>
     archiveForm(formId, String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function restoreFormAction(formData: FormData) {
+  const formId = String(formData.get("formId") ?? formData.get("id") ?? "");
+  return run("Form restored.", () =>
+    restoreForm(formId, String(formData.get("institutionId") ?? "")),
+  );
+}
+
+export async function deleteUnusedFormAction(formData: FormData) {
+  const formId = String(formData.get("formId") ?? formData.get("id") ?? "");
+  return run("Form deleted.", () =>
+    deleteUnusedForm(formId, String(formData.get("institutionId") ?? "")),
   );
 }
 

@@ -160,6 +160,13 @@ export function getAdmissionsNavLinks(
       group: "Reviews",
     });
     push(links, {
+      href: "/admissions/applications/forms",
+      label: "Application Forms",
+      key: "application-forms",
+      icon: "ClipboardList",
+      group: "Reviews",
+    });
+    push(links, {
       href: DOCUMENT_QUEUE_HREF,
       label: "Documents Queue",
       key: "documents-queue",
@@ -257,6 +264,17 @@ export function getAdmissionsNavLinks(
       group: "Admissions Process",
     },
     showApplications,
+  );
+  push(
+    links,
+    {
+      href: "/admissions/applications/forms",
+      label: "Application Forms",
+      key: "application-forms",
+      icon: "ClipboardList",
+      group: "Admissions Process",
+    },
+    profile === "admin" || profile === "manager" || profile === "counsellor",
   );
   push(
     links,
