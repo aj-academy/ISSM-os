@@ -35,4 +35,8 @@
 20261116130000_staff_mood_checkin_retention_30d.sql
 # Admissions Leads SELECT RLS InitPlan optimization (PR #358) — Production-compatible 2-InitPlan:
 20261118180000_prod_admissions_leads_select_rls_initplan.sql
+# Counsellor lead assignment scope + fail-closed visibility + staff assignee picker (PR #342):
+20261113130000_admissions_counsellor_lead_assignment_scope.sql
+20261113140000_admissions_lead_visibility_fail_closed.sql
+20261114150000_admissions_staff_assignee_directory_lead_ops.sql
 

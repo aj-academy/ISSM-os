@@ -33,6 +33,13 @@ import { resolveInstitutionId } from "@/server/services/academic-masters/hierarc
 import { recordCrmEvent } from "@/server/services/admissions/crm-events";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
+  assertCanAccessAssignedLead,
+  canAccessAssignedLead,
+  isCounsellorLeadScoped,
+  resolveCounsellorListOwnerFilter,
+} from "@/server/services/admissions/lead-access";
+import {
+  ACTIVE_WORKLOAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
   isAdmissionLeadConvertibleStatus,
@@ -212,16 +219,17 @@ export async function listAssignableLeadStaff() {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
   const { data, error } = await supabase
     .from("admissions_staff_memberships")
     .select(
       "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, full_name, email, status )",
     )
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]);
   if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? [])
+  const staff = (data ?? [])
     .map((row) => {
       const user = one(
         row.users as
@@ -235,6 +243,7 @@ export async function listAssignableLeadStaff() {
         full_name: user.full_name,
         email: user.email,
         role_code: row.role_code as string,
+        assigned_lead_count: 0,
       };
     })
     .filter(Boolean) as Array<{
@@ -242,7 +251,53 @@ export async function listAssignableLeadStaff() {
     full_name: string;
     email: string;
     role_code: string;
+    assigned_lead_count: number;
   }>;
+
+  // Deduplicate by user id (defensive — unique membership constraint should already enforce this).
+  const byId = new Map<string, (typeof staff)[number]>();
+  for (const row of staff) {
+    const existing = byId.get(row.id);
+    if (!existing) {
+      byId.set(row.id, row);
+      continue;
+    }
+    // Prefer COUNSELLOR label when a user somehow has dual rows.
+    if (row.role_code === "COUNSELLOR") byId.set(row.id, row);
+  }
+  const unique = [...byId.values()];
+  const ids = unique.map((row) => row.id);
+  if (ids.length > 0) {
+    const { data: leadRows, error: leadError } = await supabase
+      .from("admission_leads")
+      .select("assigned_to_user_id")
+      .eq("institution_id", institutionId)
+      .in("assigned_to_user_id", ids)
+      .is("deleted_at", null)
+      .in("status", [...ACTIVE_WORKLOAD_STATUSES]);
+    if (!leadError) {
+      const counts = new Map<string, number>();
+      for (const row of leadRows ?? []) {
+        const owner = row.assigned_to_user_id as string | null;
+        if (!owner) continue;
+        counts.set(owner, (counts.get(owner) ?? 0) + 1);
+      }
+      for (const row of unique) {
+        row.assigned_lead_count = counts.get(row.id) ?? 0;
+      }
+    }
+  }
+
+  const roleRank = (code: string) =>
+    code === "COUNSELLOR" ? 0 : code === "ADMISSIONS_MANAGER" ? 1 : 2;
+  unique.sort((a, b) => {
+    const rankDiff = roleRank(a.role_code) - roleRank(b.role_code);
+    if (rankDiff !== 0) return rankDiff;
+    const nameDiff = a.full_name.localeCompare(b.full_name);
+    if (nameDiff !== 0) return nameDiff;
+    return a.id.localeCompare(b.id);
+  });
+  return unique;
 }
 
 function assertNotVendorCrmReader(role: string | null | undefined) {
@@ -271,6 +326,9 @@ export async function listLeads(
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
+  if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+  }
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
@@ -308,12 +366,23 @@ export async function listLeads(
     applyBoth((q) => q.in("id", ids));
   }
 
-  if (query.queue === "MY" || query.mine) {
+  const ownerScope = resolveCounsellorListOwnerFilter(
+    ctx,
+    query.assignedToUserId?.split(",")[0] ?? null,
+  );
+  if (isCounsellorLeadScoped(ctx)) {
+    // Counsellors may only list leads currently assigned to them.
+    applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
+  } else if (query.queue === "MY" || query.mine) {
     applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
   } else if (query.queue === "UNASSIGNED") {
     applyBoth((q) => q.is("assigned_to_user_id", null));
+  } else if (query.queue === "ASSIGNED") {
+    applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   } else if (query.assignedToUserIds?.length > 1) {
     applyBoth((q) => q.in("assigned_to_user_id", query.assignedToUserIds));
+  } else if (ownerScope.forcedOwnerId) {
+    applyBoth((q) => q.eq("assigned_to_user_id", ownerScope.forcedOwnerId));
   } else if (query.assignedToUserId) {
     applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
   }
@@ -524,12 +593,15 @@ export async function countLeadQueues(
       ALL: 0,
       MY: 0,
       UNASSIGNED: 0,
+      ASSIGNED: 0,
       NEEDS_FOLLOW_UP: 0,
       OVERDUE: 0,
       QUALIFIED: 0,
       CONVERTED: 0,
     };
   }
+
+  const counsellorScoped = isCounsellorLeadScoped(ctx);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
@@ -541,6 +613,9 @@ export async function countLeadQueues(
     if (drillDown && drillDown.leadIds.length > 0) {
       q = q.in("id", [...new Set(drillDown.leadIds)]);
     }
+    if (counsellorScoped) {
+      q = q.eq("assigned_to_user_id", ctx.session.user.id);
+    }
     return q;
   };
 
@@ -549,10 +624,15 @@ export async function countLeadQueues(
   const wave1 = await Promise.all([
     base(),
     base().eq("assigned_to_user_id", ctx.session.user.id),
-    base().is("assigned_to_user_id", null).in("status", openStatuses),
-    base().eq("status", "QUALIFIED"),
+    counsellorScoped
+      ? Promise.resolve({ count: 0 })
+      : base().is("assigned_to_user_id", null).in("status", openStatuses),
+    counsellorScoped
+      ? Promise.resolve({ count: 0 })
+      : base().not("assigned_to_user_id", "is", null),
   ]);
   const wave2 = await Promise.all([
+    base().eq("status", "QUALIFIED"),
     base()
       .in("status", openStatuses)
       .not("next_follow_up_at", "is", null)
@@ -580,14 +660,17 @@ export async function countLeadQueues(
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
-  const [all, mine, unassigned, qualified, needsFollowUp, overdue, converted] = results.map(
+  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] = results.map(
     (result) => result.count ?? 0,
   );
 
   return {
+    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
+    // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
+    ASSIGNED: assigned,
     NEEDS_FOLLOW_UP: needsFollowUp,
     OVERDUE: overdue,
     QUALIFIED: qualified,
@@ -614,6 +697,10 @@ export async function getLead(leadId: string) {
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(
+    ctx,
+    (data as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+  );
   const mapped = mapLeadRow(data as Record<string, unknown>);
   // Closing-source columns exist after 20261003210000; ignore if not migrated yet.
   const { data: closing, error: closingError } = await supabase
@@ -674,6 +761,14 @@ export async function getLeadByConvertedApplicationId(applicationId: string) {
     return null;
   }
   if (!data) return null;
+  if (
+    !canAccessAssignedLead(
+      ctx,
+      (data as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+    )
+  ) {
+    return null;
+  }
   return mapLeadRow(data as Record<string, unknown>);
 }
 
@@ -702,17 +797,27 @@ export async function searchLeadDuplicates(input: unknown) {
   }
   if (email) applicantFilters.push(`email.ilike.${email}`);
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  let leadsQuery: any = leadFilters.length
+    ? supabase
+        .from("admission_leads")
+        .select(
+          "id, lead_number, first_name, middle_name, last_name, email, mobile, status, assigned_to_user_id",
+        )
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .not("status", "in", "(CLOSED,NOT_INTERESTED)")
+        .or(leadFilters.join(","))
+        .order("created_at", { ascending: false })
+        .limit(10)
+    : null;
+  if (leadsQuery && isCounsellorLeadScoped(ctx)) {
+    leadsQuery = leadsQuery.eq("assigned_to_user_id", ctx.session.user.id);
+  }
+
   const [leadsResult, applicantsResult] = await Promise.all([
-    leadFilters.length
-      ? supabase
-          .from("admission_leads")
-          .select("id, lead_number, first_name, middle_name, last_name, email, mobile, status")
-          .eq("institution_id", institutionId)
-          .is("deleted_at", null)
-          .not("status", "in", "(CLOSED,NOT_INTERESTED)")
-          .or(leadFilters.join(","))
-          .order("created_at", { ascending: false })
-          .limit(10)
+    leadsQuery
+      ? leadsQuery
       : Promise.resolve({ data: [], error: null }),
     applicantFilters.length
       ? supabase
@@ -757,14 +862,12 @@ async function assertCanSetLeadOwner(
   nextOwner: string | null,
 ) {
   if (previousOwner === nextOwner) return;
+  // Counsellors cannot claim unassigned leads or reassign ownership — lead-ops only.
   if (!ctx.canManageLeadOps) {
-    const selfClaim = previousOwner === null && nextOwner === ctx.session.user.id;
-    if (!selfClaim) {
-      throw new AppError(
-        "FORBIDDEN",
-        "Only an Admissions Manager or Admin can assign or reassign a lead to other staff.",
-      );
-    }
+    throw new AppError(
+      "FORBIDDEN",
+      "Only an Admissions Manager or Admin can assign or reassign a lead.",
+    );
   }
   if (nextOwner) {
     await assertAssigneeEligible(supabase, ctx.session.user.institution_id, nextOwner);
@@ -989,6 +1092,7 @@ export async function updateLead(input: unknown, clientInstitutionId: string) {
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
   if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (before.assigned_to_user_id as string | null) ?? null);
   if (before.status === "CONVERTED") {
     throw new AppError("VALIDATION_ERROR", "Converted leads cannot be edited.");
   }
@@ -1047,6 +1151,7 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
   if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (before.assigned_to_user_id as string | null) ?? null);
   assertLeadTransition(before.status as AdmissionLeadStatus, data.status);
 
   const { data: row, error } = await supabase
@@ -1131,6 +1236,10 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
       result.skipped.push({ leadId, reason: "Lead not found." });
       continue;
     }
+    if (!canAccessAssignedLead(ctx, (before.assigned_to_user_id as string | null) ?? null)) {
+      result.skipped.push({ leadId, reason: "Lead not found." });
+      continue;
+    }
 
     const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
       p_lead_id: leadId,
@@ -1198,6 +1307,18 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   const ctx = await requireAdmissionsLeadsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadAssignSchema, input);
+  if (data.expectedActorUserId && data.expectedActorUserId !== ctx.session.user.id) {
+    if (!ctx.canManageLeadOps) {
+      throw new AppError(
+        "FORBIDDEN",
+        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+      );
+    }
+    throw new AppError(
+      "CONFLICT",
+      "Your active session switched to another account in another tab. Refresh this page before continuing.",
+    );
+  }
   const supabase = await createAuthenticatedServerClient();
   const { data: before, error: beforeError } = await supabase
     .from("admission_leads")
@@ -1207,6 +1328,7 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     .maybeSingle();
   if (beforeError) throw new AppError("INTERNAL_ERROR");
   if (!before) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (before.assigned_to_user_id as string | null) ?? null);
   if (before.status === "CONVERTED") {
     throw new AppError("VALIDATION_ERROR", "Converted leads cannot be reassigned.");
   }
@@ -1214,6 +1336,15 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   const nextOwner = data.assignedToUserId ?? null;
   if (previousOwner === nextOwner) return before as AdmissionLead;
   await assertCanSetLeadOwner(ctx, supabase, previousOwner, nextOwner);
+
+  const isReassignment = previousOwner != null && nextOwner != null;
+  const operatorReason = data.reason?.trim() || null;
+  if (isReassignment && !operatorReason) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "A reason is required to reassign this lead.",
+    );
+  }
 
   const { data: row, error } = await supabase
     .from("admission_leads")
@@ -1227,16 +1358,17 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     .single();
   if (error) mapWriteError(error, "Unable to assign lead.");
 
-  const isReassignment = previousOwner != null && nextOwner != null;
   const selfClaim = previousOwner === null && nextOwner === ctx.session.user.id;
   const eventType = isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
   const reason = isReassignment
-    ? "Manual reassignment."
-    : selfClaim
-      ? "Self-claim."
-      : previousOwner != null && nextOwner == null
-        ? "Owner cleared."
-        : "Manual assignment.";
+    ? operatorReason!
+    : operatorReason
+      ? operatorReason
+      : selfClaim
+        ? "System: self-claim."
+        : previousOwner != null && nextOwner == null
+          ? "System: owner cleared."
+          : "System: manual first assignment.";
 
   await supabase.from("admission_lead_assignment_events").insert({
     institution_id: ctx.session.user.institution_id,
@@ -1246,6 +1378,7 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     new_owner_user_id: nextOwner,
     assignment_mode: null,
     reason,
+    admin_remarks: data.adminRemarks ?? null,
     performed_by: ctx.session.user.id,
   });
   await recordCrmEvent(supabase, {
@@ -1263,7 +1396,11 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED",
     row!.id,
     admissionLeadAuditSnapshot(before as AdmissionLead),
-    admissionLeadAuditSnapshot(row as AdmissionLead),
+    {
+      ...admissionLeadAuditSnapshot(row as AdmissionLead),
+      reason,
+      admin_remarks: data.adminRemarks ?? null,
+    },
   );
   return row as AdmissionLead;
 }
@@ -1272,6 +1409,9 @@ export async function listLeadFollowups(leadId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  const lead = await loadLeadById(supabase, ctx.session.user.institution_id, leadId);
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, lead.assigned_to_user_id);
   const { data, error } = await supabase
     .from("admission_lead_followups")
     .select("*, users!admission_lead_followups_created_by_fkey ( full_name )")
@@ -1306,6 +1446,7 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
   if (["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
     throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be added to terminal leads.");
   }
@@ -1397,12 +1538,13 @@ export async function logLeadChannelOpened(
 
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
-    .select("id")
+    .select("id, assigned_to_user_id")
     .eq("id", input.leadId)
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
 
   const eventType =
     input.channel === "PHONE"
@@ -1450,6 +1592,7 @@ export async function convertLead(input: unknown, clientInstitutionId: string) {
     .maybeSingle();
   if (existingError) throw new AppError("INTERNAL_ERROR");
   if (!existing) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (existing.assigned_to_user_id as string | null) ?? null);
   if (existing.status === "CONVERTED") {
     return existing as AdmissionLead;
   }

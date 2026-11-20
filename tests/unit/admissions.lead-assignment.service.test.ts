@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  assertCanAssignLeads,
   assertCanManageAdmissionsLeadOps,
+  assertCanReassignLeads,
   canManageAdmissionsLeadOps,
 } from "@/lib/admissions/access";
 import {
@@ -32,6 +34,7 @@ const UUID_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 describe("admissions lead assignment engine — validation & authz", () => {
   it("restricts lead-ops management to admins/managers, excluding counsellors", () => {
     expect(canManageAdmissionsLeadOps(["SUPER_ADMIN"], true)).toBe(true);
+    expect(canManageAdmissionsLeadOps(["MODULE_ADMIN"], true, [], "ADMISSIONS_ADMIN")).toBe(true);
     expect(canManageAdmissionsLeadOps([], true, [], "ADMISSIONS_ADMIN")).toBe(true);
     expect(canManageAdmissionsLeadOps([], true, [], "ADMISSIONS_MANAGER")).toBe(true);
     expect(canManageAdmissionsLeadOps([], true, [], "COUNSELLOR")).toBe(false);
@@ -40,6 +43,12 @@ describe("admissions lead assignment engine — validation & authz", () => {
       expect(canManageAdmissionsLeadOps([], true, [], role)).toBe(false);
     }
     expect(() => assertCanManageAdmissionsLeadOps(false)).toThrow(AppError);
+    expect(() => assertCanAssignLeads(false)).toThrow(
+      "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.",
+    );
+    expect(() => assertCanReassignLeads(false)).toThrow(
+      "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.",
+    );
   });
 
   it("documents the four assignment modes and the active workload statuses", () => {
@@ -111,6 +120,13 @@ describe("admissions lead assignment engine — validation & authz", () => {
     ).toBe(true);
     expect(
       admissionLeadBulkAssignSchema.safeParse({
+        leadIds: [UUID_A, UUID_B],
+        assigneeUserId: UUID_B,
+        reason: "Portfolio rebalance for inactive leads.",
+      }).success,
+    ).toBe(true);
+    expect(
+      admissionLeadBulkAssignSchema.safeParse({
         leadIds: [UUID_A],
       }).success,
     ).toBe(false);
@@ -120,6 +136,22 @@ describe("admissions lead assignment engine — validation & authz", () => {
         useEngine: "true",
       }).success,
     ).toBe(true);
+    expect(
+      admissionLeadReassignSchema.safeParse({
+        leadId: UUID_A,
+        newAssigneeUserId: UUID_B,
+        reason: "   ",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects silent bulk reassignment fallbacks and persists operator reasons", () => {
+    expect(service).not.toContain("Bulk reassignment by lead-ops manager.");
+    expect(service).not.toContain('reason: "Bulk assignment."');
+    expect(service).toContain("A reason is required when reassigning one or more leads.");
+    expect(service).toContain("System: bulk first assignment.");
+    expect(service).toContain("operation_batch_id: operationBatchId");
+    expect(service).toContain("operatorReason");
   });
 
   it("resolves assignment modes per the documented engine rules", () => {
@@ -139,22 +171,24 @@ describe("admissions lead assignment engine — validation & authz", () => {
     expect(service).toContain("LEAD_REASSIGNED");
   });
 
-  it("gates settings, programme rules, reassignment, and bulk assign behind the lead-ops manager guard", () => {
+  it("gates settings and rules behind lead-ops manager and assign/reassign behind dedicated guards", () => {
     expect(authz).toContain("requireAdmissionsLeadOpsManager");
+    expect(authz).toContain("requireAdmissionsAssignLeads");
+    expect(authz).toContain("requireAdmissionsReassignLeads");
     expect(access).toContain("canManageAdmissionsLeadOps");
     expect(service).toContain("requireAdmissionsLeadOpsManager");
-    const managerGatedFns = [
-      "upsertAssignmentSettings",
-      "upsertProgrammeAssignmentRule",
-      "deactivateProgrammeAssignmentRule",
-      "reassignLeadInternal",
-      "bulkAssignLeads",
+    const expectedGuards: Array<[string, string]> = [
+      ["upsertAssignmentSettings", "requireAdmissionsLeadOpsManager"],
+      ["upsertProgrammeAssignmentRule", "requireAdmissionsLeadOpsManager"],
+      ["deactivateProgrammeAssignmentRule", "requireAdmissionsLeadOpsManager"],
+      ["reassignLeadInternal", "requireAdmissionsReassignLeads"],
+      ["bulkAssignLeads", "requireAdmissionsAssignLeads"],
     ];
-    for (const fn of managerGatedFns) {
+    for (const [fn, guard] of expectedGuards) {
       const fnStart = service.indexOf(`function ${fn}`);
       expect(fnStart).toBeGreaterThan(-1);
-      const fnBody = service.slice(fnStart, fnStart + 400);
-      expect(fnBody).toContain("requireAdmissionsLeadOpsManager");
+      const fnBody = service.slice(fnStart, fnStart + 500);
+      expect(fnBody).toContain(guard);
     }
   });
 
@@ -163,6 +197,24 @@ describe("admissions lead assignment engine — validation & authz", () => {
     expect(service).toContain('.eq("institution_id", institutionId)');
     expect(service).toContain("role_code");
     expect(service).toContain("ELIGIBLE_ROLE_CODES");
+  });
+
+  it("assignable staff listing includes COUNSELLOR and relies on lead-ops directory RLS", () => {
+    const leadsService = read("src/server/services/admissions/leads.ts");
+    const core = read("src/server/services/admissions/lead-assignment-core.ts");
+    const migration = read(
+      "supabase/migrations/20261114150000_admissions_staff_assignee_directory_lead_ops.sql",
+    );
+    expect(leadsService).toContain("listAssignableLeadStaff");
+    expect(leadsService).toContain('"COUNSELLOR"');
+    expect(leadsService).toContain("assigned_lead_count");
+    expect(core).toContain("ASSIGNMENT_ELIGIBLE_ROLE_CODES");
+    expect(core).toContain("COUNSELLOR");
+    expect(migration).toContain("admissions_staff_memberships_select_lead_ops");
+    expect(migration).toContain("users_select_admissions_lead_ops_staff");
+    expect(migration).toContain("is_admissions_lead_ops_manager()");
+    expect(migration).toContain("status = 'ACTIVE'");
+    expect(migration).toContain("institution_id = public.current_app_user_institution_id()");
   });
 
   it("never hard-deletes assignment history and audits mutations", () => {

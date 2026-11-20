@@ -8,6 +8,8 @@ import {
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
+import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import type { LeadPreviousCounsellorHint } from "@/lib/admissions/lead-journey-hint";
 import { cn } from "@/lib/utils";
 
 export type LeadAdmissionJourneyStep = {
@@ -38,11 +40,15 @@ export function LeadAdmissionJourneyPreview({
   applicationHref,
   canConvert,
   onConvert,
+  previousCounsellorHint = null,
+  timeZone = null,
 }: {
   steps: LeadAdmissionJourneyStep[];
   applicationHref?: string | null;
   canConvert?: boolean;
   onConvert?: () => void;
+  previousCounsellorHint?: LeadPreviousCounsellorHint | null;
+  timeZone?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const current =
@@ -72,6 +78,17 @@ export function LeadAdmissionJourneyPreview({
                 tone={statusStep ? stateTone(statusStep.state) : "neutral"}
               />
             </div>
+            {previousCounsellorHint ? (
+              <p
+                className="m-0 pt-1 text-[11px] text-[var(--issm-muted)]"
+                data-testid="lead-journey-previous-counsellor-hint"
+              >
+                Previously handled by{" "}
+                <span className="font-semibold text-[var(--issm-ink)]">
+                  {previousCounsellorHint.previousCounsellorName}
+                </span>
+              </p>
+            ) : null}
           </div>
           <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
             View Journey
@@ -90,6 +107,17 @@ export function LeadAdmissionJourneyPreview({
           </Button>
         }
       >
+        {previousCounsellorHint ? (
+          <div className="mb-3 rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs">
+            <p className="m-0 font-semibold text-[var(--issm-ink)]">
+              Previously handled by {previousCounsellorHint.previousCounsellorName}
+            </p>
+            <p className="m-0 mt-0.5 text-[11px] text-[var(--issm-muted)]">
+              Reassigned {formatAdmissionDateTime(previousCounsellorHint.performedAt, timeZone)}
+              {previousCounsellorHint.reason ? ` · ${previousCounsellorHint.reason}` : ""}
+            </p>
+          </div>
+        ) : null}
         <ol className="m-0 space-y-2 p-0">
           {steps.map((step) => (
             <li key={step.id} className="list-none">

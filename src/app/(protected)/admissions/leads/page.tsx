@@ -45,6 +45,10 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import {
+  listAssignmentEvents,
+  listRecentAssignmentHistory,
+} from "@/server/services/admissions/lead-assignment";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import {
   listLeadSourceAttributionExtrasForLeads,
@@ -69,10 +73,11 @@ function toLoadFailureMessage(error: unknown, fallback: string) {
 async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<LeadWorkspaceDeskData | null> {
   try {
     const lead = await getLead(leadId);
-    const [followups, calls, crmEvents] = await Promise.all([
+    const [followups, calls, crmEvents, assignmentEvents] = await Promise.all([
       listLeadFollowups(leadId),
       listCallsForLead({ leadId }),
       listCrmEvents(leadId),
+      listAssignmentEvents(leadId).catch(() => []),
     ]);
     let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
     if (canManageLeadOps) {
@@ -134,6 +139,7 @@ async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<
       followups,
       calls,
       crmEvents,
+      assignmentEvents,
       communicationJobs,
       applicationStages,
       applicationNumber,
@@ -175,6 +181,12 @@ export default async function AdmissionsLeadsPage({
     followUpFrom: first(params.followUpFrom),
     followUpTo: first(params.followUpTo),
   });
+  if (!ctx.canManageLeadOps) {
+    const queue = (query.queue ?? "").trim();
+    if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED" || queue === "HISTORY") {
+      query.queue = "MY";
+    }
+  }
   const draftMobile = (first(params.draftMobile) ?? "").trim();
   const draftEmail = (first(params.draftEmail) ?? "").trim();
   const createMode = first(params.create) === "1";
@@ -193,6 +205,7 @@ export default async function AdmissionsLeadsPage({
     ALL: 0,
     MY: 0,
     UNASSIGNED: 0,
+    ASSIGNED: 0,
     NEEDS_FOLLOW_UP: 0,
     OVERDUE: 0,
     QUALIFIED: 0,
@@ -203,6 +216,7 @@ export default async function AdmissionsLeadsPage({
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
   let timeZone: string | null = null;
+  let assignmentHistory: Awaited<ReturnType<typeof listRecentAssignmentHistory>> = [];
   let drillOpts: {
     leadIds: string[];
     suppressSource?: boolean;
@@ -248,6 +262,8 @@ export default async function AdmissionsLeadsPage({
       }
 
       const supabase = await createAuthenticatedServerClient();
+      // Secondary loads settle independently so a staff/source failure cannot wipe the list
+      // or coerce failed KPI counts into genuine zeros (main Production hardening).
       const secondaryResults = await Promise.allSettled([
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
@@ -310,6 +326,10 @@ export default async function AdmissionsLeadsPage({
         sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
           leads.rows.map((row: { id: string }) => row.id),
         ).catch(() => ({}));
+      }
+
+      if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
+        assignmentHistory = await listRecentAssignmentHistory(100).catch(() => []);
       }
     } catch (error) {
       loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
@@ -380,6 +400,7 @@ export default async function AdmissionsLeadsPage({
         duplicateLeads={duplicateLeads}
         duplicateApplicants={duplicateApplicants}
         institutionId={ctx.session.user.institution_id}
+        currentUserId={ctx.session.user.id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
         activeSources={activeSources}
@@ -398,6 +419,7 @@ export default async function AdmissionsLeadsPage({
         canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
         institutionSenderLabel={institutionSenderLabel}
         whatsAppProviderConfigured={false}
+        assignmentHistory={assignmentHistory}
       />
     
     </>
@@ -423,6 +445,7 @@ async function LeadQueueSummaryCardsStreamed({
     ALL: 0,
     MY: 0,
     UNASSIGNED: 0,
+    ASSIGNED: 0,
     NEEDS_FOLLOW_UP: 0,
     OVERDUE: 0,
     QUALIFIED: 0,

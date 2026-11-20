@@ -70,6 +70,7 @@ import {
   admissionsWhatsAppChatUrl,
 } from "@/lib/admissions/phone-links";
 import { leadListJourney } from "@/lib/admissions/lead-list-presentation";
+import { extractLatestReassignmentHint } from "@/lib/admissions/lead-journey-hint";
 import { cn } from "@/lib/utils";
 import type {
   AdmissionLeadSourceAttributionView,
@@ -1599,6 +1600,10 @@ export function LeadCrmWorkspace({
     hasApplication: Boolean(lead.converted_application_id),
     status: lead.status,
   });
+  const previousCounsellorHint = useMemo(
+    () => extractLatestReassignmentHint(assignmentEvents),
+    [assignmentEvents],
+  );
 
   const openFollowups = useMemo(
     () =>
@@ -2655,6 +2660,8 @@ export function LeadCrmWorkspace({
 
           <LeadAdmissionJourneyPreview
             steps={admissionJourneySteps}
+            previousCounsellorHint={previousCounsellorHint}
+            timeZone={timeZone}
             applicationHref={
               lead.converted_application_id
                 ? `/admissions/applications/${lead.converted_application_id}`

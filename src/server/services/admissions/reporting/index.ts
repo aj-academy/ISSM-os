@@ -2329,6 +2329,7 @@ async function resolveDashboardContext(
   const performanceDateRange = resolveReportingDateRange(parsedFilters, new Date(), timeZone);
   const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
   return {
+    ctx,
     institutionId,
     parsedFilters,
     timeZone,
@@ -2336,6 +2337,8 @@ async function resolveDashboardContext(
     todayStart: todayRange.fromIso!,
     todayEnd: todayRange.toIso!,
     scope: scope ?? null,
+    /** Counsellors are forced to their own lead portfolio for dashboard lead KPIs. */
+    counsellorLeadOwnerId: ctx.canViewTeamReports ? null : ctx.session.user.id,
   };
 }
 
@@ -2356,6 +2359,7 @@ export async function getDashboardPrimaryAnalytics(
     todayStart,
     todayEnd,
     scope: resolvedScope,
+    counsellorLeadOwnerId,
   } = await resolveDashboardContext(rawFilters, scope);
   const supabase = await createAuthenticatedServerClient();
   const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
@@ -2365,6 +2369,40 @@ export async function getDashboardPrimaryAnalytics(
     performanceDateRange.label,
     "Period intelligence failed to load. Values below are not verified zeros.",
   );
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  const scopedLeads = (): any => {
+    let q = supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null);
+    if (counsellorLeadOwnerId) q = q.eq("assigned_to_user_id", counsellorLeadOwnerId);
+    return q;
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  const scopedTasks = (): any => {
+    let q = supabase
+      .from("admission_crm_tasks")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", ["OPEN", "IN_PROGRESS"]);
+    if (counsellorLeadOwnerId) q = q.eq("assigned_to_user_id", counsellorLeadOwnerId);
+    return q;
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  const scopedFollowups = (): any => {
+    let q = supabase
+      .from("admission_lead_followups")
+      .select("id, admission_leads!inner(assigned_to_user_id)", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "OPEN")
+      .eq("follow_up_type", "CALL");
+    if (counsellorLeadOwnerId) {
+      q = q.eq("admission_leads.assigned_to_user_id", counsellorLeadOwnerId);
+    }
+    return q;
+  };
 
   const [
     { count: totalLeads },
@@ -2391,8 +2429,8 @@ export async function getDashboardPrimaryAnalytics(
     { count: callbacksDue },
     intelligenceBase,
   ] = await Promise.all([
-    supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null),
-    supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).eq("status", "NEW"),
+    scopedLeads(),
+    scopedLeads().eq("status", "NEW"),
     supabase.from("admission_applications").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
     // Matches Business Journey overview.applications (excludes DRAFT / CANCELLED).
     supabase
@@ -2406,9 +2444,11 @@ export async function getDashboardPrimaryAnalytics(
     supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
     supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["SCHEDULED", "IN_PROGRESS"]).gte("scheduled_at", todayStart).lte("scheduled_at", soon),
     supabase.from("admission_student_handovers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "NEEDS_RETRY", "NEEDS_REVIEW", "FAILED"]),
-    supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).in("status", openLeadStatuses).gte("next_follow_up_at", todayStart).lte("next_follow_up_at", todayEnd),
-    supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).in("status", openLeadStatuses).lt("next_follow_up_at", todayStart),
-    supabase.from("admission_leads").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).is("deleted_at", null).in("status", openLeadStatuses).is("assigned_to_user_id", null),
+    scopedLeads().in("status", openLeadStatuses).gte("next_follow_up_at", todayStart).lte("next_follow_up_at", todayEnd),
+    scopedLeads().in("status", openLeadStatuses).lt("next_follow_up_at", todayStart),
+    counsellorLeadOwnerId
+      ? Promise.resolve({ count: 0 })
+      : scopedLeads().in("status", openLeadStatuses).is("assigned_to_user_id", null),
     supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["DRAFT", "ISSUED"]),
     supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED").gte("confirmed_at", weekAgo),
     supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"]),
@@ -2420,9 +2460,9 @@ export async function getDashboardPrimaryAnalytics(
       .eq("institution_id", institutionId)
       .eq("is_current", true)
       .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
-    supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]),
-    supabase.from("admission_crm_tasks").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["OPEN", "IN_PROGRESS"]).gte("due_at", todayStart).lte("due_at", todayEnd),
-    supabase.from("admission_lead_followups").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "OPEN").eq("follow_up_type", "CALL").gte("due_at", todayStart).lte("due_at", todayEnd),
+    scopedTasks(),
+    scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd),
+    scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd),
     loadDashboardPrimaryIntelligence({
       institutionId,
       timeZone,

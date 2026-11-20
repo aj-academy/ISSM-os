@@ -713,6 +713,10 @@ export const admissionLeadAssignSchema = z
   .object({
     id: z.string().uuid("Select a valid lead."),
     assignedToUserId: optionalUuid,
+    /** Optional on first assignment; required by service logic when reassigning an owned lead. */
+    reason: optionalTrimmed(1000),
+    adminRemarks: optionalTrimmed(2000),
+    expectedActorUserId: optionalUuid,
   })
   .strict();
 
@@ -890,7 +894,17 @@ export const admissionsLeadsListQuerySchema = z
       input.mine === "yes";
     const queueRaw = typeof input.queue === "string" ? input.queue : "ALL";
     const queue = (
-      ["ALL", "MY", "NEEDS_FOLLOW_UP", "OVERDUE", "QUALIFIED", "CONVERTED", "UNASSIGNED"] as const
+      [
+        "ALL",
+        "MY",
+        "NEEDS_FOLLOW_UP",
+        "OVERDUE",
+        "QUALIFIED",
+        "CONVERTED",
+        "UNASSIGNED",
+        "ASSIGNED",
+        "HISTORY",
+      ] as const
     ).includes(queueRaw as "ALL")
       ? (queueRaw as
           | "ALL"
@@ -899,7 +913,9 @@ export const admissionsLeadsListQuerySchema = z
           | "OVERDUE"
           | "QUALIFIED"
           | "CONVERTED"
-          | "UNASSIGNED")
+          | "UNASSIGNED"
+          | "ASSIGNED"
+          | "HISTORY")
       : "ALL";
     const journeyRaw = typeof input.journey === "string" ? input.journey : "ALL";
     const journey = (["ALL", "NOT_APPLIED", "HAS_APPLICATION"] as const).includes(
@@ -987,6 +1003,12 @@ export const admissionLeadReassignSchema = z
     leadId: z.string().uuid("Select a valid lead."),
     newAssigneeUserId: z.string().uuid("Select a valid assignee."),
     reason: requiredTrimmed(1000, "Reason"),
+    adminRemarks: z
+      .union([z.string().trim().max(2000), z.literal(""), z.null()])
+      .optional()
+      .transform((value) => (value ? value : null)),
+    expectedPreviousOwnerUserId: optionalUuid,
+    expectedActorUserId: optionalUuid,
   })
   .strict();
 
@@ -1050,6 +1072,15 @@ export const admissionLeadBulkAssignSchema = z
   .object({
     leadIds: admissionLeadIdListSchema,
     assigneeUserId: optionalUuid,
+    fromCounsellorUserId: optionalUuid,
+    expectedActorUserId: optionalUuid,
+    /**
+     * Optional for bulk first-assignment-only batches.
+     * Server rejects empty reason when any selected lead already has an owner
+     * that would be reassigned.
+     */
+    reason: optionalTrimmed(1000),
+    adminRemarks: optionalTrimmed(2000),
     useEngine: z
       .union([z.boolean(), z.literal("true"), z.literal("false"), z.literal("on"), z.literal("")])
       .optional()
