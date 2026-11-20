@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsEmptyState,
@@ -72,6 +73,7 @@ function CommunicationJobRow({
     },
     null,
   );
+  useActionResultToast(result);
   const failure = sanitizeFailureDetail(job);
   const delivery = staffCommunicationDeliveryLabel({
     channel: job.channel,
@@ -122,7 +124,7 @@ function CommunicationJobRow({
       <div className="flex flex-col items-end gap-1">
         <AdmissionsStatusBadge label={delivery} tone={toneForStatus(job.status)} />
         {showRetry ? (
-          <form action={action}>
+          <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="jobId" value={job.id} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "Retrying…" : "Retry"}

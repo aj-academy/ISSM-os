@@ -291,8 +291,8 @@ describe("placement student house + mentor application", () => {
     expect(actions).toContain("persisted: true");
     expect(actions).toContain("persisted: false");
     // UI must not treat non-persisted / failed saves as success.
-    expect(workspace).toContain("if (!result.persisted)");
+    expect(workspace).toContain("if (!result.ok || !result.persisted)");
     expect(workspace).toContain("setError(result.message)");
-    expect(workspace).toMatch(/if \(!result\.ok\)[\s\S]*?setError\(result\.message\)[\s\S]*?if \(!result\.persisted\)[\s\S]*?setError\(result\.message\)/);
+    expect(workspace).toContain("report({ ok: false, message: result.message })");
   });
 });

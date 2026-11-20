@@ -20,6 +20,7 @@ import {
   Phone,
   StickyNote,
 } from "lucide-react";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -656,7 +657,7 @@ function ActionModal({
         </>
       }
     >
-      <form id={formId} action={action} className="space-y-3">
+      <form data-issm-confirm="save" id={formId} action={action} className="space-y-3">
         {children}
         {result && !result.ok ? (
           <AdmissionsErrorState title="Could not save" description={result.message} />
@@ -1419,8 +1420,15 @@ function TaskRowActions({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const { ask, report } = useGuardedMutation();
 
-  function run(intent: "complete" | "cancel") {
+  async function run(intent: "complete" | "cancel") {
+    if (pending) return;
+    const accepted = await ask("UPDATE", {
+      title: intent === "complete" ? "Complete this task?" : "Cancel this task?",
+      message: "Are you sure you want to update this information?",
+    });
+    if (!accepted) return;
     const formData = new FormData();
     formData.set("id", taskId);
     formData.set("leadId", leadId);
@@ -1433,9 +1441,11 @@ function TaskRowActions({
           : await cancelCrmTaskAction(formData);
       if (result.ok) {
         setError(null);
+        report({ ok: true, message: intent === "complete" ? "Task completed." : "Task cancelled." });
         router.refresh();
       } else {
         setError(result.message);
+        report({ ok: false, message: result.message });
       }
     });
   }

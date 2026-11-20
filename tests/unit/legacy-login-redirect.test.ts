@@ -69,7 +69,7 @@ describe("legacy module selector cannot be a login destination", () => {
     expect(gsa).toMatchObject({ path: "/super-admin/dashboard" });
   });
 
-  it("keeps a student who also has placements on the academic student home", () => {
+  it("sends a dual-grant student (Academics + Placements) on SMART login to the two-module chooser", () => {
     const decision = decidePostLoginLanding({
       isGlobalSuperAdmin: false,
       authorizedModules: ["PLACEMENTS", "ACADEMICS"],
@@ -82,8 +82,8 @@ describe("legacy module selector cannot be a login destination", () => {
     });
     expect(decision).toEqual({
       kind: "redirect",
-      path: "/academics/student",
-      reason: "preferred-module",
+      path: "/modules/select",
+      reason: "student-module-choice",
     });
   });
 

@@ -549,6 +549,9 @@ export async function getAdmissionIntakeReceipt(institutionId: string, eventId: 
  * All external providers (Meta / Google / Sheets / Website / Manual import)
  * MUST call this instead of inserting into admission_leads directly. Callers
  * must already have verified signatures / API keys and resolved institutionId.
+ * Intake events written via the service role keep `scope_id = NULL`; rows marked
+ * `is_test = true` are the deterministic TEST backfill source for
+ * `admission_integration_intake_events` under Migration 8.
  * A durable receipt is persisted before processing; replays of the same
  * idempotency key return the stored outcome, and retryable outcomes are
  * re-attempted on the same receipt.

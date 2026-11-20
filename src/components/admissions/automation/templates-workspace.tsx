@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,6 +45,8 @@ export function AutomationTemplatesWorkspace({
     },
     null,
   );
+  useActionResultToast(installResult);
+  useActionResultToast(result);
 
   return (
     <div className="space-y-5">
@@ -57,7 +60,7 @@ export function AutomationTemplatesWorkspace({
             " Also installs the default MET and interview reminder rules (24 hours and 2 hours before) if missing."
           }
         >
-          <form action={installAction} className="flex flex-wrap items-center gap-3">
+          <form data-issm-confirm="update" action={installAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="institutionId" value={institutionId ?? ""} />
             <Button type="submit" disabled={installPending}>
               {installPending ? "Installing…" : "Install defaults"}
@@ -76,7 +79,7 @@ export function AutomationTemplatesWorkspace({
           title={editing ? `Edit ${editing.name}` : "New template"}
           description="Use {{variable}} placeholders from the allowlist only."
         >
-          <form action={action} className="grid gap-3">
+          <form data-issm-confirm="save" action={action} className="grid gap-3">
             {editing ? <input type="hidden" name="templateId" value={editing.id} /> : null}
             <div className="grid gap-3 md:grid-cols-2">
               <label className="text-sm">

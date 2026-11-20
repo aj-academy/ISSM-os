@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FileArchive, Filter, ShieldAlert } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import {
   DataProtectionEmptyState,
   DataProtectionField,
@@ -77,6 +78,7 @@ export function DataProtectionDocumentsWorkspace({
   enabled?: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
@@ -192,13 +194,14 @@ export function DataProtectionDocumentsWorkspace({
     setActing(false);
     if (!result.ok) {
       setActionError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setActionMessage(
-      result.result.idempotent
-        ? "This document was already restored."
-        : "Document restored. The original file was verified and no file was deleted.",
-    );
+    const notice = result.result.idempotent
+      ? "This document was already restored."
+      : "Document restored. The original file was verified and no file was deleted.";
+    setActionMessage(notice);
+    report({ ok: true, message: notice });
     setPreview({
       ...preview,
       canRestore: false,

@@ -159,7 +159,7 @@ function MentorChangeDialog({
         </>
       }
     >
-      <form id="mentor-form" action={formAction} className="space-y-3">
+      <form data-issm-confirm="save" id="mentor-form" action={formAction} className="space-y-3">
         <input type="hidden" name="houseId" value={house.id} />
         <p className="text-[13px] text-[var(--issm-muted)]">
           Campus {house.campusName}. The current assignment is closed and a new row is inserted.

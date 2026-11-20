@@ -224,7 +224,7 @@ export function CampusTransferSetupModal({
       }
     >
       {setup ? (
-        <form id="campus-transfer-setup-form" onSubmit={onSubmit} className="space-y-4">
+        <form data-issm-confirm="save" id="campus-transfer-setup-form" onSubmit={onSubmit} className="space-y-4">
           <section className="overflow-hidden rounded-md border border-[var(--issm-line)] bg-white">
             <div className="flex items-center gap-2 border-b border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
               <UserRound className="h-4 w-4 text-[var(--issm-navy)]" aria-hidden />

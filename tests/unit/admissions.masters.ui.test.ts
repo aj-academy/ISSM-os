@@ -21,7 +21,7 @@ describe("admissions masters UI and services", () => {
     expect(authz).toContain("requireAdmissionsSetupManager");
     expect(authz).toContain("guardAdmissionsSetupRoute");
     expect(workspace).not.toMatch(/\bDelete\b/);
-    expect(workspace).toContain("window.confirm");
+    expect(workspace).toContain("useIssmConfirm");
     expect(workspace).toContain("Admission Cycles");
     expect(workspace).toContain("Intakes");
     expect(workspace).toContain("Program Offerings");

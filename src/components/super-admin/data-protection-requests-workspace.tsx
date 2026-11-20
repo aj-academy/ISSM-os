@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Filter, Inbox, ShieldAlert } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import {
   DataProtectionEmptyState,
   DataProtectionField,
@@ -74,6 +75,7 @@ export function DataProtectionRequestsWorkspace({
   pageSize: number;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
@@ -244,7 +246,15 @@ export function DataProtectionRequestsWorkspace({
     decision: "APPROVE" | "REJECT",
     requestIds?: string[],
   ) {
-    if (!batchRow) return;
+    if (!batchRow || batchReason.trim().length < 10) return;
+    if (decision === "REJECT") {
+      const accepted = await ask("UPDATE", {
+        title: requestIds?.length ? "Reject the selected requests?" : "Reject every eligible request?",
+        message: "Are you sure you want to update this information?",
+        confirmLabel: "Update",
+      });
+      if (!accepted) return;
+    }
     setActing(true);
     setBatchError(null);
     setBatchMessage(null);
@@ -259,12 +269,17 @@ export function DataProtectionRequestsWorkspace({
     setActing(false);
     if (!result.ok) {
       setBatchError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setBatchMessage(
+    const notice =
       decision === "APPROVE"
         ? `Approved ${result.result.approvedCount}; skipped ${result.result.skippedCount}. Permanent deletion is not available.`
-        : `Rejected ${result.result.rejectedCount}; skipped ${result.result.skippedCount}.`,
+        : `Rejected ${result.result.rejectedCount}; skipped ${result.result.skippedCount}.`;
+    setBatchMessage(notice);
+    report(
+      { ok: true, message: notice },
+      { partial: result.result.skippedCount > 0 },
     );
     setBatchSelectedIds([]);
     setClientRequestId(crypto.randomUUID());
@@ -286,13 +301,14 @@ export function DataProtectionRequestsWorkspace({
     setActing(false);
     if (!result.ok) {
       setActionError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setActionMessage(
-      result.result.idempotent
-        ? "This approval was already recorded."
-        : "Approval recorded. This does not permanently delete the record.",
-    );
+    const notice = result.result.idempotent
+      ? "This approval was already recorded."
+      : "Approval recorded. This does not permanently delete the record.";
+    setActionMessage(notice);
+    report({ ok: true, message: notice });
     setPreview({
       ...preview,
       status: "APPROVED",
@@ -304,7 +320,13 @@ export function DataProtectionRequestsWorkspace({
   }
 
   async function confirmReject() {
-    if (!selected || !preview?.canReject) return;
+    if (!selected || !preview?.canReject || decisionReason.trim().length < 10) return;
+    const accepted = await ask("UPDATE", {
+      title: "Reject this deletion request?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     setActing(true);
     setActionError(null);
     setActionMessage(null);
@@ -316,13 +338,14 @@ export function DataProtectionRequestsWorkspace({
     setActing(false);
     if (!result.ok) {
       setActionError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setActionMessage(
-      result.result.idempotent
-        ? "This rejection was already recorded."
-        : "Request rejected. The lead remains soft-deleted.",
-    );
+    const notice = result.result.idempotent
+      ? "This rejection was already recorded."
+      : "Request rejected. The lead remains soft-deleted.";
+    setActionMessage(notice);
+    report({ ok: true, message: notice });
     setPreview({
       ...preview,
       status: "REJECTED",

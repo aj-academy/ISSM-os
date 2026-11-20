@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -34,6 +35,8 @@ function ChannelForm({
       saveCommunicationChannelSecretsAction(formData),
     null,
   );
+  useActionResultToast(configResult);
+  useActionResultToast(secretResult);
 
   const label = ADMISSION_COMMUNICATION_CHANNEL_LABELS[channel.channel];
   const phoneNumberId =
@@ -60,7 +63,7 @@ function ChannelForm({
       </div>
       {canManage ? (
         <div className="space-y-4">
-          <form action={configAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={configAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="channel" value={channel.channel} />
             <label className="text-sm">
               Enabled
@@ -121,7 +124,7 @@ function ChannelForm({
             </div>
           </form>
 
-          <form action={secretAction} className="grid gap-3 md:grid-cols-2 border-t pt-4">
+          <form data-issm-confirm="save" action={secretAction} className="grid gap-3 md:grid-cols-2 border-t pt-4">
             <input type="hidden" name="channel" value={channel.channel} />
             {channel.channel === "WHATSAPP" ? (
               <>
@@ -174,12 +177,13 @@ export function AutomationChannelsWorkspace({
     async () => ensureCommunicationChannelsAction(),
     null,
   );
+  useActionResultToast(ensureResult);
 
   return (
     <div className="space-y-5">
       {canManage && channels.length === 0 ? (
         <AdmissionsSectionCard title="Channels" description="Create WhatsApp and Email channel rows.">
-          <form action={ensureAction}>
+          <form data-issm-confirm="save" action={ensureAction}>
             <Button type="submit" disabled={ensurePending}>
               {ensurePending ? "Creating…" : "Initialize channels"}
             </Button>

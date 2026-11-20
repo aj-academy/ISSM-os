@@ -1,4 +1,5 @@
 ﻿"use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import {
   useActionState,
@@ -20,6 +21,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
   normalizeIssmDataTablePageSize,
@@ -245,6 +247,8 @@ function ManagePlacementModal({
   onClose: () => void;
   onSuccess: (msg: string) => void;
 }) {
+  const { confirm } = useIssmConfirm();
+  const leaveLock = useRef(false);
   const isActionable = row.is_actionable;
   const category = rosterRowCategory(row);
   const isReadOnly = !isActionable;
@@ -256,47 +260,57 @@ function ManagePlacementModal({
     async (_p: PlacementActionResult | null, fd: FormData) => createPlacementOfferAction(fd),
     null,
   );
+  useActionResultToast(createOfferState);
   const [updateDraftState, updateDraftAction, updateDraftPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => updatePlacementOfferDraftAction(fd),
     null,
   );
+  useActionResultToast(updateDraftState);
   const [transitionState, transitionAction, transitionPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => transitionPlacementOfferAction(fd),
     null,
   );
+  useActionResultToast(transitionState);
   const [decisionState, decisionAction, decisionPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => recordPlacementOfferDecisionAction(fd),
     null,
   );
+  useActionResultToast(decisionState);
   const [createJoinState, createJoinAction, createJoinPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => createPlacementJoiningAction(fd),
     null,
   );
+  useActionResultToast(createJoinState);
   const [updateJoinState, updateJoinAction, updateJoinPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       updatePlacementJoiningAwaitingAction(fd),
     null,
   );
+  useActionResultToast(updateJoinState);
   const [joinJoinedState, joinJoinedAction, joinJoinedPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       finalizePlacementJoiningJoinedAction(fd),
     null,
   );
+  useActionResultToast(joinJoinedState);
   const [joinNotState, joinNotAction, joinNotPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       finalizePlacementJoiningNotJoinedAction(fd),
     null,
   );
+  useActionResultToast(joinNotState);
   const [letterReceivedState, letterReceivedAction, letterReceivedPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       markPlacementOfferLetterReceivedAction(fd),
     null,
   );
+  useActionResultToast(letterReceivedState);
   const [letterUploadState, letterUploadAction, letterUploadPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       attachPlacementOfferLetterAction(fd),
     null,
   );
+  useActionResultToast(letterUploadState);
   const [letterAccessBusy, setLetterAccessBusy] = useState(false);
   const [letterAccessError, setLetterAccessError] = useState<string | null>(null);
   const [letterFileError, setLetterFileError] = useState<string | null>(null);
@@ -333,23 +347,32 @@ function ManagePlacementModal({
   }, [anyPending]);
 
   function unsavedPrompt() {
-    return window.confirm(
-      "This step has unsaved changes. They stay in the form until you save. Continue?",
-    );
+    return confirm({
+      action: "CUSTOM",
+      title: "Unsaved changes",
+      message: "This step has unsaved changes. They stay in the form until you save. Continue?",
+      confirmLabel: "Continue",
+    });
   }
 
-  function tryStep(next: PlacementWorkflowStepId) {
+  async function tryStep(next: PlacementWorkflowStepId) {
     const target = workflow.steps.find((item) => item.id === next);
     if (!target || target.visual === "blocked" || next === step) return;
-    if (dirty && !unsavedPrompt()) return;
+    if (dirty && !(await unsavedPrompt())) return;
     setConfirmDecision(false);
     setStep(next);
   }
 
   function requestLeave() {
     if (anyPending) return false;
-    if (dirty && !unsavedPrompt()) return false;
-    return true;
+    if (!dirty) return true;
+    if (leaveLock.current) return false;
+    leaveLock.current = true;
+    void unsavedPrompt().then((ok) => {
+      leaveLock.current = false;
+      if (ok) onClose();
+    });
+    return false;
   }
 
   async function openOfferLetter(mode: "view" | "download") {
@@ -495,7 +518,7 @@ function ManagePlacementModal({
 
           {/* Create offer (actionable, no offer yet) */}
           {isActionable && !row.offer_id ? (
-            <form id="offer-create-form" action={createOfferAction} className="space-y-3" onInput={() => setDirty(true)}>
+            <form data-issm-confirm="save" id="offer-create-form" action={createOfferAction} className="space-y-3" onInput={() => setDirty(true)}>
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input
                 type="hidden"
@@ -567,7 +590,7 @@ function ManagePlacementModal({
                   <p>Status: {row.offer_status}</p>
                 </div>
               ) : (
-                <form
+                <form data-issm-confirm="save"
                   id="offer-draft-form"
                   action={updateDraftAction}
                   className="space-y-3"
@@ -683,7 +706,7 @@ function ManagePlacementModal({
               {!isReadOnly ? (
                 <div className="flex flex-wrap gap-2">
                   {row.offer_status === "DRAFT" ? (
-                    <form action={transitionAction}>
+                    <form data-issm-confirm="save" action={transitionAction}>
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value="DRAFT" />
@@ -694,7 +717,7 @@ function ManagePlacementModal({
                     </form>
                   ) : null}
                   {row.offer_status === "READY_TO_PUBLISH" && canPublish ? (
-                    <form action={transitionAction}>
+                    <form data-issm-confirm="save" action={transitionAction}>
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -705,7 +728,7 @@ function ManagePlacementModal({
                     </form>
                   ) : null}
                   {row.offer_status === "READY_TO_PUBLISH" ? (
-                    <form action={transitionAction}>
+                    <form data-issm-confirm="save" action={transitionAction}>
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -717,7 +740,7 @@ function ManagePlacementModal({
                   ) : null}
                   {(row.offer_status === "PUBLISHED" || row.offer_status === "ACCEPTED") &&
                   canPublish ? (
-                    <form action={transitionAction} className="flex flex-wrap items-end gap-2">
+                    <form data-issm-confirm="save" action={transitionAction} className="flex flex-wrap items-end gap-2">
                       <input type="hidden" name="driveId" value={row.drive_id} />
                       <input type="hidden" name="id" value={row.offer_id} />
                       <input type="hidden" name="expectedStatus" value={row.offer_status} />
@@ -820,7 +843,7 @@ function ManagePlacementModal({
               </p>
             ) : null}
             {!isReadOnly && canPublish ? (
-              <form
+              <form data-issm-confirm="save"
                 action={letterUploadAction}
                 className="space-y-2"
                 onSubmit={(event) => {
@@ -877,7 +900,7 @@ function ManagePlacementModal({
               </form>
             ) : null}
             {!isReadOnly && canPublish && !row.offer_letter_received_at ? (
-              <form action={letterReceivedAction} className="space-y-2">
+              <form data-issm-confirm="save" action={letterReceivedAction} className="space-y-2">
                 <input type="hidden" name="offerId" value={row.offer_id} />
                 <Button
                   type="submit"
@@ -905,7 +928,7 @@ function ManagePlacementModal({
             <p className="text-sm text-[var(--staff-muted,#627D98)]">{activeStep.blockedReason}</p>
           ) : null}
           {row.offer_status === "PUBLISHED" && canRecordDecision && !isReadOnly ? (
-            <form action={decisionAction} className="space-y-3">
+            <form data-issm-confirm="save" action={decisionAction} className="space-y-3">
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input type="hidden" name="offerId" value={row.offer_id ?? ""} />
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1038,7 +1061,7 @@ function ManagePlacementModal({
             ) : null}
 
           {row.offer_status === "ACCEPTED" && !row.joining_id && !isReadOnly ? (
-            <form action={createJoinAction}>
+            <form data-issm-confirm="save" action={createJoinAction}>
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input type="hidden" name="offerId" value={row.offer_id ?? ""} />
               <Button type="submit" disabled={createJoinPending}>
@@ -1049,7 +1072,7 @@ function ManagePlacementModal({
 
           {row.joining_id && row.joining_status === "AWAITING_JOINING" && !isReadOnly ? (
             <div className="space-y-3">
-              <form action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
+              <form data-issm-confirm="save" action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
                 <input type="hidden" name="driveId" value={row.drive_id} />
                 <input type="hidden" name="joiningId" value={row.joining_id} />
                 <label className={FIELD_LABEL}>
@@ -1074,7 +1097,7 @@ function ManagePlacementModal({
               </form>
               {canFinalizeJoining ? (
                 <div className="flex flex-wrap gap-3">
-                  <form action={joinJoinedAction} className="flex items-end gap-2">
+                  <form data-issm-confirm="save" action={joinJoinedAction} className="flex items-end gap-2">
                     <input type="hidden" name="driveId" value={row.drive_id} />
                     <input type="hidden" name="joiningId" value={row.joining_id} />
                     <label className={FIELD_LABEL}>
@@ -1090,7 +1113,7 @@ function ManagePlacementModal({
                       Confirm Joining
                     </Button>
                   </form>
-                  <form action={joinNotAction} className="flex flex-wrap items-end gap-2">
+                  <form data-issm-confirm="save" action={joinNotAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="driveId" value={row.drive_id} />
                     <input type="hidden" name="joiningId" value={row.joining_id} />
                     <label className={FIELD_LABEL}>

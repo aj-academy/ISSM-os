@@ -261,7 +261,7 @@ function StudentEmailComposerSession({
         </div>
       }
     >
-      <form id={formId} className="space-y-3" onSubmit={onSubmit}>
+      <form data-issm-confirm="save" id={formId} className="space-y-3" onSubmit={onSubmit}>
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Student</dt>

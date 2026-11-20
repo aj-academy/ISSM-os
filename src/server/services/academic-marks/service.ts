@@ -73,7 +73,7 @@ const ASSESSMENT_MARKS_SELECT = `
   institution_id,
   programmes(name, code),
   batches(name, code),
-  semesters(name, code),
+  semesters(name),
   sections!inner(name, code),
   subjects(name, code)
 `;

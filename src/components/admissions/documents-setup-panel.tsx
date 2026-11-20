@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -55,6 +56,7 @@ export function DocumentsSetupPanel({
     },
     null,
   );
+  useActionResultToast(typeResult);
 
   const [reqResult, reqAction, reqPending] = useActionState(
     async (_prev: AdmissionsDocumentsActionResult | null, formData: FormData) => {
@@ -64,6 +66,7 @@ export function DocumentsSetupPanel({
     },
     null,
   );
+  useActionResultToast(reqResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsDocumentsActionResult | null, formData: FormData) => {
@@ -77,6 +80,7 @@ export function DocumentsSetupPanel({
     },
     null,
   );
+  useActionResultToast(statusResult);
 
   const activeTypes = documentTypes.filter((row) => row.status === "ACTIVE");
   const selectedOffering =
@@ -86,7 +90,7 @@ export function DocumentsSetupPanel({
     <div className="space-y-6">
       <AdmissionsSectionCard title="Document types" description="Institution catalogue for offering requirements.">
           <div className="space-y-4">
-          <form action={typeAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={typeAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             {editingType ? <input type="hidden" name="id" value={editingType.id} /> : null}
             <label className="text-xs font-semibold uppercase">
@@ -190,7 +194,7 @@ export function DocumentsSetupPanel({
                   <Button type="button" variant="outline" onClick={() => setEditingType(row)}>
                     Edit
                   </Button>
-                  <form action={statusAction}>
+                  <form data-issm-confirm="delete" action={statusAction}>
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="id" value={row.id} />
                     <input type="hidden" name="kind" value="type" />
@@ -241,7 +245,7 @@ export function DocumentsSetupPanel({
           </label>
 
           {selectedOffering ? (
-            <form action={reqAction} className="grid gap-3 md:grid-cols-2">
+            <form data-issm-confirm="save" action={reqAction} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input
                 type="hidden"
@@ -323,7 +327,7 @@ export function DocumentsSetupPanel({
                     <p className="text-xs text-[var(--issm-muted)]">{row.instructions}</p>
                   ) : null}
                 </div>
-                <form action={statusAction}>
+                <form data-issm-confirm="delete" action={statusAction}>
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={row.id} />
                   <input type="hidden" name="kind" value="requirement" />

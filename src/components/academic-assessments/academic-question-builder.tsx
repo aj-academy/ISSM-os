@@ -1,9 +1,12 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AssessmentField, assessmentInputClass } from "@/components/academic-assessments/assessment-field";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import {
   ASSESSMENT_QUESTION_KINDS,
@@ -50,6 +53,8 @@ export function AcademicQuestionBuilder({
   building?: boolean;
 }) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
+  const { report } = useGuardedMutation();
   const [questions, setQuestions] = useState<AcademicAssessmentQuestion[]>(
     initialQuestions.length > 0 ? initialQuestions : [blankQuestion(0)],
   );
@@ -74,14 +79,21 @@ export function AcademicQuestionBuilder({
     return () => window.removeEventListener("beforeunload", warn);
   }, [builderDirty]);
 
-  const confirmLeave = (event: { preventDefault(): void }) => {
+  const confirmLeave = (href: string) => (event: { preventDefault(): void }) => {
     if (!builderDirty) return;
-    if (!window.confirm("Leave this assessment? Unsaved builder changes will be lost.")) {
-      event.preventDefault();
-    }
+    event.preventDefault();
+    void confirm({
+      action: "CUSTOM",
+      title: "Leave this assessment?",
+      message: "Unsaved builder changes will be lost.",
+      confirmLabel: "Leave",
+      destructive: true,
+    }).then((ok) => {
+      if (ok) router.push(href);
+    });
   };
 
-  const [, saveAction, savePending] = useActionState(
+  const [saveResult, saveAction, savePending] = useActionState(
     async (_prev: AcademicAssessmentQuestionsActionResult | null, formData: FormData) => {
       const draft = questionsRef.current;
       const ready = questionsReadyToSave(draft);
@@ -109,6 +121,7 @@ export function AcademicQuestionBuilder({
     },
     null,
   );
+  useActionResultToast(saveResult);
 
   return (
     <section
@@ -133,13 +146,13 @@ export function AcademicQuestionBuilder({
         <div className="flex flex-wrap gap-2">
           {building ? (
             <Button asChild size="compact" variant="outline">
-              <Link href={scheduleHref} onClick={confirmLeave}>
+              <Link href={scheduleHref} onClick={confirmLeave(scheduleHref)}>
                 Schedule details
               </Link>
             </Button>
           ) : null}
           <Button asChild size="compact" variant="outline">
-            <Link href={libraryHref} onClick={confirmLeave}>
+            <Link href={libraryHref} onClick={confirmLeave(libraryHref)}>
               Assessment library
             </Link>
           </Button>
@@ -261,18 +274,20 @@ export function AcademicQuestionBuilder({
                   size="compact"
                   variant="ghost"
                   onClick={() => {
-                    if (
-                      !window.confirm(
-                        "Remove this question from the draft bank? This is only saved when you click Save questions.",
-                      )
-                    ) {
-                      return;
-                    }
-                    setQuestions((current) =>
-                      current.length <= 1
-                        ? [blankQuestion(0)]
-                        : current.filter((_, item) => item !== index),
-                    );
+                    void confirm({
+                      action: "DELETE",
+                      title: "Remove this question?",
+                      message: "Are you sure you want to delete this record?",
+                      consequence: "This is only saved when you click Save questions.",
+                      confirmLabel: "Remove",
+                    }).then((ok) => {
+                      if (!ok) return;
+                      setQuestions((current) =>
+                        current.length <= 1
+                          ? [blankQuestion(0)]
+                          : current.filter((_, item) => item !== index),
+                      );
+                    });
                   }}
                 >
                   Remove question
@@ -292,9 +307,23 @@ export function AcademicQuestionBuilder({
             >
               Add question
             </Button>
-            <form action={saveAction}>
+            <form data-issm-confirm="save" action={saveAction}>
               <input type="hidden" name="assessmentId" value={assessmentId} />
-              <Button type="submit" size="compact" disabled={savePending}>
+              <Button
+                type="submit"
+                size="compact"
+                disabled={savePending}
+                onClick={(event) => {
+                  const draft = questionsRef.current;
+                  const ready = questionsReadyToSave(draft);
+                  if (draft.length === 0 || ready.length > 0) return;
+                  event.preventDefault();
+                  const nextMessage = "Each question needs a prompt.";
+                  setMessage(null);
+                  setError(nextMessage);
+                  report({ ok: false, message: nextMessage });
+                }}
+              >
                 {savePending ? "Saving…" : "Save questions"}
               </Button>
             </form>

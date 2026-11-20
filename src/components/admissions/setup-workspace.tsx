@@ -1,8 +1,11 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -90,6 +93,8 @@ export function AdmissionsSetupWorkspace({
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
+  const { confirm } = useIssmConfirm();
   const selectedCycle = cycles.find((cycle) => cycle.id === selectedCycleId) ?? null;
   const selectedIntake = intakes.find((intake) => intake.id === selectedIntakeId) ?? null;
   const showCycles = section === "all" || section === "cycles";
@@ -118,6 +123,7 @@ export function AdmissionsSetupWorkspace({
     },
     null,
   );
+  useActionResultToast(cycleResult);
 
   const intakeAction =
     intakeMode === "edit" ? updateAdmissionIntakeAction : createAdmissionIntakeAction;
@@ -133,6 +139,7 @@ export function AdmissionsSetupWorkspace({
     },
     null,
   );
+  useActionResultToast(intakeResult);
 
   const offeringAction =
     offeringMode === "edit"
@@ -150,6 +157,7 @@ export function AdmissionsSetupWorkspace({
     },
     null,
   );
+  useActionResultToast(offeringResult);
 
   function hrefFor(next: { cycleId?: string; intakeId?: string }) {
     const params = new URLSearchParams();
@@ -168,14 +176,21 @@ export function AdmissionsSetupWorkspace({
     confirmArchive: boolean,
   ) {
     if (confirmArchive && status === "ARCHIVED") {
-      const ok = window.confirm("Archive this record? Archiving cannot be undone from Setup.");
+      const ok = await confirm({
+        action: "DELETE",
+        title: "Archive this record?",
+        message: "Are you sure you want to delete this record?",
+        consequence: "Archiving cannot be undone from Setup.",
+        confirmLabel: "Archive",
+      });
       if (!ok) return;
     }
     const formData = new FormData();
     formData.set("id", id);
     formData.set("status", status);
     formData.set("institutionId", institutionId);
-    await action(formData);
+    const result = await action(formData);
+    report(result);
     router.refresh();
   }
 
@@ -241,7 +256,7 @@ export function AdmissionsSetupWorkspace({
                 </>
               }
             >
-              <form id="setup-cycle-form" action={cycleFormAction} className="grid gap-3 sm:grid-cols-2">
+              <form data-issm-confirm="save" id="setup-cycle-form" action={cycleFormAction} className="grid gap-3 sm:grid-cols-2">
                 <input type="hidden" name="institutionId" value={institutionId} />
                 {editingCycle ? <input type="hidden" name="id" value={editingCycle.id} /> : null}
                 <div>
@@ -439,7 +454,7 @@ export function AdmissionsSetupWorkspace({
                     </>
                   }
                 >
-                  <form
+                  <form data-issm-confirm="save"
                     id="setup-intake-form"
                     action={intakeFormAction}
                     className="grid gap-3 sm:grid-cols-2"
@@ -648,7 +663,7 @@ export function AdmissionsSetupWorkspace({
                     </>
                   }
                 >
-                  <form
+                  <form data-issm-confirm="save"
                     id="setup-offering-form"
                     action={offeringFormAction}
                     className="grid gap-3 sm:grid-cols-2"

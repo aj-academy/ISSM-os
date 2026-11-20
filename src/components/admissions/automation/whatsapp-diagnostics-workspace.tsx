@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsSectionCard,
@@ -114,6 +115,9 @@ export function WhatsAppDiagnosticsWorkspace({
     },
     null,
   );
+  useActionResultToast(result, {
+    partial: Boolean(result?.ok && result.duplicate),
+  });
 
   if (!canManage) {
     return <p className="text-sm text-[var(--issm-danger)]">Administrator access required.</p>;
@@ -162,7 +166,7 @@ export function WhatsAppDiagnosticsWorkspace({
       </AdmissionsSectionCard>
 
       <AdmissionsSectionCard title="Queue diagnostic" description="Exact allowlisted numbers only. Explicit test consent required.">
-        <form action={action} className="grid max-w-xl gap-3">
+        <form data-issm-confirm="save" action={action} className="grid max-w-xl gap-3">
           <input type="hidden" name="operationKey" value={operationKey} />
           <input type="hidden" name="confirmSend" value={confirmSend ? "true" : "false"} />
           <input

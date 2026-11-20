@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,12 +46,14 @@ export function AutomationRulesWorkspace({
       saveAutomationRuleAction(formData),
     null,
   );
+  const { report } = useGuardedMutation();
+  useActionResultToast(createResult);
 
   return (
     <div className="space-y-5">
       {canManage ? (
         <AdmissionsSectionCard title="New rule" description="Trigger an outbound message when a domain event occurs.">
-          <form action={createAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={createAction} className="grid gap-3 md:grid-cols-2">
             <label className="text-sm">
               Name
               <Input name="name" required className="mt-1" />
@@ -157,9 +161,9 @@ export function AutomationRulesWorkspace({
                     tone={rule.enabled ? "success" : "neutral"}
                   />
                   {canManage ? (
-                    <form
+                    <form data-issm-confirm="save"
                       action={async (formData) => {
-                        await toggleAutomationRuleAction(formData);
+                        report(await toggleAutomationRuleAction(formData));
                       }}
                     >
                       <input type="hidden" name="ruleId" value={rule.id} />

@@ -7,6 +7,7 @@ import {
 import {
   isGlobalSuperAdminPath,
   isVendorAppPath,
+  MODULE_SELECT_PATH,
   moduleFromPathname,
   safeReturnPath,
 } from "@/lib/modules/paths";
@@ -111,6 +112,14 @@ function resolvePostLoginLanding(
     };
   }
 
+  if (isDualStudentModuleChoice(facts, hadUnauthorizedNext)) {
+    return {
+      kind: "redirect",
+      path: MODULE_SELECT_PATH,
+      reason: "student-module-choice",
+    };
+  }
+
   if (facts.destinations.length >= 1) {
     const chosen = preferredDestination(facts.destinations);
     return {
@@ -134,6 +143,23 @@ function resolvePostLoginLanding(
 }
 
 /** Academics, then Admissions, then Placements. Never the retired module-card page. */
+function isDualStudentModuleChoice(
+  facts: PostLoginLandingFacts,
+  hadUnauthorizedNext: boolean,
+): boolean {
+  if (hadUnauthorizedNext) return false;
+  if (facts.isGlobalSuperAdmin) return false;
+  if (facts.entryModule && facts.entryModule !== "SMART") return false;
+  if (facts.destinations.length !== 2) return false;
+  const hasAcademicsStudent = facts.destinations.some(
+    (row) => row.module === "ACADEMICS" && row.role === "STUDENT",
+  );
+  const hasPlacementsStudent = facts.destinations.some(
+    (row) => row.module === "PLACEMENTS" && row.role === "STUDENT",
+  );
+  return hasAcademicsStudent && hasPlacementsStudent;
+}
+
 function preferredDestination(destinations: LandingDestination[]): LandingDestination {
   return [...destinations].sort(
     (left, right) => OS_MODULES.indexOf(left.module) - OS_MODULES.indexOf(right.module),

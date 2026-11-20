@@ -6,7 +6,7 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
-import { Button } from "@/components/ui/button";
+import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { updateOwnStudentProfileAction } from "@/server/actions/students";
 
 export function StudentSelfProfileForm({
@@ -24,7 +24,7 @@ export function StudentSelfProfileForm({
         router.refresh();
       } else {
         toast.error(
-          academicFeedbackMessage(next.message, "Unable to update profile. Please try again."),
+          academicFeedbackMessage(next.message, "Unable to save changes. Please try again."),
         );
       }
       return next;
@@ -33,7 +33,7 @@ export function StudentSelfProfileForm({
   );
 
   return (
-    <form action={action} className="space-y-3 rounded-md border border-[var(--issm-line)] p-3">
+    <form data-issm-confirm="update" action={action} className="space-y-3 rounded-md border border-[var(--issm-line)] p-3">
       <p className="text-[13px] font-semibold text-[var(--issm-ink)]">Complete your contact details</p>
       <p className="text-[12px] text-[var(--issm-muted)]">
         Programme, semester, and section are managed by Academics Admin. Update your mobile number
@@ -53,9 +53,9 @@ export function StudentSelfProfileForm({
           {result.message}
         </p>
       ) : null}
-      <Button type="submit" size="compact" disabled={pending}>
-        {pending ? "Saving..." : "Save contact details"}
-      </Button>
+      <ConfirmSubmitButton action="SAVE" pending={pending} size="compact">
+        Save contact details
+      </ConfirmSubmitButton>
     </form>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -145,6 +146,7 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
       retryCommunicationJobAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   const isDiagnostic = job.trigger_source === "DIAGNOSTIC";
   const canRetry =
@@ -180,7 +182,7 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
       </td>
       <td className="py-2">
         {canRetry ? (
-          <form action={action}>
+          <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="jobId" value={job.id} />
             <Button type="submit" size="sm" variant="outline" disabled={pending}>
               {pending ? "…" : "Retry"}

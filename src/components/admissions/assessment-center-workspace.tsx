@@ -737,7 +737,7 @@ function CreateAssessmentWizard({
           title={method === "HTML" ? "Custom HTML Assessment" : "Native Assessment"}
           description="Programme and intake stay on the applicant file. Assign this assessment after it is published."
         >
-          <form
+          <form data-issm-confirm="save"
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();

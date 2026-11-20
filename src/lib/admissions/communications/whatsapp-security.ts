@@ -55,7 +55,8 @@ export type WhatsAppSendGateReason =
   | "SESSION_WINDOW_CLOSED"
   | "TEMPLATE_REQUIRED"
   | "INVALID_TEMPLATE"
-  | "INVALID_MEDIA";
+  | "INVALID_MEDIA"
+  | "TEST_SCOPE_BLOCKED";
 
 export type WhatsAppSendGateResult =
   | { allowed: true }
@@ -182,12 +183,22 @@ export function evaluateWhatsAppSendGate(input: {
   consentStatus: WhatsAppConsentStatus | null;
   hasAccessToken: boolean;
   hasPhoneNumberId: boolean;
+  /** TEST scope work must not reach Meta, including diagnostic sends. */
+  dataClass?: string | null;
   /**
    * Staff diagnostic only: allowlisted handset + explicit confirmSend audited at queue time.
    * Never set for student/lead/applicant sends. Still requires channel + live + config.
    */
   diagnosticExplicitConsent?: boolean;
 }): WhatsAppSendGateResult {
+  if (String(input.dataClass ?? "REAL").trim().toUpperCase() === "TEST") {
+    return {
+      allowed: false,
+      reason: "TEST_SCOPE_BLOCKED",
+      message: "TEST scope cannot send live WhatsApp messages.",
+      retryable: false,
+    };
+  }
   if (!input.channelEnabled) {
     return {
       allowed: false,

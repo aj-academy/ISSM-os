@@ -8,6 +8,7 @@ import {
   useAcademicToast,
 } from "@/components/academic/academic-toast";
 import { VersionHistory } from "@/components/academic-document-compliance/version-history";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import {
   getAcademicDocumentSubmissionDownloadUrlAction,
@@ -42,6 +43,7 @@ export function ReviewSubmissionModal({
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState("");
   const [versions, setVersions] = useState<AcademicDocumentSubmission[]>([]);
@@ -78,11 +80,18 @@ export function ReviewSubmissionModal({
   const current = versions.find((version) => version.id === row.submissionId) ?? versions[0];
   const expectedVersion = current?.version ?? row.version;
 
-  function runTransition(toStatus: AcademicComplianceSubmissionStatus, needsReason: boolean) {
+  async function runTransition(toStatus: AcademicComplianceSubmissionStatus, needsReason: boolean) {
     if (needsReason && !reason.trim()) {
       toast.error("A reason is required.");
       return;
     }
+    const label = REVIEW_ACTIONS.find((item) => item.status === toStatus)?.label ?? "Update";
+    const accepted = await ask("UPDATE", {
+      title: `${label}?`,
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     startTransition(async () => {
       const result = await transitionAcademicDocumentSubmissionAction({
         submissionId: row.submissionId,

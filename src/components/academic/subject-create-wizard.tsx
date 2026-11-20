@@ -7,6 +7,7 @@ import {
   useAcademicToast,
 } from "@/components/academic/academic-toast";
 import { Field } from "@/components/academic/fields";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createSubjectAction } from "@/server/actions/academic-masters";
@@ -39,6 +40,7 @@ export function SubjectCreateWizard({
   onSuccess: () => void;
 }) {
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +97,8 @@ export function SubjectCreateWizard({
     if (step === 2) setStep(3);
   }
 
-  function save() {
+  async function save() {
+    if (pending) return;
     setError(null);
     const message = validateStep1();
     if (message) {
@@ -103,6 +106,12 @@ export function SubjectCreateWizard({
       setStep(1);
       return;
     }
+    const accepted = await ask("SAVE", {
+      title: "Save this subject?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     startTransition(async () => {
       const formData = new FormData();
       formData.set("programmeId", programmeId);

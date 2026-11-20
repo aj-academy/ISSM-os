@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { ChevronRight } from "lucide-react";
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
@@ -167,11 +168,13 @@ export function EligibilityWorkspace({
       savePlacementEligibilityRuleAction(formData),
     null,
   );
+  useActionResultToast(saveResult);
   const [audienceResult, audienceAction, audiencePending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       updatePlacementDriveAudienceAction(formData),
     null,
   );
+  useActionResultToast(audienceResult);
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const audience = (drive.application_audience === "OPEN" ? "OPEN" : "RESTRICTED") as PlacementApplicationAudience;
@@ -342,7 +345,7 @@ export function EligibilityWorkspace({
               {PLACEMENT_APPLICATION_AUDIENCE_LABELS[audience]}
             </p>
             {audienceLocked ? null : (
-              <form action={audienceAction} className="mt-3 flex flex-wrap items-center gap-2">
+              <form data-issm-confirm="save" action={audienceAction} className="mt-3 flex flex-wrap items-center gap-2">
                 <input type="hidden" name="id" value={driveId} />
                 <select
                   name="applicationAudience"
@@ -394,7 +397,7 @@ export function EligibilityWorkspace({
               readOnly
             />
           ) : (
-            <form action={saveAction} className="space-y-4">
+            <form data-issm-confirm="save" action={saveAction} className="space-y-4">
               <input type="hidden" name="driveId" value={driveId} />
               <EligibilityRuleForm
                 options={options}

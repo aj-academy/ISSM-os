@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,6 +38,7 @@ export function InterviewSetupPanel({
   institutionId: string;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [selectedRoundId, setSelectedRoundId] = useState(
     rounds.find((round) => round.status === "ACTIVE")?.id ?? rounds[0]?.id ?? "",
   );
@@ -48,6 +51,7 @@ export function InterviewSetupPanel({
     },
     null,
   );
+  useActionResultToast(roundResult);
 
   const [criterionResult, criterionAction, criterionPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
@@ -57,6 +61,7 @@ export function InterviewSetupPanel({
     },
     null,
   );
+  useActionResultToast(criterionResult);
 
   const effectiveRoundId =
     selectedRoundId && rounds.some((round) => round.id === selectedRoundId)
@@ -91,7 +96,7 @@ export function InterviewSetupPanel({
           </label>
 
           {selectedOfferingId ? (
-            <form action={roundAction} className="grid gap-3 md:grid-cols-2">
+            <form data-issm-confirm="save" action={roundAction} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input
                 type="hidden"
@@ -212,9 +217,9 @@ export function InterviewSetupPanel({
                     {effectiveRoundId === round.id ? " · selected" : ""}
                   </p>
                 </button>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setInterviewRoundStatusAction(formData);
+                    report(await setInterviewRoundStatusAction(formData));
                     router.refresh();
                   }}
                 >
@@ -259,7 +264,7 @@ export function InterviewSetupPanel({
           </label>
 
           {effectiveRoundId ? (
-            <form action={criterionAction} className="grid gap-3 md:grid-cols-2">
+            <form data-issm-confirm="save" action={criterionAction} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input type="hidden" name="interviewRoundId" value={effectiveRoundId} />
               <label className="text-xs font-semibold uppercase">
@@ -326,9 +331,9 @@ export function InterviewSetupPanel({
                     {criterion.is_required ? "Required" : "Optional"} · {criterion.status}
                   </p>
                 </div>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setInterviewCriterionStatusAction(formData);
+                    report(await setInterviewCriterionStatusAction(formData));
                     router.refresh();
                   }}
                 >

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -439,6 +440,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(updateResult);
 
   const [submitResult, submitAction, submitPending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -448,6 +450,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(submitResult);
 
   const [cancelResult, cancelAction, cancelPending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -457,6 +460,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(cancelResult);
 
   const [univResult, univAction, univPending] = useActionState(
     async (
@@ -469,6 +473,7 @@ export function AdmissionsApplicationDetail({
     },
     null,
   );
+  useActionResultToast(univResult);
 
   const universityLocked = confirmationPanel.confirmation?.status === "CONFIRMED";
   const blockingOffer =
@@ -581,7 +586,7 @@ export function AdmissionsApplicationDetail({
                     Edit draft
                   </Button>
                 ) : (
-                  <form action={updateAction} className="space-y-3">
+                  <form data-issm-confirm="save" action={updateAction} className="space-y-3">
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="id" value={application.id} />
                     <p className="text-xs font-semibold uppercase">Campus</p>
@@ -669,7 +674,7 @@ export function AdmissionsApplicationDetail({
             ) : null}
 
             {allowed.includes("SUBMITTED") ? (
-              <form action={submitAction} className="space-y-2">
+              <form data-issm-confirm="save" action={submitAction} className="space-y-2">
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="id" value={application.id} />
                 {submitResult && !submitResult.ok ? (
@@ -684,7 +689,7 @@ export function AdmissionsApplicationDetail({
             ) : null}
 
             {allowed.includes("CANCELLED") ? (
-              <form action={cancelAction} className="space-y-2">
+              <form data-issm-confirm="save" action={cancelAction} className="space-y-2">
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="id" value={application.id} />
                 {cancelResult && !cancelResult.ok ? (
@@ -699,7 +704,7 @@ export function AdmissionsApplicationDetail({
             ) : null}
 
             {canEditAwardingUniversity ? (
-              <form action={univAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+              <form data-issm-confirm="save" action={univAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="applicationId" value={application.id} />
                 <p className="m-0 text-sm font-semibold">Change awarding university</p>

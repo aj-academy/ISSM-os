@@ -12,6 +12,7 @@ import {
   DataProtectionToolbar,
   dataProtectionFieldClass,
 } from "@/components/super-admin/data-protection/ui";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
@@ -180,6 +181,7 @@ export function AdmissionsDeletionRequestsWorkspace({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
+  const { ask, report } = useGuardedMutation();
 
   const q = searchParams.get("q") ?? "";
   const flatLeadFallbackOk = flatLeads?.code === "OK";
@@ -278,7 +280,17 @@ export function AdmissionsDeletionRequestsWorkspace({
   }
 
   async function submitSingleRequest() {
-    if (!selectedLead) return;
+    if (!selectedLead || acting) return;
+    if (reason.trim().length < 10) {
+      setError("Provide a meaningful review reason (at least 10 characters).");
+      return;
+    }
+    const accepted = await ask("SAVE", {
+      title: "Submit this deletion request?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     setActing(true);
     setError(null);
     setMessage(null);
@@ -290,12 +302,17 @@ export function AdmissionsDeletionRequestsWorkspace({
     setActing(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setMessage(
+    const notice =
       result.result.code === "DUPLICATE_PENDING"
         ? `A pending request already exists: ${result.result.requestReference}`
-        : `Request submitted: ${result.result.requestReference}`,
+        : `Request submitted: ${result.result.requestReference}`;
+    setMessage(notice);
+    report(
+      { ok: true, message: notice },
+      { partial: result.result.code === "DUPLICATE_PENDING", success: "Deletion request submitted." },
     );
     setSelectedLead(null);
     setGroupRows({});
@@ -303,6 +320,18 @@ export function AdmissionsDeletionRequestsWorkspace({
   }
 
   async function submitBulkRequest() {
+    if (acting || selectedLeadIds.length === 0) return;
+    if (reason.trim().length < 10) {
+      setError("Provide a meaningful review reason (at least 10 characters).");
+      return;
+    }
+    const accepted = await ask("BULK_DELETE", {
+      title: "Submit these deletion requests?",
+      message: "Are you sure you want to delete these selected records?",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!accepted) return;
     setActing(true);
     setError(null);
     setMessage(null);
@@ -314,13 +343,14 @@ export function AdmissionsDeletionRequestsWorkspace({
     setActing(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setMessage(
-      result.result.batchReference
-        ? `Batch submitted: ${result.result.batchReference} (${result.result.createdCount} created)`
-        : `Submitted ${result.result.createdCount} review request(s).`,
-    );
+    const notice = result.result.batchReference
+      ? `Batch submitted: ${result.result.batchReference} (${result.result.createdCount} created)`
+      : `Submitted ${result.result.createdCount} review request(s).`;
+    setMessage(notice);
+    report({ ok: true, message: notice }, { success: "Deletion requests submitted." });
     setBulkOpen(false);
     setSelectedLeadIds([]);
     setGroupRows({});
@@ -328,7 +358,14 @@ export function AdmissionsDeletionRequestsWorkspace({
   }
 
   async function cancelOwn(row: DeletionRequestListItem) {
-    if (!row.isOwn || row.status !== "PENDING") return;
+    if (!row.isOwn || row.status !== "PENDING" || acting) return;
+    const accepted = await ask("DELETE", {
+      title: "Cancel this deletion request?",
+      message: "Are you sure you want to delete this record?",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!accepted) return;
     setActing(true);
     setError(null);
     const result = await cancelDeletionRequestAction({
@@ -338,9 +375,12 @@ export function AdmissionsDeletionRequestsWorkspace({
     setActing(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
-    setMessage(`Cancelled ${result.result.requestReference}`);
+    const notice = `Cancelled ${result.result.requestReference}`;
+    setMessage(notice);
+    report({ ok: true, message: notice }, { success: "Deletion request cancelled." });
     setGroupRows({});
     startTransition(() => router.refresh());
   }

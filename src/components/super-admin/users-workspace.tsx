@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { useAcademicToast } from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { planMutationToast } from "@/lib/feedback/mutation-toast";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
   SuperAdminIconAction,
@@ -95,6 +98,8 @@ export function SuperAdminUsersWorkspace({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
   const [panel, setPanel] = useState<Panel>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<PlatformUserDirectoryRow | null>(null);
@@ -275,27 +280,43 @@ export function SuperAdminUsersWorkspace({
     router.refresh();
   }
 
+  function publishResult(
+    result: { ok: boolean; message?: string | null } | null,
+    success: string,
+  ) {
+    const notice = planMutationToast(result, { success });
+    toast[notice.tone](notice.message);
+    if (!result?.ok) setError(result?.message ?? notice.message);
+    return Boolean(result?.ok);
+  }
+
   function runStatus(status: "ACTIVE" | "INACTIVE") {
     if (!selectedId) return;
     startTransition(async () => {
-      const result = await setPlatformUserStatusAction({ userId: selectedId, status });
-      if (!result.ok) {
-        setError(result.message);
-        return;
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await setPlatformUserStatusAction({ userId: selectedId, status });
+      } catch {
+        result = null;
       }
+      if (!publishResult(result, "Changes saved successfully.")) return;
       closePanel();
       refresh();
     });
   }
 
-  function runGrant(module: OsModule) {
+  async function runGrant(module: OsModule) {
     if (!selectedId) return;
+    const accepted = await confirm({ action: "UPDATE" });
+    if (!accepted) return;
     startTransition(async () => {
-      const result = await grantModuleAccessAction({ userId: selectedId, module });
-      if (!result.ok) {
-        setError(result.message);
-        return;
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await grantModuleAccessAction({ userId: selectedId, module });
+      } catch {
+        result = null;
       }
+      if (!publishResult(result, "Changes saved successfully.")) return;
       const detailResult = await getPlatformUserDetailAction(selectedId);
       if (detailResult.ok) setDetail(detailResult.data);
       refresh();
@@ -305,12 +326,14 @@ export function SuperAdminUsersWorkspace({
   function runRevoke(module: OsModule) {
     if (!selectedId) return;
     startTransition(async () => {
-      const result = await revokeModuleAccessAction({ userId: selectedId, module });
-      setConfirmRevoke(null);
-      if (!result.ok) {
-        setError(result.message);
-        return;
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await revokeModuleAccessAction({ userId: selectedId, module });
+      } catch {
+        result = null;
       }
+      setConfirmRevoke(null);
+      if (!publishResult(result, "Changes saved successfully.")) return;
       const detailResult = await getPlatformUserDetailAction(selectedId);
       if (detailResult.ok) setDetail(detailResult.data);
       refresh();

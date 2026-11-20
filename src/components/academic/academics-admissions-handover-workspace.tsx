@@ -13,6 +13,7 @@ import {
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { useAcademicToast } from "@/components/academic/academic-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { Button } from "@/components/ui/button";
 import {
@@ -97,6 +98,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detail, setDetail] = useState<AcademicsAdmissionHandoverDetail | null>(null);
@@ -418,7 +420,14 @@ export function AcademicsAdmissionsHandoverWorkspace({
                               editUniversityReason.trim().length < 10
                             }
                             onClick={() => {
-                              if (!detail) return;
+                              if (!detail || !editUniversityId || editUniversityReason.trim().length < 10) return;
+                              void (async () => {
+                              const accepted = await ask("UPDATE", {
+                                title: "Save this university correction?",
+                                message: "Are you sure you want to update this information?",
+                                confirmLabel: "Update",
+                              });
+                              if (!accepted) return;
                               setEditUniversityPending(true);
                               void updateConfirmedStudentAwardingUniversityAction({
                                 confirmationId: detail.confirmationId,
@@ -441,6 +450,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
                                   toast.error(result.message);
                                 }
                               });
+                              })();
                             }}
                           >
                             {editUniversityPending ? "Saving…" : "Save university correction"}

@@ -30,6 +30,13 @@ import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { isAcademicAdminSession } from "@/server/authz/academic-access";
 import { requireModule, requirePlacementOperator } from "@/server/authz/modules";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  assertRowVisibleToActor,
+  isScopeColumnMissing,
+  isUserDataClassVisibleToActor,
+  loadActorScopeContext,
+  resolveActorWriteScopeId,
+} from "@/server/identity/service-scope";
 import { assertRecipientMayReceiveEmail } from "@/server/services/email/consent-store";
 import { ensureDefaultAdmissionsTemplates } from "@/server/services/admissions/communications/default-templates";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
@@ -117,7 +124,9 @@ async function assertLeadOrApplicationAccess(input: {
   applicationId?: string | null;
 }) {
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(input.userId, service);
   if (input.leadId) {
+    await assertRowVisibleToActor(scopeCtx, "admission_leads", input.leadId, { service });
     const { data: lead } = await service
       .from("admission_leads")
       .select("id, assigned_to_user_id, email, deleted_at")
@@ -136,6 +145,7 @@ async function assertLeadOrApplicationAccess(input: {
     };
   }
   if (input.applicationId) {
+    await assertRowVisibleToActor(scopeCtx, "admission_applications", input.applicationId, { service });
     const { data: application } = await service
       .from("admission_applications")
       .select("id, applicant_id")
@@ -167,10 +177,12 @@ async function assertLeadOrApplicationAccess(input: {
 
 async function assertStudentOrEmployerAccess(input: {
   institutionId: string;
+  actorUserId: string;
   studentUserId?: string | null;
   employerId?: string | null;
 }) {
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(input.actorUserId, service);
   if (input.studentUserId) {
     const { data: user } = await service
       .from("users")
@@ -179,6 +191,9 @@ async function assertStudentOrEmployerAccess(input: {
       .eq("institution_id", input.institutionId)
       .maybeSingle();
     if (!user) throw new AppError("NOT_FOUND", "Student record was not found in this institution.");
+    if (!(await isUserDataClassVisibleToActor(scopeCtx, user.id, service, input.actorUserId))) {
+      throw new AppError("NOT_FOUND", "Student record was not found in this institution.");
+    }
     return {
       leadId: null as string | null,
       applicationId: null as string | null,
@@ -187,6 +202,7 @@ async function assertStudentOrEmployerAccess(input: {
     };
   }
   if (input.employerId) {
+    await assertRowVisibleToActor(scopeCtx, "placement_companies", input.employerId, { service });
     const { data: company } = await service
       .from("placement_companies")
       .select("id, institution_id")
@@ -282,6 +298,7 @@ export async function queueManualCustomEmail(
         })
       : await assertStudentOrEmployerAccess({
           institutionId: actor.institutionId,
+          actorUserId: actor.userId,
           studentUserId: input.studentUserId,
           employerId: input.employerId,
         });
@@ -497,6 +514,20 @@ export async function saveInstitutionEmailDraft(input: SaveEmailDraftInput) {
     : null;
 
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(actor.userId, service);
+  if (input.leadId) {
+    await assertRowVisibleToActor(scopeCtx, "admission_leads", input.leadId, { service });
+  }
+  if (input.applicationId) {
+    await assertRowVisibleToActor(scopeCtx, "admission_applications", input.applicationId, { service });
+  }
+  if (input.employerId) {
+    await assertRowVisibleToActor(scopeCtx, "placement_companies", input.employerId, { service });
+  }
+  if (input.studentUserId && !(await isUserDataClassVisibleToActor(scopeCtx, input.studentUserId, service, actor.userId))) {
+    throw new AppError("NOT_FOUND", "Student record was not found in this institution.");
+  }
+  const writeScopeId = await resolveActorWriteScopeId(actor.userId, actor.institutionId, service);
   const row = {
     institution_id: actor.institutionId,
     module_code: moduleCode,
@@ -516,6 +547,7 @@ export async function saveInstitutionEmailDraft(input: SaveEmailDraftInput) {
   };
 
   if (input.draftId) {
+    await assertRowVisibleToActor(scopeCtx, "institution_email_drafts", input.draftId, { service });
     const { data, error } = await service
       .from("institution_email_drafts")
       .update(row)
@@ -531,19 +563,26 @@ export async function saveInstitutionEmailDraft(input: SaveEmailDraftInput) {
     return data;
   }
 
-  const { data, error } = await service
+  let { data, error } = await service
     .from("institution_email_drafts")
-    .insert(row)
+    .insert((writeScopeId ? { ...row, scope_id: writeScopeId } : row) as typeof row)
     .select("id, updated_at")
     .single();
-  if (error) {
-    if (error.message?.includes("institution_email_drafts") || error.code === "PGRST204") {
+  if (error && writeScopeId && isScopeColumnMissing(error)) {
+    ({ data, error } = await service
+      .from("institution_email_drafts")
+      .insert(row)
+      .select("id, updated_at")
+      .single());
+  }
+  if (error || !data) {
+    if (error?.message?.includes("institution_email_drafts") || error?.code === "PGRST204") {
       throw new AppError(
         "VALIDATION_ERROR",
         "Email draft table is not applied yet. Review migration 20261111220000 before QA activation.",
       );
     }
-    logger.error("saveInstitutionEmailDraft failed", { code: error.code });
+    logger.error("saveInstitutionEmailDraft failed", { code: error?.code ?? "NO_ROW" });
     throw new AppError("INTERNAL_ERROR");
   }
   return data;
@@ -556,6 +595,8 @@ export async function discardInstitutionEmailDraft(
   requireConfigured();
   const actor = await authorizeComposerActor(moduleCode);
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(actor.userId, service);
+  await assertRowVisibleToActor(scopeCtx, "institution_email_drafts", draftId, { service });
   const { data, error } = await service
     .from("institution_email_drafts")
     .update({

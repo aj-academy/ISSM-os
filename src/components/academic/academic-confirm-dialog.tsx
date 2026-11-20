@@ -4,8 +4,9 @@ import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { Button } from "@/components/ui/button";
 
 /**
- * Shared Academics confirmation dialog (Archive / Publish / Discard / etc.).
- * Same shell as large forms; smaller size by default.
+ * Academics-scoped confirmation dialog (Archive / Publish / Discard / etc.).
+ * Prefer `IssmConfirmDialog` / `useIssmConfirm` for new cross-module work.
+ * Kept to avoid duplicating existing Academics call sites.
  */
 export function AcademicConfirmDialog({
   title,

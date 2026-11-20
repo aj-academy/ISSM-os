@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsBackButton,
@@ -269,6 +270,7 @@ export function AdmissionsLeadsWorkspace({
   assignmentHistory?: AdmissionLeadAssignmentEvent[];
 }) {
   const router = useRouter();
+  const { confirm } = useIssmConfirm();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState(filters.search);
@@ -355,12 +357,17 @@ export function AdmissionsLeadsWorkspace({
     );
   }
 
-  function handleBulkDelete() {
+  async function handleBulkDelete() {
     const ids = Array.from(selectedLeadIds);
     if (ids.length === 0) return;
-    const confirmed = window.confirm(
-      `Archive ${ids.length} selected lead${ids.length === 1 ? "" : "s"}?\n\nThey will be removed from active Admissions views. A Super Admin can restore them later.`,
-    );
+    const confirmed = await confirm({
+      action: "BULK_DELETE",
+      title: `Archive ${ids.length} selected lead${ids.length === 1 ? "" : "s"}?`,
+      message: "Are you sure you want to delete these selected records?",
+      consequence:
+        "They will be removed from active Admissions views. A Super Admin can restore them later.",
+      confirmLabel: "Archive",
+    });
     if (!confirmed) return;
     setBulkDeleteError(null);
     startBulkDelete(async () => {

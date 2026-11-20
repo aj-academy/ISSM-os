@@ -106,7 +106,7 @@ export function SectionClassTeacherPanel({
             </p>
           </div>
         </div>
-        <form id="class-teacher-form" action={formAction} className="space-y-3">
+        <form data-issm-confirm="save" id="class-teacher-form" action={formAction} className="space-y-3">
           <input type="hidden" name="sectionId" value={sectionId} />
           <label className="block text-[13px] font-medium text-[var(--issm-ink)]">
             Academics faculty

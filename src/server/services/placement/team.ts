@@ -8,6 +8,7 @@ import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/servi
 import { requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { isUserDataClassVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
 import { maybeSendInstitutionStaffWelcomeEmail } from "@/server/services/email/institution-welcome";
 import {
   ensureAuthAppUser,
@@ -182,6 +183,10 @@ async function upsertPlacementCoordinator(input: {
 }) {
   const { moduleId, roleId } = await resolvePlacementIds();
   const supabase = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(input.actorUserId, supabase);
+  if (!(await isUserDataClassVisibleToActor(scopeCtx, input.userId, supabase, input.actorUserId))) {
+    throw new AppError("FORBIDDEN", "This user is outside your data scope and cannot be modified here.");
+  }
 
   const { error: accessError } = await supabase.from("user_module_access").upsert(
     {
@@ -276,6 +281,13 @@ export async function assignPlacementCoordinator(input: {
     }
     const existingUserId = await findUserIdByEmail(institutionId, email);
     if (existingUserId) {
+      const scopeCtx = await loadActorScopeContext(session.user.id);
+      if (!(await isUserDataClassVisibleToActor(scopeCtx, existingUserId, undefined, session.user.id))) {
+        throw new AppError(
+          "FORBIDDEN",
+          "This email belongs to a protected account outside your data scope and cannot be assigned here.",
+        );
+      }
       await assertCanInheritCampus(existingUserId, actorCampusId);
     }
     const identity = await ensureAuthAppUser({
@@ -332,6 +344,10 @@ export async function revokePlacementCoordinator(userId: string) {
   }
   const { moduleId, roleId } = await resolvePlacementIds();
   const supabase = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(session.user.id, supabase);
+  if (!(await isUserDataClassVisibleToActor(scopeCtx, userId, supabase, session.user.id))) {
+    throw new AppError("FORBIDDEN", "This user is outside your data scope and cannot be modified here.");
+  }
 
   const { error } = await supabase
     .from("user_module_roles")

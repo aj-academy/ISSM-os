@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { BriefcaseBusiness, CheckCircle2, Clock3, UserCheck, XCircle } from "lucide-react";
@@ -253,38 +254,46 @@ export function OffersJoiningWorkspace({
     async (_p: PlacementActionResult | null, fd: FormData) => createPlacementOfferAction(fd),
     null,
   );
+  useActionResultToast(createOfferState);
   const [updateDraftState, updateDraftAction, updateDraftPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => updatePlacementOfferDraftAction(fd),
     null,
   );
+  useActionResultToast(updateDraftState);
   const [transitionState, transitionAction, transitionPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => transitionPlacementOfferAction(fd),
     null,
   );
+  useActionResultToast(transitionState);
   const [decisionState, decisionAction, decisionPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       recordPlacementOfferDecisionAction(fd),
     null,
   );
+  useActionResultToast(decisionState);
   const [createJoinState, createJoinAction, createJoinPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) => createPlacementJoiningAction(fd),
     null,
   );
+  useActionResultToast(createJoinState);
   const [updateJoinState, updateJoinAction, updateJoinPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       updatePlacementJoiningAwaitingAction(fd),
     null,
   );
+  useActionResultToast(updateJoinState);
   const [joinJoinedState, joinJoinedAction, joinJoinedPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       finalizePlacementJoiningJoinedAction(fd),
     null,
   );
+  useActionResultToast(joinJoinedState);
   const [joinNotState, joinNotAction, joinNotPending] = useActionState(
     async (_p: PlacementActionResult | null, fd: FormData) =>
       finalizePlacementJoiningNotJoinedAction(fd),
     null,
   );
+  useActionResultToast(joinNotState);
 
   function onSuccess(message: string) {
     setFeedback(message);
@@ -558,7 +567,7 @@ export function OffersJoiningWorkspace({
                 A. Offer details
               </h3>
               {!selected.offer_id && selected.is_actionable ? (
-                <form action={createOfferAction} className="space-y-3">
+                <form data-issm-confirm="save" action={createOfferAction} className="space-y-3">
                   <input type="hidden" name="driveId" value={selected.drive_id} />
                   <input
                     type="hidden"
@@ -623,7 +632,7 @@ export function OffersJoiningWorkspace({
 
               {selected.offer_id ? (
                 <div className="space-y-3">
-                  <form action={updateDraftAction} className="space-y-3">
+                  <form data-issm-confirm="save" action={updateDraftAction} className="space-y-3">
                     <input type="hidden" name="driveId" value={selected.drive_id} />
                     <input type="hidden" name="offerId" value={selected.offer_id} />
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -780,7 +789,7 @@ export function OffersJoiningWorkspace({
 
                   <div className="flex flex-wrap gap-2">
                     {selected.offer_status === "DRAFT" ? (
-                      <form action={transitionAction}>
+                      <form data-issm-confirm="save" action={transitionAction}>
                         <input type="hidden" name="driveId" value={selected.drive_id} />
                         <input type="hidden" name="id" value={selected.offer_id} />
                         <input type="hidden" name="expectedStatus" value="DRAFT" />
@@ -791,7 +800,7 @@ export function OffersJoiningWorkspace({
                       </form>
                     ) : null}
                     {selected.offer_status === "READY_TO_PUBLISH" && canPublish ? (
-                      <form action={transitionAction}>
+                      <form data-issm-confirm="save" action={transitionAction}>
                         <input type="hidden" name="driveId" value={selected.drive_id} />
                         <input type="hidden" name="id" value={selected.offer_id} />
                         <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -802,7 +811,7 @@ export function OffersJoiningWorkspace({
                       </form>
                     ) : null}
                     {selected.offer_status === "READY_TO_PUBLISH" ? (
-                      <form action={transitionAction}>
+                      <form data-issm-confirm="save" action={transitionAction}>
                         <input type="hidden" name="driveId" value={selected.drive_id} />
                         <input type="hidden" name="id" value={selected.offer_id} />
                         <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -815,7 +824,7 @@ export function OffersJoiningWorkspace({
                     {(selected.offer_status === "PUBLISHED" ||
                       selected.offer_status === "ACCEPTED") &&
                     canPublish ? (
-                      <form action={transitionAction} className="flex flex-wrap items-end gap-2">
+                      <form data-issm-confirm="save" action={transitionAction} className="flex flex-wrap items-end gap-2">
                         <input type="hidden" name="driveId" value={selected.drive_id} />
                         <input type="hidden" name="id" value={selected.offer_id} />
                         <input
@@ -853,7 +862,7 @@ export function OffersJoiningWorkspace({
                 B. Student decision
               </h3>
               {selected.offer_status === "PUBLISHED" && canRecordDecision ? (
-                <form action={decisionAction} className="space-y-3">
+                <form data-issm-confirm="save" action={decisionAction} className="space-y-3">
                   <input type="hidden" name="driveId" value={selected.drive_id} />
                   <input type="hidden" name="offerId" value={selected.offer_id ?? ""} />
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -969,7 +978,7 @@ export function OffersJoiningWorkspace({
                 C. Joining details
               </h3>
               {selected.offer_status === "ACCEPTED" && !selected.joining_id ? (
-                <form action={createJoinAction}>
+                <form data-issm-confirm="save" action={createJoinAction}>
                   <input type="hidden" name="driveId" value={selected.drive_id} />
                   <input type="hidden" name="offerId" value={selected.offer_id ?? ""} />
                   <Button type="submit" disabled={createJoinPending}>
@@ -980,7 +989,7 @@ export function OffersJoiningWorkspace({
 
               {selected.joining_id && selected.joining_status === "AWAITING_JOINING" ? (
                 <div className="space-y-3">
-                  <form action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
+                  <form data-issm-confirm="save" action={updateJoinAction} className="grid gap-2 sm:grid-cols-2">
                     <input type="hidden" name="driveId" value={selected.drive_id} />
                     <input type="hidden" name="joiningId" value={selected.joining_id} />
                     <label className="text-xs">
@@ -1005,7 +1014,7 @@ export function OffersJoiningWorkspace({
                   </form>
                   {canFinalizeJoining ? (
                     <div className="flex flex-wrap gap-3">
-                      <form action={joinJoinedAction} className="flex items-end gap-2">
+                      <form data-issm-confirm="save" action={joinJoinedAction} className="flex items-end gap-2">
                         <input type="hidden" name="driveId" value={selected.drive_id} />
                         <input type="hidden" name="joiningId" value={selected.joining_id} />
                         <label className="text-xs">
@@ -1021,7 +1030,7 @@ export function OffersJoiningWorkspace({
                           Confirm Joined
                         </Button>
                       </form>
-                      <form action={joinNotAction} className="flex flex-wrap items-end gap-2">
+                      <form data-issm-confirm="save" action={joinNotAction} className="flex flex-wrap items-end gap-2">
                         <input type="hidden" name="driveId" value={selected.drive_id} />
                         <input type="hidden" name="joiningId" value={selected.joining_id} />
                         <label className="text-xs">

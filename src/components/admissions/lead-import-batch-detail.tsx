@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -160,6 +162,7 @@ export function AdmissionsLeadImportBatchDetail({
   roleLabel: string;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportPending, setExportPending] = useState(false);
 
@@ -171,6 +174,7 @@ export function AdmissionsLeadImportBatchDetail({
     },
     null,
   );
+  useActionResultToast(confirmResult);
 
   const [discardResult, discardAction, discardPending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
@@ -180,6 +184,7 @@ export function AdmissionsLeadImportBatchDetail({
     },
     null,
   );
+  useActionResultToast(discardResult);
 
   const [continueResult, continueAction, continuePending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
@@ -189,6 +194,7 @@ export function AdmissionsLeadImportBatchDetail({
     },
     null,
   );
+  useActionResultToast(continueResult);
 
   const [resumeResult, resumeAction, resumePending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -198,6 +204,7 @@ export function AdmissionsLeadImportBatchDetail({
     },
     null,
   );
+  useActionResultToast(resumeResult);
 
   async function handleExportInvalid() {
     setExportError(null);
@@ -210,6 +217,7 @@ export function AdmissionsLeadImportBatchDetail({
         downloadCsv(result.csv, result.filename);
       } else {
         setExportError(result.message);
+        report(result);
       }
     } finally {
       setExportPending(false);
@@ -227,6 +235,7 @@ export function AdmissionsLeadImportBatchDetail({
         downloadCsv(result.csv, result.filename);
       } else {
         setExportError(result.message);
+        report(result);
       }
     } finally {
       setExportPending(false);
@@ -447,7 +456,7 @@ export function AdmissionsLeadImportBatchDetail({
               {exportPending ? "Exporting…" : `Download Duplicate Rows (${duplicateRows.length})`}
             </Button>
             {canManageLeadOps && batch.status === "PREVIEWED" && needsReviewRows.length > 0 ? (
-              <form action={discardAction}>
+              <form data-issm-confirm="save" action={discardAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" variant="outline" disabled={discardPending}>
                   {discardPending
@@ -457,7 +466,7 @@ export function AdmissionsLeadImportBatchDetail({
               </form>
             ) : null}
             {canManageLeadOps && batch.status === "PREVIEWED" ? (
-              <form action={confirmAction}>
+              <form data-issm-confirm="save" action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending || !canConfirm}>
                   {confirmPending
@@ -469,7 +478,7 @@ export function AdmissionsLeadImportBatchDetail({
               </form>
             ) : null}
             {canManageLeadOps && batch.status === "IMPORTING" ? (
-              <form action={continueAction}>
+              <form data-issm-confirm="save" action={continueAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={continuePending}>
                   {continuePending ? "Importing…" : "Continue import"}
@@ -479,7 +488,7 @@ export function AdmissionsLeadImportBatchDetail({
             {canManageLeadOps &&
             batch.status === "FAILED" &&
             batch.failure_message === "STALE_IMPORTING" ? (
-              <form action={resumeAction}>
+              <form data-issm-confirm="save" action={resumeAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={resumePending}>
                   {resumePending ? "Resuming…" : "Resume stale import"}

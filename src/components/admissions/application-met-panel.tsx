@@ -3,6 +3,9 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAcademicToast } from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { planMutationToast } from "@/lib/feedback/mutation-toast";
 import { Button } from "@/components/ui/button";
 import {
   isCounselorOfficialScore,
@@ -64,6 +67,8 @@ export function ApplicationMetPanel({
   applicationReady: boolean;
 }) {
   const router = useRouter();
+  const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
   const [pending, startTransition] = useTransition();
   const [selectedTestId, setSelectedTestId] = useState(tests[0]?.id ?? "");
   const [sendNow, setSendNow] = useState(false);
@@ -87,6 +92,11 @@ export function ApplicationMetPanel({
     setCopied(false);
     startTransition(async () => {
       const result = await sendMetAttemptAction(formData);
+      const notice = planMutationToast(result, {
+        success: "Changes saved successfully.",
+        error: "Unable to save changes. Please try again.",
+      });
+      toast[notice.tone](notice.message);
       if (result.ok) {
         setCreated(result.result);
         setMessage(result.message);
@@ -98,7 +108,9 @@ export function ApplicationMetPanel({
     });
   };
 
-  const onCancel = (attemptId: string) => {
+  const onCancel = async (attemptId: string) => {
+    const accepted = await confirm({ action: "UPDATE" });
+    if (!accepted) return;
     const formData = new FormData();
     formData.set("attemptId", attemptId);
     formData.set("applicationId", applicationId);
@@ -106,6 +118,11 @@ export function ApplicationMetPanel({
     setMessage(null);
     startTransition(async () => {
       const result = await cancelMetAttemptAction(formData);
+      const notice = planMutationToast(result, {
+        success: "Record updated successfully.",
+        error: "Unable to save changes. Please try again.",
+      });
+      toast[notice.tone](notice.message);
       if (result.ok) {
         setMessage(result.message);
         router.refresh();
@@ -194,7 +211,7 @@ export function ApplicationMetPanel({
             No published MET tests. Publish a test in Applications → MET tests first.
           </p>
         ) : (
-          <form action={onSend} className="grid gap-3 md:grid-cols-2" noValidate>
+          <form data-issm-confirm="save" action={onSend} className="grid gap-3 md:grid-cols-2" noValidate>
             <input type="hidden" name="applicationId" value={applicationId} />
             <AdmissionsField id="met-test" label="MET test" required className="md:col-span-2">
               <select

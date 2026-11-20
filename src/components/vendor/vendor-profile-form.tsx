@@ -26,7 +26,7 @@ export function VendorProfileForm({
   const [pending, startTransition] = useTransition();
 
   return (
-    <form
+    <form data-issm-confirm="update"
       className="rounded-xl border border-[#d7e0ea] bg-white p-5 space-y-4"
       onSubmit={(e) => {
         e.preventDefault();

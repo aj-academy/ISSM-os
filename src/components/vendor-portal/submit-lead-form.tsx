@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { submitVendorLeadAction } from "@/server/actions/vendor-portal";
@@ -14,9 +15,10 @@ export function VendorSubmitLeadForm() {
       submitVendorLeadAction(formData),
     initialState,
   );
+  useActionResultToast(state);
 
   return (
-    <form action={formAction} className="mx-auto max-w-xl space-y-4 rounded-xl border border-[#d7e0ea] bg-white p-5">
+    <form data-issm-confirm="save" action={formAction} className="mx-auto max-w-xl space-y-4 rounded-xl border border-[#d7e0ea] bg-white p-5">
       <div>
         <label className="text-xs font-semibold" htmlFor="studentName">
           Student name *

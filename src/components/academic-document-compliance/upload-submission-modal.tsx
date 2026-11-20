@@ -45,7 +45,7 @@ export function UploadSubmissionModal({
         </>
       }
     >
-      <form
+      <form data-issm-confirm="save"
         id="compliance-upload-form"
         className="space-y-3 text-[13px]"
         onSubmit={(event) => {

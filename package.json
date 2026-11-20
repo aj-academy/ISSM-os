@@ -5,6 +5,8 @@
   "description": "ISSM College OS — Academic Operations V1",
   "scripts": {
     "dev": "node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack",
+    "dev:qa": "node scripts/dev-qa.mjs",
+    "check:qa-env": "node scripts/check-qa-runtime-env.mjs",
     "build": "node scripts/check-supabase-deployment-isolation.mjs && next build",
     "check:supabase-isolation": "node scripts/check-supabase-deployment-isolation.mjs",
     "start": "node --use-system-ca ./node_modules/next/dist/bin/next start",

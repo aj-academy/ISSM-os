@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -61,6 +62,7 @@ export function WhatsAppManualComposer({
     },
     null,
   );
+  useActionResultToast(sendResult);
 
   const [consentResult, consentAction, consentPending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -70,6 +72,7 @@ export function WhatsAppManualComposer({
     },
     null,
   );
+  useActionResultToast(consentResult);
 
   if (!canManage) return null;
 
@@ -91,7 +94,7 @@ export function WhatsAppManualComposer({
           </p>
         </div>
 
-        <form
+        <form data-issm-confirm="save"
           key={consentStatus ?? "none"}
           action={consentAction}
           className="flex flex-wrap items-end gap-2"
@@ -128,7 +131,7 @@ export function WhatsAppManualComposer({
           ) : null}
         </form>
 
-        <form action={sendAction} className="grid gap-3">
+        <form data-issm-confirm="save" action={sendAction} className="grid gap-3">
           <input type="hidden" name="channel" value="WHATSAPP" />
           <input type="hidden" name="recipientType" value="LEAD" />
           <input type="hidden" name="leadId" value={leadId} />

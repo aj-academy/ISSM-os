@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { TableHeaderFilter } from "@/components/data-table";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
@@ -166,6 +167,7 @@ export function DriveStudentsPanel({
   basePath?: string;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const participationFilterOptions = DRIVE_STUDENT_FILTERS.filter((item) => item !== "ALL").map(
     (item) => ({
@@ -263,6 +265,12 @@ export function DriveStudentsPanel({
       });
       return;
     }
+    const accepted = await ask("UPDATE", {
+      title: "Add these students to the drive?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     setActionPending(true);
     setActionNotice(null);
     const body = new FormData();
@@ -273,6 +281,10 @@ export function DriveStudentsPanel({
     setActionNotice({ ok: result.ok, message: result.message });
     const saved = Number(result.saved ?? (result.ok ? targets.length : 0));
     const failedIds = (result.failedIds ?? (result.ok ? [] : targets)).map(String);
+    report(result, {
+      partial: result.ok && failedIds.length > 0 && saved > 0,
+      error: "Unable to update drive participation. Please try again.",
+    });
     // Always refresh: successes update Participating; eligibility failures clear stale Candidates.
     setPicked((current) => current.filter((id) => failedIds.includes(id)));
     setAddPicked((current) => current.filter((id) => failedIds.includes(id)));

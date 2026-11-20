@@ -10,6 +10,12 @@ import {
 } from "@/server/authz/vendor-portal";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
+  filterVisibleRows,
+  loadActorScopeContext,
+  selectWithOptionalScope,
+  type ActorScopeContext,
+} from "@/server/identity/service-scope";
+import {
   resolveVendorPortalDateRange,
   type VendorPortalDateRange,
 } from "@/server/services/admissions/vendor-portal/date-range";
@@ -70,62 +76,85 @@ type MilestoneRow = {
 async function loadMilestones(
   institutionId: string,
   leadIds: string[],
+  scopeCtx?: ActorScopeContext,
 ): Promise<Map<string, MilestoneRow>> {
   const map = new Map<string, MilestoneRow>();
   if (leadIds.length === 0) return map;
 
   const service = createServiceRoleClient();
-  const { data: leads } = await service
-    .from("admission_leads")
-    .select(
-      "id, status, email, mobile, updated_at, converted_application_id, programme_id, admission_program_offering_id",
-    )
-    .eq("institution_id", institutionId)
-    .in("id", leadIds);
+  const leadsRes = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_leads")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .in("id", leadIds),
+    "id, status, email, mobile, updated_at, converted_application_id, programme_id, admission_program_offering_id",
+  );
+  const rawLeads = (leadsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>;
+  const leads = scopeCtx ? await filterVisibleRows(rawLeads, scopeCtx, service) : rawLeads;
 
-  const applicationIds = (leads ?? [])
+  const applicationIds = leads
     .map((l) => l.converted_application_id as string | null)
     .filter((id): id is string => Boolean(id));
 
   const applicationsById = new Map<string, Record<string, unknown>>();
   if (applicationIds.length > 0) {
-    const { data: apps } = await service
-      .from("admission_applications")
-      .select("id, status, updated_at, applicant_id")
-      .eq("institution_id", institutionId)
-      .in("id", applicationIds);
-    for (const app of apps ?? []) {
-      applicationsById.set(String(app.id), app as Record<string, unknown>);
+    const appsRes = await selectWithOptionalScope(
+      (cols) =>
+        service
+          .from("admission_applications")
+          .select(cols)
+          .eq("institution_id", institutionId)
+          .in("id", applicationIds),
+      "id, status, updated_at, applicant_id",
+    );
+    const rawApps = (appsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>;
+    const visibleApps = scopeCtx ? await filterVisibleRows(rawApps, scopeCtx, service) : rawApps;
+    for (const app of visibleApps) {
+      applicationsById.set(String(app.id), app);
     }
   }
 
-  const uniqueAppIds = [...new Set(applicationIds)];
+  const uniqueAppIds = [...new Set(applicationsById.keys())];
 
   const selectionByApp = new Map<string, string>();
   const confirmationByApp = new Map<string, string>();
 
   if (uniqueAppIds.length > 0) {
-    const { data: decisions } = await service
-      .from("admission_selection_decisions")
-      .select("application_id, decision")
-      .eq("institution_id", institutionId)
-      .in("application_id", uniqueAppIds);
-    for (const row of decisions ?? []) {
+    const decisionsRes = await selectWithOptionalScope(
+      (cols) =>
+        service
+          .from("admission_selection_decisions")
+          .select(cols)
+          .eq("institution_id", institutionId)
+          .in("application_id", uniqueAppIds),
+      "application_id, decision",
+    );
+    const rawDecisions = (decisionsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>;
+    const visibleDecisions = scopeCtx ? await filterVisibleRows(rawDecisions, scopeCtx, service) : rawDecisions;
+    for (const row of visibleDecisions) {
       const appId = String(row.application_id);
       selectionByApp.set(appId, String(row.decision ?? ""));
     }
 
-    const { data: confirmations } = await service
-      .from("admission_confirmations")
-      .select("application_id, status")
-      .eq("institution_id", institutionId)
-      .in("application_id", uniqueAppIds);
-    for (const row of confirmations ?? []) {
+    const confirmationsRes = await selectWithOptionalScope(
+      (cols) =>
+        service
+          .from("admission_confirmations")
+          .select(cols)
+          .eq("institution_id", institutionId)
+          .in("application_id", uniqueAppIds),
+      "application_id, status",
+    );
+    const rawConfirmations = (confirmationsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>;
+    const visibleConfirmations = scopeCtx ? await filterVisibleRows(rawConfirmations, scopeCtx, service) : rawConfirmations;
+    for (const row of visibleConfirmations) {
       confirmationByApp.set(String(row.application_id), String(row.status ?? ""));
     }
   }
 
-  const programmeIds = (leads ?? [])
+  const programmeIds = leads
     .map((l) => l.programme_id as string | null)
     .filter((id): id is string => Boolean(id));
   const programmeNames = new Map<string, string>();
@@ -139,7 +168,7 @@ async function loadMilestones(
     }
   }
 
-  for (const lead of leads ?? []) {
+  for (const lead of leads) {
     const leadId = String(lead.id);
     const convertedAppId = lead.converted_application_id as string | null;
     const linkedApp = convertedAppId
@@ -258,46 +287,49 @@ export async function listVendorPortalLeads(input: {
   });
 
   const service = createServiceRoleClient();
-  let query = service
-    .from("admission_integration_intake_events")
-    .select(
-      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, error_category, error_summary, batch_id",
-      { count: "exact" },
-    )
-    .eq("institution_id", portal.institutionId)
-    .eq("vendor_id", portal.vendor.id)
-    .order("received_at", { ascending: false });
-
-  if (range.from) query = query.gte("received_at", range.from);
-  if (range.to) query = query.lte("received_at", range.to);
-
-  if (input.duplicatesOnly) {
-    query = query.in("result", [...DUPLICATE_RESULTS]);
-  } else if (input.excludeDuplicates) {
-    for (const result of DUPLICATE_RESULTS) {
-      query = query.neq("result", result);
-    }
-  }
-
-  const search = input.search?.trim();
-  if (search) {
-    query = query.or(
-      `receipt_code.ilike.%${search}%,form_or_campaign.ilike.%${search}%,external_lead_id.ilike.%${search}%`,
-    );
-  }
-
+  const scopeCtx = await loadActorScopeContext(portal.session.user.id, service);
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
-  const { data, error, count } = await query.range(from, to);
-  if (error) {
-    throw error;
+  const eventRes = await selectWithOptionalScope((cols) => {
+    let query = service
+      .from("admission_integration_intake_events")
+      .select(cols, { count: "exact" })
+      .eq("institution_id", portal.institutionId)
+      .eq("vendor_id", portal.vendor.id)
+      .order("received_at", { ascending: false });
+
+    if (range.from) query = query.gte("received_at", range.from);
+    if (range.to) query = query.lte("received_at", range.to);
+
+    if (input.duplicatesOnly) {
+      query = query.in("result", [...DUPLICATE_RESULTS]);
+    } else if (input.excludeDuplicates) {
+      for (const result of DUPLICATE_RESULTS) {
+        query = query.neq("result", result);
+      }
+    }
+
+    const search = input.search?.trim();
+    if (search) {
+      query = query.or(
+        `receipt_code.ilike.%${search}%,form_or_campaign.ilike.%${search}%,external_lead_id.ilike.%${search}%`,
+      );
+    }
+
+    return query.range(from, to);
+  }, "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, error_category, error_summary, batch_id");
+
+  if (eventRes.error) {
+    throw eventRes.error;
   }
 
-  const events = (data ?? []) as Record<string, unknown>[];
+  const rawEvents = (eventRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>;
+  const events = await filterVisibleRows(rawEvents, scopeCtx, service);
+  const hiddenCount = rawEvents.length - events.length;
   const leadIds = events
     .flatMap((e) => [e.lead_id as string | null, e.existing_lead_id as string | null])
     .filter((id): id is string => Boolean(id));
-  const milestones = await loadMilestones(portal.institutionId, [...new Set(leadIds)]);
+  const milestones = await loadMilestones(portal.institutionId, [...new Set(leadIds)], scopeCtx);
 
   let items = events.map((event) => {
     const leadId =
@@ -317,7 +349,7 @@ export async function listVendorPortalLeads(input: {
     items,
     page,
     pageSize,
-    total: count ?? items.length,
+    total: Math.max(0, (eventRes.count ?? items.length) - hiddenCount),
     range,
   };
 }
@@ -337,24 +369,36 @@ export async function getVendorPortalLeadDetail(
 ): Promise<VendorPortalLeadDetail | null> {
   const portal = ctx ?? (await requireVendorPortalUser());
   const service = createServiceRoleClient();
-  const { data: event, error } = await service
-    .from("admission_integration_intake_events")
-    .select(
-      "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, vendor_id, error_category, error_summary, batch_id",
-    )
-    .eq("institution_id", portal.institutionId)
-    .eq("vendor_id", portal.vendor.id)
-    .eq("id", receiptId)
-    .maybeSingle();
+  const scopeCtx = await loadActorScopeContext(portal.session.user.id, service);
+  const detailRes = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_integration_intake_events")
+        .select(cols)
+        .eq("institution_id", portal.institutionId)
+        .eq("vendor_id", portal.vendor.id)
+        .eq("id", receiptId)
+        .maybeSingle(),
+    "id, receipt_code, result, needs_review, lead_id, existing_lead_id, form_or_campaign, external_lead_id, received_at, processed_at, acknowledgement_status, normalized_payload, original_payload, vendor_id, error_category, error_summary, batch_id",
+  );
 
-  if (error || !event) return null;
+  if (detailRes.error || !detailRes.data) return null;
+  const visibleEvent = (
+    await filterVisibleRows(
+      [detailRes.data as unknown as Record<string, unknown> & { scope_id?: string | null }],
+      scopeCtx,
+      service,
+    )
+  )[0];
+  if (!visibleEvent) return null;
+  const event = visibleEvent;
   // IDOR guard — vendor_id must match even if query is mistyped.
   if (String(event.vendor_id) !== portal.vendor.id) return null;
 
   const leadId =
     (event.lead_id as string | null) ?? (event.existing_lead_id as string | null);
   const milestones = leadId
-    ? (await loadMilestones(portal.institutionId, [leadId])).get(leadId)
+    ? (await loadMilestones(portal.institutionId, [leadId], scopeCtx)).get(leadId)
     : undefined;
   const base = toListItem(event as Record<string, unknown>, milestones);
   const payload =

@@ -1,6 +1,11 @@
 import "server-only";
 
-import { isNonDeliverableOutboundEmail } from "@/lib/email/outbound-recipient-policy";
+import {
+  externalSideEffectsAllowed,
+  isNonDeliverableOutboundEmail,
+} from "@/lib/email/outbound-recipient-policy";
+import { dataClassColumnMissing } from "@/lib/identity/data-class";
+import { liveDeliveryDecision } from "@/lib/identity/live-delivery";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { getEmailWorkerBatchSize, isOutboundEmailConfigured, isServiceRoleConfigured } from "@/lib/env/server";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -97,6 +102,37 @@ export async function processClaimedDelivery(
     .select("status")
     .eq("id", row.user_id)
     .maybeSingle();
+  const classLookup = await deps.supabase
+    .from("users")
+    .select("data_class")
+    .eq("id", row.user_id)
+    .maybeSingle();
+  const recipientClass = (classLookup.data as { data_class?: string | null } | null)?.data_class;
+  const columnMissing = dataClassColumnMissing(classLookup.error);
+  const recipientDecision = liveDeliveryDecision({
+    creator: null,
+    recipient:
+      classLookup.error && !columnMissing
+        ? { readable: true, dataClass: null }
+        : { readable: !classLookup.error, dataClass: recipientClass ?? null },
+  });
+  if (!recipientDecision.deliver) {
+    await deps.supabase
+      .from("email_deliveries")
+      .update({
+        status: "SKIPPED",
+        last_error_code: recipientDecision.code === "TEST_SCOPE" ? "TEST_SCOPE_BLOCKED" : "AMBIGUOUS_SCOPE",
+        last_error_message:
+          recipientDecision.code === "TEST_SCOPE"
+            ? "TEST scope cannot send live email."
+            : "Recipient scope is not verified.",
+        failed_at: new Date().toISOString(),
+      })
+      .eq("id", row.id)
+      .eq("status", "PROCESSING");
+    return "SKIPPED";
+  }
+
   if (emailActionForUserStatus(user?.status) === "SKIPPED") {
     await deps.supabase
       .from("email_deliveries")
@@ -125,6 +161,7 @@ export async function processClaimedDelivery(
     startTime?: string | null;
     endTime?: string | null;
     room?: string | null;
+    data_class?: string | null;
   };
 
   let lookedUpInstitutionName: string | null = null;
@@ -175,6 +212,20 @@ export async function processClaimedDelivery(
         bodyText: event?.body_text ?? "",
         ctaUrl: academicCtaForEvent(eventKey, appUrl),
       });
+
+  if (!externalSideEffectsAllowed(metadata.data_class)) {
+    await deps.supabase
+      .from("email_deliveries")
+      .update({
+        status: "SKIPPED",
+        last_error_code: "TEST_SCOPE_BLOCKED",
+        last_error_message: "TEST scope cannot send live email.",
+        failed_at: new Date().toISOString(),
+      })
+      .eq("id", row.id)
+      .eq("status", "PROCESSING");
+    return "SKIPPED";
+  }
 
   if (isNonDeliverableOutboundEmail(row.to_email)) {
     await deps.supabase

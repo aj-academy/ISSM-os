@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -253,6 +254,7 @@ function AddPortalConnectionForm({
       createPortalConnectionAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   if (!canConfigure) {
     return (
@@ -263,7 +265,7 @@ function AddPortalConnectionForm({
   }
 
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
+    <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="provider" value={provider} />
       <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[220px]">
         Display name
@@ -298,6 +300,7 @@ function ShikshaTestLeadForm({
       processShikshaTestLeadAction(formData),
     null,
   );
+  useActionResultToast(result);
   const defaultPayload = `{
   "external_lead_id": "shiksha-test-001",
   "candidate_name": "Test Candidate",
@@ -315,7 +318,7 @@ function ShikshaTestLeadForm({
       title="Test Lead (mock fixture)"
       description="Processes a documented mock payload. Does not call any live Shiksha endpoint."
     >
-      <form action={action} className="space-y-2">
+      <form data-issm-confirm="save" action={action} className="space-y-2">
         <label className="flex flex-col gap-1 text-xs text-[var(--issm-muted)]">
           Connection
           <select
@@ -368,6 +371,7 @@ function ProgrammeMappingEditor({
       saveProgrammeMappingAction(formData),
     null,
   );
+  useActionResultToast(result);
   const primaryId = integrations[0]?.id ?? "";
 
   if (integrations.length === 0) {
@@ -418,7 +422,7 @@ function ProgrammeMappingEditor({
             )}
 
             {canConfigure ? (
-              <form action={action} className="flex flex-wrap items-end gap-2">
+              <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id || primaryId} />
                 <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[180px]">
                   External value
@@ -589,6 +593,7 @@ function AcknowledgementsPanel({
       retryVendorAcknowledgementAction(formData),
     null,
   );
+  useActionResultToast(result);
   const ackEvents = events.filter(
     (event) => event.acknowledgement_status != null && String(event.acknowledgement_status).trim(),
   );
@@ -663,7 +668,7 @@ function AcknowledgementsPanel({
           title="Retry acknowledgement"
           description="Admin action — provide the acknowledgement record id to re-queue a FAILED delivery."
         >
-          <form action={action} className="flex flex-wrap items-end gap-2">
+          <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
             <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[260px]">
               Acknowledgement id
               <input
