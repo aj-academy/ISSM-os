@@ -10,6 +10,8 @@ import {
   assertCanViewAdmissionsReports,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanAssignLeads,
+  assertCanReassignLeads,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsConfirmations,
@@ -96,6 +98,8 @@ export {
   assertCanManageAdmissionsCrmOperations,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanAssignLeads,
+  assertCanReassignLeads,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsSelection,
@@ -193,9 +197,6 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     true,
     session.moduleRoles,
   );
-  if (isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
-    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
-  }
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -211,6 +212,21 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
   if (error) {
     throw new AppError("INTERNAL_ERROR");
   }
+
+  // Fail closed for lead portfolio isolation: an active COUNSELLOR staff
+  // membership always wins over MODULE_ADMIN / GSA platform roles. Otherwise a
+  // mis-tagged counsellor could inherit institution-wide lead ops via the
+  // admin short-circuit below and see every college lead.
+  const forceCounsellorLeadScope =
+    Boolean(data) &&
+    data!.status === "ACTIVE" &&
+    data!.role_code === "COUNSELLOR" &&
+    data!.institution_id === session.user.institution_id;
+
+  if (!forceCounsellorLeadScope && isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
+    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
+  }
+
   if (!data || data.status !== "ACTIVE") {
     throw new AppError("FORBIDDEN", "You do not have an active Admissions staff membership.");
   }
@@ -221,12 +237,14 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     throw new AppError("FORBIDDEN", "You do not have access.");
   }
 
-  const canManageLeadOps = canManageAdmissionsLeadOps(
-    session.roles,
-    true,
-    session.moduleRoles,
-    data.role_code,
-  );
+  const canManageLeadOps = forceCounsellorLeadScope
+    ? false
+    : canManageAdmissionsLeadOps(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
 
   const staff: AdmissionsAccessContext = {
     session,
@@ -452,9 +470,48 @@ export async function requireAdmissionsConfirmationManager(): Promise<Admissions
   return ctx;
 }
 
-export async function requireAdmissionsLeadOpsManager(): Promise<AdmissionsAccessContext> {
+export async function requireAdmissionsLeadOpsManager(
+  context: "assign" | "reassign" | "settings" | "default" = "default",
+): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
-  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps);
+  assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps, context);
+  return ctx;
+}
+
+export function assertLeadAssignmentActorMatchesSession(
+  ctx: AdmissionsAccessContext,
+  expectedActorUserId?: string | null,
+) {
+  if (!expectedActorUserId || expectedActorUserId === ctx.session.user.id) {
+    return;
+  }
+  if (!ctx.canManageLeadOps) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+    );
+  }
+  throw new AppError(
+    "CONFLICT",
+    "Your active session switched to another account in another tab. Refresh this page before continuing.",
+  );
+}
+
+export async function requireAdmissionsAssignLeads(
+  expectedActorUserId?: string | null,
+): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
+  assertCanAssignLeads(ctx.canManageLeadOps);
+  return ctx;
+}
+
+export async function requireAdmissionsReassignLeads(
+  expectedActorUserId?: string | null,
+): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
+  assertCanReassignLeads(ctx.canManageLeadOps);
   return ctx;
 }
 

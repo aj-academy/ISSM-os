@@ -12,10 +12,10 @@
  * branch, the application-wide auth email reliability branch (PR #334), the
  * WhatsApp Cloud API QA Preview branch, navigation/filter performance (PR #339),
  * the Phase 4 performance integration rehearsal, the session network-logout
- * hotfix Preview branch, and the staff daily mood check-in QA Preview branch
- * while VERCEL_ENV is preview.
- * All other branches remain ignored so we do not broadly re-enable every
- * feature preview.
+ * hotfix, and the counsellor lead isolation branch (PR #342) while VERCEL_ENV
+ * is preview. Staff mood check-in ships via main (feature branch Preview stays
+ * ignored). All other branches remain ignored so we do not broadly re-enable
+ * every feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
  * change: Production Branch → `release/production-hold` (see
@@ -78,6 +78,11 @@ const sessionNetworkLogoutHotfixPreview =
   vercelEnv === "preview" &&
   ref === "hotfix/session-network-logout-20261116";
 
+/** Temporary: PR #342 counsellor lead isolation Preview only — do not broaden. */
+const counsellorScopePreview =
+  vercelEnv === "preview" &&
+  ref === "fix/admissions-counselor-scope-reassignment-20261113";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -88,7 +93,8 @@ process.exit(
     whatsappQaPreview ||
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
-    sessionNetworkLogoutHotfixPreview
+    sessionNetworkLogoutHotfixPreview ||
+    counsellorScopePreview
     ? 1
     : 0,
 );

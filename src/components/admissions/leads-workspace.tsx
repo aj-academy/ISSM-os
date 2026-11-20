@@ -7,8 +7,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock3,
+  Download,
   Inbox,
   PanelRightOpen,
+  UserCheck,
   UserRound,
   Users,
 } from "lucide-react";
@@ -68,6 +70,7 @@ import {
   admissionLeadSourceLabel,
   type AdmissionApplicant,
   type AdmissionLead,
+  type AdmissionLeadAssignmentEvent,
   type AdmissionLeadListItem,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
@@ -82,6 +85,7 @@ export type LeadQueueCounts = {
   ALL: number;
   MY: number;
   UNASSIGNED: number;
+  ASSIGNED?: number;
   NEEDS_FOLLOW_UP: number;
   OVERDUE: number;
   QUALIFIED: number;
@@ -173,6 +177,7 @@ export function AdmissionsLeadsWorkspace({
   duplicateLeads,
   duplicateApplicants,
   institutionId,
+  currentUserId,
   canManageLeads,
   canManageLeadOps = false,
   activeSources = [],
@@ -191,6 +196,7 @@ export function AdmissionsLeadsWorkspace({
   canWriteCustomEmailContent = false,
   institutionSenderLabel = "Institution admissions sender",
   whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
+  assignmentHistory = [],
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -242,6 +248,7 @@ export function AdmissionsLeadsWorkspace({
   >;
   duplicateApplicants: AdmissionApplicant[];
   institutionId: string;
+  currentUserId?: string;
   canManageLeads: boolean;
   canManageLeadOps?: boolean;
   configured: boolean;
@@ -260,6 +267,7 @@ export function AdmissionsLeadsWorkspace({
   canWriteCustomEmailContent?: boolean;
   institutionSenderLabel?: string;
   whatsAppProviderConfigured?: boolean;
+  assignmentHistory?: AdmissionLeadAssignmentEvent[];
 }) {
   const router = useRouter();
   const { confirm } = useIssmConfirm();
@@ -377,20 +385,37 @@ export function AdmissionsLeadsWorkspace({
     });
   }
 
-  const quickQueues = [
-    { key: "ALL", label: "All" },
-    { key: "MY", label: "My Leads" },
-    { key: "UNASSIGNED", label: "Unassigned" },
-  ] as const;
+  const quickQueues = useMemo(() => {
+    const allLabel = canManageLeadOps ? "All" : "My Assigned Leads";
+    const entries: Array<{ key: string; label: string }> = [
+      { key: "ALL", label: allLabel },
+    ];
+    if (canManageLeadOps) {
+      entries.push({ key: "UNASSIGNED", label: "Unassigned Leads" });
+      entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
+    }
+    entries.push({ key: "MY", label: "My Leads" });
+    if (canManageLeadOps) {
+      entries.push({ key: "HISTORY", label: "Assignment History" });
+    }
+    return entries;
+  }, [canManageLeadOps]);
 
   const summaryCards = useMemo(() => {
     if (!queueCounts) return [];
-    return [
+    const cards: Array<{
+      key: string;
+      label: string;
+      count: number;
+      hint: string;
+      icon: typeof Inbox;
+      tone: "default" | "brand" | "warning" | "info" | "danger" | "success";
+    }> = [
       {
         key: "ALL",
-        label: "Total Leads",
+        label: canManageLeadOps ? "Total Leads" : "My Assigned Leads",
         count: queueCounts.ALL,
-        hint: "All enquiries",
+        hint: canManageLeadOps ? "All enquiries" : "Your portfolio",
         icon: Inbox,
         tone: "default" as const,
       },
@@ -402,14 +427,27 @@ export function AdmissionsLeadsWorkspace({
         icon: UserRound,
         tone: "brand" as const,
       },
-      {
+    ];
+    if (canManageLeadOps) {
+      cards.push({
         key: "UNASSIGNED",
         label: "Unassigned",
         count: queueCounts.UNASSIGNED,
         hint: "Needs assignment",
         icon: Users,
         tone: "warning" as const,
-      },
+      });
+      cards.push({
+        key: "ASSIGNED",
+        label: "Assigned",
+        count: queueCounts.ASSIGNED ?? 0,
+        hint: "Assigned to staff",
+        icon: UserCheck,
+        tone: "info" as const,
+      });
+    }
+    return [
+      ...cards,
       {
         key: "NEEDS_FOLLOW_UP",
         label: "Needs Follow-up",
@@ -435,7 +473,7 @@ export function AdmissionsLeadsWorkspace({
         tone: "success" as const,
       },
     ];
-  }, [queueCounts]);
+  }, [canManageLeadOps, queueCounts]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -443,7 +481,9 @@ export function AdmissionsLeadsWorkspace({
       filters.queue &&
       filters.queue !== "ALL" &&
       filters.queue !== "MY" &&
-      filters.queue !== "UNASSIGNED"
+      filters.queue !== "UNASSIGNED" &&
+      filters.queue !== "ASSIGNED" &&
+      filters.queue !== "HISTORY"
     ) {
       const queueLabels: Record<string, string> = {
         NEEDS_FOLLOW_UP: "Needs Follow-up",
@@ -525,7 +565,7 @@ export function AdmissionsLeadsWorkspace({
         clear: { programmeId: "" },
       });
     }
-    if (filters.assignedToUserId) {
+    if (canManageLeadOps && filters.assignedToUserId) {
       const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
       chips.push({
         key: "assignedToUserId",
@@ -541,7 +581,7 @@ export function AdmissionsLeadsWorkspace({
       });
     }
     return chips;
-  }, [filters, programmes, staffOptions]);
+  }, [canManageLeadOps, filters, programmes, staffOptions]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -601,9 +641,14 @@ export function AdmissionsLeadsWorkspace({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canManageLeadOps ? (
-              <Button asChild size="sm" variant="outline">
-                <Link href="/admissions/imports">Import Leads</Link>
-              </Button>
+              <>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/admissions/leads/inactive">Inactive leads</Link>
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/admissions/imports">Import Leads</Link>
+                </Button>
+              </>
             ) : null}
             <Button asChild size="sm" variant="outline">
               <Link href="/admissions/work">My Work</Link>
@@ -818,8 +863,9 @@ export function AdmissionsLeadsWorkspace({
           followUpTo: filters.followUpTo,
         })}
         activeSources={activeSources}
-        staffOptions={staffOptions}
+        staffOptions={canManageLeadOps ? staffOptions : []}
         programmes={programmes}
+        showStaffAssignmentFilter={canManageLeadOps}
         onReset={() => {
           setFiltersOpen(false);
           router.push(BASE);
@@ -849,15 +895,88 @@ export function AdmissionsLeadsWorkspace({
           </div>
           <div className="flex flex-wrap gap-2">
             {canManageLeadOps ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() =>
-                  setAssignTarget({ mode: "bulk", leadIds: Array.from(selectedLeadIds) })
+              (() => {
+                const selected = leads.filter((lead) => selectedLeadIds.has(lead.id));
+                const unassignedSelected = selected.filter((lead) => !lead.assigned_to_user_id);
+                const assignedSelected = selected.filter((lead) => Boolean(lead.assigned_to_user_id));
+                const isMixed = unassignedSelected.length > 0 && assignedSelected.length > 0;
+
+                if (isMixed) {
+                  return (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setAssignTarget({
+                            mode: "bulk",
+                            leadIds: unassignedSelected.map((l) => l.id),
+                            unassignedCount: unassignedSelected.length,
+                            assignedCount: 0,
+                            operationType: "assign",
+                          });
+                        }}
+                      >
+                        Assign {unassignedSelected.length} Unassigned
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setAssignTarget({
+                            mode: "bulk",
+                            leadIds: assignedSelected.map((l) => l.id),
+                            unassignedCount: 0,
+                            assignedCount: assignedSelected.length,
+                            operationType: "reassign",
+                          });
+                        }}
+                      >
+                        Reassign {assignedSelected.length} Assigned
+                      </Button>
+                    </div>
+                  );
                 }
-              >
-                Assign
-              </Button>
+
+                if (assignedSelected.length > 0) {
+                  return (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setAssignTarget({
+                          mode: "bulk",
+                          leadIds: assignedSelected.map((l) => l.id),
+                          unassignedCount: 0,
+                          assignedCount: assignedSelected.length,
+                          operationType: "reassign",
+                        });
+                      }}
+                    >
+                      Reassign
+                    </Button>
+                  );
+                }
+
+                return (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setAssignTarget({
+                        mode: "bulk",
+                        leadIds: unassignedSelected.map((l) => l.id),
+                        unassignedCount: unassignedSelected.length,
+                        assignedCount: 0,
+                        operationType: "assign",
+                      });
+                    }}
+                  >
+                    Assign
+                  </Button>
+                );
+              })()
             ) : null}
             {canManageLeads ? (
               <Button
@@ -884,7 +1003,106 @@ export function AdmissionsLeadsWorkspace({
         </div>
       ) : null}
 
-      <AdmissionsSectionCard title="Leads">
+      {filters.queue === "HISTORY" ? (
+        <AdmissionsSectionCard
+          title="Assignment History"
+          actions={
+            canManageLeadOps ? (
+              <Button asChild size="sm" variant="outline">
+                <a href="/admissions/leads/assignment-history/export" download>
+                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  Export CSV
+                </a>
+              </Button>
+            ) : null
+          }
+        >
+          {!assignmentHistory || assignmentHistory.length === 0 ? (
+            <AdmissionsEmptyState
+              title="No assignment history found"
+              description="Lead assignments and reassignments will appear here."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <AdmissionsDataTable stickyHeader>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Lead Reference</th>
+                    <th>Action</th>
+                    <th>Previous Owner</th>
+                    <th>New Owner</th>
+                    <th>Operator Reason</th>
+                    <th>Remarks</th>
+                    <th>Actor</th>
+                    <th>Batch ID</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignmentHistory.map((item) => {
+                    const isReassignment = Boolean(item.previous_owner_user_id);
+                    return (
+                      <tr key={item.id}>
+                        <td className="whitespace-nowrap text-[11px] text-[var(--issm-muted)]">
+                          {formatAdmissionDateTime(item.performed_at, timeZone)}
+                        </td>
+                        <td>
+                          <span className="block font-semibold text-[var(--issm-ink)]">
+                            {item.lead_name ?? item.lead_id.slice(0, 8)}
+                          </span>
+                          {item.lead_number ? (
+                            <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
+                              {item.lead_number}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td>
+                          <span
+                            className={cn(
+                              "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                              isReassignment
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-blue-100 text-blue-800",
+                            )}
+                          >
+                            {isReassignment ? "Reassignment" : "Initial Assignment"}
+                          </span>
+                        </td>
+                        <td className="text-[11px]">
+                          {item.previous_owner_name ??
+                            (item.previous_owner_user_id
+                              ? item.previous_owner_user_id.slice(0, 8)
+                              : "—")}
+                        </td>
+                        <td className="text-[11px] font-medium">
+                          {item.new_owner_name ??
+                            (item.new_owner_user_id
+                              ? item.new_owner_user_id.slice(0, 8)
+                              : "Unassigned")}
+                        </td>
+                        <td className="max-w-[12rem] truncate text-[11px]" title={item.reason ?? ""}>
+                          {item.reason ?? "—"}
+                        </td>
+                        <td className="max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)]" title={item.admin_remarks ?? ""}>
+                          {item.admin_remarks ?? "—"}
+                        </td>
+                        <td className="text-[11px] text-[var(--issm-muted)]">
+                          {item.performed_by_name ??
+                            (item.performed_by ? item.performed_by.slice(0, 8) : "System")}
+                        </td>
+                        <td className="font-mono text-[10px] text-[var(--issm-muted)]">
+                          {item.operation_batch_id ? item.operation_batch_id.slice(0, 8) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </AdmissionsDataTable>
+            </div>
+          )}
+        </AdmissionsSectionCard>
+      ) : (
+        <AdmissionsSectionCard title="Leads">
         {leads.length === 0 ? (
           <AdmissionsEmptyState
             title="No leads match these filters"
@@ -1137,7 +1355,7 @@ export function AdmissionsLeadsWorkspace({
                                   })
                                 }
                               >
-                                Assign
+                                {lead.assigned_to_user_id ? "Reassign" : "Assign"}
                               </Button>
                             ) : null}
                             <LeadRowMoreMenu
@@ -1282,7 +1500,7 @@ export function AdmissionsLeadsWorkspace({
                             })
                           }
                         >
-                          Assign
+                          {lead.assigned_to_user_id ? "Reassign" : "Assign"}
                         </Button>
                       ) : null}
                       <LeadRowMoreMenu
@@ -1314,6 +1532,7 @@ export function AdmissionsLeadsWorkspace({
           />
         </div>
       </AdmissionsSectionCard>
+      )}
 
       {canManageLeads ? (
         <NewLeadModal
@@ -1340,9 +1559,11 @@ export function AdmissionsLeadsWorkspace({
         <LeadAssignDialog
           open={Boolean(assignTarget)}
           onClose={() => setAssignTarget(null)}
+          onSuccess={() => setSelectedLeadIds(new Set())}
           target={assignTarget}
           staffOptions={staffOptions}
           institutionId={institutionId}
+          expectedActorUserId={currentUserId}
         />
       ) : null}
 

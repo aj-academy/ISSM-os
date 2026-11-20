@@ -148,22 +148,41 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
-  it("counsellor may claim an unassigned lead for themselves", async () => {
+  it("counsellor cannot claim an unassigned lead (assignment isolation)", async () => {
     h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(null)] } });
     h.ctx = ctxFor(COUNSELLOR, false);
     const { assignLead } = await leads();
-    const row = await assignLead({ id: LEAD, assignedToUserId: COUNSELLOR }, INST);
-    expect(row.assigned_to_user_id).toBe(COUNSELLOR);
+    await expect(assignLead({ id: LEAD, assignedToUserId: COUNSELLOR }, INST)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBeNull();
   });
 
-  it("manager / admin may reassign to eligible staff", async () => {
+  it("manager / admin may reassign to eligible staff when a reason is provided", async () => {
     h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(COUNSELLOR)] } });
     h.ctx = ctxFor(MANAGER, true);
     const { assignLead } = await leads();
-    const row = await assignLead({ id: LEAD, assignedToUserId: OTHER_COUNSELLOR }, INST);
+    const row = await assignLead(
+      {
+        id: LEAD,
+        assignedToUserId: OTHER_COUNSELLOR,
+        reason: "Balancing counsellor workload.",
+      },
+      INST,
+    );
     expect(row.assigned_to_user_id).toBe(OTHER_COUNSELLOR);
     // Previous owner exists → LEAD_REASSIGNED (first assignment uses LEAD_ASSIGNED).
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "LEAD_REASSIGNED" }));
+  });
+
+  it("manager / admin cannot reassign via assignLead without a reason", async () => {
+    h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(COUNSELLOR)] } });
+    h.ctx = ctxFor(MANAGER, true);
+    const { assignLead } = await leads();
+    await expect(assignLead({ id: LEAD, assignedToUserId: OTHER_COUNSELLOR }, INST)).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
+    expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
   it("manager cannot assign to ineligible / foreign users", async () => {

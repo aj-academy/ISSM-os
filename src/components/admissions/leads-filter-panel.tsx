@@ -64,6 +64,7 @@ export function AdmissionsLeadsFilterPanel({
   activeSources,
   staffOptions,
   programmes,
+  showStaffAssignmentFilter = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -73,6 +74,7 @@ export function AdmissionsLeadsFilterPanel({
   activeSources: AdmissionLeadSourceOption[];
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
+  showStaffAssignmentFilter?: boolean;
 }) {
   const [draft, setDraft] = useFilterDraft(applied, open);
 
@@ -245,22 +247,24 @@ export function AdmissionsLeadsFilterPanel({
         </AdmissionsFilterSection>
 
         <AdmissionsFilterSection title="Assignment & programme">
-          <AdmissionsFilterMultiSelect
-            id="lead-filter-staff"
-            label="Assigned staff"
-            values={assignedValues}
-            onChange={(values) =>
-              setDraft({
-                ...draft,
-                assignedToUserId: values.length ? encodeFilterCsv(values) : "",
-              })
-            }
-            options={staffOptions.map((staff) => ({
-              value: staff.id,
-              label: staff.full_name,
-            }))}
-            searchPlaceholder="Search staff…"
-          />
+          {showStaffAssignmentFilter ? (
+            <AdmissionsFilterMultiSelect
+              id="lead-filter-staff"
+              label="Assigned staff"
+              values={assignedValues}
+              onChange={(values) =>
+                setDraft({
+                  ...draft,
+                  assignedToUserId: values.length ? encodeFilterCsv(values) : "",
+                })
+              }
+              options={staffOptions.map((staff) => ({
+                value: staff.id,
+                label: staff.full_name,
+              }))}
+              searchPlaceholder="Search staff…"
+            />
+          ) : null}
           <AdmissionsFilterMultiSelect
             id="lead-filter-programme"
             label="Programme"

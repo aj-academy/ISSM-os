@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AuthIdentityGuard } from "@/components/auth/auth-identity-guard";
 import { SessionInactivityGuard } from "@/components/auth/session-inactivity-guard";
 import { SessionResumeNotice } from "@/components/auth/session-resume-notice";
 import { IssmFeedbackProvider } from "@/components/feedback/issm-feedback-provider";
@@ -14,8 +15,10 @@ export default async function ProtectedLayout({
 }: {
   children: React.ReactNode;
 }) {
+  let renderedUserId: string | null = null;
   try {
-    await requireActiveUser();
+    const session = await requireActiveUser();
+    renderedUserId = session.user.id;
   } catch (error) {
     await settleRouteAuthFailure(error, "SMART");
   }
@@ -23,14 +26,16 @@ export default async function ProtectedLayout({
   const moodCheckinEnabled = isStaffMoodCheckinEnabled();
 
   return (
-    <SessionInactivityGuard>
-      <IssmFeedbackProvider>
-        <Suspense fallback={null}>
-          <SessionResumeNotice />
-        </Suspense>
-        {children}
-        {moodCheckinEnabled ? <DailyMoodCheckinDialog /> : null}
-      </IssmFeedbackProvider>
-    </SessionInactivityGuard>
+    <AuthIdentityGuard renderedUserId={renderedUserId}>
+      <SessionInactivityGuard>
+        <IssmFeedbackProvider>
+          <Suspense fallback={null}>
+            <SessionResumeNotice />
+          </Suspense>
+          {children}
+          {moodCheckinEnabled ? <DailyMoodCheckinDialog /> : null}
+        </IssmFeedbackProvider>
+      </SessionInactivityGuard>
+    </AuthIdentityGuard>
   );
 }

@@ -77,6 +77,8 @@ describe("admissions leads UI contracts", () => {
     expect(assignDialog).toContain("bulkAssignLeadsAction");
     expect(assignDialog).toContain("Assign Lead");
     expect(assignDialog).toContain("Reassign Lead");
+    expect(assignDialog).toContain("assigned_lead_count");
+    expect(assignDialog).toContain("Search team member");
     expect(leadsService).toContain("assertCanSetLeadOwner");
     expect(assignmentService).toContain("bulkAssignLeads");
     expect(listPage).toContain("countLeadQueues");

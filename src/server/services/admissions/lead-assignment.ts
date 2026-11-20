@@ -13,8 +13,10 @@ import {
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
+  requireAdmissionsAssignLeads,
   requireAdmissionsLeadOpsManager,
   requireAdmissionsLeadsWriter,
+  requireAdmissionsReassignLeads,
   requireAdmissionsUser,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
@@ -497,14 +499,54 @@ export async function applyAssignmentToLead(
 // Manual reassignment (managers only)
 // ---------------------------------------------------------------------------
 
+async function transferOpenLeadResponsibility(params: {
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+  institutionId: string;
+  leadId: string;
+  fromUserId: string | null;
+  toUserId: string;
+  actorUserId: string;
+}) {
+  // Open CRM tasks that still belong to the previous owner move with the lead.
+  // Completed/cancelled history and authorship are preserved.
+  if (!params.fromUserId || params.fromUserId === params.toUserId) return;
+  await params.supabase
+    .from("admission_crm_tasks")
+    .update({
+      assigned_to_user_id: params.toUserId,
+      updated_by: params.actorUserId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("institution_id", params.institutionId)
+    .eq("lead_id", params.leadId)
+    .eq("assigned_to_user_id", params.fromUserId)
+    .in("status", ["OPEN", "IN_PROGRESS"]);
+}
+
+function extractOptionalActorUserId(input: unknown): string | null {
+  if (!input || typeof input !== "object" || !("expectedActorUserId" in input)) {
+    return null;
+  }
+  const raw = (input as { expectedActorUserId?: unknown }).expectedActorUserId;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(trimmed)
+    ? trimmed
+    : null;
+}
+
 async function reassignLeadInternal(params: {
   leadId: string;
   assigneeUserId: string;
   reason: string;
   mode?: AdmissionLeadAssignmentMode | null;
   importBatchId?: string | null;
+  operationBatchId?: string | null;
+  adminRemarks?: string | null;
+  expectedPreviousOwnerUserId?: string | null;
+  expectedActorUserId?: string | null;
 }): Promise<AdmissionLead> {
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsReassignLeads(params.expectedActorUserId);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
@@ -513,6 +555,7 @@ async function reassignLeadInternal(params: {
     .select("*")
     .eq("id", params.leadId)
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -523,14 +566,51 @@ async function reassignLeadInternal(params: {
   await assertAssigneeEligible(supabase, institutionId, params.assigneeUserId);
 
   const previousOwner = lead.assigned_to_user_id as string | null;
-  const { data: row, error } = await supabase
+  if (
+    params.expectedPreviousOwnerUserId !== undefined &&
+    params.expectedPreviousOwnerUserId !== null &&
+    previousOwner !== params.expectedPreviousOwnerUserId
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      "This lead was reassigned by someone else. Refresh and try again.",
+    );
+  }
+
+  if (previousOwner === params.assigneeUserId) {
+    return lead as AdmissionLead;
+  }
+
+  // Optimistic concurrency: only update when ownership still matches the snapshot.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  let updateQuery: any = supabase
     .from("admission_leads")
     .update({ assigned_to_user_id: params.assigneeUserId, updated_by: ctx.session.user.id })
     .eq("id", params.leadId)
     .eq("institution_id", institutionId)
-    .select("*")
-    .single();
+    .is("deleted_at", null);
+  if (previousOwner === null) {
+    updateQuery = updateQuery.is("assigned_to_user_id", null);
+  } else {
+    updateQuery = updateQuery.eq("assigned_to_user_id", previousOwner);
+  }
+  const { data: row, error } = await updateQuery.select("*").maybeSingle();
   if (error) mapWriteError(error, "Unable to reassign lead.");
+  if (!row) {
+    throw new AppError(
+      "CONFLICT",
+      "This lead was reassigned by someone else. Refresh and try again.",
+    );
+  }
+
+  await transferOpenLeadResponsibility({
+    supabase,
+    institutionId,
+    leadId: params.leadId,
+    fromUserId: previousOwner,
+    toUserId: params.assigneeUserId,
+    actorUserId: ctx.session.user.id,
+  });
 
   await supabase.from("admission_lead_assignment_events").insert({
     institution_id: institutionId,
@@ -541,6 +621,9 @@ async function reassignLeadInternal(params: {
     assignment_mode: params.mode ?? null,
     reason: params.reason,
     import_batch_id: params.importBatchId ?? null,
+    operation_batch_id: params.operationBatchId ?? null,
+    admin_remarks: params.adminRemarks ?? null,
+    expected_previous_owner_user_id: params.expectedPreviousOwnerUserId ?? previousOwner,
     performed_by: ctx.session.user.id,
   });
 
@@ -558,6 +641,8 @@ async function reassignLeadInternal(params: {
   await audit(ctx.session, "LEAD_REASSIGNED", params.leadId, { assigned_to_user_id: previousOwner }, {
     assigned_to_user_id: params.assigneeUserId,
     reason: params.reason,
+    operation_batch_id: params.operationBatchId ?? null,
+    admin_remarks: params.adminRemarks ?? null,
   });
 
   return row as AdmissionLead;
@@ -574,6 +659,9 @@ export async function reassignLead(input: unknown): Promise<AdmissionLead> {
     leadId: data.leadId,
     assigneeUserId: data.newAssigneeUserId,
     reason: data.reason,
+    adminRemarks: data.adminRemarks ?? null,
+    expectedPreviousOwnerUserId: data.expectedPreviousOwnerUserId ?? null,
+    expectedActorUserId: data.expectedActorUserId ?? null,
   });
 }
 
@@ -588,15 +676,52 @@ export type BulkAssignResult = {
 
 export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsAssignLeads(extractOptionalActorUserId(input));
   const data = parseOrThrow(admissionLeadBulkAssignSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const operationBatchId = crypto.randomUUID();
+  const operatorReason = data.reason?.trim() || null;
 
   if (data.assigneeUserId) {
     await assertAssigneeEligible(supabase, institutionId, data.assigneeUserId);
   }
 
+  // Fresh ownership snapshot — never trust the client for reason gating.
+  const { data: ownershipRows, error: ownershipError } = await supabase
+    .from("admission_leads")
+    .select("id, assigned_to_user_id, status")
+    .eq("institution_id", institutionId)
+    .in("id", data.leadIds);
+  if (ownershipError) throw new AppError("INTERNAL_ERROR");
+
+  const ownershipById = new Map(
+    (ownershipRows ?? []).map((row) => [
+      row.id as string,
+      {
+        assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
+        status: row.status as string,
+      },
+    ]),
+  );
+
+  const needsReassignmentReason = data.leadIds.some((leadId) => {
+    const row = ownershipById.get(leadId);
+    if (!row || row.status === "CONVERTED") return false;
+    if (!row.assignedToUserId) return false;
+    if (data.assigneeUserId && row.assignedToUserId === data.assigneeUserId) return false;
+    // Owned lead will move (explicit assignee differs, or engine may reassign).
+    return true;
+  });
+
+  if (needsReassignmentReason && !operatorReason) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "A reason is required when reassigning one or more leads.",
+    );
+  }
+
+  const firstAssignReason = operatorReason ?? "System: bulk first assignment.";
   const result: BulkAssignResult = { assigned: 0, skipped: [] };
 
   for (const leadId of data.leadIds) {
@@ -645,7 +770,9 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
           previous_owner_user_id: null,
           new_owner_user_id: assigneeUserId,
           assignment_mode: mode,
-          reason: "Bulk assignment.",
+          reason: firstAssignReason,
+          admin_remarks: data.adminRemarks ?? null,
+          operation_batch_id: operationBatchId,
           performed_by: ctx.session.user.id,
         });
         const claimed = (Array.isArray(claimedRow) ? claimedRow[0] : claimedRow) as AdmissionLead | null;
@@ -660,6 +787,9 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
               : { assigned_to_user_id: assigneeUserId }),
             assignment_mode: mode,
             bulk: true,
+            reason: firstAssignReason,
+            operation_batch_id: operationBatchId,
+            admin_remarks: data.adminRemarks ?? null,
           },
         );
         result.assigned += 1;
@@ -671,11 +801,24 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         continue;
       }
 
+      if (!operatorReason) {
+        // Defense in depth if ownership changed after the pre-check.
+        result.skipped.push({
+          leadId,
+          reason: "A reason is required when reassigning one or more leads.",
+        });
+        continue;
+      }
+
       await reassignLeadInternal({
         leadId,
         assigneeUserId,
-        reason: "Bulk reassignment by lead-ops manager.",
+        reason: operatorReason,
         mode,
+        operationBatchId,
+        adminRemarks: data.adminRemarks ?? null,
+        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? lead.assigned_to_user_id,
+        expectedActorUserId: data.expectedActorUserId ?? null,
       });
       result.assigned += 1;
     } catch (error) {
@@ -688,6 +831,8 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
     total: data.leadIds.length,
     assigned: result.assigned,
     skipped: result.skipped.length,
+    operation_batch_id: operationBatchId,
+    reason: operatorReason ?? firstAssignReason,
   });
 
   return result;
@@ -704,6 +849,17 @@ export async function listAssignmentEvents(leadId: string): Promise<AdmissionLea
     throw new AppError("VALIDATION_ERROR", "Select a valid lead.");
   }
   const supabase = await createAuthenticatedServerClient();
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("assigned_to_user_id")
+    .eq("id", leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  const { assertCanAccessAssignedLead } = await import("@/server/services/admissions/lead-access");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
   const { data, error } = await supabase
     .from("admission_lead_assignment_events")
     .select(
@@ -731,6 +887,48 @@ export async function listAssignmentEvents(leadId: string): Promise<AdmissionLea
       performed_by_name: performer?.full_name ?? null,
       previous_owner_name: previousOwner?.full_name ?? null,
       new_owner_name: newOwner?.full_name ?? null,
+    };
+  });
+}
+
+export async function listRecentAssignmentHistory(
+  limit = 100,
+): Promise<AdmissionLeadAssignmentEvent[]> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_assignment_events")
+    .select(
+      `*,
+      performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
+      previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
+      new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name ),
+      lead:admission_leads!admission_lead_assignment_events_lead_fkey ( lead_number, first_name, last_name )`,
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .order("performed_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    logger.error("Failed to load assignment history", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (data ?? []).map((row) => {
+    const performer = one(row.performer as { full_name: string } | { full_name: string }[] | null);
+    const previousOwner = one(row.previous_owner as { full_name: string } | { full_name: string }[] | null);
+    const newOwner = one(row.new_owner as { full_name: string } | { full_name: string }[] | null);
+    const lead = one(row.lead as { lead_number: string; first_name: string; last_name: string | null } | null);
+    const { performer: _perf, previous_owner: _prev, new_owner: _new, lead: _ld, ...rest } = row as Record<
+      string,
+      unknown
+    >;
+    return {
+      ...(rest as AdmissionLeadAssignmentEvent),
+      performed_by_name: performer?.full_name ?? null,
+      previous_owner_name: previousOwner?.full_name ?? null,
+      new_owner_name: newOwner?.full_name ?? null,
+      lead_number: lead?.lead_number ?? null,
+      lead_name: lead ? [lead.first_name, lead.last_name].filter(Boolean).join(" ") : null,
     };
   });
 }
