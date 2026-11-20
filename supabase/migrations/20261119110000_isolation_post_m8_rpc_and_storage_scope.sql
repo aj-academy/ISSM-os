@@ -2467,6 +2467,10 @@ grant execute on function public.get_admission_cancellation_context(uuid) to aut
 -- ---------------------------------------------------------------------------
 -- 6. Admissions & Data Protection deleted-leads / deletion-request RPCs
 -- ---------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.data_protection_deletion_request_batches') is not null and to_regprocedure('public.data_protection_institution_timezone(uuid)') is not null then
+    execute $dp_fn$
 create or replace function public.list_admissions_deleted_lead_date_groups(
   p_search text default null::text,
   p_limit integer default 30,
@@ -2598,10 +2602,16 @@ begin
   return v_result;
 end;
 $function$;
+    $dp_fn$;
+    execute 'revoke all on function public.list_admissions_deleted_lead_date_groups(text, integer, integer) from public, anon;';
+    execute 'grant execute on function public.list_admissions_deleted_lead_date_groups(text, integer, integer) to authenticated;';
+  end if;
+end $$;
 
-revoke all on function public.list_admissions_deleted_lead_date_groups(text, integer, integer) from public, anon;
-grant execute on function public.list_admissions_deleted_lead_date_groups(text, integer, integer) to authenticated;
-
+do $$
+begin
+  if to_regclass('public.data_protection_deletion_request_batches') is not null and to_regprocedure('public.data_protection_institution_timezone(uuid)') is not null then
+    execute $dp_fn$
 create or replace function public.list_admissions_deleted_leads_for_date_group(
   p_archived_date date,
   p_search text default null::text,
@@ -2764,9 +2774,11 @@ begin
   return v_result;
 end;
 $function$;
-
-revoke all on function public.list_admissions_deleted_leads_for_date_group(date, text, integer, integer) from public, anon;
-grant execute on function public.list_admissions_deleted_leads_for_date_group(date, text, integer, integer) to authenticated;
+    $dp_fn$;
+    execute 'revoke all on function public.list_admissions_deleted_leads_for_date_group(date, text, integer, integer) from public, anon;';
+    execute 'grant execute on function public.list_admissions_deleted_leads_for_date_group(date, text, integer, integer) to authenticated;';
+  end if;
+end $$;
 
 create or replace function public.list_admissions_deleted_leads_for_deletion_request(
   p_search text default null::text,
@@ -2923,6 +2935,10 @@ $function$;
 revoke all on function public.list_admissions_deleted_leads_for_deletion_request(text, integer, integer) from public, anon;
 grant execute on function public.list_admissions_deleted_leads_for_deletion_request(text, integer, integer) to authenticated;
 
+do $$
+begin
+  if to_regprocedure('public.data_protection_soft_governance_status(uuid,text,uuid)') is not null then
+    execute $dp_fn$
 create or replace function public.get_data_protection_record_governance_indicator(
   p_institution_id uuid,
   p_record_category text,
@@ -2994,10 +3010,16 @@ begin
   );
 end;
 $function$;
+    $dp_fn$;
+    execute 'revoke all on function public.get_data_protection_record_governance_indicator(uuid, text, uuid) from public, anon;';
+    execute 'grant execute on function public.get_data_protection_record_governance_indicator(uuid, text, uuid) to authenticated;';
+  end if;
+end $$;
 
-revoke all on function public.get_data_protection_record_governance_indicator(uuid, text, uuid) from public, anon;
-grant execute on function public.get_data_protection_record_governance_indicator(uuid, text, uuid) to authenticated;
-
+do $$
+begin
+  if to_regclass('public.data_protection_deletion_request_batches') is not null then
+    execute $dp_fn$
 create or replace function public.get_data_protection_deletion_request_batch(p_batch_id uuid)
 returns jsonb
 language plpgsql
@@ -3129,9 +3151,11 @@ begin
   );
 end;
 $function$;
-
-revoke all on function public.get_data_protection_deletion_request_batch(uuid) from public, anon;
-grant execute on function public.get_data_protection_deletion_request_batch(uuid) to authenticated;
+    $dp_fn$;
+    execute 'revoke all on function public.get_data_protection_deletion_request_batch(uuid) from public, anon;';
+    execute 'grant execute on function public.get_data_protection_deletion_request_batch(uuid) to authenticated;';
+  end if;
+end $$;
 
 create or replace function public.list_data_protection_deleted_leads(
   p_search text default null::text,
@@ -3361,6 +3385,10 @@ $function$;
 revoke all on function public.list_data_protection_deleted_leads(text, uuid, uuid, date, date, text, text, integer, integer) from public, anon;
 grant execute on function public.list_data_protection_deleted_leads(text, uuid, uuid, date, date, text, text, integer, integer) to authenticated;
 
+do $$
+begin
+  if to_regclass('public.data_protection_deletion_request_batches') is not null then
+    execute $dp_fn$
 create or replace function public.list_data_protection_deletion_request_batches(
   p_search text default null::text,
   p_institution_id uuid default null::uuid,
@@ -3536,9 +3564,11 @@ begin
   );
 end;
 $function$;
-
-revoke all on function public.list_data_protection_deletion_request_batches(text, uuid, text, integer, integer) from public, anon;
-grant execute on function public.list_data_protection_deletion_request_batches(text, uuid, text, integer, integer) to authenticated;
+    $dp_fn$;
+    execute 'revoke all on function public.list_data_protection_deletion_request_batches(text, uuid, text, integer, integer) from public, anon;';
+    execute 'grant execute on function public.list_data_protection_deletion_request_batches(text, uuid, text, integer, integer) to authenticated;';
+  end if;
+end $$;
 
 create or replace function public.list_data_protection_deletion_requests(
   p_search text default null::text,
@@ -3794,6 +3824,10 @@ $function$;
 revoke all on function public.list_data_protection_deletion_requests(text, uuid, uuid, date, date, text, text, text, integer, integer) from public, anon;
 grant execute on function public.list_data_protection_deletion_requests(text, uuid, uuid, date, date, text, text, text, integer, integer) to authenticated;
 
+do $$
+begin
+  if to_regprocedure('public.data_protection_soft_governance_status(uuid,text,uuid)') is not null then
+    execute $dp_fn$
 create or replace function public.list_data_protection_lead_governance_indicators(p_lead_ids uuid[])
 returns jsonb
 language plpgsql
@@ -3837,6 +3871,8 @@ begin
   );
 end;
 $function$;
-
-revoke all on function public.list_data_protection_lead_governance_indicators(uuid[]) from public, anon;
-grant execute on function public.list_data_protection_lead_governance_indicators(uuid[]) to authenticated;
+    $dp_fn$;
+    execute 'revoke all on function public.list_data_protection_lead_governance_indicators(uuid[]) from public, anon;';
+    execute 'grant execute on function public.list_data_protection_lead_governance_indicators(uuid[]) to authenticated;';
+  end if;
+end $$;
