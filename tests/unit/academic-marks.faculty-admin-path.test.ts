@@ -43,6 +43,8 @@ describe("Faculty → Admin marks path (mocked / source contracts)", () => {
     expect(service).toContain("full_name");
     expect(service).toContain("institution_id");
     expect(service).toContain(".eq(\"institution_id\"");
+    expect(service).toContain("semesters(name)");
+    expect(service).not.toMatch(/semesters\([^)]*\bcode\b/);
     expect(service).toMatch(/SUBMITTED|submit/i);
   });
 
