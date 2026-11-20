@@ -15,10 +15,7 @@ import { ChevronDown, Filter, Inbox, Plus, Search } from "lucide-react";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  createApplicantAction,
-  type AdmissionsCrmActionResult,
-} from "@/server/actions/admissions-applications";
+import { searchApplicantsAction } from "@/server/actions/admissions-applications";
 import {
   createManualApplicationIntakeAction,
   type AdmissionsIntakeActionResult,
@@ -43,6 +40,7 @@ import {
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsField,
+  AdmissionsModal,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatCard,
@@ -135,11 +133,10 @@ const ROUND_ACTION: Partial<
 };
 
 const INTAKE_LINKS = [
-  { href: "/admissions/integrations", label: "Integrations", hint: "Website & channel intake" },
-  { href: `${BASE}/forms`, label: "Forms", hint: "Public application forms" },
-  { href: `${BASE}?mode=new`, label: "Manual entry", hint: "Create a draft application" },
-  { href: `${BASE}/import`, label: "Import", hint: "CSV / XLSX bulk import" },
-  { href: `${BASE}/intake-inbox`, label: "Intake inbox", hint: "Failed mapping retries" },
+  { href: `${BASE}/forms`, label: "Online Forms", hint: "Published application forms" },
+  { href: `${BASE}/import`, label: "Bulk Import", hint: "CSV / XLSX with validation" },
+  { href: `${BASE}/intake-inbox`, label: "Intake Inbox", hint: "Failed intake retries" },
+  { href: "/admissions/integrations", label: "Integrations", hint: "Website and channel intake" },
 ] as const;
 
 function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
@@ -201,7 +198,7 @@ export function AdmissionsApplicationsWorkspace({
   openOfferings: initialOpenOfferings,
   offeringUniversities: initialOfferingUniversities = [],
   awardingUniversities: initialAwardingUniversities = [],
-  searchedApplicants,
+  searchedApplicants: _searchedApplicants,
   institutionId,
   campusLabel: initialCampusLabel = "",
   canManageApplications,
@@ -324,7 +321,6 @@ export function AdmissionsApplicationsWorkspace({
     setLiveCampusLabel(initialCampusLabel);
     setLiveTimeZone(initialTimeZone);
   }
-  const [createApplicantOpen, setCreateApplicantOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const intakeRef = useRef<HTMLDivElement>(null);
@@ -572,34 +568,37 @@ export function AdmissionsApplicationsWorkspace({
     ],
   );
 
-  const [createApplicantResult, createApplicantFormAction, createApplicantPending] = useActionState(
-    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
-      const result = await createApplicantAction(formData);
-      if (result.ok && result.id) {
-        setCreateApplicantOpen(false);
-        setSelectedApplicant({
-          id: result.id,
-          institution_id: institutionId,
-          user_id: null,
-          first_name: String(formData.get("firstName") ?? ""),
-          middle_name: String(formData.get("middleName") ?? "") || null,
-          last_name: String(formData.get("lastName") ?? ""),
-          email: String(formData.get("email") ?? ""),
-          mobile: String(formData.get("mobile") ?? ""),
-          alternate_mobile: String(formData.get("alternateMobile") ?? "") || null,
-          date_of_birth: String(formData.get("dateOfBirth") ?? "") || null,
-          status: "ACTIVE",
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-          created_by: null,
-          updated_by: null,
-        });
-      }
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(createApplicantResult);
+  const [identity, setIdentity] = useState({
+    firstName: "",
+    middleName: "",
+    lastName: "",
+    email: "",
+    mobile: "",
+    alternateMobile: "",
+    dateOfBirth: "",
+  });
+  const [identityMatches, setIdentityMatches] = useState<AdmissionApplicant[]>([]);
+  const [identityLookupNote, setIdentityLookupNote] = useState("");
+
+  useEffect(() => {
+    if (mode !== "new") return;
+    const term = identity.email.trim() || identity.mobile.trim();
+    if (term.length < 3) return;
+    const handle = window.setTimeout(() => {
+      void searchApplicantsAction(term).then((result) => {
+        if (!result.ok) {
+          setIdentityMatches([]);
+          setIdentityLookupNote(result.message);
+          return;
+        }
+        setIdentityMatches(result.rows);
+        setIdentityLookupNote(
+          result.rows.length === 0 ? "No existing applicant matches this email or mobile." : "",
+        );
+      });
+    }, 350);
+    return () => window.clearTimeout(handle);
+  }, [identity.email, identity.mobile, mode]);
 
   const [createAppResult, createAppFormAction, createAppPending] = useActionState(
     async (_prev: AdmissionsIntakeActionResult | null, formData: FormData) => {
@@ -812,14 +811,14 @@ export function AdmissionsApplicationsWorkspace({
               type="button"
               size="sm"
               variant="outline"
-              className="h-9 w-full justify-center"
+              className="h-9 w-full justify-center px-2"
               onClick={() => setIntakeOpen((open) => !open)}
               aria-expanded={intakeOpen}
               aria-haspopup="menu"
             >
-              <Inbox className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-              Intake
-              <ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
+              <Inbox className="mr-1 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Other intake</span>
+              <ChevronDown className="ml-1 h-3.5 w-3.5 shrink-0" aria-hidden />
             </Button>
             {intakeOpen ? (
               <div
@@ -847,29 +846,15 @@ export function AdmissionsApplicationsWorkspace({
             <Button
               type="button"
               size="sm"
-              variant={creating ? "outline" : "default"}
               className="h-9 w-full justify-center px-2"
-              aria-label={creating ? "Back to list" : "New application"}
+              aria-label="New application"
               onClick={() => {
                 setSelectedApplicant(null);
-                setCreateApplicantOpen(false);
-                if (creating) {
-                  setMode("list");
-                  router.push(hrefFor({ mode: "list", applicantSearch: "" }));
-                } else {
-                  setMode("new");
-                  router.push(hrefFor({ mode: "new" }));
-                }
+                setMode("new");
               }}
             >
-              {creating ? (
-                "Back"
-              ) : (
-                <>
-                  <Plus className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="ml-1 hidden min-[380px]:inline">New</span>
-                </>
-              )}
+              <Plus className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="ml-1 truncate">New Application</span>
             </Button>
           ) : null}
         </div>
@@ -890,7 +875,7 @@ export function AdmissionsApplicationsWorkspace({
         />
       ) : null}
 
-      {!creating && liveAnalytics ? (
+      {liveAnalytics ? (
         <div
           className="grid grid-cols-2 items-stretch gap-2 sm:grid-cols-3 xl:grid-cols-6"
           aria-busy={isFilterPending || undefined}
@@ -972,7 +957,7 @@ export function AdmissionsApplicationsWorkspace({
         </div>
       ) : null}
 
-      {!creating && funnel.length > 0 ? (
+      {funnel.length > 0 ? (
         <AdmissionsSectionCard
           title="Reached funnel"
           description="Applicants who reached each round — click to filter by reached stage."
@@ -1009,7 +994,7 @@ export function AdmissionsApplicationsWorkspace({
         </AdmissionsSectionCard>
       ) : null}
 
-      {!creating && processQueue.length > 0 ? (
+      {processQueue.length > 0 ? (
         <AdmissionsSectionCard
           title="Current workload"
           description="Applications currently waiting in each business round."
@@ -1035,253 +1020,238 @@ export function AdmissionsApplicationsWorkspace({
       ) : null}
 
       {creating && canManageApplications ? (
-        <AdmissionsSectionCard
+        <AdmissionsModal
+          open
+          onClose={() => {
+            setMode("list");
+            setSelectedApplicant(null);
+          }}
           title="New application"
-          description="Search for an existing applicant first. Create a new applicant only when no match exists."
-        >
-          <div className="space-y-5">
-            <form
-              className="flex flex-wrap items-end gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = event.currentTarget;
-                const value = new FormData(form).get("applicantSearch");
-                router.push(
-                  hrefFor({
-                    applicantSearch: typeof value === "string" ? value : "",
-                    mode: "new",
-                  }),
-                );
-                setMode("new");
-              }}
-            >
-              <AdmissionsField
-                id="applicantSearch"
-                label="Search applicant"
-                className="min-w-0 w-full basis-full sm:min-w-[240px] sm:w-auto sm:flex-1"
-                help="Name, email, or mobile"
+          description="Enter the student, then choose the programme offering. A matching applicant is reused. A new applicant is created only when none exists."
+          size="lg"
+          className="sm:max-w-3xl"
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setMode("list")}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="new-application-form"
+                name="submit"
+                value="false"
+                variant="outline"
+                disabled={
+                  createAppPending ||
+                  openOfferings.length === 0 ||
+                  !createOfferingId ||
+                  createUniversityOptions.length === 0
+                }
               >
+                {createAppPending ? "Saving…" : "Save draft"}
+              </Button>
+              <Button
+                type="submit"
+                form="new-application-form"
+                name="submit"
+                value="true"
+                disabled={
+                  createAppPending ||
+                  openOfferings.length === 0 ||
+                  !createOfferingId ||
+                  createUniversityOptions.length === 0
+                }
+              >
+                {createAppPending ? "Submitting…" : "Submit application"}
+              </Button>
+            </div>
+          }
+        >
+          <form id="new-application-form" action={createAppFormAction} className="space-y-3" data-issm-confirm="save">
+            <input type="hidden" name="institutionId" value={institutionId} />
+            {selectedApplicant ? (
+              <input type="hidden" name="applicantId" value={selectedApplicant.id} />
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <AdmissionsField id="new-firstName" label="First name" required>
                 <Input
-                  id="applicantSearch"
-                  name="applicantSearch"
-                  defaultValue={filters.applicantSearch}
-                  placeholder="e.g. 98765 or name@email.com"
+                  id="new-firstName"
+                  name="firstName"
+                  required
+                  value={identity.firstName}
+                  onChange={(event) =>
+                    setIdentity((current) => ({ ...current, firstName: event.target.value }))
+                  }
                 />
               </AdmissionsField>
-              <Button type="submit" variant="outline" size="sm">
-                Search
-              </Button>
-            </form>
-
-            {filters.applicantSearch ? (
-              <div className="space-y-3">
-                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">Matching applicants</p>
-                {searchedApplicants.length === 0 ? (
-                  <AdmissionsEmptyState
-                    title="No matching applicants"
-                    description="No ACTIVE applicants match this search. Create a new applicant to continue."
-                    className="py-5"
-                  />
-                ) : (
-                  <ul className="m-0 divide-y divide-[var(--issm-line)] rounded-lg border border-[var(--issm-line)] p-0">
-                    {searchedApplicants.map((applicant) => (
-                      <li
-                        key={applicant.id}
-                        className="flex list-none flex-wrap items-center justify-between gap-3 px-3 py-2"
-                      >
-                        <div>
-                          <p className="m-0 font-semibold">
-                            {admissionApplicantDisplayName(applicant)}
-                          </p>
-                          <p className="m-0 text-sm text-[var(--issm-muted)]">
-                            {applicant.email} · {applicant.mobile}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={selectedApplicant?.id === applicant.id ? "default" : "outline"}
-                          onClick={() => {
-                            setSelectedApplicant(applicant);
-                            setCreateApplicantOpen(false);
-                          }}
-                        >
-                          Use existing
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setCreateApplicantOpen(true);
-                    setSelectedApplicant(null);
-                  }}
-                >
-                  Create new applicant
-                </Button>
-              </div>
-            ) : (
-              <p className="m-0 text-sm text-[var(--issm-muted)]">
-                Enter a search term to look up existing applicants before creating a new identity.
-              </p>
-            )}
-
-            {createApplicantOpen ? (
-              <form data-issm-confirm="save"
-                action={createApplicantFormAction}
-                className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-4"
-              >
-                <input type="hidden" name="institutionId" value={institutionId} />
-                <p className="m-0 font-semibold">Create applicant</p>
-                <div className="grid gap-3 md:grid-cols-3">
-                  <AdmissionsField id="firstName" label="First name" required>
-                    <Input id="firstName" name="firstName" required />
-                  </AdmissionsField>
-                  <AdmissionsField id="middleName" label="Middle name">
-                    <Input id="middleName" name="middleName" />
-                  </AdmissionsField>
-                  <AdmissionsField id="lastName" label="Last name" required>
-                    <Input id="lastName" name="lastName" required />
-                  </AdmissionsField>
-                  <AdmissionsField id="email" label="Email" required>
-                    <Input id="email" name="email" type="email" required />
-                  </AdmissionsField>
-                  <AdmissionsField id="mobile" label="Mobile" required>
-                    <Input id="mobile" name="mobile" required />
-                  </AdmissionsField>
-                  <AdmissionsField id="alternateMobile" label="Alternate mobile">
-                    <Input id="alternateMobile" name="alternateMobile" />
-                  </AdmissionsField>
-                  <AdmissionsField id="dateOfBirth" label="Date of birth">
-                    <Input id="dateOfBirth" name="dateOfBirth" type="date" />
-                  </AdmissionsField>
-                </div>
-                {createApplicantResult && !createApplicantResult.ok ? (
-                  <AdmissionsErrorState
-                    title="Could not create applicant"
-                    description={createApplicantResult.message}
-                  />
-                ) : null}
-                <Button type="submit" size="sm" disabled={createApplicantPending}>
-                  {createApplicantPending ? "Saving…" : "Save applicant"}
-                </Button>
-              </form>
-            ) : null}
-
-            {selectedApplicant ? (
-              <form data-issm-confirm="save"
-                action={createAppFormAction}
-                className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 p-4"
-              >
-                <input type="hidden" name="institutionId" value={institutionId} />
-                <input type="hidden" name="applicantId" value={selectedApplicant.id} />
-                <input type="hidden" name="firstName" value={selectedApplicant.first_name} />
-                <input type="hidden" name="lastName" value={selectedApplicant.last_name} />
-                <input type="hidden" name="mobile" value={selectedApplicant.mobile} />
-                <input type="hidden" name="email" value={selectedApplicant.email} />
-                <input type="hidden" name="submit" value="false" />
-                <p className="m-0 font-semibold">
-                  Create draft for {admissionApplicantDisplayName(selectedApplicant)}
-                </p>
-                <p className="m-0 text-sm text-[var(--issm-muted)]">
-                  {selectedApplicant.email} · {selectedApplicant.mobile}
-                </p>
-                <AdmissionsField id="applicationCampus" label="Campus">
-                  <p
-                    id="applicationCampus"
-                    className="m-0 text-sm font-semibold"
-                    data-campus-readonly="true"
-                  >
-                    {campusLabel || "—"}
-                  </p>
-                </AdmissionsField>
-                <AdmissionsField id="admissionProgramOfferingId" label="Programme offering" required>
-                  <select
-                    id="admissionProgramOfferingId"
-                    name="admissionProgramOfferingId"
-                    required
-                    className={admissionsControlClassName}
-                    value={createOfferingId}
-                    onChange={(event) => setCreateOfferingId(event.target.value)}
-                  >
-                    <option value="" disabled>
-                      Select an OPEN offering
-                    </option>
-                    {(scopedOfferings.length > 0 ? scopedOfferings : openOfferings).map(
-                      (offering) => (
-                        <option key={offering.id} value={offering.id}>
-                          {offering.label}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </AdmissionsField>
-                <AdmissionsField id="awardingUniversityId" label="Awarding University">
-                  {createOfferingId && createUniversityOptions.length === 0 ? (
-                    <p className="m-0 text-sm text-amber-800">
-                      No ACTIVE awarding universities are mapped to this offering. Configure them
-                      in Admissions Setup before creating an application.
-                    </p>
-                  ) : (
-                    <select
-                      id="awardingUniversityId"
-                      name="awardingUniversityId"
-                      className={admissionsControlClassName}
-                      defaultValue={
-                        createUniversityOptions.length === 1
-                          ? createUniversityOptions[0].awardingUniversityId
-                          : ""
-                      }
-                      key={`${createOfferingId}:${createUniversityOptions.length}`}
-                    >
-                      {createUniversityOptions.length !== 1 ? (
-                        <option value="">
-                          Optional — assign at confirmation
-                        </option>
-                      ) : null}
-                      {createUniversityOptions.map((row) => (
-                        <option key={row.awardingUniversityId} value={row.awardingUniversityId}>
-                          {row.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </AdmissionsField>
-                {openOfferings.length === 0 ? (
-                  <p className="m-0 text-sm text-[var(--issm-muted)]">
-                    No OPEN programme offerings are available. Open an offering in Admissions Setup
-                    first.
-                  </p>
-                ) : null}
-                {createAppResult && !createAppResult.ok ? (
-                  <AdmissionsErrorState
-                    title="Could not create application"
-                    description={createAppResult.message}
-                  />
-                ) : null}
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={
-                    createAppPending ||
-                    openOfferings.length === 0 ||
-                    !createOfferingId ||
-                    createUniversityOptions.length === 0
+              <AdmissionsField id="new-middleName" label="Middle name">
+                <Input
+                  id="new-middleName"
+                  name="middleName"
+                  value={identity.middleName}
+                  onChange={(event) =>
+                    setIdentity((current) => ({ ...current, middleName: event.target.value }))
                   }
-                >
-                  {createAppPending ? "Creating…" : "Create draft application"}
-                </Button>
-              </form>
+                />
+              </AdmissionsField>
+              <AdmissionsField id="new-lastName" label="Last name" required>
+                <Input
+                  id="new-lastName"
+                  name="lastName"
+                  required
+                  value={identity.lastName}
+                  onChange={(event) =>
+                    setIdentity((current) => ({ ...current, lastName: event.target.value }))
+                  }
+                />
+              </AdmissionsField>
+              <AdmissionsField id="new-email" label="Email" required>
+                <Input
+                  id="new-email"
+                  name="email"
+                  type="email"
+                  required
+                  value={identity.email}
+                  onChange={(event) => {
+                    setSelectedApplicant(null);
+                    if (event.target.value.trim().length < 3 && identity.mobile.trim().length < 3) {
+                      setIdentityMatches([]);
+                      setIdentityLookupNote("");
+                    }
+                    setIdentity((current) => ({ ...current, email: event.target.value }));
+                  }}
+                />
+              </AdmissionsField>
+              <AdmissionsField id="new-mobile" label="Mobile" required>
+                <Input
+                  id="new-mobile"
+                  name="mobile"
+                  required
+                  value={identity.mobile}
+                  onChange={(event) => {
+                    setSelectedApplicant(null);
+                    if (event.target.value.trim().length < 3 && identity.email.trim().length < 3) {
+                      setIdentityMatches([]);
+                      setIdentityLookupNote("");
+                    }
+                    setIdentity((current) => ({ ...current, mobile: event.target.value }));
+                  }}
+                />
+              </AdmissionsField>
+              <AdmissionsField id="new-alternateMobile" label="Alternate mobile">
+                <Input
+                  id="new-alternateMobile"
+                  name="alternateMobile"
+                  value={identity.alternateMobile}
+                  onChange={(event) =>
+                    setIdentity((current) => ({ ...current, alternateMobile: event.target.value }))
+                  }
+                />
+              </AdmissionsField>
+              <AdmissionsField id="new-dateOfBirth" label="Date of birth">
+                <Input
+                  id="new-dateOfBirth"
+                  name="dateOfBirth"
+                  type="date"
+                  value={identity.dateOfBirth}
+                  onChange={(event) =>
+                    setIdentity((current) => ({ ...current, dateOfBirth: event.target.value }))
+                  }
+                />
+              </AdmissionsField>
+            </div>
+            {identityMatches.length > 0 ? (
+              <div className="space-y-2 rounded-md border border-[var(--issm-line)] p-2">
+                <p className="m-0 text-[12px] font-semibold">Matching applicants</p>
+                <ul className="m-0 space-y-1 p-0">
+                  {identityMatches.map((applicant) => (
+                    <li key={applicant.id} className="flex list-none items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-[12px]">
+                        {admissionApplicantDisplayName(applicant)} · {applicant.email} · {applicant.mobile}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={selectedApplicant?.id === applicant.id ? "default" : "outline"}
+                        onClick={() => {
+                          setSelectedApplicant(applicant);
+                          setIdentity({
+                            firstName: applicant.first_name,
+                            middleName: applicant.middle_name ?? "",
+                            lastName: applicant.last_name,
+                            email: applicant.email,
+                            mobile: applicant.mobile,
+                            alternateMobile: applicant.alternate_mobile ?? "",
+                            dateOfBirth: applicant.date_of_birth ?? "",
+                          });
+                        }}
+                      >
+                        Use existing
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : identityLookupNote ? (
+              <p className="m-0 text-[12px] text-[var(--issm-muted)]">{identityLookupNote}</p>
             ) : null}
-          </div>
-        </AdmissionsSectionCard>
+            <AdmissionsField id="new-applicationCampus" label="Campus">
+              <p id="new-applicationCampus" className="m-0 text-sm font-semibold" data-campus-readonly="true">
+                {campusLabel || "—"}
+              </p>
+            </AdmissionsField>
+            <AdmissionsField id="new-admissionProgramOfferingId" label="Programme offering" required>
+              <select
+                id="new-admissionProgramOfferingId"
+                name="admissionProgramOfferingId"
+                required
+                className={admissionsControlClassName}
+                value={createOfferingId}
+                onChange={(event) => setCreateOfferingId(event.target.value)}
+              >
+                <option value="">Select an OPEN offering</option>
+                {(scopedOfferings.length > 0 ? scopedOfferings : openOfferings).map((offering) => (
+                  <option key={offering.id} value={offering.id}>
+                    {offering.label}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+            <AdmissionsField id="new-awardingUniversityId" label="Awarding university">
+              {createOfferingId && createUniversityOptions.length === 0 ? (
+                <p className="m-0 text-sm text-amber-800">
+                  No awarding university is mapped to this offering. Configure it in Admissions Setup.
+                </p>
+              ) : (
+                <select
+                  id="new-awardingUniversityId"
+                  name="awardingUniversityId"
+                  className={admissionsControlClassName}
+                  defaultValue={
+                    createUniversityOptions.length === 1
+                      ? createUniversityOptions[0].awardingUniversityId
+                      : ""
+                  }
+                  key={`${createOfferingId}:${createUniversityOptions.length}`}
+                >
+                  {createUniversityOptions.length !== 1 ? (
+                    <option value="">Optional — assign at confirmation</option>
+                  ) : null}
+                  {createUniversityOptions.map((row) => (
+                    <option key={row.awardingUniversityId} value={row.awardingUniversityId}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </AdmissionsField>
+            {createAppResult && !createAppResult.ok ? (
+              <AdmissionsErrorState title="Could not create application" description={createAppResult.message} />
+            ) : null}
+          </form>
+        </AdmissionsModal>
       ) : null}
-
-      {!creating ? (
+      {true ? (
         <>
           {activeFilterChips.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-2.5 py-2">

@@ -7,6 +7,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   archiveApplicant,
   createApplicant,
+  searchApplicants,
   updateApplicant,
 } from "@/server/services/admissions/applicants";
 import {
@@ -49,6 +50,24 @@ async function run(
       logger.error("Admissions CRM action failed", { label });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+/** Identity lookup for the New Application form. Institution-scoped via the caller session. */
+export async function searchApplicantsAction(search: string) {
+  try {
+    const term = search.trim().slice(0, 80);
+    if (term.length < 3) return { ok: true as const, rows: [] };
+    const result = await searchApplicants({
+      search: term,
+      status: "ACTIVE",
+      page: 1,
+      pageSize: 5,
+    });
+    return { ok: true as const, rows: result.rows };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message, rows: [] as never[] };
   }
 }
 
