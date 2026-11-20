@@ -93,20 +93,33 @@ function ResultCard({ entry, eyebrow }: { entry: AssessmentResultEntry; eyebrow:
 
 export function ApplicationAssessmentResultsSummary({
   summary,
+  onViewDetails,
 }: {
   summary: AssessmentResultsSummary;
+  /** Prefer contextual drawer when provided; falls back to assessment tab link. */
+  onViewDetails?: () => void;
 }) {
   if (!summary.visible || !summary.met) return null;
   return (
     <AdmissionsSectionCard
       title="Assessment results"
       actions={
-        <Link
-          href="?tab=assessment"
-          className="text-xs font-semibold text-[var(--issm-navy)] underline"
-        >
-          Open assessment
-        </Link>
+        onViewDetails ? (
+          <button
+            type="button"
+            onClick={onViewDetails}
+            className="text-xs font-semibold text-[var(--issm-navy)] underline"
+          >
+            View details
+          </button>
+        ) : (
+          <Link
+            href="?tab=assessment"
+            className="text-xs font-semibold text-[var(--issm-navy)] underline"
+          >
+            View details
+          </Link>
+        )
       }
     >
       {summary.r1Waiver ? (

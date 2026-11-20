@@ -1,14 +1,11 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LayoutList, Mail, Route, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsApplicationProgress,
   AdmissionsBackButton,
-  AdmissionsDrawer,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
@@ -23,6 +20,15 @@ import { ApplicationAssessmentResultsSummary } from "@/components/admissions/app
 import { ApplicationMetPanel } from "@/components/admissions/application-met-panel";
 import { ApplicationR1ProgressionPanel } from "@/components/admissions/application-r1-progression-panel";
 import { ApplicationStageAdministrationPanel } from "@/components/admissions/application-stage-administration-panel";
+import {
+  ApplicationDetailMoreMenu,
+  type ApplicationDetailMoreAction,
+} from "@/components/admissions/application-detail-more-menu";
+import {
+  ApplicationWorkflowOverlay,
+  workflowOverlayFromTabId,
+  type ApplicationWorkflowOverlayKind,
+} from "@/components/admissions/application-workflow-overlay";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
 import { assessmentResultsFromApplication } from "@/lib/admissions/assessment-results-summary";
 import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
@@ -279,13 +285,18 @@ export function AdmissionsApplicationDetail({
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [emailStage, setEmailStage] = useState<StudentEmailComposerStage>("APPLICATION");
-  const [journeyOpen, setJourneyOpen] = useState(false);
+  const [workflowOverlay, setWorkflowOverlay] = useState<ApplicationWorkflowOverlayKind | null>(
+    null,
+  );
   const allowed = ADMISSION_APPLICATION_TRANSITIONS[application.status];
   const applicantName = admissionApplicantDisplayName({
     first_name: application.applicant_first_name,
     middle_name: application.applicant_middle_name,
     last_name: application.applicant_last_name,
   });
+  const identityLabel = `${applicantName || "Applicant"} · ${application.application_number}`;
+  const canOpenManageStage =
+    canManageStages && application.status !== "DRAFT" && application.status !== "CANCELLED";
 
   const r1MetAttempts = metAttempts.map((attempt) => ({
     id: attempt.id,
@@ -318,9 +329,21 @@ export function AdmissionsApplicationDetail({
     decision: r1Decision?.decision ?? null,
   });
   function openStudentEmail(stage: StudentEmailComposerStage) {
+    setWorkflowOverlay(null);
+    setCustomEmailOpen(false);
     setEmailStage(stage);
     setEmailComposerKey((value) => value + 1);
     setEmailComposerOpen(true);
+  }
+
+  function closeWorkflowOverlay() {
+    setWorkflowOverlay(null);
+  }
+
+  function openWorkflowOverlay(kind: ApplicationWorkflowOverlayKind) {
+    setEmailComposerOpen(false);
+    setCustomEmailOpen(false);
+    setWorkflowOverlay(kind);
   }
 
   const mobileDigits = (application.applicant_mobile ?? "").replace(/\D/g, "");
@@ -366,6 +389,44 @@ export function AdmissionsApplicationDetail({
   const currentStage = businessJourney.currentRound;
   const blockers = blockersFromStages(stages);
   const docsSummary = documentCompleteness.summary;
+
+  function openNextActionWorkflow() {
+    const kind = workflowOverlayFromTabId(nextAction.tabId);
+    if (!kind) {
+      router.push(`?tab=${nextAction.tabId}`);
+      return;
+    }
+    openWorkflowOverlay(kind);
+  }
+
+  function handleMoreAction(action: ApplicationDetailMoreAction) {
+    if (action === "email") {
+      openStudentEmail("APPLICATION");
+      return;
+    }
+    if (action === "custom-email") {
+      setWorkflowOverlay(null);
+      setEmailComposerOpen(false);
+      setCustomEmailOpen(true);
+      return;
+    }
+    if (action === "manage-stage") {
+      if (!canOpenManageStage) return;
+      openWorkflowOverlay("manage-stage");
+      return;
+    }
+    if (action === "journey") {
+      openWorkflowOverlay("journey");
+      return;
+    }
+    if (action === "history") {
+      openWorkflowOverlay("history");
+      return;
+    }
+    if (action === "documents") {
+      openWorkflowOverlay("documents");
+    }
+  }
 
   const [updateResult, updateAction, updatePending] = useActionState(
     async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
@@ -723,10 +784,250 @@ export function AdmissionsApplicationDetail({
     </div>
   );
 
+  function renderDocumentsPanel() {
+    return (
+      <ApplicationDocumentsPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        items={documentChecklist}
+        completeness={documentCompleteness}
+        canUpload={canUploadDocuments}
+        canVerify={canVerifyDocuments}
+        canRequestDocuments={canRequestDocuments}
+        formAttachments={formAttachments}
+        documentRecoveryEnabled={documentRecoveryEnabled}
+      />
+    );
+  }
+
+  function renderEligibilityPanel(opts?: { embedded?: boolean; showIdentity?: boolean }) {
+    return (
+      <ApplicationEligibilityPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        detail={eligibilityDetail}
+        canReview={canReviewEligibility}
+        embedded={opts?.embedded}
+        identityLabel={opts?.showIdentity ? identityLabel : undefined}
+      />
+    );
+  }
+
+  function renderAssessmentPanel() {
+    return (
+      <div className="space-y-4">
+        <StageContactActions
+          stage="MET"
+          label="MET assessment"
+          canSend={canSendStudentRecordEmail}
+          mobile={application.applicant_mobile}
+          whatsappHref={whatsappHref}
+          onEmail={openStudentEmail}
+        />
+        <ApplicationMetPanel
+          applicationId={application.id}
+          tests={metPublishedTests}
+          attempts={metAttempts}
+          emailTemplates={metEmailTemplates}
+          notices={communicationJobs}
+          canSend={canManageApplications && canScheduleAssessments}
+          applicationReady={application.status !== "DRAFT" && application.status !== "CANCELLED"}
+        />
+        <ApplicationAssessmentPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          panel={assessmentPanel}
+          canSchedule={canScheduleAssessments}
+          canEvaluate={canEvaluateAssessments}
+        />
+      </div>
+    );
+  }
+
+  function renderInterviewPanel() {
+    return (
+      <div className="space-y-4">
+        <StageContactActions
+          stage="INTERVIEW"
+          label="Personal interview"
+          canSend={canSendStudentRecordEmail}
+          mobile={application.applicant_mobile}
+          whatsappHref={whatsappHref}
+          onEmail={openStudentEmail}
+        />
+        <ApplicationInterviewPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          panel={interviewPanel}
+          eligiblePanelMembers={eligiblePanelMembers}
+          interviewInvitationTemplates={interviewInvitationTemplates}
+          institutionTimeZone={institutionTimeZone}
+          canSchedule={canScheduleInterviews}
+          canManage={canManageInterviews}
+        />
+      </div>
+    );
+  }
+
+  function renderCounsellingPanel() {
+    return (
+      <ApplicationCounsellorPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={counsellorPanel}
+        canManage={canManageApplications}
+      />
+    );
+  }
+
+  function renderSelectionPanel() {
+    return (
+      <ApplicationSelectionPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={selectionPanel}
+        canManage={canManageSelection}
+      />
+    );
+  }
+
+  function renderFeesPanel() {
+    return (
+      <ApplicationFeePanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={feePanel}
+        canManage={canManageApplications}
+        selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
+      />
+    );
+  }
+
+  function renderOfferPanel() {
+    return (
+      <div className="space-y-3">
+        <StageContactActions
+          stage="OFFER"
+          label="Offer"
+          canSend={canSendStudentRecordEmail}
+          mobile={application.applicant_mobile}
+          whatsappHref={whatsappHref}
+          onEmail={openStudentEmail}
+        />
+        <ApplicationOfferPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          panel={offerPanel}
+          canManage={canManageOffers}
+        />
+      </div>
+    );
+  }
+
+  function renderConfirmationPanel() {
+    return (
+      <div className="space-y-3">
+        <StageContactActions
+          stage="ADMISSION"
+          label="Admission confirmation"
+          canSend={canSendStudentRecordEmail}
+          mobile={application.applicant_mobile}
+          whatsappHref={whatsappHref}
+          onEmail={openStudentEmail}
+        />
+        <ApplicationAdmissionPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          panel={confirmationPanel}
+          canManage={canManageConfirmations}
+          awardingUniversityName={application.awarding_university_name}
+          awardingUniversityId={application.awarding_university_id}
+          offeringUniversities={offeringUniversities}
+          canSetAwardingUniversity={canChangeAwardingUniversity || canManageConfirmations}
+          programmeName={application.programme_name}
+          intakeName={application.intake_name}
+          offerNumber={acceptedOffer?.offer_number ?? offerPanel.confirmation.offerNumber}
+        />
+      </div>
+    );
+  }
+
+  function renderHandoverPanel() {
+    return (
+      <ApplicationStudentHandoverPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        panel={handoverPanel}
+        canManage={canManageConfirmations}
+      />
+    );
+  }
+
+  function renderCommunicationsPanel() {
+    return (
+      <CommunicationsHistorySection jobs={communicationJobs} canRetry={canRetryCommunications} />
+    );
+  }
+
+  function renderHistoryPanel() {
+    return (
+      <AdmissionsTimeline
+        items={historyItems}
+        empty="No recorded history events for this application yet."
+      />
+    );
+  }
+
+  const workflowOverlayContent =
+    workflowOverlay === "eligibility" ? (
+      renderEligibilityPanel({ embedded: true, showIdentity: true })
+    ) : workflowOverlay === "documents" ? (
+      renderDocumentsPanel()
+    ) : workflowOverlay === "assessment" ? (
+      renderAssessmentPanel()
+    ) : workflowOverlay === "interview" ? (
+      renderInterviewPanel()
+    ) : workflowOverlay === "counselling" ? (
+      renderCounsellingPanel()
+    ) : workflowOverlay === "selection" ? (
+      renderSelectionPanel()
+    ) : workflowOverlay === "fees" ? (
+      renderFeesPanel()
+    ) : workflowOverlay === "offer" ? (
+      renderOfferPanel()
+    ) : workflowOverlay === "confirmation" ? (
+      renderConfirmationPanel()
+    ) : workflowOverlay === "handover" ? (
+      renderHandoverPanel()
+    ) : workflowOverlay === "communications" ? (
+      renderCommunicationsPanel()
+    ) : workflowOverlay === "history" ? (
+      renderHistoryPanel()
+    ) : workflowOverlay === "manage-stage" ? (
+      <ApplicationStageAdministrationPanel
+        applicationId={application.id}
+        institutionId={institutionId}
+        currentStageLabel={currentStage?.label ?? "—"}
+        evidence={stageEvidence}
+        history={stageEvents}
+        embedded
+      />
+    ) : workflowOverlay === "journey" ? (
+      <AdmissionsApplicationProgress
+        stages={stages}
+        interactive
+        orientation="vertical"
+        compact
+        title="Stages"
+        onAfterSelect={closeWorkflowOverlay}
+      />
+    ) : null;
+
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-6xl space-y-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <AdmissionsPageHeader
         size="compact"
+        className="mb-3"
         leading={<AdmissionsBackButton fallbackHref="/admissions/applications" />}
         title={applicantName}
         description={`${application.application_number} · ${application.programme_code} — ${application.programme_name}`}
@@ -747,50 +1048,13 @@ export function AdmissionsApplicationDetail({
           </div>
         }
         actions={
-          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:justify-end">
-            <Button asChild size="sm" variant="outline" className="h-9 px-2.5">
-              <Link href="/admissions/applications" aria-label="All applications">
-                <LayoutList className="h-3.5 w-3.5" aria-hidden />
-                <span className="ml-1.5 hidden sm:inline">Applications</span>
-              </Link>
-            </Button>
-            <Button asChild size="sm" variant="outline" className="h-9 px-2.5">
-              <Link
-                href={`/admissions/applicants/${application.applicant_id}`}
-                aria-label="Applicant profile"
-              >
-                <UserRound className="h-3.5 w-3.5" aria-hidden />
-                <span className="ml-1.5 hidden sm:inline">Applicant</span>
-              </Link>
-            </Button>
-            {canSendStudentRecordEmail ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-9 px-2.5"
-                onClick={() => openStudentEmail("APPLICATION")}
-                aria-label="Email applicant"
-              >
-                <Mail className="h-3.5 w-3.5" aria-hidden />
-                <span className="ml-1.5 hidden sm:inline">Email</span>
-              </Button>
-            ) : null}
-            {canWriteCustomEmailContent ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-9 px-2.5"
-                onClick={() => setCustomEmailOpen(true)}
-              >
-                Custom email
-              </Button>
-            ) : null}
-            <Button asChild size="sm" className="h-9">
-              <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
-            </Button>
-          </div>
+          <ApplicationDetailMoreMenu
+            applicantHref={`/admissions/applicants/${application.applicant_id}`}
+            canSendEmail={canSendStudentRecordEmail}
+            canWriteCustomEmail={canWriteCustomEmailContent}
+            canManageStages={canOpenManageStage}
+            onAction={handleMoreAction}
+          />
         }
       />
 
@@ -818,33 +1082,17 @@ export function AdmissionsApplicationDetail({
         canWriteCustom={canWriteCustomEmailContent}
       />
 
-      <section className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
+      <section
+        className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)] sm:p-3.5"
+        data-next-action-card="true"
+      >
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
+          <div className="min-w-0">
             <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Current stage
+              Current stage · Next action
             </p>
             <p className="m-0 mt-1 text-[15px] font-bold text-[var(--issm-ink)]">
               {currentStage?.label ?? "—"}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Status
-            </p>
-            <div className="mt-1">
-              <AdmissionsStatusBadge
-                domain="application"
-                value={application.status}
-                tone={toneForApplicationStatus(application.status)}
-              />
-            </div>
-          </div>
-        </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div className="rounded-lg border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/45 px-3 py-2.5">
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Next action
             </p>
             <p className="m-0 mt-0.5 text-[13px] font-semibold text-[var(--issm-navy)]">
               {nextAction.label}
@@ -856,25 +1104,19 @@ export function AdmissionsApplicationDetail({
                 {labelAdmissionStatus("application", application.status)}
               </p>
             )}
+            <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">
+              Documents · {docsSummary} · {documentCompleteness.requiredVerified}/
+              {documentCompleteness.requiredTotal} verified
+            </p>
           </div>
-          <Button asChild size="sm" className="h-10 w-full sm:w-auto">
-            <Link href={`?tab=${nextAction.tabId}`}>{nextAction.label}</Link>
-          </Button>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-2.5">
-          <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-            Documents · {docsSummary} · {documentCompleteness.requiredVerified}/
-            {documentCompleteness.requiredTotal} verified
-          </p>
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            className="h-8"
-            onClick={() => setJourneyOpen(true)}
+            className="h-10 w-full sm:w-auto"
+            onClick={openNextActionWorkflow}
+            data-primary-next-action="true"
           >
-            <Route className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-            View journey
+            {nextAction.label}
           </Button>
         </div>
       </section>
@@ -895,22 +1137,6 @@ export function AdmissionsApplicationDetail({
 
       <SourceAttributionPanel attribution={sourceAttribution} summaryOnly />
 
-      <AdmissionsDrawer
-        open={journeyOpen}
-        onClose={() => setJourneyOpen(false)}
-        title="Admission journey"
-        description={`Current: ${currentStage?.label ?? "—"}`}
-      >
-        <AdmissionsApplicationProgress
-          stages={stages}
-          interactive
-          orientation="vertical"
-          compact
-          title="Stages"
-          onAfterSelect={() => setJourneyOpen(false)}
-        />
-      </AdmissionsDrawer>
-
       <ApplicationAssessmentResultsSummary
         summary={assessmentResultsFromApplication({
           canScheduleAssessments,
@@ -920,17 +1146,8 @@ export function AdmissionsApplicationDetail({
           r1Decision: r1Decision?.decision ?? null,
           r1WaiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
         })}
+        onViewDetails={() => openWorkflowOverlay("assessment")}
       />
-
-      {canManageStages && application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
-        <ApplicationStageAdministrationPanel
-          applicationId={application.id}
-          institutionId={institutionId}
-          currentStageLabel={currentStage?.label ?? "—"}
-          evidence={stageEvidence}
-          history={stageEvents}
-        />
-      ) : null}
 
       {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
         <ApplicationR1ProgressionPanel
@@ -942,6 +1159,24 @@ export function AdmissionsApplicationDetail({
           waiverReason={r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null}
         />
       ) : null}
+
+      <ApplicationWorkflowOverlay
+        kind={workflowOverlay}
+        open={workflowOverlay != null}
+        onClose={closeWorkflowOverlay}
+        identityLabel={identityLabel}
+        tabFallbackId={
+          workflowOverlay === "assessment" ||
+          workflowOverlay === "documents" ||
+          workflowOverlay === "interview"
+            ? workflowOverlay === "assessment"
+              ? "assessment"
+              : workflowOverlay
+            : null
+        }
+      >
+        {workflowOverlayContent}
+      </ApplicationWorkflowOverlay>
 
       <AdmissionsTabs
         defaultTabId="overview"
@@ -956,215 +1191,64 @@ export function AdmissionsApplicationDetail({
             id: "documents",
             label: "Documents",
             badge: `${documentCompleteness.requiredVerified}/${documentCompleteness.requiredTotal}`,
-            content: (
-              <ApplicationDocumentsPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                items={documentChecklist}
-                completeness={documentCompleteness}
-                canUpload={canUploadDocuments}
-                canVerify={canVerifyDocuments}
-                canRequestDocuments={canRequestDocuments}
-                formAttachments={formAttachments}
-                documentRecoveryEnabled={documentRecoveryEnabled}
-              />
-            ),
+            content: renderDocumentsPanel(),
           },
           {
             id: "eligibility",
             label: "Eligibility",
-            content: (
-              <ApplicationEligibilityPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                detail={eligibilityDetail}
-                canReview={canReviewEligibility}
-              />
-            ),
+            content: renderEligibilityPanel(),
           },
           {
             id: "assessment",
             label: "Assessment",
-            content: (
-              <div className="space-y-4">
-                <StageContactActions
-                  stage="MET"
-                  label="MET assessment"
-                  canSend={canSendStudentRecordEmail}
-                  mobile={application.applicant_mobile}
-                  whatsappHref={whatsappHref}
-                  onEmail={openStudentEmail}
-                />
-                <ApplicationMetPanel
-                  applicationId={application.id}
-                  tests={metPublishedTests}
-                  attempts={metAttempts}
-                  emailTemplates={metEmailTemplates}
-                  notices={communicationJobs}
-                  canSend={canManageApplications && canScheduleAssessments}
-                  applicationReady={
-                    application.status !== "DRAFT" && application.status !== "CANCELLED"
-                  }
-                />
-                <ApplicationAssessmentPanel
-                  applicationId={application.id}
-                  institutionId={institutionId}
-                  panel={assessmentPanel}
-                  canSchedule={canScheduleAssessments}
-                  canEvaluate={canEvaluateAssessments}
-                />
-              </div>
-            ),
+            content: renderAssessmentPanel(),
           },
           {
             id: "interview",
             label: "Interview",
-            content: (
-              <div className="space-y-4">
-                <StageContactActions
-                  stage="INTERVIEW"
-                  label="Personal interview"
-                  canSend={canSendStudentRecordEmail}
-                  mobile={application.applicant_mobile}
-                  whatsappHref={whatsappHref}
-                  onEmail={openStudentEmail}
-                />
-                <ApplicationInterviewPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={interviewPanel}
-                eligiblePanelMembers={eligiblePanelMembers}
-                interviewInvitationTemplates={interviewInvitationTemplates}
-                institutionTimeZone={institutionTimeZone}
-                canSchedule={canScheduleInterviews}
-                canManage={canManageInterviews}
-              />
-              </div>
-            ),
+            content: renderInterviewPanel(),
           },
           {
             id: "counselling",
             label: "Counselling",
-            content: (
-              <ApplicationCounsellorPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={counsellorPanel}
-                canManage={canManageApplications}
-              />
-            ),
+            content: renderCounsellingPanel(),
           },
           {
             id: "selection",
             label: "Selection",
-            content: (
-              <ApplicationSelectionPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={selectionPanel}
-                canManage={canManageSelection}
-              />
-            ),
+            content: renderSelectionPanel(),
           },
           {
             id: "fees",
             label: "Fees",
-            content: (
-              <ApplicationFeePanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={feePanel}
-                canManage={canManageApplications}
-                selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
-              />
-            ),
+            content: renderFeesPanel(),
           },
           {
             id: "offer",
             label: "Offer",
-            content: (
-              <div className="space-y-3">
-                <StageContactActions
-                  stage="OFFER"
-                  label="Offer"
-                  canSend={canSendStudentRecordEmail}
-                  mobile={application.applicant_mobile}
-                  whatsappHref={whatsappHref}
-                  onEmail={openStudentEmail}
-                />
-                <ApplicationOfferPanel
-                  applicationId={application.id}
-                  institutionId={institutionId}
-                  panel={offerPanel}
-                  canManage={canManageOffers}
-                />
-              </div>
-            ),
+            content: renderOfferPanel(),
           },
           {
             id: "confirmation",
             label: "Confirmation",
-            content: (
-              <div className="space-y-3">
-                <StageContactActions
-                  stage="ADMISSION"
-                  label="Admission confirmation"
-                  canSend={canSendStudentRecordEmail}
-                  mobile={application.applicant_mobile}
-                  whatsappHref={whatsappHref}
-                  onEmail={openStudentEmail}
-                />
-                <ApplicationAdmissionPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={confirmationPanel}
-                canManage={canManageConfirmations}
-                awardingUniversityName={application.awarding_university_name}
-                awardingUniversityId={application.awarding_university_id}
-                offeringUniversities={offeringUniversities}
-                canSetAwardingUniversity={
-                  canChangeAwardingUniversity || canManageConfirmations
-                }
-                programmeName={application.programme_name}
-                intakeName={application.intake_name}
-                offerNumber={
-                  acceptedOffer?.offer_number ?? offerPanel.confirmation.offerNumber
-                }
-              />
-              </div>
-            ),
+            content: renderConfirmationPanel(),
           },
           {
             id: "handover",
             label: "Handover",
-            content: (
-              <ApplicationStudentHandoverPanel
-                applicationId={application.id}
-                institutionId={institutionId}
-                panel={handoverPanel}
-                canManage={canManageConfirmations}
-              />
-            ),
+            content: renderHandoverPanel(),
           },
           {
             id: "communications",
             label: "Communications",
-            content: (
-              <CommunicationsHistorySection
-                jobs={communicationJobs}
-                canRetry={canRetryCommunications}
-              />
-            ),
+            content: renderCommunicationsPanel(),
           },
           {
             id: "history",
             label: "History",
             content: (
               <AdmissionsSectionCard title="Activity timeline">
-                <AdmissionsTimeline
-                  items={historyItems}
-                  empty="No recorded history events for this application yet."
-                />
+                {renderHistoryPanel()}
               </AdmissionsSectionCard>
             ),
           },

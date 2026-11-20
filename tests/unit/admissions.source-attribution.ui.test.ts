@@ -8,6 +8,7 @@ function read(file: string) {
 }
 
 const detail = read("src/components/admissions/application-detail.tsx");
+const detailMoreMenu = read("src/components/admissions/application-detail-more-menu.tsx");
 const detailPage = read("src/app/(protected)/admissions/applications/[applicationId]/page.tsx");
 const panel = read("src/components/admissions/source-attribution-panel.tsx");
 const leadDetail = read("src/components/admissions/lead-crm-workspace.tsx");
@@ -17,7 +18,8 @@ describe("admissions source attribution parity", () => {
     expect(detail).toContain("SourceAttributionPanel");
     expect(detail).toContain("sourceAttribution");
     expect(detail).toContain("summaryOnly");
-    expect(detail).toContain("View journey");
+    expect(detail).toContain('openWorkflowOverlay("journey")');
+    expect(detailMoreMenu).toContain("View journey");
     expect(detailPage).toContain("getLeadByConvertedApplicationId");
     expect(detailPage).toContain("listIntakeReceiptsForLead");
     expect(detailPage).toContain("buildSourceAttributionView");
