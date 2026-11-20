@@ -112,7 +112,8 @@ describe("admissions application intake orchestration", () => {
     expect(workspace).toContain("Current workload");
     expect(workspace).toContain("Active in journey");
     expect(workspace).toContain("Intake");
-    expect(workspace).toContain("${BASE}/forms");
+    // Online Forms moved to admissions sidebar on main; do not assert `${BASE}/forms` here.
+    // Dedicated coverage: admissions.application-forms.nav.test.ts / applications.ui.test.ts.
     expect(workspace).toContain("${BASE}/import");
     expect(workspace).toContain("${BASE}/intake-inbox");
     expect(workspace).toContain("/admissions/integrations");
