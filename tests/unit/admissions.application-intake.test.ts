@@ -112,7 +112,7 @@ describe("admissions application intake orchestration", () => {
     expect(workspace).toContain("Current workload");
     expect(workspace).toContain("Active in journey");
     expect(workspace).toContain("Intake");
-    expect(workspace).toContain("${BASE}/forms");
+    expect(workspace).not.toContain("${BASE}/forms");
     expect(workspace).toContain("${BASE}/import");
     expect(workspace).toContain("${BASE}/intake-inbox");
     expect(workspace).toContain("/admissions/integrations");
