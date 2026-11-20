@@ -1,6 +1,6 @@
 # Collegedunia Lead Integration — Design Pack (Phase 2)
 
-**Status:** Phase 4 implementation complete in this worktree (offline validated). Partner contract still **PROPOSED**. Migration file prepared but **not applied**.  
+**Status:** Phase 5E QA verification passed (connection disabled after test). Partner contract still **PROPOSED**. QA migrations applied: `20261120140000` (source seed), `20261120141000` (programme-mapping SELECT), `20261120142000` (attribution SELECT/INSERT/UPDATE + duplicate-inbox SELECT/INSERT). Production not applied.  
 
 **Branch:** `feature/collegedunia-lead-integration`  
 **Base:** `origin/main` @ `4412f50e`  

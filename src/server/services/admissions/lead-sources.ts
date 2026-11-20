@@ -11,6 +11,7 @@ import {
   type AdmissionLeadSourceRow,
 } from "@/lib/admissions/lead-source-catalogue";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
@@ -259,7 +260,10 @@ export async function recordLeadSourceAttribution(input: {
     .eq("lead_id", input.leadId)
     .eq("source_id", input.sourceId)
     .maybeSingle();
-  if (existingError) throw new AppError("INTERNAL_ERROR");
+  if (existingError) {
+    logger.error("recordLeadSourceAttribution select failed", { code: existingError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
 
   if (existing) {
     const { error: touchError } = await supabase
@@ -273,7 +277,10 @@ export async function recordLeadSourceAttribution(input: {
       })
       .eq("id", existing.id)
       .eq("institution_id", input.institutionId);
-    if (touchError) throw new AppError("INTERNAL_ERROR");
+    if (touchError) {
+      logger.error("recordLeadSourceAttribution touch failed", { code: touchError.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
     return { attributionId: existing.id as string, isPrimary: Boolean(existing.is_primary), created: false };
   }
 
@@ -284,7 +291,10 @@ export async function recordLeadSourceAttribution(input: {
     .eq("lead_id", input.leadId)
     .eq("is_primary", true)
     .maybeSingle();
-  if (primaryError) throw new AppError("INTERNAL_ERROR");
+  if (primaryError) {
+    logger.error("recordLeadSourceAttribution primary lookup failed", { code: primaryError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
 
   const isPrimary = !primaryExisting;
   const { data: inserted, error: insertError } = await supabase
@@ -305,7 +315,10 @@ export async function recordLeadSourceAttribution(input: {
     })
     .select("id")
     .single();
-  if (insertError) throw new AppError("INTERNAL_ERROR");
+  if (insertError) {
+    logger.error("recordLeadSourceAttribution insert failed", { code: insertError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
 
   if (isPrimary) {
     const source = await resolveSourceByCodeOrId({
@@ -321,7 +334,12 @@ export async function recordLeadSourceAttribution(input: {
         })
         .eq("id", input.leadId)
         .eq("institution_id", input.institutionId);
-      if (leadError) throw new AppError("INTERNAL_ERROR");
+      if (leadError) {
+        logger.error("recordLeadSourceAttribution lead primary sync failed", {
+          code: leadError.code,
+        });
+        throw new AppError("INTERNAL_ERROR");
+      }
     }
   }
 

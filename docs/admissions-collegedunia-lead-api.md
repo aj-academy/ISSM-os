@@ -4,7 +4,8 @@
 
 Secure public endpoint for Collegedunia (or their middleware) to submit enquiries into Admissions CRM.
 
-**Contract version:** `2026-11-20.proposed.v1`
+**Contract version:** `2026-11-20.proposed.v1`  
+**QA status (Phase 5C-2):** Exercised successfully against QA institution `6131c818-b55b-4ca1-9c48-0d885c32bc8d`. Connection left **disabled** after testing.
 
 ## Endpoint
 
@@ -21,14 +22,44 @@ Never send Supabase service-role credentials from Collegedunia.
 
 Generate the key in Admissions → Integrations → Collegedunia. Key generation **does not** enable the connection; leave disabled until QA approval.
 
-## Idempotency
+### Auth behaviour (QA-tested)
 
-Prefer:
+| Condition | HTTP | `reason` |
+| --- | --- | --- |
+| Integration disabled / missing | 404 | `NOT_FOUND` |
+| Wrong or missing API key | 401 | `UNAUTHORIZED` |
+| Key for another institution | 404 or 401 | `NOT_FOUND` / `UNAUTHORIZED` |
 
-- header `Idempotency-Key`, or
-- body `external_lead_id` / `request_id`
+## External lead identity (required)
 
-ISSM stores `collegedunia:{external_lead_id}`. Replays return the original durable outcome without creating a second lead.
+Use **one** of these body fields (preferred order):
+
+1. `external_lead_id`
+2. `request_id`
+3. `idempotency_key`
+
+Optional header: `Idempotency-Key` (used only when body external id is absent).
+
+ISSM stores `collegedunia:{external_lead_id}`.
+
+### Why incoming `lead_id` is stripped
+
+`lead_id` is a **privileged** key (along with `institution_id`, `source`, assignee fields, API keys, etc.). It is removed before normalize so callers cannot override ISSM CRM lead ids or tenant scope. Partners must send `external_lead_id` (or `request_id` / `idempotency_key`), not `lead_id`.
+
+## Required / validated fields
+
+| Field | Rule |
+| --- | --- |
+| External lead id | Required (see above) |
+| Mobile | Required; invalid → `INVALID_MOBILE` |
+| Name | Prefer `full_name` or `first_name` / `last_name` |
+| Consent | `consent_given: false` → 400 `CONSENT_REQUIRED`; missing → accepted as `unknown` |
+
+## Idempotency / repeated external ID (QA-tested)
+
+Replaying the **same** `external_lead_id` returns the **stored** outcome (typically `CREATED` with HTTP 201) and **does not** create a second CRM lead.
+
+A **different** external id with the same mobile may return `DUPLICATE` or `AMBIGUOUS_DUPLICATE` (HTTP 200) per existing CRM duplicate rules.
 
 ## Sample payload (proposed)
 
@@ -50,33 +81,31 @@ ISSM stores `collegedunia:{external_lead_id}`. Replays return the original durab
 
 ## Source, medium and campaign
 
-| Field | Behaviour |
-| --- | --- |
-| Source | Always `COLLEGEDUNIA` (server-side). Client `source` is stripped. |
-| Medium | Dynamic from `utm_medium` / `medium` → intake `receipt_ref` |
-| Campaign | Dynamic from `utm_campaign` / `campaign` → `external_form_or_campaign` + `receipt_ref` |
+| Field | Behaviour | Where it is visible |
+| --- | --- | --- |
+| Source | Always `COLLEGEDUNIA` (server-side). Client `source` is stripped. | CRM lead `source` |
+| Medium | Dynamic from `utm_medium` / `medium` | Intake `receipt_ref.utm_medium` (not a dedicated lead column) |
+| Campaign | Dynamic from `utm_campaign` / `campaign` | Lead `external_form_or_campaign` + `receipt_ref.utm_campaign` |
+| City / state | Preserved when sent | Enquiry summary + `receipt_ref` |
 
-## Course mapping
+Catalogue `primary_source_id` sync requires the service-role attribution grants migration (`20261120142000_…`); until applied, intake may log attribution skipped while still setting legacy `source`.
+
+## Course / programme mapping
 
 1. Look up `course` in Integration Hub programme mappings for this Collegedunia connection.
-2. If mapped → attach the ISSM programme.
-3. If unknown → create a **programme-neutral** lead (`programme_id` null) and keep `Course interest: …` in the enquiry summary (plus city/state).
+2. If mapped → attach the ISSM programme (`programme_id` set).
+3. If unknown → **programme-neutral** lead (`programme_id` null) and keep `Course interest: …` in the enquiry summary (plus city/state).
 
 Do not invent programme rows from partner traffic.
 
-## Consent
-
-- `consent_given: false` → HTTP 400 `CONSENT_REQUIRED` (no lead).
-- Missing consent → accepted with `consent_state=unknown` on the receipt (backward compatible).
-
-## Responses
+## Responses (QA-tested codes)
 
 | HTTP | Meaning |
 | --- | --- |
-| 201 | Lead created (`result=CREATED`, may include `leadId`) |
-| 200 | Duplicate / ambiguous duplicate acknowledged without disclosing existing CRM ids |
+| 201 | Lead created (`result=CREATED`, may include `leadId`) — also used for idempotent replay of a prior CREATED |
+| 200 | Duplicate / ambiguous duplicate acknowledged (`DUPLICATE` / `AMBIGUOUS_DUPLICATE`) |
 | 202 | Durable receipt queued for retry (`result=RECEIVED`) |
-| 400 | Invalid / consent denied / mapping failure |
+| 400 | Invalid / consent denied / missing external id / mapping failure |
 | 401 | Unauthorized API key |
 | 404 | No enabled Collegedunia integration for institution |
 | 413 | Payload too large |
@@ -111,7 +140,7 @@ Do not invent programme rows from partner traffic.
 
 ## CRM behaviour
 
-- Counsellor assignment: existing intake assignment engine (CREATED only)
+- Counsellor assignment: existing intake assignment engine (CREATED only). Unassigned is valid when institution assignment settings / programme rules yield no assignee.
 - Duplicate person: durable duplicate result + duplicate inbox path
 - Email / WhatsApp student acknowledgements: **not** enabled by this connector
 
