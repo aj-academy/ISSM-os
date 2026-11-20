@@ -2404,6 +2404,9 @@ export async function getDashboardPrimaryAnalytics(
     return q;
   };
 
+  // Executed in 2 coordinated waves to prevent PostgreSQL/PostgREST connection pool
+  // exhaustion and lock contention while preserving identical metric results.
+  // Wave 1: Core executive & pipeline KPIs + intelligence base (10 concurrent requests).
   const [
     { count: totalLeads },
     { count: newLeads },
@@ -2414,19 +2417,6 @@ export async function getDashboardPrimaryAnalytics(
     { count: confirmedAdmissions },
     { count: pendingEligibility },
     { count: upcomingInterviews },
-    { count: pendingHandovers },
-    { count: followUpsToday },
-    { count: overdueFollowUps },
-    { count: unassignedLeads },
-    { count: pendingOffers },
-    { count: recentConfirmations },
-    { count: eligible },
-    { count: interviewed },
-    { count: offersTotal },
-    { count: pendingDocuments },
-    { count: openTasks },
-    { count: tasksDueToday },
-    { count: callbacksDue },
     intelligenceBase,
   ] = await Promise.all([
     scopedLeads(),
@@ -2443,6 +2433,39 @@ export async function getDashboardPrimaryAnalytics(
     supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED"),
     supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
     supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["SCHEDULED", "IN_PROGRESS"]).gte("scheduled_at", todayStart).lte("scheduled_at", soon),
+    loadDashboardPrimaryIntelligence({
+      institutionId,
+      timeZone,
+      datePreset: parsedFilters.datePreset,
+      customFrom: parsedFilters.from ?? null,
+      customTo: parsedFilters.to ?? null,
+      scope: resolvedScope,
+      includeCommunicationHealth: true,
+      confirmationPending: 0,
+    }).catch((error: unknown) => {
+      logger.error("Admissions dashboard primary intelligence load failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
+  ]);
+
+  // Wave 2: Operational queue & activity counts (13 concurrent requests).
+  const [
+    { count: pendingHandovers },
+    { count: followUpsToday },
+    { count: overdueFollowUps },
+    { count: unassignedLeads },
+    { count: pendingOffers },
+    { count: recentConfirmations },
+    { count: eligible },
+    { count: interviewed },
+    { count: offersTotal },
+    { count: pendingDocuments },
+    { count: openTasks },
+    { count: tasksDueToday },
+    { count: callbacksDue },
+  ] = await Promise.all([
     supabase.from("admission_student_handovers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "NEEDS_RETRY", "NEEDS_REVIEW", "FAILED"]),
     scopedLeads().in("status", openLeadStatuses).gte("next_follow_up_at", todayStart).lte("next_follow_up_at", todayEnd),
     scopedLeads().in("status", openLeadStatuses).lt("next_follow_up_at", todayStart),
@@ -2463,21 +2486,6 @@ export async function getDashboardPrimaryAnalytics(
     scopedTasks(),
     scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd),
     scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd),
-    loadDashboardPrimaryIntelligence({
-      institutionId,
-      timeZone,
-      datePreset: parsedFilters.datePreset,
-      customFrom: parsedFilters.from ?? null,
-      customTo: parsedFilters.to ?? null,
-      scope: resolvedScope,
-      includeCommunicationHealth: true,
-      confirmationPending: 0,
-    }).catch((error: unknown) => {
-      logger.error("Admissions dashboard primary intelligence load failed", {
-        code: error instanceof Error ? error.name : "UNKNOWN",
-      });
-      return null;
-    }),
   ]);
 
   // pending_confirmation depends on Business Journey snapshots — omit until secondary loads.
