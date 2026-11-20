@@ -1,9 +1,12 @@
 import "server-only";
 
-import { websiteLeadRateBucketKey } from "@/lib/admissions/rate-limit-helpers";
+import {
+  collegeduniaLeadRateBucketKey,
+  websiteLeadRateBucketKey,
+} from "@/lib/admissions/rate-limit-helpers";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 
-export { websiteLeadRateBucketKey };
+export { collegeduniaLeadRateBucketKey, websiteLeadRateBucketKey };
 
 const DEFAULT_LIMIT = 60;
 const DEFAULT_WINDOW_SECONDS = 60;
