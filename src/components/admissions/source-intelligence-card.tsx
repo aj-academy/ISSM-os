@@ -167,7 +167,7 @@ export function SourceIntelligenceCard({
                 {closingOpen ? "Hide closing source" : "Manage Closing Source"}
               </Button>
               {closingOpen ? (
-                <form
+                <form data-issm-confirm="save"
                   className="mt-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
                   onSubmit={(event) => {
                     event.preventDefault();

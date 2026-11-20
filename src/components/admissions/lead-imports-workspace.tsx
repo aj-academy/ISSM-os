@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -146,6 +147,7 @@ export function AdmissionsLeadImportsWorkspace({
     },
     null,
   );
+  useActionResultToast(previewResult);
 
   const usedTargets = useMemo(() => {
     return new Set(
@@ -385,7 +387,7 @@ export function AdmissionsLeadImportsWorkspace({
 
           {/* STEP 3 — Validate & preview (creates batch + opens detail) */}
           {step >= 3 && headers.length > 0 ? (
-            <form ref={formRef} action={previewAction} className="space-y-4 border-t border-[var(--issm-line)] pt-4">
+            <form data-issm-confirm="save" ref={formRef} action={previewAction} className="space-y-4 border-t border-[var(--issm-line)] pt-4">
               <p className="m-0 text-sm text-[var(--issm-muted)]">
                 Preview validates the full batch, skips duplicates by default, and opens Confirm / Result on the
                 next screen. Duplicates are not overwritten.

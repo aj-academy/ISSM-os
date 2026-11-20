@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { createFaculty, setFacultyStatus, updateFaculty } from "@/server/services/faculty-management/faculty";
+import {
+  createFaculty,
+  setFacultyStatus,
+  updateFaculty,
+  updateOwnFacultyProfile,
+} from "@/server/services/faculty-management/faculty";
 
 export type PeopleActionResult =
   | { ok: true; message: string; id?: string }
@@ -39,4 +44,28 @@ export async function updateFacultyAction(formData: FormData) {
 
 export async function setFacultyStatusAction(formData: FormData) {
   return run("Faculty status updated.", () => setFacultyStatus(formObject(formData)));
+}
+
+export async function updateOwnFacultyProfileAction(formData: FormData) {
+  try {
+    await updateOwnFacultyProfile({
+      fullName: String(formData.get("fullName") ?? ""),
+      phone: String(formData.get("phone") ?? ""),
+      alternatePhone: String(formData.get("alternatePhone") ?? ""),
+      personalEmail: String(formData.get("personalEmail") ?? ""),
+      address: String(formData.get("address") ?? ""),
+      qualifications: String(formData.get("qualifications") ?? ""),
+      specialization: String(formData.get("specialization") ?? ""),
+    });
+    revalidatePath("/faculty/profile");
+    revalidatePath("/faculty");
+    return { ok: true as const, message: "Personal information saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return {
+      ok: false as const,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
+  }
 }

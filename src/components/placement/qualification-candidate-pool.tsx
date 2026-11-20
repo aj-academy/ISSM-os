@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Plus, Search, UserPlus, UserRound, Users } from "lucide-react";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
 import { PlacementStatusBadge } from "@/components/placement/placement-status-badge";
 import {
@@ -68,6 +69,7 @@ export function QualificationCandidatePool({
   const readOnly = status !== "DRAFT" && status !== "OPEN";
   const audience = (drive.application_audience === "OPEN" ? "OPEN" : "RESTRICTED") as PlacementApplicationAudience;
   const audienceLocked = status === "COMPLETED" || status === "CANCELLED";
+  const { ask, report } = useGuardedMutation();
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [draft, setDraft] = useState<QualificationFilter>(emptyQualificationFilter());
   const [applied, setApplied] = useState<QualificationFilter | null>(null);
@@ -219,6 +221,12 @@ export function QualificationCandidatePool({
     if (addingLock.current) return;
     const chosen = dataset.filter((student) => pickedIds.includes(student.studentId) && !addedIds.has(student.studentId));
     if (chosen.length === 0) return;
+    const accepted = await ask("UPDATE", {
+      title: "Add these candidates?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     addingLock.current = true;
     setAdding(true);
     setManualNotice(null);
@@ -244,8 +252,11 @@ export function QualificationCandidatePool({
     setSelecting(false);
     setDetailId(null);
     setManualOk(!blocked);
-    setManualNotice(
-      blocked ?? (added.length === 1 ? "1 student added" : `${added.length} students added`),
+    const notice = blocked ?? (added.length === 1 ? "1 student added" : `${added.length} students added`);
+    setManualNotice(notice);
+    report(
+      { ok: !blocked, message: notice },
+      { partial: Boolean(blocked) && added.length > 0, error: "Unable to add the selected students. Please try again." },
     );
   }
 
@@ -321,7 +332,7 @@ export function QualificationCandidatePool({
             Audience · {audience === "OPEN" ? "Open" : "Restricted"}
           </p>
           {audienceLocked ? null : (
-            <form action={audienceAction} className="mt-3">
+            <form data-issm-confirm="save" action={audienceAction} className="mt-3">
               <input type="hidden" name="id" value={driveId} />
               <input
                 type="hidden"

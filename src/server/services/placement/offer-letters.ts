@@ -11,6 +11,7 @@ import {
   validatePlacementOfferLetterUpload,
   PLACEMENT_OFFER_LETTER_BUCKET,
 } from "@/lib/placement/offer-letter";
+import { dataClassColumnMissing } from "@/lib/identity/data-class";
 import { assertCanManagePlacementOffer, assertCanPublishPlacementOffer } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -118,19 +119,42 @@ export async function attachPlacementOfferLetter(input: {
     throw new AppError("VALIDATION_ERROR", validation.message);
   }
 
-  // Load the offer to verify institution scope
+  // Load the offer under RLS first to verify institution and scope visibility.
   const supabase = await createAuthenticatedServerClient();
-  const { data: offer, error: offerError } = await supabase
+  type ScopedOfferRow = { id?: string; institution_id?: string; status?: string; scope_id?: string | null };
+  let offer: ScopedOfferRow | null = null;
+  let offerError: { code?: string; message?: string } | null = null;
+  const scopedOffer = await supabase
     .from("placement_offers")
-    .select("id, institution_id, status")
+    .select("id, institution_id, status, scope_id")
     .eq("id", input.offerId)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
+  const missingScopeColumn = Boolean(
+    scopedOffer.error &&
+      (scopedOffer.error.code === "42703" ||
+        scopedOffer.error.code === "PGRST204" ||
+        dataClassColumnMissing({ code: scopedOffer.error.code, message: `${scopedOffer.error.message ?? ""} scope_id` }))
+  );
+  if (missingScopeColumn) {
+    const legacyOffer = await supabase
+      .from("placement_offers")
+      .select("id, institution_id, status")
+      .eq("id", input.offerId)
+      .eq("institution_id", session.user.institution_id)
+      .maybeSingle();
+    offer = (legacyOffer.data as ScopedOfferRow | null) ?? null;
+    offerError = legacyOffer.error;
+  } else {
+    offer = (scopedOffer.data as ScopedOfferRow | null) ?? null;
+    offerError = scopedOffer.error;
+  }
   if (offerError) {
     logger.error("Offer letter attach: offer load failed", { code: offerError.code });
     throw new AppError("INTERNAL_ERROR");
   }
   if (!offer) throw new AppError("NOT_FOUND", "Offer was not found.");
+  const offerScopeId = typeof offer.scope_id === "string" ? offer.scope_id : null;
 
   const institutionId = String(session.user.institution_id);
   const sanitizedName = sanitizePlacementOfferLetterFileName(input.fileName);
@@ -201,6 +225,7 @@ export async function attachPlacementOfferLetter(input: {
       uploaded_by: session.user.id,
       uploaded_at: now,
       is_current: true,
+      ...(offerScopeId ? { scope_id: offerScopeId } : {}),
     } as Record<string, unknown>)
     .select("id")
     .single();

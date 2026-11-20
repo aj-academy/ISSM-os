@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -382,21 +383,25 @@ export function OffersWorkspace({
       createPlacementOfferAction(formData),
     null,
   );
+  useActionResultToast(createState);
   const [editState, editAction, editPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       updatePlacementOfferDraftAction(formData),
     null,
   );
+  useActionResultToast(editState);
   const [correctState, correctAction, correctPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       correctPlacementOfferAction(formData),
     null,
   );
+  useActionResultToast(correctState);
   const [transitionState, transitionAction, transitionPending] = useActionState(
     async (_prev: PlacementActionResult | null, formData: FormData) =>
       transitionPlacementOfferAction(formData),
     null,
   );
+  useActionResultToast(transitionState);
 
   const companyName = String(
     (drive.placement_companies as { company_name?: string } | null)?.company_name ??
@@ -789,7 +794,7 @@ export function OffersWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={createAction} className="space-y-4">
+          <form data-issm-confirm="save" action={createAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
               Eligible SELECTED student
@@ -844,7 +849,7 @@ export function OffersWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={editAction} className="space-y-4">
+          <form data-issm-confirm="save" action={editAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="offerId" value={modal.offer.id} />
             <OfferTermsFields offer={modal.offer} />
@@ -867,7 +872,7 @@ export function OffersWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={transitionAction} className="space-y-4">
+          <form data-issm-confirm="save" action={transitionAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="id" value={modal.offer.id} />
             <input type="hidden" name="expectedStatus" value="READY_TO_PUBLISH" />
@@ -915,7 +920,7 @@ export function OffersWorkspace({
           size="lg"
           onClose={() => setModal(null)}
         >
-          <form action={correctAction} className="space-y-4">
+          <form data-issm-confirm="save" action={correctAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="offerId" value={modal.offer.id} />
             <OfferTermsFields offer={modal.offer} />
@@ -942,7 +947,7 @@ export function OffersWorkspace({
           size="md"
           onClose={() => setModal(null)}
         >
-          <form action={transitionAction} className="space-y-4">
+          <form data-issm-confirm="save" action={transitionAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <input type="hidden" name="id" value={modal.offer.id} />
             <input type="hidden" name="expectedStatus" value={modal.offer.status} />

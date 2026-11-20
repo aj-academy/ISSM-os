@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import {
   useActionState,
@@ -209,6 +210,7 @@ export function PlacementActionDialog({
     async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
     null,
   );
+  useActionResultToast(result);
 
   useEffect(() => {
     if (result?.ok) {
@@ -218,7 +220,7 @@ export function PlacementActionDialog({
 
   return (
     <PlacementModal title={title} description={message} size={size} onClose={onClose}>
-      <form action={formAction} className="space-y-4">
+      <form data-issm-confirm="save" action={formAction} className="space-y-4">
         {Object.entries(fields).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
         ))}

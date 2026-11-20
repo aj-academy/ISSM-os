@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,7 @@ export function AwardingUniversitiesSetupPanel({
     },
     null,
   );
+  useActionResultToast(result);
 
   return (
     <AdmissionsSectionCard
@@ -33,7 +35,7 @@ export function AwardingUniversitiesSetupPanel({
       description="Universities that can award the programme."
     >
       <div className="space-y-4">
-        <form action={action} className="grid gap-3 md:grid-cols-2">
+        <form data-issm-confirm="save" action={action} className="grid gap-3 md:grid-cols-2">
           <input type="hidden" name="institutionId" value={institutionId} />
           <input type="hidden" name="status" value="ACTIVE" />
           <label className="text-xs font-semibold uppercase">
@@ -92,7 +94,7 @@ export function AwardingUniversitiesSetupPanel({
                 <p className="m-0 text-xs font-semibold uppercase text-[var(--issm-muted)]">
                   {row.status}
                 </p>
-                <form action={action} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <form data-issm-confirm="save" action={action} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={row.id} />
                   <input type="hidden" name="status" value={row.status} />
@@ -131,7 +133,7 @@ export function AwardingUniversitiesSetupPanel({
                     </Button>
                   </div>
                 </form>
-                <form action={action}>
+                <form data-issm-confirm="save" action={action}>
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="id" value={row.id} />
                   <input type="hidden" name="code" value={row.code} />

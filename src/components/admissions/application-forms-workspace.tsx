@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -49,6 +50,7 @@ export function AdmissionsApplicationFormsWorkspace({
     },
     null,
   );
+  useActionResultToast(createResult);
 
   return (
     <div className="space-y-4">
@@ -86,7 +88,7 @@ export function AdmissionsApplicationFormsWorkspace({
 
       {showCreate && canManage ? (
         <AdmissionsSectionCard title="Create form" description="Starts as DRAFT with an editable version.">
-          <form action={createAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={createAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <AdmissionsField id="code" label="Code" required>
               <Input id="code" name="code" required placeholder="UG-APP-2026" />

@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
@@ -45,6 +46,7 @@ export function AdmissionsMetTestsWorkspace({
     },
     null,
   );
+  useActionResultToast(createResult);
 
   return (
     <div className="space-y-4">
@@ -85,7 +87,7 @@ export function AdmissionsMetTestsWorkspace({
 
       {showCreate && canManage ? (
         <AdmissionsSectionCard title="Create MET test">
-          <form action={createAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={createAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <AdmissionsField id="title" label="Title" required>
               <Input id="title" name="title" required />

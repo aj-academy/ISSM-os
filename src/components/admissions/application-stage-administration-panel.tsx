@@ -106,7 +106,7 @@ export function ApplicationStageAdministrationPanel({
           )}
         </div>
 
-        <form action={onSubmit} className="space-y-2">
+        <form data-issm-confirm="save" action={onSubmit} className="space-y-2">
           <label htmlFor="stage-exception-target" className="text-xs font-semibold uppercase">
             Target destination
           </label>

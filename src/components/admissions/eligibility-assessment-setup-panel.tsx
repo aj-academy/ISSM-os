@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
@@ -44,6 +46,7 @@ export function EligibilityAssessmentSetupPanel({
   institutionId: string;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const activeAssessments = assessmentDefinitions.filter((row) => row.status === "ACTIVE");
 
   const [ruleResult, ruleAction, rulePending] = useActionState(
@@ -54,6 +57,7 @@ export function EligibilityAssessmentSetupPanel({
     },
     null,
   );
+  useActionResultToast(ruleResult);
 
   const [assessmentResult, assessmentAction, assessmentPending] = useActionState(
     async (_prev: AdmissionsPhase5ActionResult | null, formData: FormData) => {
@@ -63,6 +67,7 @@ export function EligibilityAssessmentSetupPanel({
     },
     null,
   );
+  useActionResultToast(assessmentResult);
 
   const [mapResult, mapAction, mapPending] = useActionState(
     async (_prev: AdmissionsPhase5ActionResult | null, formData: FormData) => {
@@ -72,6 +77,7 @@ export function EligibilityAssessmentSetupPanel({
     },
     null,
   );
+  useActionResultToast(mapResult);
 
   return (
     <div className="space-y-6">
@@ -98,7 +104,7 @@ export function EligibilityAssessmentSetupPanel({
           </label>
 
           {selectedOfferingId ? (
-            <form action={ruleAction} className="grid gap-3 md:grid-cols-2">
+            <form data-issm-confirm="save" action={ruleAction} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input
                 type="hidden"
@@ -171,9 +177,9 @@ export function EligibilityAssessmentSetupPanel({
                     {rule.is_mandatory ? "Mandatory" : "Optional"} · {rule.status}
                   </p>
                 </div>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setEligibilityRuleStatusAction(formData);
+                    report(await setEligibilityRuleStatusAction(formData));
                     router.refresh();
                   }}
                 >
@@ -199,7 +205,7 @@ export function EligibilityAssessmentSetupPanel({
 
       <AdmissionsSectionCard title="Assessment definitions" description="Institution catalogue for MET and related assessments.">
           <div className="space-y-4">
-          <form action={assessmentAction} className="grid gap-3 md:grid-cols-2">
+          <form data-issm-confirm="save" action={assessmentAction} className="grid gap-3 md:grid-cols-2">
             <input type="hidden" name="institutionId" value={institutionId} />
             <label className="text-xs font-semibold uppercase">
               Code
@@ -260,9 +266,9 @@ export function EligibilityAssessmentSetupPanel({
                     {row.maximum_marks} · pass {row.pass_marks} · {row.status}
                   </p>
                 </div>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setAssessmentDefinitionStatusAction(formData);
+                    report(await setAssessmentDefinitionStatusAction(formData));
                     router.refresh();
                   }}
                 >
@@ -286,7 +292,7 @@ export function EligibilityAssessmentSetupPanel({
       <AdmissionsSectionCard title="Programme assessment mapping" description="Attach assessments to the selected offering.">
           <div className="space-y-4">
           {selectedOfferingId ? (
-            <form action={mapAction} className="grid gap-3 md:grid-cols-2">
+            <form data-issm-confirm="save" action={mapAction} className="grid gap-3 md:grid-cols-2">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input
                 type="hidden"
@@ -364,9 +370,9 @@ export function EligibilityAssessmentSetupPanel({
                     {row.requirement_level} · max attempts {row.maximum_attempts} · {row.status}
                   </p>
                 </div>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await setProgramAssessmentStatusAction(formData);
+                    report(await setProgramAssessmentStatusAction(formData));
                     router.refresh();
                   }}
                 >

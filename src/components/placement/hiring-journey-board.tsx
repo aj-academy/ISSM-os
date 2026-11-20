@@ -117,7 +117,7 @@ export function HiringJourneyBoard({
               <div className="flex flex-wrap items-center gap-2">
                 {"stage" in step && step.stage.status === "DRAFT" ? (
                   <>
-                    <form
+                    <form data-issm-confirm="save"
                       action={async (formData) => {
                         await movePlacementSelectionStageAction(formData);
                       }}
@@ -129,7 +129,7 @@ export function HiringJourneyBoard({
                         Move up
                       </Button>
                     </form>
-                    <form
+                    <form data-issm-confirm="save"
                       action={async (formData) => {
                         await movePlacementSelectionStageAction(formData);
                       }}

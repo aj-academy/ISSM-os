@@ -198,7 +198,7 @@ export function AttendanceReportsWorkspace({
       </div>
 
       {activeTab !== "ops" ? (
-        <form
+        <form data-issm-confirm="save"
           onSubmit={applyFilters}
           className="flex flex-wrap items-end gap-2 rounded-md border border-[var(--issm-line)] bg-white p-2"
         >

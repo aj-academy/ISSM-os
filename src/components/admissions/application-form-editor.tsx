@@ -1,6 +1,8 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
-import { useActionState, useCallback, useEffect, useMemo, useState } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -103,6 +105,8 @@ export function AdmissionsApplicationFormEditor({
   canManage: boolean;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
+  const saveLock = useRef(false);
   const initialQuestions =
     form.draftQuestions.length > 0 ? form.draftQuestions : [blankQuestion(0)];
   const [questions, setQuestions] = useState<AdmissionFormQuestion[]>(initialQuestions);
@@ -157,7 +161,7 @@ export function AdmissionsApplicationFormEditor({
     [router],
   );
 
-  const [, saveQuestionsAction, savePending] = useActionState(
+  const [saveQuestionsResult, saveQuestionsAction, savePending] = useActionState(
     async (_prev: AdmissionsFormActionResult | null, formData: FormData) => {
       formData.set("questionsJson", JSON.stringify(questions));
       const result = await run(saveFormQuestionsAction, formData);
@@ -166,6 +170,7 @@ export function AdmissionsApplicationFormEditor({
     },
     null,
   );
+  useActionResultToast(saveQuestionsResult);
 
   async function saveDetails() {
     const formData = new FormData();
@@ -177,6 +182,7 @@ export function AdmissionsApplicationFormEditor({
     formData.set("description", description);
     const result = await run(updateFormDraftAction, formData);
     if (result.ok) setDetailsDirty(false);
+    report(result);
     return result;
   }
 
@@ -192,9 +198,32 @@ export function AdmissionsApplicationFormEditor({
       formData.set("questionsJson", JSON.stringify(questions));
       const result = await run(saveFormQuestionsAction, formData);
       if (result.ok) setSavedFingerprint(questionsFingerprint(questions));
+      report(result);
       return result;
     }
     return { ok: true as const, message: "Nothing to save." };
+  }
+
+  async function runLockedSave<T>(work: () => Promise<T>): Promise<T | undefined> {
+    if (saveLock.current) return undefined;
+    saveLock.current = true;
+    try {
+      return await work();
+    } finally {
+      saveLock.current = false;
+    }
+  }
+
+  async function runConfirmedSave(work: () => Promise<unknown>) {
+    if (saveLock.current) return;
+    saveLock.current = true;
+    try {
+      const accepted = await ask("SAVE");
+      if (!accepted) return;
+      await work();
+    } finally {
+      saveLock.current = false;
+    }
   }
 
   function requestExit() {
@@ -310,15 +339,15 @@ export function AdmissionsApplicationFormEditor({
                   variant="outline"
                   disabled={savePending || (!detailsDirty && !questionsDirty)}
                   onClick={() => {
-                    void saveAll();
+                    void runConfirmedSave(saveAll);
                   }}
                 >
                   {savePending ? "Saving…" : "Save Draft"}
                 </Button>
                 {form.status === "PUBLISHED" ? (
-                  <form
+                  <form data-issm-confirm="save"
                     action={async (formData) => {
-                      await run(unpublishFormAction, formData);
+                      report(await run(unpublishFormAction, formData));
                     }}
                   >
                     <input type="hidden" name="institutionId" value={institutionId} />
@@ -328,9 +357,9 @@ export function AdmissionsApplicationFormEditor({
                     </Button>
                   </form>
                 ) : (
-                  <form
+                  <form data-issm-confirm="save"
                     action={async (formData) => {
-                      await run(publishFormAction, formData);
+                      report(await run(publishFormAction, formData));
                     }}
                   >
                     <input type="hidden" name="institutionId" value={institutionId} />
@@ -340,9 +369,10 @@ export function AdmissionsApplicationFormEditor({
                     </Button>
                   </form>
                 )}
-                <form
+                <form data-issm-confirm="save"
                   action={async (formData) => {
                     const result = await run(duplicateFormAction, formData);
+                    report(result);
                     if (result.ok && result.id) {
                       router.push(`/admissions/applications/forms/${result.id}`);
                     }
@@ -356,9 +386,9 @@ export function AdmissionsApplicationFormEditor({
                     Duplicate
                   </Button>
                 </form>
-                <form
+                <form data-issm-confirm="delete"
                   action={async (formData) => {
-                    await run(archiveFormAction, formData);
+                    report(await run(archiveFormAction, formData));
                   }}
                 >
                   <input type="hidden" name="institutionId" value={institutionId} />
@@ -444,7 +474,7 @@ export function AdmissionsApplicationFormEditor({
                     }}
                   />
                 </AdmissionsField>
-                <Button type="button" size="sm" onClick={() => void saveDetails()} disabled={!detailsDirty}>
+                <Button type="button" size="sm" onClick={() => void runConfirmedSave(saveDetails)} disabled={!detailsDirty}>
                   Save details
                 </Button>
               </div>
@@ -466,9 +496,10 @@ export function AdmissionsApplicationFormEditor({
               </div>
               {canManage ? (
                 <div className="flex flex-wrap gap-2">
-                  <form
+                  <form data-issm-confirm="save"
                     action={async (formData) => {
                       const result = await run(ensurePublicLinkAction, formData);
+                      report(result);
                       if (result.ok && result.slug) {
                         setMessage(`Public link ready: /forms/${result.slug}`);
                       }
@@ -559,7 +590,7 @@ export function AdmissionsApplicationFormEditor({
           description="Draft schema only. Published submissions keep the published version."
           actions={
             canManage ? (
-              <form action={saveQuestionsAction}>
+              <form data-issm-confirm="save" action={saveQuestionsAction}>
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="formId" value={form.id} />
                 <Button type="submit" size="sm" disabled={savePending || !questionsDirty}>
@@ -610,6 +641,7 @@ export function AdmissionsApplicationFormEditor({
                         size="sm"
                         variant="outline"
                         onClick={() => setEditIndex(index)}
+                        data-issm-click="off"
                         aria-label={`Edit question ${index + 1}`}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden />
@@ -699,8 +731,8 @@ export function AdmissionsApplicationFormEditor({
               type="button"
               onClick={() => {
                 void (async () => {
-                  const result = await saveAll();
-                  if (result.ok) {
+                  const result = await runLockedSave(saveAll);
+                  if (result?.ok) {
                     setExitOpen(false);
                     router.push(FORMS_LIST_HREF);
                   }

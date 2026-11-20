@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -50,6 +51,7 @@ export function ApplicationFeePanel({
     },
     null,
   );
+  useActionResultToast(result);
 
   return (
     <AdmissionsSectionCard
@@ -77,7 +79,7 @@ export function ApplicationFeePanel({
       )}
 
       {canManage && selectionSelected && !completed ? (
-        <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <form data-issm-confirm="save" action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <input type="hidden" name="applicationId" value={applicationId} />
           <input type="hidden" name="institutionId" value={institutionId} />
           <h3 className="text-sm font-semibold text-[var(--issm-ink)] sm:col-span-2">Discussion notes</h3>

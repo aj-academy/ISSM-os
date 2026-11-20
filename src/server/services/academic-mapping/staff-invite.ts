@@ -7,6 +7,7 @@ import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { isUserDataClassVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
 import { assignCoordinatorScope } from "@/server/services/academic-mapping/scopes";
 import {
   provisionAuthUser,
@@ -286,6 +287,13 @@ export async function inviteAcademicsStaff(input: {
 
   const existing = await findUserByEmail(institutionId, email);
   if (existing) {
+    const scopeCtx = await loadActorScopeContext(session.user.id);
+    if (!(await isUserDataClassVisibleToActor(scopeCtx, existing.id, undefined, session.user.id))) {
+      throw new AppError(
+        "FORBIDDEN",
+        "This email belongs to a protected account outside your data scope and cannot be invited here.",
+      );
+    }
     await assertCanInheritCampus(existing.id, actorCampusId);
   }
   let userId: string;

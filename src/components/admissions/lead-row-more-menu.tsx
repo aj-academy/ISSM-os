@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { deleteLeadAction } from "@/server/actions/admissions-leads";
 import {
   ADMISSION_LEAD_ARCHIVE_REASON_LABELS,
@@ -41,6 +42,7 @@ export function LeadRowMoreMenu({
   const [reason, setReason] = useState<AdmissionLeadArchiveReason | "">("");
   const [reasonNotes, setReasonNotes] = useState("");
   const [pending, startTransition] = useTransition();
+  const { report } = useGuardedMutation();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -112,8 +114,10 @@ export function LeadRowMoreMenu({
       const result = await deleteLeadAction(formData);
       if (!result.ok) {
         setError(result.message);
+        report({ ok: false, message: result.message });
         return;
       }
+      report({ ok: true, message: "Lead archived." });
       setArchiveOpen(false);
       router.refresh();
     });

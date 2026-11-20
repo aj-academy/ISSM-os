@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import {
   useActionState,
@@ -481,6 +482,7 @@ function DriveFormModal({
     async (_prev: PlacementActionResult | null, formData: FormData) => action(formData),
     null,
   );
+  useActionResultToast(result);
 
   useEffect(() => {
     if (result?.ok) {
@@ -495,7 +497,7 @@ function DriveFormModal({
       contained={mode !== "schedule"}
       onClose={onClose}
     >
-      <form
+      <form data-issm-confirm="update"
         action={formAction}
         className={mode === "schedule" ? "space-y-4" : "flex min-h-0 flex-1 flex-col gap-4"}
       >

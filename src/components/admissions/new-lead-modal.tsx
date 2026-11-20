@@ -123,7 +123,7 @@ export function NewLeadModal({
         }
       >
         <div className="space-y-5">
-          <form
+          <form data-issm-confirm="save"
             className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             onSubmit={(event) => {
               event.preventDefault();
@@ -192,7 +192,7 @@ export function NewLeadModal({
             </div>
           ) : null}
 
-          <form id="new-lead-form" action={createAction} className="space-y-4">
+          <form data-issm-confirm="save" id="new-lead-form" action={createAction} className="space-y-4">
             <input type="hidden" name="institutionId" value={institutionId} />
             <div className="grid gap-3 sm:grid-cols-2">
               <AdmissionsField id="firstName" label="Lead name (first)" required>

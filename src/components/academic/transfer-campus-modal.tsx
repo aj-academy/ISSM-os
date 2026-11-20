@@ -130,7 +130,7 @@ export function TransferCampusModal({
         </Button>
       }
     >
-      <form id="transfer-campus-form" onSubmit={submit} className="space-y-4">
+      <form data-issm-confirm="save" id="transfer-campus-form" onSubmit={submit} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <article className="rounded-md border border-[var(--issm-line)] bg-white p-3">
             <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--issm-muted)]">

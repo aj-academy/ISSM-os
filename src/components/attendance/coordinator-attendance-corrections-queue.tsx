@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import {
   approveAttendanceCorrectionAction,
@@ -20,6 +21,7 @@ type Props = {
 
 export function CoordinatorAttendanceCorrectionsQueue({ rows }: Props) {
   const router = useRouter();
+  const toast = useAcademicToast();
   const [active, setActive] = useState<AttendanceCorrectionListItem | null>(null);
   const [mode, setMode] = useState<"approve" | "reject" | null>(null);
   const [comment, setComment] = useState("");
@@ -56,9 +58,17 @@ export function CoordinatorAttendanceCorrectionsQueue({ rows }: Props) {
               reviewComment: comment.trim() || null,
             });
       if (!result.ok) {
-        setError(result.message);
+        const message = academicFeedbackMessage(
+          result.message,
+          mode === "approve"
+            ? "Unable to approve this correction. Please try again."
+            : "Unable to reject this correction. Please try again.",
+        );
+        setError(message);
+        toast.error(message);
         return;
       }
+      toast.success(mode === "approve" ? "Attendance correction approved." : "Attendance correction rejected.");
       close();
       router.refresh();
     });

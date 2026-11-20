@@ -1,6 +1,9 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useAcademicToast } from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { planMutationToast } from "@/lib/feedback/mutation-toast";
 import type { HrEmployeeListItem, HrSchemaStatus } from "@/server/services/hr/employees";
 import type { EsslProviderConfig } from "@/lib/hr/essl-provider";
 import type { HrAttendanceImportPreview, HrAttendanceImportSummary } from "@/lib/hr/attendance-import";
@@ -83,6 +86,8 @@ export function SuperAdminHrWorkspace({
   const [importNote, setImportNote] = useState<string | null>(null);
   const [previewSchemaStatus, setPreviewSchemaStatus] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
 
   const [attQ, setAttQ] = useState("");
   const [attDepartment, setAttDepartment] = useState("ALL");
@@ -115,7 +120,6 @@ export function SuperAdminHrWorkspace({
   const [campusOptions, setCampusOptions] = useState<{ id: string; name: string }[]>([]);
   const [mapLabel, setMapLabel] = useState("");
   const [mapCampusId, setMapCampusId] = useState("");
-  const [mapConfirm, setMapConfirm] = useState(false);
 
   const filteredDailyRows = useMemo(() => {
     if (!dailyPreview) return [];
@@ -255,19 +259,34 @@ export function SuperAdminHrWorkspace({
     });
   }
 
-  function onApproveCompanyMap() {
-    if (!mapLabel || !mapCampusId || !mapConfirm) {
-      setImportNote("Select company label, campus, and confirm before saving the mapping.");
+  async function onApproveCompanyMap() {
+    if (!mapLabel || !mapCampusId) {
+      setImportNote("Select a company label and campus before saving the mapping.");
       return;
     }
+    const accepted = await confirm({ action: "SAVE" });
+    if (!accepted) return;
     startTransition(async () => {
-      const result = await approveHrVendorCompanyMapAction({
-        vendorCompanyLabel: mapLabel,
-        campusId: mapCampusId,
-        confirm: true,
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await approveHrVendorCompanyMapAction({
+          vendorCompanyLabel: mapLabel,
+          campusId: mapCampusId,
+          confirm: true,
+        });
+      } catch {
+        result = null;
+      }
+      const notice = planMutationToast(result, {
+        success: "Changes saved successfully.",
+        error: "Unable to save changes. Please try again.",
       });
-      setImportNote(result.message);
-      setMapConfirm(false);
+      toast[notice.tone](notice.message);
+      if (!result) {
+        setImportNote(notice.message);
+        return;
+      }
+      setImportNote(result.message ?? notice.message);
       if (result.ok) {
         refreshCompanyMaps();
         if (pendingCsvText) {
@@ -286,15 +305,32 @@ export function SuperAdminHrWorkspace({
     });
   }
 
-  function onConfirmImport() {
+  async function onConfirmImport() {
     if (!pendingCsvText || !canCommit) return;
+    const accepted = await confirm({ action: "SAVE" });
+    if (!accepted) return;
     startTransition(async () => {
-      const result = await commitHrAttendanceCsvAction({
-        csvText: pendingCsvText,
-        filename: pendingFilename,
-        confirm: true,
+      let result: Awaited<ReturnType<typeof commitHrAttendanceCsvAction>> | null = null;
+      try {
+        result = await commitHrAttendanceCsvAction({
+          csvText: pendingCsvText,
+          filename: pendingFilename,
+          confirm: true,
+        });
+      } catch {
+        result = null;
+      }
+      const notice = planMutationToast(result, {
+        success: "Changes saved successfully.",
+        error: "Unable to save changes. Please try again.",
+        partial: Boolean(result && !result.ok && result.schemaStatus === "SCHEMA_NOT_APPLIED"),
       });
-      setImportNote(result.message);
+      toast[notice.tone](notice.message);
+      if (!result) {
+        setImportNote(notice.message);
+        return;
+      }
+      setImportNote(result.message ?? notice.message);
       if (!result.ok && result.schemaStatus === "SCHEMA_NOT_APPLIED") {
         setPreviewSchemaStatus("SCHEMA_NOT_APPLIED");
         return;
@@ -586,18 +622,10 @@ export function SuperAdminHrWorkspace({
                     ))}
                   </select>
                 </label>
-                <label className="flex items-center gap-2 pb-2">
-                  <input
-                    type="checkbox"
-                    checked={mapConfirm}
-                    onChange={(event) => setMapConfirm(event.target.checked)}
-                  />
-                  Confirm mapping
-                </label>
                 <button
                   type="button"
                   className="h-9 rounded border border-[var(--issm-line)] bg-[var(--issm-ink)] px-3 text-white disabled:bg-slate-100 disabled:text-slate-500"
-                  disabled={!mapLabel || !mapCampusId || !mapConfirm || pending}
+                  disabled={!mapLabel || !mapCampusId || pending}
                   onClick={onApproveCompanyMap}
                 >
                   Save approved map

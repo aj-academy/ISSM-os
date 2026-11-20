@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -37,6 +39,7 @@ export function ApplicationEligibilityPanel({
   identityLabel?: string;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -76,6 +79,7 @@ export function ApplicationEligibilityPanel({
       refreshOnOk(startEligibilityReviewAction, formData, "start"),
     null,
   );
+  useActionResultToast(startResult);
 
   const satisfied = detail.results.filter((row) => row.result_status === "SATISFIED").length;
   const mandatory = detail.results.filter((row) => row.is_mandatory !== false).length;
@@ -108,7 +112,7 @@ export function ApplicationEligibilityPanel({
           </p>
         </div>
         {!review && canReview ? (
-          <form action={startAction}>
+          <form data-issm-confirm="save" action={startAction}>
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <Button type="submit" disabled={saving}>
@@ -156,13 +160,15 @@ export function ApplicationEligibilityPanel({
                     {result.is_mandatory === false ? " · Optional" : " · Mandatory"}
                   </p>
                   {canReview && review.status === "IN_REVIEW" ? (
-                    <form
+                    <form data-issm-confirm="save"
                       className="mt-2 flex flex-wrap items-end gap-2"
                       action={async (formData) => {
-                        await refreshOnOk(
-                          updateEligibilityRuleResultAction,
-                          formData,
-                          `rule:${result.id}`,
+                        report(
+                          await refreshOnOk(
+                            updateEligibilityRuleResultAction,
+                            formData,
+                            `rule:${result.id}`,
+                          ),
                         );
                       }}
                     >
@@ -212,14 +218,16 @@ export function ApplicationEligibilityPanel({
                 <p className="text-sm font-semibold">Finalize decision</p>
                 {(["ELIGIBLE", "CONDITIONALLY_ELIGIBLE", "NOT_ELIGIBLE", "PENDING_INFORMATION"] as const).map(
                   (status) => (
-                    <form
+                    <form data-issm-confirm="save"
                       key={status}
                       className="space-y-2"
                       action={async (formData) => {
-                        await refreshOnOk(
-                          finalizeEligibilityReviewAction,
-                          formData,
-                          `finalize:${status}`,
+                        report(
+                          await refreshOnOk(
+                            finalizeEligibilityReviewAction,
+                            formData,
+                            `finalize:${status}`,
+                          ),
                         );
                       }}
                     >
@@ -267,9 +275,11 @@ export function ApplicationEligibilityPanel({
             {canReview &&
             review.status !== "IN_REVIEW" &&
             review.status !== "PENDING" ? (
-              <form
+              <form data-issm-confirm="save"
                 action={async (formData) => {
-                  await refreshOnOk(reopenEligibilityReviewAction, formData, "reopen");
+                  report(
+                    await refreshOnOk(reopenEligibilityReviewAction, formData, "reopen"),
+                  );
                 }}
               >
                 <input type="hidden" name="institutionId" value={institutionId} />

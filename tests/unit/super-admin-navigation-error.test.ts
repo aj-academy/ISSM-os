@@ -139,8 +139,9 @@ describe("Super Admin navigation and error resilience", () => {
         href !== "/super-admin/dashboard";
     });
     expect(orphan).toEqual([]);
-    expect(destinations).toHaveLength(Object.keys(sidebarRoutes).length);
+    expect(destinations).toHaveLength(Object.keys(sidebarRoutes).length + 1);
     expect(Object.keys(sidebarRoutes)).toContain("/super-admin/hr");
+    expect(globalSuperAdminNavLinks.some((link) => link.href === "/super-admin/student-login-links")).toBe(true);
   });
 
   it("sends unauthenticated callers to login and other callers to unauthorized", () => {

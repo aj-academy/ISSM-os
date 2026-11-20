@@ -165,7 +165,7 @@ export function TimetableCreateForm({
   }
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form data-issm-confirm="save" action={formAction} className="space-y-4">
       <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
         <p className="text-[13px] font-semibold text-[var(--issm-ink)]">
           {compactContext ? "Assign class" : "Add class"}
@@ -486,7 +486,7 @@ export function TimetableEditForm({
   }
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form data-issm-confirm="save" action={formAction} className="space-y-4">
       <input type="hidden" name="id" value={entry.id} />
       <input type="hidden" name="expectedVersion" value={String(entry.version)} />
       <input type="hidden" name="scheduleType" value={entry.schedule_type} />

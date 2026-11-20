@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
@@ -35,9 +36,17 @@ export function ApplicationR1ProgressionPanel({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const { ask, report } = useGuardedMutation();
   const ui = r1ProgressionUi({ evaluation, canCompleteR1, canWaiveR1 });
 
   const onComplete = () => {
+    if (pending) return;
+    void (async () => {
+    const accepted = await ask("UPDATE", {
+      title: "Move this application to round 2?",
+      message: "Are you sure you want to update this information?",
+    });
+    if (!accepted) return;
     const formData = new FormData();
     formData.set("applicationId", applicationId);
     formData.set("institutionId", institutionId);
@@ -47,11 +56,14 @@ export function ApplicationR1ProgressionPanel({
       const result = await completeR1AndMoveToR2Action(formData);
       if (result.ok) {
         setMessage(result.message);
+        report(result, { success: "Application moved to round 2." });
         router.refresh();
       } else {
         setError(result.message);
+        report({ ok: false, message: result.message });
       }
     });
+    })();
   };
 
   const onWaive = (formData: FormData) => {
@@ -70,9 +82,11 @@ export function ApplicationR1ProgressionPanel({
       const result = await markR1NotRequiredAction(formData);
       if (result.ok) {
         setMessage(result.message);
+        report(result);
         router.refresh();
       } else {
         setError(result.fieldErrors?.reason ?? result.message);
+        report({ ok: false, message: result.fieldErrors?.reason ?? result.message });
       }
     });
   };
@@ -141,7 +155,7 @@ export function ApplicationR1ProgressionPanel({
           </Button>
         ) : null}
         {ui.showWaive ? (
-          <form action={onWaive} className="space-y-2">
+          <form data-issm-confirm="save" action={onWaive} className="space-y-2">
             <label htmlFor="r1-waiver-reason" className="text-xs font-semibold uppercase">
               Reason R1 is not required
             </label>

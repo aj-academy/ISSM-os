@@ -63,7 +63,7 @@ describe("application sign-out scope", () => {
   it("global revocation is a confirmed action, not the Sign out button", () => {
     expect(allDevices).toContain('signOut({ scope: "global" })');
     expect(button).toContain("signOutAllDevicesAction");
-    expect(button).toContain("window.confirm");
+    expect(button).toContain("useIssmConfirm");
     expect(button).toContain("Sign out all devices");
     expect(button).toContain('await logoutAction({ scope: "local" })');
     expect(button).not.toContain("onClick={signOutAllDevicesAction}");

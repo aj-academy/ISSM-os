@@ -31,15 +31,24 @@ export type ResolvePostLoginLandingInput = {
  * Server-side post-login landing resolver.
  * Uses live grants only; never trusts browser-submitted roles.
  */
+export async function resolveUserLandingDestinations(session: SessionUser): Promise<{
+  isGlobalSuperAdmin: boolean;
+  authorizedModules: OsModule[];
+  destinations: LandingDestination[];
+}> {
+  const isGlobalSuperAdmin = isGlobalSuperAdminRole(session.roles);
+  const authorizedModules = isGlobalSuperAdmin
+    ? [...OS_MODULES]
+    : await listAuthorizedModules(session.user.id);
+  const destinations = await resolveDestinations(session, authorizedModules);
+  return { isGlobalSuperAdmin, authorizedModules, destinations };
+}
+
 export async function resolvePostLoginLanding(
   input: ResolvePostLoginLandingInput,
 ): Promise<PostLoginLandingDecision> {
-  const isGsa = isGlobalSuperAdminRole(input.session.roles);
-  const authorizedModules = isGsa
-    ? [...OS_MODULES]
-    : await listAuthorizedModules(input.session.user.id);
-
-  const destinations = await resolveDestinations(input.session, authorizedModules);
+  const { isGlobalSuperAdmin: isGsa, authorizedModules, destinations } =
+    await resolveUserLandingDestinations(input.session);
   const nextPath = safeReturnPath(String(input.nextRaw || "")) || null;
 
   return decidePostLoginLanding({

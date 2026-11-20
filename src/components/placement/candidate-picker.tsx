@@ -97,7 +97,7 @@ export function CandidatePicker({
         </Button>
       </form>
       {hits.length > 0 ? (
-        <form className="space-y-3" onSubmit={onAdd}>
+        <form data-issm-confirm="save" className="space-y-3" onSubmit={onAdd}>
           <input type="hidden" name="driveId" value={driveId} />
           <ul className="divide-y divide-[var(--issm-line)] rounded-md border border-[var(--issm-line)]">
             {hits.map((hit) => (
