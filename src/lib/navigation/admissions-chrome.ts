@@ -157,6 +157,13 @@ const ROUTE_CHROME: Array<{
       sidebarCurrent: "automation",
     },
   },
+  {
+    match: /^\/admissions\/email-center(\/|$)/,
+    chrome: {
+      pageTitle: "Email Center",
+      sidebarCurrent: "email-center",
+    },
+  },
 ];
 
 export function deriveAdmissionsChrome(pathname: string): AdmissionsChromeState {

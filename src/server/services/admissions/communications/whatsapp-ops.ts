@@ -477,15 +477,17 @@ async function evaluateWhatsAppOpsAlerts(input: {
     .order("last_seen_at", { ascending: false })
     .limit(30);
   if (!listError && persisted && persisted.length > 0) {
-    return persisted.map((row) => ({
-      alertKey: String(row.alert_key),
-      severity: row.severity as WhatsAppOpsAlertView["severity"],
-      title: String(row.title),
-      summary: String(row.summary),
-      metricValue: (row.metric_value as number | null) ?? null,
-      persistent: true,
-      acknowledgedAt: (row.acknowledged_at as string | null) ?? null,
-    }));
+    return persisted
+      .filter((row) => !String(row.alert_key ?? "").startsWith("STAFF_EMAIL:"))
+      .map((row) => ({
+        alertKey: String(row.alert_key),
+        severity: row.severity as WhatsAppOpsAlertView["severity"],
+        title: String(row.title),
+        summary: String(row.summary),
+        metricValue: (row.metric_value as number | null) ?? null,
+        persistent: true,
+        acknowledgedAt: (row.acknowledged_at as string | null) ?? null,
+      }));
   }
 
   void input.actorUserId;

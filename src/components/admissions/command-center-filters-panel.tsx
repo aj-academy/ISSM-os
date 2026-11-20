@@ -14,6 +14,7 @@ import {
   commandCenterFilterCount,
   commandCenterFiltersHref,
   EMPTY_COMMAND_CENTER_FILTERS,
+  isCommandCenterFilterEmpty,
   isLatestNavigation,
   withoutCommandCenterFilterValue,
   type CommandCenterFilterChip,
@@ -25,6 +26,26 @@ import {
 function toggleValue(current: string[], value: string, checked: boolean) {
   if (checked) return current.includes(value) ? current : [...current, value];
   return current.filter((entry) => entry !== value);
+}
+
+/** Fresh empty filter object so draft edits never mutate the shared constant. */
+function emptyFilters(): CommandCenterFilters {
+  return {
+    ...EMPTY_COMMAND_CENTER_FILTERS,
+    cycleIds: [],
+    programmeIds: [],
+    counsellorIds: [],
+    sources: [],
+    vendorIds: [],
+    leadStatuses: [],
+    stages: [],
+    applicationStatuses: [],
+    outcomes: [],
+    from: null,
+    to: null,
+    unassigned: false,
+    datePreset: EMPTY_COMMAND_CENTER_FILTERS.datePreset,
+  };
 }
 
 function OptionGroup({
@@ -104,10 +125,20 @@ export function CommandCenterFiltersPanel({
   function apply(next: CommandCenterFilters) {
     const token = ++requestId.current;
     const href = commandCenterFiltersHref("/admissions/dashboard", next);
+    setOpen(false);
+    setDraft(next);
+    // Navigate outside startTransition so Suspense remount cannot cancel the URL update.
+    if (!isLatestNavigation(token, requestId.current)) return;
+    // Clearing to the bare dashboard must hard-navigate: App Router soft replace to the
+    // same pathname often stalls behind Command Center streaming and leaves filters stuck.
+    if (isCommandCenterFilterEmpty(next) && typeof window !== "undefined") {
+      window.location.assign(href);
+      return;
+    }
+    router.replace(href);
+    router.refresh();
     startTransition(() => {
-      if (!isLatestNavigation(token, requestId.current)) return;
-      router.push(href);
-      setOpen(false);
+      setDraft(next);
     });
   }
 
@@ -133,7 +164,7 @@ export function CommandCenterFiltersPanel({
             size="sm"
             variant="ghost"
             className="min-h-[40px]"
-            onClick={() => apply(EMPTY_COMMAND_CENTER_FILTERS)}
+            onClick={() => apply(emptyFilters())}
           >
             Clear all
           </Button>
@@ -165,7 +196,11 @@ export function CommandCenterFiltersPanel({
         className="sm:max-w-4xl"
         footer={
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setDraft(EMPTY_COMMAND_CENTER_FILTERS)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => apply(emptyFilters())}
+            >
               Clear All
             </Button>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>

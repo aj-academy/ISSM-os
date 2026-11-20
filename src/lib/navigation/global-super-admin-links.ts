@@ -80,6 +80,14 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     group: "HR (Demo)",
   },
   {
+    href: "/super-admin/staff-wellbeing",
+    label: "Staff Wellbeing",
+    key: "staff-wellbeing",
+    icon: "HeartPulse",
+    group: "HR (Demo)",
+  },
+
+  {
     href: "/super-admin/storage",
     label: "Storage",
     key: "storage",

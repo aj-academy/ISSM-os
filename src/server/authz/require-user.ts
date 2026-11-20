@@ -120,18 +120,45 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     throw new AppError("UNAUTHENTICATED");
   }
 
-  const { data: appUser, error: userError } = await supabase
-    .from("users")
-    .select(
-      "id, institution_id, email, full_name, phone, status, disabled_at, last_login_at, created_at, updated_at",
-    )
-    .eq("id", authUser.id)
-    .maybeSingle();
-
-  if (userError) {
+  const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
+  let appUser: Record<string, unknown> | null = null;
+  try {
+    appUser = await withBoundedRetry(
+      async () => {
+        const { data, error: userError } = await supabase
+          .from("users")
+          .select(
+            "id, institution_id, email, full_name, phone, status, disabled_at, last_login_at, created_at, updated_at",
+          )
+          .eq("id", authUser.id)
+          .maybeSingle();
+        if (userError) {
+          const code = userError.code ?? "";
+          const message = userError.message ?? "";
+          if (
+            code === "57014" ||
+            /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
+          ) {
+            throw Object.assign(new Error(message || code || "user_load_transient"), { code });
+          }
+          logger.error("Failed to load application user", {
+            userId: authUser.id,
+            code,
+          });
+          throw new AppError("INTERNAL_ERROR");
+        }
+        return data as Record<string, unknown> | null;
+      },
+      { attempts: 3, baseDelayMs: 200 },
+    );
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     logger.error("Failed to load application user", {
       userId: authUser.id,
-      code: userError.code,
+      code:
+        error && typeof error === "object" && "code" in error
+          ? String((error as { code?: unknown }).code ?? "UNKNOWN")
+          : "UNKNOWN",
     });
     throw new AppError("INTERNAL_ERROR");
   }

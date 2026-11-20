@@ -53,6 +53,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "student-login-links",
       "organization",
       "hr",
+      "staff-wellbeing",
       "storage",
       "data-protection-trash",
       "data-protection-requests",

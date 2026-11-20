@@ -181,8 +181,12 @@ describe("authoritative session controller consolidation", () => {
   it("proxy preserves cookies and skips login redirect on unreachable auth probe", () => {
     const proxy = read("src/proxy.ts");
     const middleware = read("src/server/db/middleware-client.ts");
-    expect(middleware).toContain('authProbe: "unreachable"');
-    expect(middleware).toContain("isTransientSessionFailure");
+    const probe = read("src/lib/auth/proxy-auth-probe.ts");
+    expect(middleware).toContain("resolveAuthProbe");
+    expect(middleware).toContain('authProbe === "unreachable"');
+    expect(middleware).toContain("cookiesToSet: []");
+    expect(middleware).toContain("catch (thrown)");
+    expect(probe).toContain("isTransientSessionFailure");
     expect(proxy).toContain("authProbe !== \"unreachable\"");
     expect(proxy).toContain("missingSession");
   });

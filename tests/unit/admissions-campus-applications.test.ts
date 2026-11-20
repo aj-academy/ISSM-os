@@ -476,8 +476,12 @@ describe("admissions campus confirmation and mapping", () => {
     expect(workspace).toContain("Awarding University");
     expect(detailWorkspace).toContain('label="Admission campus"');
     expect(detailWorkspace).toContain('label="Awarding university"');
+    expect(detail).toContain("admissionCampus");
+    expect(detail).toContain("awardingUniversity");
     expect(detail).toContain("snapshot_campus_name");
     expect(detail).toContain("snapshot_awarding_university_name");
+    expect(detailWorkspace).toMatch(/Awarding University/i);
+    expect(detailWorkspace).toContain("admissionCampus");
     expect(service).not.toMatch(/update\(\{[^}]*snapshot_campus_name/);
     expect(workspace).not.toMatch(/snapshot_campus_name\s*[:=]/);
   });
