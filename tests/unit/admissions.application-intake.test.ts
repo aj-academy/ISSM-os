@@ -91,7 +91,12 @@ describe("admissions application intake orchestration", () => {
       "resolveMetAttemptByToken",
     );
     expect(read("src/server/actions/admissions-met-runner.ts")).toContain("sendMetAttemptAction");
-    expect(read("src/components/admissions/application-met-panel.tsx")).toContain("Send MET");
+    expect(read("src/components/admissions/application-met-panel.tsx")).toContain(
+      "sendMetAttemptAction",
+    );
+    expect(read("src/components/admissions/application-met-panel.tsx")).toContain(
+      "Generate secure link",
+    );
     expect(metService).toContain('from "@/lib/admissions/met-tests"');
     expect(migration).toContain("admission_forms");
     expect(migration).toContain("admission_met_tests");

@@ -98,7 +98,33 @@ export type CreateMetAttemptInput = {
   availableUntil?: string | null;
   templateId?: string | null;
   sendNow: boolean;
+  /**
+   * When an active SCHEDULED/IN_PROGRESS attempt exists, cancel it first
+   * (Cancel & Replace) instead of failing with CONFLICT.
+   */
+  cancelActiveFirst?: boolean;
+  /** Required when creating beyond the test's configured attempts_allowed. */
+  retestReason?: string | null;
 };
+
+export type RescheduleMetAttemptInput = {
+  attemptId: string;
+  availableFrom?: string | null;
+  availableUntil?: string | null;
+  reason?: string | null;
+};
+
+function assertRetestReason(reason: string | null | undefined) {
+  const trimmed = String(reason ?? "").trim();
+  if (trimmed.length < 10 || trimmed.length > 1000) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "A retest or attempt-cap override needs a reason between 10 and 1000 characters.",
+      { fieldErrors: { retestReason: "Enter 10–1000 characters." } },
+    );
+  }
+  return trimmed;
+}
 
 async function resolveMetInvitationTemplateId(
   institutionId: string,
@@ -213,18 +239,66 @@ export async function createMetAttemptAndInvite(
     .eq("met_test_id", input.metTestId);
   if (existingError) throw new AppError("INTERNAL_ERROR");
   const rows = existing ?? [];
-  if (rows.some((row) => row.status === "SCHEDULED" || row.status === "IN_PROGRESS")) {
-    throw new AppError(
-      "CONFLICT",
-      "An active MET attempt already exists for this application. Cancel it before sending a new one.",
-    );
+  const activeRows = rows.filter(
+    (row) => row.status === "SCHEDULED" || row.status === "IN_PROGRESS",
+  );
+  let cancelledActiveIds: string[] = [];
+  if (activeRows.length > 0) {
+    if (!input.cancelActiveFirst) {
+      throw new AppError(
+        "CONFLICT",
+        "An active MET attempt already exists for this application. Reschedule it, or Cancel & Replace to create a new attempt.",
+      );
+    }
+    const activeIds = activeRows.map((row) => String(row.id));
+    const { data: cancelled, error: cancelError } = await supabase
+      .from("admission_met_attempts")
+      .update({ status: "CANCELLED" })
+      .eq("institution_id", institutionId)
+      .eq("application_id", input.applicationId)
+      .eq("met_test_id", input.metTestId)
+      .in("status", ["SCHEDULED", "IN_PROGRESS"])
+      .in("id", activeIds)
+      .select("id");
+    if (cancelError) throw new AppError("INTERNAL_ERROR");
+    cancelledActiveIds = (cancelled ?? []).map((row) => String(row.id));
+    if (cancelledActiveIds.length === 0) {
+      throw new AppError(
+        "CONFLICT",
+        "An active MET attempt already exists for this application. Cancel it before sending a new one.",
+      );
+    }
+    for (const cancelledId of cancelledActiveIds) {
+      await writeAuditLog({
+        institutionId,
+        actorUserId: ctx.session.user.id,
+        actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+        action: "MET_ATTEMPT_CANCELLED",
+        entityType: "ADMISSION_MET_ATTEMPT",
+        entityId: cancelledId,
+        after: {
+          status: "CANCELLED",
+          reason: "Replaced by new attempt",
+          replaced_for_application_id: input.applicationId,
+        },
+      });
+    }
   }
-  const used = rows.filter((row) => row.status !== "CANCELLED").length;
-  if (used >= Number(test.attempts_allowed ?? 1)) {
-    throw new AppError("CONFLICT", "The maximum number of MET attempts has been reached.");
+
+  const remainingRows = rows.map((row) =>
+    cancelledActiveIds.includes(String(row.id)) ? { ...row, status: "CANCELLED" } : row,
+  );
+  const used = remainingRows.filter((row) => row.status !== "CANCELLED").length;
+  const attemptsAllowed = Number(test.attempts_allowed ?? 1);
+  let retestReason: string | null = null;
+  if (used >= attemptsAllowed) {
+    retestReason = assertRetestReason(input.retestReason);
+  } else if (String(input.retestReason ?? "").trim()) {
+    retestReason = assertRetestReason(input.retestReason);
   }
-  const attemptNumber = rows.reduce((max, row) => Math.max(max, Number(row.attempt_number)), 0) + 1;
-  if (attemptNumber > 20) {
+  const attemptNumber =
+    remainingRows.reduce((max, row) => Math.max(max, Number(row.attempt_number)), 0) + 1;
+  if (attemptNumber > 100) {
     throw new AppError("CONFLICT", "The maximum number of MET attempts has been reached.");
   }
 
@@ -275,6 +349,11 @@ export async function createMetAttemptAndInvite(
       available_from: availableFrom,
       available_until: availableUntil,
       send_now: input.sendNow,
+      cancel_active_first: Boolean(input.cancelActiveFirst),
+      cancelled_active_ids: cancelledActiveIds,
+      attempts_allowed: attemptsAllowed,
+      attempt_cap_override: used >= attemptsAllowed,
+      retest_reason: retestReason,
     },
   });
 
@@ -602,6 +681,104 @@ export async function cancelMetAttempt(attemptId: string): Promise<{ id: string 
 }
 
 /**
+ * Reschedule a SCHEDULED attempt's availability window.
+ * Does not remint the token; does not change scores or history.
+ */
+export async function rescheduleMetAttempt(
+  input: RescheduleMetAttemptInput,
+): Promise<{ id: string; availableFrom: string | null; availableUntil: string | null }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  const institutionId = ctx.session.user.institution_id;
+  if (!UUID_RE.test(input.attemptId ?? "")) {
+    throw new AppError("NOT_FOUND", "MET attempt was not found.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data: attempt, error } = await supabase
+    .from("admission_met_attempts")
+    .select("id, status, available_from, available_until, token_expires_at, met_test_id")
+    .eq("id", input.attemptId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!attempt) throw new AppError("NOT_FOUND", "MET attempt was not found.");
+  if (attempt.status !== "SCHEDULED") {
+    throw new AppError(
+      "CONFLICT",
+      "Only scheduled attempts that have not started can be rescheduled.",
+    );
+  }
+
+  const now = Date.now();
+  const requestedFrom = parseOptionalDate(input.availableFrom, "availableFrom");
+  const requestedUntil = parseOptionalDate(input.availableUntil, "availableUntil");
+  const availableFrom = requestedFrom ?? (attempt.available_from as string | null);
+  const availableUntil = requestedUntil ?? (attempt.available_until as string | null);
+
+  if (availableUntil && new Date(availableUntil).getTime() <= now) {
+    throw new AppError("VALIDATION_ERROR", "The availability window has already ended.", {
+      fieldErrors: { availableUntil: "Must be in the future." },
+    });
+  }
+  if (availableFrom && availableUntil && new Date(availableFrom) >= new Date(availableUntil)) {
+    throw new AppError("VALIDATION_ERROR", "Available from must be before available until.", {
+      fieldErrors: { availableUntil: "Must be after available from." },
+    });
+  }
+
+  const reason = String(input.reason ?? "").trim();
+  if (reason && (reason.length < 10 || reason.length > 1000)) {
+    throw new AppError("VALIDATION_ERROR", "Reschedule reason must be 10–1000 characters.", {
+      fieldErrors: { retestReason: "Enter 10–1000 characters." },
+    });
+  }
+
+  const tokenExpiresAt = availableUntil
+    ? availableUntil
+    : (attempt.token_expires_at as string);
+
+  const { data: updated, error: updateError } = await supabase
+    .from("admission_met_attempts")
+    .update({
+      available_from: availableFrom,
+      available_until: availableUntil,
+      token_expires_at: tokenExpiresAt,
+    })
+    .eq("id", input.attemptId)
+    .eq("institution_id", institutionId)
+    .eq("status", "SCHEDULED")
+    .select("id, available_from, available_until")
+    .maybeSingle();
+  if (updateError || !updated) {
+    throw new AppError("CONFLICT", "The attempt could not be rescheduled.");
+  }
+
+  await writeAuditLog({
+    institutionId,
+    actorUserId: ctx.session.user.id,
+    actorRole: (ctx.session.roles[0] ?? "MODULE_ADMIN") as RoleCode,
+    action: "MET_ATTEMPT_RESCHEDULED",
+    entityType: "ADMISSION_MET_ATTEMPT",
+    entityId: input.attemptId,
+    before: {
+      available_from: attempt.available_from,
+      available_until: attempt.available_until,
+    },
+    after: {
+      available_from: availableFrom,
+      available_until: availableUntil,
+      reason: reason || null,
+    },
+  });
+
+  return {
+    id: input.attemptId,
+    availableFrom,
+    availableUntil,
+  };
+}
+
+/**
  * Issue a fresh one-time candidate link for a SCHEDULED attempt.
  * Previous tokens stop working. Does not email and does not change scores.
  */
@@ -734,7 +911,9 @@ export async function listPublishedMetTestsForSend(): Promise<MetPublishedTestOp
       available_until: (t.available_until as string | null) ?? null,
       question_count: stats.get(t.id as string)?.count ?? 0,
       has_short_text: stats.get(t.id as string)?.shortText ?? false,
-      delivery_mode: (t as { delivery_mode?: string }).delivery_mode === "HTML" ? "HTML" : "NATIVE",
+      delivery_mode: ((t as { delivery_mode?: string }).delivery_mode === "HTML"
+        ? "HTML"
+        : "NATIVE") as MetPublishedTestOption["delivery_mode"],
     }))
     .filter((t) => t.delivery_mode === "HTML" || t.question_count > 0);
 }

@@ -192,7 +192,66 @@ export type MetPublishedTestOption = {
   available_until: string | null;
   question_count: number;
   has_short_text: boolean;
+  /** Native question bank vs HTML embedded exam. */
+  delivery_mode: "NATIVE" | "HTML";
 };
+
+/** Staff-facing option label — avoids misleading "0 Q" for HTML exams. */
+export function formatMetPublishedTestLabel(test: MetPublishedTestOption) {
+  const questions =
+    test.delivery_mode === "HTML"
+      ? "HTML exam"
+      : `${test.question_count} Q`;
+  const review = test.has_short_text ? " · ⚠ manual review" : "";
+  return `${test.title} (${test.code}) · ${test.duration_minutes} min · ${questions}${review}`;
+}
+
+export function metAttemptIsActive(status: MetAttemptStatus) {
+  return status === "SCHEDULED" || status === "IN_PROGRESS";
+}
+
+/** Latest non-cancelled attempt (by attempt_number, then created_at). */
+export function pickLatestMetAttempt<T extends { status: string; attempt_number: number; created_at: string }>(
+  attempts: T[],
+): T | null {
+  return (
+    [...attempts]
+      .filter((row) => row.status !== "CANCELLED")
+      .sort((left, right) => {
+        if (right.attempt_number !== left.attempt_number) {
+          return right.attempt_number - left.attempt_number;
+        }
+        return right.created_at.localeCompare(left.created_at);
+      })[0] ?? null
+  );
+}
+
+/**
+ * Best official scored attempt (highest percentage, then score).
+ * Never invents scores from incomplete or unverified submissions.
+ */
+export function pickBestOfficialMetAttempt(
+  attempts: MetAttemptStaffRow[],
+): MetAttemptStaffRow | null {
+  const scored = attempts.filter(
+    (attempt) =>
+      attempt.status === "SUBMITTED" &&
+      attempt.score_verification === "SERVER" &&
+      attempt.score != null &&
+      Number.isFinite(attempt.score) &&
+      attempt.result != null,
+  );
+  if (scored.length === 0) return null;
+  return [...scored].sort((left, right) => {
+    const pctL = left.percentage ?? -1;
+    const pctR = right.percentage ?? -1;
+    if (pctR !== pctL) return pctR - pctL;
+    const scoreL = left.score ?? -1;
+    const scoreR = right.score ?? -1;
+    if (scoreR !== scoreL) return scoreR - scoreL;
+    return right.attempt_number - left.attempt_number;
+  })[0];
+}
 
 export type MetSendEmailStatus =
   | "QUEUED"

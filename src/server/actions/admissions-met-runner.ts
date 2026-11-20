@@ -14,6 +14,7 @@ import {
   createMetAttemptAndInvite,
   getMetResultSummary,
   remintMetAttemptLink,
+  rescheduleMetAttempt,
   resolveMetAttemptByToken,
   saveMetAnswer,
   recordMetMonitoringEvent,
@@ -56,8 +57,11 @@ export async function sendMetAttemptAction(formData: FormData): Promise<SendMetA
       availableUntil: String(formData.get("availableUntil") ?? "") || null,
       templateId: String(formData.get("templateId") ?? "") || null,
       sendNow: String(formData.get("sendNow") ?? "") === "true",
+      cancelActiveFirst: String(formData.get("cancelActiveFirst") ?? "") === "true",
+      retestReason: String(formData.get("retestReason") ?? "") || null,
     });
     if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    revalidatePath("/admissions/assessments");
     return { ok: true, message: "MET attempt created.", result };
   } catch (error) {
     return failure(error, "sendMetAttempt");
@@ -101,6 +105,29 @@ export async function copyMetAttemptLinkAction(
     };
   } catch (error) {
     return failure(error, "copyMetAttemptLink");
+  }
+}
+
+export type RescheduleMetAttemptActionResult =
+  | { ok: true; message: string }
+  | Failure;
+
+export async function rescheduleMetAttemptAction(
+  formData: FormData,
+): Promise<RescheduleMetAttemptActionResult> {
+  try {
+    await rescheduleMetAttempt({
+      attemptId: String(formData.get("attemptId") ?? ""),
+      availableFrom: String(formData.get("availableFrom") ?? "") || null,
+      availableUntil: String(formData.get("availableUntil") ?? "") || null,
+      reason: String(formData.get("retestReason") ?? "") || null,
+    });
+    const applicationId = String(formData.get("applicationId") ?? "");
+    if (applicationId) revalidatePath(`/admissions/applications/${applicationId}`);
+    revalidatePath("/admissions/assessments");
+    return { ok: true, message: "MET attempt rescheduled." };
+  } catch (error) {
+    return failure(error, "rescheduleMetAttempt");
   }
 }
 

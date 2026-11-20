@@ -831,6 +831,7 @@ export function AdmissionsApplicationDetail({
         />
         <ApplicationMetPanel
           applicationId={application.id}
+          applicantLabel={identityLabel}
           tests={metPublishedTests}
           attempts={metAttempts}
           emailTemplates={metEmailTemplates}
@@ -1152,6 +1153,11 @@ export function AdmissionsApplicationDetail({
           r1WaiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
         })}
         onViewDetails={() => openWorkflowOverlay("assessment")}
+        assignCounsellorHref={
+          sourceAttribution.leadId
+            ? `/admissions/leads/${sourceAttribution.leadId}`
+            : null
+        }
       />
 
       {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (

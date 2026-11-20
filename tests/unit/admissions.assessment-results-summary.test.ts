@@ -227,6 +227,12 @@ describe("assessment results summary", () => {
       historyCount: 2,
       marks: { kind: "marks", obtained: 12, maximum: 50, percentage: 24 },
     });
+    expect(summary.metBest).toMatchObject({
+      outcome: "PASS",
+      attemptNumber: 1,
+      marks: { kind: "marks", obtained: 45, maximum: 50, percentage: 90 },
+    });
+    expect(summary.metOfficialReady).toBe(true);
     expect(summary.programmes.map((item) => [item.title, item.outcome, item.marks])).toEqual([
       ["Aptitude", "FAIL", { kind: "marks", obtained: 8, maximum: 25, percentage: null }],
       ["English", "PASS", { kind: "marks", obtained: 22, maximum: 25, percentage: null }],
@@ -236,6 +242,25 @@ describe("assessment results summary", () => {
     expect(html).toContain("English");
     expect(html).not.toContain("Portfolio");
     expect(html).toContain('href="?tab=assessment"');
+    expect(html).toContain("Online MET · latest");
+    expect(html).toContain("Online MET · best official");
+  });
+
+  it("links to the existing lead workspace for counsellor assignment after official marks", () => {
+    const summary = summarize({
+      metAttempts: [met({ result: "PASS", score: 40, maxScore: 50, percentage: 80 })],
+    });
+    expect(summary.metOfficialReady).toBe(true);
+    const html = renderToStaticMarkup(
+      createElement(ApplicationAssessmentResultsSummary, {
+        summary,
+        assignCounsellorHref: "/admissions/leads/lead-1",
+      }),
+    );
+    expect(html).toContain('data-assign-counsellor-cta="true"');
+    expect(html).toContain('href="/admissions/leads/lead-1"');
+    expect(html).toContain("Assign counsellor");
+    expect(html).toContain("never auto-assigns");
   });
 
   it("says not attempted when there is no MET or required programme attempt", () => {
@@ -318,9 +343,11 @@ describe("assessment results summary", () => {
     expect(summary).toEqual({
       visible: false,
       met: null,
+      metBest: null,
       programmes: [],
       requiredCount: 0,
       r1Waiver: null,
+      metOfficialReady: false,
     });
     expect(renderSummary(summary)).toBe("");
   });
