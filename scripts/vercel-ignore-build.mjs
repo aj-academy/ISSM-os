@@ -39,7 +39,9 @@ const integrationPreview =
     ref === "integration/admissions-premium-ui-qa");
 
 const securityPreview =
-  vercelEnv === "preview" && ref === "fix/nextjs-security-oct2026";
+  vercelEnv === "preview" &&
+  (ref === "fix/nextjs-security-oct2026" ||
+    ref === "chore/nextjs-security-upgrade-16-4-6");
 
 const whatsappQaPreview =
   vercelEnv === "preview" &&

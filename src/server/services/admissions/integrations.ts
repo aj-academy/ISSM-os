@@ -866,11 +866,24 @@ export async function testIntegrationConnection(integrationId: string): Promise<
   }
 
   if (integration.provider === "COLLEGEDUNIA") {
+    const secrets = await loadIntegrationSecrets(
+      ctx.session.user.institution_id,
+      integrationId,
+    );
+    const hasKey = Boolean(secrets.api_key);
+    if (!hasKey) {
+      return {
+        ok: false,
+        liveVerified: false,
+        message: "Collegedunia API key is not configured.",
+      };
+    }
+    // Do not auto-enable or claim live partner verification — contract is PROPOSED.
     return {
-      ok: false,
+      ok: true,
       liveVerified: false,
       message:
-        "Provider Setup Required. Collegedunia has no official API or webhook contract in ISSM.",
+        "API key is saved. Partner contract is still PROPOSED. Keep the connection disabled until QA tests and Collegedunia confirmation are complete.",
     };
   }
 
