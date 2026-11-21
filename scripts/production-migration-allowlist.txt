@@ -51,4 +51,8 @@
 20261119100000_isolation_pre_m8_rls_and_attendance_lock.sql
 20261116220000_operational_scope_guard.sql
 20261119110000_isolation_post_m8_rpc_and_storage_scope.sql
+# PR #361 Collegedunia partner lead intake — Production apply-one allowlist:
+20261120140000_admissions_collegedunia_lead_source_seed.sql
+20261120141000_admissions_programme_mappings_service_role_select.sql
+20261120142000_admissions_lead_source_attributions_service_role_grants.sql
 
