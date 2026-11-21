@@ -447,9 +447,22 @@ grant execute on function public.purge_expired_notifications(integer) to service
 -- 6. Supabase Realtime private broadcast RLS (user + institution scoped)
 -- ---------------------------------------------------------------------------
 do $$
+declare
+  v_rls_enabled boolean := false;
 begin
   if to_regclass('realtime.messages') is not null then
-    alter table realtime.messages enable row level security;
+    -- realtime.messages is owned by supabase_realtime_admin with RLS enabled by default;
+    -- postgres manages policies via supautils but cannot execute ALTER TABLE on it.
+    select c.relrowsecurity
+      into v_rls_enabled
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'realtime'
+       and c.relname = 'messages';
+
+    if not coalesce(v_rls_enabled, false) then
+      raise exception 'realtime.messages must already have RLS enabled before creating private broadcast policy';
+    end if;
 
     drop policy if exists issm_notifications_private_broadcast_select on realtime.messages;
     create policy issm_notifications_private_broadcast_select
