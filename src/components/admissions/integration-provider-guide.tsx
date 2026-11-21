@@ -146,13 +146,20 @@ export function IntegrationProviderGuide({
   if (providerKey === "COLLEGEDUNIA") {
     return (
       <AdmissionsSectionCard
-        title="Provider Setup Required"
-        description="Collegedunia cannot be connected from this screen."
+        title="Collegedunia partner API"
+        description="Proposed contract — configure in QA, keep disabled until partner confirmation."
       >
-        <p className="m-0 text-sm text-[var(--issm-ink)]">
-          ISSM does not have a Collegedunia adapter, webhook, or credential contract. Leads will
-          not arrive until the provider supplies an official delivery method. Do not treat this
-          card as available or connected.
+        <StepList
+          steps={[
+            "Create a Collegedunia connection record (stays disabled by default).",
+            "Generate an API key and copy it once. ISSM stores it encrypted and does not show it again.",
+            "Map partner course values to ISSM programmes. Unknown courses become programme-neutral leads.",
+            "Share the proposed endpoint and sample payload only after QA proof. Do not enable in Production without approval.",
+          ]}
+        />
+        <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
+          See <code className="text-xs">docs/admissions-collegedunia-lead-api.md</code>. Partner
+          field names may change until Collegedunia confirms the contract.
         </p>
       </AdmissionsSectionCard>
     );

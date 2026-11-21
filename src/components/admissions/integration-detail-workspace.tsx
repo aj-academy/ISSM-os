@@ -735,6 +735,7 @@ export function AdmissionsIntegrationDetailWorkspace({
   const activity = formatRelativeActivity(summary.lastActivityAt);
   const portalKey = isPortalProviderKey(provider.key) ? provider.key : null;
   const isShiksha = provider.key === "SHIKSHA";
+  const isCollegedunia = provider.key === "COLLEGEDUNIA";
   const connectionHealth = connectionHealthLabel(
     summary.status,
     providerIntegrations.length > 0,
@@ -795,6 +796,14 @@ export function AdmissionsIntegrationDetailWorkspace({
           <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
         </AdmissionsSectionCard>
       ) : null}
+      {isCollegedunia && portalKey ? (
+        <AdmissionsSectionCard
+          title="Create connection"
+          description="Creates a disabled Collegedunia connection so you can generate an API key and map courses. Does not go live until you enable it."
+        >
+          <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
+        </AdmissionsSectionCard>
+      ) : null}
       {contractBlocked ? null : connectionPanels("connection")}
       {provider.key === "WEBSITE_API" ? (
         <WebsiteDeveloperReference
@@ -803,17 +812,24 @@ export function AdmissionsIntegrationDetailWorkspace({
           latest={recentEvents[0] ?? null}
         />
       ) : null}
+      {isCollegedunia ? (
+        <AdmissionsSectionCard
+          title="Partner endpoint (proposed)"
+          description="Contract is PROPOSED until Collegedunia confirms. Keep disabled in Production."
+        >
+          <p className="m-0 font-mono text-xs text-[var(--issm-ink)]">
+            POST /api/public/admissions/partners/collegedunia/{institutionId}
+          </p>
+          <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
+            Auth: X-ISSM-Lead-Key or Authorization Bearer. Source is forced to COLLEGEDUNIA.
+            See docs/admissions-collegedunia-lead-api.md.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
     </div>
   );
 
-  const collegeduniaBlocked = provider.key === "COLLEGEDUNIA";
-
-  const mappingContent = collegeduniaBlocked ? (
-    <AdmissionsEmptyState
-      title="Provider Setup Required"
-      description="Field and programme mapping stay unavailable until Collegedunia provides an official delivery contract."
-    />
-  ) : (
+  const mappingContent = (
     <div className="space-y-4">
       {providerIntegrations.length > 0 ? (
         providerIntegrations.map((integration) => (
@@ -838,7 +854,7 @@ export function AdmissionsIntegrationDetailWorkspace({
         integrations={providerIntegrations}
         programmeMappings={programmeMappings}
         programmes={programmes}
-        canConfigure={canConfigure && !collegeduniaBlocked}
+        canConfigure={canConfigure}
       />
     </div>
   );
@@ -881,14 +897,18 @@ export function AdmissionsIntegrationDetailWorkspace({
       {isShiksha ? (
         <ShikshaTestLeadForm integrations={providerIntegrations} canConfigure={canConfigure} />
       ) : null}
-      {collegeduniaBlocked ? (
-        <AdmissionsEmptyState
-          title="Provider Setup Required"
-          description="There is no Collegedunia test. ISSM has no provider contract to call."
-        />
-      ) : (
-        connectionPanels("test")
-      )}
+      {isCollegedunia ? (
+        <AdmissionsSectionCard
+          title="Connection test"
+          description="Confirms the API key is saved. Does not call Collegedunia and does not create a lead."
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            Partner contract remains PROPOSED. Use offline unit tests and QA synthetic posts after
+            the connection is enabled in QA only.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+      {connectionPanels("test")}
     </div>
   );
 
