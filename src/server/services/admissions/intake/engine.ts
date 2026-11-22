@@ -175,7 +175,10 @@ export type IntakeStore = {
 
 export type ProgrammeResolution =
   | { ok: true; programmeId: string | null; offeringId: string | null }
-  | { ok: false; reason: "UNKNOWN_PROGRAMME" | "UNKNOWN_OFFERING" };
+  | {
+      ok: false;
+      reason: "UNKNOWN_PROGRAMME" | "UNKNOWN_OFFERING" | "MAPPING_LOOKUP_FAILED";
+    };
 
 export type ResolveAndCreateInput = {
   institutionId: string;

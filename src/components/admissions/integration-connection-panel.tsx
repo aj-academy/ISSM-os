@@ -9,6 +9,7 @@ import {
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import {
+  generateCollegeduniaApiKeyAction,
   generateWebsiteApiKeyAction,
   saveFieldMappingsAction,
   saveIntegrationSecretsAction,
@@ -280,7 +281,9 @@ export function IntegrationConnectionPanel({
   useActionResultToast(syncResult);
   const [keyResult, keyAction, keyPending] = useActionState(
     async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
-      generateWebsiteApiKeyAction(formData),
+      integration.provider === "COLLEGEDUNIA"
+        ? generateCollegeduniaApiKeyAction(formData)
+        : generateWebsiteApiKeyAction(formData),
     null,
   );
   useActionResultToast(keyResult);
@@ -608,7 +611,7 @@ export function IntegrationConnectionPanel({
             <FieldMappingEditor integrationId={integration.id} initialMappings={fieldMappings} />
           ) : null}
 
-          {showConnection && provider === "WEBSITE_API" ? (
+          {showConnection && (provider === "WEBSITE_API" || provider === "COLLEGEDUNIA") ? (
             <form data-issm-confirm="save" action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" disabled={keyPending}>
@@ -627,6 +630,11 @@ export function IntegrationConnectionPanel({
               {keyResult ? (
                 <span className={`text-xs ${keyResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
                   {keyResult.message}
+                </span>
+              ) : null}
+              {provider === "COLLEGEDUNIA" ? (
+                <span className="w-full text-xs text-[var(--issm-muted)]">
+                  Key generation does not enable the connection. Enable only after QA validation.
                 </span>
               ) : null}
             </form>
