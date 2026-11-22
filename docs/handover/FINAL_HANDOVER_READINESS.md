@@ -52,7 +52,7 @@ Unsupervised day-one handover remains **conditional** on Production Module Admin
 - Assigned QA Admissions Module Admin via that UI.
 - Handover docs package under `docs/handover/`.
 - QA GSA password reset (QA only) to prove Team Access.
-- Branch: `handover/nov23-blocker-remediation` (no Production merge/deploy).
+- Branch/PR: `handover/nov23-blocker-remediation` → https://github.com/aj-academy/ISSM-os/pull/365 (no Production merge/deploy without approval).
 
 ## Exact actions before handover
 
