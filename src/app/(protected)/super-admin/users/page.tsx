@@ -1,11 +1,17 @@
 import { Suspense } from "react";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
+import { SuperAdminModuleAdminsWorkspace } from "@/components/super-admin/module-admins-workspace";
 import { SuperAdminUsersWorkspace } from "@/components/super-admin/users-workspace";
 import { isAppError } from "@/lib/errors/app-error";
+import { parseUserDirectoryCategory } from "@/lib/super-admin/user-categories";
 import { parseUsersDirectoryQuery } from "@/lib/super-admin/users-directory-page";
 import { guardGlobalSuperAdminRoute } from "@/server/authz/guard-route";
 import { listActiveCampuses } from "@/server/services/campuses/access";
-import { listOperationalPlatformUsers } from "@/server/services/global-admin/platform-access";
+import {
+  listModuleAdmins,
+  listOperationalPlatformUsers,
+  listPlatformUsers,
+} from "@/server/services/global-admin/platform-access";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +29,41 @@ export default async function GlobalSuperAdminUsersPage({
 }) {
   const session = await guardGlobalSuperAdminRoute();
   const params = await searchParams;
+  const category = parseUserDirectoryCategory(first(params.category));
+
+  if (category === "module-admins") {
+    let admins: Awaited<ReturnType<typeof listModuleAdmins>> = [];
+    let users: Awaited<ReturnType<typeof listPlatformUsers>> = [];
+    let campuses: Awaited<ReturnType<typeof listActiveCampuses>> = [];
+    let loadError: string | undefined;
+    try {
+      [admins, users, campuses] = await Promise.all([
+        listModuleAdmins(),
+        listPlatformUsers(500),
+        listActiveCampuses(),
+      ]);
+    } catch (error) {
+      loadError = isAppError(error) ? error.safeMessage : "Module admins could not be loaded.";
+    }
+
+    return (
+      <GlobalSuperAdminPageShell
+        session={session}
+        title="Module Admins"
+        sidebarCurrent="users"
+      >
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading module admins…</p>}>
+          <SuperAdminModuleAdminsWorkspace
+            admins={admins}
+            users={users}
+            campuses={campuses}
+            loadError={loadError}
+          />
+        </Suspense>
+      </GlobalSuperAdminPageShell>
+    );
+  }
+
   const query = parseUsersDirectoryQuery({
     page: first(params.page),
     pageSize: first(params.pageSize),
