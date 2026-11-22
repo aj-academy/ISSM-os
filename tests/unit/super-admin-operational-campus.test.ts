@@ -137,7 +137,9 @@ describe("Super Admin operational campus oversight", () => {
     expect(page.items[0]?.id).toBe("200");
     expect(page.totalPages).toBe(10);
     expect(usersPage).toContain("listOperationalPlatformUsers");
-    expect(usersPage).not.toContain("listPlatformUsers(");
+    // Module Admins assign UI uses listPlatformUsers(500); directory paging stays operational.
+    expect(usersPage).toContain('category === "module-admins"');
+    expect(usersPage).toContain("listPlatformUsers(500)");
     expect(accessPage).toContain('redirect("/super-admin/users?category=all")');
     expect(access).toContain("pageOperationalRows");
     expect(access).toContain("operationalPageBounds");
