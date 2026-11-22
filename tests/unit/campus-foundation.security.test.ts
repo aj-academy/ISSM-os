@@ -292,7 +292,7 @@ describe("campus foundation security", () => {
     expect(adminLayout).not.toContain("CampusSelector");
     expect(academicsUi).toContain("Campus is assigned automatically from your campus.");
     // Admissions Add Staff copy also covers Auth SMTP fail-closed messaging.
-    expect(admissionsUi).toMatch(/Campus is assigned from yours/i);
+    expect(admissionsUi).toMatch(/Campus access follows yours/i);
     expect(admissionsUi).toMatch(/no account or Admissions access is created/i);
     expect(placementUi).toContain("Campus is assigned automatically from your campus.");
     expect(inviteUi).toContain("Campus");
