@@ -142,11 +142,10 @@ describe("Add Staff scenarios — blank open / stale / incomplete (UI contracts)
     expect(workspace).toContain("key={sessionKey}");
   });
 
-  it("changing email after a protected-account error clears the modal error surface", () => {
-    expect(workspace).toContain(PROTECTED_ACCOUNT_MESSAGE);
+  it("changing email after a failed invitation clears the modal error surface", () => {
     expect(workspace).toContain("setClientError(null)");
     expect(workspace).toMatch(/onChange=\{\(event\) => \{[\s\S]*setEmail\(event\.target\.value\)/);
-    expect(workspace).toContain("outside your REAL/TEST data scope");
+    expect(workspace).toMatch(/normalizeInviteEmail\(email\) === submittedEmail/);
   });
 
   it("submitting incomplete fields is blocked before the invite action", () => {

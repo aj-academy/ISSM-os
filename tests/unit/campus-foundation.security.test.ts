@@ -291,9 +291,10 @@ describe("campus foundation security", () => {
     expect(admissionsFrame).toContain("campusView = null");
     expect(adminLayout).not.toContain("CampusSelector");
     expect(academicsUi).toContain("Campus is assigned automatically from your campus.");
-    // Admissions Add Staff copy also covers Auth SMTP fail-closed messaging.
-    expect(admissionsUi).toMatch(/Campus access follows yours/i);
-    expect(admissionsUi).toMatch(/no account or Admissions access is created/i);
+    // Admissions Add Staff keeps campus inheritance server-side; UI stays non-technical.
+    expect(admissionsUi).toMatch(/They will receive an email to set up their password/i);
+    expect(admissionsUi).toMatch(/Staff members can access features based on their assigned role/i);
+    expect(admissionsUi).not.toMatch(/Supabase Auth SMTP/i);
     expect(placementUi).toContain("Campus is assigned automatically from your campus.");
     expect(inviteUi).toContain("Campus");
     expect(adminsUi).toContain("This changes the USER'S ACCESS. It does NOT transfer students or historical records.");

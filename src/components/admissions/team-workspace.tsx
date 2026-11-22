@@ -53,9 +53,6 @@ import {
 
 const BASE = "/admissions/team";
 
-const ADD_STAFF_PROTECTED_ACCOUNT_MESSAGE =
-  "This email belongs to a protected account outside your data scope and cannot be modified here.";
-
 function normalizeInviteEmail(value: string) {
   return value.trim().toLowerCase();
 }
@@ -772,18 +769,17 @@ function AddStaffInviteSession({
       ? inviteResult.message
       : null;
   const errorMessage = clientError ?? serverError;
-  const isProtectedAccountError = errorMessage === ADD_STAFF_PROTECTED_ACCOUNT_MESSAGE;
 
   return (
     <AdmissionsModal
       open
       onClose={invitePending ? () => undefined : onClose}
       title="Add Staff"
-      description="Invite a colleague by work email. They set their own password from the Auth invite. Existing institution accounts are linked — never duplicated. Campus access follows yours."
+      description="Enter the staff member's details and select their role. They will receive an email to set up their password."
       size="sm"
-      className="sm:max-w-lg"
+      className="sm:max-w-md"
       footer={
-        <AdmissionsDialogActions className="w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+        <AdmissionsDialogActions className="mt-0 w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
           <Button
             type="button"
             variant="ghost"
@@ -799,7 +795,7 @@ function AddStaffInviteSession({
             className="w-full sm:w-auto"
             disabled={invitePending}
           >
-            {invitePending ? "Sending invite..." : "Send Invite"}
+            {invitePending ? "Sending invitation..." : "Send Invitation"}
           </Button>
         </AdmissionsDialogActions>
       }
@@ -808,7 +804,7 @@ function AddStaffInviteSession({
         data-issm-confirm="save"
         id="add-staff-form"
         action={inviteAction}
-        className="space-y-4"
+        className="space-y-3"
         onSubmit={(event) => {
           const form = event.currentTarget;
           const payload = new FormData(form);
@@ -824,11 +820,7 @@ function AddStaffInviteSession({
           setClientError(null);
         }}
       >
-        <p className="m-0 text-[12px] leading-relaxed text-[var(--issm-muted)] sm:text-[13px]">
-          If the Auth invite email cannot be delivered, no account or Admissions access is created.
-          Fix Supabase Auth SMTP (separate from application email diagnostics), then retry.
-        </p>
-        <AdmissionsField id="fullName" label="Full name" required>
+        <AdmissionsField id="fullName" label="Full Name" required>
           <Input
             id="fullName"
             name="fullName"
@@ -839,7 +831,7 @@ function AddStaffInviteSession({
             disabled={invitePending}
           />
         </AdmissionsField>
-        <AdmissionsField id="email" label="Email" required>
+        <AdmissionsField id="email" label="Email Address" required>
           <Input
             id="email"
             name="email"
@@ -856,7 +848,7 @@ function AddStaffInviteSession({
             }}
           />
         </AdmissionsField>
-        <AdmissionsField id="phone" label="Mobile">
+        <AdmissionsField id="phone" label="Mobile Number">
           <Input
             id="phone"
             name="phone"
@@ -867,7 +859,7 @@ function AddStaffInviteSession({
             disabled={invitePending}
           />
         </AdmissionsField>
-        <AdmissionsField id="inviteRoleCode" label="Admissions role" required>
+        <AdmissionsField id="inviteRoleCode" label="Admissions Role" required>
           <select
             id="inviteRoleCode"
             name="roleCode"
@@ -883,16 +875,13 @@ function AddStaffInviteSession({
             ))}
           </select>
         </AdmissionsField>
+        <p className="m-0 text-[12px] leading-snug text-[var(--issm-muted)]">
+          Staff members can access features based on their assigned role and permissions.
+        </p>
         {errorMessage ? (
-          <div className="space-y-1.5" role="alert">
-            <p className="notice m-0 text-[11px] sm:text-xs">{errorMessage}</p>
-            {isProtectedAccountError ? (
-              <p className="m-0 text-[11px] leading-relaxed text-[var(--issm-muted)] sm:text-xs">
-                This identity is outside your REAL/TEST data scope. Use another email, or ask a Global
-                Super Admin with matching scope to invite them.
-              </p>
-            ) : null}
-          </div>
+          <p className="notice m-0 text-[11px] sm:text-xs" role="alert">
+            {errorMessage}
+          </p>
         ) : null}
       </form>
     </AdmissionsModal>

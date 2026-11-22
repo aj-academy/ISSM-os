@@ -153,6 +153,10 @@ export async function listAdmissionsStaffStatusCountsAction() {
   return getAdmissionsStaffStatusCounts();
 }
 
+const ADD_STAFF_SUCCESS_MESSAGE = "Invitation sent successfully.";
+const ADD_STAFF_FAILURE_MESSAGE =
+  "Unable to send the invitation. Please try again or contact your administrator.";
+
 export async function inviteAdmissionsStaffAction(formData: FormData): Promise<AdmissionsActionResult> {
   try {
     const result = await inviteAdmissionsStaff(
@@ -161,13 +165,21 @@ export async function inviteAdmissionsStaffAction(formData: FormData): Promise<A
     );
     revalidatePath(TEAM_PATH);
     revalidatePath("/admissions/dashboard");
-    return { ok: true, message: result.message };
+    logger.info("Admissions staff invite succeeded", {
+      label: "inviteAdmissionsStaff",
+      delivery: result.delivery,
+      reused: result.reused,
+      detail: result.message,
+    });
+    return { ok: true, message: ADD_STAFF_SUCCESS_MESSAGE };
   } catch (error) {
     const safe = toSafeClientError(error);
-    if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions action failed", { label: "inviteAdmissionsStaff" });
-    }
-    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+    logger.error("Admissions staff invite failed", {
+      label: "inviteAdmissionsStaff",
+      code: safe.code,
+      detail: safe.message,
+    });
+    return { ok: false, message: ADD_STAFF_FAILURE_MESSAGE, fieldErrors: safe.fieldErrors };
   }
 }
 

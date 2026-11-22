@@ -38,8 +38,31 @@ describe("Add Staff invite error presentation", () => {
     );
     expect(workspace).toContain("AddStaffInviteModal");
     expect(workspace).toContain('role="alert"');
-    expect(workspace).toContain(PROTECTED_ACCOUNT_MESSAGE);
-    expect(workspace).toContain("outside your REAL/TEST data scope");
+    expect(workspace).not.toContain("Supabase Auth");
+    expect(workspace).not.toContain("SMTP");
+    expect(workspace).not.toContain("Auth invite");
+  });
+
+  it("uses simple staff-facing Add Staff copy without technical jargon", () => {
+    const actions = read("src/server/actions/admissions.ts");
+    expect(workspace).toContain('title="Add Staff"');
+    expect(workspace).toContain(
+      "Enter the staff member's details and select their role. They will receive an email to set up their password.",
+    );
+    expect(workspace).toContain(
+      "Staff members can access features based on their assigned role and permissions.",
+    );
+    expect(workspace).toContain("Send Invitation");
+    expect(workspace).toContain("Full Name");
+    expect(workspace).toContain("Email Address");
+    expect(workspace).toContain("Mobile Number");
+    expect(workspace).toContain("Admissions Role");
+    expect(actions).toContain("Invitation sent successfully.");
+    expect(actions).toContain(
+      "Unable to send the invitation. Please try again or contact your administrator.",
+    );
+    expect(actions).toContain('detail: safe.message');
+    expect(actions).toContain("Admissions staff invite failed");
   });
 
   it("validates required fields before calling the invite server action", () => {
