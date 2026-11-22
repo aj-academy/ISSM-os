@@ -12,8 +12,13 @@ import { ADMISSION_LEAD_SOURCE_LABELS, ADMISSION_LEAD_SOURCES, type AdmissionLea
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { getAdmissionsDashboardContext } from "@/server/services/admissions/memberships";
+import {
+  getInstitutionAdmissionCycles,
+  getInstitutionProgrammes,
+  getInstitutionStaffMemberships,
+  getInstitutionLeadSources,
+} from "@/server/services/admissions/reference-data";
 import { CommandCenterFiltersPanel } from "@/components/admissions/command-center-filters-panel";
 import { AdmissionsEmptyState } from "@/components/admissions/ui";
 
@@ -73,9 +78,8 @@ export default async function AdmissionsDashboardPage({
 
   if (configured) {
     try {
-      const supabase = await createAuthenticatedServerClient();
       const institutionId = fallback.session.user.institution_id;
-      // Context + filter option queries only — metrics stream in Suspense below.
+      // Context + request-memoized filter option queries — metrics stream in Suspense below.
       const [ctxResult, cycleRows, programmeRows, staffRows, sourceRows] = await Promise.all([
         getAdmissionsDashboardContext()
           .then((value) => ({ ok: true as const, value }))
@@ -85,47 +89,20 @@ export default async function AdmissionsDashboardPage({
               ? error.safeMessage
               : "Admissions dashboard could not be loaded.",
           })),
-        supabase
-          .from("admission_cycles")
-          .select("id, code, name, academic_year_label")
-          .eq("institution_id", institutionId)
-          .neq("status", "ARCHIVED")
-          .order("starts_on", { ascending: false }),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE")
-          .order("code"),
-        supabase
-          .from("admissions_staff_memberships")
-          .select("user_id, users!admissions_staff_memberships_user_id_fkey(full_name)")
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE"),
-        supabase
-          .from("admission_lead_sources")
-          .select("id, code, name, category")
-          .eq("institution_id", institutionId)
-          .eq("is_active", true)
-          .order("name"),
+        getInstitutionAdmissionCycles(institutionId).catch(() => []),
+        getInstitutionProgrammes(institutionId).catch(() => []),
+        getInstitutionStaffMemberships(institutionId).catch(() => []),
+        getInstitutionLeadSources(institutionId).catch(() => []),
       ]);
       if (ctxResult.ok) context = ctxResult.value;
       else contextError = ctxResult.message;
-      cycles = (cycleRows.data ?? []) as typeof cycles;
-      programmes = (programmeRows.data ?? []) as typeof programmes;
-      counsellors = ((staffRows.data ?? []) as Array<{
-        user_id: string;
-        users: { full_name: string } | { full_name: string }[] | null;
-      }>).map((row) => {
+      cycles = cycleRows;
+      programmes = programmeRows;
+      counsellors = staffRows.map((row) => {
         const user = Array.isArray(row.users) ? row.users[0] : row.users;
         return { value: row.user_id, label: user?.full_name ?? "Team member" };
       });
-      const catalogue = (sourceRows.data ?? []) as Array<{
-        id: string;
-        code: string;
-        name: string;
-        category: string;
-      }>;
+      const catalogue = sourceRows;
       if (catalogue.length > 0) {
         sources = catalogue.map((source) => ({
           value: source.code,

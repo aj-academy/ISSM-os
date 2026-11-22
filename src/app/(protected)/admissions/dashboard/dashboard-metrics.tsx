@@ -29,17 +29,15 @@ function SecondaryChartsFallback() {
   );
 }
 
-async function SecondaryChartsFromPromise({
-  promise,
-  linkFilters,
+async function SecondaryChartsStreamed({
+  filters,
 }: {
-  promise: ReturnType<typeof getCommandCenterSecondaryMetrics>;
-  linkFilters: CommandCenterFilters;
+  filters: CommandCenterFilters;
 }) {
-  let secondary: Awaited<typeof promise> = null;
+  let secondary: Awaited<ReturnType<typeof getCommandCenterSecondaryMetrics>> = null;
   let loadError: string | undefined;
   try {
-    secondary = await promise;
+    secondary = await getCommandCenterSecondaryMetrics(filters);
   } catch (error) {
     loadError = isAppError(error)
       ? error.safeMessage
@@ -53,7 +51,7 @@ async function SecondaryChartsFromPromise({
     );
   }
   if (!secondary) return null;
-  return <CommandCenterSecondaryCharts secondary={secondary} filters={linkFilters} />;
+  return <CommandCenterSecondaryCharts secondary={secondary} filters={filters} />;
 }
 
 export async function DashboardMetricsPanel({
@@ -80,11 +78,6 @@ export async function DashboardMetricsPanel({
   scopeLabel?: string;
 }) {
   const streamSecondary = configured && !hasAdvancedCommandCenterFilters(filters);
-
-  // Kick secondary off immediately so it overlaps primary instead of starting after KPIs.
-  const secondaryPromise = streamSecondary
-    ? getCommandCenterSecondaryMetrics(filters)
-    : Promise.resolve(null);
 
   let metrics = null;
   let loadError: string | undefined;
@@ -114,7 +107,7 @@ export async function DashboardMetricsPanel({
       secondarySlot={
         streamSecondary && !loadError ? (
           <Suspense fallback={<SecondaryChartsFallback />}>
-            <SecondaryChartsFromPromise promise={secondaryPromise} linkFilters={filters} />
+            <SecondaryChartsStreamed filters={filters} />
           </Suspense>
         ) : null
       }
