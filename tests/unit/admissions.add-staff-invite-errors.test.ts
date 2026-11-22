@@ -21,9 +21,9 @@ describe("Add Staff invite error presentation", () => {
     expect(workspace).toContain("inviteSessionKey");
     expect(workspace).toContain("setInviteSessionKey((key) => key + 1)");
     expect(workspace).toContain("openAddStaff");
-    expect(workspace).toContain("<AddStaffInviteForm");
+    expect(workspace).toContain("AddStaffInviteSession");
     expect(workspace).toContain("key={sessionKey}");
-    expect(workspace).toContain("lastAttemptEmailRef");
+    expect(workspace).toContain("submittedEmail");
     expect(workspace).toContain("setClientError(null)");
     expect(workspace).toMatch(/onChange=\{\(event\) => \{[\s\S]*setEmail\(event\.target\.value\)/);
   });

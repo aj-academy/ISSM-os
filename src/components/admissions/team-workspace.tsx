@@ -721,15 +721,62 @@ function AddStaffInviteModal({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [invitePending, setInvitePending] = useState(false);
+  if (!open) return null;
+  return (
+    <AddStaffInviteSession key={sessionKey} onClose={onClose} onSuccess={onSuccess} />
+  );
+}
 
-  useEffect(() => {
-    if (!open) setInvitePending(false);
-  }, [open]);
+function AddStaffInviteSession({
+  onClose,
+  onSuccess,
+}: {
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  const [clientError, setClientError] = useState<string | null>(null);
+  const [inviteResult, inviteAction, invitePending] = useActionState(
+    async (_prev: AdmissionsActionResult | null, formData: FormData) => {
+      const fullName = String(formData.get("fullName") ?? "").trim();
+      const nextEmail = normalizeInviteEmail(String(formData.get("email") ?? ""));
+      const roleCode = String(formData.get("roleCode") ?? "").trim();
+
+      if (!fullName) {
+        return { ok: false as const, message: "Enter the staff member's full name." };
+      }
+      if (!nextEmail) {
+        return { ok: false as const, message: "Enter a work email address." };
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        return { ok: false as const, message: "Enter a valid email address." };
+      }
+      if (!roleCode) {
+        return { ok: false as const, message: "Select an Admissions role." };
+      }
+
+      const result = await inviteAdmissionsStaffAction(formData);
+      if (result.ok) onSuccess();
+      return result;
+    },
+    null,
+  );
+  useActionResultToast(inviteResult);
+
+  const serverError =
+    inviteResult &&
+    !inviteResult.ok &&
+    submittedEmail !== null &&
+    normalizeInviteEmail(email) === submittedEmail
+      ? inviteResult.message
+      : null;
+  const errorMessage = clientError ?? serverError;
+  const isProtectedAccountError = errorMessage === ADD_STAFF_PROTECTED_ACCOUNT_MESSAGE;
 
   return (
     <AdmissionsModal
-      open={open}
+      open
       onClose={invitePending ? () => undefined : onClose}
       title="Add Staff"
       description="Invite a colleague by work email. They set their own password from the Auth invite. Existing institution accounts are linked — never duplicated. Campus access follows yours."
@@ -757,160 +804,98 @@ function AddStaffInviteModal({
         </AdmissionsDialogActions>
       }
     >
-      {open ? (
-        <AddStaffInviteForm
-          key={sessionKey}
-          onSuccess={onSuccess}
-          onPendingChange={setInvitePending}
-        />
-      ) : null}
+      <form
+        data-issm-confirm="save"
+        id="add-staff-form"
+        action={inviteAction}
+        className="space-y-4"
+        onSubmit={(event) => {
+          const form = event.currentTarget;
+          const payload = new FormData(form);
+          const fullName = String(payload.get("fullName") ?? "").trim();
+          const nextEmail = normalizeInviteEmail(String(payload.get("email") ?? ""));
+          const roleCode = String(payload.get("roleCode") ?? "").trim();
+          if (!fullName || !nextEmail || !roleCode) {
+            event.preventDefault();
+            setClientError("Full name, email, and Admissions role are required.");
+            return;
+          }
+          setSubmittedEmail(nextEmail);
+          setClientError(null);
+        }}
+      >
+        <p className="m-0 text-[12px] leading-relaxed text-[var(--issm-muted)] sm:text-[13px]">
+          If the Auth invite email cannot be delivered, no account or Admissions access is created.
+          Fix Supabase Auth SMTP (separate from application email diagnostics), then retry.
+        </p>
+        <AdmissionsField id="fullName" label="Full name" required>
+          <Input
+            id="fullName"
+            name="fullName"
+            required
+            maxLength={80}
+            autoComplete="name"
+            className="w-full"
+            disabled={invitePending}
+          />
+        </AdmissionsField>
+        <AdmissionsField id="email" label="Email" required>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            required
+            maxLength={160}
+            autoComplete="email"
+            className="w-full"
+            value={email}
+            disabled={invitePending}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setClientError(null);
+            }}
+          />
+        </AdmissionsField>
+        <AdmissionsField id="phone" label="Mobile">
+          <Input
+            id="phone"
+            name="phone"
+            type="tel"
+            maxLength={20}
+            autoComplete="tel"
+            className="w-full"
+            disabled={invitePending}
+          />
+        </AdmissionsField>
+        <AdmissionsField id="inviteRoleCode" label="Admissions role" required>
+          <select
+            id="inviteRoleCode"
+            name="roleCode"
+            required
+            className={admissionsControlClassName}
+            defaultValue="COUNSELLOR"
+            disabled={invitePending}
+          >
+            {ADMISSIONS_PROVISIONABLE_STAFF_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {ADMISSIONS_STAFF_ROLE_LABELS[role]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+        {errorMessage ? (
+          <div className="space-y-1.5" role="alert">
+            <p className="notice m-0 text-[11px] sm:text-xs">{errorMessage}</p>
+            {isProtectedAccountError ? (
+              <p className="m-0 text-[11px] leading-relaxed text-[var(--issm-muted)] sm:text-xs">
+                This identity is outside your REAL/TEST data scope. Use another email, or ask a Global
+                Super Admin with matching scope to invite them.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </form>
     </AdmissionsModal>
-  );
-}
-
-function AddStaffInviteForm({
-  onSuccess,
-  onPendingChange,
-}: {
-  onSuccess: () => void;
-  onPendingChange: (pending: boolean) => void;
-}) {
-  const lastAttemptEmailRef = useRef<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [clientError, setClientError] = useState<string | null>(null);
-  const [inviteResult, inviteAction, invitePending] = useActionState(
-    async (_prev: AdmissionsActionResult | null, formData: FormData) => {
-      const fullName = String(formData.get("fullName") ?? "").trim();
-      const nextEmail = normalizeInviteEmail(String(formData.get("email") ?? ""));
-      const roleCode = String(formData.get("roleCode") ?? "").trim();
-
-      if (!fullName) {
-        return { ok: false as const, message: "Enter the staff member's full name." };
-      }
-      if (!nextEmail) {
-        return { ok: false as const, message: "Enter a work email address." };
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
-        return { ok: false as const, message: "Enter a valid email address." };
-      }
-      if (!roleCode) {
-        return { ok: false as const, message: "Select an Admissions role." };
-      }
-
-      lastAttemptEmailRef.current = nextEmail;
-      const result = await inviteAdmissionsStaffAction(formData);
-      if (result.ok) onSuccess();
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(inviteResult);
-
-  useEffect(() => {
-    onPendingChange(invitePending);
-  }, [invitePending, onPendingChange]);
-
-  const serverError =
-    inviteResult &&
-    !inviteResult.ok &&
-    lastAttemptEmailRef.current !== null &&
-    normalizeInviteEmail(email) === lastAttemptEmailRef.current
-      ? inviteResult.message
-      : null;
-  const errorMessage = clientError ?? serverError;
-  const isProtectedAccountError = errorMessage === ADD_STAFF_PROTECTED_ACCOUNT_MESSAGE;
-
-  return (
-    <form
-      data-issm-confirm="save"
-      id="add-staff-form"
-      action={inviteAction}
-      className="space-y-4"
-      onSubmit={(event) => {
-        const form = event.currentTarget;
-        const payload = new FormData(form);
-        const fullName = String(payload.get("fullName") ?? "").trim();
-        const nextEmail = normalizeInviteEmail(String(payload.get("email") ?? ""));
-        const roleCode = String(payload.get("roleCode") ?? "").trim();
-        if (!fullName || !nextEmail || !roleCode) {
-          event.preventDefault();
-          setClientError("Full name, email, and Admissions role are required.");
-          return;
-        }
-        setClientError(null);
-      }}
-    >
-      <p className="m-0 text-[12px] leading-relaxed text-[var(--issm-muted)] sm:text-[13px]">
-        If the Auth invite email cannot be delivered, no account or Admissions access is created.
-        Fix Supabase Auth SMTP (separate from application email diagnostics), then retry.
-      </p>
-      <AdmissionsField id="fullName" label="Full name" required>
-        <Input
-          id="fullName"
-          name="fullName"
-          required
-          maxLength={80}
-          autoComplete="name"
-          className="w-full"
-          disabled={invitePending}
-        />
-      </AdmissionsField>
-      <AdmissionsField id="email" label="Email" required>
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          required
-          maxLength={160}
-          autoComplete="email"
-          className="w-full"
-          value={email}
-          disabled={invitePending}
-          onChange={(event) => {
-            setEmail(event.target.value);
-            setClientError(null);
-          }}
-        />
-      </AdmissionsField>
-      <AdmissionsField id="phone" label="Mobile">
-        <Input
-          id="phone"
-          name="phone"
-          type="tel"
-          maxLength={20}
-          autoComplete="tel"
-          className="w-full"
-          disabled={invitePending}
-        />
-      </AdmissionsField>
-      <AdmissionsField id="inviteRoleCode" label="Admissions role" required>
-        <select
-          id="inviteRoleCode"
-          name="roleCode"
-          required
-          className={admissionsControlClassName}
-          defaultValue="COUNSELLOR"
-          disabled={invitePending}
-        >
-          {ADMISSIONS_PROVISIONABLE_STAFF_ROLES.map((role) => (
-            <option key={role} value={role}>
-              {ADMISSIONS_STAFF_ROLE_LABELS[role]}
-            </option>
-          ))}
-        </select>
-      </AdmissionsField>
-      {errorMessage ? (
-        <div className="space-y-1.5" role="alert">
-          <p className="notice m-0 text-[11px] sm:text-xs">{errorMessage}</p>
-          {isProtectedAccountError ? (
-            <p className="m-0 text-[11px] leading-relaxed text-[var(--issm-muted)] sm:text-xs">
-              This identity is outside your REAL/TEST data scope. Use another email, or ask a Global
-              Super Admin with matching scope to invite them.
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-    </form>
   );
 }
 

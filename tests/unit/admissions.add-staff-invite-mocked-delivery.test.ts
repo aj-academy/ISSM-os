@@ -128,19 +128,17 @@ describe("Add Staff scenarios — blank open / stale / incomplete (UI contracts)
   it("opening Add Staff with blank fields does not prefill a server error", () => {
     expect(workspace).toContain("setInviteSessionKey((key) => key + 1)");
     expect(workspace).toContain("key={sessionKey}");
-    expect(workspace).toContain('value={email}');
-    expect(workspace).toContain("lastAttemptEmailRef");
+    expect(workspace).toContain("value={email}");
+    expect(workspace).toContain("submittedEmail");
     // Server error only when current email matches the last attempted submission.
-    expect(workspace).toMatch(
-      /normalizeInviteEmail\(email\) === lastAttemptEmailRef\.current/,
-    );
+    expect(workspace).toMatch(/normalizeInviteEmail\(email\) === submittedEmail/);
   });
 
   it("closing after a failed invitation and reopening remounts a clean form session", () => {
     expect(workspace).toContain("openAddStaff");
     expect(workspace).toContain("closeAddStaff");
     expect(workspace).toContain("inviteSessionKey");
-    expect(workspace).toContain("<AddStaffInviteForm");
+    expect(workspace).toContain("AddStaffInviteSession");
     expect(workspace).toContain("key={sessionKey}");
   });
 
