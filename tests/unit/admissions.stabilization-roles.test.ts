@@ -44,6 +44,20 @@ vi.mock("@/server/services/admissions/lead-assignment", () => ({
 }));
 vi.mock("@/server/authz/admissions", () => ({
   requireAdmissionsLeadsWriter: async () => h.ctx,
+  requireAdmissionsAssignLeads: async () => {
+    if (!h.ctx.canAssignLeads) {
+      const { AppError: Err } = await import("@/lib/errors/app-error");
+      throw new Err("FORBIDDEN", "Only a Super Admin or Admissions Admin can assign leads.");
+    }
+    return h.ctx;
+  },
+  requireAdmissionsReassignLeads: async () => {
+    if (!h.ctx.canReassignLeads) {
+      const { AppError: Err } = await import("@/lib/errors/app-error");
+      throw new Err("FORBIDDEN", "Only a Super Admin or Admissions Admin can reassign leads.");
+    }
+    return h.ctx;
+  },
   requireAdmissionsUser: async () => h.ctx,
   requireAdmissionsConfirmationManager: async () => {
     if (!h.confirmationManager) {
@@ -66,6 +80,8 @@ function ctxFor(userId: string, canManageLeadOps: boolean) {
   return {
     session: { user: { id: userId, institution_id: INST }, roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"] },
     canManageLeadOps,
+    canAssignLeads: canManageLeadOps,
+    canReassignLeads: canManageLeadOps,
   };
 }
 
@@ -227,15 +243,15 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
-  it("lead detail hides the assign dialog unless the user manages lead ops", async () => {
+  it("lead detail hides the assign dialog unless the user has lead assign permission", async () => {
     const { readFileSync } = await import("node:fs");
     const detail = readFileSync("src/components/admissions/lead-crm-workspace.tsx", "utf8");
-    expect(detail).toContain("const canAssign = canManageLeadOps &&");
+    expect(detail).toContain("const canAssign = Boolean(canAssignLeads) &&");
     expect(detail).toMatch(/canAssign \? \(\s*<LeadAssignDialog/);
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
-    // Assignment mutation UI is lead-ops only; Assigned Staff filter remains a read filter.
-    expect(workspace).toMatch(/canManageLeadOps \? \(\s*<LeadAssignDialog/);
-    expect(workspace).toContain('canManageLeadOps && lead.status !== "CONVERTED"');
+    // Assignment mutation UI is restricted to Super Admin / Admissions Admin (canAssignLeads); Assigned Staff filter remains a read filter.
+    expect(workspace).toMatch(/canAssignLeads \? \(\s*<LeadAssignDialog/);
+    expect(workspace).toContain('canAssignLeads && lead.status !== "CONVERTED"');
   });
 });
 

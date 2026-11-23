@@ -509,7 +509,7 @@ export function assertLeadAssignmentActorMatchesSession(
   if (!expectedActorUserId || expectedActorUserId === ctx.session.user.id) {
     return;
   }
-  if (!ctx.canAssignLeads) {
+  if (!ctx.canAssignLeads && !ctx.canManageLeadOps) {
     throw new AppError(
       "FORBIDDEN",
       "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as a Super Admin or Admissions Admin.",
