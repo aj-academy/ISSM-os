@@ -1042,7 +1042,7 @@ async function resolveStaffManualLeadScope(
     throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
   }
 
-  let scopesAvailable = !(isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError));
+  const scopesAvailable = !(isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError));
   let scopeId =
     typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0
       ? actorScopeRaw.trim()
