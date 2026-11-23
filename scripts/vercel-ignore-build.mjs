@@ -83,6 +83,11 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: Admissions RBAC Corrections QA Preview only — do not broaden. */
+const rbacCorrectionsPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-rbac-corrections";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -94,7 +99,8 @@ process.exit(
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
-    counsellorScopePreview
+    counsellorScopePreview ||
+    rbacCorrectionsPreview
     ? 1
     : 0,
 );
