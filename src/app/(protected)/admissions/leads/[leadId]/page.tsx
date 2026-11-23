@@ -205,6 +205,7 @@ export default async function AdmissionsLeadDetailPage({
         canManageLeads={ctx.canManageLeads}
         canManageApplications={ctx.canManageApplications}
         canManageLeadOps={ctx.canManageLeadOps}
+        canAssignLeads={ctx.canAssignLeads}
         canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
         canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
         canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}

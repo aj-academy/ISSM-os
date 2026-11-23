@@ -838,22 +838,50 @@ export async function searchLeadDuplicates(input: unknown) {
   }
   if (email) applicantFilters.push(`email.ilike.${email}`);
 
+  /**
+   * Institution-wide existence check (same rules as intake RPC) via service role,
+   * then split into RLS-visible rows vs restricted matches. Restricted matches
+   * never return name/mobile/email/open links — only a count for the warning UI.
+   */
+  let restrictedDuplicateCount = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
-  let leadsQuery: any = leadFilters.length
-    ? supabase
-        .from("admission_leads")
-        .select(
-          "id, lead_number, first_name, middle_name, last_name, email, mobile, status, assigned_to_user_id",
-        )
-        .eq("institution_id", institutionId)
-        .is("deleted_at", null)
-        .not("status", "in", "(CLOSED,NOT_INTERESTED)")
-        .or(leadFilters.join(","))
-        .order("created_at", { ascending: false })
-        .limit(10)
-    : null;
-  if (leadsQuery && isCounsellorLeadScoped(ctx)) {
-    leadsQuery = leadsQuery.eq("assigned_to_user_id", ctx.session.user.id);
+  let leadsQuery: any = null;
+
+  if (leadFilters.length) {
+    const service = createServiceRoleClient();
+    const { data: institutionMatches, error: institutionError } = await service
+      .from("admission_leads")
+      .select("id, assigned_to_user_id")
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .not("status", "in", "(CLOSED,NOT_INTERESTED)")
+      .or(leadFilters.join(","))
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (institutionError) throw new AppError("INTERNAL_ERROR");
+
+    const visibleIds = (institutionMatches ?? [])
+      .filter((row) =>
+        canAccessAssignedLead(
+          ctx,
+          (row as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+        ),
+      )
+      .map((row) => String((row as { id: string }).id));
+    restrictedDuplicateCount = (institutionMatches ?? []).length - visibleIds.length;
+
+    leadsQuery = visibleIds.length
+      ? supabase
+          .from("admission_leads")
+          .select(
+            "id, lead_number, first_name, middle_name, last_name, email, mobile, status, assigned_to_user_id",
+          )
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .in("id", visibleIds)
+          .order("created_at", { ascending: false })
+          .limit(10)
+      : null;
   }
 
   const [leadsResult, applicantsResult] = await Promise.all([
@@ -888,13 +916,13 @@ export async function searchLeadDuplicates(input: unknown) {
       >
     >,
     applicants: (applicantsResult.data ?? []) as AdmissionApplicant[],
+    restrictedDuplicateCount,
   };
 }
 
 /**
- * Owner changes are lead-ops manager work; other lead writers may only claim
- * an unassigned lead for themselves. Any new owner must be eligible staff of
- * the caller's institution.
+ * Owner changes require assign permission (GSA / Admissions Admin).
+ * Managers retain lead-ops visibility but cannot change ownership.
  */
 async function assertCanSetLeadOwner(
   ctx: AdmissionsAccessContext,
@@ -903,15 +931,42 @@ async function assertCanSetLeadOwner(
   nextOwner: string | null,
 ) {
   if (previousOwner === nextOwner) return;
-  // Counsellors cannot claim unassigned leads or reassign ownership — lead-ops only.
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Only an Admissions Manager or Admin can assign or reassign a lead.",
+      "Only a Global Super Admin or Admissions Admin can assign or reassign a lead.",
     );
   }
   if (nextOwner) {
     await assertAssigneeEligible(supabase, ctx.session.user.institution_id, nextOwner);
+  }
+}
+
+/** Best-effort Duplicate Inbox row for staff manual create that matched an active lead. */
+async function recordStaffManualDuplicateAttempt(params: {
+  institutionId: string;
+  existingLeadId: string;
+  actorUserId: string;
+  actorEmail: string | null | undefined;
+  sourceCode: string | null;
+  reason: string | null;
+}) {
+  try {
+    const { recordDuplicateSubmission } = await import(
+      "@/server/services/admissions/lead-duplicate-inbox"
+    );
+    await recordDuplicateSubmission({
+      institutionId: params.institutionId,
+      duplicateType: "OTHER",
+      status: "AUTO_MATCHED",
+      matchReason: `STAFF_MANUAL_DUPLICATE:${params.reason ?? "DUPLICATE"}`,
+      sourceCode: params.sourceCode,
+      vendorLabel: `STAFF:${params.actorUserId}${params.actorEmail ? `:${params.actorEmail}` : ""}`,
+      existingLeadId: params.existingLeadId,
+      // Minimal PII: no name/email/mobile of the attempted enquiry.
+    });
+  } catch {
+    // Audit must not block the duplicate response.
   }
 }
 
@@ -1012,7 +1067,7 @@ export async function createLead(
       // Never report success for an id that Lead Management cannot open.
       const { data: matched } = await service
         .from("admission_leads")
-        .select("id, deleted_at, lead_number")
+        .select("id, deleted_at, lead_number, assigned_to_user_id")
         .eq("id", payload.existing_lead_id)
         .eq("institution_id", institutionId)
         .maybeSingle();
@@ -1023,10 +1078,40 @@ export async function createLead(
           { fieldErrors: { mobile: "Matches an archived lead." } },
         );
       }
-      throw new AppError(
-        "NOT_FOUND",
-        "A matching lead exists but is not visible with your current access.",
-      );
+      // Institution-wide duplicate matched, but RLS/assignment hides the row.
+      // Do not create a second lead and do not leak personal details.
+      await recordStaffManualDuplicateAttempt({
+        institutionId,
+        existingLeadId: payload.existing_lead_id,
+        actorUserId: ctx.session.user.id,
+        actorEmail: ctx.session.user.email,
+        sourceCode: data.source,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      });
+      return {
+        outcome: "EXISTING_LEAD",
+        lead: null,
+        existingLeadId: payload.existing_lead_id,
+        emailMatchLeadId: null,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      };
+    }
+    if (!canAccessAssignedLead(ctx, existing.assigned_to_user_id ?? null)) {
+      await recordStaffManualDuplicateAttempt({
+        institutionId,
+        existingLeadId: payload.existing_lead_id,
+        actorUserId: ctx.session.user.id,
+        actorEmail: ctx.session.user.email,
+        sourceCode: data.source,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      });
+      return {
+        outcome: "EXISTING_LEAD",
+        lead: null,
+        existingLeadId: payload.existing_lead_id,
+        emailMatchLeadId: null,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      };
     }
     if (catalogueSourceId) {
       try {
@@ -1044,6 +1129,14 @@ export async function createLead(
         // best-effort touchpoint
       }
     }
+    await recordStaffManualDuplicateAttempt({
+      institutionId,
+      existingLeadId: payload.existing_lead_id,
+      actorUserId: ctx.session.user.id,
+      actorEmail: ctx.session.user.email,
+      sourceCode: data.source,
+      reason: payload.reason ?? "DUPLICATE",
+    });
     return {
       outcome: "EXISTING_LEAD",
       lead: existing,
@@ -1349,10 +1442,10 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadAssignSchema, input);
   if (data.expectedActorUserId && data.expectedActorUserId !== ctx.session.user.id) {
-    if (!ctx.canManageLeadOps) {
+    if (!ctx.canAssignLeads) {
       throw new AppError(
         "FORBIDDEN",
-        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin.",
       );
     }
     throw new AppError(
