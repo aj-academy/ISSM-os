@@ -66,18 +66,10 @@ export function StudentForm({
           </select>
         </Field>
       </div>
-      <div className="rounded-md border border-[var(--issm-line)] px-3 py-2">
-        <p className="text-[13px] font-medium text-[var(--issm-ink)]">2. Academic information</p>
+      <div className="rounded-md border border-[var(--issm-line)] bg-[#f8fafc] px-3 py-2">
         <p className="text-[12px] text-[var(--issm-muted)]">
-          After creating the student, assign programme, batch, semester and section from Academic
-          details.
-        </p>
-      </div>
-      <div className="rounded-md border border-[var(--issm-line)] px-3 py-2">
-        <p className="text-[13px] font-medium text-[var(--issm-ink)]">3. Documents</p>
-        <p className="text-[12px] text-[var(--issm-muted)]">
-          After save, use Upload Documents to attach files through the existing academic document
-          system.
+          After creating the student profile, you can immediately assign their programme, batch,
+          semester, section, and upload documents from Edit Student or Set Academic Placement.
         </p>
       </div>
       {result ? (

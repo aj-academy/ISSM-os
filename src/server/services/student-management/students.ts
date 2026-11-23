@@ -223,6 +223,7 @@ export async function updateOwnStudentProfile(input: { mobile?: string | null })
 export async function updateStudent(id: string, input: unknown) {
   requireConfigured();
   const session = await requireAcademicAdmin();
+  assertCanManagePeople(session.roles);
   const parsed = studentInputSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
@@ -238,12 +239,34 @@ export async function updateStudent(id: string, input: unknown) {
     .maybeSingle();
   if (!before) throw new AppError("NOT_FOUND");
 
+  if (
+    parsed.data.registerNumber.trim().toLowerCase() !==
+    String(before.register_number ?? "").trim().toLowerCase()
+  ) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Register number is locked after creation to preserve academic traceability.",
+      { fieldErrors: { registerNumber: "Register number cannot be modified after creation." } },
+    );
+  }
+  if (
+    before.user_id &&
+    parsed.data.officialEmail.trim().toLowerCase() !==
+      String(before.official_email ?? "").trim().toLowerCase()
+  ) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Official email is linked to the student's login account and cannot be modified here.",
+      { fieldErrors: { officialEmail: "Official email cannot be changed after provisioning." } },
+    );
+  }
+
   const { data, error } = await supabase
     .from("student_profiles")
     .update({
-      register_number: parsed.data.registerNumber,
+      register_number: before.register_number,
       full_name: parsed.data.fullName,
-      official_email: parsed.data.officialEmail,
+      official_email: before.user_id ? before.official_email : parsed.data.officialEmail,
       mobile: parsed.data.mobile,
       status: parsed.data.status,
       updated_by: session.user.id,
@@ -271,8 +294,18 @@ export async function updateStudent(id: string, input: unknown) {
     action: "STUDENT_UPDATED",
     entityType: "STUDENT_PROFILE",
     entityId: id,
-    before: { register_number: before.register_number, status: before.status },
-    after: { register_number: data.register_number, status: data.status },
+    before: {
+      register_number: before.register_number,
+      full_name: before.full_name,
+      mobile: before.mobile,
+      status: before.status,
+    },
+    after: {
+      register_number: data.register_number,
+      full_name: data.full_name,
+      mobile: data.mobile,
+      status: data.status,
+    },
   });
   return data as StudentProfile;
 }
@@ -280,6 +313,7 @@ export async function updateStudent(id: string, input: unknown) {
 export async function setStudentStatus(input: unknown) {
   requireConfigured();
   const session = await requireAcademicAdmin();
+  assertCanManagePeople(session.roles);
   const parsed = studentStatusSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Invalid status.");
