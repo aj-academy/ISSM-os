@@ -130,6 +130,7 @@ export type LeadCrmWorkspaceProps = {
   canManageLeads: boolean;
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
+  /** Assign / reassign ownership — Admin + GSA only (not Manager). */
   canAssignLeads?: boolean;
   /** Deny-by-default student-record email (server still enforces). */
   canSendStudentRecordEmail?: boolean;

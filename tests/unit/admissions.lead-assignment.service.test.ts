@@ -167,7 +167,9 @@ describe("admissions lead assignment engine — validation & authz", () => {
   it("uses the claim RPC for unassigned leads and requires a reason to reassign owned leads", () => {
     expect(service).toContain("admissions_claim_unassigned_lead");
     expect(service).toContain("A reason is required to reassign this lead.");
-    expect(service).toContain("Only a Super Admin or Admissions Admin can reassign a lead that already has an owner.");
+    expect(service).toContain(
+      "Only a Global Super Admin or Admissions Admin can reassign a lead that already has an owner.",
+    );
     expect(service).toContain("LEAD_REASSIGNED");
   });
 

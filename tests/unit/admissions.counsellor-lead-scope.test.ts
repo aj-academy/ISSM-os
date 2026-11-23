@@ -48,13 +48,19 @@ vi.mock("@/server/authz/admissions", () => ({
   },
   requireAdmissionsAssignLeads: async () => {
     if (!h.leadOpsAllowed) {
-      throw new AppError("FORBIDDEN", "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.");
+      throw new AppError(
+        "FORBIDDEN",
+        "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      );
     }
     return h.ctx;
   },
   requireAdmissionsReassignLeads: async () => {
     if (!h.leadOpsAllowed) {
-      throw new AppError("FORBIDDEN", "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.");
+      throw new AppError(
+        "FORBIDDEN",
+        "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      );
     }
     return h.ctx;
   },
@@ -67,10 +73,12 @@ function ctxFor(userId: string, canManageLeadOps: boolean) {
       roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"],
     },
     canManageLeadOps,
+    canAssignLeads: canManageLeadOps,
     admissionsRole: canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR",
   } as {
     session: { user: { id: string; institution_id: string }; roles: string[] };
     canManageLeadOps: boolean;
+    canAssignLeads: boolean;
     admissionsRole: string;
   };
 }

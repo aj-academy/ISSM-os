@@ -32,6 +32,7 @@ import {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
@@ -82,6 +83,7 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
+  /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
   canAssignLeads: boolean;
   canReassignLeads: boolean;
   canAccessDeletionRequests: boolean;
@@ -130,6 +132,7 @@ export {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
@@ -260,7 +263,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
 
   const canAssign = forceCounsellorLeadScope
     ? false
-    : canAssignLeads(
+    : canAssignOrReassignAdmissionsLeads(
         session.roles,
         true,
         session.moduleRoles,
@@ -509,7 +512,7 @@ export function assertLeadAssignmentActorMatchesSession(
   if (!expectedActorUserId || expectedActorUserId === ctx.session.user.id) {
     return;
   }
-  if (!ctx.canAssignLeads && !ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
       "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as a Super Admin or Admissions Admin.",
@@ -535,7 +538,7 @@ export async function requireAdmissionsReassignLeads(
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
-  assertCanReassignLeads(ctx.canReassignLeads);
+  assertCanReassignLeads(ctx.canAssignLeads);
   return ctx;
 }
 

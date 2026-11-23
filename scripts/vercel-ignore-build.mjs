@@ -88,6 +88,12 @@ const rbacCorrectionsPreview =
   vercelEnv === "preview" &&
   ref === "feature/admissions-rbac-corrections";
 
+/** Temporary: institution-wide duplicate detection + assign-permission QA Preview. */
+const duplicateDetectionQaPreview =
+  vercelEnv === "preview" &&
+  (ref === "fix/p0-lead-desk-load-zero-records" ||
+    ref === "fix/admissions-duplicate-detection-qa-20261123");
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -100,7 +106,8 @@ process.exit(
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
     counsellorScopePreview ||
-    rbacCorrectionsPreview
+    rbacCorrectionsPreview ||
+    duplicateDetectionQaPreview
     ? 1
     : 0,
 );

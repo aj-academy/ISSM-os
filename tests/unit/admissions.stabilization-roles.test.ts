@@ -76,12 +76,19 @@ vi.mock("@/server/services/admissions/academic-handover-mapping", () => ({
 }));
 vi.mock("@/server/services/user-provisioning/provision", () => ({ provisionAuthUser: vi.fn() }));
 
-function ctxFor(userId: string, canManageLeadOps: boolean) {
+function ctxFor(
+  userId: string,
+  canManageLeadOps: boolean,
+  canAssignLeads: boolean = canManageLeadOps,
+) {
   return {
-    session: { user: { id: userId, institution_id: INST }, roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"] },
+    session: {
+      user: { id: userId, institution_id: INST },
+      roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"],
+    },
     canManageLeadOps,
-    canAssignLeads: canManageLeadOps,
-    canReassignLeads: canManageLeadOps,
+    canAssignLeads,
+    canReassignLeads: canAssignLeads,
   };
 }
 
@@ -174,9 +181,26 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBeNull();
   });
 
-  it("manager / admin may reassign to eligible staff when a reason is provided", async () => {
+  it("manager cannot reassign even with a reason (Admin / GSA only)", async () => {
     h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(COUNSELLOR)] } });
-    h.ctx = ctxFor(MANAGER, true);
+    h.ctx = ctxFor(MANAGER, true, false);
+    const { assignLead } = await leads();
+    await expect(
+      assignLead(
+        {
+          id: LEAD,
+          assignedToUserId: OTHER_COUNSELLOR,
+          reason: "Balancing counsellor workload.",
+        },
+        INST,
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
+  });
+
+  it("admin may reassign to eligible staff when a reason is provided", async () => {
+    h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(COUNSELLOR)] } });
+    h.ctx = ctxFor(MANAGER, true, true);
     const { assignLead } = await leads();
     const row = await assignLead(
       {
@@ -191,9 +215,9 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "LEAD_REASSIGNED" }));
   });
 
-  it("manager / admin cannot reassign via assignLead without a reason", async () => {
+  it("admin cannot reassign via assignLead without a reason", async () => {
     h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(COUNSELLOR)] } });
-    h.ctx = ctxFor(MANAGER, true);
+    h.ctx = ctxFor(MANAGER, true, true);
     const { assignLead } = await leads();
     await expect(assignLead({ id: LEAD, assignedToUserId: OTHER_COUNSELLOR }, INST)).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
@@ -201,9 +225,9 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBe(COUNSELLOR);
   });
 
-  it("manager cannot assign to ineligible / foreign users", async () => {
+  it("admin cannot assign to ineligible / foreign users", async () => {
     h.client = createMemorySupabase({ tables: { admission_leads: [leadRow(COUNSELLOR)] } });
-    h.ctx = ctxFor(MANAGER, true);
+    h.ctx = ctxFor(MANAGER, true, true);
     h.eligible.delete(OTHER_COUNSELLOR);
     const { assignLead } = await leads();
     await expect(assignLead({ id: LEAD, assignedToUserId: OTHER_COUNSELLOR }, INST)).rejects.toMatchObject({

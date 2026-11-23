@@ -199,6 +199,7 @@ export default async function AdmissionsLeadsPage({
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let restrictedDuplicateCount = 0;
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
   const queueCounts: LeadQueueCounts = {
@@ -257,6 +258,8 @@ export default async function AdmissionsLeadsPage({
       try {
         leads = await listLeads(query, drillOpts);
       } catch (error) {
+        // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
+        leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
         loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
         queueCountsUnavailable = true;
       }
@@ -275,7 +278,7 @@ export default async function AdmissionsLeadsPage({
           .order("code"),
         draftMobile || draftEmail
           ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-          : Promise.resolve({ leads: [], applicants: [] }),
+          : Promise.resolve({ leads: [], applicants: [], restrictedDuplicateCount: 0 }),
         deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
         listLeadSources({ activeOnly: true }),
       ]);
@@ -309,6 +312,7 @@ export default async function AdmissionsLeadsPage({
       if (duplicatesResult.status === "fulfilled") {
         duplicateLeads = duplicatesResult.value.leads;
         duplicateApplicants = duplicatesResult.value.applicants;
+        restrictedDuplicateCount = duplicatesResult.value.restrictedDuplicateCount ?? 0;
       }
 
       if (deskResult.status === "fulfilled") {
@@ -399,6 +403,7 @@ export default async function AdmissionsLeadsPage({
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
         duplicateLeads={duplicateLeads}
         duplicateApplicants={duplicateApplicants}
+        restrictedDuplicateCount={restrictedDuplicateCount}
         institutionId={ctx.session.user.institution_id}
         currentUserId={ctx.session.user.id}
         canManageLeads={ctx.canManageLeads}

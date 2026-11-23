@@ -42,6 +42,18 @@ const INTAKE_TO_APPLICATION_CHANNEL: Record<
   STUDENT_PORTAL: "STUDENT_PORTAL",
 };
 
+export type VerifiedApplicationPaymentInput = {
+  verified: boolean;
+  status: "PAID" | "UNVERIFIED";
+  gateway?: string | null;
+  gatewayStatusCode?: string | null;
+  amountPaid?: string | null;
+  currency?: string;
+  paymentReference?: string | null;
+  bankRefNo?: string | null;
+  applicationRef?: string | null;
+};
+
 export type ProcessAdmissionApplicationIntakeInput = {
   institutionId: string;
   channel: AdmissionApplicationIntakeChannel;
@@ -74,6 +86,8 @@ export type ProcessAdmissionApplicationIntakeInput = {
   allowMissingEmail?: boolean;
   /** Existing failed receipt (intake inbox retry) to update instead of inserting. */
   retryReceiptId?: string | null;
+  /** Verified payment reference from gateway callback (e.g. Camspay RC111). */
+  verifiedPayment?: VerifiedApplicationPaymentInput | null;
 };
 
 export type AdmissionApplicationIntakeFailureResult =
@@ -92,6 +106,11 @@ export type ProcessAdmissionApplicationIntakeResult = {
   applicationChannel: AdmissionApplicationChannel | null;
   status: "DRAFT" | "SUBMITTED" | "CANCELLED" | null;
   receiptId: string | null;
+  linkedLeadId?: string | null;
+  linkedLeadNumber?: string | null;
+  paymentVerified?: boolean;
+  paymentStatus?: "PAID" | "UNVERIFIED" | null;
+  paymentReference?: string | null;
 };
 
 async function emitEvent(input: {
@@ -116,6 +135,73 @@ async function emitEvent(input: {
   }
 }
 
+async function hydrateReplayReceipt(
+  institutionId: string,
+  data: {
+    id: string;
+    result: string;
+    reason: string | null;
+    applicant_id: string | null;
+    application_id: string;
+    payload?: unknown;
+  },
+): Promise<ProcessAdmissionApplicationIntakeResult> {
+  const service = createServiceRoleClient();
+  const [{ data: app }, { data: linkedLead }] = await Promise.all([
+    service
+      .from("admission_applications")
+      .select("id, application_number, status, application_channel, applicant_id")
+      .eq("id", data.application_id)
+      .maybeSingle(),
+    service
+      .from("admission_leads")
+      .select("id, lead_number")
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .eq("converted_application_id", data.application_id)
+      .maybeSingle(),
+  ]);
+  const rawPayload =
+    data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
+      ? (data.payload as Record<string, unknown>)
+      : {};
+  const paymentMeta =
+    rawPayload._payment && typeof rawPayload._payment === "object"
+      ? (rawPayload._payment as Record<string, unknown>)
+      : null;
+  const leadMeta =
+    rawPayload._linked_lead && typeof rawPayload._linked_lead === "object"
+      ? (rawPayload._linked_lead as Record<string, unknown>)
+      : null;
+
+  const paymentVerified = Boolean(paymentMeta?.verified);
+  const paymentStatus: "PAID" | "UNVERIFIED" = paymentVerified ? "PAID" : "UNVERIFIED";
+  const paymentReference =
+    typeof paymentMeta?.payment_reference === "string"
+      ? paymentMeta.payment_reference
+      : null;
+
+  return {
+    outcome: "DUPLICATE",
+    reason: data.reason ?? "IDEMPOTENT_REPLAY",
+    applicantId: (app?.applicant_id as string) ?? (data.applicant_id as string | null),
+    applicationId: (app?.id as string) ?? (data.application_id as string | null),
+    applicationNumber: (app?.application_number as string) ?? null,
+    applicationChannel: (app?.application_channel as AdmissionApplicationChannel) ?? null,
+    status: (app?.status as ProcessAdmissionApplicationIntakeResult["status"]) ?? null,
+    receiptId: data.id,
+    linkedLeadId:
+      (linkedLead?.id as string | undefined) ??
+      (typeof leadMeta?.lead_id === "string" ? leadMeta.lead_id : null),
+    linkedLeadNumber:
+      (linkedLead?.lead_number as string | undefined) ??
+      (typeof leadMeta?.lead_number === "string" ? leadMeta.lead_number : null),
+    paymentVerified,
+    paymentStatus,
+    paymentReference,
+  };
+}
+
 async function findExistingReceipt(input: {
   institutionId: string;
   channel: AdmissionApplicationIntakeChannel;
@@ -126,53 +212,39 @@ async function findExistingReceipt(input: {
   if (input.idempotencyKey) {
     const { data } = await service
       .from("admission_application_intake_receipts")
-      .select("id, result, reason, applicant_id, application_id")
+      .select("id, result, reason, applicant_id, application_id, payload")
       .eq("institution_id", input.institutionId)
       .eq("channel", input.channel)
       .eq("idempotency_key", input.idempotencyKey)
       .maybeSingle();
     if (data?.application_id) {
-      const { data: app } = await service
-        .from("admission_applications")
-        .select("id, application_number, status, application_channel, applicant_id")
-        .eq("id", data.application_id)
-        .maybeSingle();
-      return {
-        outcome: data.result === "CREATED" ? "CREATED" : "DUPLICATE",
-        reason: data.reason,
-        applicantId: (app?.applicant_id as string) ?? (data.applicant_id as string | null),
-        applicationId: (app?.id as string) ?? (data.application_id as string | null),
-        applicationNumber: (app?.application_number as string) ?? null,
-        applicationChannel: (app?.application_channel as AdmissionApplicationChannel) ?? null,
-        status: (app?.status as ProcessAdmissionApplicationIntakeResult["status"]) ?? null,
-        receiptId: data.id as string,
-      };
+      return hydrateReplayReceipt(input.institutionId, {
+        id: data.id as string,
+        result: data.result as string,
+        reason: (data.reason as string | null) ?? null,
+        applicant_id: (data.applicant_id as string | null) ?? null,
+        application_id: data.application_id as string,
+        payload: data.payload,
+      });
     }
   }
   if (input.externalSubmissionId) {
     const { data } = await service
       .from("admission_application_intake_receipts")
-      .select("id, result, reason, applicant_id, application_id")
+      .select("id, result, reason, applicant_id, application_id, payload")
       .eq("institution_id", input.institutionId)
       .eq("channel", input.channel)
       .eq("external_submission_id", input.externalSubmissionId)
       .maybeSingle();
     if (data?.application_id) {
-      const { data: app } = await service
-        .from("admission_applications")
-        .select("id, application_number, status, application_channel, applicant_id")
-        .eq("id", data.application_id)
-        .maybeSingle();
-      return {
-        outcome: "DUPLICATE",
-        reason: data.reason ?? "IDEMPOTENT_REPLAY",
-        applicantId: (app?.applicant_id as string) ?? (data.applicant_id as string | null),
-        applicationId: (app?.id as string) ?? (data.application_id as string | null),
-        applicationNumber: (app?.application_number as string) ?? null,
-        applicationChannel: (app?.application_channel as AdmissionApplicationChannel) ?? null,
-        status: (app?.status as ProcessAdmissionApplicationIntakeResult["status"]) ?? null,
-        receiptId: data.id as string,
-      };
+      return hydrateReplayReceipt(input.institutionId, {
+        id: data.id as string,
+        result: data.result as string,
+        reason: (data.reason as string | null) ?? null,
+        applicant_id: (data.applicant_id as string | null) ?? null,
+        application_id: data.application_id as string,
+        payload: data.payload,
+      });
     }
   }
   return null;
@@ -588,6 +660,141 @@ async function resolveOrCreateApplication(input: {
   };
 }
 
+function normalizeNameToken(value: string | null | undefined): string {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Safely links an existing open Lead to the Application when canonical mobile and
+ * identity match without conflict.
+ * - Never creates an artificial lead when none exists.
+ * - Never overwrites lead acquisition source, owner, or student name.
+ * - Never links if name or email conflicts with the existing lead.
+ */
+async function tryLinkMatchingOpenLeadToApplication(input: {
+  institutionId: string;
+  applicantId: string;
+  applicationId: string;
+  applicationNumber: string;
+  firstName: string;
+  lastName: string;
+  mobile: string;
+  email: string | null;
+  actorUserId?: string | null;
+}): Promise<{ linkedLeadId: string | null; linkedLeadNumber: string | null }> {
+  const service = createServiceRoleClient();
+  try {
+    const { data: alreadyLinked } = await service
+      .from("admission_leads")
+      .select("id, lead_number")
+      .eq("institution_id", input.institutionId)
+      .is("deleted_at", null)
+      .eq("converted_application_id", input.applicationId)
+      .maybeSingle();
+    if (alreadyLinked?.id) {
+      return {
+        linkedLeadId: alreadyLinked.id as string,
+        linkedLeadNumber: (alreadyLinked.lead_number as string | null) ?? null,
+      };
+    }
+
+    const { data: candidates } = await service
+      .from("admission_leads")
+      .select(
+        "id, lead_number, first_name, middle_name, last_name, email, mobile, mobile_canonical, status, converted_application_id",
+      )
+      .eq("institution_id", input.institutionId)
+      .is("deleted_at", null)
+      .or(`mobile_canonical.eq.${input.mobile},mobile.eq.${input.mobile}`)
+      .limit(5);
+
+    const openStatuses = new Set(["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"]);
+    const matchingOpen = (candidates ?? []).filter((row) => {
+      const rowMobile = canonicalIntakeMobile(
+        String(row.mobile_canonical ?? row.mobile ?? ""),
+      );
+      if (rowMobile !== input.mobile) return false;
+      if (row.converted_application_id) return false;
+      return openStatuses.has(String(row.status ?? ""));
+    });
+
+    if (matchingOpen.length !== 1) {
+      return { linkedLeadId: null, linkedLeadNumber: null };
+    }
+
+    const candidate = matchingOpen[0]!;
+    const leadFirst = normalizeNameToken(candidate.first_name as string);
+    const leadLast = normalizeNameToken(candidate.last_name as string);
+    const incomingFirst = normalizeNameToken(input.firstName);
+    const incomingLast = normalizeNameToken(input.lastName);
+
+    const leadFull = normalizeNameToken(
+      [leadFirst, leadLast !== "-" ? leadLast : ""].filter(Boolean).join(" "),
+    );
+    const incomingFull = normalizeNameToken(
+      [incomingFirst, incomingLast !== "-" ? incomingLast : ""].filter(Boolean).join(" "),
+    );
+
+    const firstMatches = Boolean(leadFirst && incomingFirst && leadFirst === incomingFirst);
+    const fullMatches = Boolean(leadFull && incomingFull && leadFull === incomingFull);
+    if (!firstMatches && !fullMatches) {
+      return { linkedLeadId: null, linkedLeadNumber: null };
+    }
+
+    const leadEmail = normalizeIntakeEmail(candidate.email as string | null);
+    const incomingEmail = normalizeIntakeEmail(input.email);
+    if (leadEmail && incomingEmail && leadEmail !== incomingEmail) {
+      return { linkedLeadId: null, linkedLeadNumber: null };
+    }
+
+    const previousLeadStatus = String(candidate.status);
+    const now = new Date().toISOString();
+    const { data: convertedLead, error: convertError } = await service
+      .from("admission_leads")
+      .update({
+        status: "CONVERTED",
+        converted_applicant_id: input.applicantId,
+        converted_application_id: input.applicationId,
+        converted_at: now,
+        updated_by: input.actorUserId ?? null,
+      })
+      .eq("id", candidate.id as string)
+      .eq("institution_id", input.institutionId)
+      .in("status", ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"])
+      .is("converted_application_id", null)
+      .select("id, lead_number")
+      .maybeSingle();
+
+    if (convertError || !convertedLead) {
+      return { linkedLeadId: null, linkedLeadNumber: null };
+    }
+
+    try {
+      await service.from("admission_lead_crm_events").insert({
+        institution_id: input.institutionId,
+        lead_id: convertedLead.id as string,
+        event_type: "STATUS_CHANGED",
+        from_value: previousLeadStatus,
+        to_value: "CONVERTED",
+        remarks: `Linked to paid application ${input.applicationNumber}`,
+        performed_by: input.actorUserId ?? null,
+      });
+    } catch {
+      // best-effort timeline log
+    }
+
+    return {
+      linkedLeadId: convertedLead.id as string,
+      linkedLeadNumber: (convertedLead.lead_number as string | null) ?? null,
+    };
+  } catch {
+    return { linkedLeadId: null, linkedLeadNumber: null };
+  }
+}
+
 /**
  * Canonical application intake for all channels.
  * Does NOT overwrite lead acquisition source / owner.
@@ -743,6 +950,62 @@ export async function processAdmissionApplicationIntake(
     }
   }
 
+  const linkedLead = await tryLinkMatchingOpenLeadToApplication({
+    institutionId: input.institutionId,
+    applicantId,
+    applicationId: application.id,
+    applicationNumber: application.application_number,
+    firstName,
+    lastName,
+    mobile,
+    email,
+    actorUserId: input.actorUserId,
+  });
+
+  const paymentVerified = Boolean(input.verifiedPayment?.verified);
+  const paymentStatus: "PAID" | "UNVERIFIED" = paymentVerified ? "PAID" : "UNVERIFIED";
+  const paymentReference = paymentVerified
+    ? (input.verifiedPayment?.paymentReference ?? null)
+    : null;
+
+  if (paymentVerified) {
+    await emitEvent({
+      institutionId: input.institutionId,
+      eventType: "APPLICATION_FEE_PAID",
+      aggregateId: application.id,
+      eventKey: `APPLICATION_FEE_PAID:${application.id}:${paymentReference ?? "VERIFIED"}`,
+      payload: {
+        application_channel: applicationChannel,
+        gateway: input.verifiedPayment?.gateway ?? null,
+        gateway_status_code: input.verifiedPayment?.gatewayStatusCode ?? null,
+        amount_paid: input.verifiedPayment?.amountPaid ?? null,
+        currency: input.verifiedPayment?.currency ?? "INR",
+        payment_reference: paymentReference,
+        bank_ref_no: input.verifiedPayment?.bankRefNo ?? null,
+        application_ref: input.verifiedPayment?.applicationRef ?? null,
+      },
+    });
+  }
+
+  const enrichedPayload: Record<string, unknown> = {
+    ...(input.payload ?? {}),
+    _payment: {
+      verified: paymentVerified,
+      status: paymentStatus,
+      gateway: input.verifiedPayment?.gateway ?? null,
+      gateway_status_code: input.verifiedPayment?.gatewayStatusCode ?? null,
+      amount_paid: paymentVerified ? (input.verifiedPayment?.amountPaid ?? null) : null,
+      currency: input.verifiedPayment?.currency ?? "INR",
+      payment_reference: paymentReference,
+      bank_ref_no: paymentVerified ? (input.verifiedPayment?.bankRefNo ?? null) : null,
+      application_ref: input.verifiedPayment?.applicationRef ?? null,
+    },
+    _linked_lead: {
+      lead_id: linkedLead.linkedLeadId,
+      lead_number: linkedLead.linkedLeadNumber,
+    },
+  };
+
   const reason = placeholderEmail ? "MISSING_EMAIL" : null;
   const receiptId = await saveAdmissionApplicationIntakeReceipt({
     institutionId: input.institutionId,
@@ -750,7 +1013,7 @@ export async function processAdmissionApplicationIntake(
     receiptId: input.retryReceiptId,
     idempotencyKey: input.idempotencyKey,
     externalSubmissionId: input.externalSubmissionId,
-    payload: input.payload ?? {},
+    payload: enrichedPayload,
     result: placeholderEmail
       ? "NEEDS_REVIEW"
       : outcome === "EXISTING_APPLICATION"
@@ -773,5 +1036,10 @@ export async function processAdmissionApplicationIntake(
     applicationChannel,
     status,
     receiptId,
+    linkedLeadId: linkedLead.linkedLeadId,
+    linkedLeadNumber: linkedLead.linkedLeadNumber,
+    paymentVerified,
+    paymentStatus,
+    paymentReference,
   };
 }

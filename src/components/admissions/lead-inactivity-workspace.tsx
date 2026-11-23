@@ -233,7 +233,7 @@ export function LeadInactivityWorkspace({
         </p>
       ) : null}
 
-      {selectedIds.size > 0 && canAssignLeads ? (
+      {Boolean(canAssignLeads) && selectedIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
           <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
             {selectedIds.size} lead{selectedIds.size === 1 ? "" : "s"} selected
