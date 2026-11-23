@@ -30,6 +30,7 @@ import {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
@@ -80,6 +81,8 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
+  /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
+  canAssignLeads: boolean;
   /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */
   canManageLeadSources: boolean;
   canManageCrmOperations: boolean;
@@ -121,6 +124,7 @@ export {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
@@ -159,6 +163,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageOffers: true,
     canManageConfirmations: true,
     canManageLeadOps: true,
+    canAssignLeads: true,
     canManageLeadSources: true,
     canManageCrmOperations: true,
     canViewReports: true,
@@ -240,6 +245,14 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
   const canManageLeadOps = forceCounsellorLeadScope
     ? false
     : canManageAdmissionsLeadOps(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
+  const canAssignLeads = forceCounsellorLeadScope
+    ? false
+    : canAssignOrReassignAdmissionsLeads(
         session.roles,
         true,
         session.moduleRoles,
@@ -336,6 +349,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       data.role_code,
     ),
     canManageLeadOps,
+    canAssignLeads,
     canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,
       true,
@@ -485,10 +499,10 @@ export function assertLeadAssignmentActorMatchesSession(
   if (!expectedActorUserId || expectedActorUserId === ctx.session.user.id) {
     return;
   }
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin.",
     );
   }
   throw new AppError(
@@ -502,7 +516,7 @@ export async function requireAdmissionsAssignLeads(
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
-  assertCanAssignLeads(ctx.canManageLeadOps);
+  assertCanAssignLeads(ctx.canAssignLeads);
   return ctx;
 }
 
@@ -511,7 +525,7 @@ export async function requireAdmissionsReassignLeads(
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
-  assertCanReassignLeads(ctx.canManageLeadOps);
+  assertCanReassignLeads(ctx.canAssignLeads);
   return ctx;
 }
 

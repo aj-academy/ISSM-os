@@ -83,6 +83,12 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: institution-wide duplicate detection + assign-permission QA Preview. */
+const duplicateDetectionQaPreview =
+  vercelEnv === "preview" &&
+  (ref === "fix/p0-lead-desk-load-zero-records" ||
+    ref === "fix/admissions-duplicate-detection-qa-20261123");
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -94,7 +100,8 @@ process.exit(
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
-    counsellorScopePreview
+    counsellorScopePreview ||
+    duplicateDetectionQaPreview
     ? 1
     : 0,
 );

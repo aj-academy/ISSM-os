@@ -88,6 +88,7 @@ export default async function AdmissionsInactiveLeadsPage({
         counsellorUserId={counsellorUserId}
         staffOptions={staffOptions}
         institutionId={ctx.session.user.institution_id}
+        canAssignLeads={ctx.canAssignLeads}
         configured={configured}
         loadError={loadError}
         timeZone={timeZone}
