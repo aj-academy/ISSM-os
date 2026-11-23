@@ -102,6 +102,15 @@ describe("admissions premium navigation components", () => {
     expect(drawer).toContain('role="dialog"');
   });
 
+  it("does not optimistic-highlight a clicked nav item while another stays active", () => {
+    const item = read("src/components/admissions/nav/sidebar-nav-item.tsx");
+    const shellNav = read("src/components/layout/issm-sidebar-nav.tsx");
+    expect(item).not.toContain("clickedPending");
+    expect(item).not.toContain("active || pending");
+    expect(shellNav).not.toContain("pendingNav");
+    expect(shellNav).toContain("active && \"issm-nav-btn-active\"");
+  });
+
   it("truncates long institution names and documents no client institution switch", () => {
     const institution = read("src/components/admissions/nav/institution-context.tsx");
     expect(institution).toContain("issm-adm-truncate-name");

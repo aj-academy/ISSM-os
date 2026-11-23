@@ -74,7 +74,7 @@ export function assertCanManageAdmissionsTeam(canManageTeam: boolean) {
   if (!canManageTeam) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a Global Super Admin or Admissions Admin can manage Admissions team access.",
+      "Only a Global Super Admin or Admissions Module Admin can manage Admissions team access. Staff role Admissions Admin cannot invite or manage team members.",
     );
   }
 }
