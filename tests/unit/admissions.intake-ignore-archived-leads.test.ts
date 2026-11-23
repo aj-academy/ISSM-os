@@ -79,6 +79,8 @@ describe("P0 intake ignores archived leads", () => {
   it("post-create optional field patch uses authorized service client", () => {
     expect(leads).toContain("Manual lead post-create patch failed after create");
     expect(leads).toContain(".is(\"deleted_at\", null)");
-    expect(leads).toContain("assignment or follow-up details could not be saved");
+    expect(leads).toContain(
+      "assignment, follow-up, or visibility details could not be saved",
+    );
   });
 });

@@ -30,6 +30,17 @@ describe("admissions leads service contracts", () => {
     expect(types).toContain("ADMISSION_LEAD_CONVERTIBLE_STATUSES");
   });
 
+  it("stamps actor default scope after service-role intake so TEST staff can open the lead", () => {
+    expect(leads).toContain("current_app_user_default_scope_id");
+    expect(leads).toContain("current_app_user_data_class");
+    expect(leads).toContain("patch.scope_id = actorScope.scopeId");
+    expect(leads).toContain("compensateFailedStaffLeadCreate");
+    expect(leads).toContain(
+      "Lead was created but is not visible in Lead Management",
+    );
+    expect(leads).not.toContain("?? (payload.lead as AdmissionLead)");
+  });
+
   it("implements duplicate awareness, follow-ups, assignment and idempotent conversion", () => {
     expect(leads).toContain("searchLeadDuplicates");
     expect(leads).toContain("addLeadFollowup");
