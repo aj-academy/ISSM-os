@@ -14,7 +14,9 @@ npm run build
 Supabase isolation: Vercel Preview/Development cannot use the Production Supabase project.
 ```
 
-**Not** an ignore-build defect. Preview inherits Production `NEXT_PUBLIC_SUPABASE_URL` (`ulfpefapjpglqrqbmgxp`). Guard is working as designed.
+**Resolved (2026-11-23):** branch `fix/handover-p0-lead-panel-scope` Preview now has the full QA override set (URL, publishable, secret, both expected refs). Redeploy `8aee890c` build log: `supabase-deployment-isolation: ok surface=preview ref=wfjfqrhrvfxhtehipnwv`. Authenticated Preview Admissions Admin login lands on QA workspace.
+
+**Prior root cause:** incomplete branch overrides — URL alone is not enough. Default Preview publishable/secret still pointed at Production (`ulfpefapjpglqrqbmgxp`) while URL was QA.
 
 ## Live evidence (Nov 23)
 
