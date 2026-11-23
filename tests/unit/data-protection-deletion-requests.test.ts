@@ -29,15 +29,15 @@ const nav = read("src/lib/navigation/global-super-admin-links.ts");
 const admissionsNav = read("src/lib/navigation/module-links.ts");
 
 describe("data protection deletion requests contract", () => {
-  it("authorizes create/cancel for admissions writers and decisions for canonical GSA only", () => {
+  it("authorizes create/cancel and decisions for Super Admin only", () => {
     expect(migration).toContain("is_admissions_leads_writer()");
     expect(migration).toContain("is_canonical_global_super_admin()");
     expect(migration).not.toContain("r.code in ('GLOBAL_SUPER_ADMIN', 'SUPER_ADMIN')");
     expect(migration).toContain("SELF_APPROVAL_DENIED");
-    expect(service).toContain("requireAdmissionsLeadsWriter");
+    expect(service).toContain("requireGlobalSuperAdmin");
     expect(service).toContain("requireCanonicalGlobalSuperAdmin");
     expect(gsaPage).toContain("guardCanonicalGlobalSuperAdminRoute");
-    expect(staffPage).toContain("guardAdmissionsStaffRoute");
+    expect(staffPage).toContain("guardAdmissionsDeletionRequestsRoute");
   });
 
   it("keeps helpers private and grants only intended RPCs to authenticated", () => {
@@ -222,9 +222,9 @@ describe("deletion request payload parsing", () => {
   it("keeps duplicate pending and permission contracts in staff UI", () => {
     expect(staffUi).toContain("DUPLICATE_PENDING");
     expect(staffPage).toContain(
-      "Deletion review requests are available to Admissions leads writers only.",
+      "Deletion requests are available to Super Admin only.",
     );
-    expect(staffPage).toContain("guardAdmissionsStaffRoute");
-    expect(staffPage).toContain("canManageLeads");
+    expect(staffPage).toContain("guardAdmissionsDeletionRequestsRoute");
+    expect(staffPage).toContain("canAccessDeletionRequests");
   });
 });

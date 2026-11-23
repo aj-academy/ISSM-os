@@ -477,10 +477,10 @@ export async function applyAssignmentToLead(
     return lead as AdmissionLead;
   }
 
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canReassignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a lead-ops manager can reassign a lead that already has an owner.",
+      "Only a Super Admin or Admissions Admin can reassign a lead that already has an owner.",
     );
   }
   if (!options.reason) {

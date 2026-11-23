@@ -403,6 +403,7 @@ export default async function AdmissionsLeadsPage({
         currentUserId={ctx.session.user.id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
+        canAssignLeads={ctx.canAssignLeads}
         activeSources={activeSources}
         sourceExtrasByLeadId={sourceExtrasByLeadId}
         configured={configured}

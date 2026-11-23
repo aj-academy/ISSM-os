@@ -130,6 +130,7 @@ export type LeadCrmWorkspaceProps = {
   canManageLeads: boolean;
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
+  canAssignLeads?: boolean;
   /** Deny-by-default student-record email (server still enforces). */
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
@@ -1539,6 +1540,7 @@ export function LeadCrmWorkspace({
   canManageLeads,
   canManageApplications,
   canManageLeadOps = false,
+  canAssignLeads = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
   canWriteCustomEmailContent = false,
@@ -1593,7 +1595,7 @@ export function LeadCrmWorkspace({
   const canCreateTask = canManageLeads;
   const canChangeStatus =
     canManageLeads && lead.status !== "CONVERTED" && allowedStatuses.length > 0;
-  const canAssign = canManageLeadOps && lead.status !== "CONVERTED";
+  const canAssign = Boolean(canAssignLeads) && lead.status !== "CONVERTED";
 
   const journey = leadListJourney(lead);
   const primaryAttribution = sourceAttributions.find((row) => row.is_primary);

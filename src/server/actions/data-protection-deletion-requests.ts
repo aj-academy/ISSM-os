@@ -11,6 +11,7 @@ import {
 } from "@/lib/data-protection/deletion-requests";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import {
   approveDeletionRequest,
   cancelDeletionRequest,
@@ -56,6 +57,7 @@ export async function previewDeletionRequestAction(
   requestId: string,
 ): Promise<DeletionRequestPreviewActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const preview = await previewDeletionRequest(requestId);
     return { ok: true, preview };
   } catch (error) {
@@ -73,6 +75,7 @@ export async function createDeletionRequestAction(input: {
   clientRequestId: string;
 }): Promise<DeletionRequestActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const result = await createDeletionRequest(input);
     revalidateDeletionRequestPaths();
     return { ok: true, result };
@@ -92,6 +95,7 @@ export async function approveDeletionRequestAction(input: {
   clientRequestId: string;
 }): Promise<DeletionRequestActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const result = await approveDeletionRequest(input);
     revalidateDeletionRequestPaths();
     return { ok: true, result };
@@ -114,6 +118,7 @@ export async function rejectDeletionRequestAction(input: {
   clientRequestId: string;
 }): Promise<DeletionRequestActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const result = await rejectDeletionRequest(input);
     revalidateDeletionRequestPaths();
     return { ok: true, result };
@@ -131,6 +136,7 @@ export async function cancelDeletionRequestAction(input: {
   clientRequestId: string;
 }): Promise<DeletionRequestActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const result = await cancelDeletionRequest(input);
     revalidateDeletionRequestPaths();
     return { ok: true, result };
@@ -150,6 +156,7 @@ export async function listDeletedLeadsForDateGroupAction(input: {
   offset?: number;
 }): Promise<DeletedLeadsForDateGroupActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const leads = await listDeletedLeadsForDateGroup(input);
     return { ok: true, leads };
   } catch (error) {
@@ -167,6 +174,7 @@ export async function createDeletionRequestBatchAction(input: {
   clientRequestId: string;
 }): Promise<DeletionBatchActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const result = await createDeletionRequestBatch(input);
     revalidateDeletionRequestPaths();
     return { ok: true, result };
@@ -183,6 +191,7 @@ export async function getDeletionRequestBatchAction(
   batchId: string,
 ): Promise<DeletionBatchDetailActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const detail = await getDeletionRequestBatch(batchId);
     return { ok: true, detail };
   } catch (error) {
@@ -203,6 +212,7 @@ export async function decideDeletionRequestBatchAction(input: {
   clientRequestId: string;
 }): Promise<DeletionBatchActionResult> {
   try {
+    await requireGlobalSuperAdmin();
     const result = await decideDeletionRequestBatch(input);
     revalidateDeletionRequestPaths();
     return { ok: true, result };

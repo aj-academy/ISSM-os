@@ -180,6 +180,7 @@ export function AdmissionsLeadsWorkspace({
   currentUserId,
   canManageLeads,
   canManageLeadOps = false,
+  canAssignLeads = false,
   activeSources = [],
   sourceExtrasByLeadId = {},
   configured,
@@ -251,6 +252,7 @@ export function AdmissionsLeadsWorkspace({
   currentUserId?: string;
   canManageLeads: boolean;
   canManageLeadOps?: boolean;
+  canAssignLeads?: boolean;
   configured: boolean;
   loadError?: string;
   /** Non-fatal filter/option failures — does not hide a successful lead list. */
@@ -894,7 +896,7 @@ export function AdmissionsLeadsWorkspace({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {canManageLeadOps ? (
+            {canAssignLeads ? (
               (() => {
                 const selected = leads.filter((lead) => selectedLeadIds.has(lead.id));
                 const unassignedSelected = selected.filter((lead) => !lead.assigned_to_user_id);
@@ -1234,7 +1236,7 @@ export function AdmissionsLeadsWorkspace({
                           </span>
                         </td>
                         <td>
-                          {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                          {canAssignLeads && lead.status !== "CONVERTED" ? (
                             <button
                               type="button"
                               className="flex max-w-[9rem] items-center gap-1.5 text-left"
@@ -1339,7 +1341,7 @@ export function AdmissionsLeadsWorkspace({
                                   : undefined
                               }
                             />
-                            {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                            {canAssignLeads && lead.status !== "CONVERTED" ? (
                               <Button
                                 type="button"
                                 size="sm"
@@ -1484,7 +1486,7 @@ export function AdmissionsLeadsWorkspace({
                       <Button asChild size="sm" className="min-h-11">
                         <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                      {canAssignLeads && lead.status !== "CONVERTED" ? (
                         <Button
                           type="button"
                           size="sm"
@@ -1555,7 +1557,7 @@ export function AdmissionsLeadsWorkspace({
         />
       ) : null}
 
-      {canManageLeadOps ? (
+      {canAssignLeads ? (
         <LeadAssignDialog
           open={Boolean(assignTarget)}
           onClose={() => setAssignTarget(null)}
