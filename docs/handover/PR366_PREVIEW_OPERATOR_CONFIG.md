@@ -5,13 +5,16 @@
 
 ## Failure already observed
 
-Deployment `dpl_4qpBH6nN6zajkrgyrC9FATV76uhG` failed at:
+Deployments on `fix/handover-p0-lead-panel-scope` (including tip `23964bc` / `dpl_CEvTAb46nDZUCFSrGHP3roCAjtNa`) fail at:
 
 ```text
+Running "node scripts/vercel-ignore-build.mjs"   ← allowlist OK (build proceeds)
+npm run build
+→ node scripts/check-supabase-deployment-isolation.mjs
 Supabase isolation: Vercel Preview/Development cannot use the Production Supabase project.
 ```
 
-Branch allowlist in `scripts/vercel-ignore-build.mjs` for `fix/handover-p0-lead-panel-scope` is correct. The build dies because Preview still inherits Production `NEXT_PUBLIC_SUPABASE_URL` (`ulfpefapjpglqrqbmgxp`).
+**Not** an ignore-build defect. Preview inherits Production `NEXT_PUBLIC_SUPABASE_URL` (`ulfpefapjpglqrqbmgxp`). Guard is working as designed.
 
 ## Exact Vercel UI changes (authorized operator)
 
