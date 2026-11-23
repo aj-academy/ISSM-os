@@ -176,10 +176,12 @@ export function AdmissionsLeadsWorkspace({
   openOfferings,
   duplicateLeads,
   duplicateApplicants,
+  restrictedDuplicateCount = 0,
   institutionId,
   currentUserId,
   canManageLeads,
   canManageLeadOps = false,
+  canAssignLeads = false,
   activeSources = [],
   sourceExtrasByLeadId = {},
   configured,
@@ -247,10 +249,14 @@ export function AdmissionsLeadsWorkspace({
     >
   >;
   duplicateApplicants: AdmissionApplicant[];
+  /** Institution-wide matches the caller cannot open (no PII). */
+  restrictedDuplicateCount?: number;
   institutionId: string;
   currentUserId?: string;
   canManageLeads: boolean;
   canManageLeadOps?: boolean;
+  /** Assign / reassign ownership — Admin + GSA only (not Manager). */
+  canAssignLeads?: boolean;
   configured: boolean;
   loadError?: string;
   /** Non-fatal filter/option failures — does not hide a successful lead list. */
@@ -292,6 +298,27 @@ export function AdmissionsLeadsWorkspace({
   const bulkSelectableLeads = useMemo(
     () => leads.filter((lead) => lead.status !== "CONVERTED"),
     [leads],
+  );
+  const hasActiveLeadFilters = Boolean(
+    filters.search.trim() ||
+      (filters.status && filters.status !== "ALL") ||
+      (filters.source && filters.source !== "ALL") ||
+      (filters.closingSource && filters.closingSource !== "ALL") ||
+      filters.assignedToUserId ||
+      filters.programmeId ||
+      (filters.followUpDue && filters.followUpDue !== "ALL") ||
+      (filters.queue && filters.queue !== "ALL" && filters.queue !== "MY") ||
+      (filters.journey && filters.journey !== "ALL") ||
+      filters.campaign ||
+      (filters.createdPreset && filters.createdPreset !== "ALL") ||
+      filters.createdFrom ||
+      filters.createdTo ||
+      (filters.activityPreset && filters.activityPreset !== "ALL") ||
+      filters.activityFrom ||
+      filters.activityTo ||
+      (filters.followUpPreset && filters.followUpPreset !== "ALL") ||
+      filters.followUpFrom ||
+      filters.followUpTo,
   );
 
   function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
@@ -720,7 +747,10 @@ export function AdmissionsLeadsWorkspace({
             loadError.trim() ||
             "Leads could not be loaded. Check your connection and try again."
           }
-          onRetry={() => router.refresh()}
+          onRetry={() => {
+            // Hard refresh the RSC payload so Retry never reuses a failed render.
+            router.refresh();
+          }}
           retryLabel="Retry"
         />
       ) : null}
@@ -894,7 +924,7 @@ export function AdmissionsLeadsWorkspace({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {canManageLeadOps ? (
+            {canAssignLeads ? (
               (() => {
                 const selected = leads.filter((lead) => selectedLeadIds.has(lead.id));
                 const unassignedSelected = selected.filter((lead) => !lead.assigned_to_user_id);
@@ -1103,10 +1133,21 @@ export function AdmissionsLeadsWorkspace({
         </AdmissionsSectionCard>
       ) : (
         <AdmissionsSectionCard title="Leads">
-        {leads.length === 0 ? (
+        {/* Failed loads must never paint as a successful zero-record empty state. */}
+        {loadError ? null : leads.length === 0 ? (
           <AdmissionsEmptyState
-            title="No leads match these filters"
-            description="Adjust filters or create a new lead to get started."
+            title={
+              hasActiveLeadFilters
+                ? "No leads match these filters"
+                : "No leads yet"
+            }
+            description={
+              hasActiveLeadFilters
+                ? "Adjust filters or create a new lead to get started."
+                : canManageLeads
+                  ? "New website and staff-created leads will appear here."
+                  : "Leads assigned to you will appear here."
+            }
             action={
               canManageLeads ? (
                 <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
@@ -1234,7 +1275,7 @@ export function AdmissionsLeadsWorkspace({
                           </span>
                         </td>
                         <td>
-                          {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                          {canAssignLeads && lead.status !== "CONVERTED" ? (
                             <button
                               type="button"
                               className="flex max-w-[9rem] items-center gap-1.5 text-left"
@@ -1339,7 +1380,7 @@ export function AdmissionsLeadsWorkspace({
                                   : undefined
                               }
                             />
-                            {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                            {canAssignLeads && lead.status !== "CONVERTED" ? (
                               <Button
                                 type="button"
                                 size="sm"
@@ -1484,7 +1525,7 @@ export function AdmissionsLeadsWorkspace({
                       <Button asChild size="sm" className="min-h-11">
                         <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                      {canAssignLeads && lead.status !== "CONVERTED" ? (
                         <Button
                           type="button"
                           size="sm"
@@ -1540,12 +1581,14 @@ export function AdmissionsLeadsWorkspace({
           onClose={closeCreateModal}
           institutionId={institutionId}
           canManageLeadOps={canManageLeadOps}
+          canAssignLeads={canAssignLeads}
           staffOptions={staffOptions}
           programmes={programmes}
           openOfferings={openOfferings}
           activeSources={activeSources}
           duplicateLeads={duplicateLeads}
           duplicateApplicants={duplicateApplicants}
+          restrictedDuplicateCount={restrictedDuplicateCount}
           checkingDuplicates={dupPending}
           onCheckDuplicates={(mobile, email) => {
             startDup(() => {
@@ -1555,7 +1598,7 @@ export function AdmissionsLeadsWorkspace({
         />
       ) : null}
 
-      {canManageLeadOps ? (
+      {canAssignLeads ? (
         <LeadAssignDialog
           open={Boolean(assignTarget)}
           onClose={() => setAssignTarget(null)}

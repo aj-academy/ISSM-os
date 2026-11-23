@@ -459,6 +459,24 @@ export function canManageAdmissionsLeadOps(
   return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
 }
 
+/**
+ * Assign / reassign is Admin + GSA / Admissions module admin only.
+ * Admissions Managers retain institution lead visibility and other lead-ops
+ * (import, Duplicate Inbox) but cannot change lead ownership.
+ */
+export function canAssignOrReassignAdmissionsLeads(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return staffRole === "ADMISSIONS_ADMIN";
+}
+
 export function assertCanManageAdmissionsLeadOps(
   canManageLeadOps: boolean,
   context: "assign" | "reassign" | "settings" | "default" = "default",
@@ -467,7 +485,7 @@ export function assertCanManageAdmissionsLeadOps(
     if (context === "assign" || context === "reassign") {
       throw new AppError(
         "FORBIDDEN",
-        "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.",
+        "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
       );
     }
     throw new AppError(
@@ -477,12 +495,17 @@ export function assertCanManageAdmissionsLeadOps(
   }
 }
 
-export function assertCanAssignLeads(canManageLeadOps: boolean) {
-  assertCanManageAdmissionsLeadOps(canManageLeadOps, "assign");
+export function assertCanAssignLeads(canAssignLeads: boolean) {
+  if (!canAssignLeads) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+    );
+  }
 }
 
-export function assertCanReassignLeads(canManageLeadOps: boolean) {
-  assertCanManageAdmissionsLeadOps(canManageLeadOps, "reassign");
+export function assertCanReassignLeads(canAssignLeads: boolean) {
+  assertCanAssignLeads(canAssignLeads);
 }
 
 /**

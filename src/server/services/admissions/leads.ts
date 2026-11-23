@@ -29,6 +29,11 @@ import {
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  isScopeColumnMissing,
+  isScopeTableMissing,
+  resolveActorWriteScopeId,
+} from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { recordCrmEvent } from "@/server/services/admissions/crm-events";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
@@ -529,39 +534,74 @@ export async function listLeads(
 
   // Page rows before exact total. Parallel page+count on the joined select has
   // competed with queue KPIs and other staff sessions for the same table (57014).
+  const pageStartedAt = Date.now();
   const { data, error } = await request;
+  const pageMs = Date.now() - pageStartedAt;
   if (error) {
-    const code = error.code ?? "UNKNOWN";
-    const detail = error.message ?? "";
-    logger.error("Admissions lead list failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Leads are taking too long to load under current load. Please retry.",
-      );
-    }
-    throw new AppError("INTERNAL_ERROR");
+    throwLeadListReadError(error, "page", pageMs);
   }
 
+  const countStartedAt = Date.now();
   const { count, error: countError } = await countRequest;
+  const countMs = Date.now() - countStartedAt;
   if (countError) {
-    const code = countError.code ?? "UNKNOWN";
-    const detail = countError.message ?? "";
-    logger.error("Admissions lead list failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Leads are taking too long to load under current load. Please retry.",
-      );
-    }
-    throw new AppError("INTERNAL_ERROR");
+    throwLeadListReadError(countError, "count", countMs);
   }
+
+  const rows = (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row));
+  // Successful empty reads must surface as empty-state UI, never as load failures.
+  if (rows.length === 0 && (count ?? 0) === 0) {
+    logger.info("Admissions lead list empty", {
+      pageMs,
+      countMs,
+      queue: query.queue,
+      page: query.page,
+    });
+  } else if (pageMs >= 2_000 || countMs >= 2_000) {
+    logger.warn("Admissions lead list slow", { pageMs, countMs, rows: rows.length, total: count ?? 0 });
+  }
+
   return {
-    rows: (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row)),
+    rows,
     total: count ?? 0,
     page: query.page,
     pageSize: query.pageSize,
   };
+}
+
+function isPostgresStatementTimeout(error: { code?: string; message?: string } | null | undefined) {
+  const code = error?.code ?? "";
+  const detail = error?.message ?? "";
+  // Only SQLSTATE 57014 / explicit statement cancellation — never generic fetch "timeout".
+  return code === "57014" || /canceling statement due to statement timeout/i.test(detail);
+}
+
+function isTransientUpstreamTimeout(error: { code?: string; message?: string } | null | undefined) {
+  if (isPostgresStatementTimeout(error)) return false;
+  const detail = error?.message ?? "";
+  return /timed?\s*out|timeout|ETIMEDOUT|ECONNRESET|network/i.test(detail);
+}
+
+function throwLeadListReadError(
+  error: { code?: string; message?: string },
+  phase: "page" | "count",
+  durationMs: number,
+): never {
+  const code = error.code ?? "UNKNOWN";
+  logger.error("Admissions lead list failed", { code, phase, durationMs });
+  if (isPostgresStatementTimeout(error)) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Leads are taking too long to load under current load. Please retry.",
+    );
+  }
+  if (isTransientUpstreamTimeout(error)) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Leads could not be loaded because the connection timed out. Please retry.",
+    );
+  }
+  throw new AppError("INTERNAL_ERROR");
 }
 
 /** Compact queue totals for Lead Command Desk summary cards. */
@@ -650,10 +690,16 @@ export async function countLeadQueues(
   if (failed?.error) {
     const code = failed.error.code ?? "UNKNOWN";
     logger.error("Admissions lead queue count failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(failed.error.message ?? "")) {
+    if (isPostgresStatementTimeout(failed.error)) {
       throw new AppError(
         "INTERNAL_ERROR",
         "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    if (isTransientUpstreamTimeout(failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
     // Never coerce a failed count query into a genuine zero.
@@ -797,22 +843,50 @@ export async function searchLeadDuplicates(input: unknown) {
   }
   if (email) applicantFilters.push(`email.ilike.${email}`);
 
+  /**
+   * Institution-wide existence check (same rules as intake RPC) via service role,
+   * then split into RLS-visible rows vs restricted matches. Restricted matches
+   * never return name/mobile/email/open links — only a count for the warning UI.
+   */
+  let restrictedDuplicateCount = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
-  let leadsQuery: any = leadFilters.length
-    ? supabase
-        .from("admission_leads")
-        .select(
-          "id, lead_number, first_name, middle_name, last_name, email, mobile, status, assigned_to_user_id",
-        )
-        .eq("institution_id", institutionId)
-        .is("deleted_at", null)
-        .not("status", "in", "(CLOSED,NOT_INTERESTED)")
-        .or(leadFilters.join(","))
-        .order("created_at", { ascending: false })
-        .limit(10)
-    : null;
-  if (leadsQuery && isCounsellorLeadScoped(ctx)) {
-    leadsQuery = leadsQuery.eq("assigned_to_user_id", ctx.session.user.id);
+  let leadsQuery: any = null;
+
+  if (leadFilters.length) {
+    const service = createServiceRoleClient();
+    const { data: institutionMatches, error: institutionError } = await service
+      .from("admission_leads")
+      .select("id, assigned_to_user_id")
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .not("status", "in", "(CLOSED,NOT_INTERESTED)")
+      .or(leadFilters.join(","))
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (institutionError) throw new AppError("INTERNAL_ERROR");
+
+    const visibleIds = (institutionMatches ?? [])
+      .filter((row) =>
+        canAccessAssignedLead(
+          ctx,
+          (row as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+        ),
+      )
+      .map((row) => String((row as { id: string }).id));
+    restrictedDuplicateCount = (institutionMatches ?? []).length - visibleIds.length;
+
+    leadsQuery = visibleIds.length
+      ? supabase
+          .from("admission_leads")
+          .select(
+            "id, lead_number, first_name, middle_name, last_name, email, mobile, status, assigned_to_user_id",
+          )
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .in("id", visibleIds)
+          .order("created_at", { ascending: false })
+          .limit(10)
+      : null;
   }
 
   const [leadsResult, applicantsResult] = await Promise.all([
@@ -847,13 +921,13 @@ export async function searchLeadDuplicates(input: unknown) {
       >
     >,
     applicants: (applicantsResult.data ?? []) as AdmissionApplicant[],
+    restrictedDuplicateCount,
   };
 }
 
 /**
- * Owner changes are lead-ops manager work; other lead writers may only claim
- * an unassigned lead for themselves. Any new owner must be eligible staff of
- * the caller's institution.
+ * Owner changes require assign permission (GSA / Admissions Admin).
+ * Managers retain lead-ops visibility but cannot change ownership.
  */
 async function assertCanSetLeadOwner(
   ctx: AdmissionsAccessContext,
@@ -862,15 +936,42 @@ async function assertCanSetLeadOwner(
   nextOwner: string | null,
 ) {
   if (previousOwner === nextOwner) return;
-  // Counsellors cannot claim unassigned leads or reassign ownership — lead-ops only.
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Only an Admissions Manager or Admin can assign or reassign a lead.",
+      "Only a Global Super Admin or Admissions Admin can assign or reassign a lead.",
     );
   }
   if (nextOwner) {
     await assertAssigneeEligible(supabase, ctx.session.user.institution_id, nextOwner);
+  }
+}
+
+/** Best-effort Duplicate Inbox row for staff manual create that matched an active lead. */
+async function recordStaffManualDuplicateAttempt(params: {
+  institutionId: string;
+  existingLeadId: string;
+  actorUserId: string;
+  actorEmail: string | null | undefined;
+  sourceCode: string | null;
+  reason: string | null;
+}) {
+  try {
+    const { recordDuplicateSubmission } = await import(
+      "@/server/services/admissions/lead-duplicate-inbox"
+    );
+    await recordDuplicateSubmission({
+      institutionId: params.institutionId,
+      duplicateType: "OTHER",
+      status: "AUTO_MATCHED",
+      matchReason: `STAFF_MANUAL_DUPLICATE:${params.reason ?? "DUPLICATE"}`,
+      sourceCode: params.sourceCode,
+      vendorLabel: `STAFF:${params.actorUserId}${params.actorEmail ? `:${params.actorEmail}` : ""}`,
+      existingLeadId: params.existingLeadId,
+      // Minimal PII: no name/email/mobile of the attempted enquiry.
+    });
+  } catch {
+    // Audit must not block the duplicate response.
   }
 }
 
@@ -888,6 +989,136 @@ async function loadLeadById(
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data as AdmissionLead | null) ?? null;
+}
+
+type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+type AuthClient = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+function isMissingDbRoutine(error: { code?: string | null; message?: string | null } | null | undefined) {
+  if (!error) return false;
+  const message = String(error.message ?? "").toLowerCase();
+  return (
+    error.code === "42883" ||
+    error.code === "PGRST202" ||
+    message.includes("does not exist") ||
+    message.includes("schema cache")
+  );
+}
+
+function isScopePermissionDenied(error: { code?: string | null; message?: string | null } | null | undefined) {
+  if (!error) return false;
+  const message = String(error.message ?? "").toLowerCase();
+  return message.includes("permission denied") && message.includes("data_scope");
+}
+
+/**
+ * Resolve the authenticated actor's default operational scope for staff manual create.
+ * Never accepts a client-supplied scope id.
+ *
+ * Primary path matches PR #366: authenticated `current_app_user_default_scope_id`
+ * (SECURITY DEFINER; works even when service_role lacks SELECT on data_scopes).
+ * Falls back to resolveActorWriteScopeId when the RPC is unavailable.
+ */
+async function resolveStaffManualLeadScope(
+  supabase: AuthClient,
+  service: ServiceClient,
+  institutionId: string,
+  actorUserId: string,
+): Promise<{ scopeId: string | null; actorClass: string; scopesAvailable: boolean }> {
+  const [{ data: actorClassRaw, error: classError }, { data: actorScopeRaw, error: scopeError }] =
+    await Promise.all([
+      supabase.rpc("current_app_user_data_class"),
+      supabase.rpc("current_app_user_default_scope_id"),
+    ]);
+
+  const actorClass = String(actorClassRaw ?? "UNKNOWN")
+    .trim()
+    .toUpperCase();
+
+  if (classError && !isMissingDbRoutine(classError)) {
+    throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data class.");
+  }
+  if (scopeError && !isMissingDbRoutine(scopeError)) {
+    throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
+  }
+
+  const scopesAvailable = !(isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError));
+  let scopeId =
+    typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0
+      ? actorScopeRaw.trim()
+      : null;
+
+  // Fallback when Migration 8 RPCs are missing or return empty.
+  if (!scopeId) {
+    try {
+      scopeId = await resolveActorWriteScopeId(actorUserId, institutionId, service);
+    } catch (error) {
+      if (!scopesAvailable) {
+        return { scopeId: null, actorClass, scopesAvailable: false };
+      }
+      logger.error("resolveActorWriteScopeId failed during staff lead create", {
+        code: error instanceof AppError ? error.code : "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
+    }
+  }
+
+  // TEST-without-scope is enforced on the CREATED path only so duplicate
+  // resolution can still return EXISTING_LEAD without requiring a write scope.
+
+  if (scopeId) {
+    const { data: scopeRow, error: scopeLookupError } = await service
+      .from("data_scopes")
+      .select("id, institution_id")
+      .eq("id", scopeId)
+      .maybeSingle();
+    if (scopeLookupError) {
+      // QA service_role often lacks SELECT on data_scopes. The authenticated
+      // default-scope RPC is already institution-bounded — keep the stamp.
+      if (
+        isScopePermissionDenied(scopeLookupError) ||
+        isScopeTableMissing(scopeLookupError) ||
+        isScopeColumnMissing(scopeLookupError)
+      ) {
+        return { scopeId, actorClass, scopesAvailable };
+      }
+      throw new AppError("INTERNAL_ERROR", "Unable to verify operational scope.");
+    }
+    if (!scopeRow) {
+      throw new AppError("FORBIDDEN", "Operational scope was not found.");
+    }
+    if (String((scopeRow as { institution_id?: string }).institution_id) !== institutionId) {
+      throw new AppError("FORBIDDEN", "Operational scope does not belong to this institution.");
+    }
+  }
+
+  return { scopeId, actorClass, scopesAvailable };
+}
+
+/** Soft-archive an orphan staff-created lead after scope/visibility verification fails. */
+async function compensateFailedStaffLeadCreate(
+  service: ServiceClient,
+  institutionId: string,
+  leadId: string,
+  actorUserId: string,
+) {
+  const { error } = await service
+    .from("admission_leads")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: actorUserId,
+      deletion_reason: "SYSTEM: staff create scope/visibility verification failed",
+      updated_by: actorUserId,
+    })
+    .eq("id", leadId)
+    .eq("institution_id", institutionId)
+    .is("deleted_at", null);
+  if (error) {
+    logger.error("Failed to compensate invisible staff-created lead", {
+      leadId,
+      code: error.code,
+    });
+  }
 }
 
 /**
@@ -928,6 +1159,15 @@ export async function createLead(
   }
 
   const service = createServiceRoleClient();
+  // Resolve actor scope before intake so TEST accounts without a scope fail closed
+  // without leaving an invisible orphan lead.
+  const actorScope = await resolveStaffManualLeadScope(
+    supabase,
+    service,
+    institutionId,
+    ctx.session.user.id,
+  );
+
   const { data: resolved, error } = await service.rpc("admissions_intake_resolve_and_create_lead", {
     p_institution_id: institutionId,
     p_first_name: data.firstName,
@@ -971,7 +1211,7 @@ export async function createLead(
       // Never report success for an id that Lead Management cannot open.
       const { data: matched } = await service
         .from("admission_leads")
-        .select("id, deleted_at, lead_number")
+        .select("id, deleted_at, lead_number, assigned_to_user_id")
         .eq("id", payload.existing_lead_id)
         .eq("institution_id", institutionId)
         .maybeSingle();
@@ -982,10 +1222,40 @@ export async function createLead(
           { fieldErrors: { mobile: "Matches an archived lead." } },
         );
       }
-      throw new AppError(
-        "NOT_FOUND",
-        "A matching lead exists but is not visible with your current access.",
-      );
+      // Institution-wide duplicate matched, but RLS/assignment hides the row.
+      // Do not create a second lead and do not leak personal details.
+      await recordStaffManualDuplicateAttempt({
+        institutionId,
+        existingLeadId: payload.existing_lead_id,
+        actorUserId: ctx.session.user.id,
+        actorEmail: ctx.session.user.email,
+        sourceCode: data.source,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      });
+      return {
+        outcome: "EXISTING_LEAD",
+        lead: null,
+        existingLeadId: payload.existing_lead_id,
+        emailMatchLeadId: null,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      };
+    }
+    if (!canAccessAssignedLead(ctx, existing.assigned_to_user_id ?? null)) {
+      await recordStaffManualDuplicateAttempt({
+        institutionId,
+        existingLeadId: payload.existing_lead_id,
+        actorUserId: ctx.session.user.id,
+        actorEmail: ctx.session.user.email,
+        sourceCode: data.source,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      });
+      return {
+        outcome: "EXISTING_LEAD",
+        lead: null,
+        existingLeadId: payload.existing_lead_id,
+        emailMatchLeadId: null,
+        reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+      };
     }
     if (catalogueSourceId) {
       try {
@@ -1003,6 +1273,14 @@ export async function createLead(
         // best-effort touchpoint
       }
     }
+    await recordStaffManualDuplicateAttempt({
+      institutionId,
+      existingLeadId: payload.existing_lead_id,
+      actorUserId: ctx.session.user.id,
+      actorEmail: ctx.session.user.email,
+      sourceCode: data.source,
+      reason: payload.reason ?? "DUPLICATE",
+    });
     return {
       outcome: "EXISTING_LEAD",
       lead: existing,
@@ -1017,6 +1295,15 @@ export async function createLead(
   }
 
   const leadId = payload.lead.id;
+
+  if (actorScope.scopesAvailable && actorScope.actorClass === "TEST" && !actorScope.scopeId) {
+    await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
+    throw new AppError(
+      "FORBIDDEN",
+      "Your TEST account has no operational scope, so new leads cannot be created safely. Contact a Global Super Admin.",
+    );
+  }
+
   const patch: Record<string, unknown> = {
     updated_by: ctx.session.user.id,
     created_by: ctx.session.user.id,
@@ -1028,18 +1315,14 @@ export async function createLead(
   // Intake RPC runs as service_role, so operational_row_assign_and_guard_scope
   // leaves scope_id NULL. TEST staff cannot read unclassified rows under the
   // restrictive scope guard — stamp the actor's default scope before reload.
-  const { data: actorScopeId, error: scopeError } = await supabase.rpc(
-    "current_app_user_default_scope_id",
-  );
-  if (scopeError) {
-    logger.error("Manual lead post-create scope resolve failed", { leadId });
-  } else if (typeof actorScopeId === "string" && actorScopeId.length > 0) {
-    patch.scope_id = actorScopeId;
+  // (Same approach as PR #366; never accept a client-supplied privileged scope.)
+  if (actorScope.scopeId) {
+    patch.scope_id = actorScope.scopeId;
   }
 
   // Patch via service role after writer authz + owner eligibility checks above.
   // Authenticated updates can race with embed/RLS edge cases; the lead must
-  // retain optional assignment / follow-up data the user submitted.
+  // retain optional assignment / follow-up / visibility data the user submitted.
   const { data: patched, error: patchError } = await service
     .from("admission_leads")
     .update(patch)
@@ -1056,11 +1339,28 @@ export async function createLead(
       data.alternateMobile ||
       typeof patch.scope_id === "string"
     ) {
+      await compensateFailedStaffLeadCreate(
+        service,
+        institutionId,
+        leadId,
+        ctx.session.user.id,
+      );
       throw new AppError(
         "INTERNAL_ERROR",
-        "Lead was created but assignment, follow-up, or visibility details could not be saved. Open the lead and update it.",
+        "Lead was created but assignment, follow-up, or visibility details could not be saved. Retry create or contact support.",
       );
     }
+  }
+
+  if (
+    typeof patch.scope_id === "string" &&
+    String((patched as { scope_id?: string | null } | null)?.scope_id ?? "") !== patch.scope_id
+  ) {
+    await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Lead was created but operational scope could not be verified. Retry create or contact support.",
+    );
   }
 
   if (catalogueSourceId) {
@@ -1087,10 +1387,50 @@ export async function createLead(
 
   const lead = await loadLeadById(supabase, institutionId, leadId);
   if (!lead) {
-    throw new AppError(
-      "INTERNAL_ERROR",
-      "Lead was created but is not visible in Lead Management. Retry create or contact support.",
-    );
+    // Counsellor-created unassigned leads are intentionally RLS-hidden from the
+    // creator until assigned. Confirm service-side scope stamp, then return the
+    // intake payload only when that case applies.
+    const { data: serviceRow, error: serviceReadError } = await service
+      .from("admission_leads")
+      .select("id, scope_id, assigned_to_user_id")
+      .eq("id", leadId)
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (serviceReadError || !serviceRow) {
+      await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead was created but is not visible in Lead Management. Retry create or contact support.",
+      );
+    }
+    const stampedScope = (serviceRow as { scope_id?: string | null }).scope_id ?? null;
+    if (actorScope.actorClass === "TEST" && actorScope.scopesAvailable && !stampedScope) {
+      await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead was created but is not visible in Lead Management. Retry create or contact support.",
+      );
+    }
+    const assignedTo = (serviceRow as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null;
+    const counsellorUnassignedOk =
+      isCounsellorLeadScoped(ctx) &&
+      !assignedTo &&
+      (actorScope.actorClass !== "TEST" || Boolean(stampedScope) || !actorScope.scopesAvailable);
+    if (!counsellorUnassignedOk) {
+      await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead was created but is not visible in Lead Management. Retry create or contact support.",
+      );
+    }
+    return {
+      outcome: "CREATED",
+      lead: payload.lead as AdmissionLead,
+      existingLeadId: null,
+      emailMatchLeadId: null,
+      reason: null,
+    };
   }
   return {
     outcome: "CREATED",
@@ -1331,10 +1671,10 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadAssignSchema, input);
   if (data.expectedActorUserId && data.expectedActorUserId !== ctx.session.user.id) {
-    if (!ctx.canManageLeadOps) {
+    if (!ctx.canAssignLeads) {
       throw new AppError(
         "FORBIDDEN",
-        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin.",
       );
     }
     throw new AppError(

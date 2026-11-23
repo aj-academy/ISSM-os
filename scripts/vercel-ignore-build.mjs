@@ -83,6 +83,12 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: institution-wide duplicate detection + assign-permission QA Preview. */
+const duplicateDetectionQaPreview =
+  vercelEnv === "preview" &&
+  (ref === "fix/p0-lead-desk-load-zero-records" ||
+    ref === "fix/admissions-duplicate-detection-qa-20261123");
+
 /** Temporary: Nov 23 handover P0 lead-create + panel interview scope Preview only. */
 const handoverP0LeadPanelPreview =
   vercelEnv === "preview" && ref === "fix/handover-p0-lead-panel-scope";
@@ -99,6 +105,7 @@ process.exit(
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
     counsellorScopePreview ||
+    duplicateDetectionQaPreview ||
     handoverP0LeadPanelPreview
     ? 1
     : 0,
