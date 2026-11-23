@@ -32,6 +32,7 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   isScopeColumnMissing,
   isScopeTableMissing,
+  resolveActorWriteScopeId,
 } from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { recordCrmEvent } from "@/server/services/admissions/crm-events";
@@ -1006,20 +1007,21 @@ function isMissingDbRoutine(error: { code?: string | null; message?: string | nu
 
 /**
  * Resolve the authenticated actor's default operational scope for staff manual create.
- * Never accepts a client-supplied scope id — mirrors current_app_user_default_scope_id().
- * Reuses the same approach as PR #366; fails closed for TEST actors without a scope.
+ * Never accepts a client-supplied scope id.
+ *
+ * Prefers the approved service-scope helper (used for other service-role writes),
+ * with authenticated RPCs as a complementary signal for data class / legacy DBs.
+ * Aligns with PR #366's post-create stamp intent.
  */
 async function resolveStaffManualLeadScope(
   supabase: AuthClient,
   service: ServiceClient,
   institutionId: string,
+  actorUserId: string,
 ): Promise<{ scopeId: string | null; actorClass: string; scopesAvailable: boolean }> {
-  const [{ data: actorClassRaw, error: classError }, { data: actorScopeRaw, error: scopeError }] =
-    await Promise.all([
-      supabase.rpc("current_app_user_data_class"),
-      supabase.rpc("current_app_user_default_scope_id"),
-    ]);
-
+  const { data: actorClassRaw, error: classError } = await supabase.rpc(
+    "current_app_user_data_class",
+  );
   const actorClass = String(actorClassRaw ?? "UNKNOWN")
     .trim()
     .toUpperCase();
@@ -1027,19 +1029,33 @@ async function resolveStaffManualLeadScope(
   if (classError && !isMissingDbRoutine(classError)) {
     throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data class.");
   }
-  if (scopeError && !isMissingDbRoutine(scopeError)) {
+
+  // Approved server-side resolver for service-role write stamps.
+  let scopeId: string | null = null;
+  let scopesAvailable = true;
+  try {
+    scopeId = await resolveActorWriteScopeId(actorUserId, institutionId, service);
+  } catch (error) {
+    logger.error("resolveActorWriteScopeId failed during staff lead create", {
+      code: error instanceof AppError ? error.code : "UNKNOWN",
+    });
     throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
   }
 
-  // Older DBs without Migration 8 helpers — leave NULL (visible to non-TEST).
-  if (isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError)) {
-    return { scopeId: null, actorClass, scopesAvailable: false };
+  // Complementary authenticated RPC (PR #366) when the helper returned null.
+  if (!scopeId) {
+    const { data: actorScopeRaw, error: scopeError } = await supabase.rpc(
+      "current_app_user_default_scope_id",
+    );
+    if (scopeError && !isMissingDbRoutine(scopeError)) {
+      throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
+    }
+    if (isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError)) {
+      scopesAvailable = false;
+    } else if (typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0) {
+      scopeId = actorScopeRaw.trim();
+    }
   }
-
-  const scopeId =
-    typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0
-      ? actorScopeRaw.trim()
-      : null;
 
   // TEST-without-scope is enforced on the CREATED path only so duplicate
   // resolution can still return EXISTING_LEAD without requiring a write scope.
@@ -1064,7 +1080,7 @@ async function resolveStaffManualLeadScope(
     }
   }
 
-  return { scopeId, actorClass, scopesAvailable: true };
+  return { scopeId, actorClass, scopesAvailable };
 }
 
 /** Soft-archive an orphan staff-created lead after scope/visibility verification fails. */
@@ -1133,7 +1149,12 @@ export async function createLead(
   const service = createServiceRoleClient();
   // Resolve actor scope before intake so TEST accounts without a scope fail closed
   // without leaving an invisible orphan lead.
-  const actorScope = await resolveStaffManualLeadScope(supabase, service, institutionId);
+  const actorScope = await resolveStaffManualLeadScope(
+    supabase,
+    service,
+    institutionId,
+    ctx.session.user.id,
+  );
 
   const { data: resolved, error } = await service.rpc("admissions_intake_resolve_and_create_lead", {
     p_institution_id: institutionId,
