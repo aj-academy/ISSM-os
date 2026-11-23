@@ -83,6 +83,10 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: Nov 23 handover P0 lead-create + panel interview scope Preview only. */
+const handoverP0LeadPanelPreview =
+  vercelEnv === "preview" && ref === "fix/handover-p0-lead-panel-scope";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -94,7 +98,8 @@ process.exit(
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
-    counsellorScopePreview
+    counsellorScopePreview ||
+    handoverP0LeadPanelPreview
     ? 1
     : 0,
 );

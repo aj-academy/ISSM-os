@@ -1025,6 +1025,18 @@ export async function createLead(
   if (data.assignedToUserId) patch.assigned_to_user_id = data.assignedToUserId;
   if (data.nextFollowUpAt) patch.next_follow_up_at = new Date(data.nextFollowUpAt).toISOString();
 
+  // Intake RPC runs as service_role, so operational_row_assign_and_guard_scope
+  // leaves scope_id NULL. TEST staff cannot read unclassified rows under the
+  // restrictive scope guard — stamp the actor's default scope before reload.
+  const { data: actorScopeId, error: scopeError } = await supabase.rpc(
+    "current_app_user_default_scope_id",
+  );
+  if (scopeError) {
+    logger.error("Manual lead post-create scope resolve failed", { leadId });
+  } else if (typeof actorScopeId === "string" && actorScopeId.length > 0) {
+    patch.scope_id = actorScopeId;
+  }
+
   // Patch via service role after writer authz + owner eligibility checks above.
   // Authenticated updates can race with embed/RLS edge cases; the lead must
   // retain optional assignment / follow-up data the user submitted.
@@ -1034,14 +1046,19 @@ export async function createLead(
     .eq("id", leadId)
     .eq("institution_id", institutionId)
     .is("deleted_at", null)
-    .select("id")
+    .select("id, scope_id")
     .maybeSingle();
   if (patchError || !patched) {
     logger.error("Manual lead post-create patch failed after create", { leadId });
-    if (data.assignedToUserId || data.nextFollowUpAt || data.alternateMobile) {
+    if (
+      data.assignedToUserId ||
+      data.nextFollowUpAt ||
+      data.alternateMobile ||
+      typeof patch.scope_id === "string"
+    ) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Lead was created but assignment or follow-up details could not be saved. Open the lead and update it.",
+        "Lead was created but assignment, follow-up, or visibility details could not be saved. Open the lead and update it.",
       );
     }
   }
@@ -1068,7 +1085,13 @@ export async function createLead(
     via: "STAFF_MANUAL_RESOLVE",
   });
 
-  const lead = (await loadLeadById(supabase, institutionId, leadId)) ?? (payload.lead as AdmissionLead);
+  const lead = await loadLeadById(supabase, institutionId, leadId);
+  if (!lead) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Lead was created but is not visible in Lead Management. Retry create or contact support.",
+    );
+  }
   return {
     outcome: "CREATED",
     lead,

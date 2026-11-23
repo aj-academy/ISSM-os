@@ -463,3 +463,27 @@ test("counsellor scope reassignment preview branch is allowed only on preview", 
     0,
   );
 });
+
+test("handover P0 lead/panel scope preview branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/handover-p0-lead-panel-scope",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "fix/handover-p0-lead-panel-scope",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "fix/handover-p0-lead-panel-scope-extra",
+    }),
+    0,
+  );
+});
