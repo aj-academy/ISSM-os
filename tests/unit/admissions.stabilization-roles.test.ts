@@ -169,7 +169,7 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     h.ctx = ctxFor(COUNSELLOR, false);
     const { assignLead } = await leads();
     await expect(assignLead({ id: LEAD, assignedToUserId: COUNSELLOR }, INST)).rejects.toMatchObject({
-      code: "NOT_FOUND",
+      code: "FORBIDDEN",
     });
     expect(h.client.db.tables.admission_leads![0]!.assigned_to_user_id).toBeNull();
   });
