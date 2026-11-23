@@ -257,6 +257,8 @@ export default async function AdmissionsLeadsPage({
       try {
         leads = await listLeads(query, drillOpts);
       } catch (error) {
+        // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
+        leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
         loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
         queueCountsUnavailable = true;
       }

@@ -293,6 +293,27 @@ export function AdmissionsLeadsWorkspace({
     () => leads.filter((lead) => lead.status !== "CONVERTED"),
     [leads],
   );
+  const hasActiveLeadFilters = Boolean(
+    filters.search.trim() ||
+      (filters.status && filters.status !== "ALL") ||
+      (filters.source && filters.source !== "ALL") ||
+      (filters.closingSource && filters.closingSource !== "ALL") ||
+      filters.assignedToUserId ||
+      filters.programmeId ||
+      (filters.followUpDue && filters.followUpDue !== "ALL") ||
+      (filters.queue && filters.queue !== "ALL" && filters.queue !== "MY") ||
+      (filters.journey && filters.journey !== "ALL") ||
+      filters.campaign ||
+      (filters.createdPreset && filters.createdPreset !== "ALL") ||
+      filters.createdFrom ||
+      filters.createdTo ||
+      (filters.activityPreset && filters.activityPreset !== "ALL") ||
+      filters.activityFrom ||
+      filters.activityTo ||
+      (filters.followUpPreset && filters.followUpPreset !== "ALL") ||
+      filters.followUpFrom ||
+      filters.followUpTo,
+  );
 
   function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
     const params = new URLSearchParams();
@@ -720,7 +741,10 @@ export function AdmissionsLeadsWorkspace({
             loadError.trim() ||
             "Leads could not be loaded. Check your connection and try again."
           }
-          onRetry={() => router.refresh()}
+          onRetry={() => {
+            // Hard refresh the RSC payload so Retry never reuses a failed render.
+            router.refresh();
+          }}
           retryLabel="Retry"
         />
       ) : null}
@@ -1103,10 +1127,21 @@ export function AdmissionsLeadsWorkspace({
         </AdmissionsSectionCard>
       ) : (
         <AdmissionsSectionCard title="Leads">
-        {leads.length === 0 ? (
+        {/* Failed loads must never paint as a successful zero-record empty state. */}
+        {loadError ? null : leads.length === 0 ? (
           <AdmissionsEmptyState
-            title="No leads match these filters"
-            description="Adjust filters or create a new lead to get started."
+            title={
+              hasActiveLeadFilters
+                ? "No leads match these filters"
+                : "No leads yet"
+            }
+            description={
+              hasActiveLeadFilters
+                ? "Adjust filters or create a new lead to get started."
+                : canManageLeads
+                  ? "New website and staff-created leads will appear here."
+                  : "Leads assigned to you will appear here."
+            }
             action={
               canManageLeads ? (
                 <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>

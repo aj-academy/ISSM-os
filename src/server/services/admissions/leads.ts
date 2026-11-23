@@ -529,39 +529,74 @@ export async function listLeads(
 
   // Page rows before exact total. Parallel page+count on the joined select has
   // competed with queue KPIs and other staff sessions for the same table (57014).
+  const pageStartedAt = Date.now();
   const { data, error } = await request;
+  const pageMs = Date.now() - pageStartedAt;
   if (error) {
-    const code = error.code ?? "UNKNOWN";
-    const detail = error.message ?? "";
-    logger.error("Admissions lead list failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Leads are taking too long to load under current load. Please retry.",
-      );
-    }
-    throw new AppError("INTERNAL_ERROR");
+    throwLeadListReadError(error, "page", pageMs);
   }
 
+  const countStartedAt = Date.now();
   const { count, error: countError } = await countRequest;
+  const countMs = Date.now() - countStartedAt;
   if (countError) {
-    const code = countError.code ?? "UNKNOWN";
-    const detail = countError.message ?? "";
-    logger.error("Admissions lead list failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Leads are taking too long to load under current load. Please retry.",
-      );
-    }
-    throw new AppError("INTERNAL_ERROR");
+    throwLeadListReadError(countError, "count", countMs);
   }
+
+  const rows = (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row));
+  // Successful empty reads must surface as empty-state UI, never as load failures.
+  if (rows.length === 0 && (count ?? 0) === 0) {
+    logger.info("Admissions lead list empty", {
+      pageMs,
+      countMs,
+      queue: query.queue,
+      page: query.page,
+    });
+  } else if (pageMs >= 2_000 || countMs >= 2_000) {
+    logger.warn("Admissions lead list slow", { pageMs, countMs, rows: rows.length, total: count ?? 0 });
+  }
+
   return {
-    rows: (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row)),
+    rows,
     total: count ?? 0,
     page: query.page,
     pageSize: query.pageSize,
   };
+}
+
+function isPostgresStatementTimeout(error: { code?: string; message?: string } | null | undefined) {
+  const code = error?.code ?? "";
+  const detail = error?.message ?? "";
+  // Only SQLSTATE 57014 / explicit statement cancellation — never generic fetch "timeout".
+  return code === "57014" || /canceling statement due to statement timeout/i.test(detail);
+}
+
+function isTransientUpstreamTimeout(error: { code?: string; message?: string } | null | undefined) {
+  if (isPostgresStatementTimeout(error)) return false;
+  const detail = error?.message ?? "";
+  return /timed?\s*out|timeout|ETIMEDOUT|ECONNRESET|network/i.test(detail);
+}
+
+function throwLeadListReadError(
+  error: { code?: string; message?: string },
+  phase: "page" | "count",
+  durationMs: number,
+): never {
+  const code = error.code ?? "UNKNOWN";
+  logger.error("Admissions lead list failed", { code, phase, durationMs });
+  if (isPostgresStatementTimeout(error)) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Leads are taking too long to load under current load. Please retry.",
+    );
+  }
+  if (isTransientUpstreamTimeout(error)) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Leads could not be loaded because the connection timed out. Please retry.",
+    );
+  }
+  throw new AppError("INTERNAL_ERROR");
 }
 
 /** Compact queue totals for Lead Command Desk summary cards. */
@@ -650,10 +685,16 @@ export async function countLeadQueues(
   if (failed?.error) {
     const code = failed.error.code ?? "UNKNOWN";
     logger.error("Admissions lead queue count failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(failed.error.message ?? "")) {
+    if (isPostgresStatementTimeout(failed.error)) {
       throw new AppError(
         "INTERNAL_ERROR",
         "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    if (isTransientUpstreamTimeout(failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
     // Never coerce a failed count query into a genuine zero.
