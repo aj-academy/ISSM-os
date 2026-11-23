@@ -24,7 +24,6 @@ import {
   assertCanScheduleAdmissionsInterviews,
   assertCanUploadAdmissionsDocuments,
   assertCanVerifyAdmissionsDocuments,
-  canAssignLeads,
   canEvaluateAdmissionsAssessments,
   canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionsApplications,
