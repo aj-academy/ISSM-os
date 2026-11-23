@@ -16,6 +16,15 @@ Supabase isolation: Vercel Preview/Development cannot use the Production Supabas
 
 **Not** an ignore-build defect. Preview inherits Production `NEXT_PUBLIC_SUPABASE_URL` (`ulfpefapjpglqrqbmgxp`). Guard is working as designed.
 
+## Live evidence (Nov 23)
+
+- Owner session on `issm-os.vercel.app` was **Production** (logged in as DEV UI Admissions Admin).
+- On PR Preview host `issm-os-git-fix-handover-p0-lead-pan-…vercel.app`, QA Auth identities that **PASS** against `wfjfqrhrvfxhtehipnwv` return **Invalid email or password** (server-side login; no browser `supabase.co` call).
+- Vercel Env UI showed **incomplete** branch overrides for `fix/handover-p0-lead-panel-scope`:
+  - Present: `NEXT_PUBLIC_SUPABASE_URL` (Preview + that branch).
+  - Missing on that branch (only on `feature/admissions-rbac-*`): publishable key, secret key, `ISSM_EXPECTED_SUPABASE_REF`, `NEXT_PUBLIC_ISSM_EXPECTED_SUPABASE_REF`.
+- Opaque publishable/secret keys skip JWT↔URL pairing in the isolation guard — URL alone can be QA while keys fall back to a shared/Production Preview value.
+
 ## Exact Vercel UI changes (authorized operator)
 
 Project: `issm-os` (ajacademys-projects)
@@ -25,7 +34,7 @@ Project: `issm-os` (ajacademys-projects)
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or anon key name used in the project)
    - `SUPABASE_SECRET_KEY`
-3. Add **Preview-only** (or Preview + branch `fix/handover-p0-lead-panel-scope`) overrides pointing at QA ref `wfjfqrhrvfxhtehipnwv`:
+3. Add **Preview-only** (or Preview + branch `fix/handover-p0-lead-panel-scope`) overrides pointing at QA ref `wfjfqrhrvfxhtehipnwv` — **all of these must share the same branch scope** (URL alone is not enough):
 
 | Name | Scope | Value class |
 |------|--------|-------------|
