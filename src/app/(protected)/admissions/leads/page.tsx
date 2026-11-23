@@ -255,19 +255,10 @@ export default async function AdmissionsLeadsPage({
       // Primary list rows stream to the browser immediately, while queue counts
       // resolve independently inside a Suspense boundary without competing for
       // initial connection slots.
-      try {
-        leads = await listLeads(query, drillOpts);
-      } catch (error) {
-        // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
-        leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
-        loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
-        queueCountsUnavailable = true;
-      }
-
       const supabase = await createAuthenticatedServerClient();
       // Secondary loads settle independently so a staff/source failure cannot wipe the list
       // or coerce failed KPI counts into genuine zeros (main Production hardening).
-      const secondaryResults = await Promise.allSettled([
+      const secondaryPromise = Promise.allSettled([
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
         supabase
@@ -282,6 +273,28 @@ export default async function AdmissionsLeadsPage({
         deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
         listLeadSources({ activeOnly: true }),
       ]);
+
+      const leadsPromise = (async () => {
+        try {
+          return { ok: true as const, data: await listLeads(query, drillOpts) };
+        } catch (error) {
+          return { ok: false as const, error };
+        }
+      })();
+
+      const [leadsOutcome, secondaryResults] = await Promise.all([
+        leadsPromise,
+        secondaryPromise,
+      ]);
+
+      if (leadsOutcome.ok) {
+        leads = leadsOutcome.data;
+      } else {
+        // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
+        leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+        loadError = toLoadFailureMessage(leadsOutcome.error, "Leads could not be loaded.");
+        queueCountsUnavailable = true;
+      }
 
       const [staffResult, offeringsResult, programmeResult, duplicatesResult, deskResult, sourcesResult] =
         secondaryResults;
