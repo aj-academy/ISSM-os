@@ -1005,13 +1005,19 @@ function isMissingDbRoutine(error: { code?: string | null; message?: string | nu
   );
 }
 
+function isScopePermissionDenied(error: { code?: string | null; message?: string | null } | null | undefined) {
+  if (!error) return false;
+  const message = String(error.message ?? "").toLowerCase();
+  return message.includes("permission denied") && message.includes("data_scope");
+}
+
 /**
  * Resolve the authenticated actor's default operational scope for staff manual create.
  * Never accepts a client-supplied scope id.
  *
- * Prefers the approved service-scope helper (used for other service-role writes),
- * with authenticated RPCs as a complementary signal for data class / legacy DBs.
- * Aligns with PR #366's post-create stamp intent.
+ * Primary path matches PR #366: authenticated `current_app_user_default_scope_id`
+ * (SECURITY DEFINER; works even when service_role lacks SELECT on data_scopes).
+ * Falls back to resolveActorWriteScopeId when the RPC is unavailable.
  */
 async function resolveStaffManualLeadScope(
   supabase: AuthClient,
@@ -1019,9 +1025,12 @@ async function resolveStaffManualLeadScope(
   institutionId: string,
   actorUserId: string,
 ): Promise<{ scopeId: string | null; actorClass: string; scopesAvailable: boolean }> {
-  const { data: actorClassRaw, error: classError } = await supabase.rpc(
-    "current_app_user_data_class",
-  );
+  const [{ data: actorClassRaw, error: classError }, { data: actorScopeRaw, error: scopeError }] =
+    await Promise.all([
+      supabase.rpc("current_app_user_data_class"),
+      supabase.rpc("current_app_user_default_scope_id"),
+    ]);
+
   const actorClass = String(actorClassRaw ?? "UNKNOWN")
     .trim()
     .toUpperCase();
@@ -1029,31 +1038,28 @@ async function resolveStaffManualLeadScope(
   if (classError && !isMissingDbRoutine(classError)) {
     throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data class.");
   }
-
-  // Approved server-side resolver for service-role write stamps.
-  let scopeId: string | null = null;
-  let scopesAvailable = true;
-  try {
-    scopeId = await resolveActorWriteScopeId(actorUserId, institutionId, service);
-  } catch (error) {
-    logger.error("resolveActorWriteScopeId failed during staff lead create", {
-      code: error instanceof AppError ? error.code : "UNKNOWN",
-    });
+  if (scopeError && !isMissingDbRoutine(scopeError)) {
     throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
   }
 
-  // Complementary authenticated RPC (PR #366) when the helper returned null.
+  let scopesAvailable = !(isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError));
+  let scopeId =
+    typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0
+      ? actorScopeRaw.trim()
+      : null;
+
+  // Fallback when Migration 8 RPCs are missing or return empty.
   if (!scopeId) {
-    const { data: actorScopeRaw, error: scopeError } = await supabase.rpc(
-      "current_app_user_default_scope_id",
-    );
-    if (scopeError && !isMissingDbRoutine(scopeError)) {
+    try {
+      scopeId = await resolveActorWriteScopeId(actorUserId, institutionId, service);
+    } catch (error) {
+      if (!scopesAvailable) {
+        return { scopeId: null, actorClass, scopesAvailable: false };
+      }
+      logger.error("resolveActorWriteScopeId failed during staff lead create", {
+        code: error instanceof AppError ? error.code : "UNKNOWN",
+      });
       throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
-    }
-    if (isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError)) {
-      scopesAvailable = false;
-    } else if (typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0) {
-      scopeId = actorScopeRaw.trim();
     }
   }
 
@@ -1067,8 +1073,14 @@ async function resolveStaffManualLeadScope(
       .eq("id", scopeId)
       .maybeSingle();
     if (scopeLookupError) {
-      if (isScopeTableMissing(scopeLookupError) || isScopeColumnMissing(scopeLookupError)) {
-        return { scopeId: null, actorClass, scopesAvailable: false };
+      // QA service_role often lacks SELECT on data_scopes. The authenticated
+      // default-scope RPC is already institution-bounded — keep the stamp.
+      if (
+        isScopePermissionDenied(scopeLookupError) ||
+        isScopeTableMissing(scopeLookupError) ||
+        isScopeColumnMissing(scopeLookupError)
+      ) {
+        return { scopeId, actorClass, scopesAvailable };
       }
       throw new AppError("INTERNAL_ERROR", "Unable to verify operational scope.");
     }

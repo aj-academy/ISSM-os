@@ -31,9 +31,10 @@ describe("admissions leads service contracts", () => {
   });
 
   it("stamps actor default scope after service-role intake so TEST staff can open the lead", () => {
-    expect(leads).toContain("resolveActorWriteScopeId");
     expect(leads).toContain("current_app_user_default_scope_id");
     expect(leads).toContain("current_app_user_data_class");
+    expect(leads).toContain("resolveActorWriteScopeId");
+    expect(leads).toContain("isScopePermissionDenied");
     expect(leads).toContain("patch.scope_id = actorScope.scopeId");
     expect(leads).toContain("compensateFailedStaffLeadCreate");
     expect(leads).toContain(
