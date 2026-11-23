@@ -83,6 +83,11 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: Admissions RBAC Corrections QA Preview only — do not broaden. */
+const rbacCorrectionsPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-rbac-corrections";
+
 /** Temporary: institution-wide duplicate detection + assign-permission QA Preview. */
 const duplicateDetectionQaPreview =
   vercelEnv === "preview" &&
@@ -101,6 +106,7 @@ process.exit(
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
     counsellorScopePreview ||
+    rbacCorrectionsPreview ||
     duplicateDetectionQaPreview
     ? 1
     : 0,

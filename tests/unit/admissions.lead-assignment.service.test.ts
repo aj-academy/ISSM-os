@@ -44,10 +44,10 @@ describe("admissions lead assignment engine — validation & authz", () => {
     }
     expect(() => assertCanManageAdmissionsLeadOps(false)).toThrow(AppError);
     expect(() => assertCanAssignLeads(false)).toThrow(
-      "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      "Only a Super Admin or Admissions Admin can assign leads.",
     );
     expect(() => assertCanReassignLeads(false)).toThrow(
-      "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      "Only a Super Admin or Admissions Admin can reassign leads.",
     );
   });
 

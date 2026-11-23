@@ -12,6 +12,7 @@ import {
   assertCanManageAdmissionsLeadOps,
   assertCanAssignLeads,
   assertCanReassignLeads,
+  assertCanAccessAdmissionsDeletionRequests,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsConfirmations,
@@ -83,6 +84,8 @@ export type AdmissionsAccessContext = {
   canManageLeadOps: boolean;
   /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
   canAssignLeads: boolean;
+  canReassignLeads: boolean;
+  canAccessDeletionRequests: boolean;
   /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */
   canManageLeadSources: boolean;
   canManageCrmOperations: boolean;
@@ -103,6 +106,7 @@ export {
   assertCanManageAdmissionsLeadOps,
   assertCanAssignLeads,
   assertCanReassignLeads,
+  assertCanAccessAdmissionsDeletionRequests,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsSelection,
@@ -116,6 +120,9 @@ export {
   assertCanViewAdmissionsReports,
   canAccessAdmissionsStaff,
   canAssignAdmissionsCrmTask,
+  canAssignLeads,
+  canReassignLeads,
+  canAccessAdmissionsDeletionRequests,
   canEvaluateAdmissionsAssessments,
   canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionVendors,
@@ -164,6 +171,8 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageConfirmations: true,
     canManageLeadOps: true,
     canAssignLeads: true,
+    canReassignLeads: true,
+    canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: true,
     canManageCrmOperations: true,
     canViewReports: true,
@@ -250,7 +259,8 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
         session.moduleRoles,
         data.role_code,
       );
-  const canAssignLeads = forceCounsellorLeadScope
+
+  const canAssign = forceCounsellorLeadScope
     ? false
     : canAssignOrReassignAdmissionsLeads(
         session.roles,
@@ -349,7 +359,9 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       data.role_code,
     ),
     canManageLeadOps,
-    canAssignLeads,
+    canAssignLeads: canAssign,
+    canReassignLeads: canAssign,
+    canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,
       true,
@@ -502,7 +514,7 @@ export function assertLeadAssignmentActorMatchesSession(
   if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin.",
+      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as a Super Admin or Admissions Admin.",
     );
   }
   throw new AppError(
@@ -527,6 +539,20 @@ export async function requireAdmissionsReassignLeads(
   assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
   assertCanReassignLeads(ctx.canAssignLeads);
   return ctx;
+}
+
+export async function requireAdmissionsDeletionRequests(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanAccessAdmissionsDeletionRequests(ctx.canAccessDeletionRequests);
+  return ctx;
+}
+
+export async function guardAdmissionsDeletionRequestsRoute() {
+  try {
+    return await requireAdmissionsDeletionRequests();
+  } catch (error) {
+    return settleRouteAuthFailure(error, "ADMISSIONS");
+  }
 }
 
 export async function requireAdmissionsCrmWriter(): Promise<AdmissionsAccessContext> {
