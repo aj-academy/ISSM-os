@@ -196,10 +196,11 @@ try {
   ok("archived_allows_new_lead", afterArchive.rows[0].payload.outcome === "CREATED", {
     outcome: afterArchive.rows[0].payload.outcome,
   });
-  const lead3 = afterArchive.rows[0].payload.lead?.id;
+  const _lead3 = afterArchive.rows[0].payload.lead?.id;
+  ok("archived_lead_id_present", Boolean(_lead3), { leadId: _lead3 });
 
   // Converted still blocks (status CONVERTED not in exclusion list means it blocks)
-  // Simulate by setting active lead3 to CONVERTED requires converted_* FKs — skip if constraint;
+  // Simulate by setting active lead to CONVERTED requires converted_* FKs — skip if constraint;
   // instead verify exclusion list via SQL commentary check
   const exclusion = await client.query(
     `select pg_get_functiondef('public.admissions_intake_resolve_and_create_lead(uuid,text,text,text,text,text,uuid,uuid,text,text,text,text,text,timestamptz)'::regprocedure) as def`,
