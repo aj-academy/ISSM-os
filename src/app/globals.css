@@ -589,16 +589,22 @@ body:has(.issm-shell-placements)::-webkit-scrollbar-button,
   cursor: pointer;
 }
 
-.issm-nav-btn:hover,
-.issm-nav-btn-active {
-  background: var(--issm-brand-soft);
-  color: var(--issm-brand-dark);
+.issm-nav-btn:hover {
+  background: var(--issm-surface-muted);
+  color: var(--issm-navy);
 }
 
 .issm-nav-btn-active {
+  background: var(--issm-brand-soft);
+  color: var(--issm-brand-dark);
   border-left: 3px solid var(--issm-brand);
   padding-left: 7px;
   font-weight: 800;
+}
+
+.issm-nav-btn-active:hover {
+  background: var(--issm-brand-soft);
+  color: var(--issm-brand-dark);
 }
 
 .issm-nav-btn:focus-visible {
