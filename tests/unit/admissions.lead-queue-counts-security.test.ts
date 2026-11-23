@@ -9,9 +9,8 @@ const INST_A = "aaaaaaaa-0000-4000-8000-000000000001";
 const COUNSELLOR_A = "aaaaaaaa-4444-4000-8000-000000000001";
 const ADMIN_A = "aaaaaaaa-4444-4000-8000-000000000009";
 
-type MockClient = ReturnType<typeof createMemorySupabase> & {
-  rpc: ReturnType<typeof vi.fn>;
-};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type MockClient = ReturnType<typeof createMemorySupabase> & { rpc: any };
 
 const h = vi.hoisted(() => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
