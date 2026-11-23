@@ -40,14 +40,26 @@ export function ConfirmSubmitButton({
   return (
     <Button
       {...buttonProps}
-      type="button"
+      type="submit"
       form={form}
       disabled={buttonProps.disabled || pending || asking}
       onClick={async (event) => {
         if (lockRef.current || pending || asking) return;
-        const host = event.currentTarget.form
-          ?? (form ? (document.getElementById(form) as HTMLFormElement | null) : null);
-        if (!host || !host.reportValidity()) return;
+        const host =
+          event.currentTarget.form ??
+          (form ? (document.getElementById(form) as HTMLFormElement | null) : null);
+        if (!host) return;
+
+        // Second pass after confirm: allow the native submit (with this submitter).
+        if (host.dataset.issmConfirmBypass === "1") {
+          delete host.dataset.issmConfirmBypass;
+          return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (!host.reportValidity()) return;
+
         lockRef.current = true;
         setAsking(true);
         try {
@@ -63,11 +75,9 @@ export function ConfirmSubmitButton({
           if (!ok) return;
           host.dataset.issmConfirmBypass = "1";
           try {
-            host.requestSubmit();
+            // Pass this submit button so button formAction is honored.
+            host.requestSubmit(event.currentTarget);
           } catch {
-            delete host.dataset.issmConfirmBypass;
-          }
-          if (host.dataset.issmConfirmBypass === "1") {
             delete host.dataset.issmConfirmBypass;
           }
         } finally {

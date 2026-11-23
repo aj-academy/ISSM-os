@@ -5,6 +5,7 @@ import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -17,9 +18,9 @@ import {
   cancelInterviewAction,
   finalizeInterviewAction,
   markInterviewNoShowAction,
+  saveAndSubmitInterviewEvaluationAction,
   saveInterviewEvaluationDraftAction,
   startInterviewAction,
-  submitInterviewEvaluationAction,
   type AdmissionsInterviewActionResult,
 } from "@/server/actions/admissions-interviews";
 import {
@@ -119,7 +120,7 @@ export function InterviewDetailWorkspace({
     return result;
   };
 
-  const buildScoresJson = () =>
+  const buildScoresJsonFromState = () =>
     JSON.stringify(
       criteria.map((criterion) => ({
         criterionId: criterion.id,
@@ -127,6 +128,29 @@ export function InterviewDetailWorkspace({
         remarks: scores[criterion.id]?.remarks || null,
       })),
     );
+
+  /** Prefer posted score inputs so submit works even if React state lagged. */
+  const resolveScoresJson = (formData: FormData) => {
+    const fromInputs = criteria.map((criterion) => {
+      const raw = formData.get(`score:${criterion.id}`);
+      if (raw == null || String(raw).trim() === "") return null;
+      const remarksRaw = formData.get(`scoreRemarks:${criterion.id}`);
+      return {
+        criterionId: criterion.id,
+        score: Number(raw),
+        remarks:
+          remarksRaw == null || String(remarksRaw).trim() === ""
+            ? null
+            : String(remarksRaw),
+      };
+    });
+    if (fromInputs.length > 0 && fromInputs.every((row) => row != null)) {
+      return JSON.stringify(fromInputs);
+    }
+    const posted = String(formData.get("scoresJson") ?? "").trim();
+    if (posted) return posted;
+    return buildScoresJsonFromState();
+  };
 
   const [finalizeResult, finalizeAction, finalizePending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) =>
@@ -137,7 +161,7 @@ export function InterviewDetailWorkspace({
 
   const [draftResult, draftAction, draftPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
-      formData.set("scoresJson", buildScoresJson());
+      formData.set("scoresJson", resolveScoresJson(formData));
       return refreshOnOk(saveInterviewEvaluationDraftAction, formData);
     },
     null,
@@ -146,24 +170,8 @@ export function InterviewDetailWorkspace({
 
   const [submitResult, submitAction, submitPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
-      formData.set("scoresJson", buildScoresJson());
-      const draft = await saveInterviewEvaluationDraftAction(formData);
-      if (!draft.ok) {
-        setMessage(null);
-        setError(draft.message);
-        return draft;
-      }
-      const submitData = new FormData();
-      submitData.set("institutionId", institutionId);
-      submitData.set("interviewId", interview.id);
-      submitData.set("applicationId", interview.application_id);
-      submitData.set(
-        "evaluationId",
-        draft.id ?? String(formData.get("evaluationId") ?? myEvaluation?.id ?? ""),
-      );
-      submitData.set("recommendation", String(formData.get("recommendation") ?? ""));
-      submitData.set("remarks", String(formData.get("remarks") ?? ""));
-      return refreshOnOk(submitInterviewEvaluationAction, submitData);
+      formData.set("scoresJson", resolveScoresJson(formData));
+      return refreshOnOk(saveAndSubmitInterviewEvaluationAction, formData);
     },
     null,
   );
@@ -376,108 +384,77 @@ export function InterviewDetailWorkspace({
             <CardDescription>Save a draft, then submit with a recommendation.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <ul className="space-y-3">
-              {criteria.map((criterion) => (
-                <li
-                  key={criterion.id}
-                  className="rounded border border-[var(--issm-border)] p-3"
-                >
-                  <p className="text-sm font-semibold">
-                    {criterion.name}{" "}
-                    <span className="font-mono text-xs text-[var(--issm-muted)]">
-                      {criterion.code}
-                    </span>
-                  </p>
-                  <p className="text-xs text-[var(--issm-muted)]">
-                    Max {criterion.maximum_score}
-                    {criterion.is_required ? " · Required" : ""}
-                  </p>
-                  <div className="mt-2 grid gap-2 md:grid-cols-2">
-                    <label className="text-xs font-semibold uppercase">
-                      Score
-                      <input
-                        type="number"
-                        min={0}
-                        max={criterion.maximum_score}
-                        step="0.01"
-                        required={criterion.is_required}
-                        value={scores[criterion.id]?.score ?? ""}
-                        onChange={(event) =>
-                          setScores((current) => ({
-                            ...current,
-                            [criterion.id]: {
-                              score: event.target.value,
-                              remarks: current[criterion.id]?.remarks ?? "",
-                            },
-                          }))
-                        }
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold uppercase">
-                      Remarks
-                      <input
-                        value={scores[criterion.id]?.remarks ?? ""}
-                        onChange={(event) =>
-                          setScores((current) => ({
-                            ...current,
-                            [criterion.id]: {
-                              score: current[criterion.id]?.score ?? "",
-                              remarks: event.target.value,
-                            },
-                          }))
-                        }
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                      />
-                    </label>
-                  </div>
-                </li>
-              ))}
-              {criteria.length === 0 ? (
-                <li className="text-sm text-[var(--issm-muted)]">
-                  No active criteria are configured for this round.
-                </li>
-              ) : null}
-            </ul>
-
-            <form data-issm-confirm="save" action={draftAction} className="space-y-3">
-              <input type="hidden" name="institutionId" value={institutionId} />
-              <input type="hidden" name="interviewId" value={interview.id} />
-              <input type="hidden" name="applicationId" value={interview.application_id} />
-              <label className="block text-xs font-semibold uppercase">
-                Recommendation
-                <select
-                  name="recommendation"
-                  defaultValue={myEvaluation?.recommendation ?? ""}
-                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                >
-                  <option value="">Select (optional for draft)</option>
-                  {ADMISSION_INTERVIEW_PANEL_RECOMMENDATIONS.map((value) => (
-                    <option key={value} value={value}>
-                      {ADMISSION_INTERVIEW_PANEL_RECOMMENDATION_LABELS[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs font-semibold uppercase">
-                Remarks
-                <textarea
-                  name="remarks"
-                  rows={2}
-                  defaultValue={myEvaluation?.remarks ?? ""}
-                  className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
-                />
-              </label>
-              <Button type="submit" variant="outline" disabled={draftPending}>
-                {draftPending ? "Saving…" : "Save draft"}
-              </Button>
-            </form>
-
-            <form data-issm-confirm="save" action={submitAction} className="space-y-3">
+            <form data-issm-confirm="off" action={submitAction} className="space-y-4">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input type="hidden" name="interviewId" value={interview.id} />
               <input type="hidden" name="applicationId" value={interview.application_id} />
               <input type="hidden" name="evaluationId" value={myEvaluation?.id ?? ""} />
+              <ul className="space-y-3">
+                {criteria.map((criterion) => (
+                  <li
+                    key={criterion.id}
+                    className="rounded border border-[var(--issm-border)] p-3"
+                  >
+                    <p className="text-sm font-semibold">
+                      {criterion.name}{" "}
+                      <span className="font-mono text-xs text-[var(--issm-muted)]">
+                        {criterion.code}
+                      </span>
+                    </p>
+                    <p className="text-xs text-[var(--issm-muted)]">
+                      Max {criterion.maximum_score}
+                      {criterion.is_required ? " · Required" : ""}
+                    </p>
+                    <div className="mt-2 grid gap-2 md:grid-cols-2">
+                      <label className="text-xs font-semibold uppercase">
+                        Score
+                        <input
+                          type="number"
+                          name={`score:${criterion.id}`}
+                          min={0}
+                          max={criterion.maximum_score}
+                          step="0.01"
+                          required={criterion.is_required}
+                          value={scores[criterion.id]?.score ?? ""}
+                          onChange={(event) =>
+                            setScores((current) => ({
+                              ...current,
+                              [criterion.id]: {
+                                score: event.target.value,
+                                remarks: current[criterion.id]?.remarks ?? "",
+                              },
+                            }))
+                          }
+                          className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                        />
+                      </label>
+                      <label className="text-xs font-semibold uppercase">
+                        Remarks
+                        <input
+                          name={`scoreRemarks:${criterion.id}`}
+                          value={scores[criterion.id]?.remarks ?? ""}
+                          onChange={(event) =>
+                            setScores((current) => ({
+                              ...current,
+                              [criterion.id]: {
+                                score: current[criterion.id]?.score ?? "",
+                                remarks: event.target.value,
+                              },
+                            }))
+                          }
+                          className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                        />
+                      </label>
+                    </div>
+                  </li>
+                ))}
+                {criteria.length === 0 ? (
+                  <li className="text-sm text-[var(--issm-muted)]">
+                    No active criteria are configured for this round.
+                  </li>
+                ) : null}
+              </ul>
+
               <label className="block text-xs font-semibold uppercase">
                 Recommendation
                 <select
@@ -502,9 +479,27 @@ export function InterviewDetailWorkspace({
                   className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
                 />
               </label>
-              <Button type="submit" disabled={submitPending}>
-                {submitPending ? "Submitting…" : "Submit evaluation"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <ConfirmSubmitButton
+                  action="SAVE"
+                  confirmLabel="Save draft"
+                  message="Save this evaluation draft with the current scores?"
+                  pending={draftPending}
+                  variant="outline"
+                  formAction={draftAction}
+                >
+                  Save draft
+                </ConfirmSubmitButton>
+                <ConfirmSubmitButton
+                  action="SAVE"
+                  confirmLabel="Submit evaluation"
+                  title="Submit evaluation?"
+                  message="Submit this evaluation with the current scores and recommendation? Submitted scores cannot be edited."
+                  pending={submitPending}
+                >
+                  Submit evaluation
+                </ConfirmSubmitButton>
+              </div>
             </form>
           </CardContent>
         </Card>

@@ -82,10 +82,16 @@ async function run(
     const result = await work();
     revalidatePath("/admissions/settings");
     for (const path of paths) revalidatePath(path);
-    const id =
-      result && typeof result === "object" && "id" in result && typeof result.id === "string"
-        ? result.id
+    const rawId =
+      result && typeof result === "object" && result !== null && "id" in result
+        ? (result as { id: unknown }).id
         : undefined;
+    const id =
+      typeof rawId === "string" && rawId.trim()
+        ? rawId.trim()
+        : rawId != null && String(rawId).trim()
+          ? String(rawId).trim()
+          : undefined;
     return { ok: true, message: label, id };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -345,6 +351,29 @@ export async function submitInterviewEvaluationAction(formData: FormData) {
         formObject(formData),
         String(formData.get("institutionId") ?? ""),
       ),
+    interviewPaths(formData),
+  );
+}
+
+/**
+ * Single server round-trip: persist scores/draft, then submit.
+ * Avoids relying on the draft action's returned id crossing the client boundary.
+ */
+export async function saveAndSubmitInterviewEvaluationAction(formData: FormData) {
+  const institutionId = String(formData.get("institutionId") ?? "");
+  return run(
+    "Evaluation submitted.",
+    async () => {
+      const draft = await saveInterviewEvaluationDraft(formObject(formData), institutionId);
+      return submitInterviewEvaluation(
+        {
+          evaluationId: draft.id,
+          recommendation: formData.get("recommendation"),
+          remarks: formData.get("remarks"),
+        },
+        institutionId,
+      );
+    },
     interviewPaths(formData),
   );
 }
