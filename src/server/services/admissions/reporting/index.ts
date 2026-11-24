@@ -2564,8 +2564,14 @@ export async function getDashboardSecondaryAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<DashboardSecondaryAnalytics> {
-  const { institutionId, parsedFilters, timeZone, performanceDateRange, scope: resolvedScope } =
-    await resolveDashboardContext(rawFilters, scope);
+  const {
+    institutionId,
+    parsedFilters,
+    timeZone,
+    performanceDateRange,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+  } = await resolveDashboardContext(rawFilters, scope);
 
   const [programmeReport, sourceReport, counsellorReport, charts, businessJourneyBase] =
     await Promise.all([
