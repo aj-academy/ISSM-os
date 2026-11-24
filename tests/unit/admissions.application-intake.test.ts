@@ -1,6 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { evaluateWebsiteApplicationPayment } from "@/lib/admissions/website-application-contract";
+import {
+  isDuplicateIdentityMismatch,
+  maskDuplicateEmail,
+  maskDuplicateMobile,
+} from "@/server/services/admissions/lead-duplicate-inbox";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
@@ -132,5 +141,103 @@ describe("admissions application intake orchestration", () => {
     expect(panel).toContain("Schedule & Send");
     expect(panel).toContain('name="templateId"');
     expect(panel).not.toContain("mailto:");
+  });
+
+  it("supports direct paid application creation without artificial lead creation", () => {
+    const intake = read("src/server/services/admissions/application-intake.ts");
+    const provider = read(
+      "src/server/services/admissions/providers/website-application-api.ts",
+    );
+    expect(intake).toContain("tryLinkMatchingOpenLeadToApplication");
+    expect(intake).toContain("Never creates an artificial lead when none exists");
+    expect(intake).not.toContain("admissions_intake_resolve_and_create_lead");
+    expect(intake).toContain("APPLICATION_FEE_PAID");
+    expect(provider).toContain("evaluateWebsiteApplicationPayment");
+    expect(provider).toContain("PAYMENT_NOT_VERIFIED");
+  });
+
+  it("evaluates payment verification strictly and never marks unpaid/failed submissions PAID", () => {
+    // 1. Verified Camspay RC111 payment
+    const verified = evaluateWebsiteApplicationPayment({
+      external_submission_id: "ISSMAPPREG202611231200001111",
+      payment_status: "captured",
+      camspay_status_code: "RC111",
+      amount_paid: "999.00",
+      camspay_ref: "CAMS-REF-998877",
+      bank_ref_no: "BANK-REF-112233",
+    });
+    expect(verified.allowed).toBe(true);
+    expect(verified.verified).toBe(true);
+    expect(verified.status).toBe("PAID");
+    expect(verified.paymentReference).toBe("CAMS-REF-998877");
+    expect(verified.bankRefNo).toBe("BANK-REF-112233");
+    expect(verified.amountPaid).toBe("999.00");
+
+    // 2. Payment failure callback (Camspay non-RC111)
+    const failedGateway = evaluateWebsiteApplicationPayment({
+      external_submission_id: "ISSMAPPREG202611231200002222",
+      camspay_status_code: "FAILURE",
+      amount_paid: "999.00",
+    });
+    expect(failedGateway.allowed).toBe(false);
+    expect(failedGateway.verified).toBe(false);
+    expect(failedGateway.status).toBe("FAILED");
+    expect(failedGateway.reason).toBe("PAYMENT_NOT_VERIFIED");
+
+    // 3. Explicit unpaid / pending status
+    const pendingStatus = evaluateWebsiteApplicationPayment({
+      external_submission_id: "ISSMAPPREG202611231200003333",
+      payment_status: "pending",
+    });
+    expect(pendingStatus.allowed).toBe(false);
+    expect(pendingStatus.verified).toBe(false);
+    expect(pendingStatus.reason).toBe("PAYMENT_NOT_VERIFIED");
+
+    // 4. Invalid / non-positive amount on verified callback
+    const zeroAmount = evaluateWebsiteApplicationPayment({
+      payment_status: "captured",
+      camspay_status_code: "RC111",
+      amount_paid: "0",
+    });
+    expect(zeroAmount.allowed).toBe(false);
+    expect(zeroAmount.verified).toBe(false);
+    expect(zeroAmount.reason).toBe("INVALID_PAYMENT_AMOUNT");
+
+    // 5. Generic submission without gateway fields is never marked PAID
+    const unverified = evaluateWebsiteApplicationPayment({
+      external_submission_id: "generic-sub-1",
+    });
+    expect(unverified.allowed).toBe(true);
+    expect(unverified.verified).toBe(false);
+    expect(unverified.status).toBe("UNVERIFIED");
+  });
+
+  it("flags duplicate enquiries for identity review when name differs on same mobile/email", () => {
+    expect(
+      isDuplicateIdentityMismatch({
+        incomingFirstName: "Birthmark",
+        incomingLastName: "Brahma",
+        existingFirstName: "anand",
+        existingLastName: "kumar",
+      }),
+    ).toBe(true);
+
+    expect(
+      isDuplicateIdentityMismatch({
+        incomingFirstName: "Guru",
+        incomingLastName: "Prashanth",
+        existingFirstName: "guru",
+        existingLastName: "Prashanth",
+      }),
+    ).toBe(false);
+
+    expect(maskDuplicateMobile("8122013196")).toBe("812****96");
+    expect(maskDuplicateEmail("birthmarkbrahma@gmail.com")).toBe("b***@gmail.com");
+
+    const dupUi = read("src/components/admissions/duplicate-inbox-workspace.tsx");
+    expect(dupUi).toContain("Identity Review: Name Differs");
+    expect(dupUi).toContain("Mark Reviewed");
+    expect(dupUi).toContain("Open Existing Lead");
+    expect(dupUi).toContain("resolveDuplicateSubmissionAction");
   });
 });

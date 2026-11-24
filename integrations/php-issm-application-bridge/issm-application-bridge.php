@@ -202,15 +202,58 @@ function issm_application_bridge_map_payload(array $post, string $externalSubmis
         $payload['application_fee_hint'] = $feeHint;
     }
 
-    // Optional payment enrichment from camsuccess.php staging hook (never invent fees).
-    if (!empty($post['payment_status'])) {
-        $payload['payment_status'] = trim((string) $post['payment_status']);
+    // Payment verification gate (camsuccess.php RC111 -> Applications directly).
+    // Unpaid, failed, or non-RC111 callbacks must never be forwarded as paid applications.
+    $rawPaymentStatus = trim((string) ($post['payment_status'] ?? ''));
+    $rawCamspayCode = trim((string) ($post['camspay_status_code'] ?? ($post['resc'] ?? '')));
+    $verifiedStatuses = ['captured', 'paid', 'verified', 'success'];
+
+    if (array_key_exists('payment_verified', $post)) {
+        $pv = $post['payment_verified'];
+        if ($pv === false || $pv === 0 || $pv === '0' || $pv === 'false' || $pv === 'no') {
+            return ['error' => 'PAYMENT_NOT_VERIFIED'];
+        }
+    }
+    if ($rawCamspayCode !== '' && strtoupper($rawCamspayCode) !== 'RC111') {
+        return ['error' => 'PAYMENT_NOT_VERIFIED'];
+    }
+    if ($rawPaymentStatus !== '' && !in_array(strtolower($rawPaymentStatus), $verifiedStatuses, true)) {
+        return ['error' => 'PAYMENT_NOT_VERIFIED'];
+    }
+    $isPaymentVerified = (strtoupper($rawCamspayCode) === 'RC111')
+        || ($rawPaymentStatus !== '' && in_array(strtolower($rawPaymentStatus), $verifiedStatuses, true));
+
+    if (!empty($config['require_verified_payment']) && !$isPaymentVerified) {
+        return ['error' => 'PAYMENT_NOT_VERIFIED'];
+    }
+
+    if ($rawPaymentStatus !== '') {
+        $payload['payment_status'] = $rawPaymentStatus;
     }
     if (isset($post['amount_paid']) && $post['amount_paid'] !== '') {
-        $payload['amount_paid'] = trim((string) $post['amount_paid']);
+        $amtStr = trim((string) $post['amount_paid']);
+        if ($isPaymentVerified && (!is_numeric($amtStr) || (float) $amtStr <= 0)) {
+            return ['error' => 'INVALID_PAYMENT_AMOUNT'];
+        }
+        $payload['amount_paid'] = $amtStr;
     }
-    if (!empty($post['camspay_status_code'])) {
-        $payload['camspay_status_code'] = trim((string) $post['camspay_status_code']);
+    if ($rawCamspayCode !== '') {
+        $payload['camspay_status_code'] = $rawCamspayCode;
+    }
+    if (!empty($post['camspay_ref']) || !empty($post['camspayrefno'])) {
+        $payload['camspay_ref'] = trim((string) ($post['camspay_ref'] ?? $post['camspayrefno']));
+    }
+    if (!empty($post['payment_reference'])) {
+        $payload['payment_reference'] = trim((string) $post['payment_reference']);
+    }
+    if (!empty($post['bank_ref_no']) || !empty($post['banktrxnrefno'])) {
+        $payload['bank_ref_no'] = trim((string) ($post['bank_ref_no'] ?? $post['banktrxnrefno']));
+    }
+    if (!empty($post['payment_type']) || !empty($post['trxnpt'])) {
+        $payload['payment_type'] = trim((string) ($post['payment_type'] ?? $post['trxnpt']));
+    }
+    if (!empty($post['transaction_date']) || !empty($post['reqdt'])) {
+        $payload['transaction_date'] = trim((string) ($post['transaction_date'] ?? $post['reqdt']));
     }
 
     // Optional consent from host page (not observed on Application.php by default).

@@ -122,6 +122,10 @@ export function getAdmissionsNavLinks(
     isOps || profile === "panel" || profile === "coordinator" || profile === "auditor";
   const showOffers = isOps || profile === "coordinator" || profile === "auditor";
   const showConfirmed = isOps || profile === "coordinator" || profile === "auditor";
+  // Deletion Requests functionality is restricted exclusively to Super Admin.
+  const showDeletionRequests = Boolean(
+    roleLabel && (roleLabel === "Super Admin" || roleLabel === "Global Super Admin"),
+  );
 
   const links: NavLink[] = [];
 
@@ -204,7 +208,7 @@ export function getAdmissionsNavLinks(
       icon: "FileWarning",
       group: "CRM",
     },
-    showMyWork,
+    showDeletionRequests,
   );
   push(
     links,

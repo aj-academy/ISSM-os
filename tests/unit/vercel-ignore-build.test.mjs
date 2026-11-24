@@ -464,6 +464,30 @@ test("counsellor scope reassignment preview branch is allowed only on preview", 
   );
 });
 
+test("admissions rbac corrections branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-rbac-corrections",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-rbac-corrections",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-rbac-corrections-extra",
+    }),
+    0,
+  );
+});
+
 test("handover P0 lead/panel scope preview branch is allowed only on preview", () => {
   assert.equal(
     exitCode({
