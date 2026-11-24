@@ -115,22 +115,31 @@ async function loadLeadCreatedAts(
   institutionId: string,
   fromIso: string,
   toIso: string,
+  counsellorLeadOwnerId?: string | null,
 ): Promise<string[]> {
   const supabase = await createAuthenticatedServerClient();
-  const { count, error: countError } = await supabase
+  let countQuery = supabase
     .from("admission_leads")
     .select("id", { count: "exact", head: true })
     .eq("institution_id", institutionId)
     .is("deleted_at", null)
     .gte("created_at", fromIso)
     .lte("created_at", toIso);
+  if (counsellorLeadOwnerId) {
+    countQuery = countQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
+  }
+  const { count, error: countError } = await countQuery;
   if (countError) {
+    logger.error("Dashboard lead trend count failed", {
+      code: countError.code ?? "UNKNOWN",
+      message: countError.message || "Failed to count lead trend in range",
+    });
     throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
   }
   try {
     const rows = await collectBoundedPages(
       async (from, to) => {
-        const { data, error } = await supabase
+        let pageQuery = supabase
           .from("admission_leads")
           .select("id, created_at")
           .eq("institution_id", institutionId)
@@ -140,6 +149,10 @@ async function loadLeadCreatedAts(
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, to);
+        if (counsellorLeadOwnerId) {
+          pageQuery = pageQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
+        }
+        const { data, error } = await pageQuery;
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return { rows: (data ?? []) as Array<{ id: string; created_at: string }> };
       },
@@ -255,23 +268,34 @@ async function countLeadsInRange(
   institutionId: string,
   fromIso: string,
   toIso: string,
+  counsellorLeadOwnerId?: string | null,
 ): Promise<number | null> {
   try {
     const supabase = await createAuthenticatedServerClient();
-    const { count, error } = await supabase
+    let query = supabase
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
       .gte("created_at", fromIso)
       .lte("created_at", toIso);
+    if (counsellorLeadOwnerId) {
+      query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+    }
+    const { count, error } = await query;
     if (error) {
-      logger.error("Dashboard lead count failed", { code: error.code, message: error.message });
+      logger.error("Dashboard lead count failed", {
+        code: error.code ?? "UNKNOWN",
+        message: error.message || "Failed to count leads in range",
+      });
       return null;
     }
     return count ?? 0;
   } catch (error) {
-    logger.error("Dashboard lead count unexpected error", { error });
+    logger.error("Dashboard lead count unexpected error", {
+      code: error instanceof Error ? error.name : "UNKNOWN",
+      message: error instanceof Error ? error.message : "Unexpected error during lead count",
+    });
     return null;
   }
 }
@@ -440,36 +464,49 @@ async function loadLeadRisk(input: {
   institutionId: string;
   todayStart: string;
   confirmationPending: number;
+  counsellorLeadOwnerId?: string | null;
 }): Promise<LeadRiskItem[]> {
   const supabase = await createAuthenticatedServerClient();
   const threeDaysAgo = new Date(Date.parse(input.todayStart) - 3 * 86_400_000).toISOString();
+
+  let unassignedQuery = supabase
+    .from("admission_leads")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", input.institutionId)
+    .is("deleted_at", null)
+    .in("status", [...OPEN_LEAD_STATUSES])
+    .is("assigned_to_user_id", null);
+
+  let overdueQuery = supabase
+    .from("admission_leads")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", input.institutionId)
+    .is("deleted_at", null)
+    .in("status", [...OPEN_LEAD_STATUSES])
+    .lt("next_follow_up_at", input.todayStart);
+  if (input.counsellorLeadOwnerId) {
+    overdueQuery = overdueQuery.eq("assigned_to_user_id", input.counsellorLeadOwnerId);
+  }
+
+  let awaitingQuery = supabase
+    .from("admission_leads")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", input.institutionId)
+    .is("deleted_at", null)
+    .eq("status", "NEW")
+    .lt("created_at", threeDaysAgo);
+  if (input.counsellorLeadOwnerId) {
+    awaitingQuery = awaitingQuery.eq("assigned_to_user_id", input.counsellorLeadOwnerId);
+  }
 
   const [
     { count: unassigned },
     { count: overdueFollowUps },
     { count: awaitingFirstContact },
   ] = await Promise.all([
-    supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", input.institutionId)
-      .is("deleted_at", null)
-      .in("status", [...OPEN_LEAD_STATUSES])
-      .is("assigned_to_user_id", null),
-    supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", input.institutionId)
-      .is("deleted_at", null)
-      .in("status", [...OPEN_LEAD_STATUSES])
-      .lt("next_follow_up_at", input.todayStart),
-    supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", input.institutionId)
-      .is("deleted_at", null)
-      .eq("status", "NEW")
-      .lt("created_at", threeDaysAgo),
+    input.counsellorLeadOwnerId ? Promise.resolve({ count: 0 }) : unassignedQuery,
+    overdueQuery,
+    awaitingQuery,
   ]);
 
   return [
@@ -545,6 +582,7 @@ type IntelligenceInput = {
   customFrom?: string | null;
   customTo?: string | null;
   scope?: AdmissionsPopulationScope | null;
+  counsellorLeadOwnerId?: string | null;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
@@ -592,17 +630,18 @@ export async function loadDashboardPrimaryIntelligence(
       institutionId: input.institutionId,
       todayStart,
       confirmationPending: input.confirmationPending ?? 0,
+      counsellorLeadOwnerId: input.counsellorLeadOwnerId,
     }),
     input.includeCommunicationHealth
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
     range.fromIso && range.toIso
       ? Promise.all([
-          countLeadsInRange(input.institutionId, range.fromIso, range.toIso),
+          countLeadsInRange(input.institutionId, range.fromIso, range.toIso, input.counsellorLeadOwnerId),
           countApplicationsInRange(input.institutionId, range.fromIso, range.toIso),
           countConfirmationsInRange(input.institutionId, range.fromIso, range.toIso),
           prevRange?.fromIso && prevRange.toIso
-            ? countLeadsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+            ? countLeadsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso, input.counsellorLeadOwnerId)
             : Promise.resolve(null),
           prevRange?.fromIso && prevRange.toIso
             ? countApplicationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
@@ -668,7 +707,7 @@ export async function loadDashboardSecondaryIntelligence(
     }),
     range.fromIso && range.toIso && fromCivil && toCivil
       ? Promise.all([
-          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso),
+          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso, input.counsellorLeadOwnerId),
           loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
           loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
         ]).then(([leadAts, appAts, confAts]) => ({ leadAts, appAts, confAts }))
@@ -681,6 +720,7 @@ export async function loadDashboardSecondaryIntelligence(
     institutionId: input.institutionId,
     todayStart,
     confirmationPending,
+    counsellorLeadOwnerId: input.counsellorLeadOwnerId,
   });
 
   void prevRange;

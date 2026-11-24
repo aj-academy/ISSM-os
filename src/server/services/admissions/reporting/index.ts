@@ -2443,6 +2443,7 @@ export async function getDashboardPrimaryAnalytics(
       customFrom: parsedFilters.from ?? null,
       customTo: parsedFilters.to ?? null,
       scope: resolvedScope,
+      counsellorLeadOwnerId,
       includeCommunicationHealth: true,
       confirmationPending: 0,
     }).catch((error: unknown) => {
@@ -2578,6 +2579,7 @@ export async function getDashboardSecondaryAnalytics(
         customFrom: parsedFilters.from ?? null,
         customTo: parsedFilters.to ?? null,
         scope: resolvedScope,
+        counsellorLeadOwnerId,
       }).catch((error: unknown) => {
         logger.error("Admissions dashboard secondary intelligence load failed", {
           code: error instanceof Error ? error.name : "UNKNOWN",

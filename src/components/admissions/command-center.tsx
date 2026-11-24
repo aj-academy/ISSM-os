@@ -1074,10 +1074,6 @@ export function AdmissionsCommandCenter({
             <div className="space-y-3">
               <AdmissionsErrorState
                 title="Unable to load this period's overview."
-                description={
-                  intelligence?.unavailableReason ??
-                  "Period activity could not be loaded. Current queues and pipeline inventory below remain active."
-                }
                 className="py-2.5 px-3 sm:px-4 text-xs"
                 action={
                   <Button asChild size="sm" variant="outline" className="h-7 text-xs px-2.5">
