@@ -25,7 +25,6 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
-import { resolveApplicationDateValue } from "@/server/services/admissions/reporting/metrics";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 
 const PAGE_SIZE = 500;
@@ -33,9 +32,9 @@ const OPEN_LEAD_STATUSES = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"] as con
 
 export type DashboardPeriodActivity = {
   dateRangeLabel: string;
-  newLeads: number;
-  submittedApplications: number;
-  confirmedAdmissions: number;
+  newLeads: number | null;
+  submittedApplications: number | null;
+  confirmedAdmissions: number | null;
   previous: {
     newLeads: PeriodDelta;
     submittedApplications: PeriodDelta;
@@ -80,13 +79,13 @@ export function unavailableDashboardIntelligence(
     unavailableReason: reason,
     periodActivity: {
       dateRangeLabel,
-      newLeads: 0,
-      submittedApplications: 0,
-      confirmedAdmissions: 0,
+      newLeads: null,
+      submittedApplications: null,
+      confirmedAdmissions: null,
       previous: {
-        newLeads: computePeriodDelta(0, null),
-        submittedApplications: computePeriodDelta(0, null),
-        confirmedAdmissions: computePeriodDelta(0, null),
+        newLeads: computePeriodDelta(null, null),
+        submittedApplications: computePeriodDelta(null, null),
+        confirmedAdmissions: computePeriodDelta(null, null),
       },
     },
     growthTrend: {
@@ -161,46 +160,48 @@ async function loadApplicationEventAts(
   fromIso: string,
   toIso: string,
 ): Promise<string[]> {
-  const supabase = await createAuthenticatedServerClient();
-  const applicationWindowOr = `and(submitted_at.gte.${fromIso},submitted_at.lte.${toIso}),and(submitted_at.is.null,created_at.gte.${fromIso},created_at.lte.${toIso})`;
-  const { count, error: countError } = await supabase
-    .from("admission_applications")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .or(applicationWindowOr);
-  if (countError) {
-    throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
-  }
   try {
+    const supabase = await createAuthenticatedServerClient();
+    const { count, error: countError } = await supabase
+      .from("admission_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .gte("submitted_at", fromIso)
+      .lte("submitted_at", toIso);
+    if (countError) {
+      logger.error("Dashboard application trend count failed", { code: countError.code });
+      return [];
+    }
     const rows = await collectBoundedPages(
       async (from, to) => {
         const { data, error } = await supabase
           .from("admission_applications")
-          .select("id, submitted_at, created_at")
+          .select("id, submitted_at")
           .eq("institution_id", institutionId)
-          .or(applicationWindowOr)
-          .order("created_at", { ascending: true })
+          .gte("submitted_at", fromIso)
+          .lte("submitted_at", toIso)
+          .order("submitted_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, to);
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return {
-          rows: (data ?? []) as Array<{ id: string; submitted_at: string | null; created_at: string }>,
+          rows: (data ?? []) as Array<{ id: string; submitted_at: string | null }>,
         };
       },
       { pageSize: PAGE_SIZE, expectedTotal: typeof count === "number" ? count : null },
     );
-    // Keep only rows whose coalesced event date falls in-window (matches MIS reporting).
     return rows
-      .map((row) => resolveApplicationDateValue(row))
-      .filter((eventAt) => eventAt >= fromIso && eventAt <= toIso);
+      .map((row) => row.submitted_at)
+      .filter((submittedAt): submittedAt is string => Boolean(submittedAt));
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
       logger.error("Dashboard application trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+      return [];
     }
-    throw error;
+    logger.error("Dashboard application trend unexpected error", { error });
+    return [];
   }
 }
 
@@ -254,51 +255,75 @@ async function countLeadsInRange(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<number> {
-  const supabase = await createAuthenticatedServerClient();
-  const { count, error } = await supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .gte("created_at", fromIso)
-    .lte("created_at", toIso);
-  if (error) throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
-  return count ?? 0;
+): Promise<number | null> {
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const { count, error } = await supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .gte("created_at", fromIso)
+      .lte("created_at", toIso);
+    if (error) {
+      logger.error("Dashboard lead count failed", { code: error.code, message: error.message });
+      return null;
+    }
+    return count ?? 0;
+  } catch (error) {
+    logger.error("Dashboard lead count unexpected error", { error });
+    return null;
+  }
 }
 
 async function countConfirmationsInRange(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<number> {
-  const supabase = await createAuthenticatedServerClient();
-  const { count, error } = await supabase
-    .from("admission_confirmations")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .eq("status", "CONFIRMED")
-    .gte("confirmed_at", fromIso)
-    .lte("confirmed_at", toIso);
-  if (error) throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
-  return count ?? 0;
+): Promise<number | null> {
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const { count, error } = await supabase
+      .from("admission_confirmations")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "CONFIRMED")
+      .gte("confirmed_at", fromIso)
+      .lte("confirmed_at", toIso);
+    if (error) {
+      logger.error("Dashboard confirmation count failed", { code: error.code, message: error.message });
+      return null;
+    }
+    return count ?? 0;
+  } catch (error) {
+    logger.error("Dashboard confirmation count unexpected error", { error });
+    return null;
+  }
 }
 
-/** Head count using the same OR window as loadApplicationEventAts (no row materialization). */
+/** Head count on submitted_at (no row materialization). */
 async function countApplicationsInRange(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<number> {
-  const supabase = await createAuthenticatedServerClient();
-  const applicationWindowOr = `and(submitted_at.gte.${fromIso},submitted_at.lte.${toIso}),and(submitted_at.is.null,created_at.gte.${fromIso},created_at.lte.${toIso})`;
-  const { count, error } = await supabase
-    .from("admission_applications")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .or(applicationWindowOr);
-  if (error) throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
-  return count ?? 0;
+): Promise<number | null> {
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const { count, error } = await supabase
+      .from("admission_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .gte("submitted_at", fromIso)
+      .lte("submitted_at", toIso);
+    if (error) {
+      logger.error("Dashboard application count failed", { code: error.code, message: error.message });
+      return null;
+    }
+    return count ?? 0;
+  } catch (error) {
+    logger.error("Dashboard application count unexpected error", { error });
+    return null;
+  }
 }
 
 const STAGE_AGING_MAX_PAGES = 20; // 20 * 500 = 10_000 applications safety cap
@@ -590,11 +615,14 @@ export async function loadDashboardPrimaryIntelligence(
   ]);
 
   const [newLeads, submittedApplications, confirmedAdmissions, prevLeads, prevApps, prevConfs] =
-    periodCounts ?? [0, 0, 0, null, null, null];
+    periodCounts ?? [null, null, null, null, null, null];
+
+  const periodUnavailable =
+    !periodCounts || newLeads === null || submittedApplications === null || confirmedAdmissions === null;
 
   return {
-    status: "ok",
-    unavailableReason: null,
+    status: periodUnavailable ? "unavailable" : "ok",
+    unavailableReason: periodUnavailable ? "Unable to load this period's overview." : null,
     periodActivity: {
       dateRangeLabel: range.label,
       newLeads,

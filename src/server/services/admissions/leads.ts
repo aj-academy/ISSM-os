@@ -180,7 +180,7 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
       | null,
   );
   const offering = one(
-    row.admission_program_offerings as
+    (row.admission_program_offerings ?? null) as
       | { id: string; programmes: { code: string; name: string } | { code: string; name: string }[] | null }
       | {
           id: string;
@@ -201,7 +201,9 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
     programme_name: programme?.name ?? offeringProgramme?.name ?? null,
     offering_label: offeringProgramme
       ? `${offeringProgramme.code} — ${offeringProgramme.name}`
-      : null,
+      : programme
+        ? `${programme.code} — ${programme.name}`
+        : null,
     assigned_to_name: assignee?.full_name ?? null,
     assigned_to_email: assignee?.email ?? null,
   };
@@ -214,8 +216,7 @@ const LEAD_LIST_SELECT = `
   converted_application_id, converted_at, external_provider, external_lead_id,
   external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by,
   programmes ( code, name ),
-  users!admission_leads_assigned_to_user_id_fkey ( full_name, email ),
-  admission_program_offerings ( id, programmes ( code, name ) )
+  users!admission_leads_assigned_to_user_id_fkey ( full_name, email )
 `;
 
 const LEAD_CLOSING_SELECT =
@@ -536,15 +537,17 @@ export async function listLeads(
   // Page rows before exact total. Parallel page+count on the joined select has
   // competed with queue KPIs and other staff sessions for the same table (57014).
   const pageStartedAt = Date.now();
-  const { data, error } = await request;
-  const pageMs = Date.now() - pageStartedAt;
+  const countStartedAt = Date.now();
+  const [pageResult, countResult] = await Promise.all([
+    Promise.resolve(request).then((res) => ({ ...res, ms: Date.now() - pageStartedAt })),
+    Promise.resolve(countRequest).then((res) => ({ ...res, ms: Date.now() - countStartedAt })),
+  ]);
+  const { data, error, ms: pageMs } = pageResult;
   if (error) {
     throwLeadListReadError(error, "page", pageMs);
   }
 
-  const countStartedAt = Date.now();
-  const { count, error: countError } = await countRequest;
-  const countMs = Date.now() - countStartedAt;
+  const { count, error: countError, ms: countMs } = countResult;
   if (countError) {
     throwLeadListReadError(countError, "count", countMs);
   }
@@ -643,6 +646,59 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
+
+  // High-performance single-pass aggregation RPC (consolidates 8 queries into 1 under SECURITY INVOKER).
+  if (typeof supabase.rpc === "function") {
+    const { data: rpcCounts, error: rpcError } = await supabase.rpc(
+      "get_admission_lead_queue_counts",
+      {
+        p_institution_id: institutionId,
+        p_user_id: ctx.session.user.id,
+        p_today_start: todayStart,
+        p_today_end: todayEnd,
+        p_lead_ids: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+        p_counsellor_scoped: counsellorScoped,
+      },
+    );
+    if (rpcError) {
+      if (!isMissingDbRoutine(rpcError)) {
+        const code = rpcError.code ?? "UNKNOWN";
+        const detail = String(rpcError.message ?? "");
+        logger.error("Admissions lead queue count RPC failed", { code });
+        if (
+          code === "42501" ||
+          /forbidden|permission denied|cross-institution|caller user mismatch/i.test(detail)
+        ) {
+          throw new AppError("FORBIDDEN", "You do not have permission to view these lead queue counts.");
+        }
+        if (isPostgresStatementTimeout(rpcError)) {
+          throw new AppError(
+            "INTERNAL_ERROR",
+            "Lead summary counts are taking too long to load. Please retry.",
+          );
+        }
+        if (isTransientUpstreamTimeout(rpcError)) {
+          throw new AppError(
+            "INTERNAL_ERROR",
+            "Lead summary counts could not be loaded because the connection timed out. Please retry.",
+          );
+        }
+        throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+      }
+    } else if (rpcCounts && typeof rpcCounts === "object") {
+      const counts = rpcCounts as Record<string, number>;
+      return {
+        ALL: Number(counts.ALL ?? 0),
+        MY: Number(counts.MY ?? 0),
+        UNASSIGNED: counsellorScoped ? 0 : Number(counts.UNASSIGNED ?? 0),
+        ASSIGNED: counsellorScoped ? 0 : Number(counts.ASSIGNED ?? 0),
+        NEEDS_FOLLOW_UP: Number(counts.NEEDS_FOLLOW_UP ?? 0),
+        OVERDUE: Number(counts.OVERDUE ?? 0),
+        QUALIFIED: Number(counts.QUALIFIED ?? 0),
+        CONVERTED: Number(counts.CONVERTED ?? 0),
+      };
+    }
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {

@@ -98,6 +98,11 @@ const duplicateDetectionQaPreview =
 const handoverP0LeadPanelPreview =
   vercelEnv === "preview" && ref === "fix/handover-p0-lead-panel-scope";
 
+/** Temporary: Admissions Lead Desk Performance Optimization QA Preview only — do not broaden. */
+const leadDeskPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/lead-desk-performance-optimization";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -112,7 +117,8 @@ process.exit(
     counsellorScopePreview ||
     rbacCorrectionsPreview ||
     duplicateDetectionQaPreview ||
-    handoverP0LeadPanelPreview
+    handoverP0LeadPanelPreview ||
+    leadDeskPerfPreview
     ? 1
     : 0,
 );

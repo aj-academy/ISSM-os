@@ -41,6 +41,8 @@ describe("dashboard intelligence pure helpers", () => {
     expect(formatPeriodDelta(computePeriodDelta(5, null))).toBe("No prior period");
     expect(formatPeriodDelta(computePeriodDelta(5, 0))).toContain("prior was 0");
     expect(formatPeriodDelta(computePeriodDelta(12, 10))).toContain("+2");
+    expect(formatPeriodDelta(computePeriodDelta(null, null))).toBe("No prior period");
+    expect(formatPeriodDelta(computePeriodDelta(null, 5))).toBe("No prior period");
   });
 
   it("builds growth trend with separate event series and zero fill", () => {

@@ -511,3 +511,27 @@ test("handover P0 lead/panel scope preview branch is allowed only on preview", (
     0,
   );
 });
+
+test("admissions lead desk performance optimization branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/lead-desk-performance-optimization",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "perf/lead-desk-performance-optimization",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/lead-desk-performance-optimization-extra",
+    }),
+    0,
+  );
+});
