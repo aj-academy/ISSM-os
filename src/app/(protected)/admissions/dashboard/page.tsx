@@ -20,7 +20,7 @@ import {
   getInstitutionLeadSources,
 } from "@/server/services/admissions/reference-data";
 import { CommandCenterFiltersPanel } from "@/components/admissions/command-center-filters-panel";
-import { AdmissionsEmptyState } from "@/components/admissions/ui";
+import { AdmissionsEmptyState, AdmissionsPageHeader, AdmissionsBackButton } from "@/components/admissions/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -29,12 +29,20 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 function PrimaryMetricsFallback({
   filters,
   filterOptions,
+  scopeLabel,
 }: {
   filters: ReturnType<typeof parseCommandCenterFilters>;
   filterOptions: CommandCenterFilterOptions;
+  scopeLabel?: string;
 }) {
   return (
-    <div className="space-y-4">
+    <div className="issm-adm-content-frame space-y-6 pb-10">
+      <AdmissionsPageHeader
+        leading={<AdmissionsBackButton fallbackHref="/" />}
+        title="Admissions Command Center"
+        description={scopeLabel || undefined}
+        className="mb-0"
+      />
       <CommandCenterFiltersPanel
         key={commandCenterFiltersHref("/admissions/dashboard", filters)}
         filters={filters}
@@ -169,7 +177,15 @@ export default async function AdmissionsDashboardPage({
         institutionLabel={context?.institutionName}
       />
 
-      <Suspense fallback={<PrimaryMetricsFallback filters={filters} filterOptions={filterOptions} />}>
+      <Suspense
+        fallback={
+          <PrimaryMetricsFallback
+            filters={filters}
+            filterOptions={filterOptions}
+            scopeLabel={scopeLabel}
+          />
+        }
+      >
         <DashboardMetricsPanel
           filters={filters}
           filterOptions={filterOptions}

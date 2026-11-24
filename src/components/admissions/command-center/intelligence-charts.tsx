@@ -37,7 +37,7 @@ export function ExecutiveKpiCard({
   icon,
 }: {
   label: string;
-  value: number | string;
+  value: number | string | null | undefined;
   /** Kept for call-site compatibility; not rendered in the premium Command Center. */
   hint?: string;
   href: string;
@@ -54,7 +54,7 @@ export function ExecutiveKpiCard({
   return (
     <ClickableSurface
       href={href}
-      ariaLabel={`${label}: ${value}`}
+      ariaLabel={`${label}: ${value ?? "Unavailable"}`}
       className="flex h-full flex-col p-4"
       data-testid="executive-kpi"
     >
@@ -77,7 +77,7 @@ export function ExecutiveKpiCard({
         {label}
       </p>
       <p className="m-0 mt-1 text-[28px] font-bold leading-none tabular-nums text-[var(--issm-ink)] sm:text-[30px]">
-        {value}
+        {value === null || value === undefined ? "—" : value}
       </p>
     </ClickableSurface>
   );
