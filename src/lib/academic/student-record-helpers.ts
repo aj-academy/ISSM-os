@@ -16,7 +16,10 @@ export type StudentSemesterHistoryGroup = {
 export function formatStudentDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(iso));
+    return new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "medium",
+      timeZone: "Asia/Kolkata",
+    }).format(new Date(iso));
   } catch {
     return String(iso);
   }
@@ -25,9 +28,10 @@ export function formatStudentDate(iso: string | null | undefined): string {
 export function formatStudentDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   try {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat("en-IN", {
       dateStyle: "medium",
       timeStyle: "short",
+      timeZone: "Asia/Kolkata",
     }).format(new Date(iso));
   } catch {
     return String(iso);
