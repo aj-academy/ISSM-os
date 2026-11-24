@@ -242,7 +242,9 @@ export function DuplicateInboxWorkspace({
                           </span>
                           {row.identity_mismatch ? (
                             <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                              Identity Review: Name Differs
+                              {row.match_reason === "AMBIGUOUS_MOBILE_EMAIL_CONFLICT" || row.match_reason === "DUPLICATE_EMAIL"
+                                ? "Identity Review: Email Match / Mobile Differs"
+                                : "Identity Review: Name Differs"}
                             </span>
                           ) : null}
                         </div>

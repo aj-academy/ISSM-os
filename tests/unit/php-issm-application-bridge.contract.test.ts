@@ -47,6 +47,9 @@ describe("PHP Application bridge — source package", () => {
     expect(php).not.toMatch(/echo\s+\$apiKey|print\s+\$apiKey/);
     expect(php).toContain("UNKNOWN_PROGRAMME");
     expect(php).toContain("issm_application_bridge_process_outbox");
+    expect(php).toContain("issm_application_bridge_recover_single");
+    expect(php).toContain("--recover");
+    expect(php).toContain("--process-outbox");
   });
 
   it("documents that Application.php / applicationprocess.php are not in-repo", () => {

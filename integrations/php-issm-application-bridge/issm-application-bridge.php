@@ -507,3 +507,153 @@ function issm_application_bridge_process_outbox(?array $config = null): array
     }
     return $stats;
 }
+
+/**
+ * Single-applicant recovery from applied_students MySQL table or staged file.
+ *
+ * @param string $applicationRef Unique trxnid / application_ref to recover
+ * @param bool $dryRun If true, prepares and validates payload without sending
+ * @param array|null $config Optional config override
+ * @return array{ok:bool,dry_run?:bool,application_ref:string,error?:string,payload?:array,result?:array}
+ */
+function issm_application_bridge_recover_single(string $applicationRef, bool $dryRun = false, ?array $config = null): array
+{
+    $config = $config ?? issm_application_bridge_load_config();
+    $applicationRef = trim($applicationRef);
+    if ($applicationRef === '') {
+        return ['ok' => false, 'application_ref' => '', 'error' => 'EMPTY_APPLICATION_REF'];
+    }
+
+    $row = null;
+    global $conn;
+    if (isset($conn) && $conn instanceof mysqli) {
+        $stmt = $conn->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+        if ($stmt) {
+            $stmt->bind_param("s", $applicationRef);
+            $stmt->execute();
+            $res = $stmt->get_result();
+            if ($res) {
+                $row = $res->fetch_assoc();
+            }
+            $stmt->close();
+        }
+    }
+
+    if (!$row) {
+        $dbPaths = [
+            __DIR__ . '/../htdocs/issm.in/includes/db.php',
+            '/home/issm-adm/htdocs/issm.in/includes/db.php',
+            dirname(__DIR__) . '/includes/db.php',
+        ];
+        foreach ($dbPaths as $dbFile) {
+            if (is_file($dbFile)) {
+                include_once $dbFile;
+                global $conn;
+                if (isset($conn) && $conn instanceof mysqli) {
+                    $stmt = $conn->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+                    if ($stmt) {
+                        $stmt->bind_param("s", $applicationRef);
+                        $stmt->execute();
+                        $res = $stmt->get_result();
+                        if ($res) {
+                            $row = $res->fetch_assoc();
+                        }
+                        $stmt->close();
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    if (!$row) {
+        $stagedFile = __DIR__ . '/data/recovery-' . preg_replace('/[^a-zA-Z0-9_-]/', '', $applicationRef) . '.json';
+        if (is_file($stagedFile)) {
+            $json = json_decode(file_get_contents($stagedFile), true);
+            if (is_array($json)) {
+                $row = $json;
+            }
+        }
+    }
+
+    if (!$row) {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => 'RECORD_NOT_FOUND'];
+    }
+
+    $code = strtoupper(trim((string) ($row['camspay_status_code'] ?? ($row['resc'] ?? ''))));
+    if ($code !== 'RC111') {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => 'PAYMENT_NOT_RC111'];
+    }
+
+    $post = [
+        'name' => $row['name'] ?? '',
+        'email' => $row['email'] ?? ($row['Admemail'] ?? ''),
+        'phone' => $row['phone'] ?? ($row['admMblNumber'] ?? ''),
+        'degree' => $row['degree'] ?? '',
+        'col_Univ' => $row['university'] ?? ($row['col_Univ'] ?? ''),
+        'Admaddress' => $row['address'] ?? '',
+        'location' => $row['preferred_exam_center'] ?? ($row['location'] ?? ''),
+        'location2' => $row['preferred_university'] ?? ($row['location2'] ?? ''),
+        'payment_status' => 'captured',
+        'amount_paid' => $row['amount_paid'] ?? '999.00',
+        'camspay_status_code' => 'RC111',
+        'camspay_ref' => $row['camspay_ref'] ?? '',
+        'bank_ref_no' => $row['bank_ref_no'] ?? '',
+        'payment_type' => $row['payment_type'] ?? '',
+        'transaction_date' => $row['applied_date'] ?? ($row['created_at'] ?? gmdate('Y-m-d H:i:s')),
+    ];
+
+    $mapped = issm_application_bridge_map_post($post, $applicationRef, $config);
+    if (!empty($mapped['error'])) {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => $mapped['error']];
+    }
+
+    if ($dryRun) {
+        return [
+            'ok' => true,
+            'dry_run' => true,
+            'application_ref' => $applicationRef,
+            'payload' => $mapped['payload'],
+        ];
+    }
+
+    $result = issm_application_bridge_forward($post, $applicationRef, $config);
+    return [
+        'ok' => !empty($result['ok']),
+        'application_ref' => $applicationRef,
+        'status' => $result['status'] ?? 0,
+        'error' => $result['error'] ?? null,
+        'body' => $result['body'] ?? [],
+    ];
+}
+
+// CLI entry point
+if (PHP_SAPI === 'cli' && isset($argv) && !empty($argv[0]) && realpath($argv[0]) === __FILE__) {
+    $options = getopt('', ['process-outbox', 'recover:', 'dry-run', 'help', 'config:']);
+    if (isset($options['help'])) {
+        echo "ISSM Application Bridge CLI (v" . ISSM_APP_BRIDGE_VERSION . ")\n";
+        echo "Usage:\n";
+        echo "  php issm-application-bridge.php --process-outbox\n";
+        echo "  php issm-application-bridge.php --recover=<application_ref> [--dry-run]\n";
+        exit(0);
+    }
+    if (isset($options['config'])) {
+        putenv('ISSM_APP_BRIDGE_CONFIG=' . $options['config']);
+    }
+    if (isset($options['process-outbox'])) {
+        $stats = issm_application_bridge_process_outbox();
+        echo json_encode($stats, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+        exit($stats['failed'] > 0 ? 1 : 0);
+    }
+    if (isset($options['recover'])) {
+        $ref = trim((string) $options['recover']);
+        if ($ref === '') {
+            fwrite(STDERR, "Error: --recover requires a valid application_ref\n");
+            exit(1);
+        }
+        $dryRun = isset($options['dry-run']);
+        $result = issm_application_bridge_recover_single($ref, $dryRun);
+        echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+        exit(!empty($result['ok']) ? 0 : 1);
+    }
+}
