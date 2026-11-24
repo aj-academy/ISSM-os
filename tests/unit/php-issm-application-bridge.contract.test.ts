@@ -93,6 +93,8 @@ describe("PHP Application bridge — mapping contracts (JS harness)", () => {
         payment_status: "captured",
         amount_paid: "999.00",
         camspay_status_code: "RC111",
+        camspay_ref: "CAMS999111",
+        bank_ref_no: "BNK777222",
       }),
       "ISSMAPPREG-PAY-1",
       baseConfig,
@@ -101,7 +103,43 @@ describe("PHP Application bridge — mapping contracts (JS harness)", () => {
     expect(mapped.payload?.payment_status).toBe("captured");
     expect(mapped.payload?.amount_paid).toBe("999.00");
     expect(mapped.payload?.camspay_status_code).toBe("RC111");
+    expect(mapped.payload?.camspay_ref).toBe("CAMS999111");
+    expect(mapped.payload?.bank_ref_no).toBe("BNK777222");
     expect(mapped.payload?.application_fee_hint).toBe("999.00");
+  });
+
+  it("blocks failed or unverified payment gateway callbacks (never forwards as paid)", () => {
+    expect(
+      mapPayload(
+        sampleValidPost({ camspay_status_code: "FAILURE", amount_paid: "999.00" }),
+        "ISSMAPPREG-FAIL-1",
+        baseConfig,
+      ).error,
+    ).toBe("PAYMENT_NOT_VERIFIED");
+
+    expect(
+      mapPayload(
+        sampleValidPost({ payment_status: "failed" }),
+        "ISSMAPPREG-FAIL-2",
+        baseConfig,
+      ).error,
+    ).toBe("PAYMENT_NOT_VERIFIED");
+
+    expect(
+      mapPayload(
+        sampleValidPost({ payment_status: "pending" }),
+        "ISSMAPPREG-PEND-1",
+        baseConfig,
+      ).error,
+    ).toBe("PAYMENT_NOT_VERIFIED");
+
+    expect(
+      mapPayload(
+        sampleValidPost(),
+        "ISSMAPPREG-UNPAID-1",
+        { ...baseConfig, require_verified_payment: true },
+      ).error,
+    ).toBe("PAYMENT_NOT_VERIFIED");
   });
 
   it("rejects missing name / invalid mobile / invalid email", () => {

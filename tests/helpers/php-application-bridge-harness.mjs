@@ -70,12 +70,56 @@ export function mapPayload(post, externalSubmissionId = "", config = {}) {
     source_system: "issm.in/applicationprocess.php",
   };
   if (feeHint) payload.application_fee_hint = feeHint;
-  if (post.payment_status) payload.payment_status = String(post.payment_status).trim();
-  if (post.amount_paid != null && post.amount_paid !== "") {
-    payload.amount_paid = String(post.amount_paid).trim();
+
+  const rawPaymentStatus = String(post.payment_status ?? "").trim();
+  const rawCamspayCode = String(post.camspay_status_code ?? post.resc ?? "").trim();
+  const verifiedStatuses = ["captured", "paid", "verified", "success"];
+
+  if ("payment_verified" in post) {
+    const pv = post.payment_verified;
+    if (pv === false || pv === 0 || pv === "0" || pv === "false" || pv === "no") {
+      return { error: "PAYMENT_NOT_VERIFIED" };
+    }
   }
-  if (post.camspay_status_code) {
-    payload.camspay_status_code = String(post.camspay_status_code).trim();
+  if (rawCamspayCode !== "" && rawCamspayCode.toUpperCase() !== "RC111") {
+    return { error: "PAYMENT_NOT_VERIFIED" };
+  }
+  if (rawPaymentStatus !== "" && !verifiedStatuses.includes(rawPaymentStatus.toLowerCase())) {
+    return { error: "PAYMENT_NOT_VERIFIED" };
+  }
+  const isPaymentVerified =
+    rawCamspayCode.toUpperCase() === "RC111" ||
+    (rawPaymentStatus !== "" && verifiedStatuses.includes(rawPaymentStatus.toLowerCase()));
+
+  if (config.require_verified_payment && !isPaymentVerified) {
+    return { error: "PAYMENT_NOT_VERIFIED" };
+  }
+
+  if (rawPaymentStatus) payload.payment_status = rawPaymentStatus;
+  if (post.amount_paid != null && post.amount_paid !== "") {
+    const amtStr = String(post.amount_paid).trim();
+    if (isPaymentVerified && (!Number.isFinite(Number(amtStr)) || Number(amtStr) <= 0)) {
+      return { error: "INVALID_PAYMENT_AMOUNT" };
+    }
+    payload.amount_paid = amtStr;
+  }
+  if (rawCamspayCode) {
+    payload.camspay_status_code = rawCamspayCode;
+  }
+  if (post.camspay_ref || post.camspayrefno) {
+    payload.camspay_ref = String(post.camspay_ref ?? post.camspayrefno).trim();
+  }
+  if (post.payment_reference) {
+    payload.payment_reference = String(post.payment_reference).trim();
+  }
+  if (post.bank_ref_no || post.banktrxnrefno) {
+    payload.bank_ref_no = String(post.bank_ref_no ?? post.banktrxnrefno).trim();
+  }
+  if (post.payment_type || post.trxnpt) {
+    payload.payment_type = String(post.payment_type ?? post.trxnpt).trim();
+  }
+  if (post.transaction_date || post.reqdt) {
+    payload.transaction_date = String(post.transaction_date ?? post.reqdt).trim();
   }
 
   if (university && programmeMap[university]) payload.programme_code = programmeMap[university];

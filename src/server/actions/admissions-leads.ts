@@ -293,3 +293,18 @@ export async function convertLeadAction(formData: FormData) {
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
 }
+
+export async function resolveDuplicateSubmissionAction(input: {
+  id: string;
+  status: "RESOLVED" | "NOT_DUPLICATE";
+  note?: string;
+}) {
+  const { resolveDuplicateSubmission } = await import(
+    "@/server/services/admissions/lead-duplicate-inbox"
+  );
+  return run(
+    "Duplicate submission marked as reviewed.",
+    () => resolveDuplicateSubmission(input),
+    ["/admissions/duplicates"],
+  );
+}

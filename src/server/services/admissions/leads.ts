@@ -22,6 +22,7 @@ import {
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
+  requireAdmissionsAssignLeads,
   requireAdmissionsLeadsWriter,
   requireAdmissionsUser,
   type AdmissionsAccessContext,
@@ -1723,14 +1724,14 @@ export async function listDeletedLeadsForSuperAdmin(limit = 200): Promise<Admiss
 
 export async function assignLead(input: unknown, clientInstitutionId: string) {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadsWriter();
-  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadAssignSchema, input);
+  const ctx = await requireAdmissionsAssignLeads(data.expectedActorUserId);
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   if (data.expectedActorUserId && data.expectedActorUserId !== ctx.session.user.id) {
     if (!ctx.canAssignLeads) {
       throw new AppError(
         "FORBIDDEN",
-        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin.",
+        "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as a Super Admin or Admissions Admin.",
       );
     }
     throw new AppError(

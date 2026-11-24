@@ -1596,7 +1596,7 @@ export function LeadCrmWorkspace({
   const canCreateTask = canManageLeads;
   const canChangeStatus =
     canManageLeads && lead.status !== "CONVERTED" && allowedStatuses.length > 0;
-  const canAssign = canAssignLeads && lead.status !== "CONVERTED";
+  const canAssign = Boolean(canAssignLeads) && lead.status !== "CONVERTED";
 
   const journey = leadListJourney(lead);
   const primaryAttribution = sourceAttributions.find((row) => row.is_primary);

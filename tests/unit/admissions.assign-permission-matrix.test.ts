@@ -38,10 +38,10 @@ describe("lead assign / reassign permission matrix", () => {
   it("assert helpers use Admin-only copy", () => {
     expect(() => assertCanAssignLeads(false)).toThrow(AppError);
     expect(() => assertCanAssignLeads(false)).toThrow(
-      "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      "Only a Super Admin or Admissions Admin can assign leads.",
     );
     expect(() => assertCanReassignLeads(false)).toThrow(
-      "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      "Only a Super Admin or Admissions Admin can reassign leads.",
     );
   });
 });
