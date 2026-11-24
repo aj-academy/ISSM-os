@@ -94,6 +94,11 @@ const duplicateDetectionQaPreview =
   (ref === "fix/p0-lead-desk-load-zero-records" ||
     ref === "fix/admissions-duplicate-detection-qa-20261123");
 
+/** Temporary: Admissions Lead Desk Performance Optimization QA Preview only — do not broaden. */
+const leadDeskPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/lead-desk-performance-optimization";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -107,7 +112,8 @@ process.exit(
     sessionNetworkLogoutHotfixPreview ||
     counsellorScopePreview ||
     rbacCorrectionsPreview ||
-    duplicateDetectionQaPreview
+    duplicateDetectionQaPreview ||
+    leadDeskPerfPreview
     ? 1
     : 0,
 );
