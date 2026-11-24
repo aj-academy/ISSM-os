@@ -1,7 +1,10 @@
 import "server-only";
 
 import {
+  DEFAULT_COMM_JOB_FAILURE_DAILY_ALERT_CAP,
   isUniqueViolation,
+  staffCommJobDailyAlertSlotKey,
+  staffCommJobTerminalAlertKey,
   staffOpsAlertCivilDay,
   staffVendorAckBacklogAlertKey,
 } from "@/lib/admissions/communications/staff-ops-alert-dedupe";
@@ -71,8 +74,108 @@ async function resolveOpsRecipients(institutionId: string): Promise<string[]> {
 }
 
 /**
+ * Claim the single terminal failure slot for this specific job ID.
+ * Prevents duplicate alerts if the same job is processed repeatedly or concurrently.
+ */
+async function claimCommunicationJobTerminalAlert(input: {
+  institutionId: string;
+  jobId: string;
+  category?: string | null;
+  attemptCount: number;
+}): Promise<boolean> {
+  const service = createServiceRoleClient();
+  const alertKey = staffCommJobTerminalAlertKey(input.jobId);
+  const summary = [
+    `Job=${input.jobId}`,
+    `Category=${input.category ?? "UNKNOWN"}`,
+    `Attempts=${input.attemptCount}`,
+  ]
+    .join("; ")
+    .slice(0, 500);
+
+  const { error } = await service.from("admission_whatsapp_ops_alerts").insert({
+    institution_id: input.institutionId,
+    alert_key: alertKey,
+    severity: "WARNING",
+    title: "Communication job failure alert claimed",
+    summary,
+    metric_value: input.attemptCount,
+    last_seen_at: new Date().toISOString(),
+  });
+
+  if (!error) return true;
+  if (isUniqueViolation(error)) {
+    logger.info("Staff communication failure alert already claimed for job", {
+      jobId: input.jobId,
+    });
+    return false;
+  }
+  logger.warn("Staff communication failure alert claim failed; skipping send to avoid SMTP spam", {
+    jobId: input.jobId,
+    code: error.code,
+  });
+  return false;
+}
+
+/**
+ * Claim an institution-scoped daily alert slot for Asia/Kolkata civil day.
+ * Caps the number of terminal failure emails staff receive per IST day to prevent flooding.
+ */
+async function claimCommunicationJobDailyAlertSlot(input: {
+  institutionId: string;
+  civilDay: string;
+  jobId: string;
+  dailyCap?: number;
+}): Promise<{ allowed: boolean; slotIndex: number | null; isLastSlot: boolean }> {
+  const service = createServiceRoleClient();
+  const cap = input.dailyCap ?? DEFAULT_COMM_JOB_FAILURE_DAILY_ALERT_CAP;
+
+  for (let slot = 1; slot <= cap; slot++) {
+    const alertKey = staffCommJobDailyAlertSlotKey(input.civilDay, slot);
+    const summary = [
+      `CivilDay=${input.civilDay}`,
+      `Slot=${slot}`,
+      `Cap=${cap}`,
+      `Job=${input.jobId}`,
+    ]
+      .join("; ")
+      .slice(0, 500);
+
+    const { error } = await service.from("admission_whatsapp_ops_alerts").insert({
+      institution_id: input.institutionId,
+      alert_key: alertKey,
+      severity: "WARNING",
+      title: `Communication failure daily alert slot ${slot} claimed`,
+      summary,
+      metric_value: slot,
+      last_seen_at: new Date().toISOString(),
+    });
+
+    if (!error) {
+      return { allowed: true, slotIndex: slot, isLastSlot: slot === cap };
+    }
+    if (isUniqueViolation(error)) {
+      continue;
+    }
+    logger.warn("Communication failure daily alert slot claim failed; skipping to avoid SMTP spam", {
+      code: error.code,
+      slot,
+    });
+    return { allowed: false, slotIndex: null, isLastSlot: false };
+  }
+
+  logger.info("Staff communication failure alert daily cap reached; throttling email send", {
+    institutionId: input.institutionId,
+    civilDay: input.civilDay,
+    cap,
+  });
+  return { allowed: false, slotIndex: null, isLastSlot: false };
+}
+
+/**
  * Terminal communication job failure (after retry exhaustion).
  * Callers must ensure this is not invoked for transient retries.
+ * Atomically claims job-level and daily-slot deduplication keys before SMTP send.
  */
 export async function notifyStaffCommunicationJobTerminalFailure(input: {
   institutionId: string;
@@ -80,15 +183,29 @@ export async function notifyStaffCommunicationJobTerminalFailure(input: {
   templateCode?: string | null;
   category?: string | null;
   attemptCount: number;
+  dailyCap?: number;
 }): Promise<{ sent: number }> {
-  if (input.attemptCount < 1) return { sent: 0 };
+  if (!input.jobId || !input.institutionId || input.attemptCount < 1) return { sent: 0 };
+
+  const jobClaimed = await claimCommunicationJobTerminalAlert(input);
+  if (!jobClaimed) return { sent: 0 };
+
+  const civilDay = staffOpsAlertCivilDay();
+  const dailySlot = await claimCommunicationJobDailyAlertSlot({
+    institutionId: input.institutionId,
+    civilDay,
+    jobId: input.jobId,
+    dailyCap: input.dailyCap,
+  });
+  if (!dailySlot.allowed) return { sent: 0 };
+
   const recipients = await resolveOpsRecipients(input.institutionId);
   if (recipients.length === 0) return { sent: 0 };
 
   const provider = createEmailProvider();
   const idempotencyKey = `${ALERT_MARKER}:comm-job-terminal:${input.jobId}`;
   const subject = "Admissions communication failed after retries";
-  const text = maskSupportCopy([
+  const lines = [
     "An Admissions outbound communication reached terminal failure.",
     "",
     `Job: ${input.jobId}`,
@@ -98,7 +215,16 @@ export async function notifyStaffCommunicationJobTerminalFailure(input: {
     "",
     "Open Admissions → Automation → Operations to review and retry if appropriate.",
     "This alert does not contain recipient PII or provider credentials.",
-  ]);
+  ];
+
+  if (dailySlot.isLastSlot) {
+    lines.push(
+      "",
+      `Notice: Daily failure alert cap reached for ${civilDay}. Subsequent operational failure alerts for today are throttled to protect your inbox. All failures remain visible in Operations.`,
+    );
+  }
+
+  const text = maskSupportCopy(lines);
 
   let sent = 0;
   for (const to of recipients) {
