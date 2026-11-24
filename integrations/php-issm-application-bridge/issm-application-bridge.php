@@ -507,3 +507,374 @@ function issm_application_bridge_process_outbox(?array $config = null): array
     }
     return $stats;
 }
+
+/**
+ * Masks sensitive candidate details for privacy-safe dry-run output and logs.
+ */
+function issm_application_bridge_mask_payload(array $payload): array
+{
+    $masked = $payload;
+    if (!empty($masked['first_name'])) {
+        $masked['first_name'] = substr((string) $masked['first_name'], 0, 1) . '***';
+    }
+    if (!empty($masked['firstname'])) {
+        $masked['firstname'] = substr((string) $masked['firstname'], 0, 1) . '***';
+    }
+    if (!empty($masked['last_name'])) {
+        $masked['last_name'] = substr((string) $masked['last_name'], 0, 1) . '***';
+    }
+    if (!empty($masked['admlstname'])) {
+        $masked['admlstname'] = substr((string) $masked['admlstname'], 0, 1) . '***';
+    }
+    if (!empty($masked['email'])) {
+        $parts = explode('@', (string) $masked['email']);
+        $u = $parts[0] ?? '';
+        $d = $parts[1] ?? '';
+        $masked['email'] = substr($u, 0, min(2, strlen($u))) . '***@' . $d;
+        $masked['Admemail'] = $masked['email'];
+    }
+    if (!empty($masked['mobile'])) {
+        $m = (string) $masked['mobile'];
+        $masked['mobile'] = '******' . substr($m, -4);
+        $masked['admMblNumber'] = $masked['mobile'];
+    }
+    if (!empty($masked['address'])) {
+        $masked['address'] = '*** MASKED ADDRESS ***';
+        $masked['Admaddress'] = $masked['address'];
+    }
+    if (!empty($masked['camspay_ref'])) {
+        $r = (string) $masked['camspay_ref'];
+        $masked['camspay_ref'] = substr($r, 0, min(3, strlen($r))) . '***' . substr($r, -3);
+    }
+    if (!empty($masked['bank_ref_no'])) {
+        $r = (string) $masked['bank_ref_no'];
+        $masked['bank_ref_no'] = substr($r, 0, min(3, strlen($r))) . '***' . substr($r, -3);
+    }
+    if (!empty($masked['payment_reference'])) {
+        $r = (string) $masked['payment_reference'];
+        $masked['payment_reference'] = substr($r, 0, min(3, strlen($r))) . '***' . substr($r, -3);
+    }
+    return $masked;
+}
+
+/**
+ * Validates that an application reference is not blank, placeholder, or malformed.
+ */
+function issm_application_bridge_validate_ref(string $ref): ?string
+{
+    $ref = trim($ref);
+    if ($ref === '') {
+        return 'EMPTY_APPLICATION_REF';
+    }
+    if (preg_match('/[<>\[\]{}]/', $ref)) {
+        return 'INVALID_APPLICATION_REF';
+    }
+    if (preg_match('/^(placeholder|undefined|null)$/i', $ref)) {
+        return 'INVALID_APPLICATION_REF';
+    }
+    if (preg_match('/^(target|replace|your|confirm|sample|example)[_-]/i', $ref)) {
+        return 'INVALID_APPLICATION_REF';
+    }
+    if (!preg_match('/^[a-zA-Z0-9_\-\.]{4,128}$/', $ref)) {
+        return 'INVALID_APPLICATION_REF';
+    }
+    return null;
+}
+
+/**
+ * Normalizes a raw applied_students database row to canonical input fields.
+ * Schema-aware: accommodates both column variants and historical PHP source fields.
+ */
+function issm_application_bridge_normalize_row(array $row, string $applicationRef): array
+{
+    $first = trim((string) ($row['firstname'] ?? ($row['first_name'] ?? '')));
+    $last = trim((string) ($row['admlstname'] ?? ($row['last_name'] ?? '')));
+    if ($first === '') {
+        $rawName = trim((string) ($row['name'] ?? ($row['full_name'] ?? ($row['custname'] ?? ''))));
+        if ($rawName !== '') {
+            $parts = preg_split('/\s+/', $rawName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $first = (string) array_shift($parts);
+            $last = trim(implode(' ', $parts));
+        }
+    }
+    if ($last === '') {
+        $last = '-';
+    }
+
+    $mobile = (string) (
+        $row['admMblNumber'] ??
+        $row['mobile'] ??
+        $row['phone'] ??
+        $row['mobile_number'] ??
+        $row['Mobile_no'] ??
+        $row['ud1'] ??
+        ''
+    );
+
+    $email = (string) (
+        $row['Admemail'] ??
+        $row['email'] ??
+        $row['custid'] ??
+        $row['Mail_id'] ??
+        $row['mail'] ??
+        ''
+    );
+
+    $preferredUniversity = (string) (
+        $row['preferred_university'] ??
+        $row['location2'] ??
+        $row['ud6'] ??
+        $row['programme_applied'] ??
+        ''
+    );
+
+    $preferredLocation = (string) (
+        $row['preferred_exam_center'] ??
+        $row['location'] ??
+        $row['ud5'] ??
+        $row['Preferred_location'] ??
+        ''
+    );
+
+    $degree = (string) ($row['degree'] ?? ($row['ud2'] ?? ''));
+    $university = (string) ($row['university'] ?? ($row['col_Univ'] ?? ($row['college'] ?? ($row['ud3'] ?? ''))));
+    $address = (string) ($row['address'] ?? ($row['Admaddress'] ?? ($row['ud4'] ?? '')));
+    $gender = (string) ($row['gender'] ?? ($row['ud7'] ?? ''));
+
+    $amountPaid = (string) ($row['amount_paid'] ?? ($row['amount'] ?? '999.00'));
+    $camspayStatus = (string) ($row['camspay_status'] ?? ($row['msg'] ?? 'captured'));
+    $camspayCode = strtoupper(trim((string) ($row['camspay_status_code'] ?? ($row['resc'] ?? ''))));
+    $camspayRef = (string) ($row['camspay_ref'] ?? ($row['camspayrefno'] ?? ''));
+    $bankRef = (string) ($row['bank_ref_no'] ?? ($row['banktrxnrefno'] ?? ''));
+    $paymentType = (string) ($row['payment_type'] ?? ($row['trxnpt'] ?? ''));
+    $txDate = (string) ($row['applied_date'] ?? ($row['created_at'] ?? ($row['reqdt'] ?? gmdate('Y-m-d H:i:s'))));
+
+    return [
+        'firstname' => $first,
+        'first_name' => $first,
+        'admlstname' => $last,
+        'last_name' => $last,
+        'Admemail' => $email,
+        'email' => $email,
+        'admMblNumber' => $mobile,
+        'mobile' => $mobile,
+        'degree' => $degree,
+        'col_Univ' => $university,
+        'college' => $university,
+        'Admaddress' => $address,
+        'address' => $address,
+        'location' => $preferredLocation,
+        'preferred_exam_center' => $preferredLocation,
+        'location2' => $preferredUniversity,
+        'preferred_university' => $preferredUniversity,
+        'gender' => $gender,
+        'payment_status' => 'captured',
+        'amount_paid' => $amountPaid,
+        'camspay_status' => $camspayStatus,
+        'camspay_status_code' => $camspayCode,
+        'camspay_ref' => $camspayRef,
+        'bank_ref_no' => $bankRef,
+        'payment_type' => $paymentType,
+        'transaction_date' => $txDate,
+        'application_ref' => $applicationRef,
+    ];
+}
+
+/**
+ * Single-applicant recovery from applied_students table or staged fixture.
+ *
+ * @param string $applicationRef Unique trxnid / application_ref to recover
+ * @param bool $dryRun If true, prepares and validates payload without sending
+ * @param array|null $config Optional config override
+ * @return array{ok:bool,dry_run?:bool,application_ref:string,error?:string,payload?:array,result?:array}
+ */
+function issm_application_bridge_recover_single(string $applicationRef, bool $dryRun = false, ?array $config = null): array
+{
+    $config = $config ?? issm_application_bridge_load_config();
+    $applicationRef = trim($applicationRef);
+
+    $validationError = issm_application_bridge_validate_ref($applicationRef);
+    if ($validationError !== null) {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => $validationError];
+    }
+
+    $row = null;
+
+    if (isset($config['db_fetch_callback']) && is_callable($config['db_fetch_callback'])) {
+        $row = ($config['db_fetch_callback'])($applicationRef);
+    }
+
+    if (!$row) {
+        global $conn;
+        if (isset($conn)) {
+            if ($conn instanceof mysqli) {
+                $stmt = $conn->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+                if ($stmt) {
+                    $stmt->bind_param("s", $applicationRef);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    if ($res) {
+                        $row = $res->fetch_assoc();
+                    }
+                    $stmt->close();
+                }
+            } elseif ($conn instanceof PDO) {
+                $stmt = $conn->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+                if ($stmt) {
+                    $stmt->execute([$applicationRef]);
+                    $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
+            }
+        }
+    }
+
+    if (!$row && !empty($config['pdo_dsn'])) {
+        try {
+            $user = $config['pdo_user'] ?? null;
+            $pass = $config['pdo_pass'] ?? null;
+            $pdo = new PDO((string) $config['pdo_dsn'], $user, $pass, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            ]);
+            $stmt = $pdo->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+            $stmt->execute([$applicationRef]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        } catch (Throwable $e) {
+            // fallback to other connection strategies
+        }
+    }
+
+    if (!$row) {
+        $dbPaths = [
+            __DIR__ . '/../htdocs/issm.in/includes/db.php',
+            '/home/issm-adm/htdocs/issm.in/includes/db.php',
+            dirname(__DIR__) . '/includes/db.php',
+        ];
+        if (!empty($config['db_include_path'])) {
+            array_unshift($dbPaths, (string) $config['db_include_path']);
+        }
+        foreach ($dbPaths as $dbFile) {
+            if (is_file($dbFile)) {
+                include_once $dbFile;
+                global $conn;
+                if (isset($conn)) {
+                    if ($conn instanceof mysqli) {
+                        $stmt = $conn->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+                        if ($stmt) {
+                            $stmt->bind_param("s", $applicationRef);
+                            $stmt->execute();
+                            $res = $stmt->get_result();
+                            if ($res) {
+                                $row = $res->fetch_assoc();
+                            }
+                            $stmt->close();
+                        }
+                    } elseif ($conn instanceof PDO) {
+                        $stmt = $conn->prepare("SELECT * FROM applied_students WHERE application_ref = ? LIMIT 1");
+                        if ($stmt) {
+                            $stmt->execute([$applicationRef]);
+                            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                        }
+                    }
+                }
+                if ($row) {
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!$row) {
+        $cleanRef = preg_replace('/[^a-zA-Z0-9_\-\.]/', '', $applicationRef);
+        $stagedFile = __DIR__ . '/data/recovery-' . $cleanRef . '.json';
+        if (is_file($stagedFile)) {
+            $json = json_decode(file_get_contents($stagedFile), true);
+            if (is_array($json)) {
+                $row = $json;
+            }
+        }
+    }
+
+    if (!$row || !is_array($row)) {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => 'RECORD_NOT_FOUND'];
+    }
+
+    $post = issm_application_bridge_normalize_row($row, $applicationRef);
+
+    $code = strtoupper(trim((string) ($post['camspay_status_code'] ?? '')));
+    if ($code !== 'RC111') {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => 'PAYMENT_NOT_RC111'];
+    }
+
+    $mapped = issm_application_bridge_map_payload($post, $applicationRef, $config);
+    if (!empty($mapped['error'])) {
+        return ['ok' => false, 'application_ref' => $applicationRef, 'error' => (string) $mapped['error']];
+    }
+
+    $payload = $mapped['payload'];
+
+    if ($dryRun) {
+        $maskedPayload = issm_application_bridge_mask_payload($payload);
+        return [
+            'ok' => true,
+            'dry_run' => true,
+            'application_ref' => $applicationRef,
+            'payment_verified' => true,
+            'payment_status' => $payload['payment_status'] ?? 'captured',
+            'amount_paid' => $payload['amount_paid'] ?? '999.00',
+            'programme_code' => $payload['programme_code'] ?? null,
+            'offering_code' => $payload['offering_code'] ?? null,
+            'preferred_university' => $payload['preferred_university'] ?? '',
+            'payload' => $maskedPayload,
+        ];
+    }
+
+    $result = issm_application_bridge_forward($post, $applicationRef, $config);
+    return [
+        'ok' => !empty($result['ok']),
+        'application_ref' => $applicationRef,
+        'status' => $result['status'] ?? 0,
+        'error' => $result['error'] ?? null,
+        'body' => $result['body'] ?? [],
+    ];
+}
+
+// CLI entry point
+if (PHP_SAPI === 'cli' && isset($argv) && !empty($argv[0]) && realpath($argv[0]) === __FILE__) {
+    $options = getopt('', ['process-outbox', 'recover:', 'dry-run', 'help', 'config:']);
+    if (isset($options['help'])) {
+        echo "ISSM Application Bridge CLI (v" . ISSM_APP_BRIDGE_VERSION . ")\n";
+        echo "Usage:\n";
+        echo "  php issm-application-bridge.php --process-outbox\n";
+        echo "  php issm-application-bridge.php --recover=<application_ref> [--dry-run]\n";
+        exit(0);
+    }
+    if (isset($options['config'])) {
+        putenv('ISSM_APP_BRIDGE_CONFIG=' . $options['config']);
+    }
+    if (isset($options['process-outbox'])) {
+        $stats = issm_application_bridge_process_outbox();
+        echo json_encode($stats, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+        exit($stats['failed'] > 0 ? 1 : 0);
+    }
+    $hasRecover = isset($options['recover']);
+    $recoverRef = $hasRecover ? (string) $options['recover'] : '';
+    if (!$hasRecover) {
+        foreach ($argv as $arg) {
+            if ($arg === '--recover' || str_starts_with($arg, '--recover=')) {
+                $hasRecover = true;
+                if (str_contains($arg, '=')) {
+                    $recoverRef = substr($arg, strpos($arg, '=') + 1);
+                }
+                break;
+            }
+        }
+    }
+
+    if ($hasRecover) {
+        $ref = trim($recoverRef);
+        $dryRun = isset($options['dry-run']) || in_array('--dry-run', $argv, true);
+        $result = issm_application_bridge_recover_single($ref, $dryRun);
+        echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+        exit(!empty($result['ok']) ? 0 : 1);
+    }
+}

@@ -122,7 +122,31 @@ export function isDuplicateIdentityMismatch(input: {
   existingFirstName?: string | null;
   existingLastName?: string | null;
   existingDisplayName?: string | null;
+  incomingMobile?: string | null;
+  existingMobile?: string | null;
+  incomingEmail?: string | null;
+  existingEmail?: string | null;
+  matchReason?: string | null;
 }): boolean {
+  if (input.matchReason === "AMBIGUOUS_MOBILE_EMAIL_CONFLICT") {
+    return true;
+  }
+  // Check email-only match with different mobile number (e.g. enquiry 661 scenario)
+  if (input.incomingEmail && input.existingEmail) {
+    const incMail = String(input.incomingEmail).trim().toLowerCase();
+    const exMail = String(input.existingEmail).trim().toLowerCase();
+    if (incMail && exMail && incMail === exMail) {
+      if (input.incomingMobile && input.existingMobile) {
+        const canon = (m: string) => m.replace(/\D+/g, "").slice(-10);
+        const incMob = canon(String(input.incomingMobile));
+        const exMob = canon(String(input.existingMobile));
+        if (incMob && exMob && incMob !== exMob) {
+          return true;
+        }
+      }
+    }
+  }
+
   const norm = (value: string | null | undefined) =>
     String(value ?? "")
       .trim()
@@ -329,6 +353,11 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       existingFirstName: lead?.first_name ?? null,
       existingLastName: lead?.last_name ?? null,
       existingDisplayName,
+      incomingMobile,
+      existingMobile: lead?.mobile ?? null,
+      incomingEmail,
+      existingEmail: lead?.email ?? null,
+      matchReason: (row.match_reason as string | null) ?? null,
     });
 
     return {
