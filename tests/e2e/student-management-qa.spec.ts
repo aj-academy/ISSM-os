@@ -4,7 +4,11 @@ import { expect, test } from "@playwright/test";
 import { envCred, logoutToGateway, moduleLogin } from "../helpers/e2e-login";
 
 function loadQaLoginEnv() {
-  for (const filename of [".env.qa-academics-login.local", ".env.qa-role-logins.local"]) {
+  for (const filename of [
+    ".env.qa-identities.local",
+    ".env.qa-academics-login.local",
+    ".env.qa-role-logins.local",
+  ]) {
     const file = path.resolve(process.cwd(), filename);
     if (!existsSync(file)) continue;
     for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
