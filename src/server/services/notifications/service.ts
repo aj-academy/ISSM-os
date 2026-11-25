@@ -183,7 +183,41 @@ async function resolveActiveInstitutionRecipients(
     return { recipients: candidates, dataClassAvailable };
   }
 
-  const [{ data: staffRows }, { data: moduleAdminRows }, { data: globalRoleRows }] =
+  async function loadAdmissionsModuleAdmins(): Promise<Array<{ user_id: unknown }>> {
+    const direct = await service
+      .from("user_module_roles")
+      .select("user_id")
+      .eq("institution_id", institutionId)
+      .eq("module_code", "ADMISSIONS")
+      .eq("role_code", "MODULE_ADMIN")
+      .eq("status", "ACTIVE")
+      .in("user_id", activeUserIds);
+    if (!direct.error) {
+      return (direct.data ?? []) as Array<{ user_id: unknown }>;
+    }
+    const joined = await service
+      .from("user_module_roles")
+      .select("user_id, modules!inner(code), roles!inner(code)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", activeUserIds);
+    if (joined.error || !joined.data) return [];
+    const matched: Array<{ user_id: unknown }> = [];
+    for (const row of joined.data as Array<{
+      user_id?: unknown;
+      modules?: { code?: string } | Array<{ code?: string }> | null;
+      roles?: { code?: string } | Array<{ code?: string }> | null;
+    }>) {
+      const mod = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+      const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+      if (mod?.code === "ADMISSIONS" && role?.code === "MODULE_ADMIN" && row.user_id) {
+        matched.push({ user_id: row.user_id });
+      }
+    }
+    return matched;
+  }
+
+  const [{ data: staffRows }, moduleAdminRows, { data: globalRoleRows }] =
     await Promise.all([
       service
         .from("admissions_staff_memberships")
@@ -191,14 +225,7 @@ async function resolveActiveInstitutionRecipients(
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE")
         .in("user_id", activeUserIds),
-      service
-        .from("user_module_roles")
-        .select("user_id")
-        .eq("institution_id", institutionId)
-        .eq("module_code", "ADMISSIONS")
-        .eq("role_code", "MODULE_ADMIN")
-        .eq("status", "ACTIVE")
-        .in("user_id", activeUserIds),
+      loadAdmissionsModuleAdmins(),
       service
         .from("user_roles")
         .select("user_id, roles!inner(code)")

@@ -37,14 +37,40 @@ async function resolveAdmissionsUsersByRoles(
   }
 
   if (includeAdmissionsModuleAdmins) {
-    const [{ data: moduleAdminRows }, { data: globalRoleRows }] = await Promise.all([
-      service
+    async function loadAdmissionsModuleAdmins(): Promise<Array<{ user_id: unknown }>> {
+      const direct = await service
         .from("user_module_roles")
         .select("user_id")
         .eq("institution_id", institutionId)
         .eq("module_code", "ADMISSIONS")
         .eq("role_code", "MODULE_ADMIN")
-        .eq("status", "ACTIVE"),
+        .eq("status", "ACTIVE");
+      if (!direct.error) {
+        return (direct.data ?? []) as Array<{ user_id: unknown }>;
+      }
+      const joined = await service
+        .from("user_module_roles")
+        .select("user_id, modules!inner(code), roles!inner(code)")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE");
+      if (joined.error || !joined.data) return [];
+      const matched: Array<{ user_id: unknown }> = [];
+      for (const row of joined.data as Array<{
+        user_id?: unknown;
+        modules?: { code?: string } | Array<{ code?: string }> | null;
+        roles?: { code?: string } | Array<{ code?: string }> | null;
+      }>) {
+        const mod = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+        const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+        if (mod?.code === "ADMISSIONS" && role?.code === "MODULE_ADMIN" && row.user_id) {
+          matched.push({ user_id: row.user_id });
+        }
+      }
+      return matched;
+    }
+
+    const [moduleAdminRows, { data: globalRoleRows }] = await Promise.all([
+      loadAdmissionsModuleAdmins(),
       service
         .from("user_roles")
         .select("user_id, users!inner(institution_id, status), roles!inner(code)")
