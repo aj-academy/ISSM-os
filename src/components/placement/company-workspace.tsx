@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -352,6 +353,7 @@ function CompanyFormModal({
     async (_prev: PlacementCompanyActionResult | null, formData: FormData) => action(formData),
     null,
   );
+  useActionResultToast(result);
 
   useEffect(() => {
     if (result?.ok) {
@@ -365,7 +367,7 @@ function CompanyFormModal({
       size="lg"
       onClose={onClose}
     >
-      <form action={formAction} className="space-y-4">
+      <form data-issm-confirm="update" action={formAction} className="space-y-4">
         {row?.id ? <input type="hidden" name="id" value={String(row.id)} /> : null}
         <CompanyForm defaults={companyDefaults(row)} result={result} />
         <PlacementModalFooter>
@@ -408,9 +410,10 @@ function ActivateButton({ id }: { id: string }) {
       setPlacementCompanyStatusAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   return (
-    <form action={formAction}>
+    <form data-issm-confirm="save" action={formAction}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value="ACTIVE" />
       <Button

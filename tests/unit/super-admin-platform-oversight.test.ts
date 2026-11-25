@@ -50,6 +50,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "data-placements",
       "roles",
       "audit",
+      "student-login-links",
       "organization",
       "hr",
       "staff-wellbeing",

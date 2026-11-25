@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -253,6 +254,7 @@ function AddPortalConnectionForm({
       createPortalConnectionAction(formData),
     null,
   );
+  useActionResultToast(result);
 
   if (!canConfigure) {
     return (
@@ -263,7 +265,7 @@ function AddPortalConnectionForm({
   }
 
   return (
-    <form action={action} className="flex flex-wrap items-end gap-2">
+    <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
       <input type="hidden" name="provider" value={provider} />
       <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[220px]">
         Display name
@@ -298,6 +300,7 @@ function ShikshaTestLeadForm({
       processShikshaTestLeadAction(formData),
     null,
   );
+  useActionResultToast(result);
   const defaultPayload = `{
   "external_lead_id": "shiksha-test-001",
   "candidate_name": "Test Candidate",
@@ -315,7 +318,7 @@ function ShikshaTestLeadForm({
       title="Test Lead (mock fixture)"
       description="Processes a documented mock payload. Does not call any live Shiksha endpoint."
     >
-      <form action={action} className="space-y-2">
+      <form data-issm-confirm="save" action={action} className="space-y-2">
         <label className="flex flex-col gap-1 text-xs text-[var(--issm-muted)]">
           Connection
           <select
@@ -368,6 +371,7 @@ function ProgrammeMappingEditor({
       saveProgrammeMappingAction(formData),
     null,
   );
+  useActionResultToast(result);
   const primaryId = integrations[0]?.id ?? "";
 
   if (integrations.length === 0) {
@@ -418,7 +422,7 @@ function ProgrammeMappingEditor({
             )}
 
             {canConfigure ? (
-              <form action={action} className="flex flex-wrap items-end gap-2">
+              <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="integrationId" value={integration.id || primaryId} />
                 <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[180px]">
                   External value
@@ -589,6 +593,7 @@ function AcknowledgementsPanel({
       retryVendorAcknowledgementAction(formData),
     null,
   );
+  useActionResultToast(result);
   const ackEvents = events.filter(
     (event) => event.acknowledgement_status != null && String(event.acknowledgement_status).trim(),
   );
@@ -663,7 +668,7 @@ function AcknowledgementsPanel({
           title="Retry acknowledgement"
           description="Admin action — provide the acknowledgement record id to re-queue a FAILED delivery."
         >
-          <form action={action} className="flex flex-wrap items-end gap-2">
+          <form data-issm-confirm="save" action={action} className="flex flex-wrap items-end gap-2">
             <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-[var(--issm-muted)] sm:w-auto sm:min-w-[260px]">
               Acknowledgement id
               <input
@@ -730,6 +735,7 @@ export function AdmissionsIntegrationDetailWorkspace({
   const activity = formatRelativeActivity(summary.lastActivityAt);
   const portalKey = isPortalProviderKey(provider.key) ? provider.key : null;
   const isShiksha = provider.key === "SHIKSHA";
+  const isCollegedunia = provider.key === "COLLEGEDUNIA";
   const connectionHealth = connectionHealthLabel(
     summary.status,
     providerIntegrations.length > 0,
@@ -790,6 +796,14 @@ export function AdmissionsIntegrationDetailWorkspace({
           <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
         </AdmissionsSectionCard>
       ) : null}
+      {isCollegedunia && portalKey ? (
+        <AdmissionsSectionCard
+          title="Create connection"
+          description="Creates a disabled Collegedunia connection so you can generate an API key and map courses. Does not go live until you enable it."
+        >
+          <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
+        </AdmissionsSectionCard>
+      ) : null}
       {contractBlocked ? null : connectionPanels("connection")}
       {provider.key === "WEBSITE_API" ? (
         <WebsiteDeveloperReference
@@ -798,17 +812,24 @@ export function AdmissionsIntegrationDetailWorkspace({
           latest={recentEvents[0] ?? null}
         />
       ) : null}
+      {isCollegedunia ? (
+        <AdmissionsSectionCard
+          title="Partner endpoint (proposed)"
+          description="Contract is PROPOSED until Collegedunia confirms. Keep disabled in Production."
+        >
+          <p className="m-0 font-mono text-xs text-[var(--issm-ink)]">
+            POST /api/public/admissions/partners/collegedunia/{institutionId}
+          </p>
+          <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
+            Auth: X-ISSM-Lead-Key or Authorization Bearer. Source is forced to COLLEGEDUNIA.
+            See docs/admissions-collegedunia-lead-api.md.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
     </div>
   );
 
-  const collegeduniaBlocked = provider.key === "COLLEGEDUNIA";
-
-  const mappingContent = collegeduniaBlocked ? (
-    <AdmissionsEmptyState
-      title="Provider Setup Required"
-      description="Field and programme mapping stay unavailable until Collegedunia provides an official delivery contract."
-    />
-  ) : (
+  const mappingContent = (
     <div className="space-y-4">
       {providerIntegrations.length > 0 ? (
         providerIntegrations.map((integration) => (
@@ -833,7 +854,7 @@ export function AdmissionsIntegrationDetailWorkspace({
         integrations={providerIntegrations}
         programmeMappings={programmeMappings}
         programmes={programmes}
-        canConfigure={canConfigure && !collegeduniaBlocked}
+        canConfigure={canConfigure}
       />
     </div>
   );
@@ -876,14 +897,18 @@ export function AdmissionsIntegrationDetailWorkspace({
       {isShiksha ? (
         <ShikshaTestLeadForm integrations={providerIntegrations} canConfigure={canConfigure} />
       ) : null}
-      {collegeduniaBlocked ? (
-        <AdmissionsEmptyState
-          title="Provider Setup Required"
-          description="There is no Collegedunia test. ISSM has no provider contract to call."
-        />
-      ) : (
-        connectionPanels("test")
-      )}
+      {isCollegedunia ? (
+        <AdmissionsSectionCard
+          title="Connection test"
+          description="Confirms the API key is saved. Does not call Collegedunia and does not create a lead."
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            Partner contract remains PROPOSED. Use offline unit tests and QA synthetic posts after
+            the connection is enabled in QA only.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+      {connectionPanels("test")}
     </div>
   );
 

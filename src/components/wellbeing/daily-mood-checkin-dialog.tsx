@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { MoodPrivacyNotice } from "@/components/wellbeing/mood-privacy-notice";
@@ -47,7 +46,6 @@ export function DailyMoodCheckinDialog() {
   const [moodScore, setMoodScore] = useState<StaffMoodScore | null>(null);
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const dismissLocally = useCallback((date: string, key: string) => {
@@ -136,7 +134,6 @@ export function DailyMoodCheckinDialog() {
         return;
       }
       writeSessionFlag(moodCheckinSessionKey(userKey, checkinDate));
-      setDoneMessage(result.ok ? result.message : "Already recorded for today.");
       setOpen(false);
     });
   }
@@ -158,29 +155,11 @@ export function DailyMoodCheckinDialog() {
         return;
       }
       writeSessionFlag(moodCheckinSessionKey(userKey, checkinDate));
-      setDoneMessage(result.ok ? result.message : "Already recorded for today.");
       setOpen(false);
     });
   }
 
-  if (!open && !doneMessage) return null;
-
-  if (!open && doneMessage) {
-    return (
-      <div
-        className="pointer-events-none fixed bottom-4 left-1/2 z-[70] w-[min(92vw,24rem)] -translate-x-1/2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3 text-center text-sm text-[var(--issm-ink)] shadow-lg"
-        role="status"
-      >
-        {doneMessage}{" "}
-        <Link
-          href="/account/wellbeing"
-          className="pointer-events-auto font-semibold text-[var(--issm-brand)] underline-offset-2 hover:underline"
-        >
-          View history
-        </Link>
-      </div>
-    );
-  }
+  if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-4">
@@ -273,12 +252,6 @@ export function DailyMoodCheckinDialog() {
             Submit
           </Button>
         </div>
-
-        <p className="mt-3 text-center text-xs text-[var(--issm-muted)]">
-          <Link href="/account/wellbeing" className="underline-offset-2 hover:underline">
-            View your check-in history
-          </Link>
-        </p>
       </div>
     </div>
   );

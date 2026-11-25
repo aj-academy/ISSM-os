@@ -145,7 +145,7 @@ export function AssessmentEvaluationWorkspace({
       </AdmissionsSectionCard>
 
       {canEvaluate ? (
-        <form action={submit} className="space-y-4">
+        <form data-issm-confirm="save" action={submit} className="space-y-4">
           <input type="hidden" name="institutionId" value={institutionId} />
           <input type="hidden" name="attemptId" value={attempt.id} />
           <input type="hidden" name="applicationId" value={attempt.application_id ?? ""} />

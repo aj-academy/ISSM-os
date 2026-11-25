@@ -13,6 +13,7 @@ import {
 export { attachmentMayBeDispatched };
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { assertRowVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
 
 export const INSTITUTION_EMAIL_ATTACHMENT_BUCKET = "institution-email-attachments";
 const SIGNED_URL_TTL_SECONDS = 120;
@@ -67,6 +68,8 @@ export async function uploadManualEmailAttachment(input: {
   }
 
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(input.actorUserId, service);
+  await assertRowVisibleToActor(scopeCtx, "institution_email_drafts", input.draftId, { service });
   const { data: draft } = await service
     .from("institution_email_drafts")
     .select("id, created_by_user_id, status")
@@ -151,7 +154,7 @@ export async function createManualAttachmentDownloadUrl(input: {
   const service = createServiceRoleClient();
   const { data } = await service
     .from("institution_email_attachments")
-    .select("id, storage_path, created_by_user_id, scan_status, institution_id")
+    .select("id, draft_id, storage_path, created_by_user_id, scan_status, institution_id")
     .eq("id", input.attachmentId)
     .eq("institution_id", input.institutionId)
     .maybeSingle();
@@ -163,6 +166,16 @@ export async function createManualAttachmentDownloadUrl(input: {
     throw new AppError("FORBIDDEN", "Attachment is quarantined.");
   }
   const supabase = await createAuthenticatedServerClient();
+  // Verify the parent draft is visible under the caller's RLS/scope before signing storage download URLs.
+  const { data: visibleDraft, error: draftError } = await supabase
+    .from("institution_email_drafts")
+    .select("id")
+    .eq("id", String(data.draft_id))
+    .eq("institution_id", input.institutionId)
+    .maybeSingle();
+  if (draftError || !visibleDraft) {
+    throw new AppError("NOT_FOUND", "Attachment was not found.");
+  }
   const { data: signed, error } = await supabase.storage
     .from(INSTITUTION_EMAIL_ATTACHMENT_BUCKET)
     .createSignedUrl(String(data.storage_path), SIGNED_URL_TTL_SECONDS);

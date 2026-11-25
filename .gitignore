@@ -74,3 +74,6 @@ data/local-demo/
 # Local dirty-worktree preservation snapshots (never commit)
 .local-preserve/
 
+
+# QA logical snapshots (never commit)
+.qa-snapshots/

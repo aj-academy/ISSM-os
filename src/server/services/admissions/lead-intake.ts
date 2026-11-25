@@ -303,7 +303,7 @@ async function resolveProgrammeFromMasters(
     const pattern = escapeLikePattern(input.programmeCode);
     // Integration-specific mapping wins over a direct programme code match.
     if (input.integrationId) {
-      const { data: mapping } = await supabase
+      const { data: mapping, error: mappingError } = await supabase
         .from("admission_integration_programme_mappings")
         .select("programme_id, admission_program_offering_id")
         .eq("institution_id", institutionId)
@@ -311,6 +311,10 @@ async function resolveProgrammeFromMasters(
         .ilike("external_value", pattern)
         .limit(1)
         .maybeSingle();
+      // Permission / infra failures must not look like an unknown programme.
+      if (mappingError) {
+        return { ok: false, reason: "MAPPING_LOOKUP_FAILED" };
+      }
       if (mapping) {
         programmeId = (mapping.programme_id as string | null) ?? null;
         offeringId = (mapping.admission_program_offering_id as string | null) ?? null;
@@ -549,6 +553,9 @@ export async function getAdmissionIntakeReceipt(institutionId: string, eventId: 
  * All external providers (Meta / Google / Sheets / Website / Manual import)
  * MUST call this instead of inserting into admission_leads directly. Callers
  * must already have verified signatures / API keys and resolved institutionId.
+ * Intake events written via the service role keep `scope_id = NULL`; rows marked
+ * `is_test = true` are the deterministic TEST backfill source for
+ * `admission_integration_intake_events` under Migration 8.
  * A durable receipt is persisted before processing; replays of the same
  * idempotency key return the stored outcome, and retryable outcomes are
  * re-attempted on the same receipt.

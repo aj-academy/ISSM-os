@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -51,6 +52,10 @@ import {
 } from "@/types/admissions";
 
 const BASE = "/admissions/team";
+
+function normalizeInviteEmail(value: string) {
+  return value.trim().toLowerCase();
+}
 
 function historyTitle(action: string) {
   switch (action) {
@@ -136,6 +141,7 @@ export function AdmissionsTeamWorkspace({
 }) {
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
+  const [inviteSessionKey, setInviteSessionKey] = useState(0);
   const [roleRow, setRoleRow] = useState<AdmissionsStaffMembershipListItem | null>(null);
   const [statusTarget, setStatusTarget] = useState<{
     row: AdmissionsStaffMembershipListItem;
@@ -148,6 +154,16 @@ export function AdmissionsTeamWorkspace({
   const [historyPending, startHistory] = useTransition();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
+  function openAddStaff() {
+    // Remount the invite form so prior useActionState errors cannot leak into a blank modal.
+    setInviteSessionKey((key) => key + 1);
+    setAddOpen(true);
+  }
+
+  function closeAddStaff() {
+    setAddOpen(false);
+  }
+
   const [assignResult, assignAction, assignPending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await assignAdmissionsRoleAction(formData);
@@ -156,17 +172,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
-  const [inviteResult, inviteAction, invitePending] = useActionState(
-    async (_prev: AdmissionsActionResult | null, formData: FormData) => {
-      const result = await inviteAdmissionsStaffAction(formData);
-      if (result.ok) {
-        setAddOpen(false);
-        router.refresh();
-      }
-      return result;
-    },
-    null,
-  );
+  useActionResultToast(assignResult);
   const [updateResult, updateAction, updatePending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await updateAdmissionsRoleAction(formData);
@@ -178,6 +184,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(updateResult);
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await setAdmissionsMembershipStatusAction(formData);
@@ -189,6 +196,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(statusResult);
   const [resetResult, resetAction, resetPending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await sendAdmissionsStaffPasswordResetAction(formData);
@@ -197,6 +205,7 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(resetResult);
   const [removeResult, removeAction, removePending] = useActionState(
     async (_prev: AdmissionsActionResult | null, formData: FormData) => {
       const result = await removeAdmissionsStaffAction(formData);
@@ -208,22 +217,14 @@ export function AdmissionsTeamWorkspace({
     },
     null,
   );
+  useActionResultToast(removeResult);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const pending =
-    assignPending ||
-    invitePending ||
-    updatePending ||
-    statusPending ||
-    resetPending ||
-    removePending;
+    assignPending || updatePending || statusPending || resetPending || removePending;
+  // Invite failures stay inside the Add Staff modal only — never mirror them on the page banner.
   const notice =
-    removeResult ??
-    inviteResult ??
-    assignResult ??
-    updateResult ??
-    statusResult ??
-    resetResult;
+    removeResult ?? assignResult ?? updateResult ?? statusResult ?? resetResult;
   const hasActiveFilters = Boolean(search.trim()) || (status && status !== "ALL");
 
   function hrefFor(next: {
@@ -265,7 +266,7 @@ export function AdmissionsTeamWorkspace({
             <Button variant="outline" asChild>
               <a href="/admissions/settings/communication-permissions">Communication permissions</a>
             </Button>
-            <Button type="button" disabled={!configured} onClick={() => setAddOpen(true)}>
+            <Button type="button" disabled={!configured} onClick={openAddStaff}>
               + Add Staff
             </Button>
           </div>
@@ -325,7 +326,7 @@ export function AdmissionsTeamWorkspace({
             description="Invite a new staff member with Add Staff, or they already have an Admissions membership."
           />
         ) : (
-          <form
+          <form data-issm-confirm="save"
             action={assignAction}
             className="grid gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(12rem,0.9fr)_auto] md:items-end"
           >
@@ -453,7 +454,7 @@ export function AdmissionsTeamWorkspace({
               title="No Admissions team members found."
               description="Invite staff with Add Staff to grant Admissions access for this institution."
               action={
-                <Button type="button" disabled={!configured} onClick={() => setAddOpen(true)}>
+                <Button type="button" disabled={!configured} onClick={openAddStaff}>
                   + Add Staff
                 </Button>
               }
@@ -609,62 +610,15 @@ export function AdmissionsTeamWorkspace({
         </div>
       </AdmissionsSectionCard>
 
-      <AdmissionsModal
+      <AddStaffInviteModal
         open={addOpen}
-        onClose={() => setAddOpen(false)}
-        title="Add Staff"
-        description="Send an Auth invite email. If delivery fails, no account or Admissions access is created — fix Supabase Auth SMTP (separate from application email diagnostics), then retry. Existing users are linked without a second invite. Campus is assigned from yours."
-        size="sm"
-        footer={
-          <AdmissionsDialogActions>
-            <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" form="add-staff-form" disabled={invitePending}>
-              {invitePending ? "Sending invite..." : "Send Invite"}
-            </Button>
-          </AdmissionsDialogActions>
-        }
-      >
-        <form id="add-staff-form" action={inviteAction} className="space-y-3">
-          <AdmissionsField id="fullName" label="Full name" required>
-            <Input id="fullName" name="fullName" required maxLength={80} autoComplete="name" />
-          </AdmissionsField>
-          <AdmissionsField id="email" label="Email" required>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              required
-              maxLength={160}
-              autoComplete="email"
-            />
-          </AdmissionsField>
-          <AdmissionsField id="phone" label="Mobile">
-            <Input id="phone" name="phone" type="tel" maxLength={20} autoComplete="tel" />
-          </AdmissionsField>
-          <AdmissionsField id="inviteRoleCode" label="Admissions role" required>
-            <select
-              id="inviteRoleCode"
-              name="roleCode"
-              required
-              className={admissionsControlClassName}
-              defaultValue="COUNSELLOR"
-            >
-              {ADMISSIONS_PROVISIONABLE_STAFF_ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {ADMISSIONS_STAFF_ROLE_LABELS[role]}
-                </option>
-              ))}
-            </select>
-          </AdmissionsField>
-          {inviteResult && !inviteResult.ok ? (
-            <p className="notice text-[11px]" role="alert">
-              {inviteResult.message}
-            </p>
-          ) : null}
-        </form>
-      </AdmissionsModal>
+        sessionKey={inviteSessionKey}
+        onClose={closeAddStaff}
+        onSuccess={() => {
+          closeAddStaff();
+          router.refresh();
+        }}
+      />
 
       <ChangeRoleModal
         row={roleRow}
@@ -750,6 +704,187 @@ function StatusBadge({ status }: { status: AdmissionsMembershipStatus }) {
       label={ADMISSIONS_MEMBERSHIP_STATUS_LABELS[status]}
       tone={toneForMembershipStatus(status)}
     />
+  );
+}
+
+function AddStaffInviteModal({
+  open,
+  sessionKey,
+  onClose,
+  onSuccess,
+}: {
+  open: boolean;
+  sessionKey: number;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <AddStaffInviteSession key={sessionKey} onClose={onClose} onSuccess={onSuccess} />
+  );
+}
+
+function AddStaffInviteSession({
+  onClose,
+  onSuccess,
+}: {
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  const [clientError, setClientError] = useState<string | null>(null);
+  const [inviteResult, inviteAction, invitePending] = useActionState(
+    async (_prev: AdmissionsActionResult | null, formData: FormData) => {
+      const fullName = String(formData.get("fullName") ?? "").trim();
+      const nextEmail = normalizeInviteEmail(String(formData.get("email") ?? ""));
+      const roleCode = String(formData.get("roleCode") ?? "").trim();
+
+      if (!fullName) {
+        return { ok: false as const, message: "Enter the staff member's full name." };
+      }
+      if (!nextEmail) {
+        return { ok: false as const, message: "Enter a work email address." };
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        return { ok: false as const, message: "Enter a valid email address." };
+      }
+      if (!roleCode) {
+        return { ok: false as const, message: "Select an Admissions role." };
+      }
+
+      const result = await inviteAdmissionsStaffAction(formData);
+      if (result.ok) onSuccess();
+      return result;
+    },
+    null,
+  );
+  useActionResultToast(inviteResult);
+
+  const serverError =
+    inviteResult &&
+    !inviteResult.ok &&
+    submittedEmail !== null &&
+    normalizeInviteEmail(email) === submittedEmail
+      ? inviteResult.message
+      : null;
+  const errorMessage = clientError ?? serverError;
+
+  return (
+    <AdmissionsModal
+      open
+      onClose={invitePending ? () => undefined : onClose}
+      title="Add Staff"
+      description="Enter the staff member's details and select their role. They will receive an email to set up their password."
+      size="sm"
+      className="sm:max-w-md"
+      footer={
+        <AdmissionsDialogActions className="mt-0 w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full sm:w-auto"
+            disabled={invitePending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="add-staff-form"
+            className="w-full sm:w-auto"
+            disabled={invitePending}
+          >
+            {invitePending ? "Sending invitation..." : "Send Invitation"}
+          </Button>
+        </AdmissionsDialogActions>
+      }
+    >
+      <form
+        data-issm-confirm="save"
+        id="add-staff-form"
+        action={inviteAction}
+        className="space-y-3"
+        onSubmit={(event) => {
+          const form = event.currentTarget;
+          const payload = new FormData(form);
+          const fullName = String(payload.get("fullName") ?? "").trim();
+          const nextEmail = normalizeInviteEmail(String(payload.get("email") ?? ""));
+          const roleCode = String(payload.get("roleCode") ?? "").trim();
+          if (!fullName || !nextEmail || !roleCode) {
+            event.preventDefault();
+            setClientError("Full name, email, and Admissions role are required.");
+            return;
+          }
+          setSubmittedEmail(nextEmail);
+          setClientError(null);
+        }}
+      >
+        <AdmissionsField id="fullName" label="Full Name" required>
+          <Input
+            id="fullName"
+            name="fullName"
+            required
+            maxLength={80}
+            autoComplete="name"
+            className="w-full"
+            disabled={invitePending}
+          />
+        </AdmissionsField>
+        <AdmissionsField id="email" label="Email Address" required>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            required
+            maxLength={160}
+            autoComplete="email"
+            className="w-full"
+            value={email}
+            disabled={invitePending}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setClientError(null);
+            }}
+          />
+        </AdmissionsField>
+        <AdmissionsField id="phone" label="Mobile Number">
+          <Input
+            id="phone"
+            name="phone"
+            type="tel"
+            maxLength={20}
+            autoComplete="tel"
+            className="w-full"
+            disabled={invitePending}
+          />
+        </AdmissionsField>
+        <AdmissionsField id="inviteRoleCode" label="Admissions Role" required>
+          <select
+            id="inviteRoleCode"
+            name="roleCode"
+            required
+            className={admissionsControlClassName}
+            defaultValue="COUNSELLOR"
+            disabled={invitePending}
+          >
+            {ADMISSIONS_PROVISIONABLE_STAFF_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {ADMISSIONS_STAFF_ROLE_LABELS[role]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+        <p className="m-0 text-[12px] leading-snug text-[var(--issm-muted)]">
+          Staff members can access features based on their assigned role and permissions.
+        </p>
+        {errorMessage ? (
+          <p className="notice m-0 text-[11px] sm:text-xs" role="alert">
+            {errorMessage}
+          </p>
+        ) : null}
+      </form>
+    </AdmissionsModal>
   );
 }
 
@@ -846,7 +981,7 @@ function TeamRowMenu({
               >
                 View Details
               </button>
-              <form
+              <form data-issm-confirm="save"
                 action={resetAction}
                 onSubmit={() => setOpen(false)}
                 className="block"
@@ -951,7 +1086,7 @@ function ChangeRoleModal({
       }
     >
       {row ? (
-        <form id="change-role-form" action={action} className="space-y-3">
+        <form data-issm-confirm="save" id="change-role-form" action={action} className="space-y-3">
           <input type="hidden" name="id" value={row.id} />
           <AdmissionsField id="change-staff" label="Staff">
             <Input id="change-staff" value={`${row.full_name} · ${row.email}`} readOnly />
@@ -1046,7 +1181,7 @@ function StatusConfirmModal({
         </AdmissionsDialogActions>
       }
     >
-      <form id="status-confirm-form" action={action}>
+      <form data-issm-confirm="save" id="status-confirm-form" action={action}>
         <input type="hidden" name="id" value={row.id} />
         <input type="hidden" name="status" value={status} />
         {result && !result.ok ? (
@@ -1168,7 +1303,7 @@ function RemoveStaffModalBody({
         </AdmissionsDialogActions>
       }
     >
-      <form id="remove-staff-form" action={action} className="space-y-3">
+      <form data-issm-confirm="delete" id="remove-staff-form" action={action} className="space-y-3">
         <input type="hidden" name="id" value={row.id} />
         {needsReassign && reassignTo ? (
           <input type="hidden" name="reassignToUserId" value={reassignTo} />

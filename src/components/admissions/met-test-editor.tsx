@@ -1,8 +1,11 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -59,6 +62,8 @@ export function AdmissionsMetTestEditor({
   building?: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
+  const { confirm } = useIssmConfirm();
   const [questions, setQuestions] = useState<AdmissionMetQuestion[]>(
     test.questions.length > 0 ? test.questions : [blankQuestion(0)],
   );
@@ -87,11 +92,18 @@ export function AdmissionsMetTestEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [builderDirty]);
 
-  const confirmLeave = (event: { preventDefault(): void }) => {
+  const confirmLeave = (href: string) => (event: { preventDefault(): void }) => {
     if (!builderDirty) return;
-    if (!window.confirm("Leave this assessment? Unsaved builder changes will be lost.")) {
-      event.preventDefault();
-    }
+    event.preventDefault();
+    void confirm({
+      action: "CUSTOM",
+      title: "Leave this assessment?",
+      message: "Unsaved builder changes will be lost.",
+      confirmLabel: "Leave",
+      destructive: true,
+    }).then((ok) => {
+      if (ok) router.push(href);
+    });
   };
   const hasShortText = questions.some((q) => questionKindOf(q) === "DESCRIPTIVE" || questionKindOf(q) === "SHORT_ANSWER");
   const htmlProblems = test.delivery_mode === "HTML" ? htmlAssessmentPublishErrors(htmlSource) : [];
@@ -112,7 +124,7 @@ export function AdmissionsMetTestEditor({
     return result;
   };
 
-  const [, saveAction, savePending] = useActionState(
+  const [saveResult, saveAction, savePending] = useActionState(
     async (_prev: AdmissionsMetTestActionResult | null, formData: FormData) => {
       const draft = questionsRef.current;
       const ready = questionsReadyToSave(draft);
@@ -133,6 +145,7 @@ export function AdmissionsMetTestEditor({
     },
     null,
   );
+  useActionResultToast(saveResult);
 
   return (
     <div className="space-y-4">
@@ -143,13 +156,13 @@ export function AdmissionsMetTestEditor({
           <div className="flex flex-wrap gap-2">
             {building ? (
               <Button asChild size="sm" variant="outline">
-                <Link href={detailsHref} onClick={confirmLeave}>
+                <Link href={detailsHref} onClick={confirmLeave(detailsHref)}>
                   Back
                 </Link>
               </Button>
             ) : null}
             <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/assessments?tab=library" onClick={confirmLeave}>
+              <Link href="/admissions/assessments?tab=library" onClick={confirmLeave("/admissions/assessments?tab=library")}>
                 Assessment Library
               </Link>
             </Button>
@@ -193,10 +206,10 @@ export function AdmissionsMetTestEditor({
 
       {canManage && test.status === "DRAFT" ? (
         <AdmissionsSectionCard title="Test configuration">
-          <form
+          <form data-issm-confirm="save"
             className="grid gap-3 md:grid-cols-2"
             action={async (formData) => {
-              await run(updateMetTestDraftAction, formData);
+              report(await run(updateMetTestDraftAction, formData));
             }}
           >
             <input type="hidden" name="institutionId" value={institutionId} />
@@ -277,11 +290,12 @@ export function AdmissionsMetTestEditor({
 
       {test.delivery_mode === "HTML" && canManage && test.status === "DRAFT" ? (
         <AdmissionsSectionCard title="Custom HTML" description={HTML_ASSESSMENT_GUIDE}>
-          <form
+          <form data-issm-confirm="save"
             className="space-y-3"
             action={async (formData) => {
               formData.set("htmlSource", htmlSource);
               const result = await run(updateMetTestDraftAction, formData);
+              report(result);
               if (result.ok) setSavedHtml(htmlSource);
             }}
           >
@@ -321,8 +335,15 @@ export function AdmissionsMetTestEditor({
           <form
             className="mt-3"
             action={async (formData) => {
-              if (!window.confirm("Publish this HTML assessment? It cannot be edited in place after publishing.")) return;
-              await run(publishMetTestAction, formData);
+              const ok = await confirm({
+                action: "UPDATE",
+                title: "Publish this HTML assessment?",
+                message: "Are you sure you want to update this information?",
+                consequence: "It cannot be edited in place after publishing.",
+                confirmLabel: "Publish",
+              });
+              if (!ok) return;
+              report(await run(publishMetTestAction, formData));
             }}
           >
             <input type="hidden" name="institutionId" value={institutionId} />
@@ -363,10 +384,11 @@ export function AdmissionsMetTestEditor({
           title="Published version"
           description="Published assessments stay locked and keep their code. New version creates a separate draft and assigns the next code."
         >
-          <form
+          <form data-issm-confirm="save"
             className="flex flex-wrap items-end gap-2"
             action={async (formData) => {
               const result = await run(duplicateMetTestAction, formData);
+              report(result);
               if (result.ok && result.id) router.push(`/admissions/applications/met-tests/${result.id}`);
             }}
           >
@@ -491,23 +513,39 @@ export function AdmissionsMetTestEditor({
               >
                 Add question
               </Button>
-              <form action={saveAction}>
+              <form data-issm-confirm="save" action={saveAction}>
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="testId" value={test.id} />
-                <Button type="submit" size="sm" disabled={savePending}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savePending}
+                  onClick={(event) => {
+                    const draft = questionsRef.current;
+                    const ready = questionsReadyToSave(draft);
+                    if (draft.length === 0 || ready.length > 0) return;
+                    event.preventDefault();
+                    const nextMessage = "Each question needs a prompt.";
+                    setMessage(null);
+                    setError(nextMessage);
+                    report({ ok: false, message: nextMessage });
+                  }}
+                >
                   {savePending ? "Saving…" : "Save questions"}
                 </Button>
               </form>
               <form
                 action={async (formData) => {
-                  if (
-                    !window.confirm(
-                      "Publish this assessment? Published tests cannot be edited in place. Use New version after publishing.",
-                    )
-                  ) {
-                    return;
-                  }
-                  await run(publishMetTestAction, formData);
+                  const ok = await confirm({
+                    action: "UPDATE",
+                    title: "Publish this assessment?",
+                    message: "Are you sure you want to update this information?",
+                    consequence:
+                      "Published tests cannot be edited in place. Use New version after publishing.",
+                    confirmLabel: "Publish",
+                  });
+                  if (!ok) return;
+                  report(await run(publishMetTestAction, formData));
                 }}
               >
                 <input type="hidden" name="institutionId" value={institutionId} />
@@ -516,9 +554,9 @@ export function AdmissionsMetTestEditor({
                   Publish Assessment
                 </Button>
               </form>
-              <form
+              <form data-issm-confirm="delete"
                 action={async (formData) => {
-                  await run(archiveMetTestAction, formData);
+                  report(await run(archiveMetTestAction, formData));
                 }}
               >
                 <input type="hidden" name="institutionId" value={institutionId} />

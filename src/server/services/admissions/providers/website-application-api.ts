@@ -7,6 +7,7 @@ import {
 } from "@/lib/admissions/lead-intake-helpers";
 import {
   DEFAULT_WEBSITE_APPLICATION_MAPPINGS,
+  evaluateWebsiteApplicationPayment,
   mergeWithDefaultApplicationMappings,
 } from "@/lib/admissions/website-application-contract";
 import {
@@ -33,6 +34,11 @@ export type WebsiteApplicationApiResponse = {
   applicationId?: string | null;
   applicationNumber?: string | null;
   applicantId?: string | null;
+  linkedLeadId?: string | null;
+  linkedLeadNumber?: string | null;
+  paymentVerified?: boolean;
+  paymentStatus?: "PAID" | "UNVERIFIED" | "FAILED" | null;
+  paymentReference?: string | null;
   reason?: string | null;
   status: number;
 };
@@ -152,6 +158,20 @@ export async function processWebsiteApplicationApi(input: {
       reason,
     });
 
+  const payment = evaluateWebsiteApplicationPayment(input.payload);
+  if (!payment.allowed) {
+    const reason = payment.reason ?? "PAYMENT_NOT_VERIFIED";
+    await recordFailure("INVALID", reason);
+    return {
+      ok: false,
+      result: "INVALID",
+      reason,
+      paymentVerified: false,
+      paymentStatus: "FAILED",
+      status: 400,
+    };
+  }
+
   const resolution = await resolveOfferingForInstitution({
     institutionId: input.institutionId,
     integrationId: integration.id,
@@ -180,6 +200,17 @@ export async function processWebsiteApplicationApi(input: {
     idempotencyKey,
     payload: input.payload,
     submit: true,
+    verifiedPayment: {
+      verified: payment.verified,
+      status: payment.verified ? "PAID" : "UNVERIFIED",
+      gateway: payment.gateway,
+      gatewayStatusCode: payment.gatewayStatusCode,
+      amountPaid: payment.amountPaid,
+      currency: payment.currency,
+      paymentReference: payment.paymentReference,
+      bankRefNo: payment.bankRefNo,
+      applicationRef: payment.applicationRef,
+    },
   });
 
   if (result.outcome === "INVALID") {
@@ -193,6 +224,11 @@ export async function processWebsiteApplicationApi(input: {
     applicationId: result.applicationId,
     applicationNumber: result.applicationNumber,
     applicantId: result.applicantId,
+    linkedLeadId: result.linkedLeadId ?? null,
+    linkedLeadNumber: result.linkedLeadNumber ?? null,
+    paymentVerified: result.paymentVerified ?? payment.verified,
+    paymentStatus: result.paymentStatus ?? (payment.verified ? "PAID" : "UNVERIFIED"),
+    paymentReference: result.paymentReference ?? payment.paymentReference,
     reason: result.reason,
     status: 200,
   };

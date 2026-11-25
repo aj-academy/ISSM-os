@@ -8,6 +8,7 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import {
   saveAttendanceDraftAction,
@@ -69,6 +70,7 @@ export function FacultyAttendanceMarkingWorkspace({
 }: Props) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
   const [marks, setMarks] = useState<MarkMap>(() => buildMarks(initialRoster));
   const [chooserFor, setChooserFor] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -144,12 +146,14 @@ export function FacultyAttendanceMarkingWorkspace({
       .filter((row): row is NonNullable<typeof row> => row != null);
   }
 
-  function onSaveDraft() {
+  async function onSaveDraft() {
     const payload = collectMarked();
     if (payload.length === 0) {
       setError("Mark at least one student before saving a draft.");
       return;
     }
+    const accepted = await confirm({ action: "SAVE" });
+    if (!accepted) return;
     setError(null);
     startTransition(async () => {
       const result = await saveAttendanceDraftAction({ sessionId, marks: payload });

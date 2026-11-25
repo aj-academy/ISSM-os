@@ -62,7 +62,7 @@ import { RefreshCw } from "lucide-react";
 
 type AttentionItem = {
   label: string;
-  value: number;
+  value: number | null;
   href: string;
   hint: string;
   urgent?: boolean;
@@ -71,7 +71,7 @@ type AttentionItem = {
 
 type QueueItem = {
   label: string;
-  value: number;
+  value: number | null;
   href: string;
   hint: string;
   urgent?: boolean;
@@ -80,13 +80,13 @@ type QueueItem = {
 
 type KpiItem = {
   label: string;
-  value: number;
+  value: number | null;
   href: string;
   hint: string;
   context?: string;
   tone?: "default" | "brand" | "success" | "warning";
   icon: ReactNode;
-  shareOf?: number;
+  shareOf?: number | null;
 };
 
 function pct(numerator: number, denominator: number) {
@@ -193,11 +193,11 @@ export function AdmissionsFunnel({
 }
 
 function AttentionCard({ item }: { item: AttentionItem }) {
-  const active = item.value > 0;
+  const active = typeof item.value === "number" && item.value > 0;
   return (
     <ClickableSurface
       href={item.href}
-      ariaLabel={`${item.label}: ${item.value}. ${item.hint}. View queue.`}
+      ariaLabel={`${item.label}: ${item.value ?? "Unavailable"}. ${item.hint}. View queue.`}
       className={cn(
         "flex h-full min-h-[9.5rem] flex-col p-4",
         item.urgent && active && "border-[var(--issm-amber)]/35 bg-[var(--issm-amber)]/[0.04]",
@@ -236,7 +236,7 @@ function AttentionCard({ item }: { item: AttentionItem }) {
           active ? "text-[var(--issm-ink)]" : "text-[var(--issm-muted)]",
         )}
       >
-        {item.value}
+        {item.value === null || item.value === undefined ? "—" : item.value}
       </p>
       <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">
         {active ? item.hint : "Nothing pending"}
@@ -254,11 +254,14 @@ function AttentionCard({ item }: { item: AttentionItem }) {
 }
 
 export function MetricCard({ item }: { item: KpiItem }) {
-  const share = item.shareOf && item.shareOf > 0 ? pct(item.value, item.shareOf) : null;
+  const share =
+    item.shareOf && item.shareOf > 0 && typeof item.value === "number"
+      ? pct(item.value, item.shareOf)
+      : null;
   return (
     <ClickableSurface
       href={item.href}
-      ariaLabel={`${item.label}: ${item.value}`}
+      ariaLabel={`${item.label}: ${item.value ?? "Unavailable"}`}
       className="p-4"
       data-testid="stock-kpi"
     >
@@ -281,7 +284,7 @@ export function MetricCard({ item }: { item: KpiItem }) {
         {item.label}
       </p>
       <p className="m-0 mt-1 text-[28px] font-bold leading-none tabular-nums text-[var(--issm-ink)] sm:text-[30px]">
-        {item.value}
+        {item.value === null || item.value === undefined ? "—" : item.value}
       </p>
       <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">{item.hint}</p>
       {item.context ? (
@@ -298,12 +301,12 @@ export function MetricCard({ item }: { item: KpiItem }) {
 }
 
 export function ProcessQueueRow({ item }: { item: QueueItem }) {
-  const active = item.value > 0;
+  const active = (item.value ?? 0) > 0;
   return (
     <li className="list-none">
       <ClickableSurface
         href={item.href}
-        ariaLabel={`${item.label}: ${item.value}`}
+        ariaLabel={`${item.label}: ${item.value ?? "Unavailable"}`}
         className={cn(
           "flex items-center gap-3 px-3 py-3",
           active && item.urgent && "border-[var(--issm-amber)]/30",
@@ -332,7 +335,7 @@ export function ProcessQueueRow({ item }: { item: QueueItem }) {
               : "border-transparent text-[var(--issm-muted)]",
           )}
         >
-          {item.value}
+          {item.value === null || item.value === undefined ? "—" : item.value}
         </span>
         <NavChevron />
       </ClickableSurface>
@@ -839,7 +842,7 @@ export function AdmissionsCommandCenter({
   const primaryAttention = [...attentionItems].map((item) => ({ ...item, href: linkTo(item.href) }))
     .sort(
       (a, b) =>
-        Number(b.value > 0) - Number(a.value > 0) ||
+        Number((b.value ?? 0) > 0) - Number((a.value ?? 0) > 0) ||
         Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)),
     )
     .slice(0, Math.min(5, attentionItems.length));
@@ -1006,7 +1009,7 @@ export function AdmissionsCommandCenter({
 
   const attentionEmpty = primaryAttention.every((item) => item.value === 0);
   const processEmpty = processQueues.every((item) => item.value === 0);
-  const overallRing = pct(kpis.confirmedAdmissions, Math.max(kpis.totalLeads, 1)) ?? 0;
+  const overallRatio = pct(kpis.confirmedAdmissions, kpis.totalLeads);
 
   const needsAttentionTitle = isCounsellor
     ? "Today's priorities"
@@ -1020,6 +1023,7 @@ export function AdmissionsCommandCenter({
         leading={<AdmissionsBackButton fallbackHref="/" />}
         title="Admissions Command Center"
         description={scopeLabel || undefined}
+        className="mb-0"
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button asChild size="sm" variant="outline" className="min-h-10">
@@ -1034,14 +1038,14 @@ export function AdmissionsCommandCenter({
             {showPipelineOverview ? (
               <div className="hidden items-center gap-2 lg:flex" title="Stock ratio: confirmed ÷ leads (not a closed cohort)">
                 <ProgressRing
-                  value={overallRing}
+                  value={overallRatio ?? 0}
                   size={36}
                   stroke={3}
                   tone="success"
-                  label={`${formatPct(overallRing)} confirmed to active leads`}
+                  label={`${formatPct(overallRatio)} confirmed to active leads`}
                 />
                 <span className="text-[12px] text-[var(--issm-muted)]">
-                  {formatPct(overallRing)} confirmed ÷ leads
+                  {formatPct(overallRatio)} confirmed ÷ leads
                 </span>
               </div>
             ) : null}
@@ -1055,16 +1059,6 @@ export function AdmissionsCommandCenter({
           options={filterOptions}
         />
       ) : null}
-      {intelligenceUnavailable ? (
-        <AdmissionsErrorState
-          title="Period intelligence unavailable"
-          description={
-            intelligence?.unavailableReason ??
-            "Period KPIs, growth trend, and risk charts could not be verified. Pipeline inventory below may still be accurate."
-          }
-          className="py-6"
-        />
-      ) : null}
       {filtersActive && (kpis.totalLeads === 0 && (businessOverview?.applications ?? kpis.applications) === 0) ? (
         <AdmissionsEmptyState
           title="No records match these filters"
@@ -1074,37 +1068,83 @@ export function AdmissionsCommandCenter({
       ) : null}
 
       {/* SECTION B — Executive KPIs (period) + stock snapshot */}
-      {showPipelineOverview && period ? (
+      {showPipelineOverview ? (
         <DashboardSection title="Executive KPIs">
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <ExecutiveKpiCard
-              label="New leads"
-              value={period.newLeads}
-              href={linkTo("/admissions/leads")}
-              tone="brand"
-              icon={<Users className="h-4 w-4" />}
-            />
-            <ExecutiveKpiCard
-              label="Submitted applications"
-              value={period.submittedApplications}
-              href={linkTo(applicationsHrefForBusinessRound("ALL"))}
-              icon={<Briefcase className="h-4 w-4" />}
-            />
-            <ExecutiveKpiCard
-              label="Confirmed admissions"
-              value={period.confirmedAdmissions}
-              href={linkTo("/admissions/confirmed?status=CONFIRMED")}
-              tone="success"
-              icon={<BadgeCheck className="h-4 w-4" />}
-            />
-            <ExecutiveKpiCard
-              label="Overdue follow-ups"
-              value={queues.overdueFollowUps}
-              href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
-              tone={queues.overdueFollowUps > 0 ? "warning" : "default"}
-              icon={<AlertTriangle className="h-4 w-4" />}
-            />
-          </div>
+          {intelligenceUnavailable || !period ? (
+            <div className="space-y-3">
+              <AdmissionsErrorState
+                title="Unable to load this period's overview."
+                className="py-2.5 px-3 sm:px-4 text-xs"
+                action={
+                  <Button asChild size="sm" variant="outline" className="h-7 text-xs px-2.5">
+                    <Link href={linkTo("/admissions/dashboard")}>
+                      <RefreshCw className="mr-1.5 h-3 w-3" aria-hidden />
+                      Retry
+                    </Link>
+                  </Button>
+                }
+              />
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <ExecutiveKpiCard
+                  label="New leads"
+                  value={null}
+                  href={linkTo("/admissions/leads")}
+                  tone="brand"
+                  icon={<Users className="h-4 w-4" />}
+                />
+                <ExecutiveKpiCard
+                  label="Submitted applications"
+                  value={null}
+                  href={linkTo(applicationsHrefForBusinessRound("ALL"))}
+                  icon={<Briefcase className="h-4 w-4" />}
+                />
+                <ExecutiveKpiCard
+                  label="Confirmed admissions"
+                  value={null}
+                  href={linkTo("/admissions/confirmed?status=CONFIRMED")}
+                  tone="success"
+                  icon={<BadgeCheck className="h-4 w-4" />}
+                />
+                <ExecutiveKpiCard
+                  label="Overdue follow-ups"
+                  value={queues.overdueFollowUps}
+                  href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
+                  tone={queues.overdueFollowUps > 0 ? "warning" : "default"}
+                  icon={<AlertTriangle className="h-4 w-4" />}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+              <ExecutiveKpiCard
+                label="New leads"
+                value={period.newLeads}
+                href={linkTo("/admissions/leads")}
+                tone="brand"
+                icon={<Users className="h-4 w-4" />}
+              />
+              <ExecutiveKpiCard
+                label="Submitted applications"
+                value={period.submittedApplications}
+                href={linkTo(applicationsHrefForBusinessRound("ALL"))}
+                icon={<Briefcase className="h-4 w-4" />}
+              />
+              <ExecutiveKpiCard
+                label="Confirmed admissions"
+                value={period.confirmedAdmissions}
+                href={linkTo("/admissions/confirmed?status=CONFIRMED")}
+                tone="success"
+                icon={<BadgeCheck className="h-4 w-4" />}
+              />
+              <ExecutiveKpiCard
+                label="Overdue follow-ups"
+                value={queues.overdueFollowUps}
+                href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
+                tone={queues.overdueFollowUps > 0 ? "warning" : "default"}
+                icon={<AlertTriangle className="h-4 w-4" />}
+              />
+            </div>
+          )}
         </DashboardSection>
       ) : null}
 

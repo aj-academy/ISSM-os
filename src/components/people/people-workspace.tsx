@@ -22,6 +22,12 @@ import {
   StudentAcademicActionModal,
   StudentProfileActionModal,
 } from "@/components/academic/people-action-modals";
+import {
+  StudentEditDialog,
+  type StudentEditorTab,
+} from "@/components/academic/student-edit-workspace";
+import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +76,7 @@ export function PeopleWorkspace({
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
+  const [editInitialTab, setEditInitialTab] = useState<StudentEditorTab>("basic");
   const selectionScope = `${kind}|${page}|${search}|${status}`;
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
     scope: selectionScope,
@@ -85,6 +92,7 @@ export function PeopleWorkspace({
     registerNumber: string;
   } | null>(null);
   const [bulkPending, startBulk] = useTransition();
+  const { ask, report } = useGuardedMutation();
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const base = kind === "students" ? "/academics/admin/students" : "/academics/admin/faculty";
   const title = kind === "students" ? "Students" : "Faculty";
@@ -123,15 +131,39 @@ export function PeopleWorkspace({
     setSelectedIds(checked ? [...new Set([...selected, id])] : selected.filter((item) => item !== id));
   }
 
-  function runBulkStatus(nextStatus: "ACTIVE" | "INACTIVE") {
+  async function runBulkStatus(nextStatus: "ACTIVE" | "INACTIVE") {
+    if (selected.length === 0 || bulkPending) return;
+    const accepted = await ask("UPDATE", {
+      title: nextStatus === "ACTIVE" ? "Activate selected records?" : "Deactivate selected records?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     const statusAction = kind === "students" ? setStudentStatusAction : setFacultyStatusAction;
     startBulk(async () => {
-      for (const id of selected) {
-        const formData = new FormData();
-        formData.set("id", id);
-        formData.set("status", nextStatus);
-        await statusAction(formData);
+      let failed = 0;
+      try {
+        for (const id of selected) {
+          const formData = new FormData();
+          formData.set("id", id);
+          formData.set("status", nextStatus);
+          const result = await statusAction(formData);
+          if (!result.ok) failed += 1;
+        }
+      } catch {
+        report(null, { error: "Unable to update the selected records. Please try again." });
+        return;
       }
+      const partial = failed > 0 && failed < selected.length;
+      report(
+        {
+          ok: failed === 0,
+          message: failed
+            ? `${failed} of ${selected.length} records could not be updated.`
+            : "Changes saved successfully.",
+        },
+        { partial, error: "Unable to update the selected records. Please try again." },
+      );
       setSelectedIds([]);
       router.refresh();
     });
@@ -140,6 +172,7 @@ export function PeopleWorkspace({
   function closeForm() {
     setMode("list");
     setEditing(null);
+    setEditInitialTab("basic");
   }
 
   return (
@@ -314,9 +347,23 @@ export function PeopleWorkspace({
                             data-record-id={id}
                             onClick={() => {
                               setEditing(row);
+                              setEditInitialTab("basic");
                               setMode("edit");
                             }}
                           />
+                          {kind === "students" ? (
+                            <AcademicIconAction
+                              label={`Documents for ${String(row.full_name)}`}
+                              icon="documents"
+                              data-action="DOCUMENTS"
+                              data-record-id={id}
+                              onClick={() => {
+                                setEditing(row);
+                                setEditInitialTab("documents");
+                                setMode("edit");
+                              }}
+                            />
+                          ) : null}
                           {String(row.status) === "ACTIVE" ? (
                             <AcademicIconAction
                               label={`Delete ${String(row.full_name)}`}
@@ -349,7 +396,16 @@ export function PeopleWorkspace({
         />
       </div>
 
-      {mode !== "list" ? (
+      {mode !== "list" && kind === "students" && mode === "edit" && editing?.id ? (
+        <StudentEditDialog
+          key={`student-edit-${String(editing.id)}-${editInitialTab}`}
+          studentId={String(editing.id)}
+          initialName={String(editing.full_name ?? "")}
+          initialTab={editInitialTab}
+          onClose={closeForm}
+          onSaved={() => router.refresh()}
+        />
+      ) : mode !== "list" ? (
         <PeopleFormDialog
           key={`${mode}-${editing?.id ?? "new"}`}
           kind={kind}
@@ -436,13 +492,27 @@ export function PeopleWorkspace({
       ) : null}
 
       {viewId && kind === "students" ? (
-        <StudentProfileActionModal studentId={viewId} onClose={() => setViewId(null)} />
+        <StudentProfileActionModal
+          studentId={viewId}
+          onClose={() => setViewId(null)}
+          onOpenAcademicRecord={(id) => {
+            setViewId(null);
+            setAcademicId(id);
+          }}
+        />
       ) : null}
       {viewId && kind === "faculty" ? (
         <FacultyProfileActionModal facultyId={viewId} onClose={() => setViewId(null)} />
       ) : null}
       {academicId ? (
-        <StudentAcademicActionModal studentId={academicId} onClose={() => setAcademicId(null)} />
+        <StudentAcademicActionModal
+          studentId={academicId}
+          onClose={() => setAcademicId(null)}
+          onOpenProfile={(id) => {
+            setAcademicId(null);
+            setViewId(id);
+          }}
+        />
       ) : null}
     </div>
   );
@@ -515,13 +585,24 @@ function PeopleFormDialog({
           <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" size="compact" form="people-form" disabled={pending}>
-            {pending ? "Saving..." : mode === "edit" ? "Save changes" : "Create"}
-          </Button>
+          <ConfirmSubmitButton
+            action={mode === "edit" ? "UPDATE" : "SAVE"}
+            form="people-form"
+            size="compact"
+            pending={pending}
+            recordLabel={
+              editing
+                ? String(editing.full_name ?? "")
+                : undefined
+            }
+            confirmLabel={mode === "edit" ? "Save changes" : "Create"}
+          >
+            {mode === "edit" ? "Save changes" : "Create"}
+          </ConfirmSubmitButton>
         </>
       }
     >
-      <form id="people-form" action={formAction} className="space-y-4">
+      <form data-issm-confirm="save" id="people-form" action={formAction} className="space-y-4">
         {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
         {kind === "students" ? (
           <StudentForm defaults={studentDefaults(editing)} result={result} pending={pending} hideSubmit />
@@ -617,7 +698,7 @@ function StatusButton({
   const label = nextStatus === "INACTIVE" ? "Deactivate" : "Reactivate";
 
   return (
-    <form action={formAction} className="inline">
+    <form data-issm-confirm="delete" action={formAction} className="inline">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={nextStatus} />
       <AcademicIconAction

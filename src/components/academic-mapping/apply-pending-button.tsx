@@ -20,7 +20,7 @@ export function ApplyPendingButton({ rowId }: { rowId: string }) {
     null,
   );
   return (
-    <form action={formAction}>
+    <form data-issm-confirm="save" action={formAction}>
       <input type="hidden" name="importJobRowId" value={rowId} />
       <AcademicIconAction
         type="submit"

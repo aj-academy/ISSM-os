@@ -33,6 +33,11 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { callDocumentRecoveryRpc } from "@/server/db/document-recovery-executor";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
+  assertRowVisibleToActor,
+  loadActorScopeContext,
+  visibleIdsForTable,
+} from "@/server/identity/service-scope";
+import {
   copyAdmissionDocumentToQuarantine,
   DocumentQuarantineStorageError,
   ensureOriginalObjectMatches,
@@ -279,17 +284,33 @@ async function loadUserNames(ids: string[]) {
   return map;
 }
 
-async function loadDocumentFileNames(documentIds: string[]) {
+async function loadDocumentFileNames(documentIds: string[], actorUserId?: string) {
   const map = new Map<string, string>();
   if (documentIds.length === 0) return map;
   try {
-    // Authorized GSA context already enforced by callers; service role avoids per-institution RLS gaps.
+    // Enforce parent admission_applications scope visibility before returning document file names.
     const admin = createServiceRoleClient();
     const { data } = await admin
       .from("admission_application_documents")
-      .select("id, original_file_name")
+      .select("id, original_file_name, application_id")
       .in("id", documentIds);
-    for (const row of (data ?? []) as Array<{ id: string; original_file_name: string | null }>) {
+    const docs = (data ?? []) as Array<{
+      id: string;
+      original_file_name: string | null;
+      application_id?: string | null;
+    }>;
+    let visibleAppIds: Set<string> | null = null;
+    if (actorUserId) {
+      const scopeCtx = await loadActorScopeContext(actorUserId, admin);
+      const appIds = docs.map((row) => row.application_id).filter((id): id is string => Boolean(id));
+      visibleAppIds = await visibleIdsForTable(scopeCtx, "admission_applications", appIds, {
+        service: admin,
+      });
+    }
+    for (const row of docs) {
+      if (visibleAppIds && row.application_id && !visibleAppIds.has(String(row.application_id))) {
+        continue;
+      }
       if (row.original_file_name) map.set(row.id, row.original_file_name);
     }
   } catch {
@@ -309,7 +330,7 @@ export async function listDocumentRecovery(
   query: DocumentRecoveryListQuery = {},
 ): Promise<DocumentRecoveryListPayload> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  const session = await requireCanonicalGlobalSuperAdmin();
   const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
   const offset = Math.max(query.offset ?? 0, 0);
   const status = parseDocumentRecoveryStatusFilter(query.status);
@@ -363,6 +384,7 @@ export async function listDocumentRecovery(
     loadUserNames(userIds),
     loadDocumentFileNames(
       rows.map((row) => row.original_document_id).filter((v): v is string => typeof v === "string"),
+      session.user.id,
     ),
   ]);
 
@@ -432,9 +454,15 @@ async function loadRecoveryRow(recoveryId: string) {
   return data as unknown as RecoveryRow;
 }
 
-async function findRestoreConflict(row: RecoveryRow): Promise<string | null> {
+async function findRestoreConflict(row: RecoveryRow, actorUserId?: string): Promise<string | null> {
   if (!row.application_id || !row.document_type_id) return null;
   const admin = createServiceRoleClient();
+  if (actorUserId) {
+    const scopeCtx = await loadActorScopeContext(actorUserId, admin);
+    await assertRowVisibleToActor(scopeCtx, "admission_applications", String(row.application_id), {
+      service: admin,
+    });
+  }
   const { data, error } = await admin
     .from("admission_application_documents")
     .select("id")
@@ -456,10 +484,10 @@ async function findRestoreConflict(row: RecoveryRow): Promise<string | null> {
 /** Read-only restore preview for the canonical Global Super Admin. */
 export async function previewDocumentRestore(recoveryId: string): Promise<DocumentRestorePreview> {
   requireConfigured();
-  await requireCanonicalGlobalSuperAdmin();
+  const session = await requireCanonicalGlobalSuperAdmin();
   assertUuid(recoveryId, "Recovery");
   const row = await loadRecoveryRow(recoveryId);
-  const fileNames = await loadDocumentFileNames([String(row.original_document_id)]);
+  const fileNames = await loadDocumentFileNames([String(row.original_document_id)], session.user.id);
   const userNames = await loadUserNames(
     [row.initiated_by, row.restored_by].filter((v): v is string => typeof v === "string"),
   );
@@ -472,7 +500,7 @@ export async function previewDocumentRestore(recoveryId: string): Promise<Docume
   if (!item) throw new AppError("INTERNAL_ERROR");
 
   const warnings: string[] = [];
-  const conflictDocumentId = item.canRestore ? await findRestoreConflict(row) : null;
+  const conflictDocumentId = item.canRestore ? await findRestoreConflict(row, session.user.id) : null;
   const hasConflict = Boolean(conflictDocumentId);
   if (hasConflict) {
     warnings.push("Another current document already occupies this document type.");
@@ -540,7 +568,7 @@ export async function restoreDocumentRecovery(input: {
     throw new AppError("CONFLICT", "No verified quarantine copy is recorded for this document.");
   }
 
-  const conflictId = await findRestoreConflict(row);
+  const conflictId = await findRestoreConflict(row, actorUserId);
   if (conflictId) {
     throw new AppError(
       "CONFLICT",

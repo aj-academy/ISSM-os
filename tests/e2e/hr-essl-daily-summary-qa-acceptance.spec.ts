@@ -30,12 +30,10 @@ async function approveCompanyMap(
 
   await page.getByLabel("Vendor company label").selectOption({ label: companyLabel });
   await page.getByLabel("Campus for company map").selectOption({ label: campusLabel });
-  const confirm = page.locator("label", { hasText: "Confirm mapping" }).getByRole("checkbox");
-  if (!(await confirm.isChecked())) await confirm.check();
-  await expect(confirm).toBeChecked();
   const save = page.getByRole("button", { name: "Save approved map" });
   await expect(save).toBeEnabled({ timeout: 15_000 });
   await save.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Working…")).toHaveCount(0, { timeout: 45_000 });
   await expect(
     page.getByText(new RegExp(`Approved mapping for '${companyLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}'`, "i")),
@@ -124,6 +122,7 @@ test.describe("QA eSSL daily-summary acceptance", () => {
     } else {
       await expect(importBtn).toBeEnabled({ timeout: 15_000 });
       await importBtn.click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Save" }).click();
       await expect(page.getByText("Working…")).toHaveCount(0, { timeout: 90_000 });
     }
 

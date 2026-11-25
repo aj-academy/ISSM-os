@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { moduleAccessLabel } from "@/lib/super-admin/role-labels";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
@@ -47,6 +48,7 @@ export function SuperAdminOrganizationWorkspace({
   loadError?: string;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(loadError ?? null);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
@@ -88,8 +90,14 @@ export function SuperAdminOrganizationWorkspace({
     });
   }
 
-  function saveEdit() {
-    if (!editing || !draft) return;
+  async function saveEdit() {
+    if (!editing || !draft || pending) return;
+    if (draft.name.trim().length < 2 || !Number.isFinite(Number(draft.displayOrder))) {
+      setError("Enter a campus name and display order.");
+      return;
+    }
+    const accepted = await ask("UPDATE");
+    if (!accepted) return;
     startTransition(async () => {
       setError(null);
       const result = await updateCampusAction({
@@ -100,8 +108,10 @@ export function SuperAdminOrganizationWorkspace({
       });
       if (!result.ok) {
         setError(result.message);
+        report({ ok: false, message: result.message }, { error: "Unable to update this campus. Please try again." });
         return;
       }
+      report({ ok: true, message: "Campus updated." });
       setEditing(null);
       setDraft(null);
       router.refresh();

@@ -173,7 +173,7 @@ describe("data protection document recovery contract (Phase 4)", () => {
     expect(panel).toContain('current.document_status === "REJECTED"');
     expect(panel).toContain("documentRecoveryEnabled &&");
     expect(panel).toContain("canUpload &&");
-    expect(panel).toContain("window.confirm");
+    expect(panel).toContain("useIssmConfirm");
     expect(panel).toContain('name="reason"');
     expect(panel).not.toMatch(/>\s*(Permanently delete|Delete permanently|Purge( now)?|Delete)\s*</i);
   });

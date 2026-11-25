@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -68,6 +69,7 @@ export function ApplicationSelectionPanel({
       refreshOnOk(makeSelectionDecisionAction, formData),
     null,
   );
+  useActionResultToast(decideResult);
 
   const checklist = [
     {
@@ -160,7 +162,7 @@ export function ApplicationSelectionPanel({
         ) : null}
 
         {canManage ? (
-          <form
+          <form data-issm-confirm="save"
             action={decideAction}
             className="space-y-3 rounded border border-[var(--issm-border)] p-3"
           >

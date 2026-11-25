@@ -37,6 +37,11 @@ export type FacultyProfile = {
   full_name: string;
   official_email: string;
   phone: string | null;
+  alternate_phone?: string | null;
+  personal_email?: string | null;
+  address?: string | null;
+  qualifications?: string | null;
+  specialization?: string | null;
   department: string | null;
   designation: string | null;
   status: FacultyStatus;

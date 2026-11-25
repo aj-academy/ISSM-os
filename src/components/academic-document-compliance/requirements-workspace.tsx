@@ -298,7 +298,7 @@ export function RequirementsWorkspace({
             </>
           }
         >
-          <form
+          <form data-issm-confirm="save"
             id="requirement-form"
             className="grid gap-2 text-[13px] sm:grid-cols-2"
             onSubmit={(event) => {

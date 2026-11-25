@@ -1,7 +1,10 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { AdmissionsEmptyState, AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
@@ -57,6 +60,8 @@ export function ApplicationDocumentsPanel({
   documentRecoveryEnabled?: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
+  const { confirm } = useIssmConfirm();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -79,6 +84,7 @@ export function ApplicationDocumentsPanel({
     },
     null,
   );
+  useActionResultToast(uploadResult);
 
   function runVerify(formData: FormData, action: (fd: FormData) => Promise<AdmissionsDocumentsActionResult>) {
     startTransition(async () => {
@@ -93,6 +99,7 @@ export function ApplicationDocumentsPanel({
         setMessage(null);
         setError(result.message);
       }
+      report(result);
     });
   }
 
@@ -113,6 +120,7 @@ export function ApplicationDocumentsPanel({
         setMessage(null);
         setError(result.message);
       }
+      report(result);
     });
   }
 
@@ -123,6 +131,7 @@ export function ApplicationDocumentsPanel({
       const result = await getFormAttachmentUrlAction(fd);
       if (!result.ok || !result.url) {
         setError(result.message);
+        report(result);
         return;
       }
       window.open(result.url, "_blank", "noopener,noreferrer");
@@ -136,6 +145,7 @@ export function ApplicationDocumentsPanel({
       const result = await getSecureDocumentUrlAction(fd);
       if (!result.ok || !result.url) {
         setError(result.message);
+        report(result);
         return;
       }
       window.open(result.url, "_blank", "noopener,noreferrer");
@@ -165,7 +175,7 @@ export function ApplicationDocumentsPanel({
         ) : null}
 
         {canRequestDocuments && requestable.length > 0 ? (
-          <form
+          <form data-issm-confirm="save"
             className="rounded-lg border border-[var(--issm-line)] px-3 py-3"
             onSubmit={(event) => {
               event.preventDefault();
@@ -316,14 +326,18 @@ export function ApplicationDocumentsPanel({
                     onSubmit={(event) => {
                       event.preventDefault();
                       const form = event.currentTarget;
-                      if (
-                        !window.confirm(
-                          "Remove this document from the application? It will be quarantined and only a Global Super Admin can restore it.",
-                        )
-                      ) {
-                        return;
-                      }
-                      runVerify(new FormData(form), quarantineApplicationDocumentAction);
+                      void (async () => {
+                        const ok = await confirm({
+                          action: "DELETE",
+                          title: "Remove document?",
+                          message: "Are you sure you want to delete this record?",
+                          consequence:
+                            "It will be quarantined and only a Global Super Admin can restore it.",
+                          confirmLabel: "Remove",
+                        });
+                        if (!ok) return;
+                        runVerify(new FormData(form), quarantineApplicationDocumentAction);
+                      })();
                     }}
                   >
                     <input type="hidden" name="applicationId" value={applicationId} />
@@ -354,7 +368,7 @@ export function ApplicationDocumentsPanel({
                 ) : null}
 
                 {canReplace ? (
-                  <form action={uploadAction} className="mt-3 flex flex-wrap items-end gap-2">
+                  <form data-issm-confirm="save" action={uploadAction} className="mt-3 flex flex-wrap items-end gap-2">
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="applicationId" value={applicationId} />
                     <input type="hidden" name="documentTypeId" value={item.document_type_id} />
@@ -384,7 +398,7 @@ export function ApplicationDocumentsPanel({
                 {canDecide ? (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {canStartReview ? (
-                      <form
+                      <form data-issm-confirm="save"
                         onSubmit={(event) => {
                           event.preventDefault();
                           runVerify(new FormData(event.currentTarget), markDocumentUnderReviewAction);
@@ -399,7 +413,7 @@ export function ApplicationDocumentsPanel({
                         </Button>
                       </form>
                     ) : null}
-                    <form
+                    <form data-issm-confirm="save"
                       onSubmit={(event) => {
                         event.preventDefault();
                         runVerify(new FormData(event.currentTarget), verifyApplicationDocumentAction);
@@ -427,7 +441,7 @@ export function ApplicationDocumentsPanel({
                 ) : null}
 
                 {rejectingId === current?.id ? (
-                  <form
+                  <form data-issm-confirm="save"
                     className="mt-3 space-y-2"
                     onSubmit={(event) => {
                       event.preventDefault();

@@ -1,4 +1,6 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
@@ -74,6 +76,7 @@ export function InterviewDetailWorkspace({
   canSchedule: boolean;
 }) {
   const router = useRouter();
+  const { report } = useGuardedMutation();
   const interview = detail.interview;
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +133,7 @@ export function InterviewDetailWorkspace({
       refreshOnOk(finalizeInterviewAction, formData),
     null,
   );
+  useActionResultToast(finalizeResult);
 
   const [draftResult, draftAction, draftPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
@@ -138,6 +142,7 @@ export function InterviewDetailWorkspace({
     },
     null,
   );
+  useActionResultToast(draftResult);
 
   const [submitResult, submitAction, submitPending] = useActionState(
     async (_prev: AdmissionsInterviewActionResult | null, formData: FormData) => {
@@ -162,6 +167,7 @@ export function InterviewDetailWorkspace({
     },
     null,
   );
+  useActionResultToast(submitResult);
 
   const evaluationOpen =
     interview.status === "SCHEDULED" || interview.status === "IN_PROGRESS";
@@ -252,9 +258,9 @@ export function InterviewDetailWorkspace({
             <CardTitle>Lifecycle</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
-            <form
+            <form data-issm-confirm="save"
               action={async (formData) => {
-                await refreshOnOk(startInterviewAction, formData);
+                report(await refreshOnOk(startInterviewAction, formData));
               }}
             >
               <input type="hidden" name="institutionId" value={institutionId} />
@@ -264,9 +270,9 @@ export function InterviewDetailWorkspace({
                 Start interview
               </Button>
             </form>
-            <form
+            <form data-issm-confirm="save"
               action={async (formData) => {
-                await refreshOnOk(markInterviewNoShowAction, formData);
+                report(await refreshOnOk(markInterviewNoShowAction, formData));
               }}
             >
               <input type="hidden" name="institutionId" value={institutionId} />
@@ -276,10 +282,10 @@ export function InterviewDetailWorkspace({
                 Mark no-show
               </Button>
             </form>
-            <form
+            <form data-issm-confirm="save"
               className="flex flex-wrap items-end gap-2"
               action={async (formData) => {
-                await refreshOnOk(cancelInterviewAction, formData);
+                report(await refreshOnOk(cancelInterviewAction, formData));
               }}
             >
               <input type="hidden" name="institutionId" value={institutionId} />
@@ -434,7 +440,7 @@ export function InterviewDetailWorkspace({
               ) : null}
             </ul>
 
-            <form action={draftAction} className="space-y-3">
+            <form data-issm-confirm="save" action={draftAction} className="space-y-3">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input type="hidden" name="interviewId" value={interview.id} />
               <input type="hidden" name="applicationId" value={interview.application_id} />
@@ -467,7 +473,7 @@ export function InterviewDetailWorkspace({
               </Button>
             </form>
 
-            <form action={submitAction} className="space-y-3">
+            <form data-issm-confirm="save" action={submitAction} className="space-y-3">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input type="hidden" name="interviewId" value={interview.id} />
               <input type="hidden" name="applicationId" value={interview.application_id} />
@@ -532,7 +538,7 @@ export function InterviewDetailWorkspace({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form action={finalizeAction} className="space-y-3">
+            <form data-issm-confirm="save" action={finalizeAction} className="space-y-3">
               <input type="hidden" name="institutionId" value={institutionId} />
               <input type="hidden" name="applicationId" value={interview.application_id} />
               <input type="hidden" name="id" value={interview.id} />

@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { PERIOD_MINUTES, addMinutesToTime, periodLabels } from "@/lib/timetable/periods";
 import {
@@ -51,6 +52,7 @@ export function WeeklyDraftEditor({
   entries: TimetableEntry[];
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [subjectId, setSubjectId] = useState("");
@@ -183,13 +185,22 @@ export function WeeklyDraftEditor({
     });
   }
 
-  function save() {
+  async function save() {
     const batch = changes();
-    if (batch.length === 0) return;
+    if (batch.length === 0 || pending) return;
+    const accepted = await ask("SAVE");
+    if (!accepted) return;
     startTransition(async () => {
       const result = await saveTimetableDraftBatchAction({ sectionId, changes: batch });
       setIssues(result.issues);
       setSummary(result.message);
+      report(
+        { ok: result.ok, message: result.message },
+        {
+          partial: result.ok && result.issues.length > 0,
+          error: "Unable to save the timetable. Please try again.",
+        },
+      );
       if (result.ok) {
         setPendingCells({});
         router.refresh();

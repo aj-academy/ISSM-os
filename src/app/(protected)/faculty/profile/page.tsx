@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FacultySelfProfileForm } from "@/components/people/faculty-self-profile-form";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -22,7 +23,6 @@ export default async function FacultyOwnProfilePage() {
 
   return (
     <>
-
       <Card>
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base">Faculty identity</CardTitle>
@@ -75,7 +75,20 @@ export default async function FacultyOwnProfilePage() {
           ) : null}
         </CardContent>
       </Card>
-    
+
+      {profile ? (
+        <div className="mt-4">
+          <FacultySelfProfileForm
+            initialFullName={profile.full_name}
+            initialPhone={profile.phone}
+            initialAlternatePhone={profile.alternate_phone}
+            initialPersonalEmail={profile.personal_email}
+            initialAddress={profile.address}
+            initialQualifications={profile.qualifications}
+            initialSpecialization={profile.specialization}
+          />
+        </div>
+      ) : null}
     </>
   );
 }

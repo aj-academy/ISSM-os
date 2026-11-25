@@ -93,6 +93,7 @@ async function enforceCommonGates(input: {
   leadId?: string | null;
   consentStatus?: WhatsAppConsentStatus | null;
   diagnosticExplicitConsent?: boolean;
+  dataClass?: string | null;
   to: string;
   /** Session text/media — always blocked in QA diagnostic-only mode. */
   isSessionMessage?: boolean;
@@ -110,6 +111,7 @@ async function enforceCommonGates(input: {
       hasAccessToken: Boolean(channel.accessToken),
       hasPhoneNumberId: Boolean(channel.phoneNumberId),
       diagnosticExplicitConsent: input.diagnosticExplicitConsent === true,
+      dataClass: input.dataClass,
     }),
   );
   if (blocked) return blocked;
@@ -224,6 +226,7 @@ export async function preflightWhatsAppSend(input: {
   isSessionMessage?: boolean;
   triggerSource?: string | null;
   templateCode?: string | null;
+  dataClass?: string | null;
 }): Promise<WhatsAppSendResult | { ok: true; ready: true; rateLimitPerHour: number }> {
   const channel = await loadWhatsAppChannel(input.institutionId);
   const consentStatus = await resolveConsent(input);
@@ -235,6 +238,7 @@ export async function preflightWhatsAppSend(input: {
       hasAccessToken: Boolean(channel.accessToken),
       hasPhoneNumberId: Boolean(channel.phoneNumberId),
       diagnosticExplicitConsent: input.diagnosticExplicitConsent === true,
+      dataClass: input.dataClass,
     }),
   );
   if (blocked) return blocked;
@@ -288,6 +292,8 @@ export async function sendWhatsAppTemplate(input: {
   triggerSource?: string | null;
   /** Internal template code (e.g. WHATSAPP_LIVE_QA) — not the Meta name. */
   templateCode?: string | null;
+  /** Stored actor/record class. TEST never reaches Meta. */
+  dataClass?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<WhatsAppSendResult> {
   const gated = await enforceCommonGates({
@@ -354,6 +360,7 @@ export async function sendWhatsAppSessionText(input: {
   consentStatus?: WhatsAppConsentStatus | null;
   customerServiceWindowExpiresAt: string | Date | null;
   previewUrl?: boolean;
+  dataClass?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<WhatsAppSendResult> {
   if (!isWhatsAppCustomerServiceWindowOpen(input.customerServiceWindowExpiresAt)) {
@@ -416,6 +423,7 @@ export async function sendWhatsAppSessionMedia(input: {
   leadId?: string | null;
   consentStatus?: WhatsAppConsentStatus | null;
   customerServiceWindowExpiresAt: string | Date | null;
+  dataClass?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<WhatsAppSendResult> {
   if (!isWhatsAppCustomerServiceWindowOpen(input.customerServiceWindowExpiresAt)) {

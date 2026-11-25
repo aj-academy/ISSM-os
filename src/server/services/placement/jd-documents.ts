@@ -14,6 +14,11 @@ import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  assertScopeVisibleToActor,
+  loadActorScopeContext,
+  selectWithOptionalScope,
+} from "@/server/identity/service-scope";
 import { listStudentEligibleOpenDrives } from "@/server/services/placement/registrations";
 import {
   PLACEMENT_DOCUMENTS_BUCKET,
@@ -201,7 +206,7 @@ export async function getStaffPlacementJdPdfSignedUrl(driveId: string) {
 
 export async function getStudentPlacementJdPdfSignedUrl(driveId: string) {
   requireConfigured();
-  await requireRole(["STUDENT"]);
+  const session = await requireRole(["STUDENT"]);
   const opportunities = await listStudentEligibleOpenDrives();
   const allowed = opportunities.some((row) => row.drive_id === driveId);
   if (!allowed) {
@@ -209,20 +214,38 @@ export async function getStudentPlacementJdPdfSignedUrl(driveId: string) {
   }
 
   const service = createServiceRoleClient();
-  const { data: drive, error } = await service
-    .from("placement_drives")
-    .select("id, jd_source, jd_pdf_storage_bucket, jd_pdf_storage_path, institution_id")
-    .eq("id", driveId)
-    .maybeSingle();
+  const scopeCtx = await loadActorScopeContext(session.user.id, service);
+  const { data: drive, error } = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("placement_drives")
+        .select(cols)
+        .eq("id", driveId)
+        .eq("institution_id", session.user.institution_id)
+        .maybeSingle(),
+    "id, jd_source, jd_pdf_storage_bucket, jd_pdf_storage_path, institution_id",
+  );
   if (error) {
     logger.error("Student JD drive load failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  if (!drive || drive.jd_source !== "PDF" || !drive.jd_pdf_storage_path) {
+  const driveRow = drive as unknown as
+    | ({
+        id: string;
+        jd_source?: string | null;
+        jd_pdf_storage_bucket?: string | null;
+        jd_pdf_storage_path?: string | null;
+        scope_id?: string | null;
+      })
+    | null;
+  if (driveRow) {
+    assertScopeVisibleToActor(scopeCtx, driveRow.scope_id);
+  }
+  if (!driveRow || driveRow.jd_source !== "PDF" || !driveRow.jd_pdf_storage_path) {
     throw new AppError("NOT_FOUND", "No JD PDF is available for this opportunity.");
   }
-  if (drive.jd_pdf_storage_bucket !== PLACEMENT_DOCUMENTS_BUCKET) {
+  if (driveRow.jd_pdf_storage_bucket !== PLACEMENT_DOCUMENTS_BUCKET) {
     throw new AppError("INTERNAL_ERROR", "The JD PDF storage location is invalid.");
   }
-  return signedUrlForPath(String(drive.jd_pdf_storage_path));
+  return signedUrlForPath(String(driveRow.jd_pdf_storage_path));
 }

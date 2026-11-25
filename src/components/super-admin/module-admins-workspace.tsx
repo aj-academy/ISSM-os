@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
-import { useAcademicToast } from "@/components/academic/academic-toast";
+import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import {
   SuperAdminIconAction,
   SuperAdminIconActions,
@@ -52,6 +53,7 @@ export function SuperAdminModuleAdminsWorkspace({
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [manageModule, setManageModule] = useState<OsModule | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
@@ -122,7 +124,8 @@ export function SuperAdminModuleAdminsWorkspace({
     setError(null);
   }
 
-  function assign() {
+  async function assign() {
+    if (pending) return;
     if (!assignUserId) {
       setError("Select a user.");
       return;
@@ -131,6 +134,12 @@ export function SuperAdminModuleAdminsWorkspace({
       setError("Campus is required for a module admin.");
       return;
     }
+    const accepted = await ask("SAVE", {
+      title: "Assign this module admin?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     startTransition(async () => {
       setError(null);
       const result = await assignModuleAdminAction({
@@ -139,7 +148,9 @@ export function SuperAdminModuleAdminsWorkspace({
         campusId: assignCampusId,
       });
       if (!result.ok) {
-        setError(result.message);
+        const message = academicFeedbackMessage(result.message, "Unable to assign this module admin. Please try again.");
+        setError(message);
+        toast.error(message);
         return;
       }
       const label = moduleAdminDisplayLabel(assignModule);
@@ -576,19 +587,29 @@ export function SuperAdminModuleAdminsWorkspace({
                 size="compact"
                 disabled={pending || !reassignCampusId}
                 onClick={() => {
-                  startTransition(async () => {
+                  void (async () => {
+                    if (pending) return;
+                    const accepted = await ask("UPDATE", {
+                      title: "Change campus access?",
+                      message: "Are you sure you want to update this information?",
+                    });
+                    if (!accepted) return;
+                    startTransition(async () => {
                     const result = await reassignUserCampusAction({
                       userId: reassignTarget.user_id,
                       campusId: reassignCampusId,
                     });
                     if (!result.ok) {
-                      setError(result.message);
+                      const message = academicFeedbackMessage(result.message, "Unable to change campus access. Please try again.");
+                      setError(message);
+                      toast.error(message);
                       return;
                     }
                     setReassignTarget(null);
                     toast.success("Campus access updated.");
                     refresh();
                   });
+                  })();
                 }}
               >
                 Change campus

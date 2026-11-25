@@ -22,6 +22,11 @@ import {
   parseWhatsAppChannelSecurityConfig,
   type WhatsAppSessionMediaType,
 } from "@/lib/admissions/communications/whatsapp-security";
+import {
+  dataClassColumnMissing,
+  isIdentityVisibleToActor,
+  resolveStoredDataClass,
+} from "@/lib/identity/data-class";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -33,6 +38,11 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  filterVisibleRows,
+  loadActorScopeContext,
+  selectWithOptionalScope,
+} from "@/server/identity/service-scope";
 import { assertWhatsAppOutboundRateLimit } from "@/server/services/admissions/communications/jobs";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
 import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
@@ -147,6 +157,7 @@ async function enrichConversations(
 ): Promise<WhatsAppInboxConversationRow[]> {
   if (rows.length === 0) return [];
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const institutionId = ctx.session.user.institution_id;
   const leadIds = [
     ...new Set(rows.map((r) => r.lead_id as string | null).filter((id): id is string => Boolean(id))),
@@ -164,12 +175,21 @@ async function enrichConversations(
     { full_name: string | null; lead_number: string | null; programme_label: string | null }
   >();
   if (leadIds.length > 0) {
-    const { data: leads } = await service
-      .from("admission_leads")
-      .select("id, full_name, first_name, last_name, lead_number, programme_label")
-      .eq("institution_id", institutionId)
-      .in("id", leadIds);
-    for (const lead of leads ?? []) {
+    const leadsRes = await selectWithOptionalScope(
+      (cols) =>
+        service
+          .from("admission_leads")
+          .select(cols)
+          .eq("institution_id", institutionId)
+          .in("id", leadIds),
+      "id, full_name, first_name, last_name, lead_number, programme_label",
+    );
+    const visibleLeads = await filterVisibleRows(
+      (leadsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+      scopeCtx,
+      service,
+    );
+    for (const lead of visibleLeads) {
       leadsById.set(lead.id as string, {
         full_name: displayName(lead as never),
         lead_number: (lead.lead_number as string | null) ?? null,
@@ -180,23 +200,42 @@ async function enrichConversations(
 
   const namesById = new Map<string, string>();
   if (counsellorIds.length > 0) {
-    const { data: users } = await service
+    const scopedUsers = await service
       .from("users")
-      .select("id, full_name, first_name, last_name, email")
+      .select("id, full_name, first_name, last_name, email, data_class")
       .eq("institution_id", institutionId)
       .in("id", counsellorIds);
-    for (const user of users ?? []) {
-      namesById.set(user.id as string, displayName(user as never) ?? "Staff");
+    const users =
+      scopedUsers.error && dataClassColumnMissing(scopedUsers.error)
+        ? (
+            await service
+              .from("users")
+              .select("id, full_name, first_name, last_name, email")
+              .eq("institution_id", institutionId)
+              .in("id", counsellorIds)
+          ).data
+        : scopedUsers.data;
+    const hasDataClass = !scopedUsers.error;
+    for (const user of (users ?? []) as Array<Record<string, unknown>>) {
+      const uid = String(user.id);
+      if (hasDataClass && scopeCtx.scopesAvailable) {
+        const targetClass = resolveStoredDataClass(user.data_class as string | null | undefined);
+        if (!isIdentityVisibleToActor(scopeCtx.actorKind, targetClass, uid === ctx.session.user.id)) {
+          continue;
+        }
+      }
+      namesById.set(uid, displayName(user as never) ?? "Staff");
     }
   }
 
+  const visibleLeadIds = [...leadsById.keys()];
   const consentByLead = new Map<string, string>();
-  if (leadIds.length > 0) {
+  if (visibleLeadIds.length > 0) {
     const { data: consents } = await service
       .from("admission_whatsapp_consent")
       .select("lead_id, status")
       .eq("institution_id", institutionId)
-      .in("lead_id", leadIds);
+      .in("lead_id", visibleLeadIds);
     for (const row of consents ?? []) {
       consentByLead.set(row.lead_id as string, row.status as string);
     }

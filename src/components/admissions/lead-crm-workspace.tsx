@@ -20,6 +20,7 @@ import {
   Phone,
   StickyNote,
 } from "lucide-react";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -70,6 +71,7 @@ import {
   admissionsWhatsAppChatUrl,
 } from "@/lib/admissions/phone-links";
 import { leadListJourney } from "@/lib/admissions/lead-list-presentation";
+import { extractLatestReassignmentHint } from "@/lib/admissions/lead-journey-hint";
 import { cn } from "@/lib/utils";
 import type {
   AdmissionLeadSourceAttributionView,
@@ -128,6 +130,8 @@ export type LeadCrmWorkspaceProps = {
   canManageLeads: boolean;
   canManageApplications: boolean;
   canManageLeadOps?: boolean;
+  /** Assign / reassign ownership — Admin + GSA only (not Manager). */
+  canAssignLeads?: boolean;
   /** Deny-by-default student-record email (server still enforces). */
   canSendStudentRecordEmail?: boolean;
   canScheduleStudentRecordEmail?: boolean;
@@ -655,7 +659,7 @@ function ActionModal({
         </>
       }
     >
-      <form id={formId} action={action} className="space-y-3">
+      <form data-issm-confirm="save" id={formId} action={action} className="space-y-3">
         {children}
         {result && !result.ok ? (
           <AdmissionsErrorState title="Could not save" description={result.message} />
@@ -1418,8 +1422,15 @@ function TaskRowActions({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const { ask, report } = useGuardedMutation();
 
-  function run(intent: "complete" | "cancel") {
+  async function run(intent: "complete" | "cancel") {
+    if (pending) return;
+    const accepted = await ask("UPDATE", {
+      title: intent === "complete" ? "Complete this task?" : "Cancel this task?",
+      message: "Are you sure you want to update this information?",
+    });
+    if (!accepted) return;
     const formData = new FormData();
     formData.set("id", taskId);
     formData.set("leadId", leadId);
@@ -1432,9 +1443,11 @@ function TaskRowActions({
           : await cancelCrmTaskAction(formData);
       if (result.ok) {
         setError(null);
+        report({ ok: true, message: intent === "complete" ? "Task completed." : "Task cancelled." });
         router.refresh();
       } else {
         setError(result.message);
+        report({ ok: false, message: result.message });
       }
     });
   }
@@ -1528,6 +1541,7 @@ export function LeadCrmWorkspace({
   canManageLeads,
   canManageApplications,
   canManageLeadOps = false,
+  canAssignLeads = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
   canWriteCustomEmailContent = false,
@@ -1582,7 +1596,7 @@ export function LeadCrmWorkspace({
   const canCreateTask = canManageLeads;
   const canChangeStatus =
     canManageLeads && lead.status !== "CONVERTED" && allowedStatuses.length > 0;
-  const canAssign = canManageLeadOps && lead.status !== "CONVERTED";
+  const canAssign = Boolean(canAssignLeads) && lead.status !== "CONVERTED";
 
   const journey = leadListJourney(lead);
   const primaryAttribution = sourceAttributions.find((row) => row.is_primary);
@@ -1599,6 +1613,10 @@ export function LeadCrmWorkspace({
     hasApplication: Boolean(lead.converted_application_id),
     status: lead.status,
   });
+  const previousCounsellorHint = useMemo(
+    () => extractLatestReassignmentHint(assignmentEvents),
+    [assignmentEvents],
+  );
 
   const openFollowups = useMemo(
     () =>
@@ -2655,6 +2673,8 @@ export function LeadCrmWorkspace({
 
           <LeadAdmissionJourneyPreview
             steps={admissionJourneySteps}
+            previousCounsellorHint={previousCounsellorHint}
+            timeZone={timeZone}
             applicationHref={
               lead.converted_application_id
                 ? `/admissions/applications/${lead.converted_application_id}`

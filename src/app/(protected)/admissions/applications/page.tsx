@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -21,9 +22,13 @@ import {
   listActiveOfferingUniversityOptions,
   listAwardingUniversities,
 } from "@/server/services/admissions/awarding-universities";
+import {
+  getInstitutionAdmissionCycles,
+  getInstitutionAdmissionIntakes,
+  getInstitutionProgrammes,
+} from "@/server/services/admissions/reference-data";
 import { applicationsScopeLabel } from "@/server/services/admissions/business-journey-analytics";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { ApplicationsOperationsAnalyticsViewModel } from "@/components/admissions/applications-ops-analytics-view";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +39,61 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default async function AdmissionsApplicationsPage({
+function ApplicationsWorkspaceSkeleton() {
+  return (
+    <div
+      className="max-w-full min-w-0 space-y-3 overflow-x-hidden"
+      aria-busy="true"
+      aria-label="Loading Applications"
+    >
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="h-6 w-36 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+          <div className="mt-1 h-3.5 w-48 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+        </div>
+        <div className="h-4 w-20 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+      </div>
+
+      <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
+        <div className="h-9 w-full animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+        </div>
+      </div>
+
+      <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]">
+        <div className="flex items-center justify-between pb-3">
+          <div className="h-5 w-28 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+          <div className="h-4 w-20 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+        </div>
+        <div className="space-y-2.5 pt-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              className="flex items-center justify-between rounded-md border border-[var(--issm-line)]/50 p-3"
+            >
+              <div className="space-y-1.5">
+                <div className="h-4 w-40 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+                <div className="h-3 w-56 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
+              </div>
+              <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--issm-surface-muted)]" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function ApplicationsWorkspaceLoader({
   searchParams,
+  ctx,
 }: {
   searchParams: SearchParams;
+  ctx: Awaited<ReturnType<typeof guardAdmissionsStaffRoute>>;
 }) {
-  const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
   const query = admissionsApplicationsListQuerySchema.parse({
@@ -68,35 +122,9 @@ export default async function AdmissionsApplicationsPage({
   };
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let searchedApplicants: Awaited<ReturnType<typeof searchApplicants>>["rows"] = [];
-  let cycles: Array<{
-    id: string;
-    institution_id: string;
-    code: string;
-    name: string;
-    academic_year_label: string;
-    starts_on: string;
-    ends_on: string;
-    status: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED";
-    created_at: string;
-    updated_at: string;
-    created_by: string | null;
-    updated_by: string | null;
-  }> = [];
-  let intakes: Array<{
-    id: string;
-    institution_id: string;
-    admission_cycle_id: string;
-    code: string;
-    name: string;
-    starts_on: string;
-    ends_on: string;
-    status: "DRAFT" | "ACTIVE" | "CLOSED" | "ARCHIVED";
-    created_at: string;
-    updated_at: string;
-    created_by: string | null;
-    updated_by: string | null;
-  }> = [];
-  let programmes: Array<{ id: string; code: string; name: string }> = [];
+  let cycles: Awaited<ReturnType<typeof getInstitutionAdmissionCycles>> = [];
+  let intakes: Awaited<ReturnType<typeof getInstitutionAdmissionIntakes>> = [];
+  let programmes: Awaited<ReturnType<typeof getInstitutionProgrammes>> = [];
   let offeringUniversities: Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>> = [];
   let awardingUniversities: Array<{ id: string; name: string; code: string }> = [];
   let campusLabel = "";
@@ -113,7 +141,6 @@ export default async function AdmissionsApplicationsPage({
 
   if (configured) {
     try {
-      const supabase = await createAuthenticatedServerClient();
       const institutionId = ctx.session.user.institution_id;
       const commandFilters = parseCommandCenterFilters(params);
       const suppressions = commandCenterListSuppressions(commandFilters);
@@ -130,12 +157,6 @@ export default async function AdmissionsApplicationsPage({
       const needsAcademicChrome = Boolean(
         query.cycleId || query.intakeId || query.programmeId,
       );
-      const emptyCycles = Promise.resolve({ data: [] as typeof cycles, error: null });
-      const emptyIntakes = Promise.resolve({ data: [] as typeof intakes, error: null });
-      const emptyProgrammes = Promise.resolve({
-        data: [] as typeof programmes,
-        error: null,
-      });
       const [
         apps,
         cycleRows,
@@ -160,33 +181,14 @@ export default async function AdmissionsApplicationsPage({
             : null,
         ),
         needsAcademicChrome
-          ? supabase
-              .from("admission_cycles")
-              .select(
-                "id, institution_id, code, name, academic_year_label, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
-              )
-              .eq("institution_id", institutionId)
-              .neq("status", "ARCHIVED")
-              .order("starts_on", { ascending: false })
-          : emptyCycles,
+          ? getInstitutionAdmissionCycles(institutionId).catch(() => [])
+          : Promise.resolve([]),
         needsAcademicChrome
-          ? supabase
-              .from("admission_intakes")
-              .select(
-                "id, institution_id, admission_cycle_id, code, name, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
-              )
-              .eq("institution_id", institutionId)
-              .neq("status", "ARCHIVED")
-              .order("starts_on", { ascending: false })
-          : emptyIntakes,
+          ? getInstitutionAdmissionIntakes(institutionId).catch(() => [])
+          : Promise.resolve([]),
         needsAcademicChrome
-          ? supabase
-              .from("programmes")
-              .select("id, code, name")
-              .eq("institution_id", institutionId)
-              .eq("status", "ACTIVE")
-              .order("code")
-          : emptyProgrammes,
+          ? getInstitutionProgrammes(institutionId).catch(() => [])
+          : Promise.resolve([]),
         applicantSearch
           ? searchApplicants({ search: applicantSearch, status: "ACTIVE", page: 1, pageSize: 10 })
           : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 10 }),
@@ -209,9 +211,9 @@ export default async function AdmissionsApplicationsPage({
 
       applications = apps;
       openOfferings = offerings;
-      cycles = (cycleRows.data ?? []) as typeof cycles;
-      intakes = (intakeRows.data ?? []) as typeof intakes;
-      programmes = (programmeRows.data ?? []) as typeof programmes;
+      cycles = cycleRows;
+      intakes = intakeRows;
+      programmes = programmeRows;
       searchedApplicants = applicantRows.rows;
       offeringUniversities = offeringUnivRows;
       awardingUniversities = awardingUnivRows.map((row) => ({
@@ -221,9 +223,6 @@ export default async function AdmissionsApplicationsPage({
       }));
       campusLabel = campus?.name ?? "";
       timeZone = tz;
-      if (needsAcademicChrome && (cycleRows.error || intakeRows.error || programmeRows.error)) {
-        loadError = "Some filter options could not be loaded.";
-      }
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -252,48 +251,62 @@ export default async function AdmissionsApplicationsPage({
   });
 
   return (
+    <AdmissionsApplicationsWorkspace
+      applications={applications.rows}
+      total={applications.total}
+      page={applications.page}
+      pageSize={applications.pageSize}
+      filters={{
+        search: query.search,
+        status: query.status,
+        cycleId: query.cycleId,
+        intakeId: query.intakeId,
+        programmeId: query.programmeId,
+        offeringId: query.offeringId,
+        awardingUniversityId: query.awardingUniversityId,
+        businessRound: query.businessRound,
+        reachedRound: query.reachedRound,
+        roundStatus: query.roundStatus,
+        applicantSearch,
+      }}
+      cycles={cycles}
+      intakes={intakes}
+      programmes={programmes}
+      openOfferings={openOfferings}
+      offeringUniversities={offeringUniversities}
+      awardingUniversities={awardingUniversities}
+      searchedApplicants={searchedApplicants}
+      institutionId={ctx.session.user.institution_id}
+      campusLabel={campusLabel}
+      canManageApplications={ctx.canManageApplications}
+      configured={configured}
+      loadError={loadError}
+      roleLabel={roleLabel}
+      scopeLabel={scopeLabel}
+      analytics={drillJourney}
+      analyticsScope={scope}
+      deferAnalytics={!drillJourney}
+      deferFilterChrome={initialMode !== "new" && !applicantSearch}
+      initialMode={initialMode}
+      timeZone={timeZone}
+    />
+  );
+}
+
+export default async function AdmissionsApplicationsPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  const ctx = await guardAdmissionsStaffRoute();
+
+  return (
     <>
       <ShellPageChrome pageTitle="Applications" />
 
-      <AdmissionsApplicationsWorkspace
-        applications={applications.rows}
-        total={applications.total}
-        page={applications.page}
-        pageSize={applications.pageSize}
-        filters={{
-          search: query.search,
-          status: query.status,
-          cycleId: query.cycleId,
-          intakeId: query.intakeId,
-          programmeId: query.programmeId,
-          offeringId: query.offeringId,
-          awardingUniversityId: query.awardingUniversityId,
-          businessRound: query.businessRound,
-          reachedRound: query.reachedRound,
-          roundStatus: query.roundStatus,
-          applicantSearch,
-        }}
-        cycles={cycles}
-        intakes={intakes}
-        programmes={programmes}
-        openOfferings={openOfferings}
-        offeringUniversities={offeringUniversities}
-        awardingUniversities={awardingUniversities}
-        searchedApplicants={searchedApplicants}
-        institutionId={ctx.session.user.institution_id}
-        campusLabel={campusLabel}
-        canManageApplications={ctx.canManageApplications}
-        configured={configured}
-        loadError={loadError}
-        roleLabel={roleLabel}
-        scopeLabel={scopeLabel}
-        analytics={drillJourney}
-        analyticsScope={scope}
-        deferAnalytics={!drillJourney}
-        deferFilterChrome={initialMode !== "new" && !applicantSearch}
-        initialMode={initialMode}
-        timeZone={timeZone}
-      />
+      <Suspense fallback={<ApplicationsWorkspaceSkeleton />}>
+        <ApplicationsWorkspaceLoader searchParams={searchParams} ctx={ctx} />
+      </Suspense>
     </>
   );
 }

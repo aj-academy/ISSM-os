@@ -91,7 +91,7 @@ export function EnrolmentForm({
   const specializationApplies = specializationAppliesForSemesterSequence(selectedSemester?.sequenceNo);
 
   return (
-    <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+    <form data-issm-confirm="save" action={formAction} className="grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
       <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
         Choose Programme first, then Batch and Semester, then Section. Specialization applies from
@@ -296,7 +296,7 @@ export function AssignmentForm({
   }
 
   return (
-    <form id={formId} action={onSubmit} className="grid gap-3 sm:grid-cols-2">
+    <form data-issm-confirm="save" id={formId} action={onSubmit} className="grid gap-3 sm:grid-cols-2">
       <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
         One faculty can teach multiple subjects in the same class. Select the class first, then tick
         every subject they teach.

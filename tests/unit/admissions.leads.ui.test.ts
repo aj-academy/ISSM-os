@@ -63,6 +63,9 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("formatLeadListSource");
     expect(workspace).toContain("stickyHeader");
     expect(workspace).toContain("No leads match these filters");
+    expect(workspace).toContain("No leads yet");
+    expect(workspace).toContain("Failed loads must never paint as a successful zero-record empty state");
+    expect(workspace).toContain("loadError ? null : leads.length === 0");
     expect(workspace).toContain("min-[1025px]:hidden");
     expect(contactActions).toContain("WhatsApp");
     expect(workspace).not.toMatch(/title="Call"\s*>\s*Call\s*</);
@@ -77,14 +80,36 @@ describe("admissions leads UI contracts", () => {
     expect(assignDialog).toContain("bulkAssignLeadsAction");
     expect(assignDialog).toContain("Assign Lead");
     expect(assignDialog).toContain("Reassign Lead");
+    expect(assignDialog).toContain("assigned_lead_count");
+    expect(assignDialog).toContain("Search team member");
     expect(leadsService).toContain("assertCanSetLeadOwner");
     expect(assignmentService).toContain("bulkAssignLeads");
     expect(listPage).toContain("countLeadQueues");
     expect(listPage).toContain("Promise.allSettled");
     expect(listPage).toContain("queueCountsUnavailable");
+    expect(listPage).toContain("await listLeads(query, drillOpts)");
+    expect(listPage).toContain("await Promise.allSettled([countLeadQueues(drillOpts)])");
+    expect(listPage).toContain("Suspense");
+    expect(listPage).toContain("queueSummarySlot");
+    expect(listPage).toContain("LeadQueueSummaryCardsSkeleton");
+    expect(listPage).not.toMatch(
+      /Promise\.allSettled\(\[\s*listLeads\(query,\s*drillOpts\),\s*countLeadQueues\(drillOpts\),\s*\]\)/,
+    );
     expect(workspace).toContain("queueCountsUnavailable");
     expect(workspace).toContain("Counts unavailable — retry");
+    expect(workspace).toContain("queueSummarySlot");
     expect(leadsService).toContain("Never coerce a failed count query into a genuine zero");
+    expect(leadsService).toContain("Page rows before exact total");
+    expect(leadsService).toContain("Two waves instead of seven concurrent exact counts");
+    expect(leadsService).toContain("isPostgresStatementTimeout");
+    expect(leadsService).toContain("isTransientUpstreamTimeout");
+    expect(leadsService).toContain(
+      "Only SQLSTATE 57014 / explicit statement cancellation — never generic fetch \"timeout\".",
+    );
+    expect(leadsService).toContain(
+      "Leads could not be loaded because the connection timed out. Please retry.",
+    );
+    expect(leadsService).toContain("Successful empty reads must surface as empty-state UI");
   });
 
   it("supports follow-up logging and conversion with applicant reuse", () => {

@@ -3,7 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
-import { useAcademicToast } from "@/components/academic/academic-toast";
+import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { inviteAcademicsStaffAction } from "@/server/actions/academic-mapping";
@@ -50,6 +51,7 @@ function selectClassName() {
 export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSelectOptions }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>(1);
@@ -165,11 +167,18 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
     [email, fullName],
   );
 
-  function submit() {
+  async function submit() {
+    if (pending) return;
     if (!role || !validateAccess()) {
       setStep(2);
       return;
     }
+    const accepted = await ask("SAVE", {
+      title: "Invite this staff member?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     startTransition(async () => {
       setError(null);
       const result = await inviteAcademicsStaffAction({
@@ -185,7 +194,9 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
         })),
       });
       if (!result.ok) {
-        setError(result.message);
+        const message = academicFeedbackMessage(result.message, "Unable to invite this staff member. Please try again.");
+        setError(message);
+        toast.error(message);
         return;
       }
       toast.success(result.message);

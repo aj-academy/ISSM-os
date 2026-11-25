@@ -14,6 +14,8 @@ const formPath = "src/components/admissions/admission-cancellation-form.tsx";
 const panelPath = "src/components/admissions/application-admission-panel.tsx";
 const detailPagePath =
   "src/app/(protected)/admissions/confirmed/[confirmationId]/page.tsx";
+const detailWorkspacePath =
+  "src/components/admissions/admission-confirmation-detail-workspace.tsx";
 
 describe("admissions post-handover cancellation UI", () => {
   it("ships cancellation form with post-handover warning and required fields", () => {
@@ -32,13 +34,13 @@ describe("admissions post-handover cancellation UI", () => {
   it("wires cancellation form into confirmed detail and application panel", () => {
     const panel = read(panelPath);
     const detail = read(detailPagePath);
+    const workspace = read(detailWorkspacePath);
     expect(panel).toContain("AdmissionCancellationForm");
     expect(panel).toContain("cancellationContext");
     expect(detail).toContain("AdmissionCancellationForm");
     expect(detail).toContain("getAdmissionCancellationContext");
-    const detailWorkspace = read(
-      "src/components/admissions/admission-confirmation-detail-workspace.tsx",
-    );
-    expect(detailWorkspace).toMatch(/Cancel admission/i);
+    expect(detail).toContain("AdmissionConfirmationDetailWorkspace");
+    // Premium detail workspace owns the operator-facing cancel CTA.
+    expect(workspace).toMatch(/Cancel admission/i);
   });
 });

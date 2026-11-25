@@ -15,9 +15,10 @@ describe("academics action feedback", () => {
     expect(toast).toContain('aria-live="polite"');
     expect(toast).toContain('aria-live={item.tone === "error" ? "assertive" : "polite"}');
     expect(toast).toContain("Dismiss notification");
-    const shell = read("src/components/layout/dashboard-shell.tsx");
-    expect(shell).toContain("AcademicToastProvider");
-    expect(shell).toContain('module === "ACADEMICS"');
+    const protectedLayout = read("src/app/(protected)/layout.tsx");
+    expect(protectedLayout).toContain("IssmFeedbackProvider");
+    const toastAlias = read("src/components/feedback/issm-toast.tsx");
+    expect(toastAlias).toContain("AcademicToastProvider as IssmToastProvider");
   });
 
   it("closes syllabus modal only after confirmed save success", () => {

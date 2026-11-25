@@ -54,7 +54,7 @@ export function AdmissionsErrorState({
   className,
 }: {
   title?: string;
-  description: string;
+  description?: string | null;
   /** Custom action cluster (overrides onRetry button when provided alone is fine). */
   action?: ReactNode;
   retryLabel?: string;
@@ -70,9 +70,11 @@ export function AdmissionsErrorState({
       role="alert"
     >
       <p className="m-0 font-semibold">{title}</p>
-      <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-danger)]/90">
-        {description}
-      </p>
+      {description && description !== title ? (
+        <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-danger)]/90">
+          {description}
+        </p>
+      ) : null}
       {action || onRetry ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {action}

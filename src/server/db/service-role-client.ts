@@ -5,6 +5,8 @@ import { getServerEnv, isServiceRoleConfigured } from "@/lib/env/server";
 import { assertSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation.server";
 import { AppError } from "@/lib/errors/app-error";
 
+export { isServiceRoleConfigured };
+
 /**
  * Privileged database client. RLS is bypassed by SUPABASE_SECRET_KEY.
  *

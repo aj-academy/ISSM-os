@@ -11,7 +11,11 @@ import {
 } from "@/server/services/admissions/awarding-universities";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  getInstitutionAdmissionCycles,
+  getInstitutionAdmissionIntakes,
+  getInstitutionProgrammes,
+} from "@/server/services/admissions/reference-data";
 import type { AdmissionCycle, AdmissionIntake } from "@/types/admissions";
 
 export type ApplicationsFilterChrome = {
@@ -39,7 +43,6 @@ export async function loadApplicationsFilterChromeAction(): Promise<Applications
   try {
     const ctx = await requireAdmissionsUser();
     const institutionId = ctx.session.user.institution_id;
-    const supabase = await createAuthenticatedServerClient();
     const [
       cycleRows,
       intakeRows,
@@ -50,43 +53,21 @@ export async function loadApplicationsFilterChromeAction(): Promise<Applications
       campus,
       timeZone,
     ] = await Promise.all([
-      supabase
-        .from("admission_cycles")
-        .select(
-          "id, institution_id, code, name, academic_year_label, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
-        )
-        .eq("institution_id", institutionId)
-        .neq("status", "ARCHIVED")
-        .order("starts_on", { ascending: false }),
-      supabase
-        .from("admission_intakes")
-        .select(
-          "id, institution_id, admission_cycle_id, code, name, starts_on, ends_on, status, created_at, updated_at, created_by, updated_by",
-        )
-        .eq("institution_id", institutionId)
-        .neq("status", "ARCHIVED")
-        .order("starts_on", { ascending: false }),
-      supabase
-        .from("programmes")
-        .select("id, code, name")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .order("code"),
+      getInstitutionAdmissionCycles(institutionId),
+      getInstitutionAdmissionIntakes(institutionId),
+      getInstitutionProgrammes(institutionId),
       listOpenOfferingsForApplications(),
       listActiveOfferingUniversityOptions(),
       listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
       getOperationalCampus().catch(() => null),
       getInstitutionTimezone(institutionId).catch(() => null),
     ]);
-    if (cycleRows.error || intakeRows.error || programmeRows.error) {
-      return { ok: false, message: "Application filters could not be loaded." };
-    }
     return {
       ok: true,
       chrome: {
-        cycles: (cycleRows.data ?? []) as AdmissionCycle[],
-        intakes: (intakeRows.data ?? []) as AdmissionIntake[],
-        programmes: (programmeRows.data ?? []) as Array<{ id: string; code: string; name: string }>,
+        cycles: cycleRows,
+        intakes: intakeRows,
+        programmes: programmeRows,
         openOfferings,
         offeringUniversities,
         awardingUniversities: awardingRows.map((row) => ({

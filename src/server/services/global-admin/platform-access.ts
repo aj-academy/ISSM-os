@@ -38,6 +38,11 @@ import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
 } from "@/lib/super-admin/user-categories";
+import { applyInstitutionalUserScope, type DataClass } from "@/lib/identity/data-class";
+import {
+  filterAuditLogsByDataClass,
+  resolveInstitutionalUserScopeOptions,
+} from "@/server/identity/user-scope";
 import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
@@ -177,11 +182,15 @@ export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirect
   const session = await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
+  const userScopeOptions = await resolveUserScopeOptions(supabase, institutionId, session.user.id);
 
-  const { data: users, error: usersError } = await supabase
-    .from("users")
-    .select("id, email, full_name, phone, status, institution_id, created_at")
-    .eq("institution_id", institutionId)
+  const { data: users, error: usersError } = await applyInstitutionalUserScope(
+    supabase
+      .from("users")
+      .select("id, email, full_name, phone, status, institution_id, created_at")
+      .eq("institution_id", institutionId),
+    userScopeOptions,
+  )
     .order("full_name", { ascending: true })
     .limit(limit);
 
@@ -676,6 +685,7 @@ type UsersDirectoryQuery = PromiseLike<{
   eq: (column: string, value: string) => UsersDirectoryQuery;
   in: (column: string, values: string[]) => UsersDirectoryQuery;
   or: (filters: string) => UsersDirectoryQuery;
+  not: (column: string, operator: string, value: string) => UsersDirectoryQuery;
   order: (column: string, options: { ascending: boolean }) => UsersDirectoryQuery;
   range: (
     from: number,
@@ -713,6 +723,14 @@ function readDirectoryRows(data: unknown): DirectorySlimRow[] {
   });
 }
 
+async function resolveUserScopeOptions(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId?: string,
+  actorUserId?: string,
+) {
+  return resolveInstitutionalUserScopeOptions(supabase, institutionId, actorUserId);
+}
+
 function applyDirectoryScope(
   query: UsersDirectoryQuery,
   input: {
@@ -721,9 +739,17 @@ function applyDirectoryScope(
     searchOr: string | null;
     ids?: readonly string[];
     clauses: readonly DirectoryRelationClause[];
+    storedDataClass: boolean;
+    columnPresent?: boolean;
+    actorDataClass?: DataClass | null;
   },
 ): UsersDirectoryQuery {
   let next = query.eq("institution_id", input.institutionId);
+  next = applyInstitutionalUserScope(next, {
+    storedDataClass: input.storedDataClass,
+    columnPresent: input.columnPresent,
+    actorDataClass: input.actorDataClass,
+  });
   if (input.ids) next = next.in("id", [...input.ids]);
   if (input.status && input.status !== "ALL") next = next.eq("status", input.status);
   if (input.searchOr) next = next.or(input.searchOr);
@@ -760,9 +786,14 @@ async function loadDirectoryWindow(
     pageSize: number;
     ids?: readonly string[];
     clauses?: readonly DirectoryRelationClause[];
+    scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
+    actorUserId?: string;
   },
 ) {
   const clauses = input.clauses ?? [];
+  const { storedDataClass, columnPresent, actorDataClass } =
+    input.scopeOptions ??
+    (await resolveUserScopeOptions(supabase, input.institutionId, input.actorUserId));
   const bounds = operationalPageBounds(input.page, input.pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
   const run = (from: number, to: number, withCount: boolean) => {
     const order = usersDirectoryOrderColumns(input.sort);
@@ -780,6 +811,9 @@ async function loadDirectoryWindow(
       searchOr: input.searchOr,
       ids: input.ids,
       clauses,
+      storedDataClass,
+      columnPresent,
+      actorDataClass,
     })
       .order(order.column, { ascending: order.ascending })
       .order("id", { ascending: true })
@@ -850,15 +884,21 @@ async function countDirectoryClauses(
     status: string;
     searchOr: string | null;
     clauses: readonly DirectoryRelationClause[];
+    scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
   },
 ): Promise<number> {
   const prepared = prepareDirectoryClauses(input.clauses);
   if (!prepared) return 0;
+  const { storedDataClass, columnPresent, actorDataClass } =
+    input.scopeOptions ?? (await resolveUserScopeOptions(supabase, input.institutionId));
   const { count, error } = await applyDirectoryScope(openDirectoryQuery(supabase, prepared, "count"), {
     institutionId: input.institutionId,
     status: input.status,
     searchOr: input.searchOr,
     clauses: prepared,
+    storedDataClass,
+    columnPresent,
+    actorDataClass,
   });
   if (error) {
     logger.error("Failed to count filtered platform users", { code: error.code });
@@ -878,6 +918,7 @@ async function sumDirectoryFilterCount(
     status: string;
     searchOr: string | null;
     queries: readonly SignedDirectoryQuery[];
+    scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
   },
 ): Promise<{ total: number; byKey: Map<string, number> }> {
   const known: Array<{ clauses: DirectoryRelationClause[]; count: number }> = [];
@@ -901,7 +942,11 @@ async function sumDirectoryFilterCount(
         (item) => item.count === 0 && item.clauses.length > 0 && clausesCover(query.clauses, item.clauses),
       );
       if (coveredByEmpty) return 0;
-      return countDirectoryClauses(supabase, { ...input, clauses: query.clauses });
+      return countDirectoryClauses(supabase, {
+        ...input,
+        clauses: query.clauses,
+        scopeOptions: input.scopeOptions,
+      });
     });
     wave.forEach((query, waveIndex) => {
       const key = clauseSetKey(query.clauses);
@@ -924,10 +969,13 @@ async function fetchDirectoryPrefix(
     sort: IssmDataTableSortState;
     clauses: readonly DirectoryRelationClause[];
     limit: number;
+    scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
   },
 ): Promise<DirectorySlimRow[]> {
   const prepared = prepareDirectoryClauses(input.clauses);
   if (!prepared || input.limit <= 0) return [];
+  const { storedDataClass, columnPresent, actorDataClass } =
+    input.scopeOptions ?? (await resolveUserScopeOptions(supabase, input.institutionId));
   const rows: DirectorySlimRow[] = [];
   let from = 0;
   while (rows.length < input.limit) {
@@ -941,6 +989,9 @@ async function fetchDirectoryPrefix(
       status: input.status,
       searchOr: input.searchOr,
       clauses: prepared,
+      storedDataClass,
+      columnPresent,
+      actorDataClass,
     })
       .order(order.column, { ascending: order.ascending })
       .order("id", { ascending: true })
@@ -1034,6 +1085,7 @@ async function pageRelationshipDirectory(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   input: {
     institutionId: string;
+    actorUserId?: string;
     campusId: string | null;
     campusFilter: string | undefined;
     status: string;
@@ -1075,6 +1127,12 @@ async function pageRelationshipDirectory(
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const scopeOptions = await resolveUserScopeOptions(
+    supabase,
+    input.institutionId,
+    input.actorUserId,
+  );
+
   if (plan.branches.length === 1) {
     const window = await loadDirectoryWindow(supabase, {
       institutionId: input.institutionId,
@@ -1084,6 +1142,7 @@ async function pageRelationshipDirectory(
       page: input.requestedPage,
       pageSize: input.pageSize,
       clauses: plan.branches[0] ?? [],
+      scopeOptions,
     });
     return toDirectoryPage(window, await enrichDirectoryUsers(input.institutionId, window.rows));
   }
@@ -1093,6 +1152,7 @@ async function pageRelationshipDirectory(
     status: input.status,
     searchOr: input.searchOr,
     queries: plan.counts,
+    scopeOptions,
   });
   if (counted.total < 0) {
     logger.error("Users directory filter count was negative");
@@ -1111,6 +1171,7 @@ async function pageRelationshipDirectory(
       sort: input.sort,
       clauses,
       limit: meta.to,
+      scopeOptions,
     }),
   );
   const ordered = mergeOrderedDirectoryRows(
@@ -1170,6 +1231,7 @@ export async function listOperationalPlatformUsers(input?: {
   if (category === "all") {
     return pageRelationshipDirectory(supabase, {
       institutionId,
+      actorUserId: session.user.id,
       campusId,
       campusFilter,
       status,
@@ -1289,11 +1351,13 @@ export async function listOperationalPlatformUsers(input?: {
       page: requestedPage,
       pageSize,
       ids: candidateIds ? [...candidateIds] : undefined,
+      actorUserId: session.user.id,
     });
     return toDirectoryPage(window, await enrichDirectoryUsers(institutionId, window.rows));
   }
 
   const ids = [...candidateIds];
+  const userScopeOptions = await resolveUserScopeOptions(supabase, institutionId, session.user.id);
   const matched: Array<{
     id: string;
     email: string;
@@ -1305,11 +1369,14 @@ export async function listOperationalPlatformUsers(input?: {
   }> = [];
   for (let index = 0; index < ids.length; index += DIRECTORY_IN_CHUNK) {
     const chunk = ids.slice(index, index + DIRECTORY_IN_CHUNK);
-    let query = supabase
-      .from("users")
-      .select(DIRECTORY_USER_SELECT)
-      .eq("institution_id", institutionId)
-      .in("id", chunk);
+    let query = applyInstitutionalUserScope(
+      supabase
+        .from("users")
+        .select(DIRECTORY_USER_SELECT)
+        .eq("institution_id", institutionId)
+        .in("id", chunk),
+      userScopeOptions,
+    );
     if (status && status !== "ALL") query = query.eq("status", status);
     if (searchOr) query = query.or(searchOr);
     const { data, error } = await query;
@@ -1368,9 +1435,9 @@ export async function getPlatformUserDetail(userId: string): Promise<PlatformUse
     admissionsRoles: module === "ADMISSIONS" ? row.admissions_roles : [],
   }));
 
-  const { data: auditRows } = await supabase
+  const { data: rawAuditRows } = await supabase
     .from("audit_logs")
-    .select("id, created_at, action, entity_type, metadata, before_json, after_json")
+    .select("id, created_at, action, entity_type, entity_id, actor_user_id, metadata, before_json, after_json")
     .eq("institution_id", session.user.institution_id)
     .eq("entity_id", userId)
     .in("action", [
@@ -1387,7 +1454,13 @@ export async function getPlatformUserDetail(userId: string): Promise<PlatformUse
     .order("created_at", { ascending: false })
     .limit(5);
 
-  const recentAccessActivity = (auditRows ?? []).map((item) => ({
+  const auditRows = await filterAuditLogsByDataClass(
+    supabase,
+    rawAuditRows ?? [],
+    session.user.id,
+  );
+
+  const recentAccessActivity = auditRows.map((item) => ({
     id: item.id,
     at: item.created_at,
     action: item.action,

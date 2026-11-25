@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
@@ -46,18 +47,21 @@ export function AdmissionsLeadAssignmentSetupPanel({
       updateAssignmentSettingsAction(formData),
     null,
   );
+  useActionResultToast(settingsResult);
 
   const [ruleResult, ruleAction, rulePending] = useActionState(
     async (_prev: AdmissionsLeadAssignmentActionResult | null, formData: FormData) =>
       upsertProgrammeAssignmentRuleAction(formData),
     null,
   );
+  useActionResultToast(ruleResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsLeadAssignmentActionResult | null, formData: FormData) =>
       deactivateProgrammeAssignmentRuleAction(formData),
     null,
   );
+  useActionResultToast(statusResult);
 
   return (
     <AdmissionsSectionCard
@@ -66,7 +70,7 @@ export function AdmissionsLeadAssignmentSetupPanel({
     >
       <div className="space-y-5">
         {canManageLeadOps ? (
-          <form action={settingsAction} className="flex flex-wrap items-end gap-3">
+          <form data-issm-confirm="save" action={settingsAction} className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <label htmlFor="mode" className="text-xs font-semibold uppercase">
                 Assignment mode
@@ -171,7 +175,7 @@ export function AdmissionsLeadAssignmentSetupPanel({
                     </td>
                     {canManageLeadOps ? (
                       <td className="px-2 py-3">
-                        <form action={statusAction}>
+                        <form data-issm-confirm="delete" action={statusAction}>
                           <input type="hidden" name="id" value={rule.id} />
                           <input
                             type="hidden"
@@ -197,7 +201,7 @@ export function AdmissionsLeadAssignmentSetupPanel({
         </div>
 
         {canManageLeadOps ? (
-          <form action={ruleAction} className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-4">
+          <form data-issm-confirm="save" action={ruleAction} className="grid gap-3 rounded border border-[var(--issm-border)] p-3 md:grid-cols-4">
             <div className="space-y-1">
               <label htmlFor="programmeId" className="text-xs font-semibold uppercase">
                 Programme

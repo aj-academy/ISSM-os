@@ -12,10 +12,10 @@
  * branch, the application-wide auth email reliability branch (PR #334), the
  * WhatsApp Cloud API QA Preview branch, navigation/filter performance (PR #339),
  * the Phase 4 performance integration rehearsal, the session network-logout
- * hotfix Preview branch, and the staff daily mood check-in QA Preview branch
- * while VERCEL_ENV is preview.
- * All other branches remain ignored so we do not broadly re-enable every
- * feature preview.
+ * hotfix, and the counsellor lead isolation branch (PR #342) while VERCEL_ENV
+ * is preview. Staff mood check-in ships via main (feature branch Preview stays
+ * ignored). All other branches remain ignored so we do not broadly re-enable
+ * every feature preview.
  *
  * Option A activation still requires an owner-approved Vercel dashboard
  * change: Production Branch → `release/production-hold` (see
@@ -99,6 +99,11 @@ const leadDeskPerfPreview =
   vercelEnv === "preview" &&
   ref === "perf/lead-desk-performance-optimization";
 
+/** Temporary: Student Management enhancement QA Preview only — do not broaden. */
+const studentManagementPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/student-management-full-enhancement";
+
 /**
  * Temporary: ISSM Notifications V1 QA Preview only.
  * Exact ref match — no wildcards. Production remains main/hold only.
@@ -121,6 +126,7 @@ process.exit(
     rbacCorrectionsPreview ||
     duplicateDetectionQaPreview ||
     leadDeskPerfPreview ||
+    studentManagementPreview ||
     notificationsV1Preview
     ? 1
     : 0,

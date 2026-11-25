@@ -1,4 +1,5 @@
 "use client";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -50,12 +51,14 @@ export function AdmissionsLeadSourcesSetupPanel({
     },
     null,
   );
+  useActionResultToast(createResult);
 
   const [statusResult, statusAction, statusPending] = useActionState(
     async (_prev: AdmissionsLeadSourcesActionResult | null, formData: FormData) =>
       setLeadSourceActiveAction(formData),
     null,
   );
+  useActionResultToast(statusResult);
 
   return (
     <AdmissionsSectionCard
@@ -143,7 +146,7 @@ export function AdmissionsLeadSourcesSetupPanel({
                         >
                           Edit
                         </Button>
-                        <form action={statusAction}>
+                        <form data-issm-confirm="delete" action={statusAction}>
                           <input type="hidden" name="id" value={source.id} />
                           <input
                             type="hidden"
@@ -193,7 +196,7 @@ export function AdmissionsLeadSourcesSetupPanel({
           </>
         }
       >
-        <form id="lead-source-form" action={createAction} className="space-y-3">
+        <form data-issm-confirm="save" id="lead-source-form" action={createAction} className="space-y-3">
           <input type="hidden" name="institutionId" value={institutionId} />
           {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
           <AdmissionsField id="name" label="Source name" required>

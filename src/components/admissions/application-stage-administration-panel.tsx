@@ -33,12 +33,15 @@ export function ApplicationStageAdministrationPanel({
   currentStageLabel,
   evidence,
   history,
+  embedded = false,
 }: {
   applicationId: string;
   institutionId: string;
   currentStageLabel: string;
   evidence: StageExceptionEvidence;
   history: StageExceptionEvent[];
+  /** Skip section-card chrome when hosted in a modal/drawer. */
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -77,11 +80,8 @@ export function ApplicationStageAdministrationPanel({
     });
   };
 
-  return (
-    <AdmissionsSectionCard
-      title="Manage Admission Stage"
-      description="Record a permitted exception. This does not create scores, interview evaluations, payments, offer acceptance, confirmation, or enrolment."
-    >
+  const body = (
+    <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2 text-sm">
           <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
@@ -106,7 +106,7 @@ export function ApplicationStageAdministrationPanel({
           )}
         </div>
 
-        <form action={onSubmit} className="space-y-2">
+        <form data-issm-confirm="save" action={onSubmit} className="space-y-2">
           <label htmlFor="stage-exception-target" className="text-xs font-semibold uppercase">
             Target destination
           </label>
@@ -193,6 +193,27 @@ export function ApplicationStageAdministrationPanel({
           </ol>
         )}
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="space-y-2" data-stage-admin-embedded="true">
+        <p className="m-0 text-xs text-[var(--issm-muted)]">
+          Record a permitted exception. This does not create scores, interview evaluations,
+          payments, offer acceptance, confirmation, or enrolment.
+        </p>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <AdmissionsSectionCard
+      title="Manage Admission Stage"
+      description="Record a permitted exception. This does not create scores, interview evaluations, payments, offer acceptance, confirmation, or enrolment."
+    >
+      {body}
     </AdmissionsSectionCard>
   );
 }

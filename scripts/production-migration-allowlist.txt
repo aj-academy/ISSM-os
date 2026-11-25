@@ -33,3 +33,26 @@
 # Staff daily mood check-in (PR #353) — additive RLS table + 30d retention purge:
 20261116120000_staff_daily_mood_checkin.sql
 20261116130000_staff_mood_checkin_retention_30d.sql
+# Admissions Leads SELECT RLS InitPlan optimization (PR #358) — Production-compatible 2-InitPlan:
+20261118180000_prod_admissions_leads_select_rls_initplan.sql
+# Counsellor lead assignment scope + fail-closed visibility + staff assignee picker (PR #342):
+20261113130000_admissions_counsellor_lead_assignment_scope.sql
+20261113140000_admissions_lead_visibility_fail_closed.sql
+20261114150000_admissions_staff_assignee_directory_lead_ops.sql
+# PR #359 Data Isolation, Faculty Self-Profile & Student Login Links (Gates P2 & P4):
+20261116180000_data_class_and_faculty_self_profile.sql
+20261116190000_data_class_same_scope_rls.sql
+20261116191000_student_login_link_proposals.sql
+20261116200000_faculty_personal_fields.sql
+20261116210000_data_scopes.sql
+20261116211000_student_login_link_grant_status.sql
+20261116212000_student_link_release.sql
+20261118120000_identity_profile_owner_data_class_visibility.sql
+20261119100000_isolation_pre_m8_rls_and_attendance_lock.sql
+20261116220000_operational_scope_guard.sql
+20261119110000_isolation_post_m8_rpc_and_storage_scope.sql
+# PR #361 Collegedunia partner lead intake — Production apply-one allowlist:
+20261120140000_admissions_collegedunia_lead_source_seed.sql
+20261120141000_admissions_programme_mappings_service_role_select.sql
+20261120142000_admissions_lead_source_attributions_service_role_grants.sql
+

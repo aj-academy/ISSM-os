@@ -23,10 +23,13 @@ describe("admissions lead activity tracking", () => {
 
   it("records assignment_events + CRM events from assignLead (manual/self-claim)", () => {
     expect(leadsService).toContain('.from("admission_lead_assignment_events")');
-    expect(leadsService).toContain('eventType');
+    expect(leadsService).toContain("eventType");
     expect(leadsService).toContain("LEAD_REASSIGNED");
-    expect(leadsService).toContain("Self-claim.");
-    expect(leadsService).toContain("Manual assignment.");
+    // First assignment may omit operator reason; system defaults persist authorship.
+    expect(leadsService).toContain("System: self-claim.");
+    expect(leadsService).toContain("System: manual first assignment.");
+    // Reassignment requires an operator-authored reason (no silent fallback).
+    expect(leadsService).toContain("A reason is required to reassign this lead.");
   });
 
   it("logs channel opens via CRM events without marking CONTACTED / SENT", () => {

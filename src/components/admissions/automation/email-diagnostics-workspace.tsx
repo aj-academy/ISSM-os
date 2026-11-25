@@ -2,6 +2,7 @@
 
 import { useActionState, useId, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsSectionCard,
@@ -223,6 +224,9 @@ export function EmailDiagnosticsWorkspace({
     },
     null,
   );
+  useActionResultToast(result, {
+    partial: Boolean(result?.ok && result.duplicate),
+  });
 
   const sendEnabled =
     canManage &&
@@ -432,7 +436,7 @@ export function EmailDiagnosticsWorkspace({
             </Button>
           </div>
         ) : (
-          <form action={action} className="space-y-3">
+          <form data-issm-confirm="save" action={action} className="space-y-3">
             <input type="hidden" name="operationKey" value={operationKey} />
             <div>
               <label

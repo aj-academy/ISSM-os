@@ -6,6 +6,7 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,6 +44,7 @@ export function SubjectSyllabusModal({
   onSaved?: () => void;
 }) {
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -85,8 +87,15 @@ export function SubjectSyllabusModal({
     };
   }, [subjectId]);
 
-  function save() {
+  async function save() {
+    if (pending) return;
     setError(null);
+    const accepted = await ask("SAVE", {
+      title: "Save this syllabus?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     const formData = new FormData();
     formData.set("subjectId", subjectId);
     formData.set("overview", overview);

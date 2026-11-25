@@ -93,20 +93,39 @@ function ResultCard({ entry, eyebrow }: { entry: AssessmentResultEntry; eyebrow:
 
 export function ApplicationAssessmentResultsSummary({
   summary,
+  onViewDetails,
+  assignCounsellorHref,
 }: {
   summary: AssessmentResultsSummary;
+  /** Prefer contextual drawer when provided; falls back to assessment tab link. */
+  onViewDetails?: () => void;
+  /**
+   * Existing lead profile route for authorised counsellor assignment.
+   * Never auto-assigns; staff must complete assignment in the lead workspace.
+   */
+  assignCounsellorHref?: string | null;
 }) {
   if (!summary.visible || !summary.met) return null;
   return (
     <AdmissionsSectionCard
       title="Assessment results"
       actions={
-        <Link
-          href="?tab=assessment"
-          className="text-xs font-semibold text-[var(--issm-navy)] underline"
-        >
-          Open assessment
-        </Link>
+        onViewDetails ? (
+          <button
+            type="button"
+            onClick={onViewDetails}
+            className="text-xs font-semibold text-[var(--issm-navy)] underline"
+          >
+            View details
+          </button>
+        ) : (
+          <Link
+            href="?tab=assessment"
+            className="text-xs font-semibold text-[var(--issm-navy)] underline"
+          >
+            View details
+          </Link>
+        )
       }
     >
       {summary.r1Waiver ? (
@@ -122,8 +141,14 @@ export function ApplicationAssessmentResultsSummary({
         className="grid grid-cols-1 gap-2 md:grid-cols-2"
         data-assessment-results-summary
         data-layout="stacked-mobile"
+        data-met-official-ready={summary.metOfficialReady ? "true" : "false"}
       >
-        <ResultCard entry={summary.met} eyebrow="Online MET" />
+        <div className="space-y-2">
+          <ResultCard entry={summary.met} eyebrow="Online MET · latest" />
+          {summary.metBest ? (
+            <ResultCard entry={summary.metBest} eyebrow="Online MET · best official" />
+          ) : null}
+        </div>
         <div className="space-y-2" data-programme-count={summary.programmes.length}>
           {summary.programmes.length === 0 ? (
             <article className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-3 py-2.5">
@@ -141,6 +166,23 @@ export function ApplicationAssessmentResultsSummary({
           )}
         </div>
       </div>
+      {summary.metOfficialReady && assignCounsellorHref ? (
+        <div
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] px-3 py-2"
+          data-assign-counsellor-cta="true"
+        >
+          <p className="m-0 text-xs text-[var(--issm-muted)]">
+            Official MET marks are ready. Assign a counsellor only when authorised — this never
+            auto-assigns.
+          </p>
+          <Link
+            href={assignCounsellorHref}
+            className="text-xs font-semibold text-[var(--issm-navy)] underline"
+          >
+            Assign counsellor
+          </Link>
+        </div>
+      ) : null}
     </AdmissionsSectionCard>
   );
 }

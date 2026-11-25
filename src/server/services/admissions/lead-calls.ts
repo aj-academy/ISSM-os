@@ -22,6 +22,7 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { recordCrmEvent } from "@/server/services/admissions/crm-events";
+import { assertCanAccessAssignedLead } from "@/server/services/admissions/lead-access";
 import {
   type AdmissionCallsListResult,
   type AdmissionLeadCall,
@@ -49,6 +50,23 @@ function parseOrThrow<T>(
     });
   }
   return parsed.data;
+}
+
+async function assertCanMutateLead(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  ctx: AdmissionsAccessContext,
+  leadId: string,
+) {
+  const { data: lead, error } = await supabase
+    .from("admission_leads")
+    .select("assigned_to_user_id")
+    .eq("id", leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
 }
 
 function mapWriteError(error: { message?: string; code?: string } | null, conflictMessage: string) {
@@ -125,12 +143,14 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
 
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
-    .select("id, status")
+    .select("id, status, assigned_to_user_id")
     .eq("id", data.leadId)
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
 
   const calledAt = data.calledAt ? new Date(data.calledAt).toISOString() : new Date().toISOString();
   const successfulContact = data.outcome === "CONNECTED";
@@ -211,6 +231,7 @@ export async function listCallsForLead(input: unknown) {
   const ctx = await requireAdmissionsUser();
   const { leadId } = parseOrThrow(admissionLeadCallsListForLeadSchema, input);
   const supabase = await createAuthenticatedServerClient();
+  await assertCanMutateLead(supabase, ctx, leadId);
   const { data, error } = await supabase
     .from("admission_lead_calls")
     .select("*, users!admission_lead_calls_staff_user_id_fkey ( full_name )")

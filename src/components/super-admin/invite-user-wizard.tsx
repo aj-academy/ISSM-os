@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import type { CampusOption } from "@/lib/campus/view-context";
@@ -37,6 +38,7 @@ export function InviteUserWizard({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const { ask, report } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -79,8 +81,14 @@ export function InviteUserWizard({
     onClose();
   }
 
-  function submit() {
-    if (!canSubmit || !module || !campusResolution.ok) return;
+  async function submit() {
+    if (pending || !canSubmit || !module || !campusResolution.ok) return;
+    const accepted = await ask("SAVE", {
+      title: "Invite this module admin?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     setError(null);
     setSubmitted(true);
     startTransition(async () => {
@@ -94,8 +102,13 @@ export function InviteUserWizard({
       if (!result.ok) {
         setSubmitted(false);
         setError(result.message);
+        report({ ok: false, message: result.message }, { error: "Unable to send this invite. Please try again." });
         return;
       }
+      report(
+        { ok: true, message: result.data.message },
+        { partial: result.data.partial, success: "Invite sent." },
+      );
       setSuccess({
         message: result.data.message,
         nextSteps: result.data.nextSteps,

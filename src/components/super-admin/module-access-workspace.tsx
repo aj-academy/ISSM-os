@@ -3,6 +3,9 @@
 import { useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
+import { useAcademicToast } from "@/components/academic/academic-toast";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { planMutationToast } from "@/lib/feedback/mutation-toast";
 import { AcademicPagination } from "@/components/academic/academic-pagination";
 import { Button } from "@/components/ui/button";
 import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
@@ -34,6 +37,8 @@ export function SuperAdminModuleAccessWorkspace({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const toast = useAcademicToast();
+  const { confirm } = useIssmConfirm();
   const [userId, setUserId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
@@ -66,15 +71,26 @@ export function SuperAdminModuleAccessWorkspace({
     router.refresh();
   }
 
-  function grant(module: OsModule) {
+  function publishResult(result: { ok: boolean; message?: string | null } | null) {
+    const notice = planMutationToast(result, { success: "Changes saved successfully." });
+    toast[notice.tone](notice.message);
+    if (!result?.ok) setError(result?.message ?? notice.message);
+    return Boolean(result?.ok);
+  }
+
+  async function grant(module: OsModule) {
     if (!selected) return;
+    const accepted = await confirm({ action: "UPDATE" });
+    if (!accepted) return;
     startTransition(async () => {
       setError(null);
-      const result = await grantModuleAccessAction({ userId: selected.id, module });
-      if (!result.ok) {
-        setError(result.message);
-        return;
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await grantModuleAccessAction({ userId: selected.id, module });
+      } catch {
+        result = null;
       }
+      if (!publishResult(result)) return;
       refresh();
     });
   }
@@ -83,12 +99,14 @@ export function SuperAdminModuleAccessWorkspace({
     if (!selected) return;
     startTransition(async () => {
       setError(null);
-      const result = await revokeModuleAccessAction({ userId: selected.id, module });
-      setConfirmRevoke(null);
-      if (!result.ok) {
-        setError(result.message);
-        return;
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await revokeModuleAccessAction({ userId: selected.id, module });
+      } catch {
+        result = null;
       }
+      setConfirmRevoke(null);
+      if (!publishResult(result)) return;
       refresh();
     });
   }

@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
-import { useAcademicToast } from "@/components/academic/academic-toast";
+import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,6 +17,7 @@ type Candidate = { id: string; full_name: string; email: string };
 export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candidate[] }) {
   const router = useRouter();
   const toast = useAcademicToast();
+  const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"existing" | "invite">("invite");
@@ -35,7 +37,22 @@ export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candida
     setMode("invite");
   }
 
-  function submit() {
+  async function submit() {
+    if (pending) return;
+    if (mode === "existing" && !userId) {
+      setError("Select a person.");
+      return;
+    }
+    if (mode !== "existing" && (fullName.trim().length < 2 || !email.trim().includes("@"))) {
+      setError("Enter a name and email address.");
+      return;
+    }
+    const accepted = await ask("SAVE", {
+      title: "Add Faculty Coordinator?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     startTransition(async () => {
       setError(null);
       const result =
@@ -47,7 +64,9 @@ export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candida
               phone: phone || null,
             });
       if (!result.ok) {
-        setError(result.message);
+        const message = academicFeedbackMessage(result.message, "Unable to add Faculty Coordinator. Please try again.");
+        setError(message);
+        toast.error(message);
         return;
       }
       toast.success("Faculty Coordinator added successfully.");

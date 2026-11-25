@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
+import {
+  LeadQueueSummaryCards,
+  LeadQueueSummaryCardsSkeleton,
+} from "@/components/admissions/lead-queue-cards";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -40,6 +45,10 @@ import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
+import {
+  listAssignmentEvents,
+  listRecentAssignmentHistory,
+} from "@/server/services/admissions/lead-assignment";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import {
   listLeadSourceAttributionExtrasForLeads,
@@ -64,10 +73,11 @@ function toLoadFailureMessage(error: unknown, fallback: string) {
 async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<LeadWorkspaceDeskData | null> {
   try {
     const lead = await getLead(leadId);
-    const [followups, calls, crmEvents] = await Promise.all([
+    const [followups, calls, crmEvents, assignmentEvents] = await Promise.all([
       listLeadFollowups(leadId),
       listCallsForLead({ leadId }),
       listCrmEvents(leadId),
+      listAssignmentEvents(leadId).catch(() => []),
     ]);
     let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
     if (canManageLeadOps) {
@@ -129,6 +139,7 @@ async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<
       followups,
       calls,
       crmEvents,
+      assignmentEvents,
       communicationJobs,
       applicationStages,
       applicationNumber,
@@ -170,6 +181,12 @@ export default async function AdmissionsLeadsPage({
     followUpFrom: first(params.followUpFrom),
     followUpTo: first(params.followUpTo),
   });
+  if (!ctx.canManageLeadOps) {
+    const queue = (query.queue ?? "").trim();
+    if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED" || queue === "HISTORY") {
+      query.queue = "MY";
+    }
+  }
   const draftMobile = (first(params.draftMobile) ?? "").trim();
   const draftEmail = (first(params.draftEmail) ?? "").trim();
   const createMode = first(params.create) === "1";
@@ -182,12 +199,14 @@ export default async function AdmissionsLeadsPage({
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let restrictedDuplicateCount = 0;
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
-  let queueCounts: LeadQueueCounts = {
+  const queueCounts: LeadQueueCounts = {
     ALL: 0,
     MY: 0,
     UNASSIGNED: 0,
+    ASSIGNED: 0,
     NEEDS_FOLLOW_UP: 0,
     OVERDUE: 0,
     QUALIFIED: 0,
@@ -198,6 +217,14 @@ export default async function AdmissionsLeadsPage({
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
   let timeZone: string | null = null;
+  let assignmentHistory: Awaited<ReturnType<typeof listRecentAssignmentHistory>> = [];
+  let drillOpts: {
+    leadIds: string[];
+    suppressSource?: boolean;
+    suppressStatus?: boolean;
+    suppressProgramme?: boolean;
+    suppressCreated?: boolean;
+  } | null = null;
 
   if (configured) {
     try {
@@ -214,7 +241,7 @@ export default async function AdmissionsLeadsPage({
       const drill = isCommandCenterFilterEmpty(commandFilters)
         ? null
         : await commandCenterDrillDownForParams(params);
-      const drillOpts = drill
+      drillOpts = drill
         ? {
             leadIds: drill.leadIds,
             suppressSource: suppressions.leadSource,
@@ -224,29 +251,14 @@ export default async function AdmissionsLeadsPage({
           }
         : null;
 
-      // Core list + KPIs settle independently so a counts failure cannot wipe rows,
-      // and a failed counts query is never coerced into genuine zeros.
-      const [listOutcome, countsOutcome] = await Promise.allSettled([
-        listLeads(query, drillOpts),
-        countLeadQueues(drillOpts),
-      ]);
-
-      if (listOutcome.status === "fulfilled") {
-        leads = listOutcome.value;
-      } else {
-        loadError = toLoadFailureMessage(listOutcome.reason, "Leads could not be loaded.");
-        queueCountsUnavailable = true;
-      }
-
-      if (countsOutcome.status === "fulfilled") {
-        queueCounts = countsOutcome.value;
-      } else {
-        // Keep the list when only KPIs fail — never paint failed counts as real zeros.
-        queueCountsUnavailable = true;
-      }
-
+      // List rows first without blocking on secondary queue counts.
+      // Primary list rows stream to the browser immediately, while queue counts
+      // resolve independently inside a Suspense boundary without competing for
+      // initial connection slots.
       const supabase = await createAuthenticatedServerClient();
-      const secondaryResults = await Promise.allSettled([
+      // Secondary loads settle independently so a staff/source failure cannot wipe the list
+      // or coerce failed KPI counts into genuine zeros (main Production hardening).
+      const secondaryPromise = Promise.allSettled([
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
         supabase
@@ -257,10 +269,32 @@ export default async function AdmissionsLeadsPage({
           .order("code"),
         draftMobile || draftEmail
           ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-          : Promise.resolve({ leads: [], applicants: [] }),
+          : Promise.resolve({ leads: [], applicants: [], restrictedDuplicateCount: 0 }),
         deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
         listLeadSources({ activeOnly: true }),
       ]);
+
+      const leadsPromise = (async () => {
+        try {
+          return { ok: true as const, data: await listLeads(query, drillOpts) };
+        } catch (error) {
+          return { ok: false as const, error };
+        }
+      })();
+
+      const [leadsOutcome, secondaryResults] = await Promise.all([
+        leadsPromise,
+        secondaryPromise,
+      ]);
+
+      if (leadsOutcome.ok) {
+        leads = leadsOutcome.data;
+      } else {
+        // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
+        leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+        loadError = toLoadFailureMessage(leadsOutcome.error, "Leads could not be loaded.");
+        queueCountsUnavailable = true;
+      }
 
       const [staffResult, offeringsResult, programmeResult, duplicatesResult, deskResult, sourcesResult] =
         secondaryResults;
@@ -291,6 +325,7 @@ export default async function AdmissionsLeadsPage({
       if (duplicatesResult.status === "fulfilled") {
         duplicateLeads = duplicatesResult.value.leads;
         duplicateApplicants = duplicatesResult.value.applicants;
+        restrictedDuplicateCount = duplicatesResult.value.restrictedDuplicateCount ?? 0;
       }
 
       if (deskResult.status === "fulfilled") {
@@ -304,10 +339,14 @@ export default async function AdmissionsLeadsPage({
         activeSources = sourcesResult.value;
       }
 
-      if (listOutcome.status === "fulfilled" && leads.rows.length > 0) {
+      if (!loadError && leads.rows.length > 0) {
         sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
           leads.rows.map((row: { id: string }) => row.id),
         ).catch(() => ({}));
+      }
+
+      if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
+        assignmentHistory = await listRecentAssignmentHistory(100).catch(() => []);
       }
     } catch (error) {
       loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
@@ -361,14 +400,28 @@ export default async function AdmissionsLeadsPage({
         }}
         queueCounts={queueCounts}
         queueCountsUnavailable={queueCountsUnavailable}
+        queueSummarySlot={
+          <Suspense
+            fallback={<LeadQueueSummaryCardsSkeleton activeQueue={query.queue} />}
+          >
+            <LeadQueueSummaryCardsStreamed
+              drillOpts={drillOpts}
+              activeQueue={query.queue}
+              searchParams={params}
+            />
+          </Suspense>
+        }
         staffOptions={staffOptions}
         programmes={programmes}
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
         duplicateLeads={duplicateLeads}
         duplicateApplicants={duplicateApplicants}
+        restrictedDuplicateCount={restrictedDuplicateCount}
         institutionId={ctx.session.user.institution_id}
+        currentUserId={ctx.session.user.id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
+        canAssignLeads={ctx.canAssignLeads}
         activeSources={activeSources}
         sourceExtrasByLeadId={sourceExtrasByLeadId}
         configured={configured}
@@ -385,8 +438,56 @@ export default async function AdmissionsLeadsPage({
         canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
         institutionSenderLabel={institutionSenderLabel}
         whatsAppProviderConfigured={false}
+        assignmentHistory={assignmentHistory}
       />
     
     </>
+  );
+}
+
+async function LeadQueueSummaryCardsStreamed({
+  drillOpts,
+  activeQueue,
+  searchParams,
+}: {
+  drillOpts: {
+    leadIds: string[];
+    suppressSource?: boolean;
+    suppressStatus?: boolean;
+    suppressProgramme?: boolean;
+    suppressCreated?: boolean;
+  } | null;
+  activeQueue?: string;
+  searchParams: Record<string, string | string[] | undefined>;
+}) {
+  let queueCounts: LeadQueueCounts = {
+    ALL: 0,
+    MY: 0,
+    UNASSIGNED: 0,
+    ASSIGNED: 0,
+    NEEDS_FOLLOW_UP: 0,
+    OVERDUE: 0,
+    QUALIFIED: 0,
+    CONVERTED: 0,
+  };
+  let queueCountsUnavailable = false;
+
+  // Counts settle independently so a KPI failure cannot wipe rows or
+  // coerce into genuine zeros.
+  const [countsOutcome] = await Promise.allSettled([countLeadQueues(drillOpts)]);
+  if (countsOutcome.status === "fulfilled") {
+    queueCounts = countsOutcome.value;
+  } else {
+    // Keep the list when only KPIs fail — never paint failed counts as real zeros.
+    queueCountsUnavailable = true;
+  }
+
+  return (
+    <LeadQueueSummaryCards
+      queueCounts={queueCounts}
+      queueCountsUnavailable={queueCountsUnavailable}
+      activeQueue={activeQueue}
+      searchParams={searchParams}
+    />
   );
 }

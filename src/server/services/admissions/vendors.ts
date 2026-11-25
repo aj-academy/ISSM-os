@@ -10,6 +10,16 @@ import { canonicalIntakeMobile } from "@/lib/admissions/lead-intake-helpers";
 import { nextAdmissionVendorCode } from "@/lib/admissions/vendor-code";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  assertRowVisibleToActor,
+  filterVisibleRows,
+  isScopeColumnMissing,
+  isScopeVisibleToActor,
+  loadActorScopeContext,
+  resolveActorWriteScopeId,
+  selectWithOptionalScope,
+  visibleIdsForTable,
+} from "@/server/identity/service-scope";
 import type {
   AdmissionVendor,
   VendorDirectoryRow,
@@ -55,21 +65,29 @@ async function selectAdmissionVendors(
   service: ReturnType<typeof createServiceRoleClient>,
   institutionId: string,
 ) {
-  const full = await service
-    .from("admission_vendors")
-    .select(VENDOR_SELECT)
-    .eq("institution_id", institutionId)
-    .order("created_at", { ascending: false });
+  const full = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_vendors")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .order("created_at", { ascending: false }),
+    VENDOR_SELECT,
+  );
   if (!full.error) return full;
 
   if (!isMissingColumnError(full.error)) return full;
 
   warnVendorSchemaLagFallback("listAdmissionVendors.select", full.error.code);
-  return service
-    .from("admission_vendors")
-    .select(VENDOR_SELECT_LEGACY)
-    .eq("institution_id", institutionId)
-    .order("created_at", { ascending: false });
+  return selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_vendors")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .order("created_at", { ascending: false }),
+    VENDOR_SELECT_LEGACY,
+  );
 }
 
 async function selectVendorMemberships(
@@ -77,23 +95,31 @@ async function selectVendorMemberships(
   institutionId: string,
   vendorIds: string[],
 ) {
-  const full = await service
-    .from("admission_vendor_memberships")
-    .select(MEMBERSHIP_SELECT)
-    .eq("institution_id", institutionId)
-    .in("vendor_id", vendorIds)
-    .order("created_at", { ascending: false });
+  const full = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_vendor_memberships")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .in("vendor_id", vendorIds)
+        .order("created_at", { ascending: false }),
+    MEMBERSHIP_SELECT,
+  );
   if (!full.error) return full;
 
   if (!isMissingColumnError(full.error)) return full;
 
   warnVendorSchemaLagFallback("listAdmissionVendorDirectory.membershipSelect", full.error.code);
-  return service
-    .from("admission_vendor_memberships")
-    .select(MEMBERSHIP_SELECT_LEGACY)
-    .eq("institution_id", institutionId)
-    .in("vendor_id", vendorIds)
-    .order("created_at", { ascending: false });
+  return selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_vendor_memberships")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .in("vendor_id", vendorIds)
+        .order("created_at", { ascending: false }),
+    MEMBERSHIP_SELECT_LEGACY,
+  );
 }
 
 const vendorCodeSchema = z
@@ -237,37 +263,57 @@ async function requireVendorAdmin() {
 export async function listAdmissionVendors() {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const { data, error } = await selectAdmissionVendors(
     service,
     ctx.session.user.institution_id,
   );
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendors.");
-  return (data ?? [])
-    .map((row) => mapVendor(row as Record<string, unknown>))
+  const visible = await filterVisibleRows(
+    (data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
+  return visible
+    .map((row) => mapVendor(row))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function getAdmissionVendor(vendorId: string) {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
-  let { data, error } = await service
-    .from("admission_vendors")
-    .select(VENDOR_SELECT)
-    .eq("id", vendorId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendors", vendorId, { service });
+  let { data, error } = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_vendors")
+        .select(cols)
+        .eq("id", vendorId)
+        .eq("institution_id", ctx.session.user.institution_id)
+        .maybeSingle(),
+    VENDOR_SELECT,
+  );
   if (error && isMissingColumnError(error)) {
     warnVendorSchemaLagFallback("getAdmissionVendor.select", error.code);
-    ({ data, error } = await service
-      .from("admission_vendors")
-      .select(VENDOR_SELECT_LEGACY)
-      .eq("id", vendorId)
-      .eq("institution_id", ctx.session.user.institution_id)
-      .maybeSingle());
+    ({ data, error } = await selectWithOptionalScope(
+      (cols) =>
+        service
+          .from("admission_vendors")
+          .select(cols)
+          .eq("id", vendorId)
+          .eq("institution_id", ctx.session.user.institution_id)
+          .maybeSingle(),
+      VENDOR_SELECT_LEGACY,
+    ));
   }
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendor.");
   if (!data) throw new AppError("NOT_FOUND", "Vendor not found.");
-  return mapVendor(data as Record<string, unknown>);
+  const record = data as unknown as Record<string, unknown> & { scope_id?: string | null };
+  if (!isScopeVisibleToActor(scopeCtx, record.scope_id)) {
+    throw new AppError("NOT_FOUND", "Vendor not found.");
+  }
+  return mapVendor(record);
 }
 
 export async function listAdmissionVendorDirectory(
@@ -275,6 +321,7 @@ export async function listAdmissionVendorDirectory(
 ): Promise<{ rows: VendorDirectoryRow[]; total: number; page: number; pageSize: number }> {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const institutionId = ctx.session.user.institution_id;
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(50, Math.max(10, filters.pageSize ?? 20));
@@ -283,7 +330,12 @@ export async function listAdmissionVendorDirectory(
   const { data: vendors, error } = await selectAdmissionVendors(service, institutionId);
   if (error) throw new AppError("INTERNAL_ERROR", "Unable to load vendors.");
 
-  const vendorRows = (vendors ?? []).map((row) => mapVendor(row as Record<string, unknown>));
+  const visibleVendors = await filterVisibleRows(
+    (vendors ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
+  const vendorRows = visibleVendors.map((row) => mapVendor(row));
   const vendorIds = vendorRows.map((v) => v.id);
 
   const membershipsByVendor = new Map<
@@ -308,7 +360,13 @@ export async function listAdmissionVendorDirectory(
       throw new AppError("INTERNAL_ERROR", "Unable to load vendor portal logins.");
     }
 
-    for (const m of memberships ?? []) {
+    const visibleMemberships = await filterVisibleRows(
+      (memberships ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+      scopeCtx,
+      service,
+    );
+
+    for (const m of visibleMemberships) {
       const vendorId = String(m.vendor_id);
       if (membershipsByVendor.has(vendorId)) continue;
       membershipsByVendor.set(vendorId, {
@@ -471,6 +529,8 @@ export async function upsertAdmissionVendor(input: unknown) {
   }
 
   if (parsed.data.id) {
+    const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+    await assertRowVisibleToActor(scopeCtx, "admission_vendors", parsed.data.id, { service });
     const { data: before } = await service
       .from("admission_vendors")
       .select("*")
@@ -534,6 +594,7 @@ export async function upsertAdmissionVendor(input: unknown) {
       ? parsed.data.code.toUpperCase()
       : await allocateAdmissionVendorCode(service, institutionId);
 
+  const writeScopeId = await resolveActorWriteScopeId(ctx.session.user.id, institutionId, service);
   let { data, error } = await service
     .from("admission_vendors")
     .insert({
@@ -542,9 +603,24 @@ export async function upsertAdmissionVendor(input: unknown) {
       ...patchExtended,
       status: parsed.data.status ?? "ACTIVE",
       created_by: ctx.session.user.id,
+      ...(writeScopeId ? { scope_id: writeScopeId } : {}),
     })
     .select("id")
     .maybeSingle();
+
+  if (error && writeScopeId && isScopeColumnMissing(error)) {
+    ({ data, error } = await service
+      .from("admission_vendors")
+      .insert({
+        institution_id: institutionId,
+        code,
+        ...patchExtended,
+        status: parsed.data.status ?? "ACTIVE",
+        created_by: ctx.session.user.id,
+      })
+      .select("id")
+      .maybeSingle());
+  }
 
   if (error && isMissingColumnError(error)) {
     warnVendorSchemaLagFallback("upsertAdmissionVendor.insert", error.code);
@@ -556,6 +632,7 @@ export async function upsertAdmissionVendor(input: unknown) {
         ...patchLegacy,
         status: parsed.data.status ?? "ACTIVE",
         created_by: ctx.session.user.id,
+        ...(writeScopeId ? { scope_id: writeScopeId } : {}),
       })
       .select("id")
       .maybeSingle());
@@ -589,6 +666,8 @@ export async function setAdmissionVendorStatus(vendorId: string, status: VendorM
   const ctx = await requireVendorAdmin();
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_vendors", vendorId, { service });
   const { data: before } = await service
     .from("admission_vendors")
     .select("*")
@@ -649,20 +728,35 @@ export async function getAdmissionVendorVolume(vendorId: string) {
 export async function getAdmissionVendorVolumesBatch(vendorIds: string[]) {
   const ctx = await requireVendorAdmin();
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   const institutionId = ctx.session.user.institution_id;
   const empty = () => ({ total: 0, duplicates: 0, confirmed: 0 });
   const out: Record<string, { total: number; duplicates: number; confirmed: number }> = {};
   for (const id of vendorIds) out[id] = empty();
   if (vendorIds.length === 0) return out;
 
-  const { data: events } = await service
-    .from("admission_integration_intake_events")
-    .select("vendor_id, result, lead_id, existing_lead_id")
-    .eq("institution_id", institutionId)
-    .in("vendor_id", vendorIds);
+  const visibleVendorIds = [
+    ...(await visibleIdsForTable(scopeCtx, "admission_vendors", vendorIds, { service })),
+  ];
+  if (visibleVendorIds.length === 0) return out;
+
+  const eventsRes = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_integration_intake_events")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .in("vendor_id", visibleVendorIds),
+    "vendor_id, result, lead_id, existing_lead_id",
+  );
+  const events = await filterVisibleRows(
+    (eventsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
 
   const leadToVendor = new Map<string, string>();
-  for (const event of events ?? []) {
+  for (const event of events) {
     const vendorId = String(event.vendor_id);
     if (!out[vendorId]) out[vendorId] = empty();
     out[vendorId].total += 1;
@@ -675,14 +769,23 @@ export async function getAdmissionVendorVolumesBatch(vendorIds: string[]) {
   const leadIds = [...leadToVendor.keys()];
   if (leadIds.length === 0) return out;
 
-  const { data: leads } = await service
-    .from("admission_leads")
-    .select("id, converted_application_id")
-    .eq("institution_id", institutionId)
-    .in("id", leadIds);
+  const leadsRes = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_leads")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .in("id", leadIds),
+    "id, converted_application_id",
+  );
+  const leads = await filterVisibleRows(
+    (leadsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
 
   const appToVendor = new Map<string, string>();
-  for (const lead of leads ?? []) {
+  for (const lead of leads) {
     const appId = lead.converted_application_id as string | null;
     const vendorId = leadToVendor.get(String(lead.id));
     if (appId && vendorId) appToVendor.set(String(appId), vendorId);
@@ -691,14 +794,23 @@ export async function getAdmissionVendorVolumesBatch(vendorIds: string[]) {
   const appIds = [...appToVendor.keys()];
   if (appIds.length === 0) return out;
 
-  const { data: confirmations } = await service
-    .from("admission_confirmations")
-    .select("application_id, status")
-    .eq("institution_id", institutionId)
-    .eq("status", "CONFIRMED")
-    .in("application_id", appIds);
+  const confRes = await selectWithOptionalScope(
+    (cols) =>
+      service
+        .from("admission_confirmations")
+        .select(cols)
+        .eq("institution_id", institutionId)
+        .eq("status", "CONFIRMED")
+        .in("application_id", appIds),
+    "application_id, status",
+  );
+  const confirmations = await filterVisibleRows(
+    (confRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
 
-  for (const row of confirmations ?? []) {
+  for (const row of confirmations) {
     const vendorId = appToVendor.get(String(row.application_id));
     if (!vendorId || !out[vendorId]) continue;
     out[vendorId].confirmed += 1;

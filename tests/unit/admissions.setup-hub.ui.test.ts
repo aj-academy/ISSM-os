@@ -44,7 +44,7 @@ describe("admissions setup hub UI", () => {
     expect(workspace).toContain("embedded");
     expect(workspace).toContain("AdmissionsModal");
     expect(workspace).toContain("SetupStatusMoreMenu");
-    expect(workspace).toContain("window.confirm");
+    expect(workspace).toContain("useIssmConfirm");
     expect(workspace).not.toMatch(/\bDelete\b/);
     expect(workspace).toContain("Canonical programme");
     expect(workspace).toContain("Seat capacity");

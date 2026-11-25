@@ -70,12 +70,56 @@ export function mapPayload(post, externalSubmissionId = "", config = {}) {
     source_system: "issm.in/applicationprocess.php",
   };
   if (feeHint) payload.application_fee_hint = feeHint;
-  if (post.payment_status) payload.payment_status = String(post.payment_status).trim();
-  if (post.amount_paid != null && post.amount_paid !== "") {
-    payload.amount_paid = String(post.amount_paid).trim();
+
+  const rawPaymentStatus = String(post.payment_status ?? "").trim();
+  const rawCamspayCode = String(post.camspay_status_code ?? post.resc ?? "").trim();
+  const verifiedStatuses = ["captured", "paid", "verified", "success"];
+
+  if ("payment_verified" in post) {
+    const pv = post.payment_verified;
+    if (pv === false || pv === 0 || pv === "0" || pv === "false" || pv === "no") {
+      return { error: "PAYMENT_NOT_VERIFIED" };
+    }
   }
-  if (post.camspay_status_code) {
-    payload.camspay_status_code = String(post.camspay_status_code).trim();
+  if (rawCamspayCode !== "" && rawCamspayCode.toUpperCase() !== "RC111") {
+    return { error: "PAYMENT_NOT_VERIFIED" };
+  }
+  if (rawPaymentStatus !== "" && !verifiedStatuses.includes(rawPaymentStatus.toLowerCase())) {
+    return { error: "PAYMENT_NOT_VERIFIED" };
+  }
+  const isPaymentVerified =
+    rawCamspayCode.toUpperCase() === "RC111" ||
+    (rawPaymentStatus !== "" && verifiedStatuses.includes(rawPaymentStatus.toLowerCase()));
+
+  if (config.require_verified_payment && !isPaymentVerified) {
+    return { error: "PAYMENT_NOT_VERIFIED" };
+  }
+
+  if (rawPaymentStatus) payload.payment_status = rawPaymentStatus;
+  if (post.amount_paid != null && post.amount_paid !== "") {
+    const amtStr = String(post.amount_paid).trim();
+    if (isPaymentVerified && (!Number.isFinite(Number(amtStr)) || Number(amtStr) <= 0)) {
+      return { error: "INVALID_PAYMENT_AMOUNT" };
+    }
+    payload.amount_paid = amtStr;
+  }
+  if (rawCamspayCode) {
+    payload.camspay_status_code = rawCamspayCode;
+  }
+  if (post.camspay_ref || post.camspayrefno) {
+    payload.camspay_ref = String(post.camspay_ref ?? post.camspayrefno).trim();
+  }
+  if (post.payment_reference) {
+    payload.payment_reference = String(post.payment_reference).trim();
+  }
+  if (post.bank_ref_no || post.banktrxnrefno) {
+    payload.bank_ref_no = String(post.bank_ref_no ?? post.banktrxnrefno).trim();
+  }
+  if (post.payment_type || post.trxnpt) {
+    payload.payment_type = String(post.payment_type ?? post.trxnpt).trim();
+  }
+  if (post.transaction_date || post.reqdt) {
+    payload.transaction_date = String(post.transaction_date ?? post.reqdt).trim();
   }
 
   if (university && programmeMap[university]) payload.programme_code = programmeMap[university];
@@ -201,6 +245,122 @@ export function createMockBridge(config, transport) {
   }
 
   return { forward, processOutbox, outbox, postToApi };
+}
+
+export function validateApplicationRef(ref) {
+  const trimmed = String(ref ?? "").trim();
+  if (!trimmed) return "EMPTY_APPLICATION_REF";
+  if (/[<>\[\]{}]/.test(trimmed)) return "INVALID_APPLICATION_REF";
+  if (/^(placeholder|undefined|null)$/i.test(trimmed)) return "INVALID_APPLICATION_REF";
+  if (/^(target|replace|your|confirm|sample|example)[_-]/i.test(trimmed)) return "INVALID_APPLICATION_REF";
+  if (!/^[a-zA-Z0-9_\-\.]{4,128}$/.test(trimmed)) return "INVALID_APPLICATION_REF";
+  return null;
+}
+
+export function maskPayload(payload) {
+  const masked = { ...payload };
+  if (masked.first_name) masked.first_name = String(masked.first_name).slice(0, 1) + "***";
+  if (masked.firstname) masked.firstname = String(masked.firstname).slice(0, 1) + "***";
+  if (masked.last_name) masked.last_name = String(masked.last_name).slice(0, 1) + "***";
+  if (masked.admlstname) masked.admlstname = String(masked.admlstname).slice(0, 1) + "***";
+  if (masked.email) {
+    const parts = String(masked.email).split("@");
+    const u = parts[0] || "";
+    const d = parts[1] || "";
+    masked.email = u.slice(0, Math.min(2, u.length)) + "***@" + d;
+    masked.Admemail = masked.email;
+  }
+  if (masked.mobile) {
+    const m = String(masked.mobile);
+    masked.mobile = "******" + m.slice(-4);
+    masked.admMblNumber = masked.mobile;
+  }
+  if (masked.address) {
+    masked.address = "*** MASKED ADDRESS ***";
+    masked.Admaddress = masked.address;
+  }
+  if (masked.camspay_ref) {
+    const r = String(masked.camspay_ref);
+    masked.camspay_ref = r.slice(0, Math.min(3, r.length)) + "***" + r.slice(-3);
+  }
+  if (masked.bank_ref_no) {
+    const r = String(masked.bank_ref_no);
+    masked.bank_ref_no = r.slice(0, Math.min(3, r.length)) + "***" + r.slice(-3);
+  }
+  if (masked.payment_reference) {
+    const r = String(masked.payment_reference);
+    masked.payment_reference = r.slice(0, Math.min(3, r.length)) + "***" + r.slice(-3);
+  }
+  return masked;
+}
+
+export function normalizeHistoricalRow(row, applicationRef) {
+  let first = String(row.firstname ?? row.first_name ?? "").trim();
+  let last = String(row.admlstname ?? row.last_name ?? "").trim();
+  if (!first) {
+    const rawName = String(row.name ?? row.full_name ?? row.custname ?? "").trim();
+    if (rawName) {
+      const parts = rawName.split(/\s+/).filter(Boolean);
+      first = parts.shift() || "";
+      last = parts.join(" ");
+    }
+  }
+  if (!last) last = "-";
+
+  const mobile = String(
+    row.admMblNumber ?? row.mobile ?? row.phone ?? row.mobile_number ?? row.Mobile_no ?? row.ud1 ?? "",
+  );
+  const email = String(
+    row.Admemail ?? row.email ?? row.custid ?? row.Mail_id ?? row.mail ?? "",
+  );
+  const preferredUniversity = String(
+    row.preferred_university ?? row.location2 ?? row.ud6 ?? row.programme_applied ?? "",
+  );
+  const preferredLocation = String(
+    row.preferred_exam_center ?? row.location ?? row.ud5 ?? row.Preferred_location ?? "",
+  );
+  const degree = String(row.degree ?? row.ud2 ?? "");
+  const university = String(row.university ?? row.col_Univ ?? row.college ?? row.ud3 ?? "");
+  const address = String(row.address ?? row.Admaddress ?? row.ud4 ?? "");
+  const gender = String(row.gender ?? row.ud7 ?? "");
+
+  const amountPaid = String(row.amount_paid ?? row.amount ?? "999.00");
+  const camspayStatus = String(row.camspay_status ?? row.msg ?? "captured");
+  const camspayCode = String(row.camspay_status_code ?? row.resc ?? "").trim().toUpperCase();
+  const camspayRef = String(row.camspay_ref ?? row.camspayrefno ?? "");
+  const bankRef = String(row.bank_ref_no ?? row.banktrxnrefno ?? "");
+  const paymentType = String(row.payment_type ?? row.trxnpt ?? "");
+  const txDate = String(row.applied_date ?? row.created_at ?? row.reqdt ?? new Date().toISOString());
+
+  return {
+    firstname: first,
+    first_name: first,
+    admlstname: last,
+    last_name: last,
+    Admemail: email,
+    email,
+    admMblNumber: mobile,
+    mobile,
+    degree,
+    col_Univ: university,
+    college: university,
+    Admaddress: address,
+    address,
+    location: preferredLocation,
+    preferred_exam_center: preferredLocation,
+    location2: preferredUniversity,
+    preferred_university: preferredUniversity,
+    gender,
+    payment_status: "captured",
+    amount_paid: amountPaid,
+    camspay_status: camspayStatus,
+    camspay_status_code: camspayCode,
+    camspay_ref: camspayRef,
+    bank_ref_no: bankRef,
+    payment_type: paymentType,
+    transaction_date: txDate,
+    application_ref: applicationRef,
+  };
 }
 
 export function sampleValidPost(overrides = {}) {

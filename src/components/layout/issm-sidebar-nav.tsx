@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { flushSync } from "react-dom";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
@@ -69,7 +68,6 @@ export function IssmSidebarNav({
   }, [links]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [pendingNav, setPendingNav] = useState<{ href: string; routeKey: string } | null>(null);
 
   useEffect(() => {
     if (!accordionGroups || !hasGroups) return;
@@ -137,26 +135,15 @@ export function IssmSidebarNav({
       );
     }
     const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
-    const routeKey = link.key;
-    const pending =
-      !active &&
-      pendingNav != null &&
-      (pendingNav.routeKey === routeKey || pendingNav.href === href);
     return (
       <Link
         key={`${link.key}-${link.href}`}
         href={href}
         prefetch={false}
-        className={cn("issm-nav-btn", (active || pending) && "issm-nav-btn-active")}
+        className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
-        aria-busy={pending || undefined}
         title={collapsed ? link.label : undefined}
-        onClick={() => {
-          flushSync(() => {
-            setPendingNav({ href, routeKey });
-          });
-          onNavigate?.();
-        }}
+        onClick={() => onNavigate?.()}
       >
         <span className="issm-nav-ico" aria-hidden>
           {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}

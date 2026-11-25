@@ -596,3 +596,39 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
 
   return { ok: true, message: "Password updated. You can sign in." };
 }
+
+export type ActiveAuthUserProbe =
+  | { status: "authenticated"; userId: string }
+  | { status: "unauthenticated"; userId: null }
+  | { status: "transient" };
+
+/**
+ * Lightweight probe used by open protected tabs on focus/visibility to detect
+ * when another tab in the same browser signed in as a different user or signed out.
+ * Transient auth/network failures never trigger false reloads or sign-outs.
+ */
+export async function getCurrentAuthUserIdAction(): Promise<ActiveAuthUserProbe> {
+  if (!isPublicSupabaseConfigured()) {
+    return { status: "transient" };
+  }
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
+    if (error) {
+      const status = classifySessionProbeError(error);
+      if (status === "unauthenticated" || status === "expired" || status === "revoked") {
+        return { status: "unauthenticated", userId: null };
+      }
+      return { status: "transient" };
+    }
+    if (!user) {
+      return { status: "unauthenticated", userId: null };
+    }
+    return { status: "authenticated", userId: user.id };
+  } catch {
+    return { status: "transient" };
+  }
+}

@@ -99,6 +99,81 @@ export type DuplicateInboxListQuery = {
   importBatchId?: string;
 };
 
+export function maskDuplicateMobile(mobile: string | null | undefined): string | null {
+  const digits = String(mobile ?? "").replace(/\D+/g, "");
+  if (!digits) return null;
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 3)}****${digits.slice(-2)}`;
+}
+
+export function maskDuplicateEmail(email: string | null | undefined): string | null {
+  const trimmed = String(email ?? "").trim();
+  const at = trimmed.indexOf("@");
+  if (at <= 0) return trimmed || null;
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at);
+  const visible = local.slice(0, 1);
+  return `${visible}***${domain}`;
+}
+
+export function isDuplicateIdentityMismatch(input: {
+  incomingFirstName?: string | null;
+  incomingLastName?: string | null;
+  existingFirstName?: string | null;
+  existingLastName?: string | null;
+  existingDisplayName?: string | null;
+  incomingMobile?: string | null;
+  existingMobile?: string | null;
+  incomingEmail?: string | null;
+  existingEmail?: string | null;
+  matchReason?: string | null;
+}): boolean {
+  if (input.matchReason === "AMBIGUOUS_MOBILE_EMAIL_CONFLICT") {
+    return true;
+  }
+  // Check email-only match with different mobile number (e.g. enquiry 661 scenario)
+  if (input.incomingEmail && input.existingEmail) {
+    const incMail = String(input.incomingEmail).trim().toLowerCase();
+    const exMail = String(input.existingEmail).trim().toLowerCase();
+    if (incMail && exMail && incMail === exMail) {
+      if (input.incomingMobile && input.existingMobile) {
+        const canon = (m: string) => m.replace(/\D+/g, "").slice(-10);
+        const incMob = canon(String(input.incomingMobile));
+        const exMob = canon(String(input.existingMobile));
+        if (incMob && exMob && incMob !== exMob) {
+          return true;
+        }
+      }
+    }
+  }
+
+  const norm = (value: string | null | undefined) =>
+    String(value ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/^-\s*|\s*-$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const incFirst = norm(input.incomingFirstName);
+  const incLast = norm(input.incomingLastName === "-" ? "" : input.incomingLastName);
+  const incFull = norm([incFirst, incLast].filter(Boolean).join(" "));
+  if (!incFull) return false;
+
+  const exFirst = norm(input.existingFirstName);
+  const exLast = norm(input.existingLastName === "-" ? "" : input.existingLastName);
+  const exFull =
+    norm([exFirst, exLast].filter(Boolean).join(" ")) ||
+    norm(input.existingDisplayName);
+  if (!exFull) return false;
+
+  if (incFull === exFull) return false;
+  if (incFirst && exFirst && incFirst === exFirst && (!incLast || !exLast)) {
+    return false;
+  }
+  return true;
+}
+
 export type DuplicateInboxListItem = {
   id: string;
   status: DuplicateInboxStatus;
@@ -108,17 +183,24 @@ export type DuplicateInboxListItem = {
   incoming_last_name: string | null;
   incoming_mobile: string | null;
   incoming_email: string | null;
+  incoming_mobile_masked?: string | null;
+  incoming_email_masked?: string | null;
   source_code: string | null;
   vendor_label: string | null;
   import_batch_id: string | null;
   intake_event_id: string | null;
+  external_submission_id?: string | null;
+  receipt_code?: string | null;
   existing_lead_id: string | null;
   received_at: string;
   existing_lead_number: string | null;
   existing_lead_name: string | null;
+  existing_mobile_masked?: string | null;
+  existing_email_masked?: string | null;
   existing_primary_source: string | null;
   existing_owner_name: string | null;
   existing_status: string | null;
+  identity_mismatch?: boolean;
 };
 
 export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
@@ -162,6 +244,10 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
   if (error) throw new AppError("INTERNAL_ERROR");
 
   const leadIds = [...new Set((data ?? []).map((row) => row.existing_lead_id).filter(Boolean))] as string[];
+  const intakeEventIds = [
+    ...new Set((data ?? []).map((row) => row.intake_event_id).filter(Boolean)),
+  ] as string[];
+
   const leadMap = new Map<
     string,
     {
@@ -169,6 +255,8 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       first_name: string;
       middle_name: string | null;
       last_name: string;
+      mobile: string | null;
+      email: string | null;
       source: string;
       status: string;
       assigned_to_name: string | null;
@@ -179,11 +267,12 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
     const { data: leads, error: leadError } = await supabase
       .from("admission_leads")
       .select(
-        "id, lead_number, first_name, middle_name, last_name, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+        "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
       )
       .eq("institution_id", ctx.session.user.institution_id)
       .is("deleted_at", null)
-      .in("id", leadIds);    if (leadError) throw new AppError("INTERNAL_ERROR");
+      .in("id", leadIds);
+    if (leadError) throw new AppError("INTERNAL_ERROR");
     for (const lead of leads ?? []) {
       const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
       leadMap.set(lead.id as string, {
@@ -191,15 +280,86 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
         first_name: lead.first_name as string,
         middle_name: (lead.middle_name as string | null) ?? null,
         last_name: lead.last_name as string,
+        mobile: (lead.mobile as string | null) ?? null,
+        email: (lead.email as string | null) ?? null,
         source: lead.source as string,
         status: lead.status as string,
         assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
+      });
+    }
+
+    const missingLeadIds = leadIds.filter((id) => !leadMap.has(id));
+    if (missingLeadIds.length > 0) {
+      const service = createServiceRoleClient();
+      const { data: fallbackLeads } = await service
+        .from("admission_leads")
+        .select(
+          "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+        )
+        .eq("institution_id", ctx.session.user.institution_id)
+        .is("deleted_at", null)
+        .in("id", missingLeadIds);
+      for (const lead of fallbackLeads ?? []) {
+        const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
+        leadMap.set(lead.id as string, {
+          lead_number: lead.lead_number as string,
+          first_name: lead.first_name as string,
+          middle_name: (lead.middle_name as string | null) ?? null,
+          last_name: lead.last_name as string,
+          mobile: (lead.mobile as string | null) ?? null,
+          email: (lead.email as string | null) ?? null,
+          source: lead.source as string,
+          status: lead.status as string,
+          assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
+        });
+      }
+    }
+  }
+
+  const eventMap = new Map<
+    string,
+    { external_lead_id: string | null; receipt_code: string | null }
+  >();
+  if (intakeEventIds.length > 0) {
+    const service = createServiceRoleClient();
+    const { data: events } = await service
+      .from("admission_integration_intake_events")
+      .select("id, external_lead_id, receipt_code")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .in("id", intakeEventIds);
+    for (const ev of events ?? []) {
+      eventMap.set(ev.id as string, {
+        external_lead_id: (ev.external_lead_id as string | null) ?? null,
+        receipt_code: (ev.receipt_code as string | null) ?? null,
       });
     }
   }
 
   const rows: DuplicateInboxListItem[] = (data ?? []).map((row) => {
     const lead = row.existing_lead_id ? leadMap.get(row.existing_lead_id as string) : null;
+    const ev = row.intake_event_id ? eventMap.get(row.intake_event_id as string) : null;
+    const existingDisplayName = lead
+      ? admissionLeadDisplayName({
+          first_name: lead.first_name,
+          middle_name: lead.middle_name,
+          last_name: lead.last_name,
+        })
+      : null;
+    const incomingMobile = (row.incoming_mobile as string | null) ?? null;
+    const incomingEmail = (row.incoming_email as string | null) ?? null;
+    const identityMismatch = isDuplicateIdentityMismatch({
+      incomingFirstName: (row.incoming_first_name as string | null) ?? null,
+      incomingLastName: (row.incoming_last_name as string | null) ?? null,
+      existingFirstName: lead?.first_name ?? null,
+      existingLastName: lead?.last_name ?? null,
+      existingDisplayName,
+      incomingMobile,
+      existingMobile: lead?.mobile ?? null,
+      incomingEmail,
+      existingEmail: lead?.email ?? null,
+      matchReason: (row.match_reason as string | null) ?? null,
+    });
+
     return {
       id: row.id as string,
       status: row.status as DuplicateInboxStatus,
@@ -207,25 +367,26 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       match_reason: (row.match_reason as string | null) ?? null,
       incoming_first_name: (row.incoming_first_name as string | null) ?? null,
       incoming_last_name: (row.incoming_last_name as string | null) ?? null,
-      incoming_mobile: (row.incoming_mobile as string | null) ?? null,
-      incoming_email: (row.incoming_email as string | null) ?? null,
+      incoming_mobile: incomingMobile,
+      incoming_email: incomingEmail,
+      incoming_mobile_masked: maskDuplicateMobile(incomingMobile),
+      incoming_email_masked: maskDuplicateEmail(incomingEmail),
       source_code: (row.source_code as string | null) ?? null,
       vendor_label: (row.vendor_label as string | null) ?? null,
       import_batch_id: (row.import_batch_id as string | null) ?? null,
       intake_event_id: (row.intake_event_id as string | null) ?? null,
+      external_submission_id: ev?.external_lead_id ?? null,
+      receipt_code: ev?.receipt_code ?? null,
       existing_lead_id: (row.existing_lead_id as string | null) ?? null,
       received_at: row.received_at as string,
       existing_lead_number: lead?.lead_number ?? null,
-      existing_lead_name: lead
-        ? admissionLeadDisplayName({
-            first_name: lead.first_name,
-            middle_name: lead.middle_name,
-            last_name: lead.last_name,
-          })
-        : null,
+      existing_lead_name: existingDisplayName,
+      existing_mobile_masked: maskDuplicateMobile(lead?.mobile),
+      existing_email_masked: maskDuplicateEmail(lead?.email),
       existing_primary_source: lead ? admissionLeadSourceLabel(lead.source) : null,
       existing_owner_name: lead?.assigned_to_name ?? null,
       existing_status: lead?.status ?? null,
+      identity_mismatch: identityMismatch,
     };
   });
 

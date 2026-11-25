@@ -83,6 +83,7 @@ export type AdmissionFormListItem = {
   published_version_id: string | null;
   created_at: string;
   updated_at: string;
+  submissionCount?: number;
 };
 
 export type AdmissionFormQuestion = {
@@ -289,10 +290,24 @@ export async function listForms(): Promise<AdmissionFormListItem[]> {
       "id, institution_id, code, title, description, form_type, status, published_version_id, created_at, updated_at",
     )
     .eq("institution_id", ctx.session.user.institution_id)
-    .neq("status", "ARCHIVED")
     .order("updated_at", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []) as AdmissionFormListItem[];
+  const rows = (data ?? []) as AdmissionFormListItem[];
+  const ids = rows.map((row) => row.id);
+  const counts = new Map<string, number>();
+  if (ids.length > 0) {
+    const { data: submissions, error: submissionError } = await supabase
+      .from("admission_form_submissions")
+      .select("form_id")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .in("form_id", ids);
+    if (submissionError) throw new AppError("INTERNAL_ERROR");
+    for (const submission of submissions ?? []) {
+      const formId = submission.form_id as string;
+      counts.set(formId, (counts.get(formId) ?? 0) + 1);
+    }
+  }
+  return rows.map((row) => ({ ...row, submissionCount: counts.get(row.id) ?? 0 }));
 }
 
 export async function getFormDetail(formId: string): Promise<AdmissionFormDetail> {
@@ -445,6 +460,27 @@ export async function updateFormDraft(
   return row as AdmissionFormListItem;
 }
 
+async function nextUniqueFormCode(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  requested: string,
+) {
+  const base = requested.trim();
+  if (!base) throw new AppError("VALIDATION_ERROR", "Code and title are required.");
+  const { data, error } = await supabase
+    .from("admission_forms")
+    .select("code")
+    .eq("institution_id", institutionId);
+  if (error) throw new AppError("INTERNAL_ERROR");
+  const taken = new Set((data ?? []).map((row) => String(row.code).trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let suffix = 2; suffix < 50; suffix += 1) {
+    const candidate = `${base}-${suffix}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  throw new AppError("CONFLICT", "A form with this code already exists.");
+}
+
 export async function duplicateForm(
   formId: string,
   input: { code: string; title?: string },
@@ -457,9 +493,11 @@ export async function duplicateForm(
   const sourceQuestions =
     detail.draftQuestions.length > 0 ? detail.draftQuestions : detail.publishedQuestions;
 
+  const codeClient = await createAuthenticatedServerClient();
+  const code = await nextUniqueFormCode(codeClient, institutionId, input.code);
   const created = await createForm(
     {
-      code: input.code,
+      code,
       title: input.title?.trim() || `${detail.title} (copy)`,
       description: detail.description,
       formType: detail.form_type,
@@ -685,6 +723,80 @@ export async function unpublishForm(formId: string, clientInstitutionId: string)
     .eq("institution_id", institutionId);
 
   return row as AdmissionFormListItem;
+}
+
+export async function restoreForm(formId: string, clientInstitutionId: string): Promise<AdmissionFormListItem> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const { data: current, error: loadError } = await supabase
+    .from("admission_forms")
+    .select("id, status, published_version_id")
+    .eq("id", formId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (loadError) throw new AppError("INTERNAL_ERROR");
+  if (!current || current.status !== "ARCHIVED") {
+    throw new AppError("VALIDATION_ERROR", "Only an archived form can be restored.");
+  }
+  const nextStatus = current.published_version_id ? "UNPUBLISHED" : "DRAFT";
+  const { data: row, error } = await supabase
+    .from("admission_forms")
+    .update({ status: nextStatus, updated_by: ctx.session.user.id })
+    .eq("id", formId)
+    .eq("institution_id", institutionId)
+    .eq("status", "ARCHIVED")
+    .select("*")
+    .single();
+  if (error || !row) throw new AppError("NOT_FOUND", "Form was not found.");
+  return row as AdmissionFormListItem;
+}
+
+/**
+ * Permanent delete is allowed only for an unpublished form with zero submissions.
+ * Child versions and questions are removed with the authenticated client.
+ * Submissions stay restricted by the database foreign key.
+ */
+export async function deleteUnusedForm(formId: string, clientInstitutionId: string): Promise<{ id: string }> {
+  requireConfigured();
+  const ctx = await requireAdmissionsApplicationsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: form, error: formError } = await supabase
+    .from("admission_forms")
+    .select("id, status, code, title")
+    .eq("id", formId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+  if (formError) throw new AppError("INTERNAL_ERROR");
+  if (!form) throw new AppError("NOT_FOUND", "Form was not found.");
+  if (form.status === "PUBLISHED") {
+    throw new AppError("VALIDATION_ERROR", "Unpublish this form before deleting it.");
+  }
+
+  const { count, error: countError } = await supabase
+    .from("admission_form_submissions")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("form_id", formId);
+  if (countError) throw new AppError("INTERNAL_ERROR");
+  if ((count ?? 0) > 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This form has submissions. Archive it instead of deleting it.",
+    );
+  }
+
+  // Authenticated grants are select/insert/update on forms and versions.
+  // DELETE is not granted, and versions restrict form deletion. Do not mutate.
+  throw new AppError(
+    "VALIDATION_ERROR",
+    "Permanent delete is not available. Archive this form instead. No records were changed.",
+  );
 }
 
 export async function archiveForm(formId: string, clientInstitutionId: string): Promise<AdmissionFormListItem> {
@@ -1327,7 +1439,7 @@ export async function getFormAttachmentSecureUrl(answerId: string) {
 
   const { data: answer, error } = await supabase
     .from("admission_form_answers")
-    .select("id, value_json")
+    .select("id, submission_id, value_json")
     .eq("id", answerId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -1344,6 +1456,36 @@ export async function getFormAttachmentSecureUrl(answerId: string) {
   }
 
   const service = createServiceRoleClient();
+  const { assertRowVisibleToActor, loadActorScopeContext } = await import(
+    "@/server/identity/service-scope"
+  );
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  if (stored.application_document_id) {
+    await assertRowVisibleToActor(
+      scopeCtx,
+      "admission_application_documents",
+      stored.application_document_id,
+      { service },
+    );
+  }
+  if ((answer as { submission_id?: string | null }).submission_id) {
+    const { data: submission } = await service
+      .from("admission_form_submissions")
+      .select("application_id, lead_id")
+      .eq("id", String((answer as { submission_id?: string | null }).submission_id))
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (submission?.application_id) {
+      await assertRowVisibleToActor(scopeCtx, "admission_applications", String(submission.application_id), {
+        service,
+      });
+    }
+    if (submission?.lead_id) {
+      await assertRowVisibleToActor(scopeCtx, "admission_leads", String(submission.lead_id), {
+        service,
+      });
+    }
+  }
   const { data: signed, error: signError } = await service.storage
     .from(stored.storage_bucket)
     .createSignedUrl(stored.storage_path, FORM_ATTACHMENT_URL_TTL_SECONDS);

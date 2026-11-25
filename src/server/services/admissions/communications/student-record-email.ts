@@ -24,6 +24,13 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsUser, type AdmissionsAccessContext } from "@/server/authz/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
+  assertRowVisibleToActor,
+  filterVisibleRows,
+  loadActorScopeContext,
+  selectWithOptionalScope,
+} from "@/server/identity/service-scope";
+import { assertCommunicationDeliveryAllowed } from "@/server/services/admissions/communications/delivery-scope";
+import {
   cancelStudentRecordEmailJob,
   createManualJob,
 } from "@/server/services/admissions/communications/jobs";
@@ -69,7 +76,9 @@ async function assertRecordAccess(
 ) {
   const institutionId = ctx.session.user.institution_id;
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   if (input.leadId) {
+    await assertRowVisibleToActor(scopeCtx, "admission_leads", input.leadId, { service });
     const { data: lead } = await service
       .from("admission_leads")
       .select("id, assigned_to_user_id, institution_id, email, full_name, status, deleted_at")
@@ -89,6 +98,7 @@ async function assertRecordAccess(
     return { kind: "LEAD" as const, lead };
   }
   if (input.applicationId) {
+    await assertRowVisibleToActor(scopeCtx, "admission_applications", input.applicationId, { service });
     const { data: application } = await service
       .from("admission_applications")
       .select("id, institution_id, application_number, status, applicant_id, campus_id")
@@ -178,6 +188,12 @@ export async function queueStudentRecordEmail(input: {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanSendStudentRecordEmail(ctx.studentCommunication);
+  await assertCommunicationDeliveryAllowed(createServiceRoleClient(), {
+    creatorUserId: ctx.session.user.id,
+    leadId: input.leadId ?? null,
+    applicationId: input.applicationId ?? null,
+    triggerSource: "MANUAL",
+  });
 
   const clientRequestId = stableClientRequestId(input.clientRequestId);
   const customSubject = (input.customSubject ?? "").trim();
@@ -377,6 +393,12 @@ export async function queueManualStudentRecordEmail(input: {
   const ctx = await requireAdmissionsUser();
   assertCanSendStudentRecordEmail(ctx.studentCommunication);
   assertCanWriteCustomEmailContent(ctx.studentCommunication);
+  await assertCommunicationDeliveryAllowed(createServiceRoleClient(), {
+    creatorUserId: ctx.session.user.id,
+    leadId: input.leadId ?? null,
+    applicationId: input.applicationId ?? null,
+    triggerSource: "MANUAL",
+  });
 
   const {
     validateManualComposerInput,
@@ -593,6 +615,8 @@ export async function cancelQueuedStudentRecordEmail(jobId: string): Promise<Adm
   const ctx = await requireAdmissionsUser();
   assertCanCancelScheduledStudentEmail(ctx.studentCommunication);
   const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  await assertRowVisibleToActor(scopeCtx, "admission_communication_jobs", jobId, { service });
   const { data: existing } = await service
     .from("admission_communication_jobs")
     .select("id, lead_id, application_id, created_by_user_id, institution_id, trigger_source")
@@ -621,18 +645,26 @@ export async function listStudentRecordCommunicationHistory(input: {
   }
   await assertRecordAccess(ctx, input);
   const service = createServiceRoleClient();
-  let query = service
-    .from("admission_communication_jobs")
-    .select("*")
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("created_at", { ascending: false })
-    .limit(Math.min(input.limit ?? 20, 50));
-  if (input.leadId) query = query.eq("lead_id", input.leadId);
-  if (input.applicationId) query = query.eq("application_id", input.applicationId);
-  const { data, error } = await query;
+  const scopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
+  const { data, error } = await selectWithOptionalScope((cols) => {
+    let query = service
+      .from("admission_communication_jobs")
+      .select(cols)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .order("created_at", { ascending: false })
+      .limit(Math.min(input.limit ?? 20, 50));
+    if (input.leadId) query = query.eq("lead_id", input.leadId);
+    if (input.applicationId) query = query.eq("application_id", input.applicationId);
+    return query;
+  }, "*");
   if (error) {
     logger.error("listStudentRecordCommunicationHistory failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []) as AdmissionCommunicationJob[];
+  const visible = await filterVisibleRows(
+    (data ?? []) as unknown as Array<AdmissionCommunicationJob & { scope_id?: string | null }>,
+    scopeCtx,
+    service,
+  );
+  return visible as AdmissionCommunicationJob[];
 }

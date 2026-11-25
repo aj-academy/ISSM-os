@@ -122,6 +122,10 @@ export function getAdmissionsNavLinks(
     isOps || profile === "panel" || profile === "coordinator" || profile === "auditor";
   const showOffers = isOps || profile === "coordinator" || profile === "auditor";
   const showConfirmed = isOps || profile === "coordinator" || profile === "auditor";
+  // Deletion Requests functionality is restricted exclusively to Super Admin.
+  const showDeletionRequests = Boolean(
+    roleLabel && (roleLabel === "Super Admin" || roleLabel === "Global Super Admin"),
+  );
 
   const links: NavLink[] = [];
 
@@ -157,6 +161,13 @@ export function getAdmissionsNavLinks(
       label: "Applications",
       key: "applications",
       icon: "FileStack",
+      group: "Reviews",
+    });
+    push(links, {
+      href: "/admissions/applications/forms",
+      label: "Application Forms",
+      key: "application-forms",
+      icon: "ClipboardList",
       group: "Reviews",
     });
     push(links, {
@@ -197,7 +208,7 @@ export function getAdmissionsNavLinks(
       icon: "FileWarning",
       group: "CRM",
     },
-    showMyWork,
+    showDeletionRequests,
   );
   push(
     links,
@@ -257,6 +268,17 @@ export function getAdmissionsNavLinks(
       group: "Admissions Process",
     },
     showApplications,
+  );
+  push(
+    links,
+    {
+      href: "/admissions/applications/forms",
+      label: "Application Forms",
+      key: "application-forms",
+      icon: "ClipboardList",
+      group: "Admissions Process",
+    },
+    profile === "admin" || profile === "manager" || profile === "counsellor",
   );
   push(
     links,

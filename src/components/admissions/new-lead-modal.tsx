@@ -33,13 +33,15 @@ export function NewLeadModal({
   open,
   onClose,
   institutionId,
-  canManageLeadOps,
+  canManageLeadOps: _canManageLeadOps,
+  canAssignLeads = false,
   staffOptions,
   programmes,
   openOfferings,
   activeSources,
   duplicateLeads,
   duplicateApplicants,
+  restrictedDuplicateCount = 0,
   onCheckDuplicates,
   checkingDuplicates,
 }: {
@@ -47,6 +49,7 @@ export function NewLeadModal({
   onClose: () => void;
   institutionId: string;
   canManageLeadOps: boolean;
+  canAssignLeads?: boolean;
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
@@ -66,6 +69,8 @@ export function NewLeadModal({
     > & { assigned_to_name?: string | null }
   >;
   duplicateApplicants: AdmissionApplicant[];
+  /** Matches found institution-wide that this user cannot open (no PII exposed). */
+  restrictedDuplicateCount?: number;
   onCheckDuplicates: (mobile: string, email: string) => void;
   checkingDuplicates?: boolean;
 }) {
@@ -82,7 +87,10 @@ export function NewLeadModal({
     "OTHER";
   const router = useRouter();
   const [toast, setToast] = useState<{ id: string; message: string } | null>(null);
-  const hasDuplicates = duplicateLeads.length > 0 || duplicateApplicants.length > 0;
+  const hasDuplicates =
+    duplicateLeads.length > 0 ||
+    duplicateApplicants.length > 0 ||
+    restrictedDuplicateCount > 0;
 
   const [createResult, createAction, createPending] = useActionState(
     async (_prev: AdmissionsLeadsActionResult | null, formData: FormData) => {
@@ -123,7 +131,7 @@ export function NewLeadModal({
         }
       >
         <div className="space-y-5">
-          <form
+          <form data-issm-confirm="save"
             className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             onSubmit={(event) => {
               event.preventDefault();
@@ -153,6 +161,13 @@ export function NewLeadModal({
               <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
                 Possible existing lead
               </p>
+              {restrictedDuplicateCount > 0 ? (
+                <p className="m-0 text-sm text-[var(--issm-ink)]">
+                  {
+                    "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin."
+                  }
+                </p>
+              ) : null}
               {duplicateLeads.map((lead) => (
                 <div
                   key={lead.id}
@@ -192,7 +207,7 @@ export function NewLeadModal({
             </div>
           ) : null}
 
-          <form id="new-lead-form" action={createAction} className="space-y-4">
+          <form data-issm-confirm="save" id="new-lead-form" action={createAction} className="space-y-4">
             <input type="hidden" name="institutionId" value={institutionId} />
             <div className="grid gap-3 sm:grid-cols-2">
               <AdmissionsField id="firstName" label="Lead name (first)" required>
@@ -273,7 +288,7 @@ export function NewLeadModal({
                   ))}
                 </select>
               </AdmissionsField>
-              {canManageLeadOps ? (
+              {canAssignLeads ? (
                 <AdmissionsField id="assignedToUserId" label="Assigned staff">
                   <select
                     id="assignedToUserId"

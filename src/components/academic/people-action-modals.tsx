@@ -2,25 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
-import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
-import {
-  loadFacultyProfileModalAction,
-  loadStudentAcademicModalAction,
-  loadStudentProfileModalAction,
-} from "@/server/actions/academic-action-modals";
-
-function label(value: unknown) {
-  const row = Array.isArray(value) ? value[0] : value;
-  if (!row || typeof row !== "object") return "—";
-  const typed = row as { name?: string; code?: string };
-  return typed.name ?? typed.code ?? "—";
-}
-
-function semesterSequence(value: unknown) {
-  if (!value || typeof value !== "object") return null;
-  const sequence = (value as { sequence_no?: number }).sequence_no;
-  return typeof sequence === "number" ? sequence : null;
-}
+import { StudentAcademicRecordView } from "@/components/academic/student-academic-record-view";
+import { StudentProfileDetailView } from "@/components/academic/student-profile-detail-view";
+import { loadFacultyProfileModalAction } from "@/server/actions/academic-action-modals";
+import { loadStudentCompleteRecordAction } from "@/server/actions/student-workspace";
+import { STUDENT_STATUS_LABELS } from "@/types/people";
 
 type LoadResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
@@ -55,45 +41,40 @@ function useModalLoad<T>(id: string, loader: (id: string) => Promise<LoadResult<
 export function StudentProfileActionModal({
   studentId,
   onClose,
+  onOpenAcademicRecord,
 }: {
   studentId: string;
   onClose: () => void;
+  onOpenAcademicRecord?: (studentId: string) => void;
 }) {
-  const { loading, error, data, retry } = useModalLoad(studentId, loadStudentProfileModalAction);
-  const student = data?.ok ? data.data.student : null;
+  const { loading, error, data, retry } = useModalLoad(
+    studentId,
+    loadStudentCompleteRecordAction,
+  );
+  const record = data?.ok ? data.data : null;
 
   return (
     <AcademicsLargeModal
-      title={student ? student.full_name : "View Student"}
-      subtitle={student ? (data?.ok ? data.data.statusLabel : undefined) : undefined}
+      title={record ? record.student.full_name : "Student Profile"}
+      subtitle={
+        record
+          ? `${record.student.register_number} · ${STUDENT_STATUS_LABELS[record.student.status] ?? record.student.status}`
+          : undefined
+      }
       onClose={onClose}
       loading={loading}
       error={error}
       onRetry={retry}
     >
-      {student ? (
-        <div className="grid gap-3 text-sm sm:grid-cols-2">
-          <p>
-            <span className="text-[var(--issm-muted)]">Register number</span>
-            <br />
-            {student.register_number}
-          </p>
-          <p>
-            <span className="text-[var(--issm-muted)]">Official email</span>
-            <br />
-            {student.official_email}
-          </p>
-          <p>
-            <span className="text-[var(--issm-muted)]">Mobile</span>
-            <br />
-            {student.mobile ?? "—"}
-          </p>
-          <p>
-            <span className="text-[var(--issm-muted)]">Status</span>
-            <br />
-            {data?.ok ? data.data.statusLabel : student.status}
-          </p>
-        </div>
+      {record ? (
+        <StudentProfileDetailView
+          record={record}
+          inModal
+          onOpenAcademicRecord={
+            onOpenAcademicRecord ? () => onOpenAcademicRecord(studentId) : undefined
+          }
+          onRefresh={retry}
+        />
       ) : null}
     </AcademicsLargeModal>
   );
@@ -154,77 +135,40 @@ export function FacultyProfileActionModal({
 export function StudentAcademicActionModal({
   studentId,
   onClose,
+  onOpenProfile,
 }: {
   studentId: string;
   onClose: () => void;
+  onOpenProfile?: (studentId: string) => void;
 }) {
-  const { loading, error, data, retry } = useModalLoad(studentId, loadStudentAcademicModalAction);
-  const student = data?.ok ? data.data.student : null;
-  const enrolments = data?.ok ? data.data.enrolments : [];
-  const current = enrolments.find((row) => row.status === "ACTIVE");
+  const { loading, error, data, retry } = useModalLoad(
+    studentId,
+    loadStudentCompleteRecordAction,
+  );
+  const record = data?.ok ? data.data : null;
 
   return (
     <AcademicsLargeModal
-      title={student ? `Academic — ${student.full_name}` : "Academic Details"}
-      subtitle={student?.register_number}
+      title={record ? `Academic Record — ${record.student.full_name}` : "Academic Record"}
+      subtitle={record ? record.student.register_number : undefined}
       onClose={onClose}
       loading={loading}
       error={error}
       onRetry={retry}
     >
-      {student ? (
-        <div className="space-y-4 text-sm">
-          {current ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <p>
-                <span className="text-[var(--issm-muted)]">Programme</span>
-                <br />
-                {label(current.programmes)}
-              </p>
-              <p>
-                <span className="text-[var(--issm-muted)]">Awarding University</span>
-                <br />
-                {label(current.admission_awarding_universities) || "—"}
-              </p>
-              <p>
-                <span className="text-[var(--issm-muted)]">Batch</span>
-                <br />
-                {label(current.batches)}
-              </p>
-              <p>
-                <span className="text-[var(--issm-muted)]">Semester</span>
-                <br />
-                {label(current.semesters)}
-              </p>
-              <p>
-                <span className="text-[var(--issm-muted)]">Section</span>
-                <br />
-                {label(current.sections)}
-              </p>
-              <p>
-                <span className="text-[var(--issm-muted)]">Specialization</span>
-                <br />
-                {specializationAppliesForSemesterSequence(semesterSequence(current.semesters))
-                  ? label(current.specializations)
-                  : "Not required"}
-              </p>
-            </div>
-          ) : (
-            <p className="text-[var(--issm-muted)]">No active enrolment.</p>
-          )}
-          {enrolments.length > 1 ? (
-            <div>
-              <h3 className="mb-2 font-semibold">Enrolment history</h3>
-              <ul className="space-y-1 text-[13px] text-[var(--issm-muted)]">
-                {enrolments.map((row) => (
-                  <li key={String(row.id)}>
-                    {label(row.programmes)} · {label(row.batches)} · {label(row.semesters)} ·{" "}
-                    {String(row.status)}
-                  </li>
-                ))}
-              </ul>
+      {record ? (
+        <div className="space-y-4">
+          {record.currentEnrolment ? (
+            <div className="rounded-lg border border-[var(--issm-line)] bg-[#f8fafc] px-3 py-2 text-[12px] text-[var(--issm-muted)]">
+              <span className="font-medium text-[var(--issm-ink)]">Awarding University:</span>{" "}
+              {record.currentEnrolment.awardingUniversityName ?? "—"}
             </div>
           ) : null}
+          <StudentAcademicRecordView
+            record={record}
+            inModal
+            onOpenProfile={onOpenProfile ? () => onOpenProfile(studentId) : undefined}
+          />
         </div>
       ) : null}
     </AcademicsLargeModal>

@@ -19,11 +19,18 @@ const nav = read("src/lib/navigation/module-links.ts");
 const dashboard = read("src/app/(protected)/admissions/dashboard/page.tsx");
 
 describe("admissions applications UI contracts", () => {
-  it("provides search-first applicant flow and draft creation", () => {
-    expect(workspace).toContain("Search applicant");
+  it("opens a direct new application form with identity matching", () => {
+    expect(workspace).toContain("New Application");
+    expect(workspace).toContain("new-application-form");
+    expect(workspace).toContain("Save draft");
+    expect(workspace).toContain("Submit application");
     expect(workspace).toContain("Use existing");
-    expect(workspace).toContain("Create new applicant");
-    expect(workspace).toContain("Create draft application");
+    expect(workspace).toContain("searchApplicantsAction");
+    expect(workspace).toContain("Other intake");
+    expect(workspace).toContain("Bulk Import");
+    expect(workspace).not.toContain("Online Forms");
+    expect(workspace).toContain("Intake Inbox");
+    expect(workspace).not.toContain("Search applicant");
     expect(workspace).toContain("OPEN offering");
     expect(workspace).toContain("AdmissionsPageHeader");
     expect(workspace).toContain("AdmissionsSectionCard");

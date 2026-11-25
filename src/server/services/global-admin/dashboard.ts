@@ -10,6 +10,11 @@ import {
   sanitizeAuditRecord,
   summarizePlatformAudit,
 } from "@/lib/super-admin/audit-display";
+import { applyInstitutionalUserScope } from "@/lib/identity/data-class";
+import {
+  filterAuditLogsByDataClass,
+  resolveInstitutionalUserScopeOptions,
+} from "@/server/identity/user-scope";
 import { combineOperationalStatuses, mergeOperationalUserIds } from "@/lib/super-admin/operational-campus";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -79,7 +84,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
 
-  const [{ data: auditRows, error: auditError }] = await Promise.all([
+  const [{ data: rawAuditRows, error: auditError }] = await Promise.all([
     supabase
       .from("audit_logs")
       .select(
@@ -92,6 +97,19 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   ]);
 
   const campusView = await loadSuperAdminCampusView();
+
+  const userScopeOptions = await resolveInstitutionalUserScopeOptions(
+    supabase,
+    institutionId,
+    session.user.id,
+  );
+  const auditRows =
+    auditError || !rawAuditRows
+      ? rawAuditRows
+      : await filterAuditLogsByDataClass(supabase, rawAuditRows, session.user.id, {
+          columnPresent: userScopeOptions.columnPresent,
+          actorDataClass: userScopeOptions.actorDataClass,
+        });
   const selectedCampus = campusView?.selected ?? null;
   let populationIds: Set<string> | null = null;
   if (selectedCampus) {
@@ -128,21 +146,30 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
   if (!populationIds) {
     const [total, active, inactive] = await Promise.all([
       countHead(() =>
-        supabase.from("users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
+        applyInstitutionalUserScope(
+          supabase.from("users").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
+          userScopeOptions,
+        ),
       ),
       countHead(() =>
-        supabase
-          .from("users")
-          .select("id", { count: "exact", head: true })
-          .eq("institution_id", institutionId)
-          .eq("status", "ACTIVE"),
+        applyInstitutionalUserScope(
+          supabase
+            .from("users")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", institutionId)
+            .eq("status", "ACTIVE"),
+          userScopeOptions,
+        ),
       ),
       countHead(() =>
-        supabase
-          .from("users")
-          .select("id", { count: "exact", head: true })
-          .eq("institution_id", institutionId)
-          .in("status", ["INACTIVE", "SUSPENDED"]),
+        applyInstitutionalUserScope(
+          supabase
+            .from("users")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", institutionId)
+            .in("status", ["INACTIVE", "SUSPENDED"]),
+          userScopeOptions,
+        ),
       ),
     ]);
     totalUsers = total;
@@ -152,11 +179,14 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     const ids = [...populationIds];
     for (let index = 0; index < ids.length; index += 100) {
       const chunk = ids.slice(index, index + 100);
-      const { data, error } = await supabase
-        .from("users")
-        .select("id, status")
-        .eq("institution_id", institutionId)
-        .in("id", chunk);
+      const { data, error } = await applyInstitutionalUserScope(
+        supabase
+          .from("users")
+          .select("id, status")
+          .eq("institution_id", institutionId)
+          .in("id", chunk),
+        userScopeOptions,
+      );
       if (error) {
         logger.error("Dashboard campus user status failed", { code: error.code });
         throw new AppError("INTERNAL_ERROR");
@@ -167,7 +197,25 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     totalUsers = totals.total;
     activeUsers = totals.active;
     inactiveUsers = totals.inactive;
+    populationIds = new Set(statusPages.flat().map((row) => row.id));
   }
+
+  const scopedUserIds =
+    populationIds ??
+    new Set(
+      await collectUserIds(async (from, to) => {
+        const { data, error } = await applyInstitutionalUserScope(
+          supabase
+            .from("users")
+            .select("id")
+            .eq("institution_id", institutionId),
+          userScopeOptions,
+        )
+          .order("id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.id), error };
+      }),
+    );
 
   const accessByModule: Record<OsModule, Set<string>> = {
     ACADEMICS: new Set(),
@@ -185,7 +233,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
     if (error) return { ids: [], error };
     for (const row of data ?? []) {
       if (!isOsModule(row.module)) continue;
-      if (populationIds && !populationIds.has(row.user_id)) continue;
+      if (!scopedUserIds.has(row.user_id)) continue;
       accessByModule[row.module].add(row.user_id);
     }
     return { ids: (data ?? []).map((row) => row.user_id), error: null };
@@ -211,7 +259,7 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
       const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
       if (!moduleRow || moduleRow.status !== "ACTIVE" || !role) continue;
       if (role.code !== "MODULE_ADMIN" || !isOsModule(moduleRow.code)) continue;
-      if (populationIds && !populationIds.has(row.user_id)) continue;
+      if (!scopedUserIds.has(row.user_id)) continue;
       adminByModule[moduleRow.code].add(row.user_id);
       allAdminUsers.add(row.user_id);
     }
@@ -227,11 +275,14 @@ export async function getGlobalSuperAdminDashboard(): Promise<GlobalSuperAdminDa
       )
     : new Set(
         await collectUserIds(async (from, to) => {
-          const { data, error } = await supabase
-            .from("users")
-            .select("id")
-            .eq("institution_id", institutionId)
-            .in("status", ["INACTIVE", "SUSPENDED"])
+          const { data, error } = await applyInstitutionalUserScope(
+            supabase
+              .from("users")
+              .select("id")
+              .eq("institution_id", institutionId)
+              .in("status", ["INACTIVE", "SUSPENDED"]),
+            userScopeOptions,
+          )
             .order("id", { ascending: true })
             .range(from, to);
           return { ids: (data ?? []).map((row) => row.id), error };

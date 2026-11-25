@@ -130,4 +130,10 @@ describe("admissions authorization", () => {
     expect(canManageAdmissionsTeam(["STUDENT"], true)).toBe(false);
     expect(() => assertCanManageAdmissionsTeam(false)).toThrow(AppError);
   });
+
+  it("explains that staff Admissions Admin cannot manage Team Access", () => {
+    expect(() => assertCanManageAdmissionsTeam(false)).toThrow(
+      /Admissions Module Admin|cannot invite or manage team members/i,
+    );
+  });
 });

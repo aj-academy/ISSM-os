@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -322,6 +323,7 @@ function RescheduleDialog({
   onDone: () => void;
 }) {
   const formId = useId();
+  const { confirm } = useIssmConfirm();
   const { pending, error, run } = useMutationRunner(onDone);
   const [values, setValues] = useState<AssessmentScheduleValues>(() => {
     const start = assessmentInstantToFormParts(assessment.startsAt, timeZone);
@@ -340,7 +342,10 @@ function RescheduleDialog({
       return;
     }
     setErrors({});
-    run(() => handler(validated.data));
+    void confirm({ action: "SAVE" }).then((accepted) => {
+      if (!accepted) return;
+      run(() => handler(validated.data));
+    });
   }
 
   return (

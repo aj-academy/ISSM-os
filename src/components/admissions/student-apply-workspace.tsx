@@ -64,7 +64,7 @@ export function StudentApplyWorkspace({
   }
 
   return (
-    <form
+    <form data-issm-confirm="save"
       className="space-y-5 rounded-lg border p-6"
       onSubmit={(event) => {
         event.preventDefault();

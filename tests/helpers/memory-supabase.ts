@@ -47,6 +47,8 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
   private filters: Filter[] = [];
   private orderBy: Array<{ col: string; ascending: boolean; nullsFirst: boolean }> = [];
   private limitN: number | null = null;
+  private rangeFrom: number | null = null;
+  private rangeTo: number | null = null;
   private mode: "select" | "update" | "insert" = "select";
   private patch: Row | null = null;
   private inserts: Row[] = [];
@@ -125,6 +127,11 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     this.limitN = n;
     return this;
   }
+  range(from: number, to: number) {
+    this.rangeFrom = from;
+    this.rangeTo = to;
+    return this;
+  }
   maybeSingle() {
     this.singleMode = "maybe";
     return this;
@@ -168,6 +175,9 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
         });
       }
       if (this.limitN !== null) result = result.slice(0, this.limitN);
+      if (this.rangeFrom !== null && this.rangeTo !== null) {
+        result = result.slice(this.rangeFrom, this.rangeTo + 1);
+      }
     }
     if (this.head) return { data: null, error: null, count: result.length };
     if (this.singleMode) {

@@ -26,6 +26,14 @@ const ROUTE_CHROME: Array<{
     chrome: { pageTitle: "Leads", sidebarCurrent: "leads" },
   },
   {
+    match: /^\/admissions\/deletion-requests(\/|$)/,
+    chrome: { pageTitle: "Deletion Requests", sidebarCurrent: "deletion-requests" },
+  },
+  {
+    match: /^\/admissions\/duplicates(\/|$)/,
+    chrome: { pageTitle: "Duplicate Leads", sidebarCurrent: "duplicates" },
+  },
+  {
     match: /^\/admissions\/work(\/|$)/,
     chrome: { pageTitle: "My Work", sidebarCurrent: "work" },
   },

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Mail, Phone, Plus, Search, Upload } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { PlacementMoreMenu } from "@/components/placement/placement-more-menu";
 import { PlacementModal, PlacementModalFooter } from "@/components/placement/placement-modal";
@@ -294,6 +296,9 @@ function StudentFields({
 }
 
 export function PlacementStudentDataWorkspace() {
+  const { confirm } = useIssmConfirm();
+  const { ask, report } = useGuardedMutation();
+  const closeLock = useRef(false);
   const [students, setStudents] = useState<ConsolidatedStudent[]>([]);
   const [mentors, setMentors] = useState<MentorOption[]>([]);
   const [search, setSearch] = useState("");
@@ -346,6 +351,13 @@ export function PlacementStudentDataWorkspace() {
   const allFilteredSelected = filtered.length > 0 && filtered.every((student) => selectedIds.includes(student.studentId));
 
   async function onFetch() {
+    if (pending) return;
+    const accepted = await ask("UPDATE", {
+      title: "Fetch students from Academics?",
+      message: "Are you sure you want to update this information?",
+      confirmLabel: "Update",
+    });
+    if (!accepted) return;
     setPending(true);
     setFetching(true);
     setError(null);
@@ -354,9 +366,11 @@ export function PlacementStudentDataWorkspace() {
     setFetching(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     setMessage(result.message);
+    report(result);
     await refresh();
   }
 
@@ -447,8 +461,20 @@ export function PlacementStudentDataWorkspace() {
   }
 
   function requestCloseForm() {
-    if (JSON.stringify(form) !== JSON.stringify(formBaseline) && !window.confirm("Discard changes?")) return;
-    setFormMode(null);
+    if (JSON.stringify(form) === JSON.stringify(formBaseline)) return true;
+    if (closeLock.current) return false;
+    closeLock.current = true;
+    void confirm({
+      action: "CUSTOM",
+      title: "Discard changes?",
+      message: "You have unsaved changes. If you leave now, those changes will be lost.",
+      confirmLabel: "Discard",
+      destructive: true,
+    }).then((ok) => {
+      closeLock.current = false;
+      if (ok) setFormMode(null);
+    });
+    return false;
   }
 
   async function onSearchExisting() {
@@ -469,6 +495,9 @@ export function PlacementStudentDataWorkspace() {
   }
 
   async function onSave() {
+    if (pending) return;
+    const accepted = await ask(formMode === "edit" ? "UPDATE" : "SAVE");
+    if (!accepted) return;
     setPending(true);
     setError(null);
     setMessage(null);
@@ -478,15 +507,13 @@ export function PlacementStudentDataWorkspace() {
       intent: formMode === "edit" ? "edit" : "add",
     });
     setPending(false);
-    if (!result.ok) {
+    if (!result.ok || !result.persisted) {
       setError(result.message);
-      return;
-    }
-    if (!result.persisted) {
-      setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     setMessage(result.message);
+    report(result);
     setFormBaseline(form);
     setFormMode(null);
     await refresh();
@@ -800,7 +827,8 @@ export function PlacementStudentDataWorkspace() {
         <PlacementModal
           title={formMode === "edit" ? "Update Student" : "Add Student Data"}
           size="lg"
-          onClose={requestCloseForm}
+          beforeClose={requestCloseForm}
+          onClose={() => setFormMode(null)}
         >
           {formMode === "add" ? (
             <div className="mb-4 flex flex-wrap gap-2">
@@ -829,7 +857,13 @@ export function PlacementStudentDataWorkspace() {
           ) : null}
           <StudentFields form={form} onChange={setForm} mentors={mentors} preserveMentor={preserveMentor} />
           <PlacementModalFooter>
-            <Button type="button" variant="outline" onClick={requestCloseForm}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (requestCloseForm()) setFormMode(null);
+              }}
+            >
               Cancel
             </Button>
             <Button type="button" disabled={pending} onClick={() => void onSave()}>
@@ -935,58 +969,92 @@ function ManageMentorsDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const { ask, report } = useGuardedMutation();
 
   async function onAdd() {
+    if (pending) return;
+    if (name.trim().length < 2) {
+      setError("Enter a mentor name.");
+      return;
+    }
+    const accepted = await ask("SAVE", { title: "Add this mentor?", confirmLabel: "Save" });
+    if (!accepted) return;
     setPending(true);
     setError(null);
     const result = await createPlacementMentorAction(name);
     setPending(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     setName("");
     setMessage(result.message);
+    report(result);
     await onChanged();
   }
 
   async function onRename(mentorId: string) {
+    if (pending) return;
+    if (editName.trim().length < 2) {
+      setError("Enter a mentor name.");
+      return;
+    }
+    const accepted = await ask("UPDATE");
+    if (!accepted) return;
     setPending(true);
     setError(null);
     const result = await renamePlacementMentorAction(mentorId, editName);
     setPending(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     setEditingId(null);
     setMessage(result.message);
+    report(result);
     await onChanged();
   }
 
   async function onStatus(mentorId: string, status: "ACTIVE" | "INACTIVE") {
+    if (pending) return;
+    const accepted = await ask("UPDATE", {
+      title: status === "ACTIVE" ? "Activate this mentor?" : "Deactivate this mentor?",
+    });
+    if (!accepted) return;
     setPending(true);
     setError(null);
     const result = await setPlacementMentorStatusAction(mentorId, status);
     setPending(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     setMessage(result.message);
+    report(result);
     await onChanged();
   }
 
   async function onInitializeDefaults() {
+    if (pending) return;
+    const accepted = await ask("SAVE", {
+      title: "Add the default mentors?",
+      message: "Are you sure you want to save these changes?",
+    });
+    if (!accepted) return;
     setPending(true);
     setError(null);
     const result = await initializeInitialPlacementMentorsAction();
     setPending(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     setMessage(result.message);
+    report(result);
     await onChanged();
   }
 
@@ -1119,6 +1187,7 @@ function BulkUploadDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const importing = useRef(false);
+  const { ask, report } = useGuardedMutation();
 
   const recognized = parsed
     ? REQUIRED_IMPORT_FIELDS.every((field) => Boolean(parsed.mapping[field.key]))
@@ -1165,7 +1234,13 @@ function BulkUploadDialog({
   }
 
   async function onImport() {
-    if (!preview || importing.current) return;
+    if (!preview || importing.current || pending) return;
+    const accepted = await ask("SAVE", {
+      title: "Import these students?",
+      message: "Are you sure you want to save these changes?",
+      confirmLabel: "Save",
+    });
+    if (!accepted) return;
     importing.current = true;
     setPending(true);
     setError(null);
@@ -1174,13 +1249,16 @@ function BulkUploadDialog({
     setPending(false);
     if (!result.ok) {
       setError(result.message);
+      report({ ok: false, message: result.message });
       return;
     }
     if (result.imported > 0) {
+      report({ ok: true, message: result.message });
       await onImported(result.message);
       return;
     }
     setError(result.message);
+    report({ ok: false, message: result.message }, { partial: true });
   }
 
   return (
