@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
@@ -17,6 +18,7 @@ import {
 import type {
   DuplicateInboxListItem,
 } from "@/server/services/admissions/lead-duplicate-inbox";
+import { resolveDuplicateSubmissionAction } from "@/server/actions/admissions-leads";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { admissionLeadSourceLabel } from "@/types/admissions";
 
@@ -59,7 +61,29 @@ export function DuplicateInboxWorkspace({
   configured: boolean;
 }) {
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  function handleMarkReviewed(id: string, identityMismatch?: boolean) {
+    setPendingId(id);
+    setActionMessage(null);
+    startTransition(async () => {
+      const res = await resolveDuplicateSubmissionAction({
+        id,
+        status: "RESOLVED",
+        note: identityMismatch
+          ? "Reviewed duplicate enquiry (identity difference noted; canonical primary lead preserved)."
+          : "Reviewed duplicate enquiry.",
+      });
+      setPendingId(null);
+      setActionMessage(res.message);
+      if (res.ok) {
+        router.refresh();
+      }
+    });
+  }
 
   function hrefFor(next: Partial<typeof filters> & { page?: number }) {
     const params = new URLSearchParams();
@@ -170,6 +194,11 @@ export function DuplicateInboxWorkspace({
           </AdmissionsSectionCard>
 
           <AdmissionsSectionCard title="Duplicate Inbox" description={`${total} submission(s)`}>
+            {actionMessage ? (
+              <div className="mb-3 rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-xs text-[var(--issm-ink)]">
+                {actionMessage}
+              </div>
+            ) : null}
             {rows.length === 0 ? (
               <AdmissionsEmptyState
                 title="No duplicate submissions"
@@ -206,12 +235,30 @@ export function DuplicateInboxWorkspace({
                   {rows.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        <div className="text-[12px] font-semibold text-[var(--issm-ink)]">
-                          {[row.incoming_first_name, row.incoming_last_name].filter(Boolean).join(" ") ||
-                            "—"}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[12px] font-semibold text-[var(--issm-ink)]">
+                            {[row.incoming_first_name, row.incoming_last_name].filter(Boolean).join(" ") ||
+                              "—"}
+                          </span>
+                          {row.identity_mismatch ? (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                              {row.match_reason === "AMBIGUOUS_MOBILE_EMAIL_CONFLICT" || row.match_reason === "DUPLICATE_EMAIL"
+                                ? "Identity Review: Email Match / Mobile Differs"
+                                : "Identity Review: Name Differs"}
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="text-[11px] text-[var(--issm-muted)]">{row.incoming_mobile ?? "—"}</div>
-                        <div className="text-[11px] text-[var(--issm-muted)]">{row.incoming_email ?? "—"}</div>
+                        <div className="text-[11px] text-[var(--issm-muted)]">
+                          {row.incoming_mobile_masked ?? row.incoming_mobile ?? "—"}
+                        </div>
+                        <div className="text-[11px] text-[var(--issm-muted)]">
+                          {row.incoming_email_masked ?? row.incoming_email ?? "—"}
+                        </div>
+                        {row.external_submission_id || row.receipt_code ? (
+                          <div className="mt-0.5 font-mono text-[10px] text-[var(--issm-muted)]">
+                            {[row.receipt_code, row.external_submission_id].filter(Boolean).join(" · ")}
+                          </div>
+                        ) : null}
                       </td>
                       <td>
                         <div className="text-[12px]">
@@ -229,6 +276,13 @@ export function DuplicateInboxWorkspace({
                             <div className="font-mono text-[10px] text-[var(--issm-muted)]">
                               {row.existing_lead_number}
                             </div>
+                            {row.existing_mobile_masked || row.existing_email_masked ? (
+                              <div className="text-[11px] text-[var(--issm-muted)]">
+                                {[row.existing_mobile_masked, row.existing_email_masked]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            ) : null}
                             <div className="text-[11px] text-[var(--issm-muted)]">
                               {row.existing_primary_source ?? "—"} · {row.existing_owner_name ?? "Unassigned"} ·{" "}
                               {row.existing_status ?? "—"}
@@ -245,11 +299,24 @@ export function DuplicateInboxWorkspace({
                         </span>
                       </td>
                       <td>
-                        {row.existing_lead_id ? (
-                          <Button asChild size="sm" variant="outline">
-                            <Link href={`/admissions/leads/${row.existing_lead_id}`}>Open Existing Lead</Link>
-                          </Button>
-                        ) : null}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {row.existing_lead_id ? (
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={`/admissions/leads/${row.existing_lead_id}`}>Open Existing Lead</Link>
+                            </Button>
+                          ) : null}
+                          {row.status !== "RESOLVED" && row.status !== "NOT_DUPLICATE" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={isPending && pendingId === row.id}
+                              onClick={() => handleMarkReviewed(row.id, row.identity_mismatch)}
+                            >
+                              {isPending && pendingId === row.id ? "Saving…" : "Mark Reviewed"}
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   ))}

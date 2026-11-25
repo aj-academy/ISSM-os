@@ -2367,7 +2367,7 @@ export async function getDashboardPrimaryAnalytics(
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
   const fallbackIntelligence = unavailableDashboardIntelligence(
     performanceDateRange.label,
-    "Period intelligence failed to load. Values below are not verified zeros.",
+    "Unable to load this period's overview.",
   );
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
@@ -2394,7 +2394,10 @@ export async function getDashboardPrimaryAnalytics(
   const scopedFollowups = (): any => {
     let q = supabase
       .from("admission_lead_followups")
-      .select("id, admission_leads!inner(assigned_to_user_id)", { count: "exact", head: true })
+      .select(
+        "id, admission_leads!admission_lead_followups_lead_id_fkey!inner(assigned_to_user_id)",
+        { count: "exact", head: true },
+      )
       .eq("institution_id", institutionId)
       .eq("status", "OPEN")
       .eq("follow_up_type", "CALL");
@@ -2440,6 +2443,7 @@ export async function getDashboardPrimaryAnalytics(
       customFrom: parsedFilters.from ?? null,
       customTo: parsedFilters.to ?? null,
       scope: resolvedScope,
+      counsellorLeadOwnerId,
       includeCommunicationHealth: true,
       confirmationPending: 0,
     }).catch((error: unknown) => {
@@ -2560,8 +2564,14 @@ export async function getDashboardSecondaryAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<DashboardSecondaryAnalytics> {
-  const { institutionId, parsedFilters, timeZone, performanceDateRange, scope: resolvedScope } =
-    await resolveDashboardContext(rawFilters, scope);
+  const {
+    institutionId,
+    parsedFilters,
+    timeZone,
+    performanceDateRange,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+  } = await resolveDashboardContext(rawFilters, scope);
 
   const [programmeReport, sourceReport, counsellorReport, charts, businessJourneyBase] =
     await Promise.all([
@@ -2575,6 +2585,7 @@ export async function getDashboardSecondaryAnalytics(
         customFrom: parsedFilters.from ?? null,
         customTo: parsedFilters.to ?? null,
         scope: resolvedScope,
+        counsellorLeadOwnerId,
       }).catch((error: unknown) => {
         logger.error("Admissions dashboard secondary intelligence load failed", {
           code: error instanceof Error ? error.name : "UNKNOWN",

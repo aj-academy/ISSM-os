@@ -63,6 +63,7 @@ export function LeadInactivityWorkspace({
   counsellorUserId,
   staffOptions,
   institutionId,
+  canAssignLeads = false,
   configured,
   loadError,
   timeZone,
@@ -77,6 +78,7 @@ export function LeadInactivityWorkspace({
   counsellorUserId: string | null;
   staffOptions: StaffOption[];
   institutionId: string;
+  canAssignLeads?: boolean;
   configured: boolean;
   loadError?: string;
   timeZone: string | null;
@@ -231,7 +233,7 @@ export function LeadInactivityWorkspace({
         </p>
       ) : null}
 
-      {selectedIds.size > 0 ? (
+      {Boolean(canAssignLeads) && selectedIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
           <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
             {selectedIds.size} lead{selectedIds.size === 1 ? "" : "s"} selected
@@ -356,16 +358,18 @@ export function LeadInactivityWorkspace({
         </AdmissionsSectionCard>
       )}
 
-      <LeadAssignDialog
-        open={Boolean(assignOpen)}
-        onClose={() => {
-          setAssignOpen(null);
-          setSelectedIds(new Set());
-        }}
-        target={assignOpen}
-        staffOptions={staffOptions}
-        institutionId={institutionId}
-      />
+      {canAssignLeads ? (
+        <LeadAssignDialog
+          open={Boolean(assignOpen)}
+          onClose={() => {
+            setAssignOpen(null);
+            setSelectedIds(new Set());
+          }}
+          target={assignOpen}
+          staffOptions={staffOptions}
+          institutionId={institutionId}
+        />
+      ) : null}
     </div>
   );
 }

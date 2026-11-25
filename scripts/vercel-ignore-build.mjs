@@ -83,6 +83,22 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: Admissions RBAC Corrections QA Preview only — do not broaden. */
+const rbacCorrectionsPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-rbac-corrections";
+
+/** Temporary: institution-wide duplicate detection + assign-permission QA Preview. */
+const duplicateDetectionQaPreview =
+  vercelEnv === "preview" &&
+  (ref === "fix/p0-lead-desk-load-zero-records" ||
+    ref === "fix/admissions-duplicate-detection-qa-20261123");
+
+/** Temporary: Admissions Lead Desk Performance Optimization QA Preview only — do not broaden. */
+const leadDeskPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/lead-desk-performance-optimization";
+
 /** Temporary: Student Management enhancement QA Preview only — do not broaden. */
 const studentManagementPreview =
   vercelEnv === "preview" &&
@@ -100,6 +116,9 @@ process.exit(
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
     counsellorScopePreview ||
+    rbacCorrectionsPreview ||
+    duplicateDetectionQaPreview ||
+    leadDeskPerfPreview ||
     studentManagementPreview
     ? 1
     : 0,

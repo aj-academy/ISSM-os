@@ -464,6 +464,54 @@ test("counsellor scope reassignment preview branch is allowed only on preview", 
   );
 });
 
+test("admissions rbac corrections branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-rbac-corrections",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-rbac-corrections",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-rbac-corrections-extra",
+    }),
+    0,
+  );
+});
+
+test("admissions lead desk performance optimization branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/lead-desk-performance-optimization",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "perf/lead-desk-performance-optimization",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "perf/lead-desk-performance-optimization-extra",
+    }),
+    0,
+  );
+});
+
 test("student management enhancement branch is allowed only on preview", () => {
   assert.equal(
     exitCode({

@@ -477,10 +477,10 @@ export async function applyAssignmentToLead(
     return lead as AdmissionLead;
   }
 
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a lead-ops manager can reassign a lead that already has an owner.",
+      "Only a Global Super Admin or Admissions Admin can reassign a lead that already has an owner.",
     );
   }
   if (!options.reason) {
@@ -900,7 +900,7 @@ export async function listRecentAssignmentHistory(
   const { data, error } = await supabase
     .from("admission_lead_assignment_events")
     .select(
-      `*,
+      `id, institution_id, lead_id, operation_batch_id, performed_at, reason, admin_remarks, performed_by, previous_owner_user_id, new_owner_user_id,
       performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
       previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
       new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name ),
@@ -917,7 +917,12 @@ export async function listRecentAssignmentHistory(
     const performer = one(row.performer as { full_name: string } | { full_name: string }[] | null);
     const previousOwner = one(row.previous_owner as { full_name: string } | { full_name: string }[] | null);
     const newOwner = one(row.new_owner as { full_name: string } | { full_name: string }[] | null);
-    const lead = one(row.lead as { lead_number: string; first_name: string; last_name: string | null } | null);
+    const lead = one(
+      row.lead as unknown as
+        | { lead_number: string; first_name: string; last_name: string | null }
+        | { lead_number: string; first_name: string; last_name: string | null }[]
+        | null,
+    );
     const { performer: _perf, previous_owner: _prev, new_owner: _new, lead: _ld, ...rest } = row as Record<
       string,
       unknown

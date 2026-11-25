@@ -176,10 +176,12 @@ export function AdmissionsLeadsWorkspace({
   openOfferings,
   duplicateLeads,
   duplicateApplicants,
+  restrictedDuplicateCount = 0,
   institutionId,
   currentUserId,
   canManageLeads,
   canManageLeadOps = false,
+  canAssignLeads = false,
   activeSources = [],
   sourceExtrasByLeadId = {},
   configured,
@@ -247,10 +249,14 @@ export function AdmissionsLeadsWorkspace({
     >
   >;
   duplicateApplicants: AdmissionApplicant[];
+  /** Institution-wide matches the caller cannot open (no PII). */
+  restrictedDuplicateCount?: number;
   institutionId: string;
   currentUserId?: string;
   canManageLeads: boolean;
   canManageLeadOps?: boolean;
+  /** Assign / reassign ownership — Admin + GSA only (not Manager). */
+  canAssignLeads?: boolean;
   configured: boolean;
   loadError?: string;
   /** Non-fatal filter/option failures — does not hide a successful lead list. */
@@ -277,11 +283,31 @@ export function AdmissionsLeadsWorkspace({
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
+  const [isNavPending, startNav] = useTransition();
 
+  function navPush(href: string) {
+    startNav(() => {
+      router.push(href);
+    });
+  }
+
+  // Keep search input synchronized with external filter changes (e.g., reset, chip removal).
   useEffect(() => {
     const id = window.setTimeout(() => setSearchDraft(filters.search), 0);
     return () => window.clearTimeout(id);
   }, [filters.search]);
+
+  // Debounce search input (~300ms) to trigger automated server-side search
+  // without requiring an explicit Enter or submit click, canceling stale queries via startNav.
+  useEffect(() => {
+    const trimmed = searchDraft.trim();
+    if (trimmed === (filters.search ?? "").trim()) return;
+    const timer = window.setTimeout(() => {
+      navPush(hrefFor({ search: trimmed, page: 1 }));
+    }, 300);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hrefFor/navPush read latest render scope
+  }, [searchDraft, filters.search]);
   const [assignTarget, setAssignTarget] = useState<LeadAssignTarget | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
   const [dupPending, startDup] = useTransition();
@@ -292,6 +318,27 @@ export function AdmissionsLeadsWorkspace({
   const bulkSelectableLeads = useMemo(
     () => leads.filter((lead) => lead.status !== "CONVERTED"),
     [leads],
+  );
+  const hasActiveLeadFilters = Boolean(
+    filters.search.trim() ||
+      (filters.status && filters.status !== "ALL") ||
+      (filters.source && filters.source !== "ALL") ||
+      (filters.closingSource && filters.closingSource !== "ALL") ||
+      filters.assignedToUserId ||
+      filters.programmeId ||
+      (filters.followUpDue && filters.followUpDue !== "ALL") ||
+      (filters.queue && filters.queue !== "ALL" && filters.queue !== "MY") ||
+      (filters.journey && filters.journey !== "ALL") ||
+      filters.campaign ||
+      (filters.createdPreset && filters.createdPreset !== "ALL") ||
+      filters.createdFrom ||
+      filters.createdTo ||
+      (filters.activityPreset && filters.activityPreset !== "ALL") ||
+      filters.activityFrom ||
+      filters.activityTo ||
+      (filters.followUpPreset && filters.followUpPreset !== "ALL") ||
+      filters.followUpFrom ||
+      filters.followUpTo,
   );
 
   function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
@@ -720,7 +767,10 @@ export function AdmissionsLeadsWorkspace({
             loadError.trim() ||
             "Leads could not be loaded. Check your connection and try again."
           }
-          onRetry={() => router.refresh()}
+          onRetry={() => {
+            // Hard refresh the RSC payload so Retry never reuses a failed render.
+            router.refresh();
+          }}
           retryLabel="Retry"
         />
       ) : null}
@@ -772,7 +822,7 @@ export function AdmissionsLeadsWorkspace({
           className="flex items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
+            navPush(hrefFor({ search: searchDraft.trim(), page: 1 }));
           }}
         >
           <AdmissionsFilterSearch
@@ -781,7 +831,7 @@ export function AdmissionsLeadsWorkspace({
             onChange={setSearchDraft}
             onClear={() => {
               setSearchDraft("");
-              router.push(hrefFor({ search: "", page: 1 }));
+              navPush(hrefFor({ search: "", page: 1 }));
             }}
             placeholder="Search name, mobile, lead ID…"
             aria-label="Search leads"
@@ -829,11 +879,12 @@ export function AdmissionsLeadsWorkspace({
             chips={activeFilterChips.map((chip) => ({
               id: chip.key,
               label: chip.label,
-              onRemove: () => router.push(hrefFor({ ...chip.clear, page: 1 })),
+              onRemove: () => navPush(hrefFor({ ...chip.clear, page: 1 })),
             }))}
             resetLabel="Clear all"
             onReset={() => {
               // Hard-clear query filters; soft push can stall behind leads RSC remount.
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
               window.location.assign(BASE);
             }}
           />
@@ -868,11 +919,11 @@ export function AdmissionsLeadsWorkspace({
         showStaffAssignmentFilter={canManageLeadOps}
         onReset={() => {
           setFiltersOpen(false);
-          router.push(BASE);
+          navPush(BASE);
         }}
         onApply={(draft: LeadDeskFilterDraft) => {
           setFiltersOpen(false);
-          router.push(
+          navPush(
             hrefFor({
               ...draft,
               page: 1,
@@ -894,7 +945,7 @@ export function AdmissionsLeadsWorkspace({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {canManageLeadOps ? (
+            {canAssignLeads ? (
               (() => {
                 const selected = leads.filter((lead) => selectedLeadIds.has(lead.id));
                 const unassignedSelected = selected.filter((lead) => !lead.assigned_to_user_id);
@@ -1102,11 +1153,25 @@ export function AdmissionsLeadsWorkspace({
           )}
         </AdmissionsSectionCard>
       ) : (
-        <AdmissionsSectionCard title="Leads">
-        {leads.length === 0 ? (
+        <AdmissionsSectionCard
+          title="Leads"
+          className={cn("transition-opacity duration-150", isNavPending && "opacity-60")}
+        >
+        {/* Failed loads must never paint as a successful zero-record empty state. */}
+        {loadError ? null : leads.length === 0 ? (
           <AdmissionsEmptyState
-            title="No leads match these filters"
-            description="Adjust filters or create a new lead to get started."
+            title={
+              hasActiveLeadFilters
+                ? "No leads match these filters"
+                : "No leads yet"
+            }
+            description={
+              hasActiveLeadFilters
+                ? "Adjust filters or create a new lead to get started."
+                : canManageLeads
+                  ? "New website and staff-created leads will appear here."
+                  : "Leads assigned to you will appear here."
+            }
             action={
               canManageLeads ? (
                 <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
@@ -1144,7 +1209,7 @@ export function AdmissionsLeadsWorkspace({
                         value={filters.source}
                         options={leadSourceFilterOptions}
                         onChange={(value) => {
-                          router.push(hrefFor({ source: value, page: 1 }));
+                          navPush(hrefFor({ source: value, page: 1 }));
                         }}
                       />
                     </th>
@@ -1158,7 +1223,7 @@ export function AdmissionsLeadsWorkspace({
                           label: ADMISSION_LEAD_STATUS_LABELS[status],
                         }))}
                         onChange={(value) => {
-                          router.push(hrefFor({ status: value, page: 1 }));
+                          navPush(hrefFor({ status: value, page: 1 }));
                         }}
                       />
                     </th>
@@ -1234,7 +1299,7 @@ export function AdmissionsLeadsWorkspace({
                           </span>
                         </td>
                         <td>
-                          {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                          {canAssignLeads && lead.status !== "CONVERTED" ? (
                             <button
                               type="button"
                               className="flex max-w-[9rem] items-center gap-1.5 text-left"
@@ -1339,7 +1404,7 @@ export function AdmissionsLeadsWorkspace({
                                   : undefined
                               }
                             />
-                            {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                            {canAssignLeads && lead.status !== "CONVERTED" ? (
                               <Button
                                 type="button"
                                 size="sm"
@@ -1484,7 +1549,7 @@ export function AdmissionsLeadsWorkspace({
                       <Button asChild size="sm" className="min-h-11">
                         <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {canManageLeadOps && lead.status !== "CONVERTED" ? (
+                      {canAssignLeads && lead.status !== "CONVERTED" ? (
                         <Button
                           type="button"
                           size="sm"
@@ -1528,6 +1593,7 @@ export function AdmissionsLeadsWorkspace({
             total={total}
             pageSize={pageSize}
             getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+            pending={isNavPending}
             alwaysShow
           />
         </div>
@@ -1540,12 +1606,14 @@ export function AdmissionsLeadsWorkspace({
           onClose={closeCreateModal}
           institutionId={institutionId}
           canManageLeadOps={canManageLeadOps}
+          canAssignLeads={canAssignLeads}
           staffOptions={staffOptions}
           programmes={programmes}
           openOfferings={openOfferings}
           activeSources={activeSources}
           duplicateLeads={duplicateLeads}
           duplicateApplicants={duplicateApplicants}
+          restrictedDuplicateCount={restrictedDuplicateCount}
           checkingDuplicates={dupPending}
           onCheckDuplicates={(mobile, email) => {
             startDup(() => {
@@ -1555,7 +1623,7 @@ export function AdmissionsLeadsWorkspace({
         />
       ) : null}
 
-      {canManageLeadOps ? (
+      {canAssignLeads ? (
         <LeadAssignDialog
           open={Boolean(assignTarget)}
           onClose={() => setAssignTarget(null)}

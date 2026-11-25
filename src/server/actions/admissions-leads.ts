@@ -26,7 +26,14 @@ export type AdmissionsLeadsActionResult =
       existingLeadId?: string | null;
       emailMatchLeadId?: string | null;
     }
-  | { ok: false; message: string; fieldErrors?: Record<string, string>; outcome?: string };
+  | {
+      ok: false;
+      message: string;
+      fieldErrors?: Record<string, string>;
+      outcome?: string;
+      existingLeadId?: string | null;
+      emailMatchLeadId?: string | null;
+    };
 
 const LEADS_PATH = "/admissions/leads";
 
@@ -88,8 +95,13 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
         return {
           ok: false,
           message:
-            "A matching lead was found but is not visible in Lead Management. Check Deleted Leads or Duplicate Inbox.",
+            "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
           outcome: "EXISTING_LEAD",
+          existingLeadId: result.existingLeadId,
+          fieldErrors: {
+            mobile:
+              "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+          },
         };
       }
       return {
@@ -279,5 +291,20 @@ export async function convertLeadAction(formData: FormData) {
     "Lead converted to application.",
     () => convertLead(formObject(formData), String(formData.get("institutionId") ?? "")),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+  );
+}
+
+export async function resolveDuplicateSubmissionAction(input: {
+  id: string;
+  status: "RESOLVED" | "NOT_DUPLICATE";
+  note?: string;
+}) {
+  const { resolveDuplicateSubmission } = await import(
+    "@/server/services/admissions/lead-duplicate-inbox"
+  );
+  return run(
+    "Duplicate submission marked as reviewed.",
+    () => resolveDuplicateSubmission(input),
+    ["/admissions/duplicates"],
   );
 }

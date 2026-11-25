@@ -199,6 +199,7 @@ export default async function AdmissionsLeadsPage({
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let restrictedDuplicateCount = 0;
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
   const queueCounts: LeadQueueCounts = {
@@ -254,17 +255,10 @@ export default async function AdmissionsLeadsPage({
       // Primary list rows stream to the browser immediately, while queue counts
       // resolve independently inside a Suspense boundary without competing for
       // initial connection slots.
-      try {
-        leads = await listLeads(query, drillOpts);
-      } catch (error) {
-        loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
-        queueCountsUnavailable = true;
-      }
-
       const supabase = await createAuthenticatedServerClient();
       // Secondary loads settle independently so a staff/source failure cannot wipe the list
       // or coerce failed KPI counts into genuine zeros (main Production hardening).
-      const secondaryResults = await Promise.allSettled([
+      const secondaryPromise = Promise.allSettled([
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
         supabase
@@ -275,10 +269,32 @@ export default async function AdmissionsLeadsPage({
           .order("code"),
         draftMobile || draftEmail
           ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-          : Promise.resolve({ leads: [], applicants: [] }),
+          : Promise.resolve({ leads: [], applicants: [], restrictedDuplicateCount: 0 }),
         deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
         listLeadSources({ activeOnly: true }),
       ]);
+
+      const leadsPromise = (async () => {
+        try {
+          return { ok: true as const, data: await listLeads(query, drillOpts) };
+        } catch (error) {
+          return { ok: false as const, error };
+        }
+      })();
+
+      const [leadsOutcome, secondaryResults] = await Promise.all([
+        leadsPromise,
+        secondaryPromise,
+      ]);
+
+      if (leadsOutcome.ok) {
+        leads = leadsOutcome.data;
+      } else {
+        // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
+        leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+        loadError = toLoadFailureMessage(leadsOutcome.error, "Leads could not be loaded.");
+        queueCountsUnavailable = true;
+      }
 
       const [staffResult, offeringsResult, programmeResult, duplicatesResult, deskResult, sourcesResult] =
         secondaryResults;
@@ -309,6 +325,7 @@ export default async function AdmissionsLeadsPage({
       if (duplicatesResult.status === "fulfilled") {
         duplicateLeads = duplicatesResult.value.leads;
         duplicateApplicants = duplicatesResult.value.applicants;
+        restrictedDuplicateCount = duplicatesResult.value.restrictedDuplicateCount ?? 0;
       }
 
       if (deskResult.status === "fulfilled") {
@@ -399,10 +416,12 @@ export default async function AdmissionsLeadsPage({
         openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
         duplicateLeads={duplicateLeads}
         duplicateApplicants={duplicateApplicants}
+        restrictedDuplicateCount={restrictedDuplicateCount}
         institutionId={ctx.session.user.institution_id}
         currentUserId={ctx.session.user.id}
         canManageLeads={ctx.canManageLeads}
         canManageLeadOps={ctx.canManageLeadOps}
+        canAssignLeads={ctx.canAssignLeads}
         activeSources={activeSources}
         sourceExtrasByLeadId={sourceExtrasByLeadId}
         configured={configured}
