@@ -53,6 +53,15 @@ const serverEnvSchema = z.object({
    * Does not enable backup execution by itself.
    */
   ISSM_DR_CENTER_ENABLED: z.string().optional().default(""),
+  /**
+   * Admissions/CRM notifications master gate + Web Push gate. Default OFF.
+   * VAPID_PRIVATE_KEY & VAPID_SUBJECT must NEVER be exposed to browser bundles.
+   */
+  ISSM_NOTIFICATIONS_ENABLED: z.string().optional().default(""),
+  ISSM_WEB_PUSH_ENABLED: z.string().optional().default(""),
+  VAPID_PUBLIC_KEY: z.string().optional().default(""),
+  VAPID_PRIVATE_KEY: z.string().optional().default(""),
+  VAPID_SUBJECT: z.string().optional().default(""),
 });
 
 export type EmailProviderKind = "resend" | "smtp";
@@ -83,6 +92,11 @@ export function getServerEnv() {
       ISSM_DOCUMENT_RECOVERY_DATABASE_URL: process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
       ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,
       ISSM_DR_CENTER_ENABLED: process.env.ISSM_DR_CENTER_ENABLED,
+      ISSM_NOTIFICATIONS_ENABLED: process.env.ISSM_NOTIFICATIONS_ENABLED,
+      ISSM_WEB_PUSH_ENABLED: process.env.ISSM_WEB_PUSH_ENABLED,
+      VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+      VAPID_SUBJECT: process.env.VAPID_SUBJECT,
     }),
   };
 }

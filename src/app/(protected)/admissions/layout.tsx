@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { AdmissionsAppFrame } from "@/components/layout/admissions-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { getServerEnv } from "@/lib/env/server";
+import { isNotificationsEnabled, isWebPushEnabled } from "@/lib/notifications/v1-config";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAuthorizedModules } from "@/server/authz/modules";
@@ -43,6 +45,9 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   }
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
+  const notificationsEnabled = isNotificationsEnabled();
+  const webPushEnabled = isWebPushEnabled();
+  const vapidPublicKey = webPushEnabled ? getServerEnv().VAPID_PUBLIC_KEY.trim() || null : null;
 
   return (
     <AdmissionsAppFrame
@@ -52,6 +57,13 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
       modules={modules}
       institutionLabel={institutionLabel}
       institutionShortName={institutionShortName}
+      notificationConfig={{
+        enabled: notificationsEnabled,
+        webPushEnabled,
+        vapidPublicKey,
+        userId: ctx.session.user.id,
+        institutionId: ctx.session.user.institution_id,
+      }}
     >
       {children}
     </AdmissionsAppFrame>

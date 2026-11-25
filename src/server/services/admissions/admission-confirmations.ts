@@ -502,6 +502,10 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
       application_id: confirmation.application_id ?? data.applicationId,
     },
   });
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, confirmation.id),
+  );
   return confirmation;
 }
 

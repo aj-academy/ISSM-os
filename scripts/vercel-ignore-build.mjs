@@ -104,6 +104,13 @@ const studentManagementPreview =
   vercelEnv === "preview" &&
   ref === "feature/student-management-full-enhancement";
 
+/**
+ * Temporary: ISSM Notifications V1 QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const notificationsV1Preview =
+  vercelEnv === "preview" && ref === "feature/issm-notifications-v1";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -119,7 +126,8 @@ process.exit(
     rbacCorrectionsPreview ||
     duplicateDetectionQaPreview ||
     leadDeskPerfPreview ||
-    studentManagementPreview
+    studentManagementPreview ||
+    notificationsV1Preview
     ? 1
     : 0,
 );
