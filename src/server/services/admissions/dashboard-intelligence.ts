@@ -469,7 +469,7 @@ async function loadLeadRisk(input: {
   const supabase = await createAuthenticatedServerClient();
   const threeDaysAgo = new Date(Date.parse(input.todayStart) - 3 * 86_400_000).toISOString();
 
-  let unassignedQuery = supabase
+  const unassignedQuery = supabase
     .from("admission_leads")
     .select("id", { count: "exact", head: true })
     .eq("institution_id", input.institutionId)
