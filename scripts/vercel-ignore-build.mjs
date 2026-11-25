@@ -99,6 +99,11 @@ const leadDeskPerfPreview =
   vercelEnv === "preview" &&
   ref === "perf/lead-desk-performance-optimization";
 
+/** Temporary: Student Management enhancement QA Preview only — do not broaden. */
+const studentManagementPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/student-management-full-enhancement";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -113,7 +118,8 @@ process.exit(
     counsellorScopePreview ||
     rbacCorrectionsPreview ||
     duplicateDetectionQaPreview ||
-    leadDeskPerfPreview
+    leadDeskPerfPreview ||
+    studentManagementPreview
     ? 1
     : 0,
 );
