@@ -29,6 +29,8 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
     const stored = new Set<string>();
     let dbRequests = 0;
 
+    const REAL_SCOPE_ID = "99999999-9999-4999-8999-999999999999";
+
     const mockService = {
       channel: () => ({ httpSend: async () => "ok" }),
       removeChannel: async () => "ok",
@@ -40,9 +42,45 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
               eq: () => ({
                 eq: () => ({
                   in: async (_c: string, ids: string[]) => ({
-                    data: ids.map((id) => ({ id })),
+                    data: ids.map((id) => ({ id, data_class: "REAL" })),
                     error: null,
                   }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "data_scopes") {
+          return {
+            select: () => ({
+              eq: () => ({
+                limit: async () => ({ data: [{ id: REAL_SCOPE_ID }], error: null }),
+                eq: () => ({
+                  limit: async () => ({ data: [{ id: REAL_SCOPE_ID }], error: null }),
+                  maybeSingle: async () => ({ data: { id: REAL_SCOPE_ID, kind: "REAL" }, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "data_scope_memberships") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async (_c: string, ids: string[]) => ({
+                  data: ids.map((id) => ({ user_id: id })),
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "admission_leads") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: { scope_id: REAL_SCOPE_ID }, error: null }),
                 }),
               }),
             }),
@@ -93,7 +131,10 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
             select: () => ({
               eq: () => ({
                 eq: () => ({
-                  maybeSingle: async () => ({ data: { id: "evt-perf" }, error: null }),
+                  maybeSingle: async () => ({
+                    data: { id: "evt-perf", scope_id: REAL_SCOPE_ID },
+                    error: null,
+                  }),
                 }),
               }),
             }),

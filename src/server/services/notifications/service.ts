@@ -23,6 +23,7 @@ import { readVapidConfigFromEnv } from "@/server/services/notifications/web-push
 
 export type DispatchNotificationInput = {
   institutionId: string;
+  scopeId?: string | null;
   eventType: IssmNotificationEventType;
   sourceEntityType: string;
   sourceEntityId: string;
@@ -47,17 +48,83 @@ export type DispatchNotificationResult = {
   skipped: boolean;
   reason?: string;
   eventId?: string;
+  scopeId?: string | null;
   createdNotificationCount: number;
   queuedPushCount: number;
   realtimeSentCount: number;
 };
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+type ScopeKind = "REAL" | "TEST";
+type DataClass = ScopeKind | "UNKNOWN";
+
+type ActiveRecipientCandidate = {
+  id: string;
+  dataClass: DataClass;
+};
+
+type ScopeResolutionOutcome =
+  | { ok: true; scopesAvailable: false; scopeId: null; scopeKind: null; recipients: string[] }
+  | { ok: true; scopesAvailable: true; scopeId: string; scopeKind: ScopeKind; recipients: string[] }
+  | { ok: false; reason: "UNRESOLVED_SCOPE" | "AMBIGUOUS_SCOPE" | "INVALID_SCOPE" | "NO_ELIGIBLE_RECIPIENTS" };
+
+type DbErrorLike = { code?: string | null; message?: string | null } | null | undefined;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const SOURCE_ENTITY_SCOPE_TABLES: Record<string, string> = {
+  ADMISSION_LEAD: "admission_leads",
+  ADMISSION_APPLICATION: "admission_applications",
+  ADMISSION_INTERVIEW: "admission_interviews",
+  ADMISSION_ASSESSMENT: "admission_assessment_attempts",
+  ADMISSION_LEAD_FOLLOWUP: "admission_lead_followups",
+  ADMISSION_COMMUNICATION_JOB: "admission_communication_jobs",
+  ADMISSION_DOMAIN_EVENT: "admission_domain_events",
+  ADMISSION_INTEGRATION_INTAKE: "admission_integration_intake_events",
+  ADMISSION_CONFIRMATION: "admission_confirmations",
+  ADMISSION_OFFER: "admission_offers",
+};
+
 function isUuid(value: string | null | undefined): value is string {
   return Boolean(value && UUID_PATTERN.test(value));
+}
+
+function normalizeDataClass(value: unknown): DataClass {
+  const norm = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (norm === "REAL" || norm === "TEST") return norm;
+  return "UNKNOWN";
+}
+
+function isPermissionDeniedError(error: DbErrorLike): boolean {
+  if (!error) return false;
+  const msg = String(error.message ?? "").toLowerCase();
+  return error.code === "42501" || msg.includes("permission denied");
+}
+
+function isMissingScopeTableError(error: DbErrorLike): boolean {
+  if (!error || isPermissionDeniedError(error)) return false;
+  const msg = String(error.message ?? "").toLowerCase();
+  return (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    msg.includes("data_scopes") ||
+    msg.includes("data_scope_memberships") ||
+    msg.includes("schema cache")
+  );
+}
+
+function isMissingDataClassColumnError(error: DbErrorLike): boolean {
+  if (!error || isPermissionDeniedError(error)) return false;
+  const msg = String(error.message ?? "").toLowerCase();
+  return error.code === "42703" || error.code === "PGRST204" || msg.includes("data_class");
+}
+
+function isMissingScopeColumnError(error: DbErrorLike): boolean {
+  if (!error || isPermissionDeniedError(error)) return false;
+  const msg = String(error.message ?? "").toLowerCase();
+  return error.code === "42703" || error.code === "PGRST204" || msg.includes("scope_id");
 }
 
 async function resolveActiveInstitutionRecipients(
@@ -65,24 +132,55 @@ async function resolveActiveInstitutionRecipients(
   institutionId: string,
   candidateIds: string[],
   requireAdmissionsScope: boolean,
-): Promise<string[]> {
+): Promise<{
+  recipients: ActiveRecipientCandidate[];
+  dataClassAvailable: boolean;
+}> {
   const uniqueIds = [...new Set(candidateIds.filter((id) => isUuid(id)))];
-  if (uniqueIds.length === 0) return [];
+  if (uniqueIds.length === 0) {
+    return { recipients: [], dataClassAvailable: true };
+  }
 
-  const { data: activeUsers, error } = await service
+  let dataClassAvailable = true;
+  let activeUsers: Array<{ id: unknown; data_class?: unknown }> | null = null;
+
+  const withDataClass = await service
     .from("users")
-    .select("id")
+    .select("id, data_class")
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("id", uniqueIds);
 
-  if (error || !activeUsers || activeUsers.length === 0) {
-    return [];
+  if (withDataClass.error && isMissingDataClassColumnError(withDataClass.error)) {
+    dataClassAvailable = false;
+    const legacyUsers = await service
+      .from("users")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("id", uniqueIds);
+    if (legacyUsers.error || !legacyUsers.data) {
+      return { recipients: [], dataClassAvailable: false };
+    }
+    activeUsers = legacyUsers.data as Array<{ id: unknown }>;
+  } else if (withDataClass.error || !withDataClass.data) {
+    return { recipients: [], dataClassAvailable };
+  } else {
+    activeUsers = withDataClass.data as Array<{ id: unknown; data_class?: unknown }>;
   }
 
-  const activeUserIds = activeUsers.map((row) => String(row.id));
+  if (activeUsers.length === 0) {
+    return { recipients: [], dataClassAvailable };
+  }
+
+  const candidates: ActiveRecipientCandidate[] = activeUsers.map((row) => ({
+    id: String(row.id),
+    dataClass: normalizeDataClass(row.data_class),
+  }));
+  const activeUserIds = candidates.map((c) => c.id);
+
   if (!requireAdmissionsScope) {
-    return activeUserIds;
+    return { recipients: candidates, dataClassAvailable };
   }
 
   const [{ data: staffRows }, { data: moduleAdminRows }, { data: globalRoleRows }] =
@@ -123,7 +221,341 @@ async function resolveActiveInstitutionRecipients(
     }
   }
 
-  return activeUserIds.filter((id) => authorized.has(id));
+  return {
+    recipients: candidates.filter((c) => authorized.has(c.id)),
+    dataClassAvailable,
+  };
+}
+
+async function fetchScopeRowById(
+  service: ServiceClient,
+  institutionId: string,
+  scopeId: string,
+): Promise<
+  | { status: "FOUND"; id: string; kind: ScopeKind }
+  | { status: "MISSING_TABLE" }
+  | { status: "NOT_FOUND_OR_ERROR" }
+> {
+  const res = await service
+    .from("data_scopes")
+    .select("id, kind")
+    .eq("id", scopeId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (res.error) {
+    if (isMissingScopeTableError(res.error)) return { status: "MISSING_TABLE" };
+    return { status: "NOT_FOUND_OR_ERROR" };
+  }
+  if (!res.data) return { status: "NOT_FOUND_OR_ERROR" };
+  const kind = String((res.data as { kind?: unknown }).kind ?? "")
+    .trim()
+    .toUpperCase();
+  if (kind !== "REAL" && kind !== "TEST") {
+    return { status: "NOT_FOUND_OR_ERROR" };
+  }
+  return { status: "FOUND", id: String((res.data as { id: unknown }).id), kind };
+}
+
+async function lookupSourceEntityScopeId(
+  service: ServiceClient,
+  institutionId: string,
+  sourceEntityType: string,
+  sourceEntityId: string,
+): Promise<{ status: "OK"; scopeId: string | null } | { status: "INVALID" }> {
+  const table = SOURCE_ENTITY_SCOPE_TABLES[sourceEntityType];
+  if (!table || !isUuid(sourceEntityId)) {
+    return { status: "OK", scopeId: null };
+  }
+  const res = await service
+    .from(table)
+    .select("scope_id")
+    .eq("id", sourceEntityId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (res.error) {
+    if (isMissingScopeColumnError(res.error)) return { status: "OK", scopeId: null };
+    return { status: "INVALID" };
+  }
+  const rawScopeId = (res.data as { scope_id?: unknown } | null)?.scope_id;
+  if (rawScopeId === null || rawScopeId === undefined || rawScopeId === "") {
+    return { status: "OK", scopeId: null };
+  }
+  const str = String(rawScopeId).trim();
+  return isUuid(str) ? { status: "OK", scopeId: str } : { status: "INVALID" };
+}
+
+async function resolveInstitutionRealScope(
+  service: ServiceClient,
+  institutionId: string,
+): Promise<
+  | { status: "FOUND"; id: string }
+  | { status: "MISSING_TABLE" }
+  | { status: "UNRESOLVED" | "AMBIGUOUS" }
+> {
+  const res = await service
+    .from("data_scopes")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("kind", "REAL")
+    .limit(2);
+
+  if (res.error) {
+    if (isMissingScopeTableError(res.error)) return { status: "MISSING_TABLE" };
+    return { status: "UNRESOLVED" };
+  }
+  const rows = (res.data ?? []) as Array<{ id?: unknown }>;
+  if (rows.length === 0) return { status: "UNRESOLVED" };
+  if (rows.length > 1) return { status: "AMBIGUOUS" };
+  const id = String(rows[0]?.id ?? "");
+  return isUuid(id) ? { status: "FOUND", id } : { status: "UNRESOLVED" };
+}
+
+async function resolveActorScope(
+  service: ServiceClient,
+  institutionId: string,
+  actorUserId: string,
+): Promise<
+  | { status: "FOUND"; id: string; kind: ScopeKind }
+  | { status: "MISSING_TABLE" }
+  | { status: "UNRESOLVED" | "AMBIGUOUS" }
+> {
+  const actorRes = await service
+    .from("users")
+    .select("id, data_class")
+    .eq("id", actorUserId)
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+
+  if (actorRes.error) {
+    if (isMissingDataClassColumnError(actorRes.error)) return { status: "MISSING_TABLE" };
+    return { status: "UNRESOLVED" };
+  }
+  if (!actorRes.data) return { status: "UNRESOLVED" };
+
+  const actorClass = normalizeDataClass((actorRes.data as { data_class?: unknown }).data_class);
+  if (actorClass === "UNKNOWN") {
+    return { status: "UNRESOLVED" };
+  }
+  if (actorClass === "REAL") {
+    const real = await resolveInstitutionRealScope(service, institutionId);
+    if (real.status !== "FOUND") return real;
+    return { status: "FOUND", id: real.id, kind: "REAL" };
+  }
+
+  // TEST actor: resolve owned private TEST scope first; otherwise unique member TEST scope.
+  const ownedRes = await service
+    .from("data_scopes")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("kind", "TEST")
+    .eq("owner_user_id", actorUserId)
+    .limit(2);
+
+  if (ownedRes.error) {
+    if (isMissingScopeTableError(ownedRes.error)) return { status: "MISSING_TABLE" };
+    return { status: "UNRESOLVED" };
+  }
+  const ownedRows = (ownedRes.data ?? []) as Array<{ id?: unknown }>;
+  if (ownedRows.length > 1) return { status: "AMBIGUOUS" };
+  if (ownedRows.length === 1) {
+    const id = String(ownedRows[0]?.id ?? "");
+    return isUuid(id) ? { status: "FOUND", id, kind: "TEST" } : { status: "UNRESOLVED" };
+  }
+
+  const membershipRes = await service
+    .from("data_scope_memberships")
+    .select("scope_id")
+    .eq("user_id", actorUserId);
+  if (membershipRes.error) {
+    if (isMissingScopeTableError(membershipRes.error)) return { status: "MISSING_TABLE" };
+    return { status: "UNRESOLVED" };
+  }
+  const candidateScopeIds = [
+    ...new Set(
+      ((membershipRes.data ?? []) as Array<{ scope_id?: unknown }>)
+        .map((r) => String(r.scope_id ?? ""))
+        .filter((id) => isUuid(id)),
+    ),
+  ];
+  if (candidateScopeIds.length === 0) return { status: "UNRESOLVED" };
+
+  const scopesRes = await service
+    .from("data_scopes")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("kind", "TEST")
+    .in("id", candidateScopeIds);
+  if (scopesRes.error) return { status: "UNRESOLVED" };
+  const memberScopes = (scopesRes.data ?? []) as Array<{ id?: unknown }>;
+  if (memberScopes.length === 0) return { status: "UNRESOLVED" };
+  if (memberScopes.length > 1) return { status: "AMBIGUOUS" };
+  const id = String(memberScopes[0]?.id ?? "");
+  return isUuid(id) ? { status: "FOUND", id, kind: "TEST" } : { status: "UNRESOLVED" };
+}
+
+/**
+ * Resolves and strictly validates the authoritative PR #359 `scope_id` for a
+ * service-role notification write, and filters recipients to active members of
+ * that exact institution, `data_class`, and `data_scope_memberships`.
+ *
+ * Fails closed when `data_scopes` is present and scope cannot be resolved
+ * unambiguously. Prevents TEST notifications from becoming NULL-scoped and
+ * prevents TEST/REAL or cross-developer notification leakage.
+ */
+async function resolveNotificationScopeAndRecipients(
+  service: ServiceClient,
+  input: DispatchNotificationInput,
+  candidates: ActiveRecipientCandidate[],
+  dataClassAvailable: boolean,
+): Promise<ScopeResolutionOutcome> {
+  if (candidates.length === 0) {
+    return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
+  }
+
+  // Probe whether data_scopes is deployed in this environment.
+  const scopeProbe = await service
+    .from("data_scopes")
+    .select("id")
+    .eq("institution_id", input.institutionId)
+    .limit(1);
+
+  if (scopeProbe.error) {
+    if (isMissingScopeTableError(scopeProbe.error) && !dataClassAvailable) {
+      return {
+        ok: true,
+        scopesAvailable: false,
+        scopeId: null,
+        scopeKind: null,
+        recipients: candidates.map((c) => c.id),
+      };
+    }
+    return { ok: false, reason: "UNRESOLVED_SCOPE" };
+  }
+
+  if (!dataClassAvailable) {
+    return { ok: false, reason: "UNRESOLVED_SCOPE" };
+  }
+
+  let resolvedScopeId: string | null = null;
+  let resolvedScopeKind: ScopeKind | null = null;
+
+  // 1. Trusted caller-supplied scopeId (must still be verified in data_scopes for this institution).
+  if (input.scopeId !== undefined && input.scopeId !== null && String(input.scopeId).trim() !== "") {
+    if (!isUuid(input.scopeId)) {
+      return { ok: false, reason: "INVALID_SCOPE" };
+    }
+    const fetched = await fetchScopeRowById(service, input.institutionId, input.scopeId);
+    if (fetched.status === "MISSING_TABLE") {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    if (fetched.status !== "FOUND") {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    resolvedScopeId = fetched.id;
+    resolvedScopeKind = fetched.kind;
+  }
+
+  // 2. Source entity lookup when caller did not supply scopeId.
+  if (!resolvedScopeId) {
+    const entityScope = await lookupSourceEntityScopeId(
+      service,
+      input.institutionId,
+      input.sourceEntityType,
+      input.sourceEntityId,
+    );
+    if (entityScope.status === "INVALID") {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    if (entityScope.scopeId) {
+      const fetched = await fetchScopeRowById(service, input.institutionId, entityScope.scopeId);
+      if (fetched.status !== "FOUND") {
+        return { ok: false, reason: "UNRESOLVED_SCOPE" };
+      }
+      resolvedScopeId = fetched.id;
+      resolvedScopeKind = fetched.kind;
+    }
+  }
+
+  // 3. Verified actor fallback when neither explicit scopeId nor entity scope_id existed.
+  if (!resolvedScopeId && input.actorUserId !== undefined && input.actorUserId !== null) {
+    if (!isUuid(input.actorUserId)) {
+      return { ok: false, reason: "INVALID_SCOPE" };
+    }
+    const actorScope = await resolveActorScope(service, input.institutionId, input.actorUserId);
+    if (actorScope.status === "AMBIGUOUS") {
+      return { ok: false, reason: "AMBIGUOUS_SCOPE" };
+    }
+    if (actorScope.status !== "FOUND") {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    resolvedScopeId = actorScope.id;
+    resolvedScopeKind = actorScope.kind;
+  }
+
+  // 4. Unscoped system call: ONLY resolve REAL scope if EVERY eligible recipient is verified REAL.
+  // Never guess a TEST scope without an explicit scopeId, scoped entity, or TEST actor.
+  if (!resolvedScopeId) {
+    const classes = new Set(candidates.map((c) => c.dataClass));
+    if (classes.has("UNKNOWN")) {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    if (classes.size > 1) {
+      return { ok: false, reason: "AMBIGUOUS_SCOPE" };
+    }
+    if (classes.has("TEST")) {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    const realScope = await resolveInstitutionRealScope(service, input.institutionId);
+    if (realScope.status === "AMBIGUOUS") {
+      return { ok: false, reason: "AMBIGUOUS_SCOPE" };
+    }
+    if (realScope.status !== "FOUND") {
+      return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    resolvedScopeId = realScope.id;
+    resolvedScopeKind = "REAL";
+  }
+
+  if (!isUuid(resolvedScopeId) || (resolvedScopeKind !== "REAL" && resolvedScopeKind !== "TEST")) {
+    return { ok: false, reason: "UNRESOLVED_SCOPE" };
+  }
+
+  // Filter recipients strictly by verified data_class + data_scope_memberships for resolvedScopeId.
+  const classMatchedIds = candidates
+    .filter((c) => c.dataClass === resolvedScopeKind)
+    .map((c) => c.id);
+  if (classMatchedIds.length === 0) {
+    return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
+  }
+
+  const membershipRes = await service
+    .from("data_scope_memberships")
+    .select("user_id")
+    .eq("scope_id", resolvedScopeId)
+    .in("user_id", classMatchedIds);
+
+  if (membershipRes.error) {
+    return { ok: false, reason: "UNRESOLVED_SCOPE" };
+  }
+
+  const memberIds = new Set(
+    ((membershipRes.data ?? []) as Array<{ user_id?: unknown }>).map((r) => String(r.user_id ?? "")),
+  );
+  const authorizedRecipients = classMatchedIds.filter((id) => memberIds.has(id));
+  if (authorizedRecipients.length === 0) {
+    return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
+  }
+
+  return {
+    ok: true,
+    scopesAvailable: true,
+    scopeId: resolvedScopeId,
+    scopeKind: resolvedScopeKind,
+    recipients: authorizedRecipients,
+  };
 }
 
 export async function broadcastUserRealtimeSignal(
@@ -176,17 +608,48 @@ export async function dispatchNotificationEvent(
   }
 
   const service = options.service ?? createServiceRoleClient();
-  const recipients = await resolveActiveInstitutionRecipients(
+  const activeResult = await resolveActiveInstitutionRecipients(
     service,
     input.institutionId,
     input.recipientUserIds,
     input.requireAdmissionsScope !== false,
   );
 
-  if (recipients.length === 0) {
+  if (activeResult.recipients.length === 0) {
     return {
       skipped: true,
       reason: "NO_ELIGIBLE_RECIPIENTS",
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
+  const scopeResolution = await resolveNotificationScopeAndRecipients(
+    service,
+    input,
+    activeResult.recipients,
+    activeResult.dataClassAvailable,
+  );
+  if (!scopeResolution.ok) {
+    return {
+      skipped: true,
+      reason: scopeResolution.reason,
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
+  const recipients = scopeResolution.recipients;
+  const resolvedScopeId = scopeResolution.scopeId;
+  const scopesAvailable = scopeResolution.scopesAvailable;
+
+  // Fail-closed defense-in-depth before any service_role write.
+  if (scopesAvailable && !isUuid(resolvedScopeId)) {
+    return {
+      skipped: true,
+      reason: "UNRESOLVED_SCOPE",
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,
@@ -247,52 +710,93 @@ export async function dispatchNotificationEvent(
     return {
       skipped: true,
       reason: "SUPPRESSED_BY_PREFERENCE",
+      scopeId: resolvedScopeId,
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,
     };
   }
 
-  // Idempotent event record
-  const eventDedupeKey = `${input.eventType}:${input.dedupeKey}`;
-  const { data: existingEvent } = await service
+  // Idempotent event record (scope-namespaced when data_scopes is active to avoid cross-scope dedupe collisions)
+  const eventDedupeKey = resolvedScopeId
+    ? `${input.eventType}:${resolvedScopeId}:${input.dedupeKey}`
+    : `${input.eventType}:${input.dedupeKey}`;
+  const existingRes = (await service
     .from("notification_events")
-    .select("id")
+    .select(scopesAvailable ? "id, scope_id" : "id")
     .eq("institution_id", input.institutionId)
     .eq("dedupe_key", eventDedupeKey)
-    .maybeSingle();
+    .maybeSingle()) as unknown as {
+    data: { id?: unknown; scope_id?: unknown } | null;
+    error: DbErrorLike;
+  };
+  const existingEvent = existingRes.data;
+
+  const existingScopeId =
+    existingEvent && "scope_id" in existingEvent
+      ? (existingEvent.scope_id ? String(existingEvent.scope_id) : null)
+      : null;
+  if (scopesAvailable && existingEvent && existingScopeId !== resolvedScopeId) {
+    return {
+      skipped: true,
+      reason: "AMBIGUOUS_SCOPE",
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
 
   let eventId = existingEvent?.id ? String(existingEvent.id) : null;
   if (!eventId) {
+    const eventPayload: Record<string, unknown> = {
+      institution_id: input.institutionId,
+      event_key: input.eventType,
+      source_entity_type: input.sourceEntityType,
+      source_entity_id: input.sourceEntityId,
+      actor_user_id: isUuid(input.actorUserId) ? input.actorUserId : null,
+      title: safeTitle,
+      body_text: safeBody,
+      cta_path: safeCta,
+      importance,
+      email_requested: false,
+      recipient_count: eligibleInApp.length,
+      metadata: input.metadata ?? {},
+      status: "FANNED_OUT",
+      dedupe_key: eventDedupeKey,
+      ...(scopesAvailable ? { scope_id: resolvedScopeId } : {}),
+    };
+
     const { data: insertedEvent, error: eventErr } = await service
       .from("notification_events")
-      .insert({
-        institution_id: input.institutionId,
-        event_key: input.eventType,
-        source_entity_type: input.sourceEntityType,
-        source_entity_id: input.sourceEntityId,
-        actor_user_id: isUuid(input.actorUserId) ? input.actorUserId : null,
-        title: safeTitle,
-        body_text: safeBody,
-        cta_path: safeCta,
-        importance,
-        email_requested: false,
-        recipient_count: eligibleInApp.length,
-        metadata: input.metadata ?? {},
-        status: "FANNED_OUT",
-        dedupe_key: eventDedupeKey,
-      })
+      .insert(eventPayload)
       .select("id")
       .maybeSingle();
 
     if (eventErr) {
       if (eventErr.code === "23505") {
-        const { data: raced } = await service
+        const racedRes = (await service
           .from("notification_events")
-          .select("id")
+          .select(scopesAvailable ? "id, scope_id" : "id")
           .eq("institution_id", input.institutionId)
           .eq("dedupe_key", eventDedupeKey)
-          .maybeSingle();
+          .maybeSingle()) as unknown as {
+          data: { id?: unknown; scope_id?: unknown } | null;
+          error: DbErrorLike;
+        };
+        const raced = racedRes.data;
+        const racedScopeId =
+          raced && "scope_id" in raced
+            ? (raced.scope_id ? String(raced.scope_id) : null)
+            : null;
+        if (scopesAvailable && raced && racedScopeId !== resolvedScopeId) {
+          return {
+            skipped: true,
+            reason: "AMBIGUOUS_SCOPE",
+            createdNotificationCount: 0,
+            queuedPushCount: 0,
+            realtimeSentCount: 0,
+          };
+        }
         eventId = raced?.id ? String(raced.id) : null;
       } else {
         logger.error("Notification event insert failed", {
@@ -309,13 +813,15 @@ export async function dispatchNotificationEvent(
     return {
       skipped: false,
       reason: "EVENT_PERSIST_FAILED",
+      scopeId: resolvedScopeId,
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,
     };
   }
 
-  // Insert in-app notification rows idempotently per (institution_id, user_id, dedupe_key).
+  // Insert in-app notification rows idempotently per (institution_id, user_id, dedupe_key),
+  // carrying the exact verified scope_id from notification_events.
   const rowsToInsert = eligibleInApp.map((userId) => ({
     institution_id: input.institutionId,
     event_id: eventId!,
@@ -331,6 +837,7 @@ export async function dispatchNotificationEvent(
     target_id: isUuid(input.targetId) ? input.targetId : null,
     dedupe_key: eventDedupeKey,
     expires_at: expiresAt,
+    ...(scopesAvailable ? { scope_id: resolvedScopeId } : {}),
   }));
 
   const { data: createdRows, error: notifErr } = await service
@@ -349,6 +856,7 @@ export async function dispatchNotificationEvent(
     return {
       skipped: false,
       eventId,
+      scopeId: resolvedScopeId,
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,
@@ -366,6 +874,7 @@ export async function dispatchNotificationEvent(
     return {
       skipped: false,
       eventId,
+      scopeId: resolvedScopeId,
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,
@@ -451,6 +960,7 @@ export async function dispatchNotificationEvent(
   return {
     skipped: false,
     eventId,
+    scopeId: resolvedScopeId,
     createdNotificationCount: inserted.length,
     queuedPushCount,
     realtimeSentCount,

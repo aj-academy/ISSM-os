@@ -598,6 +598,7 @@ export async function processAdmissionLeadIntake(
       );
       await notifyAdmissionsOperationalFailure({
         institutionId: payload.institutionId,
+        scopeId: (result as { scopeId?: string | null }).scopeId ?? null,
         eventType: "WEBSITE_INTEGRATION_FAILURE",
         sourceEntityType: "ADMISSION_INTEGRATION_INTAKE",
         sourceEntityId: result.intakeEventId ?? payload.integrationId ?? payload.institutionId,

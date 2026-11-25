@@ -700,6 +700,7 @@ async function maybeAlertTerminalCommunicationFailure(
     const isWhatsApp = job.channel === "WHATSAPP";
     await notifyAdmissionsOperationalFailure({
       institutionId: job.institution_id,
+      scopeId: (job as { scope_id?: string | null }).scope_id ?? null,
       eventType: isWhatsApp ? "WHATSAPP_DELIVERY_FAILURE" : "EMAIL_DELIVERY_FAILURE",
       sourceEntityType: "ADMISSION_COMMUNICATION_JOB",
       sourceEntityId: job.id,

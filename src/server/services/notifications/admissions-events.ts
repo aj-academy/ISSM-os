@@ -68,20 +68,47 @@ async function resolveAdmissionsUsersByRoles(
   return [...userIds];
 }
 
+type DbErrorLike = { code?: string | null; message?: string | null } | null | undefined;
+
+function isScopeColMissing(error: DbErrorLike): boolean {
+  if (!error) return false;
+  const msg = String(error.message ?? "").toLowerCase();
+  return error.code === "42703" || error.code === "PGRST204" || msg.includes("scope_id");
+}
+
+async function selectWithOptionalScopeCol<T>(
+  run: (cols: string) => PromiseLike<{ data: T | null; error: DbErrorLike }>,
+  cols: string,
+): Promise<{ data: T | null; error: DbErrorLike }> {
+  const scoped = await run(`${cols}, scope_id`);
+  if (!isScopeColMissing(scoped.error)) return scoped;
+  return run(cols);
+}
+
 async function resolveLeadCounsellorForApplication(
   service: ServiceClient,
   institutionId: string,
   applicationId: string | null | undefined,
-): Promise<{ counsellorUserId: string | null; applicationNumber: string | null }> {
-  if (!applicationId) return { counsellorUserId: null, applicationNumber: null };
+): Promise<{
+  counsellorUserId: string | null;
+  applicationNumber: string | null;
+  applicationScopeId: string | null;
+}> {
+  if (!applicationId) {
+    return { counsellorUserId: null, applicationNumber: null, applicationScopeId: null };
+  }
 
   const [{ data: app }, { data: lead }] = await Promise.all([
-    service
-      .from("admission_applications")
-      .select("id, application_number")
-      .eq("id", applicationId)
-      .eq("institution_id", institutionId)
-      .maybeSingle(),
+    selectWithOptionalScopeCol<Record<string, unknown>>(
+      (cols) =>
+        service
+          .from("admission_applications")
+          .select(cols)
+          .eq("id", applicationId)
+          .eq("institution_id", institutionId)
+          .maybeSingle(),
+      "id, application_number",
+    ),
     service
       .from("admission_leads")
       .select("assigned_to_user_id")
@@ -94,6 +121,7 @@ async function resolveLeadCounsellorForApplication(
   return {
     counsellorUserId: lead?.assigned_to_user_id ? String(lead.assigned_to_user_id) : null,
     applicationNumber: app?.application_number ? String(app.application_number) : null,
+    applicationScopeId: app?.scope_id ? String(app.scope_id) : null,
   };
 }
 
@@ -110,17 +138,22 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
   const service = options.service ?? createServiceRoleClient();
   const payload = (event.payload ?? {}) as Record<string, unknown>;
   const instId = event.institution_id;
+  const eventScopeId = event.scope_id ? String(event.scope_id) : null;
 
   try {
     switch (event.event_type) {
       case "LEAD_CREATED": {
         const leadId = typeof payload.lead_id === "string" ? payload.lead_id : event.aggregate_id;
-        const { data: lead } = await service
-          .from("admission_leads")
-          .select("id, lead_number, source, external_provider, is_test, deleted_at")
-          .eq("id", leadId)
-          .eq("institution_id", instId)
-          .maybeSingle();
+        const { data: lead } = await selectWithOptionalScopeCol<Record<string, unknown>>(
+          (cols) =>
+            service
+              .from("admission_leads")
+              .select(cols)
+              .eq("id", leadId)
+              .eq("institution_id", instId)
+              .maybeSingle(),
+          "id, lead_number, source, external_provider, is_test, deleted_at",
+        );
         if (!lead || lead.deleted_at) return null;
 
         const recipients = await resolveAdmissionsUsersByRoles(service, instId, [
@@ -136,9 +169,10 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId: (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId,
             eventType: "NEW_LEAD_RECEIVED",
             sourceEntityType: "ADMISSION_LEAD",
-            sourceEntityId: lead.id,
+            sourceEntityId: String(lead.id),
             recipientUserIds: recipients,
             title: isBulk ? "Imported leads added" : "New lead received",
             bodyText: isBulk
@@ -146,7 +180,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               : `Lead ${lead.lead_number} received (${String(lead.external_provider || lead.source || "CRM")}).`,
             ctaPath: isBulk ? "/admissions/leads" : `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
-            targetId: lead.id,
+            targetId: String(lead.id),
             dedupeKey,
             priority: "NORMAL",
           },
@@ -161,12 +195,16 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           typeof payload.new_owner_user_id === "string" ? payload.new_owner_user_id : null;
         if (!ownerUserId) return null;
 
-        const { data: lead } = await service
-          .from("admission_leads")
-          .select("id, lead_number, assigned_to_user_id, deleted_at")
-          .eq("id", leadId)
-          .eq("institution_id", instId)
-          .maybeSingle();
+        const { data: lead } = await selectWithOptionalScopeCol<Record<string, unknown>>(
+          (cols) =>
+            service
+              .from("admission_leads")
+              .select(cols)
+              .eq("id", leadId)
+              .eq("institution_id", instId)
+              .maybeSingle(),
+          "id, lead_number, assigned_to_user_id, deleted_at",
+        );
         if (!lead || lead.deleted_at || String(lead.assigned_to_user_id ?? "") !== ownerUserId) {
           return null;
         }
@@ -176,15 +214,16 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId: (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId,
             eventType,
             sourceEntityType: "ADMISSION_LEAD",
-            sourceEntityId: lead.id,
+            sourceEntityId: String(lead.id),
             recipientUserIds: [ownerUserId],
             title: eventType === "LEAD_REASSIGNED" ? "Lead reassigned to you" : "New lead assigned",
             bodyText: `Lead ${lead.lead_number} has been assigned to you for follow-up.`,
             ctaPath: `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
-            targetId: lead.id,
+            targetId: String(lead.id),
             dedupeKey: event.event_key || `${eventType}:${lead.id}:${ownerUserId}`,
             priority: "HIGH",
           },
@@ -195,20 +234,22 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
       case "APPLICATION_SUBMITTED": {
         const applicationId =
           typeof payload.application_id === "string" ? payload.application_id : event.aggregate_id;
-        const [{ counsellorUserId, applicationNumber }, managers] = await Promise.all([
-          resolveLeadCounsellorForApplication(service, instId, applicationId),
-          resolveAdmissionsUsersByRoles(service, instId, [
-            "ADMISSIONS_MANAGER",
-            "ADMISSIONS_ADMIN",
-            "APPLICATION_REVIEWER",
-          ]),
-        ]);
+        const [{ counsellorUserId, applicationNumber, applicationScopeId }, managers] =
+          await Promise.all([
+            resolveLeadCounsellorForApplication(service, instId, applicationId),
+            resolveAdmissionsUsersByRoles(service, instId, [
+              "ADMISSIONS_MANAGER",
+              "ADMISSIONS_ADMIN",
+              "APPLICATION_REVIEWER",
+            ]),
+          ]);
         const recipients = [...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...managers])];
         if (recipients.length === 0) return null;
 
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId: applicationScopeId ?? eventScopeId,
             eventType: "APPLICATION_SUBMITTED",
             sourceEntityType: "ADMISSION_APPLICATION",
             sourceEntityId: applicationId,
@@ -237,14 +278,15 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           typeof payload.application_id === "string" ? payload.application_id : null;
         if (!applicationId) return null;
 
-        const [{ counsellorUserId, applicationNumber }, managers] = await Promise.all([
-          resolveLeadCounsellorForApplication(service, instId, applicationId),
-          resolveAdmissionsUsersByRoles(service, instId, [
-            "ADMISSIONS_MANAGER",
-            "ADMISSIONS_ADMIN",
-            "APPLICATION_REVIEWER",
-          ]),
-        ]);
+        const [{ counsellorUserId, applicationNumber, applicationScopeId }, managers] =
+          await Promise.all([
+            resolveLeadCounsellorForApplication(service, instId, applicationId),
+            resolveAdmissionsUsersByRoles(service, instId, [
+              "ADMISSIONS_MANAGER",
+              "ADMISSIONS_ADMIN",
+              "APPLICATION_REVIEWER",
+            ]),
+          ]);
         const recipients = [...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...managers])];
         if (recipients.length === 0) return null;
 
@@ -258,6 +300,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId: applicationScopeId ?? eventScopeId,
             eventType: "APPLICATION_STATUS_CHANGED",
             sourceEntityType: "ADMISSION_APPLICATION",
             sourceEntityId: applicationId,
@@ -280,23 +323,28 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
       case "INTERVIEW_RESCHEDULED": {
         const interviewId =
           typeof payload.interview_id === "string" ? payload.interview_id : event.aggregate_id;
-        const { data: interview } = await service
-          .from("admission_interviews")
-          .select("id, application_id, scheduled_at, status")
-          .eq("id", interviewId)
-          .eq("institution_id", instId)
-          .maybeSingle();
+        const { data: interview } = await selectWithOptionalScopeCol<Record<string, unknown>>(
+          (cols) =>
+            service
+              .from("admission_interviews")
+              .select(cols)
+              .eq("id", interviewId)
+              .eq("institution_id", instId)
+              .maybeSingle(),
+          "id, application_id, scheduled_at, status",
+        );
         if (!interview || interview.status !== "SCHEDULED") return null;
 
-        const [{ data: panelRows }, { counsellorUserId, applicationNumber }, managers] =
+        const interviewAppId = interview.application_id ? String(interview.application_id) : null;
+        const [{ data: panelRows }, { counsellorUserId, applicationNumber, applicationScopeId }, managers] =
           await Promise.all([
             service
               .from("admission_interview_panel_assignments")
               .select("user_id")
-              .eq("interview_id", interview.id)
+              .eq("interview_id", String(interview.id))
               .eq("institution_id", instId)
               .eq("status", "ACTIVE"),
-            resolveLeadCounsellorForApplication(service, instId, interview.application_id),
+            resolveLeadCounsellorForApplication(service, instId, interviewAppId),
             resolveAdmissionsUsersByRoles(service, instId, [
               "ADMISSIONS_MANAGER",
               "ADMISSIONS_ADMIN",
@@ -324,9 +372,13 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId:
+              (interview.scope_id ? String(interview.scope_id) : null) ??
+              applicationScopeId ??
+              eventScopeId,
             eventType,
             sourceEntityType: "ADMISSION_INTERVIEW",
-            sourceEntityId: interview.id,
+            sourceEntityId: String(interview.id),
             recipientUserIds: recipients,
             title:
               eventType === "INTERVIEW_RESCHEDULED"
@@ -337,7 +389,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               : `An admissions interview has been ${eventType === "INTERVIEW_RESCHEDULED" ? "rescheduled" : "scheduled"}.`,
             ctaPath: `/admissions/interviews`,
             targetType: "ADMISSION_INTERVIEW",
-            targetId: interview.id,
+            targetId: String(interview.id),
             dedupeKey: event.event_key,
             priority: "HIGH",
           },
@@ -350,22 +402,28 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           typeof payload.assessment_attempt_id === "string"
             ? payload.assessment_attempt_id
             : event.aggregate_id;
-        const { data: attempt } = await service
-          .from("admission_assessment_attempts")
-          .select("id, application_id, result, attempt_status")
-          .eq("id", attemptId)
-          .eq("institution_id", instId)
-          .maybeSingle();
+        const { data: attempt } = await selectWithOptionalScopeCol<Record<string, unknown>>(
+          (cols) =>
+            service
+              .from("admission_assessment_attempts")
+              .select(cols)
+              .eq("id", attemptId)
+              .eq("institution_id", instId)
+              .maybeSingle(),
+          "id, application_id, result, attempt_status",
+        );
         if (!attempt || attempt.result !== "PENDING") return null;
 
-        const [{ counsellorUserId, applicationNumber }, reviewers] = await Promise.all([
-          resolveLeadCounsellorForApplication(service, instId, attempt.application_id),
-          resolveAdmissionsUsersByRoles(service, instId, [
-            "ADMISSIONS_MANAGER",
-            "ADMISSIONS_ADMIN",
-            "APPLICATION_REVIEWER",
-          ]),
-        ]);
+        const attemptAppId = attempt.application_id ? String(attempt.application_id) : null;
+        const [{ counsellorUserId, applicationNumber, applicationScopeId }, reviewers] =
+          await Promise.all([
+            resolveLeadCounsellorForApplication(service, instId, attemptAppId),
+            resolveAdmissionsUsersByRoles(service, instId, [
+              "ADMISSIONS_MANAGER",
+              "ADMISSIONS_ADMIN",
+              "APPLICATION_REVIEWER",
+            ]),
+          ]);
         const recipients = [
           ...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...reviewers]),
         ];
@@ -374,9 +432,13 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId:
+              (attempt.scope_id ? String(attempt.scope_id) : null) ??
+              applicationScopeId ??
+              eventScopeId,
             eventType: "ASSESSMENT_PENDING",
             sourceEntityType: "ADMISSION_ASSESSMENT",
-            sourceEntityId: attempt.id,
+            sourceEntityId: String(attempt.id),
             recipientUserIds: recipients,
             title: "Assessment pending evaluation",
             bodyText: applicationNumber
@@ -384,7 +446,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               : "A completed assessment is awaiting evaluation.",
             ctaPath: `/admissions/queues/assessments`,
             targetType: "ADMISSION_ASSESSMENT",
-            targetId: attempt.id,
+            targetId: String(attempt.id),
             dedupeKey: event.event_key,
             priority: "NORMAL",
           },
@@ -401,13 +463,14 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
       case "STUDENT_HANDOVER_NEEDS_REVIEW": {
         const applicationId =
           typeof payload.application_id === "string" ? payload.application_id : null;
-        const [{ counsellorUserId, applicationNumber }, managers] = await Promise.all([
-          resolveLeadCounsellorForApplication(service, instId, applicationId),
-          resolveAdmissionsUsersByRoles(service, instId, [
-            "ADMISSIONS_MANAGER",
-            "ADMISSIONS_ADMIN",
-          ]),
-        ]);
+        const [{ counsellorUserId, applicationNumber, applicationScopeId }, managers] =
+          await Promise.all([
+            resolveLeadCounsellorForApplication(service, instId, applicationId),
+            resolveAdmissionsUsersByRoles(service, instId, [
+              "ADMISSIONS_MANAGER",
+              "ADMISSIONS_ADMIN",
+            ]),
+          ]);
         const recipients = [
           ...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...managers]),
         ];
@@ -423,6 +486,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId: applicationScopeId ?? eventScopeId,
             eventType: "ADMISSION_STATUS_CHANGED",
             sourceEntityType: event.aggregate_type,
             sourceEntityId: event.aggregate_id,
@@ -448,6 +512,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
+            scopeId: eventScopeId,
             eventType: "SYSTEM_WORKFLOW_FAILURE",
             sourceEntityType: event.aggregate_type,
             sourceEntityId: event.aggregate_id,
@@ -482,6 +547,8 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
  */
 export async function notifyAdmissionsOperationalFailure(input: {
   institutionId: string;
+  scopeId?: string | null;
+  actorUserId?: string | null;
   eventType:
     | "EMAIL_DELIVERY_FAILURE"
     | "WHATSAPP_DELIVERY_FAILURE"
@@ -512,6 +579,8 @@ export async function notifyAdmissionsOperationalFailure(input: {
   return dispatchNotificationEvent(
     {
       institutionId: input.institutionId,
+      scopeId: input.scopeId ?? null,
+      actorUserId: input.actorUserId ?? null,
       eventType: input.eventType,
       sourceEntityType: input.sourceEntityType,
       sourceEntityId: input.sourceEntityId,
@@ -550,16 +619,25 @@ export async function processFollowupNotificationSweep(
   const dueSoonCeiling = new Date(now.getTime() + 30 * 60_000).toISOString();
   const overdueThresholdMs = now.getTime() - 15 * 60_000;
 
-  const { data: openFollowups, error } = await service
-    .from("admission_lead_followups")
-    .select(
-      "id, institution_id, lead_id, due_at, status, admission_leads!admission_lead_followups_lead_id_fkey!inner(id, lead_number, assigned_to_user_id, deleted_at)",
-    )
-    .eq("status", "OPEN")
-    .not("due_at", "is", null)
-    .lte("due_at", dueSoonCeiling)
-    .order("due_at", { ascending: true })
-    .limit(limit);
+  const { data: openFollowups, error } = await selectWithOptionalScopeCol<Array<Record<string, unknown>>>(
+    (cols) =>
+      service
+        .from("admission_lead_followups")
+        .select(
+          cols.includes("scope_id")
+            ? "id, institution_id, scope_id, lead_id, due_at, status, admission_leads!admission_lead_followups_lead_id_fkey!inner(id, scope_id, lead_number, assigned_to_user_id, deleted_at)"
+            : "id, institution_id, lead_id, due_at, status, admission_leads!admission_lead_followups_lead_id_fkey!inner(id, lead_number, assigned_to_user_id, deleted_at)",
+        )
+        .eq("status", "OPEN")
+        .not("due_at", "is", null)
+        .lte("due_at", dueSoonCeiling)
+        .order("due_at", { ascending: true })
+        .limit(limit) as unknown as PromiseLike<{
+        data: Array<Record<string, unknown>> | null;
+        error: DbErrorLike;
+      }>,
+    "id, institution_id, lead_id, due_at, status",
+  );
 
   if (error || !openFollowups) {
     return { dueNotified: 0, overdueNotified: 0 };
@@ -569,9 +647,8 @@ export async function processFollowupNotificationSweep(
   let overdueNotified = 0;
 
   for (const row of openFollowups) {
-    const lead = Array.isArray(row.admission_leads)
-      ? row.admission_leads[0]
-      : row.admission_leads;
+    const rawLead = row.admission_leads as Record<string, unknown> | Array<Record<string, unknown>> | null;
+    const lead = Array.isArray(rawLead) ? rawLead[0] : rawLead;
     if (!lead || lead.deleted_at) continue;
 
     const dueAtIso = String(row.due_at ?? "");
@@ -603,6 +680,9 @@ export async function processFollowupNotificationSweep(
     const res = await dispatchNotificationEvent(
       {
         institutionId: String(row.institution_id),
+        scopeId:
+          (row.scope_id ? String(row.scope_id) : null) ??
+          (lead.scope_id ? String(lead.scope_id) : null),
         eventType,
         sourceEntityType: "ADMISSION_LEAD_FOLLOWUP",
         sourceEntityId: String(row.id),

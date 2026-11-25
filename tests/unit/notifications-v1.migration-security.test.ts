@@ -7,6 +7,17 @@ const migration = readFileSync(
   path.join(root, "supabase/migrations/20261121140000_issm_notifications_v1.sql"),
   "utf8",
 );
+const scopeSelectMigration = readFileSync(
+  path.join(root, "supabase/migrations/20261124120000_data_scopes_service_role_select.sql"),
+  "utf8",
+);
+const consolidatedGrantsMigration = readFileSync(
+  path.join(
+    root,
+    "supabase/migrations/20261124150000_notifications_v1_service_role_least_privilege_grants.sql",
+  ),
+  "utf8",
+);
 const allowlist = readFileSync(
   path.join(root, "scripts/production-migration-allowlist.txt"),
   "utf8",
@@ -15,6 +26,93 @@ const allowlist = readFileSync(
 describe("Notifications V1 SQL & RLS security guarantees", () => {
   it("does not add the new notification migration to the production allowlist", () => {
     expect(allowlist).not.toContain("20261121140000_issm_notifications_v1.sql");
+    expect(allowlist).not.toContain("20261124120000_data_scopes_service_role_select.sql");
+    expect(allowlist).not.toContain(
+      "20261124150000_notifications_v1_service_role_least_privilege_grants.sql",
+    );
+  });
+
+  it("enforces least-privilege service_role grants across notification and admissions dependency tables without QA-only UPDATE/DELETE grants", () => {
+    const sqlWithoutComments = consolidatedGrantsMigration
+      .replace(/--[^\n]*/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+
+    // Notification tables: exact least-privilege grants
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select,\s*insert\s+on\s+table\s+public\.notification_events\s+to\s+service_role\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select,\s*insert\s+on\s+table\s+public\.notifications\s+to\s+service_role\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select\s+on\s+table\s+public\.notification_preferences\s+to\s+service_role\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select,\s*insert,\s*update,\s*delete\s+on\s+table\s+public\.push_subscriptions\s+to\s+service_role\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select,\s*insert,\s*update\s+on\s+table\s+public\.push_deliveries\s+to\s+service_role\s*;/i,
+    );
+
+    // Admissions dependency tables: strictly SELECT-only
+    for (const table of [
+      "admissions_staff_memberships",
+      "user_module_roles",
+      "admission_domain_events",
+      "admission_lead_followups",
+      "admission_assessment_attempts",
+      "admission_offers",
+    ]) {
+      expect(sqlWithoutComments).toMatch(
+        new RegExp(`revoke\\s+all\\s+on\\s+table\\s+public\\.${table}\\s+from\\s+public,\\s*anon\\s*;`, "i"),
+      );
+      expect(sqlWithoutComments).toMatch(
+        new RegExp(`grant\\s+select\\s+on\\s+table\\s+public\\.${table}\\s+to\\s+service_role\\s*;`, "i"),
+      );
+      expect(sqlWithoutComments).not.toMatch(
+        new RegExp(`grant\\s+[^;]*(?:insert|update|delete)[^;]*on\\s+table\\s+public\\.${table}\\b`, "i"),
+      );
+    }
+
+    // Must NOT grant UPDATE or DELETE on notification_events, notifications, or notification_preferences
+    expect(sqlWithoutComments).not.toMatch(
+      /grant\s+[^;]*(?:update|delete)[^;]*on\s+table\s+public\.(?:notification_events|notifications|notification_preferences)\b/i,
+    );
+    // Must NOT grant INSERT on notification_preferences
+    expect(sqlWithoutComments).not.toMatch(
+      /grant\s+[^;]*insert[^;]*on\s+table\s+public\.notification_preferences\b/i,
+    );
+    // Must NOT grant DELETE on push_deliveries
+    expect(sqlWithoutComments).not.toMatch(
+      /grant\s+[^;]*delete[^;]*on\s+table\s+public\.push_deliveries\b/i,
+    );
+
+    // Must not contain destructive DDL or grants to public, anon, or authenticated
+    expect(sqlWithoutComments).not.toMatch(/\b(truncate|drop|alter|create)\b/i);
+    expect(sqlWithoutComments).not.toMatch(/grant\s+[\s\S]*?\bto\s+(?:public|anon|authenticated)\b/i);
+  });
+
+  it("grants only additive SELECT to service_role on data_scopes and data_scope_memberships", () => {
+    const sqlWithoutComments = scopeSelectMigration
+      .replace(/--[^\n]*/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+
+    expect(sqlWithoutComments).toMatch(
+      /revoke\s+all\s+on\s+table\s+public\.data_scopes\s+from\s+public,\s*anon\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /revoke\s+all\s+on\s+table\s+public\.data_scope_memberships\s+from\s+public,\s*anon\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select\s+on\s+table\s+public\.data_scopes\s+to\s+service_role\s*;/i,
+    );
+    expect(sqlWithoutComments).toMatch(
+      /grant\s+select\s+on\s+table\s+public\.data_scope_memberships\s+to\s+service_role\s*;/i,
+    );
+
+    // Must not grant any write privilege or grant to anon/public/authenticated
+    expect(sqlWithoutComments).not.toMatch(/\b(insert|update|delete|truncate|drop|alter|create)\b/i);
+    expect(sqlWithoutComments).not.toMatch(/grant\s+[\s\S]*?\bto\s+(?:public|anon|authenticated)\b/i);
   });
 
   it("pins search_path = public on notifications_protect_immutable_columns()", () => {

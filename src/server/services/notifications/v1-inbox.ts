@@ -62,6 +62,8 @@ export async function listOwnNotificationsPaginated(options: {
   const supabase = await createAuthenticatedServerClient();
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
+  const nowIso = new Date().toISOString();
+  const notExpiredFilter = `expires_at.is.null,expires_at.gt.${nowIso}`;
 
   let listQuery = supabase
     .from("notifications")
@@ -71,6 +73,7 @@ export async function listOwnNotificationsPaginated(options: {
     )
     .eq("user_id", session.user.id)
     .eq("institution_id", session.user.institution_id)
+    .or(notExpiredFilter)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .range(from, to);
@@ -86,6 +89,7 @@ export async function listOwnNotificationsPaginated(options: {
       .select("id", { count: "exact", head: true })
       .eq("user_id", session.user.id)
       .eq("institution_id", session.user.institution_id)
+      .or(notExpiredFilter)
       .is("read_at", null),
   ]);
 
@@ -162,11 +166,13 @@ export async function markAllOwnNotificationsReadV1(): Promise<void> {
   }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  const nowIso = new Date().toISOString();
   const { error } = await supabase
     .from("notifications")
-    .update({ read_at: new Date().toISOString() })
+    .update({ read_at: nowIso })
     .eq("user_id", session.user.id)
     .eq("institution_id", session.user.institution_id)
+    .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
     .is("read_at", null);
 
   if (error) {
@@ -199,13 +205,16 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
   const supabase = await createAuthenticatedServerClient();
   const { data: notif, error } = await supabase
     .from("notifications")
-    .select("id, cta_path, target_type, target_id, read_at")
+    .select("id, cta_path, target_type, target_id, read_at, expires_at")
     .eq("id", notificationId)
     .eq("user_id", ctx.session.user.id)
     .eq("institution_id", ctx.session.user.institution_id)
     .maybeSingle();
 
   if (error || !notif) {
+    return { allowed: false, targetPath: "/admissions/notifications?notice=unavailable" };
+  }
+  if (notif.expires_at && Date.parse(String(notif.expires_at)) <= Date.now()) {
     return { allowed: false, targetPath: "/admissions/notifications?notice=unavailable" };
   }
 

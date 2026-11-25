@@ -106,6 +106,7 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
   });
 
   it("filters out cross-institution users, creates idempotently, and preserves in-app notification if Realtime/Push fails", async () => {
+    const REAL_SCOPE_A = "99999999-9999-4999-8999-999999999999";
     const insertedNotifications: Array<Record<string, unknown>> = [];
     const seenDedupe = new Set<string>();
 
@@ -124,9 +125,45 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
                 eq: () => ({
                   in: async (_col: string, ids: string[]) => ({
                     // Only USER_A is active in INST_A; USER_B belongs to INST_B and is filtered out!
-                    data: ids.includes(USER_A) ? [{ id: USER_A }] : [],
+                    data: ids.includes(USER_A) ? [{ id: USER_A, data_class: "REAL" }] : [],
                     error: null,
                   }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "data_scopes") {
+          return {
+            select: () => ({
+              eq: () => ({
+                limit: async () => ({ data: [{ id: REAL_SCOPE_A }], error: null }),
+                eq: () => ({
+                  limit: async () => ({ data: [{ id: REAL_SCOPE_A }], error: null }),
+                  maybeSingle: async () => ({ data: { id: REAL_SCOPE_A, kind: "REAL" }, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "data_scope_memberships") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async (_col: string, ids: string[]) => ({
+                  data: ids.includes(USER_A) ? [{ user_id: USER_A }] : [],
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "admission_leads") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: { scope_id: REAL_SCOPE_A }, error: null }),
                 }),
               }),
             }),
@@ -174,7 +211,10 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
             select: () => ({
               eq: () => ({
                 eq: () => ({
-                  maybeSingle: async () => ({ data: { id: "evt-1" }, error: null }),
+                  maybeSingle: async () => ({
+                    data: { id: "evt-1", scope_id: REAL_SCOPE_A },
+                    error: null,
+                  }),
                 }),
               }),
             }),

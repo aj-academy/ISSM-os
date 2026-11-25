@@ -69,6 +69,7 @@ export async function processDomainEventBatch(options: {
       });
       await notifyAdmissionsOperationalFailure({
         institutionId: event.institution_id,
+        scopeId: event.scope_id ?? null,
         eventType: "SYSTEM_WORKFLOW_FAILURE",
         sourceEntityType: "ADMISSION_DOMAIN_EVENT",
         sourceEntityId: event.id,

@@ -78,6 +78,13 @@ const sessionNetworkLogoutHotfixPreview =
   vercelEnv === "preview" &&
   ref === "hotfix/session-network-logout-20261116";
 
+/**
+ * Temporary: ISSM Notifications V1 QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const notificationsV1Preview =
+  vercelEnv === "preview" && ref === "feature/issm-notifications-v1";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -88,7 +95,8 @@ process.exit(
     whatsappQaPreview ||
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
-    sessionNetworkLogoutHotfixPreview
+    sessionNetworkLogoutHotfixPreview ||
+    notificationsV1Preview
     ? 1
     : 0,
 );

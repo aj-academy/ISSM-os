@@ -19,6 +19,7 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 export type AdmissionDomainEvent = {
   id: string;
   institution_id: string;
+  scope_id?: string | null;
   event_type: AdmissionDomainEventType;
   aggregate_type: AdmissionDomainEventAggregateType;
   aggregate_id: string;
