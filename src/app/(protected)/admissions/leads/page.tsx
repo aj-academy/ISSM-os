@@ -19,7 +19,6 @@ import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   getApplication,
   listOpenOfferingsForApplications,
@@ -54,6 +53,7 @@ import {
   listLeadSourceAttributionExtrasForLeads,
   listLeadSources,
 } from "@/server/services/admissions/lead-sources";
+import { getInstitutionProgrammes } from "@/server/services/admissions/reference-data";
 import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import type { LeadListSourceExtras } from "@/lib/admissions/lead-list-presentation";
@@ -255,18 +255,12 @@ export default async function AdmissionsLeadsPage({
       // Primary list rows stream to the browser immediately, while queue counts
       // resolve independently inside a Suspense boundary without competing for
       // initial connection slots.
-      const supabase = await createAuthenticatedServerClient();
-      // Secondary loads settle independently so a staff/source failure cannot wipe the list
-      // or coerce failed KPI counts into genuine zeros (main Production hardening).
+      // Secondary reference options settle independently and use request-memoized loaders
+      // to eliminate redundant PostgREST round-trips.
       const secondaryPromise = Promise.allSettled([
         listAssignableLeadStaff(),
         listOpenOfferingsForApplications(),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", ctx.session.user.institution_id)
-          .eq("status", "ACTIVE")
-          .order("code"),
+        getInstitutionProgrammes(ctx.session.user.institution_id),
         draftMobile || draftEmail
           ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
           : Promise.resolve({ leads: [], applicants: [], restrictedDuplicateCount: 0 }),
@@ -282,19 +276,31 @@ export default async function AdmissionsLeadsPage({
         }
       })();
 
-      const [leadsOutcome, secondaryResults] = await Promise.all([
-        leadsPromise,
-        secondaryPromise,
-      ]);
+      // Fast path: Await primary leads list rows first without blocking on secondary
+      // dropdowns or duplicate detection. Immediately kick off source attribution extras
+      // concurrently with remaining secondary metadata.
+      const leadsOutcome = await leadsPromise;
+      let sourceExtrasPromise: Promise<Record<string, LeadListSourceExtras>> = Promise.resolve({});
 
       if (leadsOutcome.ok) {
         leads = leadsOutcome.data;
+        if (leads.rows.length > 0) {
+          sourceExtrasPromise = listLeadSourceAttributionExtrasForLeads(
+            leads.rows.map((row: { id: string }) => row.id),
+          ).catch(() => ({}));
+        }
       } else {
         // Keep rows empty and mark loadError so the UI never paints a false zero-record success.
         leads = { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
         loadError = toLoadFailureMessage(leadsOutcome.error, "Leads could not be loaded.");
         queueCountsUnavailable = true;
       }
+
+      const [secondaryResults, sourceExtrasResult] = await Promise.all([
+        secondaryPromise,
+        sourceExtrasPromise,
+      ]);
+      sourceExtrasByLeadId = sourceExtrasResult;
 
       const [staffResult, offeringsResult, programmeResult, duplicatesResult, deskResult, sourcesResult] =
         secondaryResults;
@@ -313,11 +319,7 @@ export default async function AdmissionsLeadsPage({
       }
 
       if (programmeResult.status === "fulfilled") {
-        if (programmeResult.value.error) {
-          secondaryError = secondaryError ?? "Some filter options could not be loaded.";
-        } else {
-          programmes = (programmeResult.value.data ?? []) as typeof programmes;
-        }
+        programmes = programmeResult.value;
       } else {
         secondaryError = secondaryError ?? "Some filter options could not be loaded.";
       }
@@ -337,12 +339,6 @@ export default async function AdmissionsLeadsPage({
 
       if (sourcesResult.status === "fulfilled") {
         activeSources = sourcesResult.value;
-      }
-
-      if (!loadError && leads.rows.length > 0) {
-        sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
-          leads.rows.map((row: { id: string }) => row.id),
-        ).catch(() => ({}));
       }
 
       if (query.queue === "HISTORY" && ctx.canManageLeadOps) {

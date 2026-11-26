@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -222,7 +223,7 @@ const LEAD_LIST_SELECT = `
 const LEAD_CLOSING_SELECT =
   "closing_source_id, closing_source_set_by, closing_source_set_at, closing_source_note";
 
-export async function listAssignableLeadStaff() {
+export const listAssignableLeadStaff = cache(async () => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
@@ -305,7 +306,7 @@ export async function listAssignableLeadStaff() {
     return a.id.localeCompare(b.id);
   });
   return unique;
-}
+});
 
 function assertNotVendorCrmReader(role: string | null | undefined) {
   // Vendors must not browse the Lead CRM / probe existing lead details.

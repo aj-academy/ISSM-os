@@ -2,6 +2,7 @@
  * Institution-scoped Lead Source catalogue + attribution history.
  * Primary acquisition = first valid source; later vendors append attributions.
  */
+import { cache } from "react";
 import { AppError } from "@/lib/errors/app-error";
 import { zodFieldErrors } from "@/lib/validation/admissions";
 import { assertCanManageAdmissionsLeadSources } from "@/lib/admissions/access";
@@ -77,19 +78,25 @@ async function audit(
   });
 }
 
+const listLeadSourcesInternal = cache(
+  async (institutionId: string, activeOnly: boolean): Promise<AdmissionLeadSourceRow[]> => {
+    const supabase = await createAuthenticatedServerClient();
+    let query = supabase
+      .from("admission_lead_sources")
+      .select("*")
+      .eq("institution_id", institutionId)
+      .order("name", { ascending: true });
+    if (activeOnly) query = query.eq("is_active", true);
+    const { data, error } = await query;
+    if (error) throw new AppError("INTERNAL_ERROR");
+    return (data ?? []) as AdmissionLeadSourceRow[];
+  },
+);
+
 export async function listLeadSources(options: { activeOnly?: boolean } = {}) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
-  const supabase = await createAuthenticatedServerClient();
-  let query = supabase
-    .from("admission_lead_sources")
-    .select("*")
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("name", { ascending: true });
-  if (options.activeOnly) query = query.eq("is_active", true);
-  const { data, error } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []) as AdmissionLeadSourceRow[];
+  return listLeadSourcesInternal(ctx.session.user.institution_id, Boolean(options.activeOnly));
 }
 
 export async function createLeadSource(input: unknown) {

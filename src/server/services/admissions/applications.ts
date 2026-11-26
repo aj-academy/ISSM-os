@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import {
   APPLICATION_SEARCH_APPLICANT_BATCH,
   APPLICATION_SEARCH_ID_CHUNK,
@@ -1232,7 +1233,7 @@ export async function getApplicationStatusCounts() {
   };
 }
 
-export async function listOpenOfferingsForApplications() {
+export const listOpenOfferingsForApplications = cache(async () => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
@@ -1295,4 +1296,4 @@ export async function listOpenOfferingsForApplications() {
       label: `${programme?.code ?? "?"} — ${programme?.name ?? "Programme"} · ${intake?.name ?? "Intake"} · ${cycle?.name ?? "Cycle"}`,
     };
   });
-}
+});
