@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
-import { markOwnNotificationReadV1 } from "@/server/services/notifications/v1-inbox";
+import {
+  isNotificationsEnabledForCurrentUser,
+  markOwnNotificationReadV1,
+} from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +21,12 @@ export async function POST(
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: false, code: "FEATURE_DISABLED" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
     const { id } = await context.params;
     const updated = await markOwnNotificationReadV1(id);
     return NextResponse.json({ ok: true, updated }, { status: 200, headers: NO_STORE_HEADERS });

@@ -4,6 +4,7 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { isNotificationsEnabled, realtimeTopicForUser } from "@/lib/notifications/v1-config";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { isUserNotificationPilotEligible } from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,18 @@ export async function GET() {
   try {
     const ctx = await requireAdmissionsUser();
     const supabase = await createAuthenticatedServerClient();
+    if (
+      !(await isUserNotificationPilotEligible(
+        supabase,
+        ctx.session.user.id,
+        ctx.session.user.institution_id,
+      ))
+    ) {
+      return NextResponse.json(
+        { ok: false, code: "FEATURE_DISABLED" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
     const { data, error } = await supabase.auth.getSession();
     const accessToken = data.session?.access_token ?? null;
     if (error || !accessToken) {

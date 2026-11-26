@@ -7,6 +7,8 @@
 
 export const ISSM_NOTIFICATIONS_ENABLED_ENV = "ISSM_NOTIFICATIONS_ENABLED";
 export const ISSM_WEB_PUSH_ENABLED_ENV = "ISSM_WEB_PUSH_ENABLED";
+export const ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY_ENV =
+  "ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY";
 
 function truthyFlag(raw: string | undefined | null): boolean {
   const normalized = String(raw ?? "")
@@ -15,10 +17,27 @@ function truthyFlag(raw: string | undefined | null): boolean {
   return normalized === "true" || normalized === "1" || normalized === "yes";
 }
 
+function falsyFlag(raw: string | undefined | null): boolean {
+  const normalized = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  return normalized === "false" || normalized === "0" || normalized === "no";
+}
+
 export function isNotificationsEnabled(
   raw: string | undefined | null = process.env.ISSM_NOTIFICATIONS_ENABLED,
 ): boolean {
   return truthyFlag(raw);
+}
+
+/**
+ * Stage 3A Pilot Gate: defaults FAIL-CLOSED to true (TEST data_class / TEST scope only)
+ * whenever unset, empty, or any value other than an explicit "false"/"0"/"no".
+ */
+export function isNotificationsPilotTestScopeOnly(
+  raw: string | undefined | null = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY,
+): boolean {
+  return !falsyFlag(raw);
 }
 
 export function isWebPushEnabled(

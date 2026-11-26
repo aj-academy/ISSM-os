@@ -4,6 +4,7 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 import {
   deleteOwnPushDevice,
+  isNotificationsEnabledForCurrentUser,
   listOwnPushDevices,
   toggleOwnPushDevice,
 } from "@/server/services/notifications/v1-inbox";
@@ -29,6 +30,12 @@ export async function GET() {
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: true, enabled: false, devices: [] },
+        { status: 200, headers: NO_STORE_HEADERS },
+      );
+    }
     const devices = await listOwnPushDevices();
     return NextResponse.json(
       { ok: true, enabled: true, devices },
@@ -49,6 +56,12 @@ export async function PATCH(request: Request) {
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: false, code: "FEATURE_DISABLED" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
     const body = await request.json().catch(() => null);
     const parsed = patchSchema.safeParse(body);
     if (!parsed.success) {
@@ -82,6 +95,12 @@ export async function DELETE(request: Request) {
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: false, code: "FEATURE_DISABLED" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
     const body = await request.json().catch(() => null);
     const parsed = deleteSchema.safeParse(body);
     if (!parsed.success) {

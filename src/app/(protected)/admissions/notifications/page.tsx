@@ -1,7 +1,7 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsNotificationsHistory } from "@/components/notifications/admissions-notifications-history";
-import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { isNotificationsEnabledForCurrentUser } from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export default async function AdmissionsNotificationsPage({
   await guardAdmissionsStaffRoute();
   const params = await searchParams;
   const notice = typeof params.notice === "string" ? params.notice : null;
-  const enabled = isNotificationsEnabled();
+  const enabled = await isNotificationsEnabledForCurrentUser();
 
   return (
     <>
