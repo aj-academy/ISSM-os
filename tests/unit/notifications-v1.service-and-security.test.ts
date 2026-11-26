@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import {
   isNotificationsEnabled,
+  isNotificationsPilotTestScopeOnly,
   isWebPushEnabled,
   safePushCopyForEvent,
   sanitizeNotificationText,
@@ -15,18 +16,32 @@ const NOTIF_1 = "44444444-4444-4444-8444-444444444444";
 
 describe("Notifications V1 feature flags and privacy sanitization", () => {
   const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
   const origPush = process.env.ISSM_WEB_PUSH_ENABLED;
 
   afterEach(() => {
     process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
     process.env.ISSM_WEB_PUSH_ENABLED = origPush;
   });
 
-  it("defaults notifications and web push to OFF", () => {
+  it("defaults notifications and web push to OFF and pilot TEST-scope-only gate fail-closed ON", () => {
     delete process.env.ISSM_NOTIFICATIONS_ENABLED;
+    delete process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
     delete process.env.ISSM_WEB_PUSH_ENABLED;
     expect(isNotificationsEnabled()).toBe(false);
     expect(isWebPushEnabled()).toBe(false);
+
+    // Pilot TEST-scope-only gate fails closed to TRUE whenever unset or not explicitly false
+    expect(isNotificationsPilotTestScopeOnly()).toBe(true);
+    expect(isNotificationsPilotTestScopeOnly(undefined)).toBe(true);
+    expect(isNotificationsPilotTestScopeOnly("")).toBe(true);
+    expect(isNotificationsPilotTestScopeOnly("true")).toBe(true);
+    expect(isNotificationsPilotTestScopeOnly("1")).toBe(true);
+    expect(isNotificationsPilotTestScopeOnly("invalid")).toBe(true);
+    expect(isNotificationsPilotTestScopeOnly("false")).toBe(false);
+    expect(isNotificationsPilotTestScopeOnly("0")).toBe(false);
+    expect(isNotificationsPilotTestScopeOnly("no")).toBe(false);
 
     // Web push cannot activate when master gate is OFF
     expect(isWebPushEnabled("true", "false")).toBe(false);
@@ -91,16 +106,19 @@ describe("Notifications V1 API authorization & feature flag gates", () => {
 
 describe("Notifications V1 server-side dispatch, isolation, deduplication, and stale-link protection", () => {
   const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
   const origPush = process.env.ISSM_WEB_PUSH_ENABLED;
 
   beforeEach(() => {
     vi.resetModules();
     process.env.ISSM_NOTIFICATIONS_ENABLED = "true";
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = "false";
     process.env.ISSM_WEB_PUSH_ENABLED = "false";
   });
 
   afterEach(() => {
     process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
     process.env.ISSM_WEB_PUSH_ENABLED = origPush;
     vi.restoreAllMocks();
   });
@@ -601,5 +619,216 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
     expect((device as Record<string, unknown>).endpoint).toBeUndefined();
     expect((device as Record<string, unknown>).p256dh).toBeUndefined();
     expect((device as Record<string, unknown>).authSecret).toBeUndefined();
+  });
+});
+
+describe("Notifications V1 Stage 3A user-facing APIs & Realtime pilot restrictions", () => {
+  const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
+  const origPush = process.env.ISSM_WEB_PUSH_ENABLED;
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env.ISSM_NOTIFICATIONS_ENABLED = "true";
+    delete process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
+    process.env.ISSM_WEB_PUSH_ENABLED = "false";
+  });
+
+  afterEach(() => {
+    process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    if (origPilot === undefined) {
+      delete process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
+    } else {
+      process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
+    }
+    process.env.ISSM_WEB_PUSH_ENABLED = origPush;
+    vi.restoreAllMocks();
+  });
+
+  function setupPilotApiMocks(userDataClass: string | null) {
+    vi.doMock("@/lib/env/public", () => ({
+      isPublicSupabaseConfigured: () => true,
+      getPublicEnv: () => ({
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      }),
+    }));
+    vi.doMock("@/server/authz/require-user", () => ({
+      requireActiveUser: async () => ({
+        user: { id: USER_A, institution_id: INST_A },
+      }),
+    }));
+    vi.doMock("@/server/authz/admissions", () => ({
+      requireAdmissionsUser: async () => ({
+        session: { user: { id: USER_A, institution_id: INST_A } },
+        admissionsRole: "COUNSELLOR",
+        canManageLeadOps: false,
+        canManageSetup: false,
+        canManageTeam: false,
+      }),
+    }));
+    vi.doMock("@/server/db/authenticated-client", () => ({
+      createAuthenticatedServerClient: async () => ({
+        auth: {
+          getSession: async () => ({
+            data: { session: { access_token: "test-jwt-token" } },
+            error: null,
+          }),
+        },
+        from: (table: string) => {
+          if (table === "users") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: userDataClass === null ? { data_class: null } : { data_class: userDataClass },
+                      error: null,
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "notifications") {
+            const chain = {
+              select: () => chain,
+              eq: () => chain,
+              is: () => chain,
+              or: () => chain,
+              order: () => chain,
+              range: () => chain,
+              update: () => chain,
+              maybeSingle: async () => ({ data: null, error: null }),
+              then: (resolve: (val: unknown) => unknown) =>
+                Promise.resolve({ data: [], count: 0, error: null }).then(resolve),
+            };
+            return chain;
+          }
+          if (table === "notification_preferences") {
+            const chain = {
+              select: () => chain,
+              eq: () => chain,
+              then: (resolve: (val: unknown) => unknown) =>
+                Promise.resolve({ data: [], error: null }).then(resolve),
+            };
+            return chain;
+          }
+          throw new Error(`Unexpected table ${table}`);
+        },
+      }),
+    }));
+  }
+
+  it("allows TEST users on /api/notifications, preferences, read-all, and /api/notifications/realtime-token under pilot mode", async () => {
+    setupPilotApiMocks("TEST");
+
+    const listRoute = await import("@/app/api/notifications/route");
+    const listRes = await listRoute.GET(new Request("https://issm.example/api/notifications"));
+    expect(listRes.status).toBe(200);
+    expect(await listRes.json()).toMatchObject({ ok: true, enabled: true, items: [], unreadCount: 0 });
+
+    const tokenRoute = await import("@/app/api/notifications/realtime-token/route");
+    const tokenRes = await tokenRoute.GET();
+    expect(tokenRes.status).toBe(200);
+    expect(await tokenRes.json()).toMatchObject({
+      ok: true,
+      topic: `notifications:${INST_A}:${USER_A}`,
+      accessToken: "test-jwt-token",
+    });
+
+    const prefsRoute = await import("@/app/api/notifications/preferences/route");
+    const prefsRes = await prefsRoute.GET();
+    expect(prefsRes.status).toBe(200);
+    expect(await prefsRes.json()).toMatchObject({ ok: true, enabled: true });
+
+    const readAllRoute = await import("@/app/api/notifications/read-all/route");
+    const readAllRes = await readAllRoute.POST();
+    expect(readAllRes.status).toBe(200);
+  });
+
+  it("restricts REAL and UNKNOWN users on inbox APIs and blocks Realtime token / mutations during pilot mode", async () => {
+    for (const badClass of ["REAL", "UNKNOWN", null]) {
+      vi.resetModules();
+      setupPilotApiMocks(badClass);
+
+      const listRoute = await import("@/app/api/notifications/route");
+      const listRes = await listRoute.GET(new Request("https://issm.example/api/notifications"));
+      expect(listRes.status).toBe(200);
+      expect(await listRes.json()).toMatchObject({ ok: true, enabled: false, items: [], unreadCount: 0 });
+
+      const tokenRoute = await import("@/app/api/notifications/realtime-token/route");
+      const tokenRes = await tokenRoute.GET();
+      expect(tokenRes.status).toBe(404);
+      expect(await tokenRes.json()).toMatchObject({ ok: false, code: "FEATURE_DISABLED" });
+
+      const prefsRoute = await import("@/app/api/notifications/preferences/route");
+      const prefsGetRes = await prefsRoute.GET();
+      expect(prefsGetRes.status).toBe(200);
+      expect(await prefsGetRes.json()).toMatchObject({ ok: true, enabled: false, preferences: [] });
+
+      const prefsPutRes = await prefsRoute.PUT(
+        new Request("https://issm.example/api/notifications/preferences", {
+          method: "PUT",
+          body: JSON.stringify({ preferences: [] }),
+        }),
+      );
+      expect(prefsPutRes.status).toBe(404);
+
+      const readAllRoute = await import("@/app/api/notifications/read-all/route");
+      const readAllRes = await readAllRoute.POST();
+      expect(readAllRes.status).toBe(404);
+
+      const readOneRoute = await import("@/app/api/notifications/[id]/read/route");
+      const readOneRes = await readOneRoute.POST(
+        new Request(`https://issm.example/api/notifications/${NOTIF_1}/read`, { method: "POST" }),
+        { params: Promise.resolve({ id: NOTIF_1 }) },
+      );
+      expect(readOneRes.status).toBe(404);
+
+      const { resolveAuthorizedNotificationTarget } = await import(
+        "@/server/services/notifications/v1-inbox"
+      );
+      const targetRes = await resolveAuthorizedNotificationTarget(NOTIF_1);
+      expect(targetRes).toEqual({ allowed: false, targetPath: "/admissions/dashboard" });
+    }
+  });
+
+  it("preserves 401/403 authentication and Admissions authorization checks during pilot mode", async () => {
+    vi.doMock("@/lib/env/public", () => ({
+      isPublicSupabaseConfigured: () => true,
+      getPublicEnv: () => ({
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      }),
+    }));
+    vi.doMock("@/server/authz/require-user", async () => {
+      const { AppError } = await import("@/lib/errors/app-error");
+      return {
+        requireActiveUser: async () => {
+          throw new AppError("UNAUTHENTICATED");
+        },
+      };
+    });
+    vi.doMock("@/server/authz/admissions", async () => {
+      const { AppError } = await import("@/lib/errors/app-error");
+      return {
+        requireAdmissionsUser: async () => {
+          throw new AppError("FORBIDDEN", "Admissions access required.");
+        },
+      };
+    });
+
+    const listRoute = await import("@/app/api/notifications/route");
+    const listRes = await listRoute.GET(new Request("https://issm.example/api/notifications"));
+    expect(listRes.status).toBe(401);
+
+    const readAllRoute = await import("@/app/api/notifications/read-all/route");
+    const readAllRes = await readAllRoute.POST();
+    expect(readAllRes.status).toBe(401);
+
+    const tokenRoute = await import("@/app/api/notifications/realtime-token/route");
+    const tokenRes = await tokenRoute.GET();
+    expect(tokenRes.status).toBe(403);
   });
 });

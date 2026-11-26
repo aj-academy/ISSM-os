@@ -8,6 +8,7 @@ import {
   defaultPriorityForEventType,
   isCriticalNotificationPriority,
   isNotificationsEnabled,
+  isNotificationsPilotTestScopeOnly,
   isSafeRelativeAppPath,
   isWebPushEnabled,
   realtimeTopicForUser,
@@ -66,7 +67,15 @@ type ActiveRecipientCandidate = {
 type ScopeResolutionOutcome =
   | { ok: true; scopesAvailable: false; scopeId: null; scopeKind: null; recipients: string[] }
   | { ok: true; scopesAvailable: true; scopeId: string; scopeKind: ScopeKind; recipients: string[] }
-  | { ok: false; reason: "UNRESOLVED_SCOPE" | "AMBIGUOUS_SCOPE" | "INVALID_SCOPE" | "NO_ELIGIBLE_RECIPIENTS" };
+  | {
+      ok: false;
+      reason:
+        | "UNRESOLVED_SCOPE"
+        | "AMBIGUOUS_SCOPE"
+        | "INVALID_SCOPE"
+        | "NO_ELIGIBLE_RECIPIENTS"
+        | "PILOT_TEST_SCOPE_ONLY";
+    };
 
 type DbErrorLike = { code?: string | null; message?: string | null } | null | undefined;
 
@@ -437,6 +446,7 @@ async function resolveNotificationScopeAndRecipients(
   input: DispatchNotificationInput,
   candidates: ActiveRecipientCandidate[],
   dataClassAvailable: boolean,
+  pilotTestScopeOnly: boolean,
 ): Promise<ScopeResolutionOutcome> {
   if (candidates.length === 0) {
     return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
@@ -451,6 +461,9 @@ async function resolveNotificationScopeAndRecipients(
 
   if (scopeProbe.error) {
     if (isMissingScopeTableError(scopeProbe.error) && !dataClassAvailable) {
+      if (pilotTestScopeOnly) {
+        return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+      }
       return {
         ok: true,
         scopesAvailable: false,
@@ -463,7 +476,10 @@ async function resolveNotificationScopeAndRecipients(
   }
 
   if (!dataClassAvailable) {
-    return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    return {
+      ok: false,
+      reason: pilotTestScopeOnly ? "PILOT_TEST_SCOPE_ONLY" : "UNRESOLVED_SCOPE",
+    };
   }
 
   let resolvedScopeId: string | null = null;
@@ -483,6 +499,9 @@ async function resolveNotificationScopeAndRecipients(
     }
     resolvedScopeId = fetched.id;
     resolvedScopeKind = fetched.kind;
+    if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+      return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+    }
   }
 
   // 2. Source entity lookup when caller did not supply scopeId.
@@ -503,6 +522,9 @@ async function resolveNotificationScopeAndRecipients(
       }
       resolvedScopeId = fetched.id;
       resolvedScopeKind = fetched.kind;
+      if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+        return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+      }
     }
   }
 
@@ -520,6 +542,9 @@ async function resolveNotificationScopeAndRecipients(
     }
     resolvedScopeId = actorScope.id;
     resolvedScopeKind = actorScope.kind;
+    if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+      return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+    }
   }
 
   // 4. Unscoped system call: ONLY resolve REAL scope if EVERY eligible recipient is verified REAL.
@@ -534,6 +559,9 @@ async function resolveNotificationScopeAndRecipients(
     }
     if (classes.has("TEST")) {
       return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    if (pilotTestScopeOnly) {
+      return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
     }
     const realScope = await resolveInstitutionRealScope(service, input.institutionId);
     if (realScope.status === "AMBIGUOUS") {
@@ -550,11 +578,19 @@ async function resolveNotificationScopeAndRecipients(
     return { ok: false, reason: "UNRESOLVED_SCOPE" };
   }
 
+  if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+    return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+  }
+
   // Filter recipients strictly by verified data_class + data_scope_memberships for resolvedScopeId.
   const classMatchedIds = candidates
     .filter((c) => c.dataClass === resolvedScopeKind)
     .map((c) => c.id);
   if (classMatchedIds.length === 0) {
+    if (pilotTestScopeOnly) {
+      const hasUnknown = candidates.some((c) => c.dataClass === "UNKNOWN");
+      return { ok: false, reason: hasUnknown ? "UNRESOLVED_SCOPE" : "PILOT_TEST_SCOPE_ONLY" };
+    }
     return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
   }
 
@@ -624,6 +660,8 @@ export async function dispatchNotificationEvent(
     };
   }
 
+  const pilotTestScopeOnly = isNotificationsPilotTestScopeOnly();
+
   if (!isUuid(input.institutionId) || !isUuid(input.sourceEntityId)) {
     return {
       skipped: true,
@@ -652,16 +690,38 @@ export async function dispatchNotificationEvent(
     };
   }
 
+  if (pilotTestScopeOnly && !activeResult.dataClassAvailable) {
+    return {
+      skipped: true,
+      reason: "PILOT_TEST_SCOPE_ONLY",
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
   const scopeResolution = await resolveNotificationScopeAndRecipients(
     service,
     input,
     activeResult.recipients,
     activeResult.dataClassAvailable,
+    pilotTestScopeOnly,
   );
   if (!scopeResolution.ok) {
     return {
       skipped: true,
       reason: scopeResolution.reason,
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
+  // Defense-in-depth: Stage 3A pilot mode never proceeds unless scopeKind === "TEST".
+  if (pilotTestScopeOnly && scopeResolution.scopeKind !== "TEST") {
+    return {
+      skipped: true,
+      reason: "PILOT_TEST_SCOPE_ONLY",
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,

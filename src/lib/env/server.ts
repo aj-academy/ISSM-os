@@ -54,10 +54,12 @@ const serverEnvSchema = z.object({
    */
   ISSM_DR_CENTER_ENABLED: z.string().optional().default(""),
   /**
-   * Admissions/CRM notifications master gate + Web Push gate. Default OFF.
+   * Admissions/CRM notifications master gate + Stage 3A TEST-scope pilot gate + Web Push gate.
+   * Master & Push default OFF; ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY defaults fail-closed ON (TEST only).
    * VAPID_PRIVATE_KEY & VAPID_SUBJECT must NEVER be exposed to browser bundles.
    */
   ISSM_NOTIFICATIONS_ENABLED: z.string().optional().default(""),
+  ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY: z.string().optional().default(""),
   ISSM_WEB_PUSH_ENABLED: z.string().optional().default(""),
   VAPID_PUBLIC_KEY: z.string().optional().default(""),
   VAPID_PRIVATE_KEY: z.string().optional().default(""),
@@ -93,6 +95,8 @@ export function getServerEnv() {
       ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,
       ISSM_DR_CENTER_ENABLED: process.env.ISSM_DR_CENTER_ENABLED,
       ISSM_NOTIFICATIONS_ENABLED: process.env.ISSM_NOTIFICATIONS_ENABLED,
+      ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY:
+        process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY,
       ISSM_WEB_PUSH_ENABLED: process.env.ISSM_WEB_PUSH_ENABLED,
       VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
       VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,

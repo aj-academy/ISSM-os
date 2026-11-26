@@ -13,15 +13,18 @@ function percentile(values: number[], p: number): number {
 
 describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 concurrent sessions)", () => {
   const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
 
   beforeEach(() => {
     vi.resetModules();
     process.env.ISSM_NOTIFICATIONS_ENABLED = "true";
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = "false";
     process.env.ISSM_WEB_PUSH_ENABLED = "false";
   });
 
   afterEach(() => {
     process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
     vi.restoreAllMocks();
   });
 

@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { isWebPushEnabled } from "@/lib/notifications/v1-config";
-import { registerOwnPushSubscription } from "@/server/services/notifications/v1-inbox";
+import {
+  isNotificationsEnabledForCurrentUser,
+  registerOwnPushSubscription,
+} from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +33,12 @@ export async function POST(request: Request) {
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: false, code: "FEATURE_DISABLED" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
     const body = await request.json().catch(() => null);
     const parsed = subscribeSchema.safeParse(body);
     if (!parsed.success) {
