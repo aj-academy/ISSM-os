@@ -162,24 +162,26 @@ async function preferOperationalCampusForWrite(input: unknown): Promise<string |
 }
 
 /** Optional campus label for Admissions UI (institution-wide reads do not require a selection). */
-export async function getOperationalCampus(): Promise<{
-  id: string;
-  code: string;
-  name: string;
-} | null> {
-  const campusId = await preferActorCampusId();
-  if (!campusId) return null;
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("campuses")
-    .select("id, code, name")
-    .eq("id", campusId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const code = String(data.code ?? "");
-  const name = String(data.name ?? "").trim() || code || "Campus";
-  return { id: String(data.id), code, name };
-}
+export const getOperationalCampus = cache(
+  async (): Promise<{
+    id: string;
+    code: string;
+    name: string;
+  } | null> => {
+    const campusId = await preferActorCampusId();
+    if (!campusId) return null;
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("campuses")
+      .select("id, code, name")
+      .eq("id", campusId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const code = String(data.code ?? "");
+    const name = String(data.name ?? "").trim() || code || "Campus";
+    return { id: String(data.id), code, name };
+  },
+);
 
 async function audit(
   session: AdmissionsAccessContext["session"],
