@@ -105,17 +105,33 @@ function createScopedMockService(state: MockDbState) {
             maybeSingle: async () => ({ data: { id: created.id }, error: null }),
           };
         }
-        if (mode === "upsert" && Array.isArray(payload)) {
+        if (mode === "insert" && Array.isArray(payload)) {
           return Promise.resolve().then(() => {
+            const batchKeys = new Set<string>();
+            for (const item of payload) {
+              if (item.dedupe_key !== null && item.dedupe_key !== undefined) {
+                const key = `${item.institution_id}:${item.user_id}:${item.dedupe_key}`;
+                const dup = state.notifications.some(
+                  (n) =>
+                    n.institution_id === item.institution_id &&
+                    n.user_id === item.user_id &&
+                    n.dedupe_key === item.dedupe_key,
+                );
+                if (dup || batchKeys.has(key)) {
+                  return {
+                    data: null,
+                    error: {
+                      code: "23505",
+                      message:
+                        'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                    },
+                  };
+                }
+                batchKeys.add(key);
+              }
+            }
             const fresh: Array<{ id: string; user_id: string; created_at: string }> = [];
             for (const item of payload) {
-              const dup = state.notifications.some(
-                (n) =>
-                  n.institution_id === item.institution_id &&
-                  n.user_id === item.user_id &&
-                  n.dedupe_key === item.dedupe_key,
-              );
-              if (dup) continue;
               const row: Record<string, unknown> = {
                 ...item,
                 id: `notif-${state.notifications.length + 1}`,
@@ -129,6 +145,16 @@ function createScopedMockService(state: MockDbState) {
               });
             }
             return { data: fresh, error: null };
+          });
+        }
+        if (mode === "upsert" && Array.isArray(payload)) {
+          return Promise.resolve({
+            data: null,
+            error: {
+              code: "42P10",
+              message:
+                "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+            },
           });
         }
         return api;
@@ -169,6 +195,8 @@ function createScopedMockService(state: MockDbState) {
       }
       if (table === "notifications") {
         return {
+          insert: (rows: Array<Record<string, unknown>>) =>
+            buildFilterableQuery(state.notifications, "insert", rows),
           upsert: (rows: Array<Record<string, unknown>>) =>
             buildFilterableQuery(state.notifications, "upsert", rows),
         };

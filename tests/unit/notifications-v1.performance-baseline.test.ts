@@ -145,15 +145,47 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
         }
         if (table === "notifications") {
           return {
-            upsert: (rows: Array<Record<string, unknown>>) => ({
+            upsert: (_rows: Array<Record<string, unknown>>, opts?: { onConflict?: string }) => ({
               select: async () => {
+                if (opts?.onConflict === "institution_id,user_id,dedupe_key") {
+                  return {
+                    data: null,
+                    error: {
+                      code: "42P10",
+                      message:
+                        "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+                    },
+                  };
+                }
+                return { data: [], error: null };
+              },
+            }),
+            insert: (rows: Array<Record<string, unknown>>) => ({
+              select: async () => {
+                const batchKeys = new Set<string>();
+                for (const row of rows) {
+                  if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
+                    const key = `${row.institution_id}:${row.user_id}:${row.dedupe_key}`;
+                    if (stored.has(key) || batchKeys.has(key)) {
+                      return {
+                        data: null,
+                        error: {
+                          code: "23505",
+                          message:
+                            'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                        },
+                      };
+                    }
+                    batchKeys.add(key);
+                  }
+                }
                 const inserted: Array<{ id: string; user_id: string; created_at: string }> = [];
                 for (const row of rows) {
-                  const key = `${row.institution_id}:${row.user_id}:${row.dedupe_key}`;
-                  if (stored.has(key)) continue;
-                  stored.add(key);
+                  if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
+                    stored.add(`${row.institution_id}:${row.user_id}:${row.dedupe_key}`);
+                  }
                   inserted.push({
-                    id: `n-${stored.size}`,
+                    id: `n-${stored.size + inserted.length}`,
                     user_id: String(row.user_id),
                     created_at: new Date().toISOString(),
                   });

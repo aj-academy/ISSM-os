@@ -240,16 +240,48 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
         }
         if (table === "notifications") {
           return {
-            upsert: (rows: Array<Record<string, unknown>>) => ({
+            upsert: (_rows: Array<Record<string, unknown>>, opts?: { onConflict?: string }) => ({
               select: async () => {
+                if (opts?.onConflict === "institution_id,user_id,dedupe_key") {
+                  return {
+                    data: null,
+                    error: {
+                      code: "42P10",
+                      message:
+                        "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+                    },
+                  };
+                }
+                return { data: [], error: null };
+              },
+            }),
+            insert: (rows: Array<Record<string, unknown>>) => ({
+              select: async () => {
+                const keysInBatch = new Set<string>();
+                for (const r of rows) {
+                  if (r.dedupe_key !== null && r.dedupe_key !== undefined) {
+                    const k = `${r.institution_id}:${r.user_id}:${r.dedupe_key}`;
+                    if (seenDedupe.has(k) || keysInBatch.has(k)) {
+                      return {
+                        data: null,
+                        error: {
+                          code: "23505",
+                          message:
+                            'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                        },
+                      };
+                    }
+                    keysInBatch.add(k);
+                  }
+                }
                 const fresh: Array<{ id: string; user_id: string; created_at: string }> = [];
                 for (const r of rows) {
-                  const k = `${r.institution_id}:${r.user_id}:${r.dedupe_key}`;
-                  if (seenDedupe.has(k)) continue;
-                  seenDedupe.add(k);
+                  if (r.dedupe_key !== null && r.dedupe_key !== undefined) {
+                    seenDedupe.add(`${r.institution_id}:${r.user_id}:${r.dedupe_key}`);
+                  }
                   insertedNotifications.push(r);
                   fresh.push({
-                    id: `notif-${fresh.length + 1}`,
+                    id: `notif-${insertedNotifications.length}`,
                     user_id: String(r.user_id),
                     created_at: new Date().toISOString(),
                   });
@@ -305,6 +337,602 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
     );
     expect(duplicate.createdNotificationCount).toBe(0);
     expect(insertedNotifications).toHaveLength(1);
+  });
+
+  function createPartialIndexPostgresHarness(options: {
+    eligibleUserIds?: string[];
+    asyncDelayMs?: number;
+    injectInsertError?: (
+      rows: Array<Record<string, unknown>>,
+      attemptNumber: number,
+    ) => { code: string; message: string; details?: string } | null;
+  } = {}) {
+    const REAL_SCOPE_A = "99999999-9999-4999-8999-999999999999";
+    const eligibleUsers = new Set(options.eligibleUserIds ?? [USER_A, USER_B]);
+    const events: Array<Record<string, unknown>> = [];
+    const seenEventDedupe = new Map<string, { id: string; scope_id: string | null }>();
+    const insertedNotifications: Array<Record<string, unknown>> = [];
+    const seenEventUser = new Set<string>();
+    const seenNotificationDedupe = new Set<string>();
+    const realtimeBroadcasts: Array<{ topic: string; event: string; payload: Record<string, unknown> }> = [];
+    let insertAttempt = 0;
+
+    const tick = async () => {
+      await Promise.resolve();
+      if (options.asyncDelayMs) {
+        await new Promise((r) => setTimeout(r, options.asyncDelayMs));
+      }
+    };
+
+    const service = {
+      channel: (topic: string) => ({
+        httpSend: async (event: string, payload: Record<string, unknown>) => {
+          realtimeBroadcasts.push({ topic, event, payload });
+          return true;
+        },
+      }),
+      removeChannel: async () => "ok",
+      from(table: string) {
+        if (table === "users") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: async (_col: string, ids: string[]) => ({
+                    data: ids
+                      .filter((id) => eligibleUsers.has(id))
+                      .map((id) => ({ id, data_class: "REAL" })),
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "data_scopes") {
+          return {
+            select: () => ({
+              eq: () => ({
+                limit: async () => ({ data: [{ id: REAL_SCOPE_A }], error: null }),
+                eq: () => ({
+                  limit: async () => ({ data: [{ id: REAL_SCOPE_A }], error: null }),
+                  maybeSingle: async () => ({ data: { id: REAL_SCOPE_A, kind: "REAL" }, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "data_scope_memberships") {
+          return {
+            select: () => ({
+              eq: () => ({
+                in: async (_col: string, ids: string[]) => ({
+                  data: ids.filter((id) => eligibleUsers.has(id)).map((id) => ({ user_id: id })),
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "admission_leads") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: { scope_id: REAL_SCOPE_A }, error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "admissions_staff_memberships") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: async (_col: string, ids: string[]) => ({
+                    data: ids.filter((id) => eligibleUsers.has(id)).map((id) => ({ user_id: id })),
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "user_module_roles" || table === "user_roles") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    eq: () => ({ in: async () => ({ data: [], error: null }) }),
+                  }),
+                  in: async () => ({ data: [], error: null }),
+                }),
+                in: async () => ({ data: [], error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === "notification_preferences") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  in: async () => ({ data: [], error: null }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === "notification_events") {
+          return {
+            select: () => {
+              const filters: Record<string, unknown> = {};
+              const chain = {
+                eq(col: string, val: unknown) {
+                  filters[col] = val;
+                  return chain;
+                },
+                maybeSingle: async () => {
+                  await tick();
+                  if (filters.dedupe_key === null || filters.dedupe_key === undefined) {
+                    throw new Error("Unexpected null dedupe_key lookup on notification_events");
+                  }
+                  const hit = seenEventDedupe.get(`${filters.institution_id}:${filters.dedupe_key}`) ?? null;
+                  return { data: hit, error: null };
+                },
+              };
+              return chain;
+            },
+            insert: (payload: Record<string, unknown>) => ({
+              select: () => ({
+                maybeSingle: async () => {
+                  await tick();
+                  if (payload.dedupe_key !== null && payload.dedupe_key !== undefined) {
+                    const key = `${payload.institution_id}:${payload.dedupe_key}`;
+                    if (seenEventDedupe.has(key)) {
+                      return {
+                        data: null,
+                        error: {
+                          code: "23505",
+                          message:
+                            'duplicate key value violates unique constraint "notification_events_inst_dedupe_uidx"',
+                        },
+                      };
+                    }
+                    const id = `evt-${events.length + 1}`;
+                    seenEventDedupe.set(key, { id, scope_id: (payload.scope_id as string | null) ?? null });
+                    events.push({ id, ...payload });
+                    return { data: { id }, error: null };
+                  }
+                  const id = `evt-${events.length + 1}`;
+                  events.push({ id, ...payload });
+                  return { data: { id }, error: null };
+                },
+              }),
+            }),
+          };
+        }
+        if (table === "notifications") {
+          return {
+            upsert: (_rows: Array<Record<string, unknown>>, opts?: { onConflict?: string }) => ({
+              select: async () => {
+                if (opts?.onConflict === "institution_id,user_id,dedupe_key") {
+                  return {
+                    data: null,
+                    error: {
+                      code: "42P10",
+                      message:
+                        "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+                    },
+                  };
+                }
+                return { data: [], error: null };
+              },
+            }),
+            insert: (rows: Array<Record<string, unknown>>) => ({
+              select: async () => {
+                insertAttempt += 1;
+                const currentAttempt = insertAttempt;
+                await tick();
+
+                const injected = options.injectInsertError?.(rows, currentAttempt) ?? null;
+                if (injected) {
+                  return { data: null, error: injected };
+                }
+
+                // Enforce BOTH unique constraints/indexes atomically across the statement:
+                // 1) notifications_event_user_uidx UNIQUE (event_id, user_id)
+                // 2) notifications_inst_user_dedupe_uidx UNIQUE (institution_id, user_id, dedupe_key) WHERE dedupe_key IS NOT NULL
+                const batchEventUsers = new Set<string>();
+                const batchKeys = new Set<string>();
+                for (const row of rows) {
+                  const eventUserKey = `${row.event_id}:${row.user_id}`;
+                  if (seenEventUser.has(eventUserKey) || batchEventUsers.has(eventUserKey)) {
+                    return {
+                      data: null,
+                      error: {
+                        code: "23505",
+                        message:
+                          'duplicate key value violates unique constraint "notifications_event_user_uidx"',
+                      },
+                    };
+                  }
+                  batchEventUsers.add(eventUserKey);
+
+                  if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
+                    const key = `${row.institution_id}:${row.user_id}:${row.dedupe_key}`;
+                    if (seenNotificationDedupe.has(key) || batchKeys.has(key)) {
+                      return {
+                        data: null,
+                        error: {
+                          code: "23505",
+                          message:
+                            'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                        },
+                      };
+                    }
+                    batchKeys.add(key);
+                  }
+                }
+
+                const created: Array<{ id: string; user_id: string; created_at: string }> = [];
+                for (const row of rows) {
+                  seenEventUser.add(`${row.event_id}:${row.user_id}`);
+                  if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
+                    seenNotificationDedupe.add(`${row.institution_id}:${row.user_id}:${row.dedupe_key}`);
+                  }
+                  const id = `notif-${insertedNotifications.length + 1}`;
+                  const createdAt = new Date().toISOString();
+                  insertedNotifications.push({ id, created_at: createdAt, ...row });
+                  created.push({
+                    id,
+                    user_id: String(row.user_id),
+                    created_at: createdAt,
+                  });
+                }
+                return { data: created, error: null };
+              },
+            }),
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+
+    return {
+      REAL_SCOPE_A,
+      service,
+      events,
+      insertedNotifications,
+      seenEventUser,
+      seenNotificationDedupe,
+      realtimeBroadcasts,
+    };
+  }
+
+  it("inserts idempotently against partial unique index notifications_inst_user_dedupe_uidx without 42P10", async () => {
+    const harness = createPartialIndexPostgresHarness({ eligibleUserIds: [USER_A] });
+
+    // Prove the harness rejects unsafe PostgREST onConflict targets against the partial index with 42P10
+    const notificationsTable = harness.service.from("notifications") as {
+      upsert: (
+        rows: Array<Record<string, unknown>>,
+        opts?: { onConflict?: string },
+      ) => { select: () => Promise<{ data: unknown; error: unknown }> };
+    };
+    const unsafeUpsert = await notificationsTable
+      .upsert([], { onConflict: "institution_id,user_id,dedupe_key" })
+      .select();
+    expect(unsafeUpsert.error).toMatchObject({ code: "42P10" });
+
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+    const input = {
+      institutionId: INST_A,
+      eventType: "LEAD_ASSIGNED" as const,
+      sourceEntityType: "ADMISSION_LEAD",
+      sourceEntityId: LEAD_1,
+      recipientUserIds: [USER_A],
+      title: "New lead assigned",
+      bodyText: "Lead ISSM-001 assigned to you.",
+      ctaPath: `/admissions/leads/${LEAD_1}`,
+      targetType: "ADMISSION_LEAD" as const,
+      targetId: LEAD_1,
+      dedupeKey: `lead:${LEAD_1}:${USER_A}`,
+    };
+
+    const first = await dispatchNotificationEvent(input, { service: harness.service as never });
+    expect(first).toMatchObject({
+      skipped: false,
+      createdNotificationCount: 1,
+      realtimeSentCount: 1,
+    });
+    expect(harness.insertedNotifications).toHaveLength(1);
+    expect(harness.realtimeBroadcasts).toHaveLength(1);
+
+    const repeat = await dispatchNotificationEvent(input, { service: harness.service as never });
+    expect(repeat).toMatchObject({
+      skipped: false,
+      createdNotificationCount: 0,
+      realtimeSentCount: 0,
+    });
+    expect(harness.insertedNotifications).toHaveLength(1);
+    expect(harness.realtimeBroadcasts).toHaveLength(1);
+  });
+
+  it("remains idempotent under concurrent dispatch without duplicate rows or duplicate Realtime broadcasts", async () => {
+    const harness = createPartialIndexPostgresHarness({
+      eligibleUserIds: [USER_A],
+      asyncDelayMs: 10,
+    });
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+
+    const input = {
+      institutionId: INST_A,
+      eventType: "LEAD_ASSIGNED" as const,
+      sourceEntityType: "ADMISSION_LEAD",
+      sourceEntityId: LEAD_1,
+      recipientUserIds: [USER_A],
+      title: "New lead assigned",
+      bodyText: "Lead ISSM-001 assigned to you.",
+      ctaPath: `/admissions/leads/${LEAD_1}`,
+      targetType: "ADMISSION_LEAD" as const,
+      targetId: LEAD_1,
+      dedupeKey: `concurrent:${LEAD_1}:${USER_A}`,
+    };
+
+    const [r1, r2] = await Promise.all([
+      dispatchNotificationEvent(input, { service: harness.service as never }),
+      dispatchNotificationEvent(input, { service: harness.service as never }),
+    ]);
+
+    expect(r1.createdNotificationCount + r2.createdNotificationCount).toBe(1);
+    expect(r1.realtimeSentCount + r2.realtimeSentCount).toBe(1);
+    expect(harness.insertedNotifications).toHaveLength(1);
+    expect(harness.realtimeBroadcasts).toHaveLength(1);
+  });
+
+  it("delivers to multiple recipients and recovers partial retries without duplicating existing notifications", async () => {
+    const { logger } = await import("@/lib/logger/logger");
+    const errSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    const harness = createPartialIndexPostgresHarness({
+      eligibleUserIds: [USER_A, USER_B],
+    });
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+
+    // 1. Fresh multi-recipient dispatch delivers to both USER_A and USER_B.
+    const multi = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "FOLLOWUP_OVERDUE",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_A, USER_B],
+        title: "Follow-up overdue",
+        bodyText: "Follow-up requires review.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `multi:${LEAD_1}`,
+      },
+      { service: harness.service as never },
+    );
+    expect(multi).toMatchObject({
+      skipped: false,
+      createdNotificationCount: 2,
+      realtimeSentCount: 2,
+    });
+    expect(harness.insertedNotifications.map((r) => r.user_id)).toEqual([USER_A, USER_B]);
+    expect(harness.realtimeBroadcasts).toHaveLength(2);
+
+    // 2. Partial retry with reused event_id (hits notifications_event_user_uidx in real Postgres):
+    // USER_A already received this event; retrying for [USER_A, USER_B] must recover USER_B cleanly without logging an error.
+    const partialSameEvtInit = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "FOLLOWUP_OVERDUE",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_A],
+        title: "Follow-up overdue",
+        bodyText: "Follow-up requires review.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `partial-same-evt:${LEAD_1}`,
+      },
+      { service: harness.service as never },
+    );
+    expect(partialSameEvtInit.createdNotificationCount).toBe(1);
+
+    const partialSameEvtRecover = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "FOLLOWUP_OVERDUE",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_A, USER_B],
+        title: "Follow-up overdue",
+        bodyText: "Follow-up requires review.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `partial-same-evt:${LEAD_1}`,
+      },
+      { service: harness.service as never },
+    );
+    expect(partialSameEvtRecover).toMatchObject({
+      skipped: false,
+      createdNotificationCount: 1,
+      realtimeSentCount: 1,
+    });
+    expect(harness.realtimeBroadcasts).toHaveLength(4);
+    expect(harness.realtimeBroadcasts[3]?.topic).toBe(`notifications:${INST_A}:${USER_B}`);
+
+    // 3. Simulate pre-existing row from a different event hitting notifications_inst_user_dedupe_uidx.
+    const partialDedupeKey = `FOLLOWUP_OVERDUE:${harness.REAL_SCOPE_A}:partial:${LEAD_1}`;
+    harness.seenNotificationDedupe.add(`${INST_A}:${USER_A}:${partialDedupeKey}`);
+    harness.insertedNotifications.push({
+      id: "notif-preexisting",
+      institution_id: INST_A,
+      user_id: USER_A,
+      dedupe_key: partialDedupeKey,
+    });
+
+    const recovered = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "FOLLOWUP_OVERDUE",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_A, USER_B],
+        title: "Follow-up overdue",
+        bodyText: "Follow-up requires review.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `partial:${LEAD_1}`,
+      },
+      { service: harness.service as never },
+    );
+    expect(recovered).toMatchObject({
+      skipped: false,
+      createdNotificationCount: 1,
+      realtimeSentCount: 1,
+    });
+    // Only USER_B should be broadcasted on recovery; USER_A already existed.
+    expect(harness.realtimeBroadcasts).toHaveLength(5);
+    expect(harness.realtimeBroadcasts[4]?.topic).toBe(`notifications:${INST_A}:${USER_B}`);
+    expect(errSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not suppress unrelated constraint errors or primary-key conflicts", async () => {
+    const { logger } = await import("@/lib/logger/logger");
+    const errSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    for (const err of [
+      { code: "23503", message: 'insert or update on table "notifications" violates foreign key constraint "notifications_user_id_fkey"' },
+      { code: "23514", message: 'new row for relation "notifications" violates check constraint "notifications_priority_check"' },
+      { code: "42501", message: "permission denied for table notifications" },
+      { code: "23505", message: 'duplicate key value violates unique constraint "notifications_pkey"' },
+      { code: "23505", message: 'duplicate key value violates unique constraint "notifications_unexpected_uidx"' },
+    ]) {
+      const harness = createPartialIndexPostgresHarness({
+        eligibleUserIds: [USER_A],
+        injectInsertError: () => err,
+      });
+      const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+      const res = await dispatchNotificationEvent(
+        {
+          institutionId: INST_A,
+          eventType: "LEAD_ASSIGNED",
+          sourceEntityType: "ADMISSION_LEAD",
+          sourceEntityId: LEAD_1,
+          recipientUserIds: [USER_A],
+          title: "New lead assigned",
+          bodyText: "Lead ISSM-001 assigned to you.",
+          ctaPath: `/admissions/leads/${LEAD_1}`,
+          targetType: "ADMISSION_LEAD",
+          targetId: LEAD_1,
+          dedupeKey: `err:${err.code}:${err.message.slice(-12)}:${LEAD_1}`,
+        },
+        { service: harness.service as never },
+      );
+
+      expect(res).toMatchObject({
+        skipped: false,
+        reason: "NOTIFICATION_PERSIST_FAILED",
+        createdNotificationCount: 0,
+        realtimeSentCount: 0,
+      });
+      expect(harness.realtimeBroadcasts).toHaveLength(0);
+    }
+
+    expect(errSpy).toHaveBeenCalledTimes(5);
+
+    // Partial failure in multi-recipient fallback: USER_A succeeds, USER_B hits 23503 FK error
+    const partialFailHarness = createPartialIndexPostgresHarness({
+      eligibleUserIds: [USER_A, USER_B],
+      injectInsertError: (_rows, attempt) => {
+        if (attempt === 1) {
+          return {
+            code: "23505",
+            message:
+              'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+          };
+        }
+        if (attempt === 3) {
+          return {
+            code: "23503",
+            message: 'violates foreign key constraint "notifications_user_id_fkey"',
+          };
+        }
+        return null;
+      },
+    });
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+    const partialRes = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "FOLLOWUP_OVERDUE",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_A, USER_B],
+        title: "Follow-up overdue",
+        bodyText: "Follow-up requires review.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `partial-err:${LEAD_1}`,
+      },
+      { service: partialFailHarness.service as never },
+    );
+
+    expect(partialRes).toMatchObject({
+      skipped: false,
+      reason: "NOTIFICATION_PARTIAL_FAILURE",
+      createdNotificationCount: 1,
+      realtimeSentCount: 1,
+    });
+    expect(partialFailHarness.realtimeBroadcasts).toHaveLength(1);
+    expect(partialFailHarness.realtimeBroadcasts[0]?.topic).toBe(`notifications:${INST_A}:${USER_A}`);
+  });
+
+  it("handles null or blank dedupeKey without triggering 23505 deduplication", async () => {
+    const harness = createPartialIndexPostgresHarness({
+      eligibleUserIds: [USER_A],
+    });
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+
+    const baseInput = {
+      institutionId: INST_A,
+      eventType: "LEAD_ASSIGNED" as const,
+      sourceEntityType: "ADMISSION_LEAD",
+      sourceEntityId: LEAD_1,
+      recipientUserIds: [USER_A],
+      title: "New lead assigned",
+      bodyText: "Lead ISSM-001 assigned to you.",
+      ctaPath: `/admissions/leads/${LEAD_1}`,
+      targetType: "ADMISSION_LEAD" as const,
+      targetId: LEAD_1,
+    };
+
+    const first = await dispatchNotificationEvent(
+      { ...baseInput, dedupeKey: "" },
+      { service: harness.service as never },
+    );
+    const second = await dispatchNotificationEvent(
+      { ...baseInput, dedupeKey: null },
+      { service: harness.service as never },
+    );
+
+    expect(first.createdNotificationCount).toBe(1);
+    expect(second.createdNotificationCount).toBe(1);
+    expect(harness.insertedNotifications).toHaveLength(2);
+    expect(harness.insertedNotifications.every((r) => r.dedupe_key === null)).toBe(true);
+    expect(harness.events.every((e) => e.dedupe_key === null)).toBe(true);
   });
 
   it("blocks stale notification links when a lead is reassigned away from a counsellor", async () => {
