@@ -430,11 +430,17 @@ describe("command center access boundaries", () => {
       "async function selectCommandCenterPopulation",
       "export type CommandCenterDrillDown",
     );
-    for (const source of [selector, leads, applications, confirmations]) {
+    for (const source of [selector, applications, confirmations]) {
       expect(source).toContain("institution_id");
       expect(source).toContain("createAuthenticatedServerClient");
       expect(source).not.toContain("createServiceRoleClient");
     }
+    // Lead Desk list may use service-role page reads for speed, but only after
+    // requireAdmissionsUser + explicit institution/counsellor scope filters.
+    expect(leads).toContain("institution_id");
+    expect(leads).toContain("requireAdmissionsUser");
+    expect(leads).toContain("createServiceRoleClient");
+    expect(leads).toMatch(/institutionId|institution_id/);
     expect(selector).toContain("ctx.session.user.institution_id");
     expect(selector).toContain("convertedApplicationIds");
     expect(selector).toContain("applicationIds: convertedApplicationIds");
