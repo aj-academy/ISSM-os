@@ -52,11 +52,6 @@ import {
   AdmissionsLeadWorkspaceDrawer,
   type LeadWorkspaceDeskData,
 } from "@/components/admissions/lead-workspace-drawer";
-import {
-  AdmissionsLeadsFilterPanel,
-  leadDeskDraftFromFilters,
-  type LeadDeskFilterDraft,
-} from "@/components/admissions/leads-filter-panel";
 import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
@@ -77,23 +72,14 @@ import {
   logLeadChannelInitiationAction,
 } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
-import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
-import {
-  LEAD_CREATION_METHOD_LABELS,
-  type LeadCreationMethodCode,
-} from "@/lib/admissions/lead-contribution-attribution";
 import {
   formatLeadListSource,
   leadListJourney,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
-  ADMISSION_LEAD_SOURCE_LABELS,
-  ADMISSION_LEAD_SOURCES,
-  ADMISSION_LEAD_STATUS_LABELS,
-  ADMISSION_LEAD_STATUSES,
   admissionLeadDisplayName,
   admissionLeadSourceLabel,
   type AdmissionApplicant,
@@ -364,7 +350,6 @@ function AdmissionsLeadsWorkspaceView({
   const router = useRouter();
   const { confirm } = useIssmConfirm();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState(filters.search); // kept for filter chip sync / legacy mobile
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
@@ -1168,160 +1153,7 @@ function AdmissionsLeadsWorkspaceView({
     return entries;
   }, [canManageLeadOps]);
 
-  const activeFilterChips = useMemo(() => {
-    const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
-    if (
-      filters.queue &&
-      filters.queue !== "ALL" &&
-      filters.queue !== "MY" &&
-      filters.queue !== "UNASSIGNED" &&
-      filters.queue !== "ASSIGNED" &&
-      filters.queue !== "HISTORY"
-    ) {
-      const queueLabels: Record<string, string> = {
-        NEEDS_FOLLOW_UP: "Needs Follow-up",
-        OVERDUE: "Overdue",
-        QUALIFIED: "Qualified",
-        CONVERTED: "Converted",
-      };
-      chips.push({
-        key: "queue",
-        label: queueLabels[filters.queue] ?? filters.queue,
-        clear: { queue: "ALL" },
-      });
-    }
-    if (filters.status && filters.status !== "ALL") {
-      const statusParts = filters.status.split(",").map((value) => value.trim()).filter(Boolean);
-      chips.push({
-        key: "status",
-        label:
-          statusParts.length > 1
-            ? `Status: ${statusParts.length} selected`
-            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
-        clear: { status: "ALL" },
-      });
-    }
-    if (filters.source && filters.source !== "ALL") {
-      chips.push({
-        key: "source",
-        label: `Source: ${admissionLeadSourceLabel(filters.source)}`,
-        clear: { source: "ALL" },
-      });
-    }
-    if (filters.closingSource && filters.closingSource !== "ALL") {
-      chips.push({
-        key: "closingSource",
-        label: `Closing: ${admissionLeadSourceLabel(filters.closingSource)}`,
-        clear: { closingSource: "ALL" },
-      });
-    }
-    if (filters.journey && filters.journey !== "ALL") {
-      chips.push({
-        key: "journey",
-        label: `Journey: ${filters.journey === "HAS_APPLICATION" ? "Application" : "Not Applied"}`,
-        clear: { journey: "ALL" },
-      });
-    }
-    // Created date range lives in the Queue · Start · Quick · End · Go bar — not Filters.
-    if (filters.activityPreset && filters.activityPreset !== "ALL") {
-      chips.push({
-        key: "activityPreset",
-        label: `Last activity: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.activityPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.activityPreset}`,
-        clear: { activityPreset: "ALL", activityFrom: "", activityTo: "" },
-      });
-    }
-    if (filters.followUpPreset && filters.followUpPreset !== "ALL") {
-      chips.push({
-        key: "followUpPreset",
-        label: `Next follow-up: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.followUpPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.followUpPreset}`,
-        clear: { followUpPreset: "ALL", followUpFrom: "", followUpTo: "" },
-      });
-    }
-    if (filters.campaign) {
-      chips.push({
-        key: "campaign",
-        label: `Campaign: ${filters.campaign}`,
-        clear: { campaign: "" },
-      });
-    }
-    if (filters.programmeId) {
-      const programme = programmes.find((p) => p.id === filters.programmeId);
-      chips.push({
-        key: "programmeId",
-        label: `Programme: ${programme?.code ?? "Selected"}`,
-        clear: { programmeId: "" },
-      });
-    }
-    if (canManageLeadOps && filters.createdByUserId) {
-      const staff = staffOptions.find((s) => s.id === filters.createdByUserId);
-      chips.push({
-        key: "createdByUserId",
-        label: `Added by: ${staff?.full_name ?? "Selected"}`,
-        clear: { createdByUserId: "" },
-      });
-    }
-    if (canManageLeadOps && filters.assignedToUserId) {
-      const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
-      chips.push({
-        key: "assignedToUserId",
-        label: `Assigned: ${staff?.full_name ?? "Selected"}`,
-        clear: { assignedToUserId: "" },
-      });
-    }
-    if (filters.vendor && filters.vendor !== "ALL") {
-      chips.push({
-        key: "vendor",
-        label: `Vendor: ${admissionLeadSourceLabel(filters.vendor)}`,
-        clear: { vendor: "ALL" },
-      });
-    }
-    if (filters.creationMethod && filters.creationMethod !== "ALL") {
-      const methodParts = filters.creationMethod
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
-      chips.push({
-        key: "creationMethod",
-        label:
-          methodParts.length > 1
-            ? `Method: ${methodParts.length} selected`
-            : `Method: ${LEAD_CREATION_METHOD_LABELS[filters.creationMethod as LeadCreationMethodCode] ?? filters.creationMethod}`,
-        clear: { creationMethod: "ALL" },
-      });
-    }
-    if (filters.importPreset && filters.importPreset !== "ALL") {
-      chips.push({
-        key: "importPreset",
-        label: `Import: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.importPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.importPreset}`,
-        clear: { importPreset: "ALL", importFrom: "", importTo: "" },
-      });
-    }
-    if (filters.followUpDue && filters.followUpDue !== "ALL") {
-      chips.push({
-        key: "followUpDue",
-        label: `Follow-up: ${filters.followUpDue}`,
-        clear: { followUpDue: "ALL" },
-      });
-    }
-    return chips;
-  }, [canManageLeadOps, filters, programmes, staffOptions]);
-
   const totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
-
-  const leadSourceFilterOptions = useMemo(
-    () =>
-      (activeSources.length > 0
-        ? activeSources.map((source) => ({
-            code: source.code,
-            name: source.name,
-          }))
-        : ADMISSION_LEAD_SOURCES.map((code) => ({
-            code,
-            name: ADMISSION_LEAD_SOURCE_LABELS[code],
-          }))
-      ).map((row) => ({ value: row.code, label: row.name })),
-    [activeSources],
-  );
 
   function closeCreateModal() {
     setCreateOpen(false);
@@ -1442,90 +1274,6 @@ function AdmissionsLeadsWorkspaceView({
           retryLabel="Retry"
         />
       ) : null}
-
-      <AdmissionsLeadsFilterPanel
-        open={filtersOpen}
-        onClose={() => setFiltersOpen(false)}
-        applied={leadDeskDraftFromFilters({
-          status: filters.status,
-          source: filters.source,
-          closingSource: filters.closingSource,
-          assignedToUserId: filters.assignedToUserId,
-          programmeId: filters.programmeId,
-          followUpDue: filters.followUpDue,
-          journey: filters.journey,
-          campaign: filters.campaign,
-          createdPreset: filters.createdPreset,
-          createdFrom: filters.createdFrom,
-          createdTo: filters.createdTo,
-          activityPreset: filters.activityPreset,
-          activityFrom: filters.activityFrom,
-          activityTo: filters.activityTo,
-          followUpPreset: filters.followUpPreset,
-          followUpFrom: filters.followUpFrom,
-          followUpTo: filters.followUpTo,
-          createdByUserId: filters.createdByUserId,
-          vendor: filters.vendor,
-          creationMethod: filters.creationMethod,
-          importPreset: filters.importPreset,
-          importFrom: filters.importFrom,
-          importTo: filters.importTo,
-        })}
-        activeSources={activeSources}
-        staffOptions={canManageLeadOps ? staffOptions : []}
-        programmes={programmes}
-        showStaffAssignmentFilter={canManageLeadOps}
-        onReset={() => {
-          setFiltersOpen(false);
-          setSelectedLeadIds(new Set());
-          void loadDeskPage(
-            {
-              ...appliedFilters,
-              search: "",
-              status: "ALL",
-              source: "ALL",
-              closingSource: "ALL",
-              assignedToUserId: "",
-              programmeId: "",
-              followUpDue: "ALL",
-              journey: "ALL",
-              campaign: "",
-              createdPreset: "LAST_30_DAYS",
-              createdFrom: "",
-              createdTo: "",
-              activityPreset: "ALL",
-              activityFrom: "",
-              activityTo: "",
-              followUpPreset: "ALL",
-              followUpFrom: "",
-              followUpTo: "",
-              createdByUserId: "",
-              vendor: "ALL",
-              creationMethod: "ALL",
-              importPreset: "ALL",
-              importFrom: "",
-              importTo: "",
-              queue: appliedFilters.queue === "HISTORY" ? "ALL" : appliedFilters.queue,
-            },
-            1,
-            livePageSize,
-            { clearCache: true, showPending: true },
-          );
-        }}
-        onApply={(draft: LeadDeskFilterDraft) => {
-          setFiltersOpen(false);
-          setSelectedLeadIds(new Set());
-          void loadDeskPage(
-            {
-              ...appliedFilters,
-              ...draft,
-            },
-            1,
-            livePageSize,
-            { clearCache: true, showPending: true },
-          );
-        }}
-      />
 
       {canSelectLeads && selectedLeadIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">

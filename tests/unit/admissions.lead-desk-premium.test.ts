@@ -14,10 +14,11 @@ describe("admissions premium Lead Desk", () => {
   const contacts = read("src/components/admissions/lead-list-contact-actions.tsx");
 
   it("keeps Prompt 04 filter integration", () => {
-    expect(workspace).toContain("AdmissionsLeadsFilterPanel");
+    expect(workspace).not.toContain("AdmissionsLeadsFilterPanel");
     expect(workspace).toContain("LeadDeskDataTable");
     expect(workspace).toContain("LeadDeskSubnav");
     expect(workspace).not.toContain("AdmissionsFilterTrigger");
+    expect(workspace).not.toContain("filtersOpen");
     expect(workspace).toContain("LeadDeskDateRangeBar");
     expect(workspace).toContain("queueOptions={quickQueues}");
     expect(workspace).toContain('data-testid="lead-desk-queue-badges"');
