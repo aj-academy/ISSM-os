@@ -51,6 +51,8 @@ export const ADMISSIONS_NOTIFICATION_EVENT_TYPES = [
   "NEW_LEAD_RECEIVED",
   "LEAD_ASSIGNED",
   "LEAD_REASSIGNED",
+  "DUPLICATE_LEAD_DETECTED",
+  "IMPORT_LEAD_SUMMARY",
   "FOLLOWUP_DUE",
   "FOLLOWUP_OVERDUE",
   "APPLICATION_SUBMITTED",
@@ -127,6 +129,8 @@ export function categoryForEventType(eventType: string): NotificationCategory {
     case "NEW_LEAD_RECEIVED":
     case "LEAD_ASSIGNED":
     case "LEAD_REASSIGNED":
+    case "DUPLICATE_LEAD_DETECTED":
+    case "IMPORT_LEAD_SUMMARY":
       return "ADMISSIONS_LEADS";
     case "FOLLOWUP_DUE":
     case "FOLLOWUP_OVERDUE":
@@ -163,8 +167,10 @@ export function defaultPriorityForEventType(eventType: IssmNotificationEventType
     case "INTERVIEW_RESCHEDULED":
     case "LEAD_ASSIGNED":
     case "LEAD_REASSIGNED":
+    case "DUPLICATE_LEAD_DETECTED":
       return "HIGH";
     case "NEW_LEAD_RECEIVED":
+    case "IMPORT_LEAD_SUMMARY":
     case "FOLLOWUP_DUE":
     case "APPLICATION_SUBMITTED":
     case "APPLICATION_STATUS_CHANGED":
@@ -218,6 +224,16 @@ export function safePushCopyForEvent(eventType: IssmNotificationEventType): {
       return {
         title: "Lead reassigned to you",
         body: "An admissions lead has been reassigned to your queue.",
+      };
+    case "DUPLICATE_LEAD_DETECTED":
+      return {
+        title: "Duplicate lead detected",
+        body: "An enquiry matching an existing admissions lead needs review.",
+      };
+    case "IMPORT_LEAD_SUMMARY":
+      return {
+        title: "Lead import summary",
+        body: "A lead import batch has finished processing in Admissions CRM.",
       };
     case "FOLLOWUP_DUE":
       return {

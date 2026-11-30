@@ -47,6 +47,12 @@ export type RecordDuplicateSubmissionInput = {
   existingLeadId?: string | null;
   attributionId?: string | null;
   receivedAt?: string | null;
+  /** Authenticated staff actor when known (never trust client-supplied alone). */
+  actorUserId?: string | null;
+  /** INTERNAL | EXTERNAL | IMPORT — drives recipient-facing copy. */
+  origin?: "INTERNAL" | "EXTERNAL" | "IMPORT" | null;
+  /** Bulk import rows are summarised at batch finalize. */
+  suppressNotification?: boolean;
 };
 
 /** Idempotent insert for inbox rows (unique on import_row_id / intake_event_id). */
@@ -84,7 +90,45 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     if (error.code === "23505") return { id: null as string | null, created: false };
     throw new AppError("INTERNAL_ERROR");
   }
-  return { id: (data?.id as string | undefined) ?? null, created: Boolean(data?.id) };
+  const createdId = (data?.id as string | undefined) ?? null;
+  const created = Boolean(createdId);
+
+  // Notify after durable inbox insert so a rejected duplicate insert cannot
+  // roll back the operational alert. Never blocks the caller on notify failure.
+  if (created && input.existingLeadId) {
+    try {
+      const { notifyDuplicateLeadDetected } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await notifyDuplicateLeadDetected({
+        institutionId: input.institutionId,
+        existingLeadId: input.existingLeadId,
+        duplicateSubmissionId: createdId,
+        matchReason: input.matchReason,
+        sourceCode: input.sourceCode,
+        vendorLabel: input.vendorLabel,
+        duplicateType: input.duplicateType,
+        origin:
+          input.origin ??
+          (input.duplicateType === "IMPORT"
+            ? "IMPORT"
+            : input.actorUserId
+              ? "INTERNAL"
+              : "EXTERNAL"),
+        actorUserId: input.actorUserId ?? null,
+        intakeEventId: input.intakeEventId,
+        importBatchId: input.importBatchId,
+        suppressNotification:
+          input.suppressNotification === true ||
+          input.duplicateType === "IMPORT" ||
+          Boolean(input.importBatchId),
+      });
+    } catch {
+      // Operational notify must not fail intake / staff create.
+    }
+  }
+
+  return { id: createdId, created };
 }
 
 export type DuplicateInboxListQuery = {
