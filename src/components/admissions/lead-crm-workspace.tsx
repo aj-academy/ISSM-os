@@ -1803,10 +1803,12 @@ export function LeadCrmWorkspace({
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <MetaItem label="Owner">{lead.assigned_to_name ?? "Unassigned"}</MetaItem>
+              <MetaItem label="Added / uploaded by">{lead.added_by_label ?? "—"}</MetaItem>
               <MetaItem label="Programme">{programmeLabel}</MetaItem>
               <MetaItem label="Mobile">{lead.mobile?.trim() ? lead.mobile : "Restricted / not available"}</MetaItem>
               <MetaItem label="Email">{lead.email?.trim() ? lead.email : "Restricted / not available"}</MetaItem>
-              <MetaItem label="Primary source">{primarySourceLabel}</MetaItem>
+              <MetaItem label="Primary source">{lead.source_vendor_label ?? primarySourceLabel}</MetaItem>
+              <MetaItem label="Creation method">{lead.creation_method_label ?? "—"}</MetaItem>
             </div>
           </div>
 
@@ -2531,6 +2533,12 @@ export function LeadCrmWorkspace({
               <InfoRow
                 label="Received"
                 value={formatDateTime(lead.intake_received_at ?? lead.created_at, timeZone)}
+              />
+              <InfoRow label="Added / uploaded by" value={lead.added_by_label ?? "Not recorded"} />
+              <InfoRow label="Creation method" value={lead.creation_method_label ?? "Not recorded"} />
+              <InfoRow
+                label="Import batch"
+                value={lead.import_batch_id ? lead.import_batch_id.slice(0, 8) : "—"}
               />
               <InfoRow label="Provider" value={lead.external_provider ?? "Not recorded"} />
               <InfoRow

@@ -8,6 +8,7 @@ import {
   defaultPriorityForEventType,
   isCriticalNotificationPriority,
   isNotificationsEnabled,
+  isNotificationsPilotTestScopeOnly,
   isSafeRelativeAppPath,
   isWebPushEnabled,
   realtimeTopicForUser,
@@ -33,7 +34,7 @@ export type DispatchNotificationInput = {
   ctaPath: string;
   targetType: NotificationTargetType;
   targetId: string | null;
-  dedupeKey: string;
+  dedupeKey?: string | null;
   actorUserId?: string | null;
   priority?: NotificationPriority;
   category?: NotificationCategory;
@@ -66,9 +67,21 @@ type ActiveRecipientCandidate = {
 type ScopeResolutionOutcome =
   | { ok: true; scopesAvailable: false; scopeId: null; scopeKind: null; recipients: string[] }
   | { ok: true; scopesAvailable: true; scopeId: string; scopeKind: ScopeKind; recipients: string[] }
-  | { ok: false; reason: "UNRESOLVED_SCOPE" | "AMBIGUOUS_SCOPE" | "INVALID_SCOPE" | "NO_ELIGIBLE_RECIPIENTS" };
+  | {
+      ok: false;
+      reason:
+        | "UNRESOLVED_SCOPE"
+        | "AMBIGUOUS_SCOPE"
+        | "INVALID_SCOPE"
+        | "NO_ELIGIBLE_RECIPIENTS"
+        | "PILOT_TEST_SCOPE_ONLY";
+    };
 
-type DbErrorLike = { code?: string | null; message?: string | null } | null | undefined;
+type DbErrorLike = {
+  code?: string | null;
+  message?: string | null;
+  details?: string | null;
+} | null | undefined;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -125,6 +138,96 @@ function isMissingScopeColumnError(error: DbErrorLike): boolean {
   if (!error || isPermissionDeniedError(error)) return false;
   const msg = String(error.message ?? "").toLowerCase();
   return error.code === "42703" || error.code === "PGRST204" || msg.includes("scope_id");
+}
+
+const NOTIFICATION_DEDUPE_CONSTRAINTS = new Set([
+  "notifications_inst_user_dedupe_uidx",
+  "notifications_event_user_uidx",
+]);
+
+function isDuplicateNotificationConflictError(
+  error: DbErrorLike,
+  hasDedupeKey: boolean,
+): boolean {
+  if (!error || error.code !== "23505") return false;
+  const context = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+  // Primary-key or other unexpected unique constraint collisions must not be treated as dedupe no-ops.
+  if (context.includes("notifications_pkey")) return false;
+  const constraintMatch = context.match(/unique constraint\s+"([^"]+)"/i);
+  if (constraintMatch) {
+    const constraintName = constraintMatch[1] ?? "";
+    if (constraintName === "notifications_event_user_uidx") return true;
+    if (hasDedupeKey && NOTIFICATION_DEDUPE_CONSTRAINTS.has(constraintName)) return true;
+    return false;
+  }
+  return hasDedupeKey;
+}
+
+type InsertedNotificationRow = {
+  id: string;
+  user_id: string;
+  created_at: string;
+};
+
+async function insertNotificationRowsIdempotent(
+  service: ServiceClient,
+  rowsToInsert: Array<Record<string, unknown>>,
+  eventType: IssmNotificationEventType,
+  hasDedupeKey: boolean,
+): Promise<{ inserted: InsertedNotificationRow[]; fatalError: boolean }> {
+  const { data: createdRows, error: notifErr } = await service
+    .from("notifications")
+    .insert(rowsToInsert)
+    .select("id, user_id, created_at");
+
+  if (!notifErr) {
+    return {
+      inserted: (createdRows ?? []) as InsertedNotificationRow[],
+      fatalError: false,
+    };
+  }
+
+  if (!isDuplicateNotificationConflictError(notifErr, hasDedupeKey)) {
+    logger.error("Notification rows insert failed", {
+      code: notifErr.code,
+      eventType,
+    });
+    return { inserted: [], fatalError: true };
+  }
+
+  if (rowsToInsert.length <= 1) {
+    return { inserted: [], fatalError: false };
+  }
+
+  // Multi-recipient batch hit 23505 because at least one recipient already has this notification.
+  // Retry per recipient so un-notified recipients receive their row while duplicates remain no-ops.
+  const inserted: InsertedNotificationRow[] = [];
+  let fatalError = false;
+  for (const row of rowsToInsert) {
+    const { data: singleCreated, error: singleErr } = await service
+      .from("notifications")
+      .insert([row])
+      .select("id, user_id, created_at");
+
+    if (!singleErr) {
+      if (singleCreated && singleCreated.length > 0) {
+        inserted.push(...(singleCreated as InsertedNotificationRow[]));
+      }
+      continue;
+    }
+
+    if (isDuplicateNotificationConflictError(singleErr, hasDedupeKey)) {
+      continue;
+    }
+
+    fatalError = true;
+    logger.error("Notification rows insert failed", {
+      code: singleErr.code,
+      eventType,
+    });
+  }
+
+  return { inserted, fatalError };
 }
 
 async function resolveActiveInstitutionRecipients(
@@ -437,6 +540,7 @@ async function resolveNotificationScopeAndRecipients(
   input: DispatchNotificationInput,
   candidates: ActiveRecipientCandidate[],
   dataClassAvailable: boolean,
+  pilotTestScopeOnly: boolean,
 ): Promise<ScopeResolutionOutcome> {
   if (candidates.length === 0) {
     return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
@@ -451,6 +555,9 @@ async function resolveNotificationScopeAndRecipients(
 
   if (scopeProbe.error) {
     if (isMissingScopeTableError(scopeProbe.error) && !dataClassAvailable) {
+      if (pilotTestScopeOnly) {
+        return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+      }
       return {
         ok: true,
         scopesAvailable: false,
@@ -463,7 +570,10 @@ async function resolveNotificationScopeAndRecipients(
   }
 
   if (!dataClassAvailable) {
-    return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    return {
+      ok: false,
+      reason: pilotTestScopeOnly ? "PILOT_TEST_SCOPE_ONLY" : "UNRESOLVED_SCOPE",
+    };
   }
 
   let resolvedScopeId: string | null = null;
@@ -483,6 +593,9 @@ async function resolveNotificationScopeAndRecipients(
     }
     resolvedScopeId = fetched.id;
     resolvedScopeKind = fetched.kind;
+    if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+      return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+    }
   }
 
   // 2. Source entity lookup when caller did not supply scopeId.
@@ -503,6 +616,9 @@ async function resolveNotificationScopeAndRecipients(
       }
       resolvedScopeId = fetched.id;
       resolvedScopeKind = fetched.kind;
+      if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+        return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+      }
     }
   }
 
@@ -520,6 +636,9 @@ async function resolveNotificationScopeAndRecipients(
     }
     resolvedScopeId = actorScope.id;
     resolvedScopeKind = actorScope.kind;
+    if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+      return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+    }
   }
 
   // 4. Unscoped system call: ONLY resolve REAL scope if EVERY eligible recipient is verified REAL.
@@ -534,6 +653,9 @@ async function resolveNotificationScopeAndRecipients(
     }
     if (classes.has("TEST")) {
       return { ok: false, reason: "UNRESOLVED_SCOPE" };
+    }
+    if (pilotTestScopeOnly) {
+      return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
     }
     const realScope = await resolveInstitutionRealScope(service, input.institutionId);
     if (realScope.status === "AMBIGUOUS") {
@@ -550,11 +672,19 @@ async function resolveNotificationScopeAndRecipients(
     return { ok: false, reason: "UNRESOLVED_SCOPE" };
   }
 
+  if (pilotTestScopeOnly && resolvedScopeKind !== "TEST") {
+    return { ok: false, reason: "PILOT_TEST_SCOPE_ONLY" };
+  }
+
   // Filter recipients strictly by verified data_class + data_scope_memberships for resolvedScopeId.
   const classMatchedIds = candidates
     .filter((c) => c.dataClass === resolvedScopeKind)
     .map((c) => c.id);
   if (classMatchedIds.length === 0) {
+    if (pilotTestScopeOnly) {
+      const hasUnknown = candidates.some((c) => c.dataClass === "UNKNOWN");
+      return { ok: false, reason: hasUnknown ? "UNRESOLVED_SCOPE" : "PILOT_TEST_SCOPE_ONLY" };
+    }
     return { ok: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
   }
 
@@ -624,6 +754,8 @@ export async function dispatchNotificationEvent(
     };
   }
 
+  const pilotTestScopeOnly = isNotificationsPilotTestScopeOnly();
+
   if (!isUuid(input.institutionId) || !isUuid(input.sourceEntityId)) {
     return {
       skipped: true,
@@ -652,16 +784,38 @@ export async function dispatchNotificationEvent(
     };
   }
 
+  if (pilotTestScopeOnly && !activeResult.dataClassAvailable) {
+    return {
+      skipped: true,
+      reason: "PILOT_TEST_SCOPE_ONLY",
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
   const scopeResolution = await resolveNotificationScopeAndRecipients(
     service,
     input,
     activeResult.recipients,
     activeResult.dataClassAvailable,
+    pilotTestScopeOnly,
   );
   if (!scopeResolution.ok) {
     return {
       skipped: true,
       reason: scopeResolution.reason,
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
+  // Defense-in-depth: Stage 3A pilot mode never proceeds unless scopeKind === "TEST".
+  if (pilotTestScopeOnly && scopeResolution.scopeKind !== "TEST") {
+    return {
+      skipped: true,
+      reason: "PILOT_TEST_SCOPE_ONLY",
       createdNotificationCount: 0,
       queuedPushCount: 0,
       realtimeSentCount: 0,
@@ -745,19 +899,27 @@ export async function dispatchNotificationEvent(
   }
 
   // Idempotent event record (scope-namespaced when data_scopes is active to avoid cross-scope dedupe collisions)
-  const eventDedupeKey = resolvedScopeId
-    ? `${input.eventType}:${resolvedScopeId}:${input.dedupeKey}`
-    : `${input.eventType}:${input.dedupeKey}`;
-  const existingRes = (await service
-    .from("notification_events")
-    .select(scopesAvailable ? "id, scope_id" : "id")
-    .eq("institution_id", input.institutionId)
-    .eq("dedupe_key", eventDedupeKey)
-    .maybeSingle()) as unknown as {
-    data: { id?: unknown; scope_id?: unknown } | null;
-    error: DbErrorLike;
-  };
-  const existingEvent = existingRes.data;
+  const rawDedupeKey = typeof input.dedupeKey === "string" ? input.dedupeKey.trim() : "";
+  const eventDedupeKey =
+    rawDedupeKey.length > 0
+      ? resolvedScopeId
+        ? `${input.eventType}:${resolvedScopeId}:${rawDedupeKey}`
+        : `${input.eventType}:${rawDedupeKey}`
+      : null;
+
+  let existingEvent: { id?: unknown; scope_id?: unknown } | null = null;
+  if (eventDedupeKey !== null) {
+    const existingRes = (await service
+      .from("notification_events")
+      .select(scopesAvailable ? "id, scope_id" : "id")
+      .eq("institution_id", input.institutionId)
+      .eq("dedupe_key", eventDedupeKey)
+      .maybeSingle()) as unknown as {
+      data: { id?: unknown; scope_id?: unknown } | null;
+      error: DbErrorLike;
+    };
+    existingEvent = existingRes.data;
+  }
 
   const existingScopeId =
     existingEvent && "scope_id" in existingEvent
@@ -800,7 +962,7 @@ export async function dispatchNotificationEvent(
       .maybeSingle();
 
     if (eventErr) {
-      if (eventErr.code === "23505") {
+      if (eventErr.code === "23505" && eventDedupeKey !== null) {
         const racedRes = (await service
           .from("notification_events")
           .select(scopesAvailable ? "id, scope_id" : "id")
@@ -847,7 +1009,8 @@ export async function dispatchNotificationEvent(
     };
   }
 
-  // Insert in-app notification rows idempotently per (institution_id, user_id, dedupe_key),
+  // Insert in-app notification rows idempotently against the partial unique index
+  // notifications_inst_user_dedupe_uidx (institution_id, user_id, dedupe_key WHERE dedupe_key IS NOT NULL),
   // carrying the exact verified scope_id from notification_events.
   const rowsToInsert = eligibleInApp.map((userId) => ({
     institution_id: input.institutionId,
@@ -867,39 +1030,18 @@ export async function dispatchNotificationEvent(
     ...(scopesAvailable ? { scope_id: resolvedScopeId } : {}),
   }));
 
-  const { data: createdRows, error: notifErr } = await service
-    .from("notifications")
-    .upsert(rowsToInsert, {
-      onConflict: "institution_id,user_id,dedupe_key",
-      ignoreDuplicates: true,
-    })
-    .select("id, user_id, created_at");
-
-  if (notifErr) {
-    logger.error("Notification rows insert failed", {
-      code: notifErr.code,
-      eventType: input.eventType,
-    });
-    return {
-      skipped: false,
-      eventId,
-      scopeId: resolvedScopeId,
-      createdNotificationCount: 0,
-      queuedPushCount: 0,
-      realtimeSentCount: 0,
-    };
-  }
-
-  const inserted = (createdRows ?? []) as Array<{
-    id: string;
-    user_id: string;
-    created_at: string;
-  }>;
+  const { inserted, fatalError } = await insertNotificationRowsIdempotent(
+    service,
+    rowsToInsert,
+    input.eventType,
+    eventDedupeKey !== null,
+  );
 
   if (inserted.length === 0) {
-    // Already created for all recipients by an earlier idempotent call.
+    // Either already created for all recipients (fatalError=false) or failed with a non-dedupe error.
     return {
       skipped: false,
+      ...(fatalError ? { reason: "NOTIFICATION_PERSIST_FAILED" } : {}),
       eventId,
       scopeId: resolvedScopeId,
       createdNotificationCount: 0,
@@ -986,6 +1128,7 @@ export async function dispatchNotificationEvent(
 
   return {
     skipped: false,
+    ...(fatalError ? { reason: "NOTIFICATION_PARTIAL_FAILURE" } : {}),
     eventId,
     scopeId: resolvedScopeId,
     createdNotificationCount: inserted.length,

@@ -105,17 +105,33 @@ function createScopedMockService(state: MockDbState) {
             maybeSingle: async () => ({ data: { id: created.id }, error: null }),
           };
         }
-        if (mode === "upsert" && Array.isArray(payload)) {
+        if (mode === "insert" && Array.isArray(payload)) {
           return Promise.resolve().then(() => {
+            const batchKeys = new Set<string>();
+            for (const item of payload) {
+              if (item.dedupe_key !== null && item.dedupe_key !== undefined) {
+                const key = `${item.institution_id}:${item.user_id}:${item.dedupe_key}`;
+                const dup = state.notifications.some(
+                  (n) =>
+                    n.institution_id === item.institution_id &&
+                    n.user_id === item.user_id &&
+                    n.dedupe_key === item.dedupe_key,
+                );
+                if (dup || batchKeys.has(key)) {
+                  return {
+                    data: null,
+                    error: {
+                      code: "23505",
+                      message:
+                        'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                    },
+                  };
+                }
+                batchKeys.add(key);
+              }
+            }
             const fresh: Array<{ id: string; user_id: string; created_at: string }> = [];
             for (const item of payload) {
-              const dup = state.notifications.some(
-                (n) =>
-                  n.institution_id === item.institution_id &&
-                  n.user_id === item.user_id &&
-                  n.dedupe_key === item.dedupe_key,
-              );
-              if (dup) continue;
               const row: Record<string, unknown> = {
                 ...item,
                 id: `notif-${state.notifications.length + 1}`,
@@ -129,6 +145,16 @@ function createScopedMockService(state: MockDbState) {
               });
             }
             return { data: fresh, error: null };
+          });
+        }
+        if (mode === "upsert" && Array.isArray(payload)) {
+          return Promise.resolve({
+            data: null,
+            error: {
+              code: "42P10",
+              message:
+                "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+            },
           });
         }
         return api;
@@ -169,6 +195,8 @@ function createScopedMockService(state: MockDbState) {
       }
       if (table === "notifications") {
         return {
+          insert: (rows: Array<Record<string, unknown>>) =>
+            buildFilterableQuery(state.notifications, "insert", rows),
           upsert: (rows: Array<Record<string, unknown>>) =>
             buildFilterableQuery(state.notifications, "upsert", rows),
         };
@@ -208,16 +236,19 @@ function baseState(): MockDbState {
 
 describe("Notifications V1 PR #359 scope assignment and REAL/TEST isolation", () => {
   const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
   const origPush = process.env.ISSM_WEB_PUSH_ENABLED;
 
   beforeEach(() => {
     vi.resetModules();
     process.env.ISSM_NOTIFICATIONS_ENABLED = "true";
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = "false";
     process.env.ISSM_WEB_PUSH_ENABLED = "false";
   });
 
   afterEach(() => {
     process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
     process.env.ISSM_WEB_PUSH_ENABLED = origPush;
     vi.restoreAllMocks();
   });
@@ -500,14 +531,17 @@ describe("Notifications V1 PR #359 scope assignment and REAL/TEST isolation", ()
 
 describe("Notifications V1 expired notification filtering & pagination", () => {
   const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
 
   beforeEach(() => {
     vi.resetModules();
     process.env.ISSM_NOTIFICATIONS_ENABLED = "true";
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = "false";
   });
 
   afterEach(() => {
     process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
     vi.restoreAllMocks();
   });
 
@@ -834,5 +868,235 @@ describe("Notifications V1 expired notification filtering & pagination", () => {
     expect(state.notifications).toHaveLength(1);
     expect(state.notifications[0]?.user_id).toBe(USER_TEST_A);
     expect(state.notifications[0]?.scope_id).toBe(TEST_SCOPE_DEV_A);
+  });
+});
+
+describe("Notifications V1 Stage 3A Pilot TEST-Scope-Only Gate", () => {
+  const origMaster = process.env.ISSM_NOTIFICATIONS_ENABLED;
+  const origPilot = process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
+  const origPush = process.env.ISSM_WEB_PUSH_ENABLED;
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env.ISSM_NOTIFICATIONS_ENABLED = "true";
+    delete process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
+    process.env.ISSM_WEB_PUSH_ENABLED = "false";
+  });
+
+  afterEach(() => {
+    process.env.ISSM_NOTIFICATIONS_ENABLED = origMaster;
+    if (origPilot === undefined) {
+      delete process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY;
+    } else {
+      process.env.ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY = origPilot;
+    }
+    process.env.ISSM_WEB_PUSH_ENABLED = origPush;
+    vi.restoreAllMocks();
+  });
+
+  it("delivers TEST-scoped notifications while suppressing REAL and UNKNOWN events before persistence, push queueing, or Realtime", async () => {
+    const state = baseState();
+    const realtimeBroadcasts: Array<{ channel: string; event: string }> = [];
+    const prefAndQueueTouches: string[] = [];
+
+    const baseMock = createScopedMockService(state);
+    const spiedService = {
+      ...baseMock,
+      channel(topic: string) {
+        return {
+          httpSend: async (event: string) => {
+            realtimeBroadcasts.push({ channel: topic, event });
+            return "ok";
+          },
+        };
+      },
+      from(table: string) {
+        if (
+          table === "notification_preferences" ||
+          table === "push_subscriptions" ||
+          table === "push_deliveries"
+        ) {
+          prefAndQueueTouches.push(table);
+        }
+        return baseMock.from(table);
+      },
+    };
+
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+
+    // 1. Default unset ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY suppresses explicit REAL scope
+    const realExplicitRes = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        scopeId: REAL_SCOPE_A,
+        eventType: "NEW_LEAD_RECEIVED",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_REAL, USER_TEST_A],
+        title: "Real lead",
+        bodyText: "Lead L-REAL-1 received.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `pilot-real-explicit:${LEAD_1}`,
+      },
+      { service: spiedService as never },
+    );
+    expect(realExplicitRes).toEqual({
+      skipped: true,
+      reason: "PILOT_TEST_SCOPE_ONLY",
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    });
+
+    // 2. Unscoped REAL notification (derived from source entity scope or REAL recipients) is also suppressed
+    const realUnscopedRes = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "LEAD_ASSIGNED",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_1,
+        recipientUserIds: [USER_REAL],
+        title: "Real lead unscoped",
+        bodyText: "Lead L-REAL-1 assigned.",
+        ctaPath: `/admissions/leads/${LEAD_1}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_1,
+        dedupeKey: `pilot-real-entity:${LEAD_1}`,
+      },
+      { service: spiedService as never },
+    );
+    expect(realUnscopedRes.skipped).toBe(true);
+    expect(realUnscopedRes.reason).toBe("PILOT_TEST_SCOPE_ONLY");
+
+    // 3. REAL actor without scopeId is suppressed
+    const realActorRes = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        actorUserId: USER_REAL,
+        eventType: "SYSTEM_WORKFLOW_FAILURE",
+        sourceEntityType: "AUTOMATION",
+        sourceEntityId: "55555555-5555-4555-8555-555555555599",
+        recipientUserIds: [USER_REAL],
+        title: "System alert",
+        bodyText: "Workflow warning.",
+        ctaPath: "/admissions/notifications",
+        targetType: "AUTOMATION",
+        targetId: null,
+        dedupeKey: "pilot-real-actor",
+      },
+      { service: spiedService as never },
+    );
+    expect(realActorRes.skipped).toBe(true);
+    expect(realActorRes.reason).toBe("PILOT_TEST_SCOPE_ONLY");
+
+    // 4. UNKNOWN user / scope is suppressed
+    const unknownRes = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        eventType: "SYSTEM_WORKFLOW_FAILURE",
+        sourceEntityType: "AUTOMATION",
+        sourceEntityId: "55555555-5555-4555-8555-555555555598",
+        recipientUserIds: [USER_UNKNOWN],
+        title: "Unknown alert",
+        bodyText: "Should not deliver.",
+        ctaPath: "/admissions/notifications",
+        targetType: "AUTOMATION",
+        targetId: null,
+        dedupeKey: "pilot-unknown",
+      },
+      { service: spiedService as never },
+    );
+    expect(unknownRes.skipped).toBe(true);
+    expect(unknownRes.reason).toBe("UNRESOLVED_SCOPE");
+
+    // Verify ZERO DB event/notification writes, ZERO preference/push lookups, and ZERO Realtime signals occurred
+    expect(state.events).toHaveLength(0);
+    expect(state.notifications).toHaveLength(0);
+    expect(prefAndQueueTouches).toHaveLength(0);
+    expect(realtimeBroadcasts).toHaveLength(0);
+
+    // 5. TEST-scoped notification succeeds when recipients match verified TEST scope and blocks REAL/DEV_B leakage
+    const testRes = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        scopeId: TEST_SCOPE_DEV_A,
+        eventType: "NEW_LEAD_RECEIVED",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_2,
+        recipientUserIds: [USER_REAL, USER_TEST_A, USER_TEST_B, USER_UNKNOWN],
+        title: "Test lead",
+        bodyText: "Lead L-TEST-A received.",
+        ctaPath: `/admissions/leads/${LEAD_2}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_2,
+        dedupeKey: `pilot-test:${LEAD_2}`,
+      },
+      { service: spiedService as never },
+    );
+    expect(testRes.skipped).toBe(false);
+    expect(testRes.scopeId).toBe(TEST_SCOPE_DEV_A);
+    expect(testRes.createdNotificationCount).toBe(1);
+    expect(testRes.queuedPushCount).toBe(0);
+    expect(testRes.realtimeSentCount).toBe(1);
+    expect(state.events).toHaveLength(1);
+    expect(state.notifications).toHaveLength(1);
+    expect(state.notifications[0]?.user_id).toBe(USER_TEST_A);
+    expect(state.notifications[0]?.scope_id).toBe(TEST_SCOPE_DEV_A);
+    expect(realtimeBroadcasts).toHaveLength(1);
+    expect(realtimeBroadcasts[0]?.channel).toBe(`notifications:${INST_A}:${USER_TEST_A}`);
+  });
+
+  it("fails closed when users.data_class is unavailable under pilot mode", async () => {
+    const state = baseState();
+    const baseMock = createScopedMockService(state);
+    const missingDataClassMock = {
+      ...baseMock,
+      from(table: string) {
+        if (table === "users") {
+          const origUsers = baseMock.from("users") as unknown as { select: () => unknown };
+          return {
+            select(cols: string) {
+              if (cols.includes("data_class")) {
+                const chain = {
+                  eq: () => chain,
+                  in: async () => ({
+                    data: null,
+                    error: { code: "42703", message: "column users.data_class does not exist" },
+                  }),
+                };
+                return chain;
+              }
+              return origUsers.select();
+            },
+          };
+        }
+        return baseMock.from(table);
+      },
+    };
+
+    const { dispatchNotificationEvent } = await import("@/server/services/notifications/service");
+    const res = await dispatchNotificationEvent(
+      {
+        institutionId: INST_A,
+        scopeId: TEST_SCOPE_DEV_A,
+        eventType: "LEAD_ASSIGNED",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: LEAD_2,
+        recipientUserIds: [USER_TEST_A],
+        title: "Missing data_class",
+        bodyText: "Should fail closed.",
+        ctaPath: "/admissions/leads",
+        targetType: "ADMISSION_LEAD",
+        targetId: LEAD_2,
+        dedupeKey: "pilot-missing-data-class",
+      },
+      { service: missingDataClassMock as never },
+    );
+    expect(res.skipped).toBe(true);
+    expect(res.reason).toBe("PILOT_TEST_SCOPE_ONLY");
+    expect(state.events).toHaveLength(0);
+    expect(state.notifications).toHaveLength(0);
   });
 });

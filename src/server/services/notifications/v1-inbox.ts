@@ -9,6 +9,7 @@ import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_LABELS,
   isNotificationsEnabled,
+  isNotificationsPilotTestScopeOnly,
   isSafeRelativeAppPath,
   isWebPushEnabled,
   sanitizeNotificationText,
@@ -38,6 +39,81 @@ function decodeBase64UrlLength(raw: string): number {
   return Buffer.from(normalized + pad, "base64").length;
 }
 
+type UsersDataClassRow = { data_class?: string | null } | null;
+
+/**
+ * Enforces Stage 3A TEST-scope-only pilot access for user-facing notification UI/APIs.
+ * When `ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY` is active (the fail-closed default),
+ * only verified `data_class === 'TEST'` users are allowed to read/mutate notifications
+ * or obtain a Realtime notification token. Fails closed on missing/unknown data_class.
+ */
+export async function isUserNotificationPilotEligible(
+  supabase: unknown,
+  userId: string,
+  institutionId: string,
+): Promise<boolean> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return false;
+  }
+  if (!isNotificationsPilotTestScopeOnly()) {
+    return true;
+  }
+  try {
+    const client = supabase as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (col: string, val: unknown) => {
+            eq: (col: string, val: unknown) => {
+              maybeSingle: () => Promise<{ data: UsersDataClassRow; error: unknown }>;
+            };
+          };
+        };
+      };
+    };
+    const { data, error } = await client
+      .from("users")
+      .select("data_class")
+      .eq("id", userId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (error || !data) {
+      return false;
+    }
+    return String(data.data_class ?? "").trim().toUpperCase() === "TEST";
+  } catch {
+    return false;
+  }
+}
+
+export async function isNotificationsEnabledForCurrentUser(
+  options: { throwAuthErrors?: boolean } = {},
+): Promise<boolean> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return false;
+  }
+  if (!isNotificationsPilotTestScopeOnly()) {
+    return true;
+  }
+  try {
+    const session = await requireActiveUser();
+    const supabase = await createAuthenticatedServerClient();
+    return await isUserNotificationPilotEligible(
+      supabase,
+      session.user.id,
+      session.user.institution_id,
+    );
+  } catch (error) {
+    if (
+      options.throwAuthErrors &&
+      error instanceof AppError &&
+      (error.code === "UNAUTHENTICATED" || error.code === "FORBIDDEN")
+    ) {
+      throw error;
+    }
+    return false;
+  }
+}
+
 export async function listOwnNotificationsPaginated(options: {
   filter?: "all" | "unread";
   page?: number;
@@ -60,6 +136,19 @@ export async function listOwnNotificationsPaginated(options: {
 
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return {
+      enabled: false,
+      items: [],
+      unreadCount: 0,
+      total: 0,
+      page,
+      pageSize,
+      hasMore: false,
+    };
+  }
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
   const nowIso = new Date().toISOString();
@@ -136,6 +225,11 @@ export async function markOwnNotificationReadV1(id: string): Promise<boolean> {
   }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return false;
+  }
   const { data, error } = await supabase
     .from("notifications")
     .update({ read_at: new Date().toISOString() })
@@ -166,6 +260,11 @@ export async function markAllOwnNotificationsReadV1(): Promise<void> {
   }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return;
+  }
   const nowIso = new Date().toISOString();
   const { error } = await supabase
     .from("notifications")
@@ -203,6 +302,15 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
 
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(
+      supabase,
+      ctx.session.user.id,
+      ctx.session.user.institution_id,
+    ))
+  ) {
+    return { allowed: false, targetPath: "/admissions/dashboard" };
+  }
   const { data: notif, error } = await supabase
     .from("notifications")
     .select("id, cta_path, target_type, target_id, read_at, expires_at")
@@ -295,6 +403,11 @@ export async function listOwnNotificationPreferences(): Promise<NotificationPref
   }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return [];
+  }
   const { data, error } = await supabase
     .from("notification_preferences")
     .select("category, in_app_enabled, push_enabled, non_critical_enabled")
@@ -344,6 +457,11 @@ export async function upsertOwnNotificationPreferences(
   }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    throw new AppError("FORBIDDEN", "Notifications are currently disabled.");
+  }
 
   const validSet = new Set<string>(NOTIFICATION_CATEGORIES);
   const rows = updates
@@ -378,6 +496,11 @@ export async function listOwnPushDevices(): Promise<PushDeviceItem[]> {
   }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return [];
+  }
   const { data, error } = await supabase
     .from("push_subscriptions")
     .select(
@@ -442,6 +565,11 @@ export async function registerOwnPushSubscription(input: {
   // Server-only client prevents any cross-user endpoint collision on shared browsers:
   // remove stale ownership of this exact browser endpoint before binding to current user.
   const service = createServiceRoleClient();
+  if (
+    !(await isUserNotificationPilotEligible(service, session.user.id, session.user.institution_id))
+  ) {
+    throw new AppError("FORBIDDEN", "Notifications are currently disabled.");
+  }
   await service
     .from("push_subscriptions")
     .delete()
@@ -510,6 +638,11 @@ export async function toggleOwnPushDevice(input: {
     throw new AppError("VALIDATION_ERROR", "Invalid device identifier.");
   }
   const service = createServiceRoleClient();
+  if (
+    !(await isUserNotificationPilotEligible(service, session.user.id, session.user.institution_id))
+  ) {
+    throw new AppError("FORBIDDEN", "Notifications are currently disabled.");
+  }
   const nowIso = new Date().toISOString();
   const { error } = await service
     .from("push_subscriptions")
@@ -546,6 +679,11 @@ export async function deleteOwnPushDevice(deviceId: string): Promise<void> {
     throw new AppError("VALIDATION_ERROR", "Invalid device identifier.");
   }
   const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return;
+  }
   const { error } = await supabase
     .from("push_subscriptions")
     .delete()

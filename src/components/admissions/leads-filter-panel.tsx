@@ -18,6 +18,10 @@ import {
 import { encodeFilterCsv, splitFilterCsv } from "@/lib/admissions/lead-filter-multi";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
+  LEAD_CREATION_METHOD_CODES,
+  LEAD_CREATION_METHOD_LABELS,
+} from "@/lib/admissions/lead-contribution-attribution";
+import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
@@ -42,6 +46,12 @@ export type LeadDeskFilterDraft = {
   followUpPreset: string;
   followUpFrom: string;
   followUpTo: string;
+  createdByUserId: string;
+  vendor: string;
+  creationMethod: string;
+  importPreset: string;
+  importFrom: string;
+  importTo: string;
 };
 
 type StaffOption = { id: string; full_name: string };
@@ -95,6 +105,18 @@ export function AdmissionsLeadsFilterPanel({
   const sourceValues = splitFilterCsv(draft.source === "ALL" ? "" : draft.source);
   const assignedValues = splitFilterCsv(draft.assignedToUserId);
   const programmeValues = splitFilterCsv(draft.programmeId);
+  const createdByValues = splitFilterCsv(draft.createdByUserId);
+  const vendorValues = splitFilterCsv(draft.vendor === "ALL" ? "" : draft.vendor);
+  const creationMethodValues = splitFilterCsv(
+    draft.creationMethod === "ALL" ? "" : draft.creationMethod,
+  );
+  const vendorOptions = (
+    activeSources.length > 0
+      ? activeSources.filter(
+          (source) => source.category === "VENDOR" || source.category === "PARTNER",
+        )
+      : []
+  ).map((source) => ({ value: source.code, label: source.name }));
 
   return (
     <AdmissionsFilterPanel
@@ -148,6 +170,39 @@ export function AdmissionsLeadsFilterPanel({
             options={sourceOptions}
             searchPlaceholder="Search sources…"
           />
+          {vendorOptions.length > 0 ? (
+            <AdmissionsFilterMultiSelect
+              id="lead-filter-vendor"
+              label="Vendor"
+              values={vendorValues}
+              onChange={(values) =>
+                setDraft({
+                  ...draft,
+                  vendor: values.length ? encodeFilterCsv(values) : "ALL",
+                })
+              }
+              options={vendorOptions}
+              searchPlaceholder="Search vendors…"
+            />
+          ) : null}
+          <AdmissionsFilterMultiSelect
+            id="lead-filter-creation-method"
+            label="Creation method"
+            values={creationMethodValues}
+            onChange={(values) =>
+              setDraft({
+                ...draft,
+                creationMethod: values.length ? encodeFilterCsv(values) : "ALL",
+              })
+            }
+            options={LEAD_CREATION_METHOD_CODES.filter((code) => code !== "UNKNOWN").map(
+              (code) => ({
+                value: code,
+                label: LEAD_CREATION_METHOD_LABELS[code],
+              }),
+            )}
+            searchPlaceholder="Search methods…"
+          />
           <AdmissionsFilterSelect
             id="lead-filter-closing"
             label="Closing source"
@@ -186,6 +241,25 @@ export function AdmissionsLeadsFilterPanel({
                 createdPreset: next.preset,
                 createdFrom: next.from,
                 createdTo: next.to,
+              })
+            }
+            presets={ADMISSION_DATE_RANGE_PRESETS}
+            presetLabels={ADMISSION_DATE_RANGE_PRESET_LABELS}
+          />
+          <AdmissionsFilterDateRange
+            id="lead-filter-import"
+            label="Import date"
+            value={{
+              preset: draft.importPreset,
+              from: draft.importFrom,
+              to: draft.importTo,
+            }}
+            onChange={(next) =>
+              setDraft({
+                ...draft,
+                importPreset: next.preset,
+                importFrom: next.from,
+                importTo: next.to,
               })
             }
             presets={ADMISSION_DATE_RANGE_PRESETS}
@@ -249,8 +323,26 @@ export function AdmissionsLeadsFilterPanel({
         <AdmissionsFilterSection title="Assignment & programme">
           {showStaffAssignmentFilter ? (
             <AdmissionsFilterMultiSelect
+              id="lead-filter-added-by"
+              label="Added / uploaded by"
+              values={createdByValues}
+              onChange={(values) =>
+                setDraft({
+                  ...draft,
+                  createdByUserId: values.length ? encodeFilterCsv(values) : "",
+                })
+              }
+              options={staffOptions.map((staff) => ({
+                value: staff.id,
+                label: staff.full_name,
+              }))}
+              searchPlaceholder="Search contributors…"
+            />
+          ) : null}
+          {showStaffAssignmentFilter ? (
+            <AdmissionsFilterMultiSelect
               id="lead-filter-staff"
-              label="Assigned staff"
+              label="Assigned counsellor"
               values={assignedValues}
               onChange={(values) =>
                 setDraft({

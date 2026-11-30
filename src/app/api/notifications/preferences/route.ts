@@ -6,6 +6,7 @@ import {
   isNotificationsEnabled,
 } from "@/lib/notifications/v1-config";
 import {
+  isNotificationsEnabledForCurrentUser,
   listOwnNotificationPreferences,
   upsertOwnNotificationPreferences,
 } from "@/server/services/notifications/v1-inbox";
@@ -35,6 +36,12 @@ export async function GET() {
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: true, enabled: false, preferences: [] },
+        { status: 200, headers: NO_STORE_HEADERS },
+      );
+    }
     const preferences = await listOwnNotificationPreferences();
     return NextResponse.json(
       { ok: true, enabled: true, preferences },
@@ -55,6 +62,12 @@ export async function PUT(request: Request) {
     );
   }
   try {
+    if (!(await isNotificationsEnabledForCurrentUser({ throwAuthErrors: true }))) {
+      return NextResponse.json(
+        { ok: false, code: "FEATURE_DISABLED" },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
     const body = await request.json().catch(() => null);
     const parsed = updateSchema.safeParse(body);
     if (!parsed.success) {

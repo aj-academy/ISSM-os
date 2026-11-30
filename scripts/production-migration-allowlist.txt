@@ -55,4 +55,10 @@
 20261120140000_admissions_collegedunia_lead_source_seed.sql
 20261120141000_admissions_programme_mappings_service_role_select.sql
 20261120142000_admissions_lead_source_attributions_service_role_grants.sql
+# PR #373 Notifications V1 (Admissions + Operations + Realtime + Web Push) — Stage 2B sequential apply-one allowlist:
+20261121140000_issm_notifications_v1.sql
+20261124120000_data_scopes_service_role_select.sql
+20261124150000_notifications_v1_service_role_least_privilege_grants.sql
+# P0 Lead attribution — recover import uploader on created_by + contributor filter index:
+20261130153000_admissions_lead_created_by_import_backfill.sql
 

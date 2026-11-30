@@ -288,17 +288,20 @@ export function AdmissionsLeadWorkspaceDrawer({
                 </dd>
               </div>
               <div>
-                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Source</dt>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Source / Vendor</dt>
                 <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
-                  {admissionLeadSourceLabel(lead.source)}
-                  {lead.external_provider ? (
+                  {lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source)}
+                  {lead.creation_method_label ? (
                     <span className="mt-0.5 block text-[10px] text-[var(--issm-muted)]">
-                      Provider: {lead.external_provider}
-                      {lead.external_form_or_campaign
-                        ? ` · ${lead.external_form_or_campaign}`
-                        : ""}
+                      {lead.creation_method_label}
                     </span>
                   ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-semibold uppercase text-[var(--issm-muted)]">Added / uploaded by</dt>
+                <dd className="m-0 mt-0.5 text-[var(--issm-ink)]">
+                  {lead.added_by_label ?? "—"}
                 </dd>
               </div>
               <div>

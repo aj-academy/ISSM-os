@@ -291,6 +291,7 @@ async function processRow(
           origin: "IMPORT",
           importBatchId: batch.id,
           formOrCampaign: batch.source_filename,
+          capturedByUserId: batch.uploaded_by ?? null,
           seenAt: new Date().toISOString(),
         });
         return { attributionCreated: result.created };
@@ -329,6 +330,18 @@ async function processRow(
     }
 
     await attributeImportSource(intake.leadId);
+
+    // Stamp original uploader on newly created import leads only.
+    // Never overwrite existing created_by (duplicates / historical attribution).
+    if (batch.uploaded_by) {
+      await service
+        .from("admission_leads")
+        .update({ created_by: batch.uploaded_by })
+        .eq("id", intake.leadId)
+        .eq("institution_id", institutionId)
+        .is("created_by", null)
+        .is("deleted_at", null);
+    }
 
     const accepted = await markRow(service, institutionId, row.id, {
       status: "ACCEPTED",

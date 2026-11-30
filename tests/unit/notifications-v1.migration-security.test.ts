@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -23,13 +23,39 @@ const allowlist = readFileSync(
   "utf8",
 );
 
+const APPROVED_STAGE2B_NOTIFICATIONS_MIGRATIONS = [
+  "20261121140000_issm_notifications_v1.sql",
+  "20261124120000_data_scopes_service_role_select.sql",
+  "20261124150000_notifications_v1_service_role_least_privilege_grants.sql",
+] as const;
+
 describe("Notifications V1 SQL & RLS security guarantees", () => {
-  it("does not add the new notification migration to the production allowlist", () => {
-    expect(allowlist).not.toContain("20261121140000_issm_notifications_v1.sql");
-    expect(allowlist).not.toContain("20261124120000_data_scopes_service_role_select.sql");
-    expect(allowlist).not.toContain(
-      "20261124150000_notifications_v1_service_role_least_privilege_grants.sql",
+  it("lists the three approved Notifications V1 migrations on the production allowlist in exact execution order", () => {
+    const allowlistedFiles = allowlist
+      .split(/\r?\n/)
+      .map((line) => line.replace(/#.*$/, "").trim())
+      .filter((line) => line.endsWith(".sql"));
+
+    for (const filename of APPROVED_STAGE2B_NOTIFICATIONS_MIGRATIONS) {
+      expect(existsSync(path.join(root, "supabase/migrations", filename))).toBe(true);
+      expect(allowlistedFiles.filter((entry) => entry === filename)).toHaveLength(1);
+    }
+
+    const indices = APPROVED_STAGE2B_NOTIFICATIONS_MIGRATIONS.map((filename) =>
+      allowlistedFiles.indexOf(filename),
     );
+    expect(indices[0]).toBeGreaterThan(-1);
+    expect(indices[1]).toBe(indices[0] + 1);
+    expect(indices[2]).toBe(indices[1] + 1);
+
+    for (const blockedPrefix of [
+      "20261026120000",
+      "20261030170000",
+      "20261030180000",
+      "20261031120000",
+    ]) {
+      expect(allowlistedFiles.some((entry) => entry.startsWith(blockedPrefix))).toBe(false);
+    }
   });
 
   it("enforces least-privilege service_role grants across notification and admissions dependency tables without QA-only UPDATE/DELETE grants", () => {
