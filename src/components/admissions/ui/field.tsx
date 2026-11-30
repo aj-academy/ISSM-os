@@ -33,7 +33,7 @@ export function AdmissionsField({
       >
         {label}
         {required ? (
-          <span className="ml-0.5 text-[var(--issm-danger)]" aria-hidden>
+          <span className="ml-0.5 font-bold text-[var(--issm-brand,#d91d52)]" aria-hidden>
             *
           </span>
         ) : null}
@@ -47,7 +47,7 @@ export function AdmissionsField({
       {error ? (
         <p
           id={errorId}
-          className="m-0 text-[length:var(--issm-adm-micro)] font-medium text-[var(--issm-danger)]"
+          className="m-0 text-[length:var(--issm-adm-micro)] font-semibold text-[var(--issm-brand,#d91d52)]"
           role="alert"
         >
           {error}

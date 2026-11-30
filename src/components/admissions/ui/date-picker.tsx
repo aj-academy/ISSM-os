@@ -115,7 +115,7 @@ export function AdmissionsDatePicker({
           id={listboxId}
           role="dialog"
           aria-label={ariaLabel}
-          className="absolute left-0 top-[calc(100%+4px)] z-40 min-w-[19rem] rounded-[2px] border border-[var(--issm-line)] bg-white p-3 shadow-lg"
+          className="absolute left-0 top-[calc(100%+4px)] z-[95] min-w-[19rem] rounded-[2px] border border-[var(--issm-line)] bg-white p-3 shadow-lg"
         >
           <DayPicker
             mode="single"

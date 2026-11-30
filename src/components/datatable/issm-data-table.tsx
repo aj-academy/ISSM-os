@@ -38,6 +38,15 @@ type IssmDataTableProps<T> = {
   /** Render data cells only. SNo is injected by the table shell. */
   renderRow: (row: T) => ReactNode;
   getRowKey: (row: T) => string;
+  /**
+   * Optional leading column rendered before the injected SNO
+   * (e.g. Lead Desk row selection checkbox).
+   */
+  leadingBeforeSno?: {
+    header: ReactNode;
+    className?: string;
+    cell: (row: T) => ReactNode;
+  };
   className?: string;
   tableClassName?: string;
   emptyMessage?: string;
@@ -100,6 +109,7 @@ export function IssmDataTable<T>({
   columns,
   renderRow,
   getRowKey,
+  leadingBeforeSno,
   className,
   tableClassName,
   emptyMessage = "No records match the current search.",
@@ -349,7 +359,7 @@ export function IssmDataTable<T>({
     setClientPage(nextPage);
   }
 
-  const colSpan = columns.length + 1;
+  const colSpan = columns.length + 1 + (leadingBeforeSno ? 1 : 0);
 
   return (
     <div
@@ -417,6 +427,14 @@ export function IssmDataTable<T>({
         >
           <thead>
             <tr>
+              {leadingBeforeSno ? (
+                <th
+                  scope="col"
+                  className={cn("issm-datatable__leading-head", leadingBeforeSno.className)}
+                >
+                  {leadingBeforeSno.header}
+                </th>
+              ) : null}
               <th
                 scope="col"
                 className="issm-datatable__sno-head"
@@ -526,6 +544,11 @@ export function IssmDataTable<T>({
                   data-testid="issm-datatable-row"
                   data-row-key={getRowKey(row)}
                 >
+                  {leadingBeforeSno ? (
+                    <td className={cn("issm-datatable__leading", leadingBeforeSno.className)}>
+                      {leadingBeforeSno.cell(row)}
+                    </td>
+                  ) : null}
                   <td className="issm-datatable__sno">{windowed.from + index}</td>
                   {renderRow(row)}
                 </tr>

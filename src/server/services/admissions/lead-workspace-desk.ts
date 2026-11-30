@@ -33,22 +33,22 @@ export async function loadLeadWorkspaceDeskData(
   const includeApplicationLifecycle = options?.includeApplicationLifecycle === true;
 
   try {
-    const lead = await getLead(leadId);
-    const [followups, calls, crmEvents, assignmentEvents] = await Promise.all([
-      listLeadFollowups(leadId),
-      listCallsForLead({ leadId }),
-      listCrmEvents(leadId),
-      listAssignmentEvents(leadId).catch(() => []),
-    ]);
-
-    let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
-    if (canManageLeadOps) {
-      try {
-        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
-      } catch {
-        communicationJobs = [];
-      }
-    }
+    // Fan out lead + timeline queries together — overview is seeded from the list
+    // row on the client; this payload fills Journey / Communication without waiting
+    // on a sequential getLead round-trip first.
+    const [lead, followups, calls, crmEvents, assignmentEvents, communicationJobs] =
+      await Promise.all([
+        getLead(leadId),
+        listLeadFollowups(leadId),
+        listCallsForLead({ leadId }),
+        listCrmEvents(leadId),
+        listAssignmentEvents(leadId).catch(() => []),
+        canManageLeadOps
+          ? listCommunicationJobs({ leadId, limit: 20 }).catch(
+              () => [] as LeadWorkspaceDeskData["communicationJobs"],
+            )
+          : Promise.resolve([] as LeadWorkspaceDeskData["communicationJobs"]),
+      ]);
 
     let applicationStages: LeadWorkspaceDeskData["applicationStages"] = null;
     let applicationNumber: string | null = null;
