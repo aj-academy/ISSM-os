@@ -25,6 +25,7 @@ vi.mock("@/server/db/authenticated-client", () => ({
 }));
 vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => h.client,
+  isServiceRoleConfigured: () => false,
 }));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),
@@ -301,9 +302,13 @@ describe("migration + UI contracts", () => {
 
   it("leads workspace hides unassigned queue for non–lead-ops", () => {
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
+    const subnav = readFileSync("src/components/admissions/lead-desk-subnav.tsx", "utf8");
     expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');
     expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
-    expect(workspace).toContain('href="/admissions/leads/inactive"');
+    expect(workspace).toContain("LeadDeskSubnav");
+    expect(workspace).toContain("canManageLeadOps={canManageLeadOps}");
+    expect(subnav).toContain('href: "/admissions/leads/inactive"');
+    expect(subnav).toContain("Inactive Leads");
   });
 
   it("inactive leads page redirects counsellors", () => {
