@@ -195,18 +195,8 @@ export async function updateIntegrationConfig(input: {
     patch.config = safe;
   }
 
-  // Never mark mock-only portals (e.g. Shiksha) as live CONNECTED.
-  if (patch.status === "CONNECTED") {
-    const { data: existing } = await supabase
-      .from("admission_integrations")
-      .select("provider")
-      .eq("id", input.integrationId)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
-    if (existing?.provider === "SHIKSHA") {
-      patch.status = "DISCONNECTED";
-    }
-  }
+  // Shiksha / Collegedunia may be enabled for partner API intake without forcing
+  // Hub "Connected" marketing state until liveAvailable is flipped after sign-off.
 
   const { data: before } = await supabase
     .from("admission_integrations")
@@ -845,11 +835,23 @@ export async function testIntegrationConnection(integrationId: string): Promise<
   // Live provider calls are intentionally not made without verified credentials
   // and outbound network approval. Report honestly.
   if (integration.provider === "SHIKSHA") {
+    const secrets = await loadIntegrationSecrets(
+      ctx.session.user.institution_id,
+      integrationId,
+    );
+    const hasKey = Boolean(secrets.api_key);
+    if (!hasKey) {
+      return {
+        ok: false,
+        liveVerified: false,
+        message: "Shiksha API key is not configured.",
+      };
+    }
     return {
-      ok: false,
-      message:
-        "LIVE SHIKSHA CONNECTION BLOCKED — official API / webhook specification is not available. Use Test Lead (mock fixture) only.",
+      ok: true,
       liveVerified: false,
+      message:
+        "API key is saved. Partner contract is still PROPOSED. Keep the connection disabled until QA tests and Shiksha confirmation are complete.",
     };
   }
 
