@@ -37,7 +37,7 @@ describe("admissions interview UI contracts", () => {
     expect(settingsPage).toContain("listInterviewCriteriaForRound");
     expect(setup).toContain("Interview rounds");
     expect(setup).toContain("scoring criteria");
-    expect(interviewsPage).toContain("InterviewsWorkspace");
+    expect(interviewsPage).toContain("AdmissionsInterviewsWorkspace");
     expect(interviewsPage).toContain("listInterviews");
     expect(workspace).toContain("IssmDataTable");
     expect(workspace).toContain("Interviewer");
