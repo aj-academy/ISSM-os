@@ -233,8 +233,8 @@ export type AdmissionCycle = {
   code: string;
   name: string;
   academic_year_label: string;
-  starts_on: string;
-  ends_on: string;
+  starts_on: string | null;
+  ends_on: string | null;
   status: AdmissionCycleStatus;
   created_at: string;
   updated_at: string;
@@ -248,8 +248,8 @@ export type AdmissionIntake = {
   admission_cycle_id: string;
   code: string;
   name: string;
-  starts_on: string;
-  ends_on: string;
+  starts_on: string | null;
+  ends_on: string | null;
   status: AdmissionIntakeStatus;
   created_at: string;
   updated_at: string;
@@ -262,10 +262,10 @@ export type AdmissionProgramOffering = {
   institution_id: string;
   admission_intake_id: string;
   programme_id: string;
-  application_opens_at: string;
-  application_closes_at: string;
-  seat_capacity: number;
-  waitlist_capacity: number;
+  application_opens_at: string | null;
+  application_closes_at: string | null;
+  seat_capacity: number | null;
+  waitlist_capacity: number | null;
   status: AdmissionProgramOfferingStatus;
   created_at: string;
   updated_at: string;

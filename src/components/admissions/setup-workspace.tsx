@@ -305,7 +305,6 @@ export function AdmissionsSetupWorkspace({
                     type="date"
                     name="startsOn"
                     defaultValue={editingCycle?.starts_on ?? ""}
-                    required
                     disabled={cyclePending}
                   />
                 </div>
@@ -318,7 +317,6 @@ export function AdmissionsSetupWorkspace({
                     type="date"
                     name="endsOn"
                     defaultValue={editingCycle?.ends_on ?? ""}
-                    required
                     disabled={cyclePending}
                   />
                 </div>
@@ -350,8 +348,8 @@ export function AdmissionsSetupWorkspace({
                         <StatusBadge label={ADMISSION_CYCLE_STATUS_LABELS[cycle.status]} />
                       </div>
                       <p className="m-0 text-xs text-[var(--issm-muted)]">
-                        {cycle.code} · {cycle.academic_year_label} · {cycle.starts_on} →{" "}
-                        {cycle.ends_on}
+                        {cycle.code} · {cycle.academic_year_label} ·{" "}
+                        {cycle.starts_on ?? "Not set"} → {cycle.ends_on ?? "Not set"}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -497,8 +495,7 @@ export function AdmissionsSetupWorkspace({
                         id="intake-starts"
                         type="date"
                         name="startsOn"
-                        defaultValue={editingIntake?.starts_on ?? selectedCycle.starts_on}
-                        required
+                        defaultValue={editingIntake?.starts_on ?? selectedCycle.starts_on ?? ""}
                         disabled={intakePending}
                       />
                     </div>
@@ -510,8 +507,7 @@ export function AdmissionsSetupWorkspace({
                         id="intake-ends"
                         type="date"
                         name="endsOn"
-                        defaultValue={editingIntake?.ends_on ?? selectedCycle.ends_on}
-                        required
+                        defaultValue={editingIntake?.ends_on ?? selectedCycle.ends_on ?? ""}
                         disabled={intakePending}
                       />
                     </div>
@@ -543,7 +539,8 @@ export function AdmissionsSetupWorkspace({
                             <StatusBadge label={ADMISSION_INTAKE_STATUS_LABELS[intake.status]} />
                           </div>
                           <p className="m-0 text-xs text-[var(--issm-muted)]">
-                            {intake.code} · {intake.starts_on} → {intake.ends_on}
+                            {intake.code} · {intake.starts_on ?? "Not set"} →{" "}
+                            {intake.ends_on ?? "Not set"}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -706,11 +703,10 @@ export function AdmissionsSetupWorkspace({
                         type="datetime-local"
                         name="applicationOpensAt"
                         defaultValue={
-                          editingOffering
+                          editingOffering?.application_opens_at
                             ? toLocalInputValue(editingOffering.application_opens_at)
                             : ""
                         }
-                        required
                         disabled={offeringPending}
                       />
                     </div>
@@ -723,11 +719,10 @@ export function AdmissionsSetupWorkspace({
                         type="datetime-local"
                         name="applicationClosesAt"
                         defaultValue={
-                          editingOffering
+                          editingOffering?.application_closes_at
                             ? toLocalInputValue(editingOffering.application_closes_at)
                             : ""
                         }
-                        required
                         disabled={offeringPending}
                       />
                     </div>
@@ -741,8 +736,8 @@ export function AdmissionsSetupWorkspace({
                         min={1}
                         step={1}
                         name="seatCapacity"
-                        defaultValue={editingOffering?.seat_capacity ?? 1}
-                        required
+                        defaultValue={editingOffering?.seat_capacity ?? ""}
+                        placeholder="Not configured"
                         disabled={offeringPending}
                       />
                     </div>
@@ -798,9 +793,15 @@ export function AdmissionsSetupWorkspace({
                             />
                           </div>
                           <p className="m-0 text-xs text-[var(--issm-muted)]">
-                            Seats {offering.seat_capacity} · Waitlist {offering.waitlist_capacity} ·{" "}
-                            {formatDisplayDateTime(offering.application_opens_at)} →{" "}
-                            {formatDisplayDateTime(offering.application_closes_at)}
+                            Seats {offering.seat_capacity ?? "Not configured"} · Waitlist{" "}
+                            {offering.waitlist_capacity ?? "Not configured"} ·{" "}
+                            {offering.application_opens_at
+                              ? formatDisplayDateTime(offering.application_opens_at)
+                              : "Unscheduled"}{" "}
+                            →{" "}
+                            {offering.application_closes_at
+                              ? formatDisplayDateTime(offering.application_closes_at)
+                              : "Unscheduled"}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

@@ -299,12 +299,18 @@ export const admissionCycleInputSchema = z
     code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
     name: requiredTrimmed(MAX_NAME, "Name"),
     academicYearLabel: requiredTrimmed(MAX_YEAR_LABEL, "Academic year"),
-    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
-    endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date is required."),
+    startsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid start date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
+    endsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid end date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.startsOn > value.endsOn) {
+    if (value.startsOn && value.endsOn && value.startsOn > value.endsOn) {
       ctx.addIssue({
         code: "custom",
         path: ["endsOn"],
@@ -329,12 +335,18 @@ export const admissionIntakeInputSchema = z
     admissionCycleId: z.string().uuid("Select a valid cycle."),
     code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
     name: requiredTrimmed(MAX_NAME, "Name"),
-    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
-    endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date is required."),
+    startsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid start date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
+    endsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid end date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.startsOn > value.endsOn) {
+    if (value.startsOn && value.endsOn && value.startsOn > value.endsOn) {
       ctx.addIssue({
         code: "custom",
         path: ["endsOn"],
@@ -358,30 +370,46 @@ export const admissionProgramOfferingInputSchema = z
   .object({
     admissionIntakeId: z.string().uuid("Select a valid intake."),
     programmeId: z.string().uuid("Select a valid programme."),
-    applicationOpensAt: z.string().min(1, "Opening time is required."),
-    applicationClosesAt: z.string().min(1, "Closing time is required."),
-    seatCapacity: z.coerce.number().int().positive("Seat capacity must be a positive integer."),
-    waitlistCapacity: z.coerce.number().int().min(0, "Waitlist capacity cannot be negative."),
+    applicationOpensAt: z
+      .union([z.string(), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val && typeof val === "string" && val.trim().length > 0 ? val.trim() : null)),
+    applicationClosesAt: z
+      .union([z.string(), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val && typeof val === "string" && val.trim().length > 0 ? val.trim() : null)),
+    seatCapacity: z
+      .preprocess(
+        (val) => (val === "" || val === null || val === undefined ? null : Number(val)),
+        z.number().int().positive("Seat capacity must be a positive integer.").nullable().optional(),
+      )
+      .transform((val) => (typeof val === "number" ? val : null)),
+    waitlistCapacity: z
+      .preprocess(
+        (val) => (val === "" || val === null || val === undefined ? null : Number(val)),
+        z.number().int().min(0, "Waitlist capacity cannot be negative.").nullable().optional(),
+      )
+      .transform((val) => (typeof val === "number" ? val : null)),
   })
   .strict()
   .superRefine((value, ctx) => {
-    const opens = Date.parse(value.applicationOpensAt);
-    const closes = Date.parse(value.applicationClosesAt);
-    if (!Number.isFinite(opens)) {
+    const opens = value.applicationOpensAt ? Date.parse(value.applicationOpensAt) : null;
+    const closes = value.applicationClosesAt ? Date.parse(value.applicationClosesAt) : null;
+    if (value.applicationOpensAt && (opens === null || !Number.isFinite(opens))) {
       ctx.addIssue({
         code: "custom",
         path: ["applicationOpensAt"],
         message: "Opening time is invalid.",
       });
     }
-    if (!Number.isFinite(closes)) {
+    if (value.applicationClosesAt && (closes === null || !Number.isFinite(closes))) {
       ctx.addIssue({
         code: "custom",
         path: ["applicationClosesAt"],
         message: "Closing time is invalid.",
       });
     }
-    if (Number.isFinite(opens) && Number.isFinite(closes) && opens >= closes) {
+    if (opens !== null && closes !== null && Number.isFinite(opens) && Number.isFinite(closes) && opens >= closes) {
       ctx.addIssue({
         code: "custom",
         path: ["applicationClosesAt"],

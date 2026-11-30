@@ -131,6 +131,13 @@ export function mapPayload(post, externalSubmissionId = "", config = {}) {
     return { error: "UNKNOWN_PROGRAMME" };
   }
 
+  if (!payload.offering_code && config.default_offering_code) {
+    payload.offering_code = String(config.default_offering_code).trim();
+  }
+  if (!payload.programme_code && config.default_programme_code) {
+    payload.programme_code = String(config.default_programme_code).trim();
+  }
+
   for (const [k, v] of Object.entries(payload)) {
     if (v === "" || v == null || v === "null") delete payload[k];
   }

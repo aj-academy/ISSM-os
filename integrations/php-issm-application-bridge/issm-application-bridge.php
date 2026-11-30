@@ -277,6 +277,13 @@ function issm_application_bridge_map_payload(array $post, string $externalSubmis
         return ['error' => 'UNKNOWN_PROGRAMME'];
     }
 
+    if (empty($payload['offering_code']) && !empty($config['default_offering_code'])) {
+        $payload['offering_code'] = trim((string) $config['default_offering_code']);
+    }
+    if (empty($payload['programme_code']) && !empty($config['default_programme_code'])) {
+        $payload['programme_code'] = trim((string) $config['default_programme_code']);
+    }
+
     if (!empty($post['offering_id'])) {
         $payload['offering_id'] = trim((string) $post['offering_id']);
     }
