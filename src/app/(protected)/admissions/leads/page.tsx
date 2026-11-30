@@ -226,12 +226,12 @@ async function AdmissionsLeadsWorkspaceLoader({
   const deskId = (first(params.desk) ?? "").trim();
 
   let loadError: string | undefined;
-  let leads = {
-    rows: [] as Awaited<ReturnType<typeof listLeads>>["rows"],
+  let leads: Awaited<ReturnType<typeof listLeads>> = {
+    rows: [],
     total: 0,
     page: 1,
     pageSize: query.pageSize,
-    totalExact: false as boolean | undefined,
+    totalExact: false,
   };
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;

@@ -113,7 +113,7 @@ export type LeadQueueCounts = {
   ALL: number;
   MY: number;
   UNASSIGNED: number;
-  ASSIGNED?: number;
+  ASSIGNED: number;
   NEEDS_FOLLOW_UP: number;
   OVERDUE: number;
   QUALIFIED: number;
