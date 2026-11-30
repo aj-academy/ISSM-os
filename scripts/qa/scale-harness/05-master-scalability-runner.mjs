@@ -26,7 +26,7 @@ export function getAvailableStorageGb(drivePath = "D:/") {
   try {
     const s = fs.statfsSync(drivePath);
     return Number((s.bavail * s.bsize / 1024 / 1024 / 1024).toFixed(2));
-  } catch (err) {
+  } catch {
     return 0;
   }
 }

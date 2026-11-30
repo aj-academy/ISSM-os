@@ -10,7 +10,6 @@
  */
 
 import { randomUUID } from "node:crypto";
-import os from "node:os";
 import { Client } from "pg";
 import { generateSyntheticBatch, generateSyntheticLead, TEST_INSTITUTION_ID } from "./02-synthetic-crm-generator.mjs";
 
@@ -65,7 +64,6 @@ export async function run1000RecordImportBenchmark({ connectionString }) {
 
       for (let r = 0; r < chunk.length; r++) {
         const row = chunk[r];
-        const rowNum = c * chunkSize + r + 1;
 
         // Deduplication seek on canonical phone & normalized email
         const existing = await client.query(`

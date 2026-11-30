@@ -64,7 +64,7 @@ export async function runWorkloadSimulation({
           `, [TEST_INSTITUTION_ID, counsellorId]);
           latencies.dashboard.push(performance.now() - t0);
           totalOps++;
-        } catch (err) {
+        } catch {
           totalErrors++;
         }
 
@@ -80,7 +80,7 @@ export async function runWorkloadSimulation({
           `, [TEST_INSTITUTION_ID]);
           latencies.leadDesk.push(performance.now() - t1);
           totalOps++;
-        } catch (err) {
+        } catch {
           totalErrors++;
         }
 
@@ -96,7 +96,7 @@ export async function runWorkloadSimulation({
           `, [TEST_INSTITUTION_ID, samplePhone]);
           latencies.phoneSearch.push(performance.now() - t2);
           totalOps++;
-        } catch (err) {
+        } catch {
           totalErrors++;
         }
 
@@ -113,7 +113,7 @@ export async function runWorkloadSimulation({
           `, [TEST_INSTITUTION_ID]);
           latencies.nameSearch.push(performance.now() - t3);
           totalOps++;
-        } catch (err) {
+        } catch {
           totalErrors++;
         }
 
@@ -129,7 +129,7 @@ export async function runWorkloadSimulation({
           `, [TEST_INSTITUTION_ID]);
           latencies.deepPagination.push(performance.now() - t4);
           totalOps++;
-        } catch (err) {
+        } catch {
           totalErrors++;
         }
 

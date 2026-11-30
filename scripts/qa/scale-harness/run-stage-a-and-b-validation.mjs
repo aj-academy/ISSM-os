@@ -545,7 +545,6 @@ async function main() {
     // Concurrent 1,000-Record Import while Staff Queries are Active
     // ========================================================================
     console.log("\n>>> EXECUTING CONCURRENT 1,000-RECORD IMPORT UNDER ACTIVE STAFF WORKLOAD <<<");
-    const concurrentImportBatchId = randomUUID();
     const concurrentLeads = generateSyntheticBatch(1000, 20000);
     let activeStaffQueryCount = 0;
     let staffStop = false;
@@ -606,7 +605,6 @@ async function main() {
     // ========================================================================
     console.log("\n>>> EXECUTING SECURITY & ISOLATION VERIFICATION <<<");
     const counsellorA = TEST_COUNSELLORS[0];
-    const counsellorB = TEST_COUNSELLORS[1];
 
     // Counsellor isolation in RPC
     const rpcCounsellorA = await client.query(`
