@@ -25,8 +25,6 @@
     "placements:demo-seed": "node scripts/seed-placement-demo-data.mjs",
     "admissions:provision-uat": "node scripts/provision-admissions-uat-identities.mjs",
     "admissions:seed-uat": "node scripts/seed-admissions-uat-data.mjs",
-    "admissions:demo-import-csv": "node scripts/generate-admissions-demo-import.mjs",
-    "admissions:demo-seed-5k": "node scripts/seed-admissions-demo-leads.mjs --rows=5000",
     "auth:audit-identities": "node scripts/audit-auth-identities.mjs",
     "auth:repair-dev-identity": "node scripts/repair-dev-auth-identity.mjs",
     "backup:worker": "node scripts/disaster-recovery/backup-worker.mjs"
@@ -46,7 +44,6 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
-    "react-day-picker": "^9.11.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.71.1",
     "server-only": "^0.0.1",

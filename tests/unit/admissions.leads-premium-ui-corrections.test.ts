@@ -49,22 +49,20 @@ describe("leads premium UI corrections", () => {
     const profile = read("src/components/admissions/lead-crm-workspace.tsx");
     const service = read("src/server/services/admissions/leads.ts");
 
+    expect(workspace).toContain('href={hrefFor({ queue: card.key, page: 1 })}');
     expect(workspace).not.toContain("aria-hidden>→</span>");
-    expect(workspace).not.toContain('aria-label="Quick lead filters"');
-    expect(workspace).toContain("LeadDeskDateRangeBar");
-    expect(workspace).toContain("queueOptions={quickQueues}");
+    expect(workspace).toContain('aria-label="Quick lead filters"');
     // Counselors see "My Assigned Leads"; admins retain All + Unassigned.
     expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');
     expect(workspace).toContain('label: "My Leads"');
     expect(workspace).toContain('key: "UNASSIGNED"');
-    expect(workspace).toContain('label: "Unassigned Leads"');
+    expect(workspace).toContain('label: "Unassigned"');
     expect(workspace).toContain("if (canManageLeadOps)");
     expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
     expect(workspace).toContain('layout="icons"');
     expect(workspace).toContain("LeadCommunicationComposerShell");
     expect(workspace).toContain("StudentEmailComposer");
-    expect(workspace).toContain("deskListTotal");
-    expect(workspace).toContain("goToDeskPage");
+    expect(workspace).toContain("page {page} of {totalPages}");
     expect(workspace).not.toContain("· ${roleLabel}");
 
     expect(filters).toContain("AdmissionsFilterMultiSelect");

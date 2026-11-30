@@ -1,7 +1,11 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+import { AdmissionsPageSkeleton } from "@/components/admissions/ui";
 
 export default function AdmissionsLeadsLoading() {
   return (
-    <AdmissionsLoadingState label="Loading Lead Desk…" className="min-h-[28rem]" />
+    <AdmissionsPageSkeleton
+      label="Loading Lead Command Desk"
+      showStats={false}
+      showTable
+    />
   );
 }

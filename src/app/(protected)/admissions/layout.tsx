@@ -38,13 +38,15 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   const institutionLabel = context?.institutionName;
   const institutionShortName = context?.institutionShortName;
 
+  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
+  try {
+    modules = await listAuthorizedModules(ctx.session.user.id);
+  } catch {
+    modules = [];
+  }
+
   const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
-  const [modules, notificationsEnabled] = await Promise.all([
-    listAuthorizedModules(ctx.session.user.id).catch(
-      () => [] as Awaited<ReturnType<typeof listAuthorizedModules>>,
-    ),
-    isNotificationsEnabledForCurrentUser(),
-  ]);
+  const notificationsEnabled = await isNotificationsEnabledForCurrentUser();
   const webPushEnabled = notificationsEnabled && isWebPushEnabled();
   const vapidPublicKey = webPushEnabled ? getServerEnv().VAPID_PUBLIC_KEY.trim() || null : null;
 

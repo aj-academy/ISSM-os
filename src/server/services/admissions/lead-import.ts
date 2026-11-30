@@ -540,34 +540,26 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
     .eq("status", "NEEDS_REVIEW");
   if (rowsError) throw new AppError("INTERNAL_ERROR");
 
-  const reviewList = reviewRows ?? [];
-  const DISCARD_CONCURRENCY = 10;
   let resolved = 0;
-  for (let offset = 0; offset < reviewList.length; offset += DISCARD_CONCURRENCY) {
-    const slice = reviewList.slice(offset, offset + DISCARD_CONCURRENCY);
-    const outcomes = await Promise.all(
-      slice.map(async (row) => {
-        const normalized = discardLeadImportOptionalWarnings(
-          (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>,
-        );
-        // Ensure source always present for intake.
-        if (!normalized.source) normalized.source = LEAD_IMPORT_DEFAULT_SOURCE;
-        const { error: updateError } = await supabase
-          .from("admission_lead_import_rows")
-          .update({
-            status: "VALID",
-            validation_reason: row.validation_reason
-              ? `Optional fields discarded: ${row.validation_reason}`
-              : "Optional fields discarded — imported with Name + Mobile only.",
-            normalized_payload: normalized,
-          })
-          .eq("id", row.id)
-          .eq("institution_id", institutionId)
-          .eq("status", "NEEDS_REVIEW");
-        return !updateError;
-      }),
+  for (const row of reviewRows ?? []) {
+    const normalized = discardLeadImportOptionalWarnings(
+      (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>,
     );
-    resolved += outcomes.filter(Boolean).length;
+    // Ensure source always present for intake.
+    if (!normalized.source) normalized.source = LEAD_IMPORT_DEFAULT_SOURCE;
+    const { error: updateError } = await supabase
+      .from("admission_lead_import_rows")
+      .update({
+        status: "VALID",
+        validation_reason: row.validation_reason
+          ? `Optional fields discarded: ${row.validation_reason}`
+          : "Optional fields discarded — imported with Name + Mobile only.",
+        normalized_payload: normalized,
+      })
+      .eq("id", row.id)
+      .eq("institution_id", institutionId)
+      .eq("status", "NEEDS_REVIEW");
+    if (!updateError) resolved += 1;
   }
 
   const priorNeedsReview = Number(

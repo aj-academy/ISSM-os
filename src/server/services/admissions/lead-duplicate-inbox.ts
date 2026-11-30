@@ -261,8 +261,7 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
     .from("admission_lead_duplicate_submissions")
     .select(
       "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at",
-      // Estimated: exact total is not worth multi-second desk latency on this inbox.
-      { count: "estimated" },
+      { count: "exact" },
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .order("received_at", { ascending: false })
@@ -450,10 +449,9 @@ export async function countDuplicateInboxQueues() {
   const base = () =>
     supabase
       .from("admission_lead_duplicate_submissions")
-      .select("id", { count: "estimated", head: true })
+      .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId);
 
-  // KPI cards are directional; estimated counts avoid 6× exact COUNT under load.
   const [all, today, vendor, importDup, integration, needsReview] = await Promise.all([
     base(),
     base().gte("received_at", startToday.toISOString()),

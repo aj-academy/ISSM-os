@@ -137,14 +137,11 @@ describe("admissions lead source resolution for vendors", () => {
 });
 
 describe("admissions import duplicate source preservation", () => {
-  it("preserves import attribution via intake engine (single path, no chunk double-write)", () => {
+  it("records attribution on DUPLICATE without creating a second lead", () => {
     const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
-    const engine = read("src/server/services/admissions/intake/engine.ts");
+    expect(chunks).toContain("attributeImportSource");
     expect(chunks).toContain('intake.result === "DUPLICATE"');
-    expect(chunks).toContain("batchId: batch.id");
-    expect(chunks).not.toContain("attributeImportSource");
-    expect(engine).toContain("importBatchId");
-    expect(engine).toContain('origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION"');
-    expect(engine).toContain("isDuplicate: true");
+    expect(chunks).toContain("source attribution added");
+    expect(chunks).toContain('origin: "IMPORT"');
   });
 });

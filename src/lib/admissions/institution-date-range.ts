@@ -178,20 +178,6 @@ export function resolveInstitutionDateRange(input: {
     };
   }
 
-  if (preset === "LAST_2_MONTHS" || preset === "LAST_3_MONTHS") {
-    const monthsBack = preset === "LAST_2_MONTHS" ? 1 : 2;
-    const [y, m] = today.split("-").map(Number);
-    const startUtc = new Date(Date.UTC(y, m - 1 - monthsBack, 1));
-    const from = `${startUtc.getUTCFullYear()}-${String(startUtc.getUTCMonth() + 1).padStart(2, "0")}-01`;
-    return {
-      fromIso: civilDayStartUtc(from, zone),
-      toIso: civilDayEndUtc(today, zone),
-      label: `${formatCivilLabel(from)} – ${formatCivilLabel(today)}`,
-      timeZone: zone,
-      usedFallbackUtc,
-    };
-  }
-
   // Unknown → Last 30 days
   if (!(ADMISSION_DATE_RANGE_PRESETS as readonly string[]).includes(preset)) {
     return resolveInstitutionDateRange({ preset: "LAST_30_DAYS", timeZone: zone, now });

@@ -122,9 +122,10 @@ describe("chunked lead import on the receipt-first intake", () => {
     expect(first).toMatchObject({ status: "IMPORTING", processedInChunk: 100, remaining: 150 });
     expect(batch()).toMatchObject({ status: "IMPORTING", processed_rows: 100, accepted_rows: 100, lease_token: null });
 
-    // Worker drains multiple chunks per tick under the time budget (remaining 150 → done).
-    const drained = await processImportingBatches();
-    expect(drained).toBeGreaterThanOrEqual(2);
+    expect(await processImportingBatches()).toBe(1);
+    expect(batch().processed_rows).toBe(200);
+    expect(await processImportingBatches()).toBe(1);
+
     expect(batch()).toMatchObject({ status: "COMPLETED", accepted_rows: 250, processed_rows: 250, failed_rows: 0 });
     expect(rows().every((r) => r.status === "ACCEPTED")).toBe(true);
     expect(events()).toHaveLength(250);
@@ -195,10 +196,6 @@ describe("chunked lead import on the receipt-first intake", () => {
     const source = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
     expect(source).toContain('provider: "MANUAL_IMPORT"');
     expect(source).toContain("idempotencyKey: `import:${batch.id}:${row.row_number}`");
-    expect(source).toContain("batchId: batch.id");
-    expect(source).toContain("LEAD_IMPORT_WORKER_TIME_BUDGET_MS");
     expect(source).not.toContain("from(\"admission_leads\").insert");
-    // Attribution is owned by the intake engine when batchId is set — no second loop.
-    expect(source).not.toContain("attributeImportSource");
   });
 });

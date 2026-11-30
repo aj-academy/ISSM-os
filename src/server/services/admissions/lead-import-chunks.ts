@@ -16,11 +16,6 @@ type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
 export const LEAD_IMPORT_CHUNK_SIZE = 100;
 export const LEAD_IMPORT_LEASE_SECONDS = 300;
-/**
- * Soft wall-clock budget for advancing IMPORTING batches inside the worker.
- * Multiple chunks run per tick so a 5-minute cron does not leave large files stranded.
- */
-export const LEAD_IMPORT_WORKER_TIME_BUDGET_MS = 20_000;
 const HEARTBEAT_EVERY_ROWS = 20;
 
 export type LeadImportChunkResult = {
@@ -107,23 +102,6 @@ async function processPreviewDuplicateRows(
 
   if (!rows?.length) return 0;
 
-  // Cache source-code → id lookups for the chunk (same code repeats across rows).
-  const sourceIdByCode = new Map<string, string | null>();
-  async function resolveSourceId(code: string): Promise<string | null> {
-    const key = code.trim().toLowerCase();
-    if (!key) return null;
-    if (sourceIdByCode.has(key)) return sourceIdByCode.get(key) ?? null;
-    const { data: sourceRow } = await service
-      .from("admission_lead_sources")
-      .select("id, code")
-      .eq("institution_id", batch.institution_id)
-      .ilike("code", code)
-      .maybeSingle();
-    const id = (sourceRow?.id as string | undefined) ?? null;
-    sourceIdByCode.set(key, id);
-    return id;
-  }
-
   let handled = 0;
   for (const row of rows) {
     const normalized = (row.normalized_payload ?? {}) as Partial<{
@@ -138,8 +116,14 @@ async function processPreviewDuplicateRows(
     let sourceId: string | null = null;
 
     if (normalized.source) {
-      sourceId = await resolveSourceId(normalized.source);
-      if (sourceId) {
+      const { data: sourceRow } = await service
+        .from("admission_lead_sources")
+        .select("id, code")
+        .eq("institution_id", batch.institution_id)
+        .ilike("code", normalized.source)
+        .maybeSingle();
+      if (sourceRow?.id) {
+        sourceId = sourceRow.id as string;
         const { data: existingAttr } = await service
           .from("admission_lead_source_attributions")
           .select("id")
@@ -268,16 +252,12 @@ async function processRow(
         : strategy === "COUNSELLOR_COLUMN"
           ? normalized.counsellorUserId ?? null
           : null;
-    // Attribution + duplicate-inbox writes happen inside the intake engine when
-    // batchId is set — do not re-run recordLeadSourceAttribution here (was a
-    // per-row double round-trip on every accepted/duplicate import).
     const intake = await processAdmissionLeadIntake({
       institutionId,
       provider: "MANUAL_IMPORT",
       idempotencyKey: `import:${batch.id}:${row.row_number}`,
       externalLeadId: `import:${batch.id}:${row.row_number}`,
       formOrCampaign: batch.source_filename,
-      batchId: batch.id,
       source,
       firstName,
       middleName: normalized.middleName ?? null,
@@ -292,10 +272,47 @@ async function processRow(
       receivedAt: new Date().toISOString(),
     });
 
+    async function attributeImportSource(leadId: string) {
+      if (!normalized.source) return { attributionCreated: false };
+      try {
+        const { recordLeadSourceAttribution, resolveSourceByCodeOrId } = await import(
+          "@/server/services/admissions/lead-sources"
+        );
+        const source = await resolveSourceByCodeOrId({
+          institutionId,
+          sourceCode: normalized.source,
+          activeOnly: false,
+        });
+        if (!source) return { attributionCreated: false };
+        const result = await recordLeadSourceAttribution({
+          institutionId,
+          leadId,
+          sourceId: source.id,
+          origin: "IMPORT",
+          importBatchId: batch.id,
+          formOrCampaign: batch.source_filename,
+          capturedByUserId: batch.uploaded_by ?? null,
+          seenAt: new Date().toISOString(),
+        });
+        return { attributionCreated: result.created };
+      } catch {
+        // Attribution tables may be absent until migration is applied; never fail the import.
+        return { attributionCreated: false };
+      }
+    }
+
     if (intake.result === "DUPLICATE") {
+      // Keep skip safety (no second lead) but preserve vendor/source attribution.
+      let attributionNote = "";
+      if (intake.existingLeadId) {
+        const attr = await attributeImportSource(intake.existingLeadId);
+        if (attr.attributionCreated) {
+          attributionNote = " · source attribution added";
+        }
+      }
       await markRow(service, institutionId, row.id, {
         status: "SKIPPED",
-        validation_reason: intake.reason ?? "DUPLICATE",
+        validation_reason: `${intake.reason ?? "DUPLICATE"}${attributionNote}`,
         created_lead_id: intake.existingLeadId,
       });
       return;
@@ -311,6 +328,8 @@ async function processRow(
       });
       return;
     }
+
+    await attributeImportSource(intake.leadId);
 
     // Stamp original uploader on newly created import leads only.
     // Never overwrite existing created_by (duplicates / historical attribution).
@@ -480,8 +499,6 @@ export async function processLeadImportChunk(input: {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  // Rows stay sequential: create path serializes on admissions_next_lead_number
-  // and concurrent PostgREST writers add complexity without a bulk RPC.
   let processed = 0;
   for (const row of rows ?? []) {
     await processRow(service, batch, row);
@@ -519,16 +536,10 @@ export async function processLeadImportChunk(input: {
 }
 
 /** Worker entry: advances IMPORTING batches whose lease is free. */
-export async function processImportingBatches(
-  options: { maxBatches?: number; timeBudgetMs?: number } = {},
-) {
+export async function processImportingBatches(options: { maxBatches?: number } = {}) {
   if (!isPublicSupabaseConfigured()) return 0;
   const service = createServiceRoleClient();
   const now = new Date().toISOString();
-  const timeBudgetMs = Math.min(
-    Math.max(options.timeBudgetMs ?? LEAD_IMPORT_WORKER_TIME_BUDGET_MS, 1_000),
-    55_000,
-  );
   const { data: batches } = await service
     .from("admission_lead_import_batches")
     .select("id, institution_id")
@@ -537,27 +548,16 @@ export async function processImportingBatches(
     .order("last_heartbeat_at", { ascending: true, nullsFirst: true })
     .limit(Math.min(Math.max(options.maxBatches ?? 5, 1), 20));
   let chunks = 0;
-  const deadline = Date.now() + timeBudgetMs;
   for (const batch of batches ?? []) {
     try {
-      // Drain multiple chunks per batch while the soft budget remains so a
-      // 5-minute cron tick does not leave thousands of rows waiting on the next fire.
-      while (Date.now() < deadline) {
-        const result = await processLeadImportChunk({
-          batchId: batch.id,
-          institutionId: batch.institution_id,
-        });
-        if (!result) break;
-        chunks += 1;
-        if (result.remaining === 0 || result.status !== "IMPORTING") break;
-      }
+      const result = await processLeadImportChunk({ batchId: batch.id, institutionId: batch.institution_id });
+      if (result) chunks += 1;
     } catch (error) {
       logger.error("Lead import chunk failed", {
         batchId: batch.id,
         message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
       });
     }
-    if (Date.now() >= deadline) break;
   }
   return chunks;
 }

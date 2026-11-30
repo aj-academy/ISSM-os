@@ -42,28 +42,13 @@ type IssmDataTableProps<T> = {
   tableClassName?: string;
   emptyMessage?: string;
   searchPlaceholder?: string;
-  /** Optional controls rendered on the right side of the toolbar (after search). */
-  toolbarEnd?: ReactNode;
   /** Defaults to Admissions-aligned DEFAULT_PAGE_SIZE (25). */
   defaultPageSize?: number;
-  /** Override shared page-size dropdown options (e.g. Lead Desk 10/20/50/100/200). */
-  pageSizeOptions?: readonly number[];
   /**
    * client (default): filter/sort/page the provided rows in the browser.
    * server: `rows` is the current page window; parent owns total/search/sort.
    */
   mode?: IssmDataTableMode;
-  /**
-   * When mode="server", sort the current page rows in the browser instead of
-   * emitting onServerQueryChange (avoids a full RSC reload on header click).
-   * Page / pageSize / search still go to the server.
-   */
-  pageLocalSort?: boolean;
-  /**
-   * When false, headers render as plain labels (no sort controls / SNO sort).
-   * Lead Desk uses this — sorting is not required on that desk.
-   */
-  columnSort?: boolean;
   /** Required when mode="server". */
   serverTotal?: number;
   serverPage?: number;
@@ -77,15 +62,6 @@ type IssmDataTableProps<T> = {
     sort: IssmDataTableSortState;
   }) => void;
   loading?: boolean;
-  /**
-   * Keep last non-empty rows visible while `loading` (TQ ADT `preserveDataOnLoading`).
-   * Default: on for server mode. First paint with no rows still shows the spinner.
-   */
-  preserveDataOnLoading?: boolean;
-  /** Empty copy when a search filter is active and zero rows match. */
-  noMatchMessage?: string;
-  /** When true (and search non-empty), empty state uses `noMatchMessage`. */
-  hasActiveSearch?: boolean;
 };
 
 /**
@@ -104,12 +80,8 @@ export function IssmDataTable<T>({
   tableClassName,
   emptyMessage = "No records match the current search.",
   searchPlaceholder,
-  toolbarEnd,
   defaultPageSize = DEFAULT_PAGE_SIZE,
-  pageSizeOptions,
   mode = "client",
-  pageLocalSort = false,
-  columnSort = true,
   serverTotal = 0,
   serverPage = 1,
   serverPageSize,
@@ -117,26 +89,16 @@ export function IssmDataTable<T>({
   serverSort = null,
   onServerQueryChange,
   loading = false,
-  preserveDataOnLoading,
-  noMatchMessage = "No data matched your search.",
-  hasActiveSearch = false,
 }: IssmDataTableProps<T>) {
   const isServer = mode === "server";
-  const usePageLocalSort = isServer && pageLocalSort && columnSort;
-  const keepRowsWhileLoading = preserveDataOnLoading ?? isServer;
   const preferredPageSize = useMemo(() => {
     if (isServer && serverPageSize != null) return serverPageSize;
     return readTablePageSizePreference(tableId, defaultPageSize);
   }, [isServer, serverPageSize, tableId, defaultPageSize]);
 
   const config = useMemo(
-    () =>
-      initializeIssmDataTable(tableId, {
-        pageSize: preferredPageSize,
-        searchPlaceholder,
-        pageSizeOptions,
-      }),
-    [tableId, preferredPageSize, searchPlaceholder, pageSizeOptions],
+    () => initializeIssmDataTable(tableId, { pageSize: preferredPageSize, searchPlaceholder }),
+    [tableId, preferredPageSize, searchPlaceholder],
   );
 
   const [clientSearch, setClientSearch] = useState("");
@@ -144,31 +106,8 @@ export function IssmDataTable<T>({
   const [pageSize, setPageSize] = useState<IssmDataTablePageSize>(config.pageSize);
   const [clientPage, setClientPage] = useState(1);
   const [clientSort, setClientSort] = useState<IssmDataTableSortState>(null);
-  const [pageSort, setPageSort] = useState<IssmDataTableSortState>(null);
-  const [cachedRows, setCachedRows] = useState<readonly T[]>(rows);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (rows.length > 0) {
-      setCachedRows(rows);
-      return;
-    }
-    if (!loading || !keepRowsWhileLoading) {
-      setCachedRows(rows);
-    }
-  }, [rows, loading, keepRowsWhileLoading]);
-
-  const sourceRows =
-    loading && keepRowsWhileLoading && rows.length === 0 && cachedRows.length > 0
-      ? cachedRows
-      : rows;
-  const showFirstLoadSpinner = loading && sourceRows.length === 0;
-  const showRefetchOverlay = loading && sourceRows.length > 0;
-  const emptyCopy =
-    hasActiveSearch || (isServer ? serverSearchDraft.trim() : clientSearch.trim())
-      ? noMatchMessage
-      : emptyMessage;
 
   useEffect(() => {
     setServerSearchDraft((current) => {
@@ -179,17 +118,11 @@ export function IssmDataTable<T>({
     });
   }, [serverSearch]);
 
-  // New server page window → clear local page sort so order matches the fetched rows.
-  useEffect(() => {
-    if (!usePageLocalSort) return;
-    setPageSort(null);
-  }, [usePageLocalSort, serverPage, serverPageSize, serverSearch]);
-
   // Server mode is controlled by parent props; client mode owns local windowing state.
   // Search draft keeps keystrokes visible while the server page is in flight.
   const search = isServer ? serverSearchDraft : clientSearch;
   const page = isServer ? serverPage : clientPage;
-  const sort = usePageLocalSort ? pageSort : isServer ? serverSort : clientSort;
+  const sort = isServer ? serverSort : clientSort;
   const visiblePageSize: IssmDataTablePageSize =
     isServer &&
     serverPageSize != null &&
@@ -197,21 +130,19 @@ export function IssmDataTable<T>({
       ? (serverPageSize as IssmDataTablePageSize)
       : pageSize;
 
-  const prepared = useMemo(() => {
-    if (!isServer) {
-      return filterAndSortIssmDataTableRows(sourceRows, columns, search, sort, getRowKey);
-    }
-    if (usePageLocalSort && sort) {
-      return filterAndSortIssmDataTableRows(sourceRows, columns, "", sort, getRowKey);
-    }
-    return sourceRows as T[];
-  }, [isServer, usePageLocalSort, sourceRows, columns, search, sort, getRowKey]);
+  const prepared = useMemo(
+    () =>
+      isServer
+        ? rows
+        : filterAndSortIssmDataTableRows(rows, columns, search, sort, getRowKey),
+    [isServer, rows, columns, search, sort, getRowKey],
+  );
 
   const windowed = useMemo(() => {
     if (isServer) {
       const meta = buildIssmServerPageMeta(serverTotal, page, visiblePageSize);
       return {
-        items: prepared,
+        items: rows,
         total: meta.total,
         page: meta.page,
         pageSize: meta.pageSize,
@@ -221,21 +152,10 @@ export function IssmDataTable<T>({
       };
     }
     return paginateIssmDataTableRows(prepared, page, pageSize);
-  }, [isServer, prepared, page, pageSize, visiblePageSize, serverTotal]);
+  }, [isServer, rows, prepared, page, pageSize, visiblePageSize, serverTotal]);
 
   // paginateIssmDataTableRows clamps out-of-range page values; use that as the source of truth.
   const safePage = windowed.page;
-  // Server lists may use estimated totals (page-window heuristic). Keep Next
-  // enabled whenever the current window is full so large desks remain reachable.
-  // Use live `rows` (not cached) so Next does not stay enabled on a stale window.
-  const serverHasMore =
-    isServer && rows.length >= visiblePageSize && safePage >= windowed.totalPages;
-  const canGoNext = isServer
-    ? safePage < windowed.totalPages || serverHasMore
-    : safePage < windowed.totalPages;
-  const nextPageTarget = serverHasMore
-    ? safePage + 1
-    : Math.min(windowed.totalPages, safePage + 1);
 
   // Reset table (and Users content) scroll when the visible page window changes.
   useLayoutEffect(() => {
@@ -284,18 +204,10 @@ export function IssmDataTable<T>({
     onServerQueryChange?.(next);
   }
 
-  /** Sort sent to the server — never the page-local sort state. */
-  const serverEmitSort = usePageLocalSort ? serverSort : sort;
-
   function onSearchChange(value: string) {
     if (isServer) {
       setServerSearchDraft(value);
-      emitServerQuery({
-        page: 1,
-        pageSize: visiblePageSize,
-        search: value,
-        sort: serverEmitSort,
-      });
+      emitServerQuery({ page: 1, pageSize: visiblePageSize, search: value, sort });
       return;
     }
     setClientSearch(value);
@@ -307,7 +219,7 @@ export function IssmDataTable<T>({
     setPageSize(nextSize);
     writeTablePageSizePreference(tableId, nextSize);
     if (isServer) {
-      emitServerQuery({ page: 1, pageSize: nextSize, search, sort: serverEmitSort });
+      emitServerQuery({ page: 1, pageSize: nextSize, search, sort });
       return;
     }
     setClientPage(1);
@@ -315,10 +227,6 @@ export function IssmDataTable<T>({
 
   function onSort(key: string) {
     const nextSort = toggleIssmDataTableSort(sort, key);
-    if (usePageLocalSort) {
-      setPageSort(nextSort);
-      return;
-    }
     if (isServer) {
       emitServerQuery({ page: 1, pageSize: visiblePageSize, search, sort: nextSort });
       return;
@@ -329,12 +237,7 @@ export function IssmDataTable<T>({
 
   function goToPage(nextPage: number) {
     if (isServer) {
-      emitServerQuery({
-        page: nextPage,
-        pageSize: visiblePageSize,
-        search,
-        sort: serverEmitSort,
-      });
+      emitServerQuery({ page: nextPage, pageSize: visiblePageSize, search, sort });
       return;
     }
     setClientPage(nextPage);
@@ -380,28 +283,13 @@ export function IssmDataTable<T>({
           className="issm-datatable__control issm-datatable__search"
           onChange={(event) => onSearchChange(event.target.value)}
         />
-        {toolbarEnd ? (
-          <div className="issm-datatable__toolbar-end ml-0 flex shrink-0 items-center gap-2">
-            {toolbarEnd}
-          </div>
-        ) : null}
       </div>
 
       <div
         ref={scrollRef}
-        className={cn(
-          "issm-datatable__scroll",
-          showRefetchOverlay && "is-refetching",
-        )}
+        className="issm-datatable__scroll"
         data-testid="issm-datatable-scroll"
       >
-        {showRefetchOverlay ? (
-          <div
-            className="issm-datatable__refetch-overlay"
-            data-testid="issm-datatable-refetch"
-            aria-hidden
-          />
-        ) : null}
         <table
           id={config.tableId}
           className={cn("issm-datatable__table", tableClassName)}
@@ -412,42 +300,38 @@ export function IssmDataTable<T>({
                 scope="col"
                 className="issm-datatable__sno-head"
                 aria-sort={
-                  !columnSort || sort?.key !== "__sno" || !sort
+                  sort?.key !== "__sno" || !sort
                     ? "none"
                     : sort.direction === "asc"
                       ? "ascending"
                       : "descending"
                 }
               >
-                {columnSort ? (
-                  <button
-                    type="button"
-                    className={cn(
-                      "issm-datatable__sort",
-                      sort?.key === "__sno" && "is-active",
-                    )}
-                    onClick={() => onSort("__sno")}
-                  >
-                    <span>SNO</span>
-                    {sort?.key === "__sno" && sort.direction === "asc" ? (
-                      <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    ) : sort?.key === "__sno" && sort.direction === "desc" ? (
-                      <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    ) : (
-                      <ArrowUpDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    )}
-                    <span className="sr-only">
-                      {sort?.key === "__sno"
-                        ? `Sorted ${sort.direction === "asc" ? "ascending" : "descending"}. Activate to change.`
-                        : "Not sorted. Activate to sort ascending."}
-                    </span>
-                  </button>
-                ) : (
+                <button
+                  type="button"
+                  className={cn(
+                    "issm-datatable__sort",
+                    sort?.key === "__sno" && "is-active",
+                  )}
+                  onClick={() => onSort("__sno")}
+                >
                   <span>SNO</span>
-                )}
+                  {sort?.key === "__sno" && sort.direction === "asc" ? (
+                    <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  ) : sort?.key === "__sno" && sort.direction === "desc" ? (
+                    <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  ) : (
+                    <ArrowUpDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  )}
+                  <span className="sr-only">
+                    {sort?.key === "__sno"
+                      ? `Sorted ${sort.direction === "asc" ? "ascending" : "descending"}. Activate to change.`
+                      : "Not sorted. Activate to sort ascending."}
+                  </span>
+                </button>
               </th>
               {columns.map((column) => {
-                const sortable = columnSort && column.sortable !== false;
+                const sortable = column.sortable !== false;
                 const active = sort?.key === column.key ? sort.direction : null;
                 return (
                   <th
@@ -491,22 +375,10 @@ export function IssmDataTable<T>({
             </tr>
           </thead>
           <tbody data-testid="issm-datatable-body">
-            {showFirstLoadSpinner ? (
+            {windowed.items.length === 0 ? (
               <tr>
                 <td colSpan={colSpan} className="issm-datatable__empty">
-                  <span
-                    className="issm-datatable__spinner"
-                    data-testid="issm-datatable-spinner"
-                    role="status"
-                  >
-                    Loading…
-                  </span>
-                </td>
-              </tr>
-            ) : windowed.items.length === 0 ? (
-              <tr>
-                <td colSpan={colSpan} className="issm-datatable__empty">
-                  {emptyCopy}
+                  {emptyMessage}
                 </td>
               </tr>
             ) : (
@@ -552,18 +424,17 @@ export function IssmDataTable<T>({
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </Button>
           <span className="issm-datatable__page" data-testid="issm-datatable-page-label">
-            Page {safePage}
-            {serverHasMore ? "+" : ` of ${windowed.totalPages}`}
+            Page {safePage} of {windowed.totalPages}
           </span>
           <Button
             type="button"
             size="icon"
             variant="outline"
             className="h-8 w-8 rounded-[2px] bg-white"
-            disabled={!canGoNext}
+            disabled={safePage >= windowed.totalPages}
             aria-label="Next page"
             data-testid="issm-datatable-next"
-            onClick={() => goToPage(nextPageTarget)}
+            onClick={() => goToPage(Math.min(windowed.totalPages, safePage + 1))}
           >
             <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>

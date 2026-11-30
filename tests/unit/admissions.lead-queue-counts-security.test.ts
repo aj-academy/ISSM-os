@@ -23,8 +23,6 @@ vi.mock("@/server/db/authenticated-client", () => ({
 }));
 vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => h.client,
-  // Keep RPC / two-wave auth path under test; lean buckets covered separately.
-  isServiceRoleConfigured: () => false,
 }));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),
@@ -57,7 +55,7 @@ const migrationSql = readFileSync(
     "supabase/migrations/20261123160000_lead_desk_performance_optimization.sql",
   ),
   "utf8",
-).replace(/\r\n/g, "\n");
+);
 
 describe("get_admission_lead_queue_counts — SQL security & migration contracts", () => {
   it("uses SECURITY INVOKER so table RLS and TEST/REAL operational_scope_visible remain enforced", () => {
