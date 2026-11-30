@@ -182,9 +182,11 @@ describe("Shiksha adapter", () => {
     expect(normalized?.firstName).toBe("Arjun");
     expect(normalized?.lastName).toBe("Kumar");
     expect(normalized?.mobile).toBe("9876543210");
-    expect(normalized?.programmeCode).toBe("MBA Business Analytics");
+    expect(normalized?.courseRaw).toBe("MBA Business Analytics");
+    // Unmapped course stays programme-neutral (shared intake rule).
+    expect(normalized?.programmeCode).toBeNull();
     expect(normalized?.campaign).toBe("MBA 2026");
-    expect(normalized?.originalPayload.external_lead_id).toBe("SK-1001");
+    expect(normalized?.originalPayload?.external_lead_id).toBe("SK-1001");
   });
 
   it("rejects missing external lead id (not mobile-only idempotency)", () => {
@@ -196,26 +198,31 @@ describe("Shiksha adapter", () => {
     expect(error).toBe("MISSING_EXTERNAL_LEAD_ID");
   });
 
-  it("routes through processAdmissionLeadIntake and blocks live webhooks", () => {
+  it("routes through processAdmissionLeadIntake and keeps legacy webhook at 501", () => {
     const adapter = read("src/server/services/admissions/providers/shiksha.ts");
     expect(adapter).toContain("processAdmissionLeadIntake");
-    expect(adapter).toContain('provider: "SHIKSHA"');
+    expect(adapter).toContain("processShikshaLeadApi");
+    expect(adapter).toContain("SHIKSHA");
     expect(adapter).toContain("shiksha:${input.integrationId}:${input.lead.externalLeadId}");
     expect(adapter).toContain("processShikshaWebhook");
     expect(adapter).toContain("501");
-    expect(adapter).toContain("BLOCKED_PENDING_OFFICIAL_API");
+    expect(adapter).toContain("PROPOSED_CONTRACT_PENDING_CONFIRMATION");
     expect(adapter).not.toMatch(/https?:\/\/api\.shiksha/i);
     expect(adapter).toContain("normalizeShikshaFixturePayload");
     expect(read("src/lib/admissions/shiksha-normalize.ts")).toContain("originalPayload");
   });
 
-  it("documents blocked live status and wires detail UI", () => {
+  it("documents proposed partner API and wires Hub key generation", () => {
     const docs = read("docs/admissions-shiksha-adapter.md");
+    const apiDoc = read("docs/admissions-shiksha-lead-api.md");
     const detail = read("src/components/admissions/integration-detail-workspace.tsx");
     const actions = read("src/server/actions/admissions-integrations.ts");
     expect(docs).toContain("BLOCKED");
     expect(docs).toContain("external_lead_id");
-    expect(detail.toLowerCase()).toContain("blocked");
+    expect(apiDoc).toContain("PROPOSED");
+    expect(apiDoc).toContain("/api/public/admissions/partners/shiksha/");
+    expect(detail.toLowerCase()).toContain("proposed");
+    expect(actions).toContain("generateShikshaApiKeyAction");
     expect(actions).toContain("createPortalConnectionAction");
     expect(actions).toContain("processShikshaTestLeadAction");
     expect(actions).toContain("retryVendorAcknowledgementAction");

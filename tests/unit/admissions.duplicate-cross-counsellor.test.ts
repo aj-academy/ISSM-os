@@ -38,14 +38,14 @@ describe("institution-wide lead duplicate detection (cross-counsellor)", () => {
     expect(leads).toContain("DUPLICATE_RESTRICTED");
     expect(leads).toContain("lead: null");
     expect(actions).toContain(
-      "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+      "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
     );
   });
 
   it("new-lead modal warns for restricted matches without open links", () => {
     expect(modal).toContain("restrictedDuplicateCount");
     expect(modal).toContain(
-      "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+      "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
     );
     expect(modal).not.toContain("outside your assignment");
   });

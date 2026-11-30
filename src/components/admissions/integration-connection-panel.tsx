@@ -11,6 +11,7 @@ import {
 } from "@/components/admissions/ui";
 import {
   generateCollegeduniaApiKeyAction,
+  generateShikshaApiKeyAction,
   generateWebsiteApiKeyAction,
   saveFieldMappingsAction,
   saveIntegrationSecretsAction,
@@ -275,10 +276,15 @@ export function IntegrationConnectionPanel({
   );
   useActionResultToast(syncResult);
   const [keyResult, keyAction, keyPending] = useActionState(
-    async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) =>
-      integration.provider === "COLLEGEDUNIA"
-        ? generateCollegeduniaApiKeyAction(formData)
-        : generateWebsiteApiKeyAction(formData),
+    async (_prev: AdmissionsIntegrationActionResult | null, formData: FormData) => {
+      if (integration.provider === "COLLEGEDUNIA") {
+        return generateCollegeduniaApiKeyAction(formData);
+      }
+      if (integration.provider === "SHIKSHA") {
+        return generateShikshaApiKeyAction(formData);
+      }
+      return generateWebsiteApiKeyAction(formData);
+    },
     null,
   );
   useActionResultToast(keyResult);
@@ -606,7 +612,10 @@ export function IntegrationConnectionPanel({
             <FieldMappingEditor integrationId={integration.id} initialMappings={fieldMappings} />
           ) : null}
 
-          {showConnection && (provider === "WEBSITE_API" || provider === "COLLEGEDUNIA") ? (
+          {showConnection &&
+          (provider === "WEBSITE_API" ||
+            provider === "COLLEGEDUNIA" ||
+            provider === "SHIKSHA") ? (
             <form data-issm-confirm="save" action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
               <Button type="submit" size="sm" disabled={keyPending} loading={keyPending} loadingLabel="Generating…">
@@ -627,9 +636,10 @@ export function IntegrationConnectionPanel({
                   {keyResult.message}
                 </span>
               ) : null}
-              {provider === "COLLEGEDUNIA" ? (
+              {provider === "COLLEGEDUNIA" || provider === "SHIKSHA" ? (
                 <span className="w-full text-xs text-[var(--issm-muted)]">
                   Key generation does not enable the connection. Enable only after QA validation.
+                  Dedicated key — never reuse another partner&apos;s credentials.
                 </span>
               ) : null}
             </form>

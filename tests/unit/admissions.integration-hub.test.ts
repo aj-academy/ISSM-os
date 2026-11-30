@@ -137,9 +137,10 @@ describe("integration hub status derivation", () => {
     expect(error.status).toBe("ERROR");
   });
 
-  it("never shows Shiksha as live Connected (mock / test mode only)", () => {
+  it("never shows Shiksha as live Connected (proposed partner / test mode)", () => {
     const def = getIntegrationHubProvider("SHIKSHA")!;
     expect(def.liveAvailable).toBe(false);
+    expect(def.providerContractRequired).toBe(false);
     const summary = deriveHubCardStatus(def, [
       fakeConnection({
         provider: "SHIKSHA",
@@ -148,9 +149,8 @@ describe("integration hub status derivation", () => {
         secrets_configured: true,
       }),
     ]);
-    expect(summary.status).toBe("SETUP_REQUIRED");
     expect(summary.status).not.toBe("CONNECTED");
-    expect(summary.label).toBe("Provider Setup Required");
+    expect(summary.label).toBe("Test Mode");
   });
 
   it("does not present Collegedunia as live Connected even when enabled", () => {

@@ -33,7 +33,7 @@ describe("P0 intake ignores archived leads", () => {
     expect(leads).toContain("hidden from Lead Management");
     expect(leads).toContain('outcome === "DUPLICATE"');
     expect(actions).toContain(
-      "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+      "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
     );
     expect(actions).toContain("!existingId || !result.lead");
   });

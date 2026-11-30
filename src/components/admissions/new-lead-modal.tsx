@@ -98,7 +98,8 @@ export function NewLeadModal({
       if (result.ok && result.id) {
         const message =
           result.outcome === "EXISTING_LEAD"
-            ? result.message || "Lead already exists — opening the existing record."
+            ? result.message ||
+              "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified."
             : result.message || "Lead created successfully";
         setToast({ id: result.id, message });
         onClose();
@@ -164,7 +165,7 @@ export function NewLeadModal({
               {restrictedDuplicateCount > 0 ? (
                 <p className="m-0 text-sm text-[var(--issm-ink)]">
                   {
-                    "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin."
+                    "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required."
                   }
                 </p>
               ) : null}
