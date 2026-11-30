@@ -1308,13 +1308,14 @@ export async function countLeadQueues(
 
   // Fast-path fallback for environments where RPC is unavailable
   if (false && isServiceRoleConfigured()) {
+    const drillIds = drillDown ? drillDown.leadIds : null;
     return countLeadQueuesByIndexedHeadCounts(supabase, {
       ctx,
       institutionId,
       counsellorScoped,
       todayStart,
       todayEnd,
-      leadIds: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+      leadIds: drillIds ? [...new Set(drillIds)] : null,
     });
   }
 
