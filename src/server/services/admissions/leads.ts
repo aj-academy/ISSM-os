@@ -9,7 +9,6 @@ import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
-  ADMISSION_LEAD_ARCHIVE_REASON_LABELS,
   admissionLeadAssignSchema,
   admissionLeadBulkDeleteSchema,
   admissionLeadConvertSchema,
@@ -21,7 +20,6 @@ import {
   admissionsLeadsListQuerySchema,
   admissionsListOffset,
   zodFieldErrors,
-  type AdmissionLeadArchiveReason,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
@@ -2277,16 +2275,6 @@ export type DeleteLeadsResult = {
   bulkOperationId?: string;
 };
 
-function formatLeadArchiveReason(
-  reason: AdmissionLeadArchiveReason,
-  reasonNotes: string | undefined,
-): string {
-  const label = ADMISSION_LEAD_ARCHIVE_REASON_LABELS[reason];
-  const notes = reasonNotes?.trim();
-  if (reason === "OTHER") return notes ? `Other: ${notes}` : "Other";
-  return notes ? `${label}: ${notes}` : label;
-}
-
 type ArchiveAdmissionLeadRpcResult = {
   code?: string;
   message?: string;
@@ -2299,6 +2287,7 @@ type ArchiveAdmissionLeadRpcResult = {
   deletionEventId?: string;
   bulkOperationId?: string | null;
   deletedByRole?: string | null;
+  notifyIntentId?: string | null;
 };
 
 /**
@@ -2313,10 +2302,11 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
   const data = parseOrThrow(admissionLeadBulkDeleteSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const deletionReason = formatLeadArchiveReason(data.reason, data.reasonNotes);
   const bulkOperationId = data.leadIds.length > 1 ? crypto.randomUUID() : undefined;
+  const reasonNotes = data.reasonNotes?.trim() || null;
 
   const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
+  const deletionEventIds: string[] = [];
   let lastArchived:
     | {
         leadId: string;
@@ -2350,7 +2340,8 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
 
     const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
       p_lead_id: leadId,
-      p_deletion_reason: deletionReason,
+      p_reason_code: data.reason,
+      p_reason_notes: reasonNotes,
       p_bulk_operation_id: bulkOperationId ?? null,
     });
     if (rpcError) {
@@ -2392,6 +2383,9 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
       deletedByRole:
         typeof payload.deletedByRole === "string" ? payload.deletedByRole : null,
     };
+    if (typeof payload.deletionEventId === "string" && payload.deletionEventId) {
+      deletionEventIds.push(payload.deletionEventId);
+    }
     result.deleted += 1;
   }
 
@@ -2399,32 +2393,14 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
     if (bulkOperationId) {
       result.bulkOperationId = bulkOperationId;
     }
-    const { notifyLeadDeleted } = await import(
+    const { processLeadDeletionNotifyIntents } = await import(
       "@/server/services/notifications/lead-operational-notifications"
     );
-    await notifyLeadDeleted(
-      bulkOperationId
-        ? {
-            institutionId,
-            actorUserId: ctx.session.user.id,
-            reason: deletionReason,
-            deletedAt: lastArchived?.deletedAt ?? new Date().toISOString(),
-            bulkOperationId,
-            deletedCount: result.deleted,
-            actorRole: lastArchived?.deletedByRole ?? null,
-          }
-        : {
-            institutionId,
-            actorUserId: ctx.session.user.id,
-            reason: deletionReason,
-            deletedAt: lastArchived?.deletedAt ?? new Date().toISOString(),
-            leadId: lastArchived?.leadId,
-            leadNumber: lastArchived?.leadNumber,
-            scopeId: lastArchived?.scopeId,
-            deletionEventId: lastArchived?.deletionEventId,
-            actorRole: lastArchived?.deletedByRole ?? null,
-          },
-    );
+    await processLeadDeletionNotifyIntents({
+      institutionId,
+      bulkOperationId: bulkOperationId ?? null,
+      deletionEventIds: deletionEventIds.length > 0 ? deletionEventIds : undefined,
+    });
   }
 
   return result;

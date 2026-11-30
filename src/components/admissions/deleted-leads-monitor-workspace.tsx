@@ -19,6 +19,8 @@ type Props = {
   initialHasMore: boolean;
   deletedToday: number;
   deletedThisMonth: number;
+  currentlyDeletedLeads?: number;
+  restoredEventsThisMonth?: number;
   loadError?: string;
   bulkOperationId?: string | null;
   initialDeletedBy?: string | null;
@@ -44,6 +46,8 @@ export function DeletedLeadsMonitorWorkspace({
   initialHasMore,
   deletedToday,
   deletedThisMonth,
+  currentlyDeletedLeads = 0,
+  restoredEventsThisMonth = 0,
   loadError,
   bulkOperationId,
   initialDeletedBy = null,
@@ -186,15 +190,22 @@ export function DeletedLeadsMonitorWorkspace({
         description="Read-only deletion monitor for Admissions Admin. Restore and purge remain Super Admin–only in Trash & Recovery."
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <AdmissionsSectionCard title="Deleted today">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <AdmissionsSectionCard title="Deletion events today">
           <p className="m-0 text-2xl font-semibold text-[var(--issm-navy)]">{deletedToday}</p>
+          <p className="mt-1 text-xs text-[var(--issm-muted)]">Historical events (kept after restore)</p>
         </AdmissionsSectionCard>
-        <AdmissionsSectionCard title="Deleted this month">
+        <AdmissionsSectionCard title="Deletion events this month">
           <p className="m-0 text-2xl font-semibold text-[var(--issm-navy)]">{deletedThisMonth}</p>
+          <p className="mt-1 text-xs text-[var(--issm-muted)]">Historical events (kept after restore)</p>
         </AdmissionsSectionCard>
-        <AdmissionsSectionCard title="Listed events">
-          <p className="m-0 text-2xl font-semibold text-[var(--issm-navy)]">{items.length}</p>
+        <AdmissionsSectionCard title="Currently deleted leads">
+          <p className="m-0 text-2xl font-semibold text-[var(--issm-navy)]">{currentlyDeletedLeads}</p>
+          <p className="mt-1 text-xs text-[var(--issm-muted)]">Live recovery state</p>
+        </AdmissionsSectionCard>
+        <AdmissionsSectionCard title="Restored this month">
+          <p className="m-0 text-2xl font-semibold text-[var(--issm-navy)]">{restoredEventsThisMonth}</p>
+          <p className="mt-1 text-xs text-[var(--issm-muted)]">Restore events</p>
         </AdmissionsSectionCard>
       </div>
 

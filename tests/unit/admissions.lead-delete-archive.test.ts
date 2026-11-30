@@ -12,6 +12,9 @@ const migration = read(
 const historyMigration = read(
   "supabase/migrations/20261201040000_admissions_lead_deletion_history_notify.sql",
 );
+const hardeningMigration = read(
+  "supabase/migrations/20261201044500_admissions_lead_deletion_p0_hardening.sql",
+);
 const reasonMigration = read(
   "supabase/migrations/20261016120000_admissions_lead_archive_reason_and_ops_filters.sql",
 );
@@ -63,17 +66,27 @@ describe("admissions lead delete archive", () => {
   it("archives through canonical RPC with RPC-atomic audit and notifications", () => {
     expect(service).toContain("export async function deleteLeads");
     expect(service).toContain('rpc("archive_admission_lead"');
+    expect(service).toContain("p_reason_code");
+    expect(service).toContain("p_reason_notes");
     expect(service).toContain("p_bulk_operation_id");
+    expect(service).not.toContain("p_deletion_reason");
+    expect(service).toContain("processLeadDeletionNotifyIntents");
     expect(service).toContain("LEAD_DELETED audit is written atomically");
     expect(service).not.toContain('audit(ctx.session, "LEAD_DELETED"');
-    expect(service).toContain("notifyLeadDeleted");
     expect(service).toContain("bulkOperationId");
     expect(service).toContain('.is("deleted_at", null)');
     expect(service).toContain("listDeletedLeadsForSuperAdmin");
     expect(service).toContain("requireGlobalSuperAdmin");
     expect(historyMigration).toContain("admission_lead_deletion_events");
     expect(historyMigration).toContain("LEAD_DELETED");
-    expect(notifyOps).toContain("notifyLeadDeleted");
+    expect(hardeningMigration).toContain("admission_lead_deletion_notify_intents");
+    expect(hardeningMigration).toContain("admission_lead_deletion_events_select_admin");
+    expect(hardeningMigration).toContain(
+      "grant execute on function public.archive_admission_lead(uuid, text, text, uuid) to authenticated",
+    );
+    expect(hardeningMigration).toContain("drop function if exists public.archive_admission_lead(uuid, text)");
+    expect(notifyOps).toContain("processLeadDeletionNotifyIntents");
+    expect(notifyOps).toMatch(/deletedCount >= 1/);
   });
 
   it("guards archive fields from direct authenticated mutation", () => {

@@ -11,6 +11,8 @@ describe("lead delete notify and monitor", () => {
     const notify = read("src/server/services/notifications/lead-operational-notifications.ts");
     expect(notify).toContain("export async function resolveSuperAdminRecipientIds");
     expect(notify).toContain("export async function notifyLeadDeleted");
+    expect(notify).toContain("export async function processLeadDeletionNotifyIntents");
+    expect(notify).toMatch(/deletedCount >= 1/);
     expect(notify).toContain("resolveAdmissionsAdminRecipientIds");
     expect(notify).toContain("/admissions/deleted-leads/");
     expect(notify).toContain("/admissions/deleted-leads?bulk=");

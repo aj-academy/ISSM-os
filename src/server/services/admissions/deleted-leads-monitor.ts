@@ -29,8 +29,12 @@ export type DeletedLeadsMonitorFilters = {
 export type DeletedLeadsMonitorListResult = {
   items: AdmissionLeadDeletionEvent[];
   hasMore: boolean;
+  /** Historical deletion events today (not erased by restore). */
   deletedToday: number;
+  /** Historical deletion events this month (not erased by restore). */
   deletedThisMonth: number;
+  currentlyDeletedLeads: number;
+  restoredEventsThisMonth: number;
 };
 
 export type DeletedLeadDetailResult = {
@@ -80,8 +84,10 @@ export async function listAdmissionsDeletedLeadsMonitor(
   return {
     items: itemsRaw.map((row) => parseMonitorItem(row as Record<string, unknown>)),
     hasMore: Boolean(payload.hasMore),
-    deletedToday: Number(payload.deletedToday ?? 0),
-    deletedThisMonth: Number(payload.deletedThisMonth ?? 0),
+    deletedToday: Number(payload.deletedTodayEvents ?? payload.deletedToday ?? 0),
+    deletedThisMonth: Number(payload.deletedThisMonthEvents ?? payload.deletedThisMonth ?? 0),
+    currentlyDeletedLeads: Number(payload.currentlyDeletedLeads ?? 0),
+    restoredEventsThisMonth: Number(payload.restoredEventsThisMonth ?? 0),
   };
 }
 

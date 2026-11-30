@@ -35,6 +35,8 @@ export default async function AdmissionsDeletedLeadsPage({
   let hasMore = false;
   let deletedToday = 0;
   let deletedThisMonth = 0;
+  let currentlyDeletedLeads = 0;
+  let restoredEventsThisMonth = 0;
   let loadError: string | undefined;
 
   if (!isPublicSupabaseConfigured()) {
@@ -57,6 +59,8 @@ export default async function AdmissionsDeletedLeadsPage({
       hasMore = loaded.hasMore;
       deletedToday = loaded.deletedToday;
       deletedThisMonth = loaded.deletedThisMonth;
+      currentlyDeletedLeads = loaded.currentlyDeletedLeads;
+      restoredEventsThisMonth = loaded.restoredEventsThisMonth;
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -72,6 +76,8 @@ export default async function AdmissionsDeletedLeadsPage({
         initialHasMore={hasMore}
         deletedToday={deletedToday}
         deletedThisMonth={deletedThisMonth}
+        currentlyDeletedLeads={currentlyDeletedLeads}
+        restoredEventsThisMonth={restoredEventsThisMonth}
         loadError={loadError}
         bulkOperationId={bulkOperationId ?? null}
         initialDeletedBy={deletedBy ?? null}

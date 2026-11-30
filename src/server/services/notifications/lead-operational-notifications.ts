@@ -606,7 +606,7 @@ export async function notifyLeadDeleted(
 
   const isBulk =
     typeof input.deletedCount === "number" &&
-    input.deletedCount > 1 &&
+    input.deletedCount >= 1 &&
     typeof input.bulkOperationId === "string" &&
     input.bulkOperationId.length > 0;
   const isSingle = !isBulk && typeof input.leadId === "string" && input.leadId.length > 0;
@@ -699,6 +699,180 @@ export async function notifyLeadDeleted(
     return { notified: result.createdNotificationCount > 0 };
   } catch {
     return { notified: false, reason: "NOTIFY_FAILED" };
+  }
+}
+
+export type ProcessLeadDeletionNotifyIntentsInput = {
+  institutionId: string;
+  bulkOperationId?: string | null;
+  deletionEventIds?: string[];
+};
+
+/**
+ * Drain PENDING rows from admission_lead_deletion_notify_intents.
+ * Best-effort; never throws to deleteLeads callers.
+ */
+export async function processLeadDeletionNotifyIntents(
+  input: ProcessLeadDeletionNotifyIntentsInput,
+): Promise<void> {
+  try {
+    const service = createServiceRoleClient();
+    const nowIso = new Date().toISOString();
+
+    const markIntent = async (
+      id: string,
+      patch: Record<string, unknown>,
+    ): Promise<void> => {
+      await service
+        .from("admission_lead_deletion_notify_intents")
+        .update({ ...patch, updated_at: nowIso })
+        .eq("id", id);
+    };
+
+    if (!isNotificationsEnabled()) {
+      if (input.bulkOperationId) {
+        await service
+          .from("admission_lead_deletion_notify_intents")
+          .update({ status: "DEFERRED", last_error: "FEATURE_DISABLED", updated_at: nowIso })
+          .eq("institution_id", input.institutionId)
+          .eq("bulk_operation_id", input.bulkOperationId)
+          .eq("status", "PENDING");
+      }
+      if (input.deletionEventIds?.length) {
+        await service
+          .from("admission_lead_deletion_notify_intents")
+          .update({ status: "DEFERRED", last_error: "FEATURE_DISABLED", updated_at: nowIso })
+          .eq("institution_id", input.institutionId)
+          .in("deletion_event_id", input.deletionEventIds)
+          .eq("kind", "SINGLE")
+          .eq("status", "PENDING");
+      }
+      return;
+    }
+
+    if (input.bulkOperationId) {
+      const { data: bulkRows, error: bulkError } = await service
+        .from("admission_lead_deletion_notify_intents")
+        .select("*")
+        .eq("institution_id", input.institutionId)
+        .eq("bulk_operation_id", input.bulkOperationId)
+        .eq("kind", "BULK")
+        .eq("status", "PENDING")
+        .limit(1);
+      if (bulkError) return;
+
+      const bulkIntent = bulkRows?.[0] as Record<string, unknown> | undefined;
+      if (bulkIntent && typeof bulkIntent.id === "string") {
+        const result = await notifyLeadDeleted({
+          institutionId: input.institutionId,
+          actorUserId: String(bulkIntent.actor_user_id ?? ""),
+          reason: typeof bulkIntent.reason === "string" ? bulkIntent.reason : null,
+          deletedAt:
+            typeof bulkIntent.deleted_at === "string"
+              ? bulkIntent.deleted_at
+              : nowIso,
+          bulkOperationId: input.bulkOperationId,
+          deletedCount: Number(bulkIntent.deleted_count ?? 1),
+          actorRole:
+            typeof bulkIntent.actor_role === "string" ? bulkIntent.actor_role : null,
+        });
+        let bulkOk = false;
+        if (result.reason === "NO_ELIGIBLE_RECIPIENTS") {
+          await markIntent(bulkIntent.id, {
+            status: "FAILED",
+            attempts: Number(bulkIntent.attempts ?? 0) + 1,
+            last_error: "NO_ELIGIBLE_RECIPIENTS",
+          });
+        } else if (result.notified) {
+          bulkOk = true;
+          await markIntent(bulkIntent.id, {
+            status: "DELIVERED",
+            attempts: Number(bulkIntent.attempts ?? 0) + 1,
+            last_error: null,
+          });
+        } else {
+          await markIntent(bulkIntent.id, {
+            status: "FAILED",
+            attempts: Number(bulkIntent.attempts ?? 0) + 1,
+            last_error: result.reason ?? "NOTIFY_FAILED",
+          });
+        }
+
+        // Individual rows are covered by the bulk summary only after successful fanout.
+        // Leave them PENDING on failure so a later retry can re-process the bulk intent.
+        if (bulkOk && input.deletionEventIds?.length) {
+          await service
+            .from("admission_lead_deletion_notify_intents")
+            .update({
+              status: "DELIVERED",
+              last_error: "COVERED_BY_BULK",
+              updated_at: nowIso,
+            })
+            .eq("institution_id", input.institutionId)
+            .eq("kind", "SINGLE")
+            .in("deletion_event_id", input.deletionEventIds)
+            .eq("status", "PENDING");
+        }
+      }
+      return;
+    }
+
+    if (!input.deletionEventIds?.length) return;
+
+    const { data: singleRows, error: singleError } = await service
+      .from("admission_lead_deletion_notify_intents")
+      .select("*")
+      .eq("institution_id", input.institutionId)
+      .eq("kind", "SINGLE")
+      .in("deletion_event_id", input.deletionEventIds)
+      .eq("status", "PENDING");
+    if (singleError) return;
+
+    for (const row of singleRows ?? []) {
+      const intent = row as Record<string, unknown>;
+      const id = typeof intent.id === "string" ? intent.id : null;
+      if (!id) continue;
+
+      const result = await notifyLeadDeleted({
+        institutionId: input.institutionId,
+        actorUserId: String(intent.actor_user_id ?? ""),
+        reason: typeof intent.reason === "string" ? intent.reason : null,
+        deletedAt:
+          typeof intent.deleted_at === "string" ? intent.deleted_at : nowIso,
+        leadId: typeof intent.lead_id === "string" ? intent.lead_id : undefined,
+        leadNumber:
+          typeof intent.lead_number === "string" ? intent.lead_number : null,
+        scopeId: typeof intent.scope_id === "string" ? intent.scope_id : null,
+        deletionEventId:
+          typeof intent.deletion_event_id === "string"
+            ? intent.deletion_event_id
+            : null,
+        actorRole:
+          typeof intent.actor_role === "string" ? intent.actor_role : null,
+      });
+
+      if (result.reason === "NO_ELIGIBLE_RECIPIENTS") {
+        await markIntent(id, {
+          status: "FAILED",
+          attempts: Number(intent.attempts ?? 0) + 1,
+          last_error: "NO_ELIGIBLE_RECIPIENTS",
+        });
+      } else if (result.notified) {
+        await markIntent(id, {
+          status: "DELIVERED",
+          attempts: Number(intent.attempts ?? 0) + 1,
+          last_error: null,
+        });
+      } else {
+        await markIntent(id, {
+          status: "FAILED",
+          attempts: Number(intent.attempts ?? 0) + 1,
+          last_error: result.reason ?? "NOTIFY_FAILED",
+        });
+      }
+    }
+  } catch {
+    // never throw
   }
 }
 
