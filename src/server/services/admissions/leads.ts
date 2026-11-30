@@ -683,6 +683,7 @@ export async function listLeads(
   if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
+  const useServiceList = false;
   const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;

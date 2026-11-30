@@ -291,8 +291,6 @@ async function processRow(
       forceUnassigned: strategy === "UNASSIGNED",
       receivedAt: new Date().toISOString(),
       metadata: {
-        vendor: normalized.vendor ?? null,
-        vendorSourceId: normalized.vendorSourceId ?? null,
         creationMethod: "MANUAL_IMPORT",
         capturedByUserId: batch.uploaded_by ?? null,
       },

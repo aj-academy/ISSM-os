@@ -126,7 +126,7 @@ export function AdmissionsDatePicker({
             captionLayout="dropdown"
             startMonth={yearBounds.startMonth}
             endMonth={yearBounds.endMonth}
-            onSelect={(date) => {
+            onSelect={(date: Date | undefined) => {
               if (!date) return;
               onChange(dateToCivil(date));
               setOpen(false);
