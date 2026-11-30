@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -122,16 +122,18 @@ export function NewLeadModal({
   const [lastName, setLastName] = useState("");
   const [source, setSource] = useState(defaultSource);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const lastCheckedKeyRef = useRef("");
-  const wasOpenRef = useRef(false);
+  const [lastCheckedKey, setLastCheckedKey] = useState("");
   const hasDuplicates =
     duplicateLeads.length > 0 ||
     duplicateApplicants.length > 0 ||
     restrictedDuplicateCount > 0;
 
   // Reset the create form only when the modal opens (not when duplicate URL params refresh).
-  useEffect(() => {
-    if (open && !wasOpenRef.current) {
+  const [seenOpen, setSeenOpen] = useState(false);
+  const openingNow = open !== seenOpen && open;
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) {
       const nextMobile = canonicalIntakeMobile(initialDraftMobile);
       const nextEmail = initialDraftEmail.trim();
       setMobile(nextMobile);
@@ -142,49 +144,55 @@ export function NewLeadModal({
       setSource(defaultSource);
       setFieldErrors({});
       setDupAlertOpen(false);
-      lastCheckedKeyRef.current =
-        nextMobile.length >= 10 ? `${nextMobile}|${nextEmail}` : "";
-    }
-    if (!open && wasOpenRef.current) {
+      setLastCheckedKey(nextMobile.length >= 10 ? `${nextMobile}|${nextEmail}` : "");
+    } else {
       setDupAlertOpen(false);
     }
-    wasOpenRef.current = open;
-  }, [open, initialDraftMobile, initialDraftEmail, defaultSource]);
+  }
 
   // Keep mobile/email in sync when duplicate-check navigation returns results.
-  useEffect(() => {
-    if (!open) return;
+  const draftSyncKey = `${canonicalIntakeMobile(initialDraftMobile)}|${initialDraftEmail.trim()}`;
+  const [syncedDraftKey, setSyncedDraftKey] = useState(draftSyncKey);
+  if (open && draftSyncKey !== syncedDraftKey) {
+    setSyncedDraftKey(draftSyncKey);
     const nextMobile = canonicalIntakeMobile(initialDraftMobile);
-    if (!nextMobile) return;
-    setMobile((current) => (current === nextMobile ? current : nextMobile));
-    if (initialDraftEmail.trim()) {
-      setEmail((current) =>
-        current.trim() === initialDraftEmail.trim() ? current : initialDraftEmail.trim(),
-      );
+    if (nextMobile) {
+      setMobile((current) => (current === nextMobile ? current : nextMobile));
+      if (initialDraftEmail.trim()) {
+        setEmail((current) =>
+          current.trim() === initialDraftEmail.trim() ? current : initialDraftEmail.trim(),
+        );
+      }
+      setLastCheckedKey(`${nextMobile}|${initialDraftEmail.trim()}`);
     }
-    lastCheckedKeyRef.current = `${nextMobile}|${initialDraftEmail.trim()}`;
-  }, [open, initialDraftMobile, initialDraftEmail]);
+  }
 
-  // Open common alert when duplicate results arrive.
-  useEffect(() => {
-    if (!open || checkingDuplicates || !hasDuplicates) return;
+  // Open the alert when the modal opens onto duplicates, a check finishes, or the match set changes.
+  const dupKey = `${duplicateLeads.length}|${duplicateApplicants.length}|${restrictedDuplicateCount}`;
+  const [seenDupKey, setSeenDupKey] = useState(dupKey);
+  const duplicatesChanged = dupKey !== seenDupKey;
+  if (duplicatesChanged) setSeenDupKey(dupKey);
+  const [seenChecking, setSeenChecking] = useState(Boolean(checkingDuplicates));
+  const checkFinished = seenChecking && !checkingDuplicates;
+  if (Boolean(checkingDuplicates) !== seenChecking) {
+    setSeenChecking(Boolean(checkingDuplicates));
+  }
+  if (
+    open &&
+    !checkingDuplicates &&
+    hasDuplicates &&
+    (openingNow || checkFinished || duplicatesChanged)
+  ) {
     setDupAlertOpen(true);
-  }, [
-    open,
-    hasDuplicates,
-    checkingDuplicates,
-    duplicateLeads.length,
-    duplicateApplicants.length,
-    restrictedDuplicateCount,
-  ]);
+  }
 
   function runDuplicateCheck(mobileRaw: string, emailRaw: string, force = false) {
     const nextMobile = canonicalIntakeMobile(mobileRaw);
     const nextEmail = emailRaw.trim();
     if (nextMobile.length < 10) return;
     const key = `${nextMobile}|${nextEmail}`;
-    if (!force && key === lastCheckedKeyRef.current) return;
-    lastCheckedKeyRef.current = key;
+    if (!force && key === lastCheckedKey) return;
+    setLastCheckedKey(key);
     onCheckDuplicates(nextMobile, nextEmail);
   }
 
