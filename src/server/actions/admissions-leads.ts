@@ -308,3 +308,44 @@ export async function resolveDuplicateSubmissionAction(input: {
     ["/admissions/duplicates"],
   );
 }
+
+/**
+ * Soft page window for Lead Desk DataTable — list rows only (no RSC remount).
+ * Used for Next/Prev/pageSize so pagination does not wait on a full soft-nav.
+ */
+export async function fetchLeadDeskPageAction(input: Record<string, unknown>) {
+  try {
+    const { listLeads } = await import("@/server/services/admissions/leads");
+    const result = await listLeads(input);
+    const last = result.rows[result.rows.length - 1];
+    return {
+      ok: true as const,
+      rows: result.rows,
+      total: result.total,
+      totalExact: Boolean(result.totalExact),
+      page: result.page,
+      pageSize: result.pageSize,
+      nextCursor:
+        last?.created_at && last?.id
+          ? { createdAt: last.created_at, id: last.id }
+          : null,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Lead Desk page fetch failed");
+    }
+    return {
+      ok: false as const,
+      message: safe.message,
+      rows: [] as Awaited<
+        ReturnType<typeof import("@/server/services/admissions/leads").listLeads>
+      >["rows"],
+      total: 0,
+      totalExact: true,
+      page: 1,
+      pageSize: 50,
+      nextCursor: null,
+    };
+  }
+}

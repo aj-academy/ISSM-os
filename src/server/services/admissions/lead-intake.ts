@@ -584,7 +584,10 @@ export async function processAdmissionLeadIntake(
   } catch {
     logger.warn("Vendor acknowledgement queue skipped after intake");
   }
-  if (result.result === "CREATED" && result.leadId) {
+  // College bulk import creates hundreds/thousands of leads per chunk. Flushing
+  // notifications synchronously per row dominates wall time; domain-event worker
+  // still drains LEAD_CREATED / LEAD_ASSIGNED for MANUAL_IMPORT asynchronously.
+  if (result.result === "CREATED" && result.leadId && payload.provider !== "MANUAL_IMPORT") {
     try {
       const { flushNotificationsForAggregateBestEffort } = await import(
         "@/server/services/notifications/admissions-events"

@@ -1,0 +1,68 @@
+---
+description: ISSM DataTable stack for large list desks (Lead Desk / admin lists). TQ Call Drivers ADT flow mapped to IssmDataTable — do not invent a second table library.
+globs: src/components/datatable/**/*,src/lib/datatable/**/*,src/components/admissions/lead-desk*.tsx,src/components/admissions/leads-workspace.tsx,src/app/(protected)/admissions/leads/**
+alwaysApply: false
+---
+
+# ISSM DataTable flow (large lists)
+
+Mirror the TQ Call Drivers AdminDataTable pattern on **this** stack. Never add DataTables.net, AG Grid, MUI DataGrid, or a second TanStack wrapper per page.
+
+## Stack (source of truth)
+
+| Layer | Path | Role |
+|--------|------|------|
+| Table UI | `src/components/datatable/issm-data-table.tsx` | Search, sort icons, pagination, loading / refetch overlay, empty states |
+| Config / windowing | `src/lib/datatable/initialize-datatable.ts` | `tableId` init, client filter/sort/page helpers |
+| Server page meta | `src/lib/datatable/server-page.ts` | `buildIssmServerPageMeta` |
+| Lead Desk sizes / total | `src/lib/admissions/lead-desk-table.ts` | Page sizes 10/20/50/100/200, list-total heuristic |
+| Lead Desk wiring | `src/components/admissions/lead-desk-data-table.tsx` | Columns + server query emit |
+| Styles | `src/app/globals.css` (`.issm-datatable*`) | Sticky header, refetch overlay, scroll |
+
+## Required Lead Desk pattern
+
+```tsx
+<IssmDataTable
+  tableId="admissions-lead-desk"
+  mode="server"
+  pageLocalSort          // client sort on current page — NEVER refetch on header click
+  preserveDataOnLoading  // keep rows + light overlay while soft-nav / pending
+  rows={leads}
+  columns={columns}
+  serverTotal={total}
+  serverPage={page}
+  serverPageSize={pageSize}
+  serverSearch={search}
+  loading={pending}
+  hasActiveSearch={Boolean(search.trim())}
+  emptyMessage="No leads found."
+  noMatchMessage="No leads matched your search."
+  onServerQueryChange={emitQuery}  // page / pageSize / search only (sort stripped)
+/>
+```
+
+## Behaviour contract (TQ → ISSM)
+
+| Concern | Rule |
+|---------|------|
+| **Sort** | Client / page-local by default (`pageLocalSort`). Do **not** put `?sort=` in the URL or trigger `_rsc` on header click. |
+| **Search** | Debounce ~300ms in the desk wrapper; server refetch with `search` + reset page to 1 (full soft-nav OK). |
+| **Pagination** | Next/Prev/pageSize via `fetchLeadDeskPageAction` + `history.replaceState` (no RSC). Prefetch neighbors into a client cache. Footer total prefers queue KPI when ready. |
+| **Loading** | Do **not** show the table load overlay for sort or Next/Prev. Search/filter soft-nav may use `isNavPending`. |
+| **Fetch** | Soft-nav only for filter/search/queue changes. Page flips are silent list actions. |
+
+## Do / Don’t
+
+**Do**
+
+- One stable `tableId` per table instance (`initializeIssmDataTable`).
+- Pass `getRowKey` as a stable id.
+- Keep toolbar + footer mounted even when the filtered page is empty.
+
+**Don’t**
+
+- Refetch the API / RSC on every column sort.
+- Cap the footer at the current page window (~200) when queue counts are available — users cannot page the rest of the queue.
+- Clear `rows` on `loading=true` when prior rows exist.
+- Hand-roll a parallel sort/pagination state outside `IssmDataTable`.
+---

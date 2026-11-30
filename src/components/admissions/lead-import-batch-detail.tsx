@@ -2,7 +2,7 @@
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -195,6 +195,37 @@ export function AdmissionsLeadImportBatchDetail({
     null,
   );
   useActionResultToast(continueResult);
+
+  // Auto-advance IMPORTING batches so large files do not wait on manual Continue
+  // or a missing/slow cron tick. Lease + row status keep concurrent calls safe.
+  const autoAdvanceBusy = useRef(false);
+  useEffect(() => {
+    if (!canManageLeadOps || batch.status !== "IMPORTING") return;
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled || autoAdvanceBusy.current || continuePending) return;
+      autoAdvanceBusy.current = true;
+      try {
+        const formData = new FormData();
+        formData.set("batchId", batch.id);
+        const result = await continueLeadImportAction(formData);
+        if (!cancelled) router.refresh();
+        if (!cancelled && result.ok === false) {
+          // Leave toast to the manual Continue path; keep polling for transient lease misses.
+        }
+      } finally {
+        autoAdvanceBusy.current = false;
+      }
+    };
+    const id = window.setInterval(() => {
+      void tick();
+    }, 4_000);
+    void tick();
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [batch.id, batch.status, canManageLeadOps, continuePending, router]);
 
   const [resumeResult, resumeAction, resumePending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -538,8 +569,9 @@ export function AdmissionsLeadImportBatchDetail({
         {batch.status === "IMPORTING" ? (
           <p className="text-sm text-[var(--issm-muted)]" role="status">
             Importing in the background: {batch.processed_rows} of {batch.valid_rows} valid rows processed
-            {batch.failed_rows > 0 ? ` (${batch.failed_rows} failed)` : ""}. The Admissions worker continues
-            automatically when scheduled; use Continue import to process the next chunk now.
+            {batch.failed_rows > 0 ? ` (${batch.failed_rows} failed)` : ""}. This page auto-advances
+            chunks every few seconds (and the Admissions worker continues when scheduled). Use Continue
+            import to push the next chunk immediately.
           </p>
         ) : null}
         {batch.status === "PARTIAL" ? (

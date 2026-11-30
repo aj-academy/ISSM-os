@@ -682,6 +682,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     origin: "INTEGRATION" | "IMPORT" | "WEBSITE" | "OTHER";
     intakeEventId: string;
     formOrCampaign?: string | null;
+    importBatchId?: string | null;
     isDuplicate: boolean;
     incoming?: {
       firstName?: string | null;
@@ -708,6 +709,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
         sourceId: source.id,
         origin: input.origin,
         intakeEventId: input.intakeEventId,
+        importBatchId: input.importBatchId ?? null,
         formOrCampaign: input.formOrCampaign ?? null,
         seenAt: new Date().toISOString(),
       });
@@ -734,6 +736,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           sourceId: source.id,
           vendorLabel: input.vendorLabel ?? source.name,
           intakeEventId: input.intakeEventId,
+          importBatchId: input.importBatchId ?? null,
           existingLeadId: input.leadId,
           attributionId: attr.attributionId,
         });
@@ -774,6 +777,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
       intakeEventId: receipt.id,
       formOrCampaign: payload.formOrCampaign ?? null,
+      importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.batchId ?? null : null,
       isDuplicate: false,
       vendorLabel:
         typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
@@ -933,6 +937,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
             origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
             intakeEventId: finalized.id,
             formOrCampaign: payload.formOrCampaign ?? null,
+            importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.batchId ?? null : null,
             isDuplicate: true,
             incoming: {
               firstName: validated.firstName,

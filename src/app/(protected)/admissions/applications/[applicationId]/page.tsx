@@ -202,6 +202,8 @@ export default async function AdmissionsApplicationDetailPage({
   let sourceAttribution = buildSourceAttributionView({ lead: null });
   let offeringUniversities: Array<{ id: string; name: string; code: string }> = [];
 
+  // Application shell must resolve first (404), then parallelize campus + lead
+  // attribution with the lifecycle panel fan-out (was 3 sequential awaits before).
   try {
     application = await getApplication(applicationId);
   } catch (error) {
@@ -211,55 +213,58 @@ export default async function AdmissionsApplicationDetailPage({
     throw error;
   }
 
-  const campusLabel = (await getOperationalCampus())?.name ?? "";
-
-  try {
-    const linkedLead = await getLeadByConvertedApplicationId(applicationId);
-    if (linkedLead) {
+  const loadSourceAttribution = async () => {
+    try {
+      const linkedLead = await getLeadByConvertedApplicationId(applicationId);
+      if (!linkedLead) return buildSourceAttributionView({ lead: null });
       const intakeReceipts = await listIntakeReceiptsForLead(linkedLead.id);
-      sourceAttribution = buildSourceAttributionView({
-        lead: linkedLead,
-        intakeReceipts,
-      });
+      return buildSourceAttributionView({ lead: linkedLead, intakeReceipts });
+    } catch {
+      return buildSourceAttributionView({ lead: null });
     }
-  } catch {
-    sourceAttribution = buildSourceAttributionView({ lead: null });
-  }
+  };
 
-  const settled = await Promise.allSettled([
-    listOpenOfferingsForApplications(),
-    getApplicationDocumentChecklist(applicationId),
-    getEligibilityReview(applicationId),
-    getApplicationAssessmentPanel(applicationId),
-    getApplicationInterviewPanel(applicationId),
-    getApplicationCounsellorPanel(applicationId),
-    getApplicationSelectionPanel(applicationId),
-    getApplicationFeePanel(applicationId),
-    getApplicationOfferPanel(applicationId),
-    getApplicationConfirmationPanel(applicationId),
-    getApplicationHandoverPanel(applicationId),
-    ctx.canScheduleInterviews
-      ? listEligiblePanelMembers()
-      : Promise.resolve([] as Awaited<ReturnType<typeof listEligiblePanelMembers>>),
-    ctx.studentCommunication.canViewStudentCommunicationHistory
-      ? listStudentRecordCommunicationHistory({ applicationId, limit: 20 }).catch(
-          () => [] as AdmissionCommunicationJob[],
-        )
-      : Promise.resolve([] as AdmissionCommunicationJob[]),
-    ctx.canManageLeadOps
-      ? listCommunicationTemplates({ channel: "EMAIL", activeOnly: true })
-      : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationTemplates>>),
-    ctx.canManageApplications
-      ? listMetAttemptsForApplication(applicationId)
-      : Promise.resolve([] as MetAttemptStaffRow[]),
-    ctx.canManageApplications
-      ? listPublishedMetTestsForSend()
-      : Promise.resolve([] as MetPublishedTestOption[]),
-    listFormAttachmentsForApplication(applicationId),
-    getApplicationTimeline(applicationId),
-    getApplicationR1Decision(applicationId),
-    listApplicationStageEvents(applicationId),
+  const [campusResult, attributionResult, settled] = await Promise.all([
+    getOperationalCampus().catch(() => null),
+    loadSourceAttribution(),
+    Promise.allSettled([
+      listOpenOfferingsForApplications(),
+      getApplicationDocumentChecklist(applicationId),
+      getEligibilityReview(applicationId),
+      getApplicationAssessmentPanel(applicationId),
+      getApplicationInterviewPanel(applicationId),
+      getApplicationCounsellorPanel(applicationId),
+      getApplicationSelectionPanel(applicationId),
+      getApplicationFeePanel(applicationId),
+      getApplicationOfferPanel(applicationId),
+      getApplicationConfirmationPanel(applicationId),
+      getApplicationHandoverPanel(applicationId),
+      ctx.canScheduleInterviews
+        ? listEligiblePanelMembers()
+        : Promise.resolve([] as Awaited<ReturnType<typeof listEligiblePanelMembers>>),
+      ctx.studentCommunication.canViewStudentCommunicationHistory
+        ? listStudentRecordCommunicationHistory({ applicationId, limit: 20 }).catch(
+            () => [] as AdmissionCommunicationJob[],
+          )
+        : Promise.resolve([] as AdmissionCommunicationJob[]),
+      ctx.canManageLeadOps
+        ? listCommunicationTemplates({ channel: "EMAIL", activeOnly: true })
+        : Promise.resolve([] as Awaited<ReturnType<typeof listCommunicationTemplates>>),
+      ctx.canManageApplications
+        ? listMetAttemptsForApplication(applicationId)
+        : Promise.resolve([] as MetAttemptStaffRow[]),
+      ctx.canManageApplications
+        ? listPublishedMetTestsForSend()
+        : Promise.resolve([] as MetPublishedTestOption[]),
+      listFormAttachmentsForApplication(applicationId),
+      getApplicationTimeline(applicationId),
+      getApplicationR1Decision(applicationId),
+      listApplicationStageEvents(applicationId),
+    ]),
   ]);
+
+  const campusLabel = campusResult?.name ?? "";
+  sourceAttribution = attributionResult;
 
   const take = <T,>(index: number, fallback: T): T => {
     const result = settled[index];

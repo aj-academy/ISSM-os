@@ -93,7 +93,7 @@ export function AdmissionsErrorState({
   );
 }
 
-/** Inline / panel loading fallback. Prefer skeletons for route-level loading. */
+/** Inline / panel loading fallback with a real spinner (not pulse skeletons). */
 export function AdmissionsLoadingState({
   label = "Loading…",
   className,
@@ -104,14 +104,20 @@ export function AdmissionsLoadingState({
   return (
     <div
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6 text-center",
+        "flex flex-col items-center justify-center gap-3 rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-10 text-center",
         className,
       )}
       role="status"
       aria-live="polite"
       aria-busy="true"
     >
-      <p className="m-0 text-[length:var(--issm-adm-body)] text-[var(--issm-muted)]">{label}</p>
+      <span
+        className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-[var(--issm-brand)] border-t-transparent"
+        aria-hidden
+      />
+      <p className="m-0 text-[length:var(--issm-adm-body)] font-medium text-[var(--issm-ink)]">
+        {label}
+      </p>
     </div>
   );
 }

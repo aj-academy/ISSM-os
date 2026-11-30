@@ -66,9 +66,10 @@ describe("admissions premium filter system — live modules", () => {
   it("Lead Desk uses filter panel without expanding inline form grids", () => {
     const leads = read("src/components/admissions/leads-workspace.tsx");
     expect(leads).toContain("AdmissionsLeadsFilterPanel");
-    expect(leads).toContain("AdmissionsFilterTrigger");
-    expect(leads).toContain("AdmissionsFilterChips");
-    expect(leads).toContain("AdmissionsFilterSearch");
+    expect(leads).not.toContain("AdmissionsFilterTrigger");
+    expect(leads).toContain("LeadDeskDateRangeBar");
+    expect(leads).toContain("LeadDeskDataTable");
+    expect(leads).not.toContain("DataTable search and page size are in the table toolbar below");
     expect(leads).not.toContain('name="createdPreset"');
     expect(leads).toContain("assignedToUserId");
     expect(leads).toContain("createdPreset");
@@ -130,9 +131,15 @@ describe("admissions premium filter system — date semantics", () => {
   it("preserves Lead Desk date presets including CUSTOM", () => {
     expect(ADMISSION_DATE_RANGE_PRESETS).toContain("TODAY");
     expect(ADMISSION_DATE_RANGE_PRESETS).toContain("CUSTOM");
+    expect(ADMISSION_DATE_RANGE_PRESETS).toContain("LAST_2_MONTHS");
+    expect(ADMISSION_DATE_RANGE_PRESETS).toContain("LAST_3_MONTHS");
     const custom = resolveDateRangePreset("CUSTOM", "2026-01-01", "2026-01-05", NOW, "UTC");
     expect(custom.from).toBe("2026-01-01T00:00:00.000Z");
     expect(custom.to).toBe("2026-01-05T23:59:59.999Z");
+    const twoMonths = resolveDateRangePreset("LAST_2_MONTHS", null, null, NOW, "UTC");
+    expect(twoMonths.from).toBe("2026-05-01T00:00:00.000Z");
+    const threeMonths = resolveDateRangePreset("LAST_3_MONTHS", null, null, NOW, "UTC");
+    expect(threeMonths.from).toBe("2026-04-01T00:00:00.000Z");
   });
 
   it("preserves Reports date preset URL round-trip", () => {
