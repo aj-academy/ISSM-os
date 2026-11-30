@@ -77,7 +77,7 @@ describe("Performance whole-app speed — query shape", () => {
     ]) {
       const src = read(file);
       expect(
-        /aria-busy|OpsListPageSkeleton|AdmissionsPageSkeleton|OpsDashboardSkeleton|OpsReportSkeleton/.test(
+        /aria-busy|AdmissionsLoadingState|OpsListPageSkeleton|AdmissionsPageSkeleton|OpsDashboardSkeleton|OpsReportSkeleton/.test(
           src,
         ),
       ).toBe(true);

@@ -23,7 +23,7 @@ describe("lead attribution list + filters wiring", () => {
     const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
     expect(chunks).toContain("created_by: batch.uploaded_by");
     expect(chunks).toContain('.is("created_by", null)');
-    expect(chunks).toContain("capturedByUserId: batch.uploaded_by ?? null");
+    expect(chunks).toContain("uploadedByUserId: batch.uploaded_by ?? batch.confirmed_by ?? null");
   });
 
   it("leads workspace surfaces Added by and Source / Vendor", () => {
@@ -36,11 +36,14 @@ describe("lead attribution list + filters wiring", () => {
     expect(workspace).toContain("creationMethod");
   });
 
-  it("filter panel exposes contributor, vendor, method, and import date", () => {
+  it("filter panel exposes contributor, vendor, and method (dates live on date bar)", () => {
     const panel = read("src/components/admissions/leads-filter-panel.tsx");
     expect(panel).toContain("Added / uploaded by");
     expect(panel).toContain("Creation method");
-    expect(panel).toContain("Import date");
+    expect(panel).not.toContain("Import date");
+    expect(panel).not.toContain("Created date");
+    expect(panel).not.toContain("Last activity date");
+    expect(panel).not.toContain("Next follow-up date");
     expect(panel).toContain('label="Vendor"');
   });
 

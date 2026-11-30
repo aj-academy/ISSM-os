@@ -8,6 +8,7 @@ import {
   AdmissionsApplicationProgress,
   AdmissionsDrawer,
   AdmissionsEmptyState,
+  AdmissionsLoadingState,
   AdmissionsStatusBadge,
   AdmissionsTimeline,
   toneForLeadStatus,
@@ -99,7 +100,7 @@ export function AdmissionsLeadWorkspaceDrawer({
   if (loading && !data) {
     return (
       <AdmissionsDrawer open onClose={close} title="Lead desk" description="Loading…">
-        <p className="m-0 text-sm text-[var(--issm-muted)]">Opening lead workspace…</p>
+        <AdmissionsLoadingState label="Opening lead workspace…" className="min-h-[12rem] py-8" />
       </AdmissionsDrawer>
     );
   }

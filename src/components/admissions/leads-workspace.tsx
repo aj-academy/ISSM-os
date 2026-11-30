@@ -12,7 +12,6 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, PanelRightOpen } from "lucide-react";
-import { DataTablePagination } from "@/components/data-table";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
@@ -160,13 +159,6 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function _initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
-}
-
 function LeadListActionIcon({
   title,
   disabled,
@@ -203,36 +195,6 @@ export function AdmissionsLeadsWorkspace(
       </LeadDeskDeferredSyncProvider>
     </LeadDeskQueueCountsSyncProvider>
   );
-}
-
-function deskFiltersCacheKey(next: Record<string, unknown>) {
-  return JSON.stringify({
-    search: next.search,
-    status: next.status,
-    source: next.source,
-    closingSource: next.closingSource,
-    assignedToUserId: next.assignedToUserId,
-    programmeId: next.programmeId,
-    followUpDue: next.followUpDue,
-    queue: next.queue,
-    journey: next.journey,
-    campaign: next.campaign,
-    createdPreset: next.createdPreset,
-    createdFrom: next.createdFrom,
-    createdTo: next.createdTo,
-    activityPreset: next.activityPreset,
-    activityFrom: next.activityFrom,
-    activityTo: next.activityTo,
-    followUpPreset: next.followUpPreset,
-    followUpFrom: next.followUpFrom,
-    followUpTo: next.followUpTo,
-    createdByUserId: next.createdByUserId,
-    vendor: next.vendor,
-    creationMethod: next.creationMethod,
-    importPreset: next.importPreset,
-    importFrom: next.importFrom,
-    importTo: next.importTo,
-  });
 }
 
 function AdmissionsLeadsWorkspaceView({
@@ -430,6 +392,36 @@ function AdmissionsLeadsWorkspaceView({
   const pageFetchGenRef = useRef(0);
   const pageAbortRef = useRef<AbortController | null>(null);
 
+  function deskFiltersCacheKey(next: typeof filters) {
+    return JSON.stringify({
+      search: next.search,
+      status: next.status,
+      source: next.source,
+      closingSource: next.closingSource,
+      assignedToUserId: next.assignedToUserId,
+      programmeId: next.programmeId,
+      followUpDue: next.followUpDue,
+      queue: next.queue,
+      journey: next.journey,
+      campaign: next.campaign,
+      createdPreset: next.createdPreset,
+      createdFrom: next.createdFrom,
+      createdTo: next.createdTo,
+      activityPreset: next.activityPreset,
+      activityFrom: next.activityFrom,
+      activityTo: next.activityTo,
+      followUpPreset: next.followUpPreset,
+      followUpFrom: next.followUpFrom,
+      followUpTo: next.followUpTo,
+      createdByUserId: next.createdByUserId,
+      vendor: next.vendor,
+      creationMethod: next.creationMethod,
+      importPreset: next.importPreset,
+      importFrom: next.importFrom,
+      importTo: next.importTo,
+    });
+  }
+
   const propsFilterKey = useMemo(() => deskFiltersCacheKey(filters), [filters]);
   const filterCacheKey = useMemo(
     () => deskFiltersCacheKey(appliedFilters),
@@ -437,60 +429,65 @@ function AdmissionsLeadsWorkspaceView({
   );
   // Content fingerprint — ignores unstable array/object identities from RSC.
   const propsListSyncKey = `${propsFilterKey}|${page}|${pageSize}|${total}|${listTotalExactProp ? 1 : 0}|${leads.length}|${leads[0]?.id ?? ""}|${leads[leads.length - 1]?.id ?? ""}`;
+  const [syncedPropsListKey, setSyncedPropsListKey] = useState(propsListSyncKey);
+  if (propsListSyncKey !== syncedPropsListKey) {
+    setSyncedPropsListKey(propsListSyncKey);
+    setAppliedFilters(filters);
+    setLivePage(page);
+    setLivePageSize(pageSize);
+    // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
+    // with the provisional empty RSC payload.
+    if (leads.length > 0 || !bootstrapClient) {
+      setLiveLeads(leads);
+    }
+    if (listTotalExactProp) {
+      setLiveListTotal(total);
+      setLiveListTotalExact(true);
+    } else if (total > 0) {
+      setLiveListTotal((prev) => (prev > 0 ? prev : total));
+    }
+  }
 
+  // Page-window cache is a ref — update outside render (no setState).
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      setAppliedFilters(filters);
-      setLivePage(page);
-      setLivePageSize(pageSize);
-      // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
-      // with the provisional empty RSC payload.
-      if (leads.length > 0 || !bootstrapClient) {
-        setLiveLeads(leads);
-        pageCacheRef.current.clear();
-        pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
-          rows: leads,
-          total,
-          totalExact: listTotalExactProp,
-          nextCursor: leadDeskCursorFromRows(leads),
-        });
-        if (warmPage2 && warmPage2.rows.length > 0) {
-          pageCacheRef.current.set(
-            `${propsFilterKey}|${warmPage2.page}|${warmPage2.pageSize}`,
-            {
-              rows: warmPage2.rows,
-              total: warmPage2.total,
-              totalExact: listTotalExactProp,
-              nextCursor: leadDeskCursorFromRows(warmPage2.rows),
-            },
-          );
-        }
+    if (leads.length > 0 || !bootstrapClient) {
+      pageCacheRef.current.clear();
+      pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
+        rows: leads,
+        total,
+        totalExact: listTotalExactProp,
+        nextCursor: leadDeskCursorFromRows(leads),
+      });
+      if (warmPage2 && warmPage2.rows.length > 0) {
+        pageCacheRef.current.set(
+          `${propsFilterKey}|${warmPage2.page}|${warmPage2.pageSize}`,
+          {
+            rows: warmPage2.rows,
+            total: warmPage2.total,
+            totalExact: listTotalExactProp,
+            nextCursor: leadDeskCursorFromRows(warmPage2.rows),
+          },
+        );
       }
-      if (listTotalExactProp) {
-        setLiveListTotal(total);
-        setLiveListTotalExact(true);
-      } else {
-        setLiveListTotal((prev) => (prev > 0 ? prev : total));
-      }
-    }, 0);
-    return () => window.clearTimeout(id);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on fingerprint only
   }, [propsListSyncKey]);
 
   // Streamed exact COUNT from deferred Suspense (does not block first page paint).
-  useEffect(() => {
-    if (!deferred?.listTotalReady || !deferred.listTotal) return;
-    const id = window.setTimeout(() => {
-      if (deferred?.listTotal) {
-        setLiveListTotal(deferred.listTotal.total);
-        setLiveListTotalExact(deferred.listTotal.totalExact);
-      }
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [
-    deferred?.listTotalReady,
-    deferred?.listTotal,
-  ]);
+  const deferredListTotalKey =
+    deferred?.listTotalReady && deferred.listTotal
+      ? `${deferred.listTotal.total}|${deferred.listTotal.totalExact ? 1 : 0}`
+      : "";
+  const [syncedDeferredListTotalKey, setSyncedDeferredListTotalKey] = useState("");
+  if (
+    deferredListTotalKey &&
+    deferredListTotalKey !== syncedDeferredListTotalKey &&
+    deferred?.listTotal
+  ) {
+    setSyncedDeferredListTotalKey(deferredListTotalKey);
+    setLiveListTotal(deferred.listTotal.total);
+    setLiveListTotalExact(deferred.listTotal.totalExact);
+  }
 
   function navPush(href: string) {
     startNav(() => {
@@ -514,10 +511,6 @@ function AdmissionsLeadsWorkspaceView({
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
-  const _bulkSelectableLeads = useMemo(
-    () => liveLeads.filter((lead) => lead.status !== "CONVERTED"),
-    [liveLeads],
-  );
   const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
   const hasActiveLeadFilters = Boolean(
     hasExtraLeadFilters ||
@@ -751,7 +744,6 @@ function AdmissionsLeadsWorkspaceView({
         // Prefetch is best-effort.
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefetch helpers are stable
     [],
   );
 
@@ -970,8 +962,8 @@ function AdmissionsLeadsWorkspaceView({
         })();
       }
     } else {
-      window.setTimeout(() => setIsListPending(true), 0);
       void (async () => {
+        setIsListPending(true);
         try {
           const page1Input = buildDeskListInput(filters, startPage, startSize, {
             skipAttribution: true,
@@ -1066,14 +1058,21 @@ function AdmissionsLeadsWorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
   }, []);
 
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setLiveDeskId(deskId || "");
-      setLiveDeskData(deskData);
-      setLiveDeskFailed(deskLoadFailed);
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [deskId, deskData, deskLoadFailed]);
+  const [syncedDeskProps, setSyncedDeskProps] = useState({
+    deskId: deskId || "",
+    deskData,
+    deskLoadFailed,
+  });
+  if (
+    (deskId || "") !== syncedDeskProps.deskId ||
+    deskData !== syncedDeskProps.deskData ||
+    deskLoadFailed !== syncedDeskProps.deskLoadFailed
+  ) {
+    setSyncedDeskProps({ deskId: deskId || "", deskData, deskLoadFailed });
+    setLiveDeskId(deskId || "");
+    setLiveDeskData(deskData);
+    setLiveDeskFailed(deskLoadFailed);
+  }
 
   function syncDeskQuery(nextDeskId: string) {
     if (typeof window === "undefined") return;
@@ -1229,8 +1228,6 @@ function AdmissionsLeadsWorkspaceView({
     }
     return entries;
   }, [canManageLeadOps]);
-
-  const _totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -1405,11 +1402,6 @@ function AdmissionsLeadsWorkspaceView({
           setCreateOpen(true);
         }}
       />
-      {canManageLeadOps ? (
-        <Link href="/admissions/imports" className="sr-only">
-          Bulk imports
-        </Link>
-      ) : null}
       <AdmissionsPageHeader
         title="Lead Desk"
         className="relative mb-3 border-b-0 pb-0 [&_h1]:w-full [&_h1]:text-center [&_h1]:text-[18px] [&_h1]:font-bold [&_h1]:leading-snug [&_h1]:text-[#111827] sm:[&_h1]:text-[19px] [&>div:first-child]:w-full [&>div:last-child]:static [&>div:last-child]:mt-2 [&>div:last-child]:flex [&>div:last-child]:justify-end sm:[&>div:last-child]:absolute sm:[&>div:last-child]:right-0 sm:[&>div:last-child]:top-0 sm:[&>div:last-child]:mt-0"
@@ -1617,8 +1609,6 @@ function AdmissionsLeadsWorkspaceView({
                   return row ? Boolean(row.assigned_to_user_id) : false;
                 });
                 const isMixed = unassignedIds.length > 0 && assignedIds.length > 0;
-                const unassignedSelected = unassignedIds;
-                const assignedSelected = assignedIds;
 
                 if (isMixed) {
                   return (
@@ -1636,7 +1626,7 @@ function AdmissionsLeadsWorkspaceView({
                           });
                         }}
                       >
-                        Assign {unassignedSelected.length} Unassigned
+                        Assign {unassignedIds.length} Unassigned
                       </Button>
                       <Button
                         type="button"
@@ -1652,7 +1642,7 @@ function AdmissionsLeadsWorkspaceView({
                           });
                         }}
                       >
-                        Reassign {assignedSelected.length} Assigned
+                        Reassign {assignedIds.length} Assigned
                       </Button>
                     </div>
                   );
@@ -1817,17 +1807,6 @@ function AdmissionsLeadsWorkspaceView({
                   })}
                 </tbody>
               </AdmissionsDataTable>
-              {assignmentHistory.length > 0 ? (
-                <DataTablePagination
-                  className="mt-3"
-                  page={1}
-                  totalPages={1}
-                  total={assignmentHistory.length}
-                  pageSize={100}
-                  getPageHref={() => "#"}
-                  alwaysShow={false}
-                />
-              ) : null}
             </div>
           )}
         </AdmissionsSectionCard>
@@ -2140,9 +2119,8 @@ function AdmissionsLeadsWorkspaceView({
                   onClick={() => {
                     void goToDeskPage(livePage - 1, livePageSize);
                   }}
-                  aria-label="Previous page"
                 >
-                  ← Prev
+                  Previous
                 </Button>
                 <span className="text-[11px] text-[var(--issm-muted)]">
                   Page {livePage} of {Math.max(1, Math.ceil(deskListTotal / livePageSize))}
@@ -2159,9 +2137,8 @@ function AdmissionsLeadsWorkspaceView({
                   onClick={() => {
                     void goToDeskPage(livePage + 1, livePageSize);
                   }}
-                  aria-label="Next page"
                 >
-                  Next →
+                  Next
                 </Button>
               </div>
             </div>

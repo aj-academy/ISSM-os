@@ -76,16 +76,13 @@ describe("admissions premium filter system — live modules", () => {
     expect(leads).toContain("createdPreset");
   });
 
-  it("Lead Desk filter panel preserves authorized field set", () => {
+  it("Lead Desk filter panel preserves authorized field set without date ranges", () => {
     const panel = read("src/components/admissions/leads-filter-panel.tsx");
     for (const field of [
       "status",
       "source",
       "closingSource",
       "journey",
-      "createdPreset",
-      "activityPreset",
-      "followUpPreset",
       "followUpDue",
       "assignedToUserId",
       "programmeId",
@@ -93,6 +90,11 @@ describe("admissions premium filter system — live modules", () => {
     ]) {
       expect(panel).toContain(field);
     }
+    expect(panel).not.toContain("AdmissionsFilterDateRange");
+    expect(panel).not.toContain("Created date");
+    expect(panel).not.toContain("Import date");
+    expect(panel).not.toContain("Last activity date");
+    expect(panel).not.toContain("Next follow-up date");
     expect(panel).toContain("useFilterDraft");
     expect(panel).toContain('desktopVariant="drawer"');
   });

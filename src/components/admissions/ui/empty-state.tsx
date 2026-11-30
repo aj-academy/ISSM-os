@@ -93,7 +93,10 @@ export function AdmissionsErrorState({
   );
 }
 
-/** Inline / panel loading fallback with a real spinner (not pulse skeletons). */
+/**
+ * Common Admissions loading fallback — red spinner only (no card/border surface).
+ * Use across desks, Suspense fallbacks, and drawer shells.
+ */
 export function AdmissionsLoadingState({
   label = "Loading…",
   className,
@@ -104,7 +107,7 @@ export function AdmissionsLoadingState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-10 text-center",
+        "flex flex-col items-center justify-center gap-3 px-4 py-10 text-center",
         className,
       )}
       role="status"
@@ -112,7 +115,7 @@ export function AdmissionsLoadingState({
       aria-busy="true"
     >
       <span
-        className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-[var(--issm-brand)] border-t-transparent"
+        className="issm-adm-spinner inline-block h-8 w-8 shrink-0 animate-spin rounded-full border-2 border-[var(--issm-brand,#c93656)] border-t-transparent"
         aria-hidden
       />
       <p className="m-0 text-[length:var(--issm-adm-body)] font-medium text-[var(--issm-ink)]">

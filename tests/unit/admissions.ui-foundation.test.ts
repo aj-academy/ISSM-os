@@ -237,11 +237,19 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(index).toContain("AdmissionsField");
     expect(index).toContain("ADMISSIONS_BUTTON_HIERARCHY");
     expect(skeleton).toContain("AdmissionsSkeletonTable");
-    expect(skeleton).toContain("aria-busy");
-    expect(loading).toContain("AdmissionsPageSkeleton");
+    expect(skeleton).toContain("AdmissionsLoadingState");
+    expect(loading).toContain("AdmissionsLoadingState");
+    expect(loading).not.toContain("AdmissionsPageSkeleton");
     expect(loading).not.toContain("Loading Admissions…");
-    expect(dashboardLoading).toContain("AdmissionsSkeletonStatRow");
+    expect(dashboardLoading).toContain("AdmissionsLoadingState");
+    expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");
+    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
+      "issm-adm-spinner",
+    );
+    expect(read("src/components/admissions/ui/empty-state.tsx")).not.toContain(
+      "rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)]",
+    );
   });
 
   it("refines DataTable hover/selected and defaults sticky bounded headers", () => {
@@ -352,18 +360,18 @@ describe("admissions UI foundation — command center", () => {
 
 describe("admissions UI foundation — lists and detail", () => {
   it("renders lead table with schema-backed columns and filters", () => {
-    const workspace =
-      read("src/components/admissions/leads-workspace.tsx") +
-      read("src/components/admissions/lead-desk-data-table.tsx");
-    expect(workspace).toContain("AdmissionsDataTable");
-    expect(workspace).toContain("AdmissionsStatusBadge");
-    expect(workspace).toContain("Lead");
-    expect(workspace).toContain("Owner");
-    expect(workspace).toContain("Next Follow-up");
-    expect(workspace).toContain("Programme");
-    expect(workspace).toContain("Source");
-    expect(workspace).not.toMatch(/\bPriority\b/);
-    expect(workspace).not.toMatch(/Last Contact/);
+    const workspace = read("src/components/admissions/leads-workspace.tsx");
+    const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
+    expect(workspace).toContain("LeadDeskDataTable");
+    expect(deskTable).toContain("IssmDataTable");
+    expect(deskTable).toContain("AdmissionsStatusBadge");
+    expect(deskTable).toContain('label: "Lead"');
+    expect(deskTable).toContain('label: "Assigned"');
+    expect(deskTable).toContain('label: "Next Follow-up"');
+    expect(deskTable).toContain('label: "Programme"');
+    expect(deskTable).toContain('label: "Source / Vendor"');
+    expect(deskTable).not.toMatch(/\bPriority\b/);
+    expect(deskTable).not.toMatch(/Last Contact/);
   });
 
   it("polishes lead detail with a real merged timeline (no CRM phase placeholder)", () => {

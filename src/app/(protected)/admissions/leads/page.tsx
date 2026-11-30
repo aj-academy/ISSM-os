@@ -15,7 +15,6 @@ import { encodeLeadDeskSortParam } from "@/lib/admissions/lead-desk-table";
 import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   listLeads,
   searchLeadDuplicates,
@@ -136,14 +135,6 @@ async function AdmissionsLeadsWorkspaceLoader({
   };
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
-  let timeZone: string | null = null;
-  if (configured) {
-    try {
-      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
-    } catch {
-      timeZone = null;
-    }
-  }
   const queueCounts: LeadQueueCounts = {
     ALL: 0,
     MY: 0,
@@ -194,7 +185,6 @@ async function AdmissionsLeadsWorkspaceLoader({
       const criticalJobs: Array<Promise<unknown>> = [page1Promise];
       if (deskId) {
         // Deep-link only — client open/close uses /api/admissions/leads/desk (fast path).
-        // loadLeadWorkspaceDeskData delegates to listAssignmentEvents(leadId).
         criticalJobs.push(
           loadLeadWorkspaceDeskData(deskId, {
             canManageLeadOps: ctx.canManageLeadOps,
@@ -352,7 +342,7 @@ async function AdmissionsLeadsWorkspaceLoader({
       deskData={deskData}
       deskId={deskId}
       deskLoadFailed={deskLoadFailed}
-      timeZone={timeZone}
+      timeZone={null}
       canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
       canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
       canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
