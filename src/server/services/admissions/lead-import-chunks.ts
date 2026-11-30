@@ -415,6 +415,28 @@ async function finalizeBatch(service: ServiceClient, batch: AdmissionLeadImportB
       entityId: batch.id,
       after: { status, accepted_rows: accepted, duplicate_rows_at_import: duplicates, failed_rows: failed },
     });
+    // Consolidated internal notifications (admin + concerned owners). Never notify vendors.
+    try {
+      const {
+        buildImportBatchNotifySummaryFromRows,
+        notifyImportBatchLeadSummary,
+      } = await import("@/server/services/notifications/lead-operational-notifications");
+      const summary = await buildImportBatchNotifySummaryFromRows(
+        batch.institution_id,
+        batch.id,
+        {
+          service,
+          sourceFilename: batch.source_filename,
+          uploadedByUserId: batch.uploaded_by ?? batch.confirmed_by ?? null,
+          acceptedNewLeads: accepted,
+          existingUniqueLeads: duplicates,
+          failedRows: failed,
+        },
+      );
+      await notifyImportBatchLeadSummary(summary);
+    } catch {
+      // Notification failure must not damage import finalization.
+    }
   }
   return finalBatch;
 }

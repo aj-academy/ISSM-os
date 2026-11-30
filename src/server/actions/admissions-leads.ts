@@ -95,18 +95,19 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
         return {
           ok: false,
           message:
-            "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+            "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
           outcome: "EXISTING_LEAD",
           existingLeadId: result.existingLeadId,
           fieldErrors: {
             mobile:
-              "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+              "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
           },
         };
       }
       return {
         ok: true,
-        message: "Lead already exists — opening the existing record.",
+        message:
+          "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Opening the existing record.",
         id: existingId,
         outcome: "EXISTING_LEAD",
         existingLeadId: result.existingLeadId,

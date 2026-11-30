@@ -739,6 +739,8 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           importBatchId: input.importBatchId ?? null,
           existingLeadId: input.leadId,
           attributionId: attr.attributionId,
+          origin: input.origin === "IMPORT" ? "IMPORT" : "EXTERNAL",
+          suppressNotification: input.origin === "IMPORT",
         });
       }
     } catch (error) {
