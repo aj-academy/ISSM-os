@@ -84,8 +84,6 @@
   --issm-adm-modal-md: 36rem;
   --issm-adm-modal-lg: 42rem;
   --issm-adm-content-max: 72rem;
-  --issm-adm-skeleton: color-mix(in srgb, var(--issm-brand) 16%, white);
-  --issm-adm-skeleton-soft: var(--issm-brand-soft);
 
   --foreground: var(--issm-ink);
   --card: var(--issm-surface);
@@ -701,27 +699,6 @@ body:has(.issm-shell-admissions) {
   flex-shrink: 0;
   margin-top: auto;
   background: #fff;
-}
-
-/* Admissions skeleton pulse — subtle, layout-stable loading foundation */
-@keyframes issm-adm-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
-}
-
-.issm-adm-skeleton {
-  background: var(--issm-adm-skeleton);
-  border-radius: 6px;
-  animation: issm-adm-skeleton-pulse 1.4s ease-in-out infinite;
-}
-
-.issm-adm-skeleton-soft {
-  background: var(--issm-adm-skeleton-soft);
 }
 
 .issm-adm-focus-ring:focus-visible {
@@ -2119,33 +2096,6 @@ textarea:not(:disabled) {
 
 .issm-datatable__scroll.is-refetching .issm-datatable__table {
   opacity: 0.92;
-}
-
-.issm-datatable__spinner {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  min-height: 3rem;
-  font-weight: 600;
-  color: var(--issm-ink);
-}
-
-.issm-datatable__spinner::before {
-  content: "";
-  display: inline-block;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 9999px;
-  border: 2px solid var(--issm-brand, #c93656);
-  border-top-color: transparent;
-  animation: issm-adm-spin 0.7s linear infinite;
-}
-
-@keyframes issm-adm-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .issm-datatable__table {

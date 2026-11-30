@@ -134,6 +134,7 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
     expect(
       read("src/app/(protected)/super-admin/loading.tsx"),
     ).toContain("aria-busy");
-    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain('aria-busy="true"');
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain("IssmLoader");
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).not.toContain("issm-adm-skeleton");
   });
 });

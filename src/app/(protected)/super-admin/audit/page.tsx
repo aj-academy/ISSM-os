@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { SuperAdminAuditWorkspace } from "@/components/super-admin/audit-workspace";
 import { isAppError } from "@/lib/errors/app-error";
@@ -88,7 +89,7 @@ export default async function GlobalSuperAdminAuditPage({
       title="Audit Trail"
       sidebarCurrent="audit"
     >
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading audit…</p>}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading audit…" className="min-h-[28rem]" />}>
         <SuperAdminAuditWorkspace initial={initial} loadError={loadError} />
       </Suspense>
     </GlobalSuperAdminPageShell>

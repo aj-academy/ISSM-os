@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AdmissionsModal, AdmissionsStatusBadge } from "@/components/admissions/ui";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import type { AssessmentMonitoringDossier } from "@/lib/admissions/assessment-monitoring";
 import {
   getAssessmentMonitoringDossierAction,
@@ -97,7 +98,9 @@ export function AssessmentMonitoringModal({
         </Button>
       }
     >
-      {pending && !dossier ? <p className="text-sm text-[var(--issm-muted)]">Loading…</p> : null}
+      {pending && !dossier ? (
+        <IssmLoader variant="section" label="Loading…" className="min-h-[12rem]" />
+      ) : null}
       {error ? (
         <p className="text-sm text-red-700" role="alert">
           {error}

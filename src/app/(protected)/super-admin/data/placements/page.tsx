@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { DataWorkspaceNav, type DataScopeKind } from "@/components/data-table";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
@@ -208,7 +209,7 @@ export default async function GlobalSuperAdminPlacementsDataPage({
       <div className="mb-4">
         <DataWorkspaceNav />
       </div>
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading Placements…" className="min-h-[28rem]" />}>
         <PlatformDataWorkspace
           tabs={tabs}
           columns={columns}

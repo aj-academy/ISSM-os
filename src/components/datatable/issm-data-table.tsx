@@ -10,6 +10,7 @@ import {
 } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import {
@@ -521,13 +522,11 @@ export function IssmDataTable<T>({
             {showFirstLoadSpinner ? (
               <tr>
                 <td colSpan={colSpan} className="issm-datatable__empty">
-                  <span
-                    className="issm-datatable__spinner"
-                    data-testid="issm-datatable-spinner"
-                    role="status"
-                  >
-                    Loading…
-                  </span>
+                  <IssmLoader
+                    variant="section"
+                    label="Loading…"
+                    className="min-h-0 border-0 bg-transparent px-2 py-3 shadow-none"
+                  />
                 </td>
               </tr>
             ) : windowed.items.length === 0 ? (
