@@ -362,6 +362,7 @@ export async function listLeads(
     .eq("institution_id", institutionId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(from, from + query.pageSize - 1);
 
   const applyBoth = (fn: (q: typeof request) => typeof request) => {
@@ -528,11 +529,23 @@ export async function listLeads(
 
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    const filters = postgrestIlikeOr(
-      ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"],
-      term,
-    );
-    if (filters) applyBoth((q) => q.or(filters));
+    const trimmed = term.trim();
+    // Maintain 100% search parity across all 6 GIN-trigram indexed columns.
+    // If the input matches a valid phone digit pattern (7-15 digits), also include
+    // the stored generated canonical mobile column to leverage its B-tree index
+    // (admission_leads_open_mobile_canonical_idx) for instant sub-millisecond seeks.
+    const searchColumns = ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"];
+    const ilikeFilters = postgrestIlikeOr(searchColumns, term);
+    
+    // Check for E.164 / numeric phone match to augment with B-tree canonical seek
+    const phoneDigits = trimmed.replace(/\D/g, "");
+    if (phoneDigits.length >= 7 && phoneDigits.length <= 15 && ilikeFilters) {
+      // Clean canonical representation (last 10 digits for India or full digits)
+      const canonical = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : phoneDigits;
+      applyBoth((q) => q.or(`mobile_canonical.eq."${canonical}",${ilikeFilters}`));
+    } else if (ilikeFilters) {
+      applyBoth((q) => q.or(ilikeFilters));
+    }
   }
 
   // Page rows before exact total. Parallel page+count on the joined select has
@@ -549,13 +562,28 @@ export async function listLeads(
   }
 
   const { count, error: countError, ms: countMs } = countResult;
+  // Resilient count resolution: If on page 1 and returned rows are fewer than pageSize,
+  // the total is known deterministically (0 <= rows < pageSize) without depending on a
+  // full table count scan or failing if count times out under concurrent load.
+  let resolvedTotal = count ?? 0;
   if (countError) {
-    throwLeadListReadError(countError, "count", countMs);
+    if (from === 0 && Array.isArray(data) && data.length < query.pageSize) {
+      resolvedTotal = data.length;
+      logger.warn("Admissions lead total count failed; recovered with page 1 deterministic count", {
+        pageMs,
+        countMs,
+        rows: data.length,
+      });
+    } else {
+      throwLeadListReadError(countError, "count", countMs);
+    }
+  } else if (from === 0 && Array.isArray(data) && data.length < query.pageSize) {
+    resolvedTotal = data.length;
   }
 
   const rows = (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row));
   // Successful empty reads must surface as empty-state UI, never as load failures.
-  if (rows.length === 0 && (count ?? 0) === 0) {
+  if (rows.length === 0 && resolvedTotal === 0) {
     logger.info("Admissions lead list empty", {
       pageMs,
       countMs,
@@ -563,12 +591,12 @@ export async function listLeads(
       page: query.page,
     });
   } else if (pageMs >= 2_000 || countMs >= 2_000) {
-    logger.warn("Admissions lead list slow", { pageMs, countMs, rows: rows.length, total: count ?? 0 });
+    logger.warn("Admissions lead list slow", { pageMs, countMs, rows: rows.length, total: resolvedTotal });
   }
 
   return {
     rows,
-    total: count ?? 0,
+    total: resolvedTotal,
     page: query.page,
     pageSize: query.pageSize,
   };
@@ -2055,6 +2083,7 @@ export async function getLeadStatusCounts() {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const counsellorScoped = isCounsellorLeadScoped(ctx);
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const { resolveInstitutionDateRange } = await import(
     "@/lib/admissions/institution-date-range"
@@ -2064,6 +2093,43 @@ export async function getLeadStatusCounts() {
   const todayStart = todayRange.fromIso!;
   const todayEnd = todayRange.toIso!;
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+
+  // Single-pass RPC optimization: Consolidate queue counts into 1 query instead of 5 separate count scans
+  try {
+    const { data: rpcCounts, error: rpcError } = await supabase.rpc(
+      "get_admission_lead_queue_counts",
+      {
+        p_institution_id: institutionId,
+        p_user_id: counsellorScoped ? ctx.session.user.id : null,
+        p_today_start: todayStart,
+        p_today_end: todayEnd,
+        p_lead_ids: null,
+        p_counsellor_scoped: counsellorScoped,
+      },
+    );
+    if (!rpcError && rpcCounts && typeof rpcCounts === "object") {
+      const counts = rpcCounts as Record<string, number>;
+      let newCount = Number(counts.NEW ?? 0);
+      if (counts.NEW === undefined) {
+        const { count: freshNew } = await supabase
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .eq("status", "NEW");
+        newCount = freshNew ?? 0;
+      }
+      return {
+        newLeads: newCount,
+        followUpsToday: Number(counts.NEEDS_FOLLOW_UP ?? 0),
+        overdue: Number(counts.OVERDUE ?? 0),
+        qualified: Number(counts.QUALIFIED ?? 0),
+        converted: Number(counts.CONVERTED ?? 0),
+      };
+    }
+  } catch {
+    // Resilient fallback to individual count queries below
+  }
 
   const [
     { count: newLeads },
