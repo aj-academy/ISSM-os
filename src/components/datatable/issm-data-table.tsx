@@ -150,6 +150,7 @@ export function IssmDataTable<T>({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- keep the last rows visible during a refetch */
     if (rows.length > 0) {
       setCachedRows(rows);
       return;
@@ -157,6 +158,7 @@ export function IssmDataTable<T>({
     if (!loading || !keepRowsWhileLoading) {
       setCachedRows(rows);
     }
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [rows, loading, keepRowsWhileLoading]);
 
   const sourceRows =
@@ -182,6 +184,7 @@ export function IssmDataTable<T>({
   // New server page window → clear local page sort so order matches the fetched rows.
   useEffect(() => {
     if (!usePageLocalSort) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new server page must not keep the previous page sort
     setPageSort(null);
   }, [usePageLocalSort, serverPage, serverPageSize, serverSearch]);
 

@@ -159,13 +159,6 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
-}
-
 function LeadListActionIcon({
   title,
   disabled,
@@ -438,6 +431,7 @@ function AdmissionsLeadsWorkspaceView({
   const propsListSyncKey = `${propsFilterKey}|${page}|${pageSize}|${total}|${listTotalExactProp ? 1 : 0}|${leads.length}|${leads[0]?.id ?? ""}|${leads[leads.length - 1]?.id ?? ""}`;
 
   useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- mirror the server page into live desk state */
     setAppliedFilters(filters);
     setLivePage(page);
     setLivePageSize(pageSize);
@@ -470,14 +464,17 @@ function AdmissionsLeadsWorkspaceView({
     } else {
       setLiveListTotal((prev) => (prev > 0 ? prev : total));
     }
+    /* eslint-enable react-hooks/set-state-in-effect */
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on fingerprint only
   }, [propsListSyncKey]);
 
   // Streamed exact COUNT from deferred Suspense (does not block first page paint).
   useEffect(() => {
     if (!deferred?.listTotalReady || !deferred.listTotal) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- apply the deferred count when it arrives */
     setLiveListTotal(deferred.listTotal.total);
     setLiveListTotalExact(deferred.listTotal.totalExact);
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [
     deferred?.listTotalReady,
     deferred?.listTotal?.total,
@@ -506,10 +503,6 @@ function AdmissionsLeadsWorkspaceView({
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
-  const bulkSelectableLeads = useMemo(
-    () => liveLeads.filter((lead) => lead.status !== "CONVERTED"),
-    [liveLeads],
-  );
   const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
   const hasActiveLeadFilters = Boolean(
     hasExtraLeadFilters ||
@@ -961,6 +954,7 @@ function AdmissionsLeadsWorkspaceView({
         })();
       }
     } else {
+      /* eslint-disable-next-line react-hooks/set-state-in-effect -- show the list as pending before the desk fetch */
       setIsListPending(true);
       void (async () => {
         try {
@@ -1058,9 +1052,11 @@ function AdmissionsLeadsWorkspaceView({
   }, []);
 
   useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- follow the selected desk record from the server */
     setLiveDeskId(deskId || "");
     setLiveDeskData(deskData);
     setLiveDeskFailed(deskLoadFailed);
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [deskId, deskData, deskLoadFailed]);
 
   function syncDeskQuery(nextDeskId: string) {
@@ -1217,8 +1213,6 @@ function AdmissionsLeadsWorkspaceView({
     }
     return entries;
   }, [canManageLeadOps]);
-
-  const totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];

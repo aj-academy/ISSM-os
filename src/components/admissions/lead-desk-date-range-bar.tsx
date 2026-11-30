@@ -125,10 +125,12 @@ export function LeadDeskDateRangeBar({
 
   useEffect(() => {
     const bounds = civilBoundsForPreset(value.preset, value.from, value.to, timeZone);
+    /* eslint-disable react-hooks/set-state-in-effect -- copy the applied filter into the editable fields */
     setPreset(value.preset);
     setFrom(bounds.from);
     setTo(bounds.to);
     setQueue(value.queue || "ALL");
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [value.preset, value.from, value.to, value.queue, timeZone]);
 
   const rangeError =
