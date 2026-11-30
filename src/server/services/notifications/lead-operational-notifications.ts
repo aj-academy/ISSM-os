@@ -878,5 +878,5 @@ export async function processLeadDeletionNotifyIntents(
 }
 
 function formatDeletionNotifyTime(iso: string): string {
-  return formatDisplayDateTime(iso, "Asia/Kolkata", "") || "";
+  return formatDisplayDateTime(iso, { timeZone: "Asia/Kolkata", fallback: "" });
 }
