@@ -72,16 +72,37 @@ type TabId = (typeof TABS)[number]["id"];
 export function AdmissionsLeadWorkspaceDrawer({
   data,
   onClosePath,
+  onClose,
+  loading = false,
   timeZone = null,
 }: {
   data: LeadWorkspaceDeskData | null;
-  onClosePath: string;
+  onClosePath?: string;
+  /** Preferred close path — avoids full RSC remount when provided. */
+  onClose?: () => void;
+  loading?: boolean;
   timeZone?: string | null;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("overview");
   const formatDateTime = (value: string | null | undefined) =>
     formatAdmissionDateTime(value, timeZone);
+
+  function close() {
+    if (onClose) {
+      onClose();
+      return;
+    }
+    if (onClosePath) router.push(onClosePath);
+  }
+
+  if (loading && !data) {
+    return (
+      <AdmissionsDrawer open onClose={close} title="Lead desk" description="Loading…">
+        <p className="m-0 text-sm text-[var(--issm-muted)]">Opening lead workspace…</p>
+      </AdmissionsDrawer>
+    );
+  }
 
   if (!data) return null;
   const { lead } = data;
@@ -97,10 +118,6 @@ export function AdmissionsLeadWorkspaceDrawer({
         : next.href === followUpHref
           ? { label: "Log call", href: callHref }
           : { label: "Log call", href: callHref };
-
-  function close() {
-    router.push(onClosePath);
-  }
 
   const assignmentEvents = data.assignmentEvents ?? [];
   const previousCounsellorHint = extractLatestReassignmentHint(assignmentEvents);

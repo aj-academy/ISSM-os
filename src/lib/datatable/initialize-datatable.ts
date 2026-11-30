@@ -2,13 +2,18 @@
  * Shared DataTable configuration and client-side row windowing.
  * Initialize with a stable table id so each list can opt in independently.
  *
+ * Large desks (Lead Desk): use IssmDataTable `mode="server"` + `pageLocalSort` +
+ * `preserveDataOnLoading` — same contract as TQ Call Drivers ADT (client sort,
+ * server page/search, keep rows visible while refetching). See
+ * `.cursor/rules/issm-datatable.mdc`.
+ *
  * Page-size options align with Admissions DataTablePagination / lib/pagination
- * (default 25, max 100) and include 10/20 for denser operational desks.
+ * (default 25, max 200) and include 10/20 for denser operational desks.
  */
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 
-export const ISSM_DATA_TABLE_PAGE_SIZES = [10, 20, 25, 50, 100] as const;
+export const ISSM_DATA_TABLE_PAGE_SIZES = [10, 20, 25, 50, 100, 200] as const;
 
 export type IssmDataTablePageSize = (typeof ISSM_DATA_TABLE_PAGE_SIZES)[number];
 

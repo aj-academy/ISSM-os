@@ -94,7 +94,7 @@ export function AdmissionsErrorState({
   );
 }
 
-/** Inline / panel loading fallback. Prefer skeletons for route-level loading. */
+/** Inline / panel loading fallback with a real spinner (not pulse skeletons). */
 export function AdmissionsLoadingState({
   label = "Loading…",
   className,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { MoreHorizontal } from "lucide-react";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { deleteLeadAction } from "@/server/actions/admissions-leads";
 import {
@@ -129,13 +130,15 @@ export function LeadRowMoreMenu({
       <button
         ref={buttonRef}
         type="button"
-        className="cursor-pointer rounded border border-[var(--issm-line)] px-2 py-1 text-[11px] font-semibold text-[var(--issm-navy)]"
+        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-[#c93656]/35 bg-white text-[#c93656] hover:bg-[#c93656]/10"
+        aria-label="More actions"
+        title="More"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        More
+        <MoreHorizontal className="h-4 w-4" aria-hidden />
       </button>
       {open && coords && typeof document !== "undefined"
         ? createPortal(

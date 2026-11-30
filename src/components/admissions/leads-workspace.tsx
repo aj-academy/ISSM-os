@@ -1,35 +1,54 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ComponentProps,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock3,
-  Download,
-  Inbox,
-  PanelRightOpen,
-  UserCheck,
-  UserRound,
-  Users,
-} from "lucide-react";
-import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
+import { Download, PanelRightOpen } from "lucide-react";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
+import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
+import {
+  LeadDeskQueueCountsSyncProvider,
+  useLeadDeskQueueCountsSync,
+} from "@/components/admissions/lead-desk-queue-counts-sync";
+import {
+  LeadDeskDeferredSyncProvider,
+  useLeadDeskDeferredSync,
+} from "@/components/admissions/lead-desk-deferred-sync";
+import {
+  LeadDeskDateRangeBar,
+  type LeadDeskDateRangeValue,
+} from "@/components/admissions/lead-desk-date-range-bar";
+import { LeadDeskSubnav } from "@/components/admissions/lead-desk-subnav";
+import { LeadQueueSummaryCards } from "@/components/admissions/lead-queue-cards";
+import type { AdmissionDateRangePreset } from "@/lib/admissions/date-range-presets";
 import {
   AdmissionsBackButton,
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
-  AdmissionsFilterChips,
-  AdmissionsFilterSearch,
   AdmissionsFilterTrigger,
+  AdmissionsLoadingState,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   toneForLeadStatus,
 } from "@/components/admissions/ui";
+import {
+  LEAD_DESK_DEFAULT_PAGE_SIZE,
+  LEAD_DESK_PAGE_SIZES,
+  leadDeskHasExtraFilters,
+  resolveLeadDeskListTotal,
+} from "@/lib/admissions/lead-desk-table";
+import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
   AdmissionsLeadWorkspaceDrawer,
   type LeadWorkspaceDeskData,
@@ -49,6 +68,13 @@ import { LeadCommunicationComposerShell } from "@/components/admissions/lead-com
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import {
+  fetchLeadDeskBootstrapClient,
+  fetchLeadDeskDrawerClient,
+  fetchLeadDeskPageClient,
+  leadDeskCursorFromRows,
+  type LeadDeskPageCursor,
+} from "@/lib/admissions/lead-desk-page-client";
+import {
   bulkDeleteLeadsAction,
   logLeadChannelInitiationAction,
 } from "@/server/actions/admissions-leads";
@@ -66,10 +92,7 @@ import {
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
-  ADMISSION_LEAD_SOURCE_LABELS,
-  ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
-  ADMISSION_LEAD_STATUSES,
   admissionLeadDisplayName,
   admissionLeadSourceLabel,
   type AdmissionApplicant,
@@ -89,7 +112,7 @@ export type LeadQueueCounts = {
   ALL: number;
   MY: number;
   UNASSIGNED: number;
-  ASSIGNED?: number;
+  ASSIGNED: number;
   NEEDS_FOLLOW_UP: number;
   OVERDUE: number;
   QUALIFIED: number;
@@ -166,18 +189,38 @@ function LeadListActionIcon({
   );
 }
 
-export function AdmissionsLeadsWorkspace({
+export function AdmissionsLeadsWorkspace(
+  props: ComponentProps<typeof AdmissionsLeadsWorkspaceView>,
+) {
+  return (
+    <LeadDeskQueueCountsSyncProvider
+      initialCounts={props.queueCounts}
+      initialUnavailable={props.queueCountsUnavailable}
+    >
+      <LeadDeskDeferredSyncProvider>
+        <AdmissionsLeadsWorkspaceView {...props} />
+      </LeadDeskDeferredSyncProvider>
+    </LeadDeskQueueCountsSyncProvider>
+  );
+}
+
+function AdmissionsLeadsWorkspaceView({
   leads,
   total,
+  listTotalExact: listTotalExactProp = false,
   page,
   pageSize,
   filters,
   queueCounts,
   queueCountsUnavailable = false,
   queueSummarySlot,
-  staffOptions,
-  programmes,
-  openOfferings,
+  deferredSlot = null,
+  bootstrapClient = false,
+  warmPage2 = null,
+  createMode = false,
+  staffOptions: staffOptionsProp,
+  programmes: programmesProp,
+  openOfferings: openOfferingsProp,
   duplicateLeads,
   duplicateApplicants,
   restrictedDuplicateCount = 0,
@@ -186,17 +229,17 @@ export function AdmissionsLeadsWorkspace({
   canManageLeads,
   canManageLeadOps = false,
   canAssignLeads = false,
-  activeSources = [],
+  activeSources: activeSourcesProp = [],
   sourceExtrasByLeadId = {},
   configured,
   loadError,
-  secondaryError,
+  secondaryError: secondaryErrorProp,
   roleLabel: _roleLabel,
   initialMode = "list",
   deskData = null,
   deskId = "",
   deskLoadFailed = false,
-  timeZone = null,
+  timeZone: timeZoneProp = null,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
   canWriteCustomEmailContent = false,
@@ -206,10 +249,13 @@ export function AdmissionsLeadsWorkspace({
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
+  /** Initial RSC list total is an exact filtered COUNT. */
+  listTotalExact?: boolean;
   page: number;
   pageSize: number;
   filters: {
     search: string;
+    sort: string | null;
     status: string;
     source: string;
     closingSource: string;
@@ -240,6 +286,18 @@ export function AdmissionsLeadsWorkspace({
   queueCountsUnavailable?: boolean;
   /** Optional streamed/suspense queue summary slot. */
   queueSummarySlot?: React.ReactNode;
+  /** Streamed exact total + catalogues (does not block first page paint). */
+  deferredSlot?: React.ReactNode;
+  /** When true, mount fills rows/KPIs/catalogues via desk-bootstrap JSON (not RSC Suspense). */
+  bootstrapClient?: boolean;
+  /** SSR-warmed page 2 window so Next is instant without a client desk-page round-trip. */
+  warmPage2?: {
+    rows: AdmissionLeadListItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+  } | null;
+  createMode?: boolean;
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   openOfferings: OfferingOption[];
@@ -285,15 +343,146 @@ export function AdmissionsLeadsWorkspace({
   whatsAppProviderConfigured?: boolean;
   assignmentHistory?: AdmissionLeadAssignmentEvent[];
 }) {
+  const deferred = useLeadDeskDeferredSync();
+  const queueSync = useLeadDeskQueueCountsSync();
+  const staffOptions = deferred?.catalogues?.staffOptions?.length
+    ? (deferred.catalogues.staffOptions as StaffOption[])
+    : staffOptionsProp;
+  const programmes = deferred?.catalogues?.programmes?.length
+    ? deferred.catalogues.programmes
+    : programmesProp;
+  const openOfferings = deferred?.catalogues?.openOfferings?.length
+    ? deferred.catalogues.openOfferings
+    : openOfferingsProp;
+  const activeSources = deferred?.catalogues?.activeSources?.length
+    ? deferred.catalogues.activeSources
+    : activeSourcesProp;
+  const timeZone = deferred?.catalogues?.timeZone ?? timeZoneProp;
+  const secondaryError = deferred?.catalogues?.secondaryError ?? secondaryErrorProp;
+
   const router = useRouter();
   const { confirm } = useIssmConfirm();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [searchDraft, setSearchDraft] = useState(filters.search);
+  const [searchDraft, setSearchDraft] = useState(filters.search); // kept for filter chip sync / legacy mobile
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [isNavPending, startNav] = useTransition();
+  const [isListPending, setIsListPending] = useState(false);
+  const isBusy = isNavPending || isListPending;
+  const [liveDeskId, setLiveDeskId] = useState(deskId || "");
+  const [liveDeskData, setLiveDeskData] = useState<LeadWorkspaceDeskData | null>(deskData);
+  const [liveDeskLoading, setLiveDeskLoading] = useState(false);
+  const [liveDeskFailed, setLiveDeskFailed] = useState(deskLoadFailed);
+  const deskAbortRef = useRef<AbortController | null>(null);
+  // Client-applied filters (Go / search) — avoid full RSC remount for list changes.
+  const [appliedFilters, setAppliedFilters] = useState(filters);
+  // Page windows are fetched client-side (no RSC). Keep rows visible; cache neighbors.
+  const [liveLeads, setLiveLeads] = useState(leads);
+  const [livePage, setLivePage] = useState(page);
+  const [livePageSize, setLivePageSize] = useState(pageSize);
+  const [liveListTotal, setLiveListTotal] = useState(total);
+  const [liveListTotalExact, setLiveListTotalExact] = useState(listTotalExactProp);
+  const shellBootstrapDoneRef = useRef(false);
+  const pageCacheRef = useRef<
+    Map<
+      string,
+      {
+        rows: AdmissionLeadListItem[];
+        total: number;
+        totalExact: boolean;
+        nextCursor: LeadDeskPageCursor | null;
+      }
+    >
+  >(new Map());
+  const pageFetchGenRef = useRef(0);
+  const pageAbortRef = useRef<AbortController | null>(null);
+
+  function deskFiltersCacheKey(next: typeof filters) {
+    return JSON.stringify({
+      search: next.search,
+      status: next.status,
+      source: next.source,
+      closingSource: next.closingSource,
+      assignedToUserId: next.assignedToUserId,
+      programmeId: next.programmeId,
+      followUpDue: next.followUpDue,
+      queue: next.queue,
+      journey: next.journey,
+      campaign: next.campaign,
+      createdPreset: next.createdPreset,
+      createdFrom: next.createdFrom,
+      createdTo: next.createdTo,
+      activityPreset: next.activityPreset,
+      activityFrom: next.activityFrom,
+      activityTo: next.activityTo,
+      followUpPreset: next.followUpPreset,
+      followUpFrom: next.followUpFrom,
+      followUpTo: next.followUpTo,
+      createdByUserId: next.createdByUserId,
+      vendor: next.vendor,
+      creationMethod: next.creationMethod,
+      importPreset: next.importPreset,
+      importFrom: next.importFrom,
+      importTo: next.importTo,
+    });
+  }
+
+  const propsFilterKey = useMemo(() => deskFiltersCacheKey(filters), [filters]);
+  const filterCacheKey = useMemo(
+    () => deskFiltersCacheKey(appliedFilters),
+    [appliedFilters],
+  );
+  // Content fingerprint — ignores unstable array/object identities from RSC.
+  const propsListSyncKey = `${propsFilterKey}|${page}|${pageSize}|${total}|${listTotalExactProp ? 1 : 0}|${leads.length}|${leads[0]?.id ?? ""}|${leads[leads.length - 1]?.id ?? ""}`;
+
+  useEffect(() => {
+    setAppliedFilters(filters);
+    setLivePage(page);
+    setLivePageSize(pageSize);
+    // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
+    // with the provisional empty RSC payload.
+    if (leads.length > 0 || !bootstrapClient) {
+      setLiveLeads(leads);
+      pageCacheRef.current.clear();
+      pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
+        rows: leads,
+        total,
+        totalExact: listTotalExactProp,
+        nextCursor: leadDeskCursorFromRows(leads),
+      });
+      if (warmPage2 && warmPage2.rows.length > 0) {
+        pageCacheRef.current.set(
+          `${propsFilterKey}|${warmPage2.page}|${warmPage2.pageSize}`,
+          {
+            rows: warmPage2.rows,
+            total: warmPage2.total,
+            totalExact: listTotalExactProp,
+            nextCursor: leadDeskCursorFromRows(warmPage2.rows),
+          },
+        );
+      }
+    }
+    if (listTotalExactProp) {
+      setLiveListTotal(total);
+      setLiveListTotalExact(true);
+    } else {
+      setLiveListTotal((prev) => (prev > 0 ? prev : total));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on fingerprint only
+  }, [propsListSyncKey]);
+
+  // Streamed exact COUNT from deferred Suspense (does not block first page paint).
+  useEffect(() => {
+    if (!deferred?.listTotalReady || !deferred.listTotal) return;
+    setLiveListTotal(deferred.listTotal.total);
+    setLiveListTotalExact(deferred.listTotal.totalExact);
+  }, [
+    deferred?.listTotalReady,
+    deferred?.listTotal?.total,
+    deferred?.listTotal?.totalExact,
+  ]);
 
   function navPush(href: string) {
     startNav(() => {
@@ -303,64 +492,65 @@ export function AdmissionsLeadsWorkspace({
 
   // Keep search input synchronized with external filter changes (e.g., reset, chip removal).
   useEffect(() => {
-    const id = window.setTimeout(() => setSearchDraft(filters.search), 0);
+    const id = window.setTimeout(() => setSearchDraft(appliedFilters.search), 0);
     return () => window.clearTimeout(id);
-  }, [filters.search]);
-
-  // Debounce search input (~300ms) to trigger automated server-side search
-  // without requiring an explicit Enter or submit click, canceling stale queries via startNav.
-  useEffect(() => {
-    const trimmed = searchDraft.trim();
-    if (trimmed === (filters.search ?? "").trim()) return;
-    const timer = window.setTimeout(() => {
-      navPush(hrefFor({ search: trimmed, page: 1 }));
-    }, 300);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- hrefFor/navPush read latest render scope
-  }, [searchDraft, filters.search]);
+  }, [appliedFilters.search]);
   const [assignTarget, setAssignTarget] = useState<LeadAssignTarget | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
+  /** Assignment meta for selected IDs (needed when selection spans beyond the loaded page). */
+  const [selectedLeadMeta, setSelectedLeadMeta] = useState<
+    Map<string, { assignedToUserId: string | null }>
+  >(() => new Map());
   const [dupPending, startDup] = useTransition();
   const [bulkDeletePending, startBulkDelete] = useTransition();
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
   const bulkSelectableLeads = useMemo(
-    () => leads.filter((lead) => lead.status !== "CONVERTED"),
-    [leads],
+    () => liveLeads.filter((lead) => lead.status !== "CONVERTED"),
+    [liveLeads],
   );
+  const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
   const hasActiveLeadFilters = Boolean(
-    filters.search.trim() ||
-      (filters.status && filters.status !== "ALL") ||
-      (filters.source && filters.source !== "ALL") ||
-      (filters.closingSource && filters.closingSource !== "ALL") ||
-      filters.assignedToUserId ||
-      filters.programmeId ||
-      (filters.followUpDue && filters.followUpDue !== "ALL") ||
-      (filters.queue && filters.queue !== "ALL" && filters.queue !== "MY") ||
-      (filters.journey && filters.journey !== "ALL") ||
-      filters.campaign ||
-      (filters.createdPreset && filters.createdPreset !== "ALL") ||
-      filters.createdFrom ||
-      filters.createdTo ||
-      (filters.activityPreset && filters.activityPreset !== "ALL") ||
-      filters.activityFrom ||
-      filters.activityTo ||
-      (filters.followUpPreset && filters.followUpPreset !== "ALL") ||
-      filters.followUpFrom ||
-      filters.followUpTo ||
-      filters.createdByUserId ||
-      (filters.vendor && filters.vendor !== "ALL") ||
-      (filters.creationMethod && filters.creationMethod !== "ALL") ||
-      (filters.importPreset && filters.importPreset !== "ALL") ||
-      filters.importFrom ||
-      filters.importTo,
+    hasExtraLeadFilters ||
+      (appliedFilters.queue &&
+        appliedFilters.queue !== "ALL" &&
+        appliedFilters.queue !== "MY"),
   );
+  // Streamed queue cards publish real KPI totals; parent props stay at zeros until then.
+  const syncedQueue = useLeadDeskQueueCountsSync();
+  const effectiveQueueCounts = syncedQueue?.ready ? syncedQueue.counts : queueCounts;
+  const effectiveQueueUnavailable = syncedQueue
+    ? !syncedQueue.ready || syncedQueue.unavailable
+    : queueCountsUnavailable;
+  const deskListTotal = resolveLeadDeskListTotal({
+    listTotal: liveListTotal,
+    listTotalExact: liveListTotalExact,
+    queue: appliedFilters.queue,
+    queueCounts: effectiveQueueCounts,
+    queueCountsUnavailable: effectiveQueueUnavailable,
+    hasExtraFilters: hasExtraLeadFilters,
+    pageRowCount: liveLeads.length,
+    page: livePage,
+    pageSize: livePageSize,
+  });
 
-  function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
+  function hrefFor(
+    next: Partial<typeof filters> & {
+      page?: number;
+      pageSize?: number;
+      sort?: string | null;
+      draftMobile?: string;
+      draftEmail?: string;
+      create?: boolean;
+    } = {},
+  ) {
     const params = new URLSearchParams();
-    const merged = { ...filters, ...next };
+    const merged = { ...appliedFilters, ...next };
     if (merged.search) params.set("search", merged.search);
+    const sortValue =
+      next.sort !== undefined ? next.sort : merged.sort;
+    if (sortValue) params.set("sort", sortValue);
     if (merged.status && merged.status !== "ALL") params.set("status", merged.status);
     if (merged.source && merged.source !== "ALL") params.set("source", merged.source);
     if (merged.closingSource && merged.closingSource !== "ALL") {
@@ -401,33 +591,587 @@ export function AdmissionsLeadsWorkspace({
     if (merged.importTo) params.set("importTo", merged.importTo);
     if (next.draftMobile) params.set("draftMobile", next.draftMobile);
     if (next.draftEmail) params.set("draftEmail", next.draftEmail);
+    const nextPageSize = next.pageSize ?? livePageSize;
+    if (nextPageSize && nextPageSize !== LEAD_DESK_DEFAULT_PAGE_SIZE) {
+      params.set("pageSize", String(nextPageSize));
+    }
     if (next.page && next.page > 1) params.set("page", String(next.page));
     if (next.create || createOpen) params.set("create", "1");
     const qs = params.toString();
     return qs ? `${BASE}?${qs}` : BASE;
   }
 
+  function syncDeskPageUrl(
+    nextFilters: typeof filters,
+    nextPage: number,
+    nextPageSize: number,
+  ) {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    const merged = { ...nextFilters };
+    if (merged.search) params.set("search", merged.search);
+    if (merged.status && merged.status !== "ALL") params.set("status", merged.status);
+    if (merged.source && merged.source !== "ALL") params.set("source", merged.source);
+    if (merged.closingSource && merged.closingSource !== "ALL") {
+      params.set("closingSource", merged.closingSource);
+    }
+    if (merged.assignedToUserId) params.set("assignedToUserId", merged.assignedToUserId);
+    if (merged.programmeId) params.set("programmeId", merged.programmeId);
+    if (merged.followUpDue && merged.followUpDue !== "ALL") {
+      params.set("followUpDue", merged.followUpDue);
+    }
+    if (merged.queue && merged.queue !== "ALL") params.set("queue", merged.queue);
+    if (merged.journey && merged.journey !== "ALL") params.set("journey", merged.journey);
+    if (merged.campaign) params.set("campaign", merged.campaign);
+    if (merged.createdPreset && merged.createdPreset !== "ALL") {
+      params.set("createdPreset", merged.createdPreset);
+    }
+    if (merged.createdFrom) params.set("createdFrom", merged.createdFrom);
+    if (merged.createdTo) params.set("createdTo", merged.createdTo);
+    if (merged.activityPreset && merged.activityPreset !== "ALL") {
+      params.set("activityPreset", merged.activityPreset);
+    }
+    if (merged.activityFrom) params.set("activityFrom", merged.activityFrom);
+    if (merged.activityTo) params.set("activityTo", merged.activityTo);
+    if (merged.followUpPreset && merged.followUpPreset !== "ALL") {
+      params.set("followUpPreset", merged.followUpPreset);
+    }
+    if (merged.followUpFrom) params.set("followUpFrom", merged.followUpFrom);
+    if (merged.followUpTo) params.set("followUpTo", merged.followUpTo);
+    if (merged.createdByUserId) params.set("createdByUserId", merged.createdByUserId);
+    if (merged.vendor && merged.vendor !== "ALL") params.set("vendor", merged.vendor);
+    if (merged.creationMethod && merged.creationMethod !== "ALL") {
+      params.set("creationMethod", merged.creationMethod);
+    }
+    if (merged.importPreset && merged.importPreset !== "ALL") {
+      params.set("importPreset", merged.importPreset);
+    }
+    if (merged.importFrom) params.set("importFrom", merged.importFrom);
+    if (merged.importTo) params.set("importTo", merged.importTo);
+    if (nextPageSize && nextPageSize !== LEAD_DESK_DEFAULT_PAGE_SIZE) {
+      params.set("pageSize", String(nextPageSize));
+    }
+    if (nextPage > 1) params.set("page", String(nextPage));
+    const qs = params.toString();
+    const href = qs ? `${BASE}?${qs}` : BASE;
+    // replaceState — do not router.push (that remounts the whole RSC ~4s+).
+    window.history.replaceState(window.history.state, "", href);
+  }
+
+  function buildDeskListInput(
+    nextFilters: typeof filters,
+    nextPage: number,
+    nextPageSize: number,
+    options?: {
+      cursor?: LeadDeskPageCursor | null;
+      skipAttribution?: boolean;
+      skipCount?: boolean;
+    },
+  ) {
+    return {
+      page: nextPage,
+      pageSize: nextPageSize,
+      search: nextFilters.search,
+      status: nextFilters.status,
+      source: nextFilters.source,
+      closingSource: nextFilters.closingSource,
+      assignedToUserId: nextFilters.assignedToUserId,
+      programmeId: nextFilters.programmeId,
+      followUpDue: nextFilters.followUpDue,
+      queue: nextFilters.queue,
+      journey: nextFilters.journey,
+      campaign: nextFilters.campaign,
+      createdPreset: nextFilters.createdPreset,
+      createdFrom: nextFilters.createdFrom,
+      createdTo: nextFilters.createdTo,
+      activityPreset: nextFilters.activityPreset,
+      activityFrom: nextFilters.activityFrom,
+      activityTo: nextFilters.activityTo,
+      followUpPreset: nextFilters.followUpPreset,
+      followUpFrom: nextFilters.followUpFrom,
+      followUpTo: nextFilters.followUpTo,
+      createdByUserId: nextFilters.createdByUserId,
+      vendor: nextFilters.vendor,
+      creationMethod: nextFilters.creationMethod,
+      importPreset: nextFilters.importPreset,
+      importFrom: nextFilters.importFrom,
+      importTo: nextFilters.importTo,
+      ...(options?.cursor
+        ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
+        : {}),
+      ...(options?.skipAttribution ? { skipAttribution: true } : {}),
+      ...(options?.skipCount ? { skipCount: true } : {}),
+    };
+  }
+
+  function resolveForwardCursor(
+    nextFilters: typeof filters,
+    nextPage: number,
+    nextPageSize: number,
+  ): LeadDeskPageCursor | null {
+    if (nextPage <= 1) return null;
+    const prevKey = `${deskFiltersCacheKey(nextFilters)}|${nextPage - 1}|${nextPageSize}`;
+    return pageCacheRef.current.get(prevKey)?.nextCursor ?? null;
+  }
+
+  const prefetchDeskPage = useCallback(
+    async (
+      nextFilters: typeof filters,
+      nextPage: number,
+      nextPageSize: number,
+    ) => {
+      if (nextPage < 1) return;
+      const key = `${deskFiltersCacheKey(nextFilters)}|${nextPage}|${nextPageSize}`;
+      if (pageCacheRef.current.has(key)) return;
+      try {
+        const cursor = resolveForwardCursor(nextFilters, nextPage, nextPageSize);
+        const result = await fetchLeadDeskPageClient(
+          buildDeskListInput(nextFilters, nextPage, nextPageSize, {
+            cursor,
+            skipAttribution: true,
+            skipCount: true,
+          }),
+        );
+        if (!result.ok) return;
+        pageCacheRef.current.set(key, {
+          rows: result.rows,
+          total: result.total,
+          totalExact: Boolean(result.totalExact),
+          nextCursor: result.nextCursor ?? leadDeskCursorFromRows(result.rows),
+        });
+      } catch {
+        // Prefetch is best-effort.
+      }
+    },
+    [],
+  );
+
+  async function loadDeskPage(
+    nextFilters: typeof filters,
+    nextPage: number,
+    nextPageSize: number,
+    options?: {
+      clearCache?: boolean;
+      showPending?: boolean;
+      /** Reuse known exact total — skips COUNT on page-size / Next (faster). */
+      reuseTotal?: boolean;
+    },
+  ) {
+    const safePage = Math.max(1, Math.floor(nextPage) || 1);
+    const safeSize = nextPageSize;
+    if (options?.clearCache) {
+      pageCacheRef.current.clear();
+    }
+    setAppliedFilters(nextFilters);
+    setLivePage(safePage);
+    setLivePageSize(safeSize);
+    syncDeskPageUrl(nextFilters, safePage, safeSize);
+
+    const key = `${deskFiltersCacheKey(nextFilters)}|${safePage}|${safeSize}`;
+    const cached = pageCacheRef.current.get(key);
+    if (cached) {
+      setLiveLeads(cached.rows);
+      setLiveListTotal(cached.total);
+      setLiveListTotalExact(cached.totalExact);
+      void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
+      void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
+      return;
+    }
+
+    const reuseTotal = Boolean(options?.reuseTotal && liveListTotalExact);
+    const gen = ++pageFetchGenRef.current;
+    pageAbortRef.current?.abort();
+    const abort = new AbortController();
+    pageAbortRef.current = abort;
+    if (options?.showPending) setIsListPending(true);
+    try {
+      const cursor = resolveForwardCursor(nextFilters, safePage, safeSize);
+      const result = await fetchLeadDeskPageClient(
+        buildDeskListInput(nextFilters, safePage, safeSize, {
+          cursor,
+          skipCount: reuseTotal,
+        }),
+        abort.signal,
+      );
+      if (gen !== pageFetchGenRef.current || abort.signal.aborted) return;
+      if (!result.ok) return;
+      setLiveLeads(result.rows);
+      if (result.totalExact) {
+        setLiveListTotal(result.total);
+        setLiveListTotalExact(true);
+      } else if (!reuseTotal) {
+        setLiveListTotal(result.total);
+        setLiveListTotalExact(false);
+      }
+      pageCacheRef.current.set(key, {
+        rows: result.rows,
+        total: result.totalExact || !reuseTotal ? result.total : liveListTotal,
+        totalExact: result.totalExact || reuseTotal,
+        nextCursor: result.nextCursor ?? leadDeskCursorFromRows(result.rows),
+      });
+      void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
+      void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
+    } catch {
+      // Keep current rows visible on failure / abort.
+    } finally {
+      if (options?.showPending && gen === pageFetchGenRef.current) {
+        setIsListPending(false);
+      }
+    }
+  }
+
+  async function goToDeskPage(nextPage: number, nextPageSize: number) {
+    // Page size + Next/Prev: keep footer total, skip expensive exact COUNT.
+    await loadDeskPage(appliedFilters, nextPage, nextPageSize, {
+      reuseTotal: liveListTotalExact,
+    });
+  }
+
+  function applyDeskGo(next: LeadDeskDateRangeValue) {
+    // Assignment History is a separate server-rendered section.
+    if (next.queue === "HISTORY") {
+      navPush(
+        hrefFor({
+          queue: next.queue,
+          createdPreset: next.preset,
+          createdFrom: next.preset === "CUSTOM" ? next.from : "",
+          createdTo: next.preset === "CUSTOM" ? next.to : "",
+          page: 1,
+        }),
+      );
+      return;
+    }
+    setSelectedLeadIds(new Set());
+    void loadDeskPage(
+      {
+        ...appliedFilters,
+        queue: next.queue,
+        createdPreset: next.preset,
+        createdFrom: next.preset === "CUSTOM" ? next.from : "",
+        createdTo: next.preset === "CUSTOM" ? next.to : "",
+      },
+      1,
+      livePageSize,
+      { clearCache: true, showPending: true },
+    );
+  }
+
+  function onDeskTableQueryChange(query: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    // Header sort is page-local (IssmDataTable pageLocalSort) — never hits the server.
+    void query.sort;
+    const nextSearch = query.search.trim();
+    if (nextSearch !== (appliedFilters.search ?? "").trim()) {
+      setSelectedLeadIds(new Set());
+      void loadDeskPage(
+        { ...appliedFilters, search: nextSearch },
+        1,
+        query.pageSize,
+        { clearCache: true, showPending: true },
+      );
+      return;
+    }
+    // Next / Prev / pageSize — silent list fetch + URL replaceState (no RSC load).
+    void goToDeskPage(query.page, query.pageSize);
+  }
+
+  // Debounced mobile/search draft → silent list fetch (no RSC).
+  useEffect(() => {
+    const trimmed = searchDraft.trim();
+    if (trimmed === (appliedFilters.search ?? "").trim()) return;
+    const timer = window.setTimeout(() => {
+      setSelectedLeadIds(new Set());
+      void loadDeskPage(
+        { ...appliedFilters, search: trimmed },
+        1,
+        livePageSize,
+        { clearCache: true, showPending: true },
+      );
+    }, 300);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadDeskPage reads latest render scope
+  }, [searchDraft, appliedFilters.search, livePageSize]);
+
+  useEffect(() => {
+    void prefetchDeskPage(appliedFilters, livePage + 1, livePageSize);
+    // filterCacheKey is stable for equal filter values (avoids object-identity loops).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- appliedFilters read from latest render
+  }, [filterCacheKey, livePage, livePageSize, prefetchDeskPage]);
+
+  /**
+   * Progressive client bootstrap:
+   * - When SSR already shipped pages 1–2: meta-only (counts/KPIs/catalogues).
+   * - When SSR shell is empty: page 1 (+ page 2) via desk-page, then meta.
+   * Counts remain authoritative from meta; page windows stay cached for Next/Prev.
+   */
+  useEffect(() => {
+    if (!configured || loadError) return;
+    const shouldBootstrap = bootstrapClient || leads.length === 0;
+    if (!shouldBootstrap) return;
+
+    const abort = new AbortController();
+    const startPage = Math.max(1, page);
+    const startSize = pageSize;
+    const filterKey = deskFiltersCacheKey(filters);
+    const ssrRowsReady = leads.length > 0;
+
+    // SSR already painted page 1 — seed cache, warm page 2 immediately, skip re-fetch.
+    if (ssrRowsReady) {
+      pageCacheRef.current.set(`${filterKey}|${startPage}|${startSize}`, {
+        rows: leads,
+        total,
+        totalExact: listTotalExactProp,
+        nextCursor: leadDeskCursorFromRows(leads),
+      });
+      if (warmPage2 && warmPage2.rows.length > 0) {
+        pageCacheRef.current.set(
+          `${filterKey}|${warmPage2.page}|${warmPage2.pageSize}`,
+          {
+            rows: warmPage2.rows,
+            total: warmPage2.total,
+            totalExact: listTotalExactProp,
+            nextCursor: leadDeskCursorFromRows(warmPage2.rows),
+          },
+        );
+      } else {
+        // Fire page 2 as soon as page 1 is on screen (do not block meta).
+        void (async () => {
+          try {
+            const page2 = await fetchLeadDeskPageClient(
+              buildDeskListInput(filters, startPage + 1, startSize, {
+                skipAttribution: true,
+                skipCount: true,
+              }),
+              abort.signal,
+            );
+            if (abort.signal.aborted || !page2.ok) return;
+            pageCacheRef.current.set(`${filterKey}|${page2.page}|${page2.pageSize}`, {
+              rows: page2.rows,
+              total: page2.total,
+              totalExact: Boolean(page2.totalExact),
+              nextCursor: page2.nextCursor ?? leadDeskCursorFromRows(page2.rows),
+            });
+          } catch {
+            // Prefetch is best-effort.
+          }
+        })();
+      }
+    } else {
+      setIsListPending(true);
+      void (async () => {
+        try {
+          const page1Input = buildDeskListInput(filters, startPage, startSize, {
+            skipAttribution: true,
+            skipCount: true,
+          });
+          const page2Input = buildDeskListInput(filters, startPage + 1, startSize, {
+            skipAttribution: true,
+            skipCount: true,
+          });
+
+          const page1Promise = fetchLeadDeskPageClient(page1Input, abort.signal);
+          const page2Promise = fetchLeadDeskPageClient(page2Input, abort.signal);
+
+          const page1 = await page1Promise;
+          if (abort.signal.aborted) return;
+          if (page1.ok) {
+            setLiveLeads(page1.rows);
+            setLivePage(page1.page);
+            setLivePageSize(page1.pageSize);
+            setLiveListTotal(page1.total);
+            setLiveListTotalExact(Boolean(page1.totalExact));
+            setAppliedFilters(filters);
+            pageCacheRef.current.set(`${filterKey}|${page1.page}|${page1.pageSize}`, {
+              rows: page1.rows,
+              total: page1.total,
+              totalExact: Boolean(page1.totalExact),
+              nextCursor: page1.nextCursor ?? leadDeskCursorFromRows(page1.rows),
+            });
+          }
+          if (!abort.signal.aborted) setIsListPending(false);
+
+          const page2 = await page2Promise;
+          if (abort.signal.aborted || !page2.ok) return;
+          pageCacheRef.current.set(`${filterKey}|${page2.page}|${page2.pageSize}`, {
+            rows: page2.rows,
+            total: page2.total,
+            totalExact: Boolean(page2.totalExact),
+            nextCursor: page2.nextCursor ?? leadDeskCursorFromRows(page2.rows),
+          });
+        } catch {
+          if (!abort.signal.aborted) setIsListPending(false);
+        }
+      })();
+    }
+
+    void (async () => {
+      try {
+        const meta = await fetchLeadDeskBootstrapClient(
+          {
+            ...buildDeskListInput(filters, startPage, startSize, {
+              skipAttribution: true,
+              skipCount: false,
+            }),
+            createMode,
+            skipList: true,
+          },
+          abort.signal,
+        );
+        if (abort.signal.aborted || !meta.ok) return;
+        if (meta.totalExact || meta.total > 0) {
+          setLiveListTotal(meta.total);
+          setLiveListTotalExact(Boolean(meta.totalExact));
+          deferred?.publishListTotal({
+            total: meta.total,
+            totalExact: Boolean(meta.totalExact),
+          });
+          for (const [key, cached] of pageCacheRef.current) {
+            if (!key.startsWith(`${filterKey}|`)) continue;
+            pageCacheRef.current.set(key, {
+              ...cached,
+              total: meta.total,
+              totalExact: Boolean(meta.totalExact),
+            });
+          }
+        }
+        if (meta.queueCounts) {
+          queueSync?.publish({
+            counts: meta.queueCounts,
+            unavailable: meta.queueCountsUnavailable,
+          });
+        }
+        if (meta.catalogues) {
+          deferred?.publishCatalogues(meta.catalogues);
+        }
+        shellBootstrapDoneRef.current = true;
+      } catch {
+        // Meta is non-blocking — rows already painted from SSR or page 1.
+      }
+    })();
+
+    return () => abort.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
+  }, []);
+
+  useEffect(() => {
+    setLiveDeskId(deskId || "");
+    setLiveDeskData(deskData);
+    setLiveDeskFailed(deskLoadFailed);
+  }, [deskId, deskData, deskLoadFailed]);
+
+  function syncDeskQuery(nextDeskId: string) {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (nextDeskId) url.searchParams.set("desk", nextDeskId);
+    else url.searchParams.delete("desk");
+    const qs = url.searchParams.toString();
+    router.replace(qs ? `${url.pathname}?${qs}` : url.pathname, { scroll: false });
+  }
+
+  function closeDesk() {
+    deskAbortRef.current?.abort();
+    deskAbortRef.current = null;
+    setLiveDeskId("");
+    setLiveDeskData(null);
+    setLiveDeskLoading(false);
+    setLiveDeskFailed(false);
+    syncDeskQuery("");
+  }
+
   function openDesk(leadId: string) {
-    const base = hrefFor({});
-    const joiner = base.includes("?") ? "&" : "?";
-    router.push(`${base}${joiner}desk=${leadId}`);
+    if (!leadId) return;
+    deskAbortRef.current?.abort();
+    const abort = new AbortController();
+    deskAbortRef.current = abort;
+    setLiveDeskId(leadId);
+    setLiveDeskFailed(false);
+    setLiveDeskLoading(true);
+    // Keep prior payload briefly only when switching desks — clear for a fresh open feel.
+    setLiveDeskData((prev) => (prev?.lead.id === leadId ? prev : null));
+    syncDeskQuery(leadId);
+
+    void (async () => {
+      const result = await fetchLeadDeskDrawerClient(leadId, abort.signal);
+      if (abort.signal.aborted) return;
+      if (!result.ok || !result.data) {
+        setLiveDeskData(null);
+        setLiveDeskFailed(true);
+        setLiveDeskLoading(false);
+        return;
+      }
+      setLiveDeskData(result.data);
+      setLiveDeskFailed(false);
+      setLiveDeskLoading(false);
+    })();
   }
 
   function toggleLead(leadId: string) {
+    const lead = liveLeads.find((row) => row.id === leadId);
     setSelectedLeadIds((prev) => {
       const next = new Set(prev);
       if (next.has(leadId)) next.delete(leadId);
       else next.add(leadId);
       return next;
     });
+    setSelectedLeadMeta((prev) => {
+      const next = new Map(prev);
+      if (next.has(leadId)) next.delete(leadId);
+      else if (lead) {
+        next.set(leadId, { assignedToUserId: lead.assigned_to_user_id });
+      }
+      return next;
+    });
   }
 
-  function toggleSelectAll() {
-    setSelectedLeadIds((prev) =>
-      prev.size === bulkSelectableLeads.length
-        ? new Set()
-        : new Set(bulkSelectableLeads.map((lead) => lead.id)),
-    );
+  /**
+   * Select the first N non-converted leads for the active filters/date range.
+   * Fetches beyond the current page (chunks of 200) so "500" is not capped at page size 50.
+   */
+  async function selectByCount(count: number) {
+    const safe = Math.max(0, Math.floor(count));
+    if (safe <= 0) {
+      setSelectedLeadIds(new Set());
+      setSelectedLeadMeta(new Map());
+      return;
+    }
+
+    const ids: string[] = [];
+    const meta = new Map<string, { assignedToUserId: string | null }>();
+    const chunkSize = 200;
+    let page = 1;
+
+    while (ids.length < safe) {
+      const result = await fetchLeadDeskPageClient(
+        buildDeskListInput(appliedFilters, page, chunkSize, {
+          skipAttribution: true,
+          skipCount: true,
+        }),
+      );
+      if (!result.ok || result.rows.length === 0) break;
+
+      for (const row of result.rows) {
+        if (row.status === "CONVERTED") continue;
+        ids.push(row.id);
+        meta.set(row.id, { assignedToUserId: row.assigned_to_user_id });
+        if (ids.length >= safe) break;
+      }
+
+      if (result.rows.length < chunkSize) break;
+      page += 1;
+      if (page > 200) break;
+    }
+
+    setSelectedLeadIds(new Set(ids.slice(0, safe)));
+    setSelectedLeadMeta(meta);
+  }
+
+  function clearLeadSelection() {
+    setSelectedLeadIds(new Set());
+    setSelectedLeadMeta(new Map());
   }
 
   async function handleBulkDelete() {
@@ -474,89 +1218,17 @@ export function AdmissionsLeadsWorkspace({
     return entries;
   }, [canManageLeadOps]);
 
-  const summaryCards = useMemo(() => {
-    if (!queueCounts) return [];
-    const cards: Array<{
-      key: string;
-      label: string;
-      count: number;
-      hint: string;
-      icon: typeof Inbox;
-      tone: "default" | "brand" | "warning" | "info" | "danger" | "success";
-    }> = [
-      {
-        key: "ALL",
-        label: canManageLeadOps ? "Total Leads" : "My Assigned Leads",
-        count: queueCounts.ALL,
-        hint: canManageLeadOps ? "All enquiries" : "Your portfolio",
-        icon: Inbox,
-        tone: "default" as const,
-      },
-      {
-        key: "MY",
-        label: "My Leads",
-        count: queueCounts.MY,
-        hint: "Assigned to you",
-        icon: UserRound,
-        tone: "brand" as const,
-      },
-    ];
-    if (canManageLeadOps) {
-      cards.push({
-        key: "UNASSIGNED",
-        label: "Unassigned",
-        count: queueCounts.UNASSIGNED,
-        hint: "Needs assignment",
-        icon: Users,
-        tone: "warning" as const,
-      });
-      cards.push({
-        key: "ASSIGNED",
-        label: "Assigned",
-        count: queueCounts.ASSIGNED ?? 0,
-        hint: "Assigned to staff",
-        icon: UserCheck,
-        tone: "info" as const,
-      });
-    }
-    return [
-      ...cards,
-      {
-        key: "NEEDS_FOLLOW_UP",
-        label: "Needs Follow-up",
-        count: queueCounts.NEEDS_FOLLOW_UP,
-        hint: "Due today",
-        icon: Clock3,
-        tone: "info" as const,
-      },
-      {
-        key: "OVERDUE",
-        label: "Overdue",
-        count: queueCounts.OVERDUE,
-        hint: "Follow-up required",
-        icon: AlertTriangle,
-        tone: "danger" as const,
-      },
-      {
-        key: "CONVERTED",
-        label: "Converted",
-        count: queueCounts.CONVERTED,
-        hint: "Applications created",
-        icon: CheckCircle2,
-        tone: "success" as const,
-      },
-    ];
-  }, [canManageLeadOps, queueCounts]);
+  const totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
     if (
-      filters.queue &&
-      filters.queue !== "ALL" &&
-      filters.queue !== "MY" &&
-      filters.queue !== "UNASSIGNED" &&
-      filters.queue !== "ASSIGNED" &&
-      filters.queue !== "HISTORY"
+      appliedFilters.queue &&
+      appliedFilters.queue !== "ALL" &&
+      appliedFilters.queue !== "MY" &&
+      appliedFilters.queue !== "UNASSIGNED" &&
+      appliedFilters.queue !== "ASSIGNED" &&
+      appliedFilters.queue !== "HISTORY"
     ) {
       const queueLabels: Record<string, string> = {
         NEEDS_FOLLOW_UP: "Needs Follow-up",
@@ -566,103 +1238,96 @@ export function AdmissionsLeadsWorkspace({
       };
       chips.push({
         key: "queue",
-        label: queueLabels[filters.queue] ?? filters.queue,
+        label: queueLabels[appliedFilters.queue] ?? appliedFilters.queue,
         clear: { queue: "ALL" },
       });
     }
-    if (filters.status && filters.status !== "ALL") {
-      const statusParts = filters.status.split(",").map((value) => value.trim()).filter(Boolean);
+    if (appliedFilters.status && appliedFilters.status !== "ALL") {
+      const statusParts = appliedFilters.status.split(",").map((value) => value.trim()).filter(Boolean);
       chips.push({
         key: "status",
         label:
           statusParts.length > 1
             ? `Status: ${statusParts.length} selected`
-            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
+            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[appliedFilters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? appliedFilters.status}`,
         clear: { status: "ALL" },
       });
     }
-    if (filters.source && filters.source !== "ALL") {
+    if (appliedFilters.source && appliedFilters.source !== "ALL") {
       chips.push({
         key: "source",
-        label: `Source: ${admissionLeadSourceLabel(filters.source)}`,
+        label: `Source: ${admissionLeadSourceLabel(appliedFilters.source)}`,
         clear: { source: "ALL" },
       });
     }
-    if (filters.closingSource && filters.closingSource !== "ALL") {
+    if (appliedFilters.closingSource && appliedFilters.closingSource !== "ALL") {
       chips.push({
         key: "closingSource",
-        label: `Closing: ${admissionLeadSourceLabel(filters.closingSource)}`,
+        label: `Closing: ${admissionLeadSourceLabel(appliedFilters.closingSource)}`,
         clear: { closingSource: "ALL" },
       });
     }
-    if (filters.journey && filters.journey !== "ALL") {
+    if (appliedFilters.journey && appliedFilters.journey !== "ALL") {
       chips.push({
         key: "journey",
-        label: `Journey: ${filters.journey === "HAS_APPLICATION" ? "Application" : "Not Applied"}`,
+        label: `Journey: ${appliedFilters.journey === "HAS_APPLICATION" ? "Application" : "Not Applied"}`,
         clear: { journey: "ALL" },
       });
     }
-    if (filters.createdPreset && filters.createdPreset !== "ALL") {
-      chips.push({
-        key: "createdPreset",
-        label: `Created: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.createdPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.createdPreset}`,
-        clear: { createdPreset: "ALL", createdFrom: "", createdTo: "" },
-      });
-    }
-    if (filters.activityPreset && filters.activityPreset !== "ALL") {
+    if (appliedFilters.activityPreset && appliedFilters.activityPreset !== "ALL") {
       chips.push({
         key: "activityPreset",
-        label: `Last activity: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.activityPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.activityPreset}`,
+        label: `Last activity: ${ADMISSION_DATE_RANGE_PRESET_LABELS[appliedFilters.activityPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? appliedFilters.activityPreset}`,
         clear: { activityPreset: "ALL", activityFrom: "", activityTo: "" },
       });
     }
-    if (filters.followUpPreset && filters.followUpPreset !== "ALL") {
+    if (appliedFilters.followUpPreset && appliedFilters.followUpPreset !== "ALL") {
       chips.push({
         key: "followUpPreset",
-        label: `Next follow-up: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.followUpPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.followUpPreset}`,
+        label: `Next follow-up: ${ADMISSION_DATE_RANGE_PRESET_LABELS[appliedFilters.followUpPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? appliedFilters.followUpPreset}`,
         clear: { followUpPreset: "ALL", followUpFrom: "", followUpTo: "" },
       });
     }
-    if (filters.campaign) {
+    if (appliedFilters.campaign) {
       chips.push({
         key: "campaign",
-        label: `Campaign: ${filters.campaign}`,
+        label: `Campaign: ${appliedFilters.campaign}`,
         clear: { campaign: "" },
       });
     }
-    if (filters.programmeId) {
-      const programme = programmes.find((p) => p.id === filters.programmeId);
+    if (appliedFilters.programmeId) {
+      const programme = programmes.find((p) => p.id === appliedFilters.programmeId);
       chips.push({
         key: "programmeId",
         label: `Programme: ${programme?.code ?? "Selected"}`,
         clear: { programmeId: "" },
       });
     }
-    if (canManageLeadOps && filters.createdByUserId) {
-      const staff = staffOptions.find((s) => s.id === filters.createdByUserId);
+    if (canManageLeadOps && appliedFilters.createdByUserId) {
+      const staff = staffOptions.find((s) => s.id === appliedFilters.createdByUserId);
       chips.push({
         key: "createdByUserId",
         label: `Added by: ${staff?.full_name ?? "Selected"}`,
         clear: { createdByUserId: "" },
       });
     }
-    if (canManageLeadOps && filters.assignedToUserId) {
-      const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
+    if (canManageLeadOps && appliedFilters.assignedToUserId) {
+      const staff = staffOptions.find((s) => s.id === appliedFilters.assignedToUserId);
       chips.push({
         key: "assignedToUserId",
         label: `Assigned: ${staff?.full_name ?? "Selected"}`,
         clear: { assignedToUserId: "" },
       });
     }
-    if (filters.vendor && filters.vendor !== "ALL") {
+    if (appliedFilters.vendor && appliedFilters.vendor !== "ALL") {
       chips.push({
         key: "vendor",
-        label: `Vendor: ${admissionLeadSourceLabel(filters.vendor)}`,
+        label: `Vendor: ${admissionLeadSourceLabel(appliedFilters.vendor)}`,
         clear: { vendor: "ALL" },
       });
     }
-    if (filters.creationMethod && filters.creationMethod !== "ALL") {
-      const methodParts = filters.creationMethod
+    if (appliedFilters.creationMethod && appliedFilters.creationMethod !== "ALL") {
+      const methodParts = appliedFilters.creationMethod
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean);
@@ -671,52 +1336,26 @@ export function AdmissionsLeadsWorkspace({
         label:
           methodParts.length > 1
             ? `Method: ${methodParts.length} selected`
-            : `Method: ${LEAD_CREATION_METHOD_LABELS[filters.creationMethod as LeadCreationMethodCode] ?? filters.creationMethod}`,
+            : `Method: ${LEAD_CREATION_METHOD_LABELS[appliedFilters.creationMethod as LeadCreationMethodCode] ?? appliedFilters.creationMethod}`,
         clear: { creationMethod: "ALL" },
       });
     }
-    if (filters.importPreset && filters.importPreset !== "ALL") {
+    if (appliedFilters.importPreset && appliedFilters.importPreset !== "ALL") {
       chips.push({
         key: "importPreset",
-        label: `Import: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.importPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.importPreset}`,
+        label: `Import: ${ADMISSION_DATE_RANGE_PRESET_LABELS[appliedFilters.importPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? appliedFilters.importPreset}`,
         clear: { importPreset: "ALL", importFrom: "", importTo: "" },
       });
     }
-    if (filters.followUpDue && filters.followUpDue !== "ALL") {
+    if (appliedFilters.followUpDue && appliedFilters.followUpDue !== "ALL") {
       chips.push({
         key: "followUpDue",
-        label: `Follow-up: ${filters.followUpDue}`,
+        label: `Follow-up: ${appliedFilters.followUpDue}`,
         clear: { followUpDue: "ALL" },
       });
     }
     return chips;
-  }, [canManageLeadOps, filters, programmes, staffOptions]);
-
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
-  const leadSourceFilterOptions = useMemo(
-    () =>
-      (activeSources.length > 0
-        ? activeSources.map((source) => ({
-            code: source.code,
-            name: source.name,
-          }))
-        : ADMISSION_LEAD_SOURCES.map((code) => ({
-            code,
-            name: ADMISSION_LEAD_SOURCE_LABELS[code],
-          }))
-      ).map((row) => ({ value: row.code, label: row.name })),
-    [activeSources],
-  );
-
-  const toneBorder: Record<string, string> = {
-    default: "border-l-[var(--issm-navy)]",
-    brand: "border-l-[var(--issm-brand)]",
-    success: "border-l-[var(--issm-green)]",
-    warning: "border-l-[var(--issm-amber)]",
-    danger: "border-l-[var(--issm-danger)]",
-    info: "border-l-[var(--issm-blue)]",
-  };
+  }, [appliedFilters, canManageLeadOps, programmes, staffOptions]);
 
   function closeCreateModal() {
     setCreateOpen(false);
@@ -742,51 +1381,52 @@ export function AdmissionsLeadsWorkspace({
 
   return (
     <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      {/* Streamed exact total + catalogues (Suspense) — null publishers until ready. */}
+      {deferredSlot}
       {/* Lead Command Desk — retained synonym for tests/docs; visible title is Lead Desk */}
       <span className="sr-only">Lead Command Desk</span>
+      <LeadDeskSubnav
+        canManageLeadOps={canManageLeadOps}
+        canManageLeads={canManageLeads}
+        onAddLead={() => {
+          // Local state only — avoid router.replace(?create=1) racing Escape / filter clicks.
+          setCreateOpen(true);
+        }}
+      />
       <AdmissionsPageHeader
         title="Lead Desk"
-        leading={<AdmissionsBackButton />}
+        className="relative mb-3 border-b-0 pb-0 [&_h1]:w-full [&_h1]:text-center [&_h1]:text-[18px] [&_h1]:font-bold [&_h1]:leading-snug [&_h1]:text-[#111827] sm:[&_h1]:text-[19px] [&>div:first-child]:w-full [&>div:last-child]:static [&>div:last-child]:mt-2 [&>div:last-child]:flex [&>div:last-child]:justify-end sm:[&>div:last-child]:absolute sm:[&>div:last-child]:right-0 sm:[&>div:last-child]:top-0 sm:[&>div:last-child]:mt-0"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {canManageLeadOps ? (
-              <>
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/leads/inactive">Inactive leads</Link>
-                </Button>
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/imports">Import Leads</Link>
-                </Button>
-              </>
-            ) : null}
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/work">My Work</Link>
-            </Button>
-            {canManageLeads ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  // Local state only — avoid router.replace(?create=1) racing Escape / filter clicks.
-                  setCreateOpen(true);
-                }}
-              >
-                Add Lead
-              </Button>
-            ) : null}
-          </div>
-        }
-        meta={
-          <Link
-            href="/admissions/calls"
-            className="text-[11px] font-semibold text-[var(--issm-brand-dark)] no-underline hover:underline"
-          >
-            Calls / Activities
-          </Link>
+          <AdmissionsBackButton
+            label="Back To previous page"
+            compactOnMobile={false}
+            className="border-0 bg-transparent px-2 font-medium text-[var(--issm-ink)] shadow-none hover:border-transparent hover:bg-transparent hover:opacity-80 [&_svg]:text-[#c93656]"
+          />
         }
       />
 
-      {deskId && deskLoadFailed ? (
+      <LeadDeskDateRangeBar
+        timeZone={timeZone}
+        busy={isBusy}
+        queueOptions={quickQueues}
+        value={{
+          preset: (appliedFilters.createdPreset || "LAST_30_DAYS") as AdmissionDateRangePreset,
+          from: appliedFilters.createdFrom || "",
+          to: appliedFilters.createdTo || "",
+          queue: appliedFilters.queue || "ALL",
+        }}
+        onGo={applyDeskGo}
+        filtersSlot={
+          <AdmissionsFilterTrigger
+            count={activeFilterChips.length}
+            open={filtersOpen}
+            onClick={() => setFiltersOpen(true)}
+            className="h-10 rounded-[2px]"
+          />
+        }
+      />
+
+      {liveDeskId && liveDeskFailed ? (
         <AdmissionsErrorState
           title="Lead workspace could not be opened"
           description="The selected lead desk failed to load. Retry, or open the full lead page."
@@ -797,24 +1437,110 @@ export function AdmissionsLeadsWorkspace({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  openDesk(deskId);
-                  router.refresh();
-                }}
+                onClick={() => openDesk(liveDeskId)}
               >
                 Retry desk
               </Button>
               <Button asChild size="sm" variant="outline">
-                <Link href={`/admissions/leads/${deskId}`}>Open full lead</Link>
+                <Link href={`/admissions/leads/${liveDeskId}`}>Open full lead</Link>
               </Button>
-              <Button asChild size="sm" variant="ghost">
-                <Link href={hrefFor({})}>Dismiss</Link>
+              <Button type="button" size="sm" variant="ghost" onClick={closeDesk}>
+                Dismiss
               </Button>
             </>
           }
         />
       ) : null}
-      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} timeZone={timeZone} />
+      <AdmissionsLeadWorkspaceDrawer
+        data={liveDeskData}
+        loading={liveDeskLoading}
+        onClose={closeDesk}
+        timeZone={timeZone}
+      />
+
+      <AdmissionsLeadsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        applied={leadDeskDraftFromFilters({
+          status: appliedFilters.status,
+          source: appliedFilters.source,
+          closingSource: appliedFilters.closingSource,
+          assignedToUserId: appliedFilters.assignedToUserId,
+          programmeId: appliedFilters.programmeId,
+          followUpDue: appliedFilters.followUpDue,
+          journey: appliedFilters.journey,
+          campaign: appliedFilters.campaign,
+          createdPreset: appliedFilters.createdPreset,
+          createdFrom: appliedFilters.createdFrom,
+          createdTo: appliedFilters.createdTo,
+          activityPreset: appliedFilters.activityPreset,
+          activityFrom: appliedFilters.activityFrom,
+          activityTo: appliedFilters.activityTo,
+          followUpPreset: appliedFilters.followUpPreset,
+          followUpFrom: appliedFilters.followUpFrom,
+          followUpTo: appliedFilters.followUpTo,
+          createdByUserId: appliedFilters.createdByUserId,
+          vendor: appliedFilters.vendor,
+          creationMethod: appliedFilters.creationMethod,
+          importPreset: appliedFilters.importPreset,
+          importFrom: appliedFilters.importFrom,
+          importTo: appliedFilters.importTo,
+        })}
+        activeSources={activeSources}
+        staffOptions={canManageLeadOps ? staffOptions : []}
+        programmes={programmes}
+        showStaffAssignmentFilter={canManageLeadOps}
+        onReset={() => {
+          setFiltersOpen(false);
+          setSelectedLeadIds(new Set());
+          void loadDeskPage(
+            {
+              ...appliedFilters,
+              search: "",
+              status: "ALL",
+              source: "ALL",
+              closingSource: "ALL",
+              assignedToUserId: "",
+              programmeId: "",
+              followUpDue: "ALL",
+              journey: "ALL",
+              campaign: "",
+              createdPreset: "LAST_30_DAYS",
+              createdFrom: "",
+              createdTo: "",
+              activityPreset: "ALL",
+              activityFrom: "",
+              activityTo: "",
+              followUpPreset: "ALL",
+              followUpFrom: "",
+              followUpTo: "",
+              createdByUserId: "",
+              vendor: "ALL",
+              creationMethod: "ALL",
+              importPreset: "ALL",
+              importFrom: "",
+              importTo: "",
+              queue: appliedFilters.queue === "HISTORY" ? "ALL" : appliedFilters.queue,
+            },
+            1,
+            livePageSize,
+            { clearCache: true, showPending: true },
+          );
+        }}
+        onApply={(draft: LeadDeskFilterDraft) => {
+          setFiltersOpen(false);
+          setSelectedLeadIds(new Set());
+          void loadDeskPage(
+            {
+              ...appliedFilters,
+              ...draft,
+            },
+            1,
+            livePageSize,
+            { clearCache: true, showPending: true },
+          );
+        }}
+      />
 
       {!configured ? (
         <AdmissionsErrorState
@@ -845,163 +1571,8 @@ export function AdmissionsLeadsWorkspace({
         />
       ) : null}
 
-      {queueSummarySlot ??
-        (summaryCards.length > 0 ? (
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-            {summaryCards.map((card) => {
-              const Icon = card.icon;
-              const active = filters.queue === card.key;
-              return (
-                <Link
-                  key={card.key}
-                  href={hrefFor({ queue: card.key, page: 1 })}
-                  className={
-                    active
-                      ? `block rounded-lg border border-[var(--issm-brand)]/40 border-l-4 bg-[var(--issm-brand-soft)] px-3 py-3 no-underline ${toneBorder[card.tone]}`
-                      : `block rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 no-underline transition hover:border-[var(--issm-brand)]/35 ${toneBorder[card.tone]}`
-                  }
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                      {card.label}
-                    </p>
-                    <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
-                  </div>
-                  <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
-                    {queueCountsUnavailable ? "—" : card.count}
-                  </p>
-                  <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-                    {queueCountsUnavailable ? "Counts unavailable — retry" : card.hint}
-                  </p>
-                </Link>
-              );
-            })}
-          </div>
-        ) : null)}
-
-      <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            navPush(hrefFor({ search: searchDraft.trim(), page: 1 }));
-          }}
-        >
-          <AdmissionsFilterSearch
-            id="search"
-            value={searchDraft}
-            onChange={setSearchDraft}
-            onClear={() => {
-              setSearchDraft("");
-              navPush(hrefFor({ search: "", page: 1 }));
-            }}
-            placeholder="Search name, mobile, lead ID…"
-            aria-label="Search leads"
-            className="min-w-0 flex-1"
-          />
-          <Button type="submit" size="sm" className="hidden shrink-0 sm:inline-flex">
-            Search
-          </Button>
-          <AdmissionsFilterTrigger
-            count={activeFilterChips.length}
-            open={filtersOpen}
-            onClick={() => setFiltersOpen(true)}
-          />
-        </form>
-
-        <div
-          className="inline-flex w-full min-w-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-0.5"
-          role="tablist"
-          aria-label="Quick lead filters"
-        >
-          {quickQueues.map((queue) => {
-            const active = (filters.queue || "ALL") === queue.key;
-            return (
-              <Link
-                key={queue.key}
-                role="tab"
-                aria-selected={active}
-                href={hrefFor({ queue: queue.key, page: 1 })}
-                className={cn(
-                  "min-h-9 flex-1 rounded-md px-2 text-center text-xs font-semibold no-underline transition sm:px-3",
-                  active
-                    ? "bg-[var(--issm-navy)] text-white shadow-sm"
-                    : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
-                )}
-              >
-                <span className="inline-flex h-9 items-center justify-center">{queue.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-
-        {activeFilterChips.length > 0 ? (
-          <AdmissionsFilterChips
-            countLabel={`Filters (${activeFilterChips.length})`}
-            chips={activeFilterChips.map((chip) => ({
-              id: chip.key,
-              label: chip.label,
-              onRemove: () => navPush(hrefFor({ ...chip.clear, page: 1 })),
-            }))}
-            resetLabel="Clear all"
-            onReset={() => {
-              // Hard-clear query filters; soft push can stall behind leads RSC remount.
-              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-              window.location.assign(BASE);
-            }}
-          />
-        ) : null}
-      </div>
-
-      <AdmissionsLeadsFilterPanel
-        open={filtersOpen}
-        onClose={() => setFiltersOpen(false)}
-        applied={leadDeskDraftFromFilters({
-          status: filters.status,
-          source: filters.source,
-          closingSource: filters.closingSource,
-          assignedToUserId: filters.assignedToUserId,
-          programmeId: filters.programmeId,
-          followUpDue: filters.followUpDue,
-          journey: filters.journey,
-          campaign: filters.campaign,
-          createdPreset: filters.createdPreset,
-          createdFrom: filters.createdFrom,
-          createdTo: filters.createdTo,
-          activityPreset: filters.activityPreset,
-          activityFrom: filters.activityFrom,
-          activityTo: filters.activityTo,
-          followUpPreset: filters.followUpPreset,
-          followUpFrom: filters.followUpFrom,
-          followUpTo: filters.followUpTo,
-          createdByUserId: filters.createdByUserId,
-          vendor: filters.vendor,
-          creationMethod: filters.creationMethod,
-          importPreset: filters.importPreset,
-          importFrom: filters.importFrom,
-          importTo: filters.importTo,
-        })}
-        activeSources={activeSources}
-        staffOptions={canManageLeadOps ? staffOptions : []}
-        programmes={programmes}
-        showStaffAssignmentFilter={canManageLeadOps}
-        onReset={() => {
-          setFiltersOpen(false);
-          navPush(BASE);
-        }}
-        onApply={(draft: LeadDeskFilterDraft) => {
-          setFiltersOpen(false);
-          navPush(
-            hrefFor({
-              ...draft,
-              page: 1,
-            }),
-          );
-        }}
-      />
-
       {canSelectLeads && selectedLeadIds.size > 0 ? (
-        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
           <div>
             <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
               {selectedLeadIds.size} lead{selectedLeadIds.size === 1 ? "" : "s"} selected
@@ -1015,10 +1586,20 @@ export function AdmissionsLeadsWorkspace({
           <div className="flex flex-wrap gap-2">
             {canAssignLeads ? (
               (() => {
-                const selected = leads.filter((lead) => selectedLeadIds.has(lead.id));
-                const unassignedSelected = selected.filter((lead) => !lead.assigned_to_user_id);
-                const assignedSelected = selected.filter((lead) => Boolean(lead.assigned_to_user_id));
-                const isMixed = unassignedSelected.length > 0 && assignedSelected.length > 0;
+                const selectedIds = Array.from(selectedLeadIds);
+                const unassignedIds = selectedIds.filter((id) => {
+                  const meta = selectedLeadMeta.get(id);
+                  if (meta) return !meta.assignedToUserId;
+                  const row = liveLeads.find((lead) => lead.id === id);
+                  return row ? !row.assigned_to_user_id : true;
+                });
+                const assignedIds = selectedIds.filter((id) => {
+                  const meta = selectedLeadMeta.get(id);
+                  if (meta) return Boolean(meta.assignedToUserId);
+                  const row = liveLeads.find((lead) => lead.id === id);
+                  return row ? Boolean(row.assigned_to_user_id) : false;
+                });
+                const isMixed = unassignedIds.length > 0 && assignedIds.length > 0;
 
                 if (isMixed) {
                   return (
@@ -1029,14 +1610,14 @@ export function AdmissionsLeadsWorkspace({
                         onClick={() => {
                           setAssignTarget({
                             mode: "bulk",
-                            leadIds: unassignedSelected.map((l) => l.id),
-                            unassignedCount: unassignedSelected.length,
+                            leadIds: unassignedIds,
+                            unassignedCount: unassignedIds.length,
                             assignedCount: 0,
                             operationType: "assign",
                           });
                         }}
                       >
-                        Assign {unassignedSelected.length} Unassigned
+                        Assign {unassignedIds.length} Unassigned
                       </Button>
                       <Button
                         type="button"
@@ -1045,20 +1626,20 @@ export function AdmissionsLeadsWorkspace({
                         onClick={() => {
                           setAssignTarget({
                             mode: "bulk",
-                            leadIds: assignedSelected.map((l) => l.id),
+                            leadIds: assignedIds,
                             unassignedCount: 0,
-                            assignedCount: assignedSelected.length,
+                            assignedCount: assignedIds.length,
                             operationType: "reassign",
                           });
                         }}
                       >
-                        Reassign {assignedSelected.length} Assigned
+                        Reassign {assignedIds.length} Assigned
                       </Button>
                     </div>
                   );
                 }
 
-                if (assignedSelected.length > 0) {
+                if (assignedIds.length > 0) {
                   return (
                     <Button
                       type="button"
@@ -1066,9 +1647,9 @@ export function AdmissionsLeadsWorkspace({
                       onClick={() => {
                         setAssignTarget({
                           mode: "bulk",
-                          leadIds: assignedSelected.map((l) => l.id),
+                          leadIds: assignedIds,
                           unassignedCount: 0,
-                          assignedCount: assignedSelected.length,
+                          assignedCount: assignedIds.length,
                           operationType: "reassign",
                         });
                       }}
@@ -1085,8 +1666,8 @@ export function AdmissionsLeadsWorkspace({
                     onClick={() => {
                       setAssignTarget({
                         mode: "bulk",
-                        leadIds: unassignedSelected.map((l) => l.id),
-                        unassignedCount: unassignedSelected.length,
+                        leadIds: unassignedIds,
+                        unassignedCount: unassignedIds.length,
                         assignedCount: 0,
                         operationType: "assign",
                       });
@@ -1114,7 +1695,7 @@ export function AdmissionsLeadsWorkspace({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setSelectedLeadIds(new Set())}
+              onClick={clearLeadSelection}
             >
               Clear Selection
             </Button>
@@ -1122,7 +1703,7 @@ export function AdmissionsLeadsWorkspace({
         </div>
       ) : null}
 
-      {filters.queue === "HISTORY" ? (
+      {appliedFilters.queue === "HISTORY" ? (
         <AdmissionsSectionCard
           title="Assignment History"
           actions={
@@ -1223,22 +1804,57 @@ export function AdmissionsLeadsWorkspace({
       ) : (
         <AdmissionsSectionCard
           title="Leads"
-          className={cn("transition-opacity duration-150", isNavPending && "opacity-60")}
+          className={cn("transition-opacity duration-150", isBusy && "opacity-60")}
         >
-        {/* Failed loads must never paint as a successful zero-record empty state. */}
-        {loadError ? null : leads.length === 0 ? (
+        <div className="mb-3 flex justify-start" data-testid="lead-desk-queue-badges">
+          {queueSummarySlot ?? (
+            <LeadQueueSummaryCards
+              queueCounts={
+                effectiveQueueCounts ?? {
+                  ALL: 0,
+                  MY: 0,
+                  UNASSIGNED: 0,
+                  ASSIGNED: 0,
+                  NEEDS_FOLLOW_UP: 0,
+                  OVERDUE: 0,
+                  QUALIFIED: 0,
+                  CONVERTED: 0,
+                }
+              }
+              queueCountsUnavailable={effectiveQueueUnavailable}
+              activeQueue={appliedFilters.queue}
+              searchParams={{
+                ...(appliedFilters.search ? { q: appliedFilters.search } : {}),
+                ...(appliedFilters.status && appliedFilters.status !== "ALL"
+                  ? { status: appliedFilters.status }
+                  : {}),
+                ...(appliedFilters.source && appliedFilters.source !== "ALL"
+                  ? { source: appliedFilters.source }
+                  : {}),
+                createdPreset: appliedFilters.createdPreset || "LAST_30_DAYS",
+                ...(appliedFilters.createdFrom
+                  ? { createdFrom: appliedFilters.createdFrom }
+                  : {}),
+                ...(appliedFilters.createdTo ? { createdTo: appliedFilters.createdTo } : {}),
+              }}
+            />
+          )}
+        </div>
+        {/* Failed loads must never paint as a successful zero-record empty state.
+            Keep the DataTable mounted when search/filters yield zero so toolbar
+            search, page size, and pagination stay available. */}
+        {loadError ? null : isBusy && liveLeads.length === 0 ? (
+          <AdmissionsLoadingState
+            label="Loading leads…"
+            className="min-h-[22rem]"
+          />
+        ) : liveLeads.length === 0 && !hasActiveLeadFilters ? (
           <AdmissionsEmptyState
-            title={
-              hasActiveLeadFilters
-                ? "No leads match these filters"
-                : "No leads yet"
-            }
+            title="No leads yet"
             description={
-              hasActiveLeadFilters
-                ? "Adjust filters or create a new lead to get started."
-                : canManageLeads
-                  ? "New website and staff-created leads will appear here."
-                  : "Leads assigned to you will appear here."
+              canManageLeads
+                ? "New website and staff-created leads will appear here."
+                : "Leads assigned to you will appear here."
             }
             action={
               canManageLeads ? (
@@ -1250,284 +1866,92 @@ export function AdmissionsLeadsWorkspace({
           />
         ) : (
           <>
-            {/* Desktop table — keep tablet/phone on premium cards to avoid page-level overflow */}
             <div className="hidden min-[1025px]:block">
-              <AdmissionsDataTable stickyHeader>
-                <thead>
-                  <tr>
-                    {canSelectLeads ? (
-                      <th>
-                        <input
-                          type="checkbox"
-                          aria-label="Select all leads"
-                          checked={
-                            bulkSelectableLeads.length > 0 &&
-                            selectedLeadIds.size === bulkSelectableLeads.length
-                          }
-                          onChange={toggleSelectAll}
-                        />
-                      </th>
-                    ) : null}
-                    <th>Lead</th>
-                    <th>Contact</th>
-                    <th className="hidden lg:table-cell">Programme</th>
-                    <th className="hidden lg:table-cell">
-                      <TableHeaderFilter
-                        label="Source / Vendor"
-                        value={filters.source}
-                        options={leadSourceFilterOptions}
-                        onChange={(value) => {
-                          navPush(hrefFor({ source: value, page: 1 }));
-                        }}
-                      />
-                    </th>
-                    <th className="hidden xl:table-cell">Added by</th>
-                    <th>Assigned</th>
-                    <th>
-                      <TableHeaderFilter
-                        label="Status"
-                        value={filters.status}
-                        options={ADMISSION_LEAD_STATUSES.map((status) => ({
-                          value: status,
-                          label: ADMISSION_LEAD_STATUS_LABELS[status],
-                        }))}
-                        onChange={(value) => {
-                          navPush(hrefFor({ status: value, page: 1 }));
-                        }}
-                      />
-                    </th>
-                    <th className="hidden md:table-cell">Journey</th>
-                    <th>Next Follow-up</th>
-                    <th className="hidden xl:table-cell">Updated</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leads.map((lead) => {
-                    const deskOpen = deskId === lead.id;
-                    const fu = followUpLabel(lead.next_follow_up_at, timeZone);
-                    const name = admissionLeadDisplayName(lead);
-                    const journey = leadListJourney(lead);
-                    const sourceView = formatLeadListSource(
-                      lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
-                      sourceExtrasByLeadId[lead.id],
-                    );
-                    const addedBy = lead.added_by_label ?? "—";
-                    return (
-                      <tr key={lead.id} data-selected={deskOpen ? "true" : undefined}>
-                        {canSelectLeads ? (
-                          <td>
-                            {lead.status !== "CONVERTED" ? (
-                              <input
-                                type="checkbox"
-                                aria-label={`Select lead ${lead.lead_number}`}
-                                checked={selectedLeadIds.has(lead.id)}
-                                onChange={() => toggleLead(lead.id)}
-                              />
-                            ) : null}
-                          </td>
-                        ) : null}
-                        <td>
-                          <button type="button" className="flex items-start gap-2 text-left" onClick={() => openDesk(lead.id)}>
-                            <span
-                              className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--issm-navy)] text-[10px] font-bold text-white"
-                              aria-hidden
-                            >
-                              {initials(name)}
-                            </span>
-                            <span>
-                              <span className="block max-w-[12rem] truncate font-semibold text-[var(--issm-ink)]">
-                                {name}
-                              </span>
-                              <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
-                                {lead.lead_number}
-                              </span>
-                              <span className="mt-0.5 block max-w-[12rem] truncate text-[10px] text-[var(--issm-muted)] xl:hidden">
-                                Added: {addedBy}
-                              </span>
-                            </span>
-                          </button>
-                        </td>
-                        <td>
-                          <div className="space-y-0.5">
-                            <span className="block text-[11px] text-[var(--issm-ink)]">{lead.mobile}</span>
-                            {lead.email?.trim() ? (
-                              <span className="block max-w-[10rem] truncate text-[10px] text-[var(--issm-muted)]">
-                                {lead.email}
-                              </span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
-                          {lead.programme_code ?? "—"}
-                        </td>
-                        <td className="hidden max-w-[9rem] text-[11px] lg:table-cell" title={sourceView.title}>
-                          <span className="inline-flex max-w-full flex-col gap-0.5">
-                            <span className="inline-flex max-w-full items-center gap-1">
-                              <span className="truncate rounded bg-[var(--issm-bg)] px-1.5 py-0.5 font-medium text-[var(--issm-ink)]">
-                                {sourceView.primary}
-                              </span>
-                              {sourceView.badge ? (
-                                <span className="shrink-0 rounded bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--issm-muted)]">
-                                  {sourceView.badge}
-                                </span>
-                              ) : null}
-                            </span>
-                            {lead.creation_method_label ? (
-                              <span className="truncate text-[10px] text-[var(--issm-muted)]">
-                                {lead.creation_method_label}
-                              </span>
-                            ) : null}
-                          </span>
-                        </td>
-                        <td className="hidden max-w-[8rem] truncate text-[11px] xl:table-cell" title={addedBy}>
-                          {addedBy}
-                        </td>
-                        <td>
-                          {canAssignLeads && lead.status !== "CONVERTED" ? (
-                            <button
-                              type="button"
-                              className="flex max-w-[9rem] items-center gap-1.5 text-left"
-                              onClick={() =>
-                                setAssignTarget({
-                                  mode: "single",
-                                  leadId: lead.id,
-                                  leadLabel: `${name} · ${lead.lead_number}`,
-                                  currentOwnerId: lead.assigned_to_user_id,
-                                  currentOwnerName: lead.assigned_to_name,
-                                })
-                              }
-                              title={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
-                            >
-                              {lead.assigned_to_name ? (
-                                <>
-                                  <span
-                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--issm-bg)] text-[9px] font-bold text-[var(--issm-ink)]"
-                                    aria-hidden
-                                  >
-                                    {initials(lead.assigned_to_name)}
-                                  </span>
-                                  <span className="truncate text-[11px] font-semibold text-[var(--issm-ink)]">
-                                    {lead.assigned_to_name}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--issm-amber)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--issm-amber)]">
-                                  Unassigned
-                                </span>
-                              )}
-                            </button>
-                          ) : lead.assigned_to_name ? (
-                            <span className="text-[11px]">{lead.assigned_to_name}</span>
-                          ) : (
-                            <span className="text-[11px] font-semibold text-[var(--issm-amber)]">
-                              Unassigned
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <AdmissionsStatusBadge
-                            domain="lead"
-                            value={lead.status}
-                            tone={toneForLeadStatus(lead.status)}
-                          />
-                        </td>
-                        <td className="hidden md:table-cell">
-                          {journey.href ? (
-                            <Link
-                              href={journey.href}
-                              className="text-[11px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
-                              title="Open linked application"
-                            >
-                              {journey.label}
-                            </Link>
-                          ) : (
-                            <span className="text-[11px] text-[var(--issm-muted)]">{journey.label}</span>
-                          )}
-                        </td>
-                        <td>
-                          <span
-                            className={
-                              fu.tone === "danger"
-                                ? "text-[11px] font-semibold text-[var(--issm-danger)]"
-                                : fu.tone === "warning"
-                                  ? "text-[11px] font-semibold text-[var(--issm-amber)]"
-                                  : "text-[11px] text-[var(--issm-ink)]"
-                            }
-                          >
-                            {fu.label}
-                          </span>
-                        </td>
-                        <td className="hidden whitespace-nowrap text-[11px] xl:table-cell">
-                          {formatDateTime(lead.updated_at, timeZone)}
-                        </td>
-                        <td>
-                          <div className="flex flex-nowrap items-center gap-0.5">
-                            <LeadListActionIcon
-                              title="Open Lead Desk"
-                              className={deskOpen ? "bg-[var(--issm-navy)]/10 text-[var(--issm-navy)]" : undefined}
-                              onClick={() => openDesk(lead.id)}
-                            >
-                              <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
-                            </LeadListActionIcon>
-                            <LeadListContactActions
-                              institutionId={institutionId}
-                              leadId={lead.id}
-                              mobile={lead.mobile}
-                              email={lead.email}
-                              onWhatsAppCompose={() => {
-                                setComposeLead(lead);
-                                setComposeChannel("whatsapp");
-                              }}
-                              onEmailCompose={
-                                canSendStudentRecordEmail
-                                  ? () => {
-                                      setComposeLead(lead);
-                                      setComposeChannel("email");
-                                      setEmailComposerKey((value) => value + 1);
-                                    }
-                                  : undefined
-                              }
-                            />
-                            {canAssignLeads && lead.status !== "CONVERTED" ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="shrink-0 px-2"
-                                onClick={() =>
-                                  setAssignTarget({
-                                    mode: "single",
-                                    leadId: lead.id,
-                                    leadLabel: `${name} · ${lead.lead_number}`,
-                                    currentOwnerId: lead.assigned_to_user_id,
-                                    currentOwnerName: lead.assigned_to_name,
-                                  })
-                                }
-                              >
-                                {lead.assigned_to_user_id ? "Reassign" : "Assign"}
-                              </Button>
-                            ) : null}
-                            <LeadRowMoreMenu
-                              leadId={lead.id}
-                              leadLabel={`${name} · ${lead.lead_number}`}
-                              institutionId={institutionId}
-                              status={lead.status}
-                              canManageLeads={canManageLeads}
-                              convertedApplicationId={lead.converted_application_id}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </AdmissionsDataTable>
+              <LeadDeskDataTable
+                leads={liveLeads}
+                total={deskListTotal}
+                page={livePage}
+                pageSize={livePageSize}
+                search={appliedFilters.search}
+                sortParam={appliedFilters.sort}
+                pending={isBusy && liveLeads.length > 0}
+                deskId={liveDeskId}
+                timeZone={timeZone}
+                canSelectLeads={canSelectLeads}
+                canAssignLeads={canAssignLeads}
+                canManageLeads={canManageLeads}
+                canSendStudentRecordEmail={canSendStudentRecordEmail}
+                institutionId={institutionId}
+                selectedLeadIds={selectedLeadIds}
+                sourceExtrasByLeadId={sourceExtrasByLeadId}
+                onToggleLead={toggleLead}
+                onSelectByCount={selectByCount}
+                onClearSelection={clearLeadSelection}
+                onOpenDesk={openDesk}
+                onAssign={(input) =>
+                  setAssignTarget({
+                    mode: "single",
+                    leadId: input.leadId,
+                    leadLabel: input.leadLabel,
+                    currentOwnerId: input.currentOwnerId,
+                    currentOwnerName: input.currentOwnerName,
+                  })
+                }
+                onWhatsAppCompose={(lead) => {
+                  setComposeLead(lead);
+                  setComposeChannel("whatsapp");
+                }}
+                onEmailCompose={
+                  canSendStudentRecordEmail
+                    ? (lead) => {
+                        setComposeLead(lead);
+                        setComposeChannel("email");
+                        setEmailComposerKey((value) => value + 1);
+                      }
+                    : undefined
+                }
+                onQueryChange={onDeskTableQueryChange}
+              />
+            </div>
+
+            {/* Mobile / tablet: page size + search (DataTable is desktop-only) */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 min-[1025px]:hidden">
+              <select
+                aria-label="Rows per page"
+                className="h-9 min-w-[5.5rem] rounded-[2px] border border-[var(--issm-line)] bg-white px-2 text-sm"
+                value={livePageSize}
+                disabled={isBusy}
+                onChange={(event) => {
+                  void goToDeskPage(1, Number(event.target.value));
+                }}
+              >
+                {LEAD_DESK_PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="search"
+                value={searchDraft}
+                placeholder="Search name, mobile, lead ID…"
+                autoComplete="off"
+                aria-label="Search leads"
+                disabled={isBusy}
+                className="h-9 min-w-[12rem] flex-1 rounded-[2px] border border-[var(--issm-line)] bg-white px-2 text-sm"
+                onChange={(event) => setSearchDraft(event.target.value)}
+              />
             </div>
 
             {/* Mobile / tablet cards — dedicated CRM cards, not a compressed table */}
             <div className="space-y-3 min-[1025px]:hidden">
-              {leads.map((lead) => {
+              {liveLeads.length === 0 ? (
+                <AdmissionsEmptyState
+                  title="No leads match these filters"
+                  description="Adjust search or filters to see leads."
+                />
+              ) : null}
+              {liveLeads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
@@ -1670,22 +2094,47 @@ export function AdmissionsLeadsWorkspace({
                 );
               })}
             </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-3 min-[1025px]:hidden">
+              <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+                {deskListTotal === 0
+                  ? "Showing 0 entries"
+                  : `Showing ${(livePage - 1) * livePageSize + 1} to ${Math.min(livePage * livePageSize, deskListTotal)} of ${deskListTotal} entries`}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={livePage <= 1 || isBusy}
+                  onClick={() => {
+                    void goToDeskPage(livePage - 1, livePageSize);
+                  }}
+                >
+                  Previous
+                </Button>
+                <span className="text-[11px] text-[var(--issm-muted)]">
+                  Page {livePage} of {Math.max(1, Math.ceil(deskListTotal / livePageSize))}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    isBusy ||
+                    (livePage >= Math.max(1, Math.ceil(deskListTotal / livePageSize)) &&
+                      liveLeads.length < livePageSize)
+                  }
+                  onClick={() => {
+                    void goToDeskPage(livePage + 1, livePageSize);
+                  }}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
           </>
         )}
-        <div className="mt-4 space-y-2 border-t border-[var(--issm-line)] pt-3">
-          <p className="m-0 text-[11px] text-[var(--issm-muted)]">
-            {total} record{total === 1 ? "" : "s"} · page {page} of {totalPages}
-          </p>
-          <DataTablePagination
-            page={page}
-            totalPages={totalPages}
-            total={total}
-            pageSize={pageSize}
-            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-            pending={isNavPending}
-            alwaysShow
-          />
-        </div>
       </AdmissionsSectionCard>
       )}
 
