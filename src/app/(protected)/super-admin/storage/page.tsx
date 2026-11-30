@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import {
   PlatformStorageWorkspace,
@@ -77,7 +78,7 @@ export default async function GlobalSuperAdminStoragePage({
       title="Storage"
       sidebarCurrent="storage"
     >
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading storage…" className="min-h-[28rem]" />}>
         <PlatformStorageWorkspace overview={overview} files={files} loadError={loadError} />
       </Suspense>
     </GlobalSuperAdminPageShell>

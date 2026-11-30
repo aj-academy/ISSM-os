@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
@@ -134,7 +135,7 @@ function MappingForm({
       {mapping ? (
         <p className="md:col-span-2 text-xs text-[var(--issm-muted)]">
           Active mapping {mapping.id.slice(0, 8)}… · updated{" "}
-          {new Date(mapping.updated_at).toLocaleString()}
+          {formatDisplayDateTime(mapping.updated_at)}
         </p>
       ) : (
         <p className="md:col-span-2 text-xs text-[var(--issm-muted)]">
@@ -157,8 +158,8 @@ function MappingForm({
         <Button
           type="submit"
           disabled={pending || !batchId || !semesterId || !sectionId || !awardingUniversityId}
-        >
-          {pending ? "Saving…" : "Save academic mapping"}
+         loading={pending} loadingLabel="Saving…">
+          Save academic mapping
         </Button>
       </div>
     </form>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { PwaInstallDialog } from "@/components/pwa/install-dialog";
 import { PwaRegister } from "@/components/pwa/pwa-register";
+import { ConnectivityMonitor } from "@/components/ux/connectivity-monitor";
 import "./globals.css";
 
 const inter = Inter({
@@ -33,6 +34,7 @@ export default function RootLayout({
         {children}
         <PwaRegister />
         <PwaInstallDialog />
+        <ConnectivityMonitor />
       </body>
     </html>
   );

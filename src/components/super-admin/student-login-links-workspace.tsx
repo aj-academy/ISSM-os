@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useActionState } from "react";
 import { useAcademicToast } from "@/components/academic/academic-toast";
@@ -55,7 +56,7 @@ export function StudentLoginLinksWorkspace({
           <input name="legacyUserId" required className={inputClass} autoComplete="off" />
         </label>
         <button type="submit" disabled={proposePending} className="rounded-md border px-3 py-2 text-sm">
-          {proposePending ? "Saving…" : "Save proposal"}
+          <IssmPendingLabel pending={proposePending} label="Saving…">Save proposal</IssmPendingLabel>
         </button>
         {proposeState && !proposeState.ok ? <p className="text-sm">{proposeState.message}</p> : null}
       </form>

@@ -250,8 +250,8 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                   Continue
                 </Button>
               ) : (
-                <Button type="button" size="compact" disabled={pending} onClick={submit}>
-                  {pending ? "Creating..." : "Create Invitation"}
+                <Button type="button" size="compact" disabled={pending} onClick={submit} loading={pending} loadingLabel="Creating...">
+                  Create Invitation
                 </Button>
               )}
             </>

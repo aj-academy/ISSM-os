@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { GlobalSuperAdminPageShell } from "@/components/layout/global-super-admin-page-shell";
 import { SuperAdminModuleAdminsWorkspace } from "@/components/super-admin/module-admins-workspace";
 import { SuperAdminUsersWorkspace } from "@/components/super-admin/users-workspace";
@@ -52,7 +53,7 @@ export default async function GlobalSuperAdminUsersPage({
         title="Module Admins"
         sidebarCurrent="users"
       >
-        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading module admins…</p>}>
+        <Suspense fallback={<IssmLoader variant="section" label="Loading module admins…" className="min-h-[28rem]" />}>
           <SuperAdminModuleAdminsWorkspace
             admins={admins}
             users={users}
@@ -108,7 +109,7 @@ export default async function GlobalSuperAdminUsersPage({
       title="Users"
       sidebarCurrent="users"
     >
-      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading users…</p>}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading users…" className="min-h-[28rem]" />}>
         <SuperAdminUsersWorkspace
           users={usersPage.items}
           total={usersPage.total}

@@ -197,7 +197,7 @@ describe("Assessment list", () => {
     expect(html).toContain("Model Exam");
     expect(html).toContain("CS101 — Programming");
     expect(html).toContain("BCA — Computer Applications");
-    expect(html).toContain("5 Oct 2026");
+    expect(html).toContain("05/10/26");
     expect(visibleText(html)).not.toMatch(UUID_RE);
   });
 
@@ -498,7 +498,7 @@ describe("Detail, empty and loading states", () => {
   it("AUIR-26 loading skeleton is announced", () => {
     const html = render(createElement(AssessmentListSkeleton));
     expect(html).toContain('role="status"');
-    expect(html).toContain("Loading assessments");
+    expect(html).toContain("Loading Assessments");
   });
 });
 

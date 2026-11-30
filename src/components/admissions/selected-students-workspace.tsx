@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -72,11 +73,7 @@ function formatDate(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatDisplayDate(date);
 }
 
 function draftFromFilters(filters: SelectedStudentsFilters): AdvancedDraft {

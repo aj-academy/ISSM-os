@@ -60,8 +60,8 @@ export function VendorLoginForm() {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" className="h-11 w-full" disabled={pending}>
-        {pending ? "Signing in..." : "Sign in"}
+      <Button type="submit" className="h-11 w-full" disabled={pending} loading={pending} loadingLabel="Signing in...">
+        Sign in
       </Button>
     </form>
   );

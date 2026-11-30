@@ -39,8 +39,8 @@ export function UploadSubmissionModal({
           <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" size="compact" form="compliance-upload-form" disabled={pending}>
-            {pending ? "Uploading…" : "Upload"}
+          <Button type="submit" size="compact" form="compliance-upload-form" disabled={pending} loading={pending} loadingLabel="Uploading…">
+            Upload
           </Button>
         </>
       }

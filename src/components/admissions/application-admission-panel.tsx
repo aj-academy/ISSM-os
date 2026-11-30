@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
@@ -27,13 +28,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export function ApplicationAdmissionPanel({
@@ -325,8 +320,8 @@ export function ApplicationAdmissionPanel({
             <Button
               type="submit"
               disabled={univPending || offeringUniversities.length === 0 || !canSetAwardingUniversity}
-            >
-              {univPending ? "Saving…" : "Save awarding university"}
+             loading={univPending} loadingLabel="Saving…">
+              Save awarding university
             </Button>
           </form>
         ) : null}
@@ -375,8 +370,8 @@ export function ApplicationAdmissionPanel({
                 className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
               />
             </label>
-            <Button type="submit" disabled={confirmPending}>
-              {confirmPending ? "Confirming…" : "Confirm admission"}
+            <Button type="submit" disabled={confirmPending} loading={confirmPending} loadingLabel="Confirming…">
+              Confirm admission
             </Button>
           </form>
         ) : null}

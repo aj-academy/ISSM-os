@@ -209,8 +209,8 @@ export function AdmissionsApplicationFormsWorkspace({
               </p>
             ) : null}
             <div className="md:col-span-2">
-              <Button type="submit" size="sm" disabled={createPending}>
-                {createPending ? "Creating…" : "Create draft"}
+              <Button type="submit" size="sm" disabled={createPending} loading={createPending} loadingLabel="Creating…">
+                Create draft
               </Button>
             </div>
           </form>

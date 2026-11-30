@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bell, CheckCheck, ChevronLeft, ChevronRight, RefreshCw, Settings } from "lucide-react";
 import { useAdmissionsNotifications } from "@/components/notifications/admissions-notification-provider";
 import { Button } from "@/components/ui/button";
+import { IssmLoader, IssmSpinner } from "@/components/ux/issm-loader";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationItemV1, NotificationPriorityV1 } from "@/types/notifications";
 import { cn } from "@/lib/utils";
@@ -184,7 +185,7 @@ export function AdmissionsNotificationsHistory({
             onClick={() => void loadPage(filter, page)}
             disabled={loading}
           >
-            <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} />
+            {loading ? <IssmSpinner className="mr-1.5 text-current" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
             Refresh
           </Button>
         </div>
@@ -208,11 +209,7 @@ export function AdmissionsNotificationsHistory({
 
       <div className="overflow-hidden rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)]">
         {loading && items.length === 0 ? (
-          <div className="space-y-2 p-4">
-            <div className="h-14 animate-pulse rounded bg-[var(--issm-adm-skeleton-soft)]" />
-            <div className="h-14 animate-pulse rounded bg-[var(--issm-adm-skeleton-soft)]" />
-            <div className="h-14 animate-pulse rounded bg-[var(--issm-adm-skeleton-soft)]" />
-          </div>
+          <IssmLoader variant="section" label="Loading notifications…" className="m-4 min-h-[12rem]" />
         ) : error ? (
           <div className="p-8 text-center">
             <p className="m-0 text-sm text-[var(--issm-danger)]">{error}</p>

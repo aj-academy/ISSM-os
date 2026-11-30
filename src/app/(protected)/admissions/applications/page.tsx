@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AdmissionsLoadingState } from "@/components/admissions/ui";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -30,7 +31,6 @@ import {
 import { applicationsScopeLabel } from "@/server/services/admissions/business-journey-analytics";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import type { ApplicationsOperationsAnalyticsViewModel } from "@/components/admissions/applications-ops-analytics-view";
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +41,7 @@ function first(value: string | string[] | undefined) {
 }
 
 function ApplicationsWorkspaceSkeleton() {
-  return <AdmissionsLoadingState label="Loading Applications…" fullScreen />;
+  return <AdmissionsLoadingState label="Loading Applications…" className="min-h-[28rem]" />;
 }
 
 async function ApplicationsWorkspaceLoader({

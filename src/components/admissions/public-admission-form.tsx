@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { CheckCircle2, Upload } from "lucide-react";
@@ -249,7 +250,7 @@ export function PublicAdmissionForm({
           disabled={pending}
           className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-[linear-gradient(135deg,#e81848,#c4123c)] px-4 text-sm font-bold text-white shadow-md shadow-[#e81848]/25 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {pending ? "Submitting…" : "Submit application"}
+          <IssmPendingLabel pending={pending} label="Submitting…">Submit application</IssmPendingLabel>
         </button>
       </div>
     </form>

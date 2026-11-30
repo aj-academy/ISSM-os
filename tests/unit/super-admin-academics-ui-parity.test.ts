@@ -67,7 +67,7 @@ describe("Super Admin — Academics UI parity", () => {
 
   it("content loading is skeleton-only (shell stays mounted)", () => {
     expect(loading).toContain("aria-busy");
-    expect(loading).toContain("animate-pulse");
+    expect(loading).toContain("OpsDashboardSkeleton");
     expect(loading).not.toContain("Loading...");
     expect(pageShell).toContain("ShellPageChrome");
     expect(pageShell).toContain("SectionHeader");

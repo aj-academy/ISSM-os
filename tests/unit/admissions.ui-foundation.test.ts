@@ -202,7 +202,7 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(css).toContain("--issm-adm-section: 16px");
     expect(css).toContain("--issm-adm-body: 14px");
     expect(css).toContain("--issm-shadow-soft");
-    expect(css).toContain(".issm-adm-skeleton");
+    expect(css).not.toContain(".issm-adm-skeleton");
     expect(css).toContain(".issm-adm-table-sticky");
     expect(css).toContain("--issm-brand: #d91d52");
     expect(css).toContain("issm-adm-kpi-grid");
@@ -429,6 +429,7 @@ describe("admissions UI foundation — lists and detail", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     expect(workspace).toContain("LeadDeskDataTable");
+    expect(workspace).toContain("AdmissionsDataTable");
     expect(deskTable).toContain("IssmDataTable");
     expect(deskTable).toContain("AdmissionsStatusBadge");
     expect(deskTable).toContain('label: "Lead"');

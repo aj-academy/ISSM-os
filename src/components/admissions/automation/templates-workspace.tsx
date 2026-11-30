@@ -62,8 +62,8 @@ export function AutomationTemplatesWorkspace({
         >
           <form data-issm-confirm="update" action={installAction} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="institutionId" value={institutionId ?? ""} />
-            <Button type="submit" disabled={installPending}>
-              {installPending ? "Installing…" : "Install defaults"}
+            <Button type="submit" disabled={installPending} loading={installPending} loadingLabel="Installing…">
+              Install defaults
             </Button>
             {installResult ? (
               <p className={`text-sm ${installResult.ok ? "text-green-700" : "text-red-700"}`}>
@@ -140,8 +140,8 @@ export function AutomationTemplatesWorkspace({
             </div>
             <input type="hidden" name="active" value="true" />
             <div className="flex gap-2">
-              <Button type="submit" disabled={pending}>
-                {pending ? "Saving…" : "Save template"}
+              <Button type="submit" disabled={pending} loading={pending} loadingLabel="Saving…">
+                Save template
               </Button>
               {editing ? (
                 <Button type="button" variant="outline" onClick={() => setEditingId(null)}>

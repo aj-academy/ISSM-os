@@ -6,6 +6,8 @@ import {
 } from "@/lib/admissions/vendor-portal-status";
 import { listVendorPortalLeads } from "@/server/services/admissions/vendor-portal/list-leads";
 import { VENDOR_FACING_MILESTONES } from "@/types/vendor-portal";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 export default async function VendorLeadsPage({
   searchParams,
@@ -114,7 +116,7 @@ export default async function VendorLeadsPage({
                   </div>
                   <div className="min-w-0">
                     <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Submitted</dt>
-                    <dd className="m-0 truncate">{new Date(row.submittedAt).toLocaleString()}</dd>
+                    <dd className="m-0 truncate">{formatDisplayDateTime(row.submittedAt)}</dd>
                   </div>
                 </dl>
               </li>
@@ -141,7 +143,7 @@ export default async function VendorLeadsPage({
                       <div className="text-[11px] text-[var(--issm-muted)]">{row.receiptCode}</div>
                     </td>
                     <td className="px-3 py-3">{row.vendorReference ?? "—"}</td>
-                    <td className="px-3 py-3">{new Date(row.submittedAt).toLocaleString()}</td>
+                    <td className="px-3 py-3">{formatDisplayDateTime(row.submittedAt)}</td>
                     <td className="px-3 py-3">{row.programmeLabel ?? "—"}</td>
                     <td className="px-3 py-3">
                       {vendorFacingMilestoneLabel(toVendorFacingMilestone(row.vendorStatus))}

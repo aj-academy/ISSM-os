@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -669,7 +670,7 @@ function DownloadReportMenu({ exportHref }: { exportHref: string | null }) {
         onClick={() => setOpen((current) => !current)}
       >
         <Download className="h-4 w-4" aria-hidden />
-        {pending ? "Preparing..." : "Download Report"}
+        <IssmPendingLabel pending={pending} label="Preparing...">Download Report</IssmPendingLabel>
         <ChevronDown className="h-4 w-4" aria-hidden />
       </Button>
       {open && exportHref ? (

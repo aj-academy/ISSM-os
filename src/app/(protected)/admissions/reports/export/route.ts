@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import * as XLSX from "xlsx";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { reportingFiltersToParams, parseReportingFilters } from "@/lib/admissions/reporting-filters";
@@ -56,11 +57,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: "Unknown report." }, { status: 400 });
   }
   const format = (url.searchParams.get("format") ?? "csv").toLowerCase();
-  const generatedLabel = new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Kolkata",
-  }).format(new Date());
+  const generatedLabel = formatDisplayDateTime(new Date(), { timeZone: "Asia/Kolkata" });
   const fileStamp = stamp();
   const slug = slugify(ADMISSIONS_REPORT_LABELS[reportIdRaw]);
 

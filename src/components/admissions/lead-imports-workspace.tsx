@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
@@ -49,13 +50,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function toneForBatchStatus(status: AdmissionLeadImportBatch["status"]) {
@@ -517,8 +512,8 @@ export function AdmissionsLeadImportsWorkspace({
                   disabled={
                     previewPending || !file || headers.length === 0 || !assignmentReady
                   }
-                >
-                  {previewPending ? "Validating…" : "Validate & Preview Import"}
+                 loading={previewPending} loadingLabel="Validating…">
+                  {"Validate & Preview Import"}
                 </Button>
               </div>
               {previewPending ? (

@@ -4,6 +4,7 @@
  *
  * No server-only secrets here. Feature flags default OFF everywhere.
  */
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 export const ISSM_NOTIFICATIONS_ENABLED_ENV = "ISSM_NOTIFICATIONS_ENABLED";
 export const ISSM_WEB_PUSH_ENABLED_ENV = "ISSM_WEB_PUSH_ENABLED";
@@ -310,20 +311,7 @@ export function isSafeRelativeAppPath(path: string | null | undefined): path is 
 }
 
 export function formatNotificationTimeIst(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    }).format(date);
-  } catch {
-    return date.toISOString();
-  }
+  return formatDisplayDateTime(iso, { timeZone: "Asia/Kolkata", fallback: "" });
 }
 
 export function currentIstDateKey(now = new Date()): string {

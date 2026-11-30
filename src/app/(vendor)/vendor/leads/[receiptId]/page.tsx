@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getVendorPortalLeadDetail } from "@/server/services/admissions/vendor-portal/list-leads";
 import { VENDOR_PORTAL_SAFE_STATUS_LABELS } from "@/types/vendor-portal";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 export default async function VendorLeadDetailPage({
   params,
@@ -29,7 +31,7 @@ export default async function VendorLeadDetailPage({
         <Field label="Email" value={detail.email} />
         <Field label="Programme" value={detail.programmeLabel} />
         <Field label="Vendor reference" value={detail.vendorReference} />
-        <Field label="Submitted" value={new Date(detail.submittedAt).toLocaleString()} />
+        <Field label="Submitted" value={formatDisplayDateTime(detail.submittedAt)} />
         <Field label="Acknowledgement" value={detail.acknowledgementStatus} />
         <Field label="Application" value={detail.applicationStatus} />
         <Field label="Admission" value={detail.admissionStatus} />
@@ -46,7 +48,7 @@ export default async function VendorLeadDetailPage({
             <li key={`${item.at}-${index}`} className="text-sm">
               <div className="font-semibold">{item.label}</div>
               <div className="text-xs text-[var(--issm-muted)]">
-                {new Date(item.at).toLocaleString()}
+                {formatDisplayDateTime(item.at)}
                 {item.status ? ` · ${VENDOR_PORTAL_SAFE_STATUS_LABELS[item.status]}` : ""}
               </div>
             </li>

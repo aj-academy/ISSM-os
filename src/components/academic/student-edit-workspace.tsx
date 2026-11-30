@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
@@ -471,7 +472,7 @@ function BasicInformationTab({
             recordLabel={student.full_name}
             confirmLabel="Save basic info"
           >
-            {pending ? "Saving..." : "Save basic information"}
+            <IssmPendingLabel pending={pending} label="Saving...">Save basic information</IssmPendingLabel>
           </ConfirmSubmitButton>
         </div>
       </form>

@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -235,7 +236,7 @@ export function MarksWorkspaceView({
               Marks status: {marksListDisplayLabel(display)} ·{" "}
               {marksPublishedLabel(assessment.resultsPublishedAt)}
               {assessment.resultsPublishedAt
-                ? ` (${new Date(assessment.resultsPublishedAt).toLocaleString()})`
+                ? ` (${formatDisplayDateTime(assessment.resultsPublishedAt)})`
                 : ""}
               {materialized ? " · Roster materialized" : " · Dynamic roster (first save creates snapshot)"}
             </p>

@@ -716,27 +716,6 @@ body:has(.issm-shell-admissions) {
   background: #fff;
 }
 
-/* Admissions skeleton pulse — subtle, layout-stable loading foundation */
-@keyframes issm-adm-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
-}
-
-.issm-adm-skeleton {
-  background: var(--issm-adm-skeleton);
-  border-radius: 6px;
-  animation: issm-adm-skeleton-pulse 1.4s ease-in-out infinite;
-}
-
-.issm-adm-skeleton-soft {
-  background: var(--issm-adm-skeleton-soft);
-}
-
 .issm-adm-focus-ring:focus-visible {
   outline: 2px solid var(--issm-brand);
   outline-offset: 2px;

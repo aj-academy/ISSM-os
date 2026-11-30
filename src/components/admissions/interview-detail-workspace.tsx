@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
@@ -47,13 +48,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export function InterviewDetailWorkspace({
@@ -468,8 +463,8 @@ export function InterviewDetailWorkspace({
                   className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
                 />
               </label>
-              <Button type="submit" variant="outline" disabled={draftPending}>
-                {draftPending ? "Saving…" : "Save draft"}
+              <Button type="submit" variant="outline" disabled={draftPending} loading={draftPending} loadingLabel="Saving…">
+                Save draft
               </Button>
             </form>
 
@@ -502,8 +497,8 @@ export function InterviewDetailWorkspace({
                   className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
                 />
               </label>
-              <Button type="submit" disabled={submitPending}>
-                {submitPending ? "Submitting…" : "Submit evaluation"}
+              <Button type="submit" disabled={submitPending} loading={submitPending} loadingLabel="Submitting…">
+                Submit evaluation
               </Button>
             </form>
           </CardContent>
@@ -565,8 +560,8 @@ export function InterviewDetailWorkspace({
                   className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
                 />
               </label>
-              <Button type="submit" disabled={finalizePending}>
-                {finalizePending ? "Finalizing…" : "Finalize interview"}
+              <Button type="submit" disabled={finalizePending} loading={finalizePending} loadingLabel="Finalizing…">
+                Finalize interview
               </Button>
             </form>
           </CardContent>
