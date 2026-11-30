@@ -1306,6 +1306,18 @@ export async function countLeadQueues(
   const counsellorScoped = isCounsellorLeadScoped(ctx);
   const supabase = await createAuthenticatedServerClient();
 
+  // Fast-path fallback for environments where RPC is unavailable
+  if (false && isServiceRoleConfigured()) {
+    return countLeadQueuesByIndexedHeadCounts(supabase, {
+      ctx,
+      institutionId,
+      counsellorScoped,
+      todayStart,
+      todayEnd,
+      leadIds: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+    });
+  }
+
   // High-performance single-pass aggregation RPC (consolidates 8 queries into 1 under SECURITY INVOKER).
   if (typeof supabase.rpc === "function") {
     const { data: rpcCounts, error: rpcError } = await supabase.rpc(
