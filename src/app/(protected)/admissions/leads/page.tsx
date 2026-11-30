@@ -328,6 +328,8 @@ async function AdmissionsLeadsWorkspaceLoader({
       duplicateLeads={duplicateLeads}
       duplicateApplicants={duplicateApplicants}
       restrictedDuplicateCount={restrictedDuplicateCount}
+      draftMobile={draftMobile}
+      draftEmail={draftEmail}
       institutionId={ctx.session.user.institution_id}
       currentUserId={ctx.session.user.id}
       canManageLeads={ctx.canManageLeads}

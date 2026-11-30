@@ -1,5 +1,8 @@
 import type { AdmissionLeadListItem } from "@/types/admissions";
-import type { LeadDeskQueueCounts } from "@/lib/admissions/lead-desk-table";
+import {
+  LEAD_DESK_DEFAULT_PAGE_SIZE,
+  type LeadDeskQueueCounts,
+} from "@/lib/admissions/lead-desk-table";
 import type { LeadDeskCataloguesPayload } from "@/components/admissions/lead-desk-deferred-sync";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 
@@ -48,7 +51,7 @@ export async function fetchLeadDeskPageClient(
         rows: [],
         total: 0,
         page: 1,
-        pageSize: 50,
+        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
         nextCursor: null,
       };
     }
@@ -59,7 +62,7 @@ export async function fetchLeadDeskPageClient(
       total: typeof payload.total === "number" ? payload.total : 0,
       totalExact: Boolean(payload.totalExact),
       page: typeof payload.page === "number" ? payload.page : 1,
-      pageSize: typeof payload.pageSize === "number" ? payload.pageSize : 50,
+      pageSize: typeof payload.pageSize === "number" ? payload.pageSize : LEAD_DESK_DEFAULT_PAGE_SIZE,
       nextCursor: payload.nextCursor ?? null,
     };
   } catch {
@@ -70,7 +73,7 @@ export async function fetchLeadDeskPageClient(
         rows: [],
         total: 0,
         page: 1,
-        pageSize: 50,
+        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
         nextCursor: null,
       };
     }
@@ -172,7 +175,7 @@ export async function fetchLeadDeskBootstrapClient(
         rows: [],
         total: 0,
         page: 1,
-        pageSize: 50,
+        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
         nextCursor: null,
         queueCounts: null,
         queueCountsUnavailable: true,
@@ -186,7 +189,7 @@ export async function fetchLeadDeskBootstrapClient(
       total: typeof payload.total === "number" ? payload.total : 0,
       totalExact: Boolean(payload.totalExact),
       page: typeof payload.page === "number" ? payload.page : 1,
-      pageSize: typeof payload.pageSize === "number" ? payload.pageSize : 50,
+      pageSize: typeof payload.pageSize === "number" ? payload.pageSize : LEAD_DESK_DEFAULT_PAGE_SIZE,
       nextCursor: payload.nextCursor ?? null,
       queueCounts: payload.queueCounts ?? null,
       queueCountsUnavailable: Boolean(payload.queueCountsUnavailable),
@@ -200,7 +203,7 @@ export async function fetchLeadDeskBootstrapClient(
         rows: [],
         total: 0,
         page: 1,
-        pageSize: 50,
+        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
         nextCursor: null,
         queueCounts: null,
         queueCountsUnavailable: true,

@@ -22,10 +22,23 @@ const assignmentService = read("src/server/services/admissions/lead-assignment.t
 
 describe("admissions leads UI contracts", () => {
   it("supports create flow with duplicate awareness and operational queues", () => {
-    expect(newLeadModal).toContain("Check duplicates");
+    expect(newLeadModal).not.toContain("Check duplicates");
+    expect(newLeadModal).not.toContain("Validation runs automatically after 10 digits.");
+    expect(newLeadModal).not.toContain("Possible existing lead found");
+    expect(newLeadModal).not.toContain('id="draftMobile"');
     expect(newLeadModal).toContain("Open Existing Lead");
     expect(newLeadModal).toContain("Create Lead");
     expect(newLeadModal).toContain("Possible existing lead");
+    expect(newLeadModal).toContain("AdmissionsAlertDialog");
+    expect(newLeadModal).toContain("digits.length === 10");
+    expect(newLeadModal).toContain("onBlur");
+    expect(newLeadModal).toContain("canonicalIntakeMobile");
+    expect(newLeadModal).toContain("validateCreateFields");
+    expect(newLeadModal).toContain("First name is required.");
+    expect(newLeadModal).toContain("AdmissionsDatePicker");
+    expect(newLeadModal).not.toContain('type="datetime-local"');
+    expect(newLeadModal).toContain('size="xl"');
+    expect(newLeadModal).toContain("rounded-[2px]");
     expect(newLeadModal).toContain('name="alternateMobile"');
     expect(newLeadModal).toContain("Alternate mobile");
     expect(newLeadModal).toContain("router.push(`/admissions/leads/${result.id}`)");

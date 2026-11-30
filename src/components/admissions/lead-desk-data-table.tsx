@@ -241,17 +241,7 @@ export function LeadDeskDataTable({
   }
 
   const columns = useMemo<IssmDataTableColumn<AdmissionLeadListItem>[]>(() => {
-    const cols: IssmDataTableColumn<AdmissionLeadListItem>[] = [];
-    if (canSelectLeads) {
-      cols.push({
-        key: "__select",
-        label: "Sel",
-        sortable: false,
-        getValue: () => "",
-        className: "w-10",
-      });
-    }
-    cols.push(
+    const cols: IssmDataTableColumn<AdmissionLeadListItem>[] = [
       {
         key: "name",
         label: "Lead",
@@ -314,9 +304,9 @@ export function LeadDeskDataTable({
         sortable: false,
         getValue: () => "",
       },
-    );
+    ];
     return cols;
-  }, [canSelectLeads]);
+  }, []);
 
   function emitQuery(next: {
     page: number;
@@ -360,6 +350,24 @@ export function LeadDeskDataTable({
         emptyMessage="No leads found."
         noMatchMessage="No leads matched your search."
         onServerQueryChange={emitQuery}
+        leadingBeforeSno={
+          canSelectLeads
+            ? {
+                header: <span className="sr-only">Select</span>,
+                className: "w-10",
+                cell: (lead) =>
+                  lead.status !== "CONVERTED" ? (
+                    <input
+                      type="checkbox"
+                      className="cursor-pointer"
+                      aria-label={`Select lead ${lead.lead_number}`}
+                      checked={selectedLeadIds.has(lead.id)}
+                      onChange={() => onToggleLead(lead.id)}
+                    />
+                  ) : null,
+              }
+            : undefined
+        }
         toolbarEnd={
           canSelectLeads && bulkSelectable.length > 0 ? (
             <div className="relative flex items-center gap-1.5">
@@ -475,18 +483,6 @@ export function LeadDeskDataTable({
           const addedBy = lead.added_by_label ?? "—";
           return (
             <>
-              {canSelectLeads ? (
-                <td>
-                  {lead.status !== "CONVERTED" ? (
-                    <input
-                      type="checkbox"
-                      aria-label={`Select lead ${lead.lead_number}`}
-                      checked={selectedLeadIds.has(lead.id)}
-                      onChange={() => onToggleLead(lead.id)}
-                    />
-                  ) : null}
-                </td>
-              ) : null}
               <td>
                 <button
                   type="button"

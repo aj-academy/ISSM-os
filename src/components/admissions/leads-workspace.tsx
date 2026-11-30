@@ -215,6 +215,8 @@ function AdmissionsLeadsWorkspaceView({
   duplicateLeads,
   duplicateApplicants,
   restrictedDuplicateCount = 0,
+  draftMobile = "",
+  draftEmail = "",
   institutionId,
   currentUserId,
   canManageLeads,
@@ -310,6 +312,9 @@ function AdmissionsLeadsWorkspaceView({
   duplicateApplicants: AdmissionApplicant[];
   /** Institution-wide matches the caller cannot open (no PII). */
   restrictedDuplicateCount?: number;
+  /** Prefill for New Lead duplicate check (from ?draftMobile=). */
+  draftMobile?: string;
+  draftEmail?: string;
   institutionId: string;
   currentUserId?: string;
   canManageLeads: boolean;
@@ -1098,16 +1103,34 @@ function AdmissionsLeadsWorkspaceView({
     setLiveDeskId(leadId);
     setLiveDeskFailed(false);
     setLiveDeskLoading(true);
-    // Keep prior payload briefly only when switching desks — clear for a fresh open feel.
-    setLiveDeskData((prev) => (prev?.lead.id === leadId ? prev : null));
+    // Paint Overview instantly from the visible list row; enrich Journey/Comms after fetch.
+    const listLead = liveLeads.find((row) => row.id === leadId) ?? null;
+    setLiveDeskData((prev) => {
+      if (prev?.lead.id === leadId) return prev;
+      if (!listLead) return null;
+      return {
+        lead: listLead,
+        followups: [],
+        calls: [],
+        crmEvents: [],
+        assignmentEvents: [],
+        communicationJobs: [],
+        applicationStages: null,
+        applicationNumber: null,
+        applicationStatus: null,
+      };
+    });
     syncDeskQuery(leadId);
 
     void (async () => {
       const result = await fetchLeadDeskDrawerClient(leadId, abort.signal);
       if (abort.signal.aborted) return;
       if (!result.ok || !result.data) {
-        setLiveDeskData(null);
-        setLiveDeskFailed(true);
+        // Keep seeded overview if present; only fail hard when we have nothing to show.
+        if (!listLead) {
+          setLiveDeskData(null);
+          setLiveDeskFailed(true);
+        }
         setLiveDeskLoading(false);
         return;
       }
@@ -2129,6 +2152,8 @@ function AdmissionsLeadsWorkspaceView({
           duplicateLeads={duplicateLeads}
           duplicateApplicants={duplicateApplicants}
           restrictedDuplicateCount={restrictedDuplicateCount}
+          initialDraftMobile={draftMobile}
+          initialDraftEmail={draftEmail}
           checkingDuplicates={dupPending}
           onCheckDuplicates={(mobile, email) => {
             startDup(() => {
