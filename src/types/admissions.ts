@@ -828,6 +828,22 @@ export type AdmissionLeadListItem = AdmissionLead & {
   assigned_to_email: string | null;
   /** Status of linked application when converted_application_id is set (Lead Desk). */
   linked_application_status?: "DRAFT" | "SUBMITTED" | "CANCELLED" | null;
+  /** Staff full name from created_by FK (manual create / backfilled import uploader). */
+  created_by_name?: string | null;
+  /** Import batch uploader name when created_by is null but batch evidence exists. */
+  uploaded_by_name?: string | null;
+  /** Primary catalogue source display name when primary_source_id is set. */
+  primary_source_name?: string | null;
+  primary_source_category?: string | null;
+  /** Primary attribution import batch when available (list enrichment / export). */
+  import_batch_id?: string | null;
+  /** Display: Added / Uploaded By (staff name or integration/vendor label). */
+  added_by_label?: string | null;
+  /** Compact Source / Vendor tag for list + export. */
+  source_vendor_label?: string | null;
+  /** Derived creation channel label (Manual Entry, Excel Import, Collegedunia, …). */
+  creation_method_label?: string | null;
+  creation_method_code?: string | null;
 };
 
 export type AdmissionLeadFollowup = {

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { buildLeadContributionAttribution } from "@/lib/admissions/lead-contribution-attribution";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -48,6 +49,7 @@ import {
   ACTIVE_WORKLOAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
+  admissionLeadSourceLabel,
   isAdmissionLeadConvertibleStatus,
   type AdmissionApplicant,
   type AdmissionDeletedLead,
@@ -179,6 +181,18 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
       | { full_name: string; email: string }[]
       | null,
   );
+  const createdByUser = one(
+    (row.created_by_user ?? null) as
+      | { full_name: string }
+      | { full_name: string }[]
+      | null,
+  );
+  const primarySource = one(
+    (row.admission_lead_sources ?? null) as
+      | { code: string; name: string; category: string }
+      | { code: string; name: string; category: string }[]
+      | null,
+  );
   const offering = one(
     (row.admission_program_offerings ?? null) as
       | { id: string; programmes: { code: string; name: string } | { code: string; name: string }[] | null }
@@ -192,10 +206,12 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
   const {
     programmes: _p,
     users: _u,
+    created_by_user: _c,
+    admission_lead_sources: _s,
     admission_program_offerings: _o,
     ...rest
   } = row;
-  return {
+  const base = {
     ...(rest as AdmissionLead),
     programme_code: programme?.code ?? offeringProgramme?.code ?? null,
     programme_name: programme?.name ?? offeringProgramme?.name ?? null,
@@ -206,7 +222,184 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
         : null,
     assigned_to_name: assignee?.full_name ?? null,
     assigned_to_email: assignee?.email ?? null,
+    created_by_name: createdByUser?.full_name ?? null,
+    primary_source_name: primarySource?.name ?? null,
+    primary_source_category: primarySource?.category ?? null,
   };
+  return applyContributionLabels(base);
+}
+
+/**
+ * Maps creation-method filter codes onto existing indexed columns.
+ * Uses PostgREST `.or()` for multi-select without client-side filtering.
+ */
+function applyCreationMethodFilter(
+  applyBoth: (fn: (q: unknown) => unknown) => void,
+  methods: string[],
+) {
+  const clauses: string[] = [];
+  for (const raw of methods) {
+    const code = raw.trim().toUpperCase();
+    switch (code) {
+      case "MANUAL_ENTRY":
+        clauses.push("external_form_or_campaign.eq.STAFF_MANUAL");
+        break;
+      case "EXCEL_IMPORT":
+        clauses.push(
+          "and(external_provider.eq.MANUAL_IMPORT,external_form_or_campaign.ilike.%.xlsx)",
+          "and(external_provider.eq.MANUAL_IMPORT,external_form_or_campaign.ilike.%.xls)",
+        );
+        break;
+      case "CSV_IMPORT":
+        clauses.push(
+          "and(external_provider.eq.MANUAL_IMPORT,external_form_or_campaign.ilike.%.csv)",
+        );
+        break;
+      case "BULK_IMPORT":
+        clauses.push("external_provider.eq.MANUAL_IMPORT");
+        break;
+      case "WEBSITE":
+        clauses.push("external_provider.eq.WEBSITE_API", "external_provider.eq.WEBSITE");
+        break;
+      case "COLLEGEDUNIA":
+        clauses.push("external_provider.eq.COLLEGEDUNIA", "source.eq.COLLEGEDUNIA");
+        break;
+      case "SHIKSHA":
+        clauses.push("external_provider.eq.SHIKSHA", "source.eq.SHIKSHA");
+        break;
+      case "META_ADS":
+        clauses.push("external_provider.ilike.*META*", "source.ilike.*META*");
+        break;
+      case "GOOGLE_ADS":
+        clauses.push("external_provider.ilike.*GOOGLE*", "source.ilike.*GOOGLE*");
+        break;
+      case "VENDOR_PORTAL":
+      case "REGISTERED_VENDOR":
+        clauses.push("external_provider.eq.VENDOR_PORTAL", "external_provider.ilike.VENDOR*");
+        break;
+      case "SYSTEM":
+        clauses.push("external_provider.eq.SYSTEM", "external_provider.eq.INTERNAL");
+        break;
+      case "INTEGRATION":
+        clauses.push(
+          "and(external_provider.not.is.null,external_provider.neq.MANUAL_IMPORT,external_form_or_campaign.neq.STAFF_MANUAL)",
+        );
+        break;
+      case "UNKNOWN":
+        clauses.push(
+          "and(created_by.is.null,external_provider.is.null,external_form_or_campaign.is.null)",
+        );
+        break;
+      default:
+        break;
+    }
+  }
+  if (clauses.length === 0) return;
+  const orFilter = clauses.join(",");
+  applyBoth((q) => (q as { or: (filter: string) => unknown }).or(orFilter));
+}
+
+function applyContributionLabels(
+  lead: AdmissionLeadListItem,
+  uploadedByName?: string | null,
+  importBatchId?: string | null,
+): AdmissionLeadListItem {
+  const view = buildLeadContributionAttribution({
+    createdBy: lead.created_by,
+    createdByName: lead.created_by_name,
+    uploadedByName: uploadedByName ?? lead.uploaded_by_name,
+    externalProvider: lead.external_provider,
+    externalFormOrCampaign: lead.external_form_or_campaign,
+    primarySourceName: lead.primary_source_name,
+    primarySourceCategory: lead.primary_source_category,
+    primarySourceCode: null,
+    source: lead.source,
+    sourceLabel: admissionLeadSourceLabel(lead.source),
+  });
+  return {
+    ...lead,
+    uploaded_by_name: uploadedByName ?? lead.uploaded_by_name ?? null,
+    import_batch_id: importBatchId ?? lead.import_batch_id ?? null,
+    added_by_label: view.addedByLabel,
+    source_vendor_label: view.sourceVendorLabel,
+    creation_method_label: view.creationMethodLabel,
+    creation_method_code: view.creationMethodCode,
+  };
+}
+
+/**
+ * For page rows missing created_by, resolve import-batch uploader names in one batched query.
+ * Never invents names; never N+1 per lead.
+ */
+async function enrichLeadContributionAttribution(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  rows: AdmissionLeadListItem[],
+): Promise<AdmissionLeadListItem[]> {
+  if (rows.length === 0) return rows;
+  const needsEnrichment = rows.filter(
+    (row) => !row.created_by_name && !row.created_by,
+  );
+  if (needsEnrichment.length === 0) {
+    return rows.map((row) => applyContributionLabels(row));
+  }
+
+  const leadIds = needsEnrichment.map((row) => row.id);
+  const { data: attrs, error: attrError } = await supabase
+    .from("admission_lead_source_attributions")
+    .select("lead_id, import_batch_id, is_primary")
+    .eq("institution_id", institutionId)
+    .in("lead_id", leadIds)
+    .not("import_batch_id", "is", null);
+  if (attrError) {
+    logger.warn("Lead attribution batch enrich skipped", { code: attrError.code });
+    return rows.map((row) => applyContributionLabels(row));
+  }
+
+  const batchIdByLead = new Map<string, string>();
+  for (const row of attrs ?? []) {
+    const leadId = row.lead_id as string;
+    const batchId = row.import_batch_id as string | null;
+    if (!batchId) continue;
+    // Prefer primary attribution batch when multiple exist.
+    if (!batchIdByLead.has(leadId) || row.is_primary) {
+      batchIdByLead.set(leadId, batchId);
+    }
+  }
+  const batchIds = [...new Set(batchIdByLead.values())];
+  if (batchIds.length === 0) {
+    return rows.map((row) =>
+      applyContributionLabels(row, null, batchIdByLead.get(row.id) ?? null),
+    );
+  }
+
+  const { data: batches, error: batchError } = await supabase
+    .from("admission_lead_import_batches")
+    .select(
+      "id, uploaded_by, users!admission_lead_import_batches_uploaded_by_fkey ( full_name )",
+    )
+    .eq("institution_id", institutionId)
+    .in("id", batchIds);
+  if (batchError) {
+    logger.warn("Lead import uploader enrich skipped", { code: batchError.code });
+    return rows.map((row) =>
+      applyContributionLabels(row, null, batchIdByLead.get(row.id) ?? null),
+    );
+  }
+
+  const uploaderByBatch = new Map<string, string>();
+  for (const batch of batches ?? []) {
+    const user = one(
+      batch.users as { full_name: string } | { full_name: string }[] | null,
+    );
+    if (user?.full_name) uploaderByBatch.set(batch.id as string, user.full_name);
+  }
+
+  return rows.map((row) => {
+    const batchId = batchIdByLead.get(row.id) ?? null;
+    const uploadedByName = batchId ? uploaderByBatch.get(batchId) ?? null : null;
+    return applyContributionLabels(row, uploadedByName, batchId);
+  });
 }
 
 const LEAD_LIST_SELECT = `
@@ -216,7 +409,9 @@ const LEAD_LIST_SELECT = `
   converted_application_id, converted_at, external_provider, external_lead_id,
   external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by,
   programmes ( code, name ),
-  users!admission_leads_assigned_to_user_id_fkey ( full_name, email )
+  users!admission_leads_assigned_to_user_id_fkey ( full_name, email ),
+  created_by_user:users!admission_leads_created_by_fkey ( full_name ),
+  admission_lead_sources!admission_leads_primary_source_fkey ( code, name, category )
 `;
 
 const LEAD_CLOSING_SELECT =
@@ -462,6 +657,50 @@ export async function listLeads(
     applyBoth((q) => q.ilike("external_form_or_campaign", `%${campaignTerm}%`));
   }
 
+  // Added / Uploaded By — server-side on created_by (staff manual + backfilled import uploaders).
+  const createdByIds =
+    query.createdByUserIds?.length > 0
+      ? query.createdByUserIds
+      : query.createdByUserId
+        ? query.createdByUserId.split(",").map((value: string) => value.trim()).filter(Boolean)
+        : [];
+  if (createdByIds.length === 1) {
+    applyBoth((q) => q.eq("created_by", createdByIds[0]));
+  } else if (createdByIds.length > 1) {
+    applyBoth((q) => q.in("created_by", createdByIds));
+  }
+
+  // Vendor filter — prefer primary_source_id when catalogue ids provided; else source codes.
+  const vendorSourceIds = query.vendorSourceIds ?? [];
+  if (vendorSourceIds.length === 1) {
+    applyBoth((q) => q.eq("primary_source_id", vendorSourceIds[0]));
+  } else if (vendorSourceIds.length > 1) {
+    applyBoth((q) => q.in("primary_source_id", vendorSourceIds));
+  } else {
+    const vendorCodes =
+      query.vendorValues?.length > 0
+        ? query.vendorValues
+        : query.vendor && query.vendor !== "ALL"
+          ? query.vendor.split(",").map((value: string) => value.trim()).filter(Boolean)
+          : [];
+    if (vendorCodes.length === 1) {
+      applyBoth((q) => q.eq("source", vendorCodes[0]));
+    } else if (vendorCodes.length > 1) {
+      applyBoth((q) => q.in("source", vendorCodes));
+    }
+  }
+
+  // Creation method — mapped to indexed/external columns (no full-table scan helpers).
+  const creationMethods =
+    query.creationMethodValues?.length > 0
+      ? query.creationMethodValues
+      : query.creationMethod && query.creationMethod !== "ALL"
+        ? query.creationMethod.split(",").map((value: string) => value.trim()).filter(Boolean)
+        : [];
+  if (creationMethods.length > 0) {
+    applyCreationMethodFilter(applyBoth, creationMethods);
+  }
+
   const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
   const createdRange = drillDown?.suppressCreated
     ? { from: null, to: null }
@@ -474,6 +713,20 @@ export async function listLeads(
       );
   if (createdRange.from) applyBoth((q) => q.gte("created_at", createdRange.from));
   if (createdRange.to) applyBoth((q) => q.lte("created_at", createdRange.to));
+
+  // Import date range — constrains MANUAL_IMPORT leads by created_at (intake timestamp).
+  const importRange = resolveDateRangePreset(
+    query.importPreset,
+    query.importFrom,
+    query.importTo,
+    new Date(),
+    timeZone,
+  );
+  if (importRange.from || importRange.to) {
+    applyBoth((q) => q.eq("external_provider", "MANUAL_IMPORT"));
+    if (importRange.from) applyBoth((q) => q.gte("created_at", importRange.from));
+    if (importRange.to) applyBoth((q) => q.lte("created_at", importRange.to));
+  }
 
   const activityRange = resolveDateRangePreset(
     query.activityPreset,
@@ -552,7 +805,8 @@ export async function listLeads(
     throwLeadListReadError(countError, "count", countMs);
   }
 
-  const rows = (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row));
+  const mapped = (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row));
+  const rows = await enrichLeadContributionAttribution(supabase, institutionId, mapped);
   // Successful empty reads must surface as empty-state UI, never as load failures.
   if (rows.length === 0 && (count ?? 0) === 0) {
     logger.info("Admissions lead list empty", {
@@ -805,6 +1059,11 @@ export async function getLead(leadId: string) {
     (data as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
   );
   const mapped = mapLeadRow(data as Record<string, unknown>);
+  const [enriched] = await enrichLeadContributionAttribution(
+    supabase,
+    ctx.session.user.institution_id,
+    [mapped],
+  );
   // Closing-source columns exist after 20261003210000; ignore if not migrated yet.
   const { data: closing, error: closingError } = await supabase
     .from("admission_leads")
@@ -814,13 +1073,13 @@ export async function getLead(leadId: string) {
     .maybeSingle();
   const withClosing = !closingError && closing
     ? {
-        ...mapped,
+        ...enriched,
         closing_source_id: (closing.closing_source_id as string | null) ?? null,
         closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
         closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
         closing_source_note: (closing.closing_source_note as string | null) ?? null,
       }
-    : mapped;
+    : enriched;
 
   if (!withClosing.converted_application_id) return withClosing;
   const { data: linkedApp } = await supabase

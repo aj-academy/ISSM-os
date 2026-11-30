@@ -1205,13 +1205,16 @@ export async function getProgrammePerformanceReport(
 
 const LEAD_REPORT_SELECT = `
   id, lead_number, first_name, middle_name, last_name, mobile, email, source, status,
-  created_at, next_follow_up_at, assigned_to_user_id,
+  created_at, next_follow_up_at, assigned_to_user_id, created_by,
+  primary_source_id, external_provider, external_form_or_campaign,
   programmes ( code, name ),
   admission_program_offerings (
     id,
     admission_intakes ( code, name )
   ),
-  users!admission_leads_assigned_to_user_id_fkey ( full_name )
+  users!admission_leads_assigned_to_user_id_fkey ( full_name ),
+  created_by_user:users!admission_leads_created_by_fkey ( full_name ),
+  admission_lead_sources!admission_leads_primary_source_fkey ( code, name, category )
 `;
 
 export async function getLeadReport(rawFilters: unknown = {}): Promise<AdmissionsReportResult> {
@@ -1252,6 +1255,50 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
   const { data, error, count } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
 
+  const { buildLeadContributionAttribution } = await import(
+    "@/lib/admissions/lead-contribution-attribution"
+  );
+  const { admissionLeadSourceLabel } = await import("@/types/admissions");
+
+  // Batch resolve import uploader names for report rows missing created_by.
+  const reportLeadIds = (data ?? [])
+    .filter((row) => !(row.created_by as string | null))
+    .map((row) => row.id as string);
+  const importBatchByLead = new Map<string, string>();
+  const uploaderByBatch = new Map<string, string>();
+  if (reportLeadIds.length > 0) {
+    const { data: attrs } = await supabase
+      .from("admission_lead_source_attributions")
+      .select("lead_id, import_batch_id, is_primary")
+      .eq("institution_id", institutionId)
+      .in("lead_id", reportLeadIds)
+      .not("import_batch_id", "is", null);
+    for (const attr of attrs ?? []) {
+      const leadId = attr.lead_id as string;
+      const batchId = attr.import_batch_id as string | null;
+      if (!batchId) continue;
+      if (!importBatchByLead.has(leadId) || attr.is_primary) {
+        importBatchByLead.set(leadId, batchId);
+      }
+    }
+    const batchIds = [...new Set(importBatchByLead.values())];
+    if (batchIds.length > 0) {
+      const { data: batches } = await supabase
+        .from("admission_lead_import_batches")
+        .select(
+          "id, uploaded_by, users!admission_lead_import_batches_uploaded_by_fkey ( full_name )",
+        )
+        .eq("institution_id", institutionId)
+        .in("id", batchIds);
+      for (const batch of batches ?? []) {
+        const user = one(
+          batch.users as { full_name: string } | { full_name: string }[] | null,
+        );
+        if (user?.full_name) uploaderByBatch.set(batch.id as string, user.full_name);
+      }
+    }
+  }
+
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const programme = one(
       row.programmes as { code: string; name: string } | { code: string; name: string }[] | null,
@@ -1276,6 +1323,29 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
     );
     const intake = one(offering?.admission_intakes ?? null);
     const assignee = one(row.users as { full_name: string } | { full_name: string }[] | null);
+    const createdByUser = one(
+      (row.created_by_user ?? null) as { full_name: string } | { full_name: string }[] | null,
+    );
+    const primarySource = one(
+      (row.admission_lead_sources ?? null) as
+        | { code: string; name: string; category: string }
+        | { code: string; name: string; category: string }[]
+        | null,
+    );
+    const batchId = importBatchByLead.get(row.id as string) ?? null;
+    const uploadedByName = batchId ? uploaderByBatch.get(batchId) ?? null : null;
+    const attribution = buildLeadContributionAttribution({
+      createdBy: (row.created_by as string | null) ?? null,
+      createdByName: createdByUser?.full_name ?? null,
+      uploadedByName,
+      externalProvider: (row.external_provider as string | null) ?? null,
+      externalFormOrCampaign: (row.external_form_or_campaign as string | null) ?? null,
+      primarySourceName: primarySource?.name ?? null,
+      primarySourceCategory: primarySource?.category ?? null,
+      primarySourceCode: primarySource?.code ?? null,
+      source: row.source as string,
+      sourceLabel: admissionLeadSourceLabel(row.source as string),
+    });
     return {
       leadNumber: row.lead_number as string,
       name: displayName(row as { first_name: string; middle_name: string | null; last_name: string }),
@@ -1283,7 +1353,13 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
       email: (row.email as string | null) ?? "—",
       programme: programme ? `${programme.code} — ${programme.name}` : "—",
       offering: intake ? `${intake.code} — ${intake.name}` : "—",
-      source: row.source as string,
+      addedBy: attribution.addedByLabel,
+      source: attribution.sourceVendorLabel,
+      vendorName: primarySource?.category === "VENDOR" || primarySource?.category === "PARTNER"
+        ? (primarySource.name ?? "—")
+        : attribution.sourceVendorLabel,
+      creationMethod: attribution.creationMethodLabel,
+      importBatchId: batchId ?? "—",
       assignedTo: assignee?.full_name ?? "Unassigned",
       status: row.status as string,
       nextFollowUpAt: (row.next_follow_up_at as string | null) ?? "—",
@@ -1298,15 +1374,19 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
     columns: [
       { key: "leadNumber", label: "Lead ID" },
       { key: "name", label: "Student Name" },
+      { key: "addedBy", label: "Added / Uploaded By" },
+      { key: "source", label: "Lead Source" },
+      { key: "vendorName", label: "Vendor Name" },
+      { key: "creationMethod", label: "Creation Method" },
+      { key: "createdAt", label: "Created Date" },
+      { key: "importBatchId", label: "Import Batch ID" },
+      { key: "assignedTo", label: "Assigned Counsellor" },
+      { key: "status", label: "Lead Status" },
       { key: "mobile", label: "Mobile" },
       { key: "email", label: "Email" },
       { key: "programme", label: "Programme" },
       { key: "offering", label: "Offering" },
-      { key: "source", label: "Source" },
-      { key: "assignedTo", label: "Assigned Counsellor" },
-      { key: "status", label: "Lead Status" },
       { key: "nextFollowUpAt", label: "Next Follow-up" },
-      { key: "createdAt", label: "Created At" },
     ],
     rows,
     summary: [{ label: "Total leads", value: count ?? rows.length }],
