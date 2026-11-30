@@ -50,6 +50,13 @@ export function AdmissionsDatePicker({
   const listboxId = useId();
   const selected = useMemo(() => civilToDate(value), [value]);
   const [month, setMonth] = useState<Date>(() => civilToDate(value) ?? new Date());
+  const [monthValue, setMonthValue] = useState(value);
+  // Sync calendar month when the civil value prop changes (render-time adjust).
+  if (value !== monthValue) {
+    setMonthValue(value);
+    const next = civilToDate(value);
+    if (next) setMonth(next);
+  }
 
   const yearBounds = useMemo(() => {
     const nowYear = new Date().getFullYear();
@@ -58,12 +65,6 @@ export function AdmissionsDatePicker({
       endMonth: new Date(nowYear + 5, 11, 31),
     };
   }, []);
-
-  useEffect(() => {
-    // Depend on civil `value` string — never a fresh Date identity each render.
-    const next = civilToDate(value);
-    if (next) setMonth(next);
-  }, [value]);
 
   useEffect(() => {
     if (!open) return;

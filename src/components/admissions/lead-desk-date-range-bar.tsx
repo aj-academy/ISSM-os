@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AdmissionsDatePicker } from "@/components/admissions/ui/date-picker";
 import {
@@ -115,21 +115,22 @@ export function LeadDeskDateRangeBar({
 }) {
   const initialBounds = useMemo(
     () => civilBoundsForPreset(value.preset, value.from, value.to, timeZone),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seed from applied filters
     [value.preset, value.from, value.to, timeZone],
   );
   const [preset, setPreset] = useState<AdmissionDateRangePreset>(value.preset);
   const [from, setFrom] = useState(initialBounds.from);
   const [to, setTo] = useState(initialBounds.to);
   const [queue, setQueue] = useState(value.queue || "ALL");
-
-  useEffect(() => {
+  const appliedRangeKey = `${value.preset}|${value.from}|${value.to}|${value.queue || "ALL"}|${timeZone ?? ""}`;
+  const [syncedRangeKey, setSyncedRangeKey] = useState(appliedRangeKey);
+  if (appliedRangeKey !== syncedRangeKey) {
+    setSyncedRangeKey(appliedRangeKey);
     const bounds = civilBoundsForPreset(value.preset, value.from, value.to, timeZone);
     setPreset(value.preset);
     setFrom(bounds.from);
     setTo(bounds.to);
     setQueue(value.queue || "ALL");
-  }, [value.preset, value.from, value.to, value.queue, timeZone]);
+  }
 
   const rangeError =
     from && to && from > to ? "End date must be on or after the start date." : null;

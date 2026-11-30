@@ -35,28 +35,6 @@ function csvEscape(value) {
   return s;
 }
 
-function buildRows(total) {
-  const header = [
-    "Student Name",
-    "Mobile Number",
-    "Email",
-    "Lead Source",
-    "Enquiry Summary",
-  ];
-  const lines = [header.map(csvEscape).join(",")];
-  const stamp = Date.now().toString(36);
-  for (let i = 1; i <= total; i += 1) {
-    // Synthetic 12-digit mobiles unique within this export (not real numbers).
-    const mobile = `91${String(6000000000 + i).slice(0, 10)}`;
-    const name = `DEMO PERF ${stamp} ${String(i).padStart(5, "0")}`;
-    const email = `demo.perf.${stamp}.${i}@issm.test`;
-    const source = i % 5 === 0 ? "WEBSITE" : "MANUAL_IMPORT";
-    const summary = `Local demo row ${i} — performance import dataset (not production).`;
-    lines.push([name, mobile, email, source, summary].map(csvEscape).join(","));
-  }
-  return lines.join("\n") + "\n";
-}
-
 function splitFiles(total) {
   const parts = [];
   let remaining = total;
