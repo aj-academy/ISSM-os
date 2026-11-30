@@ -115,7 +115,6 @@ export function LeadDeskDateRangeBar({
 }) {
   const initialBounds = useMemo(
     () => civilBoundsForPreset(value.preset, value.from, value.to, timeZone),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seed from applied filters
     [value.preset, value.from, value.to, timeZone],
   );
   const [preset, setPreset] = useState<AdmissionDateRangePreset>(value.preset);
@@ -124,11 +123,14 @@ export function LeadDeskDateRangeBar({
   const [queue, setQueue] = useState(value.queue || "ALL");
 
   useEffect(() => {
-    const bounds = civilBoundsForPreset(value.preset, value.from, value.to, timeZone);
-    setPreset(value.preset);
-    setFrom(bounds.from);
-    setTo(bounds.to);
-    setQueue(value.queue || "ALL");
+    const id = window.setTimeout(() => {
+      const bounds = civilBoundsForPreset(value.preset, value.from, value.to, timeZone);
+      setPreset(value.preset);
+      setFrom(bounds.from);
+      setTo(bounds.to);
+      setQueue(value.queue || "ALL");
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [value.preset, value.from, value.to, value.queue, timeZone]);
 
   const rangeError =

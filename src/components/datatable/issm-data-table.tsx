@@ -150,13 +150,16 @@ export function IssmDataTable<T>({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (rows.length > 0) {
-      setCachedRows(rows);
-      return;
-    }
-    if (!loading || !keepRowsWhileLoading) {
-      setCachedRows(rows);
-    }
+    const id = window.setTimeout(() => {
+      if (rows.length > 0) {
+        setCachedRows(rows);
+        return;
+      }
+      if (!loading || !keepRowsWhileLoading) {
+        setCachedRows(rows);
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [rows, loading, keepRowsWhileLoading]);
 
   const sourceRows =
@@ -182,7 +185,8 @@ export function IssmDataTable<T>({
   // New server page window → clear local page sort so order matches the fetched rows.
   useEffect(() => {
     if (!usePageLocalSort) return;
-    setPageSort(null);
+    const id = window.setTimeout(() => setPageSort(null), 0);
+    return () => window.clearTimeout(id);
   }, [usePageLocalSort, serverPage, serverPageSize, serverSearch]);
 
   // Server mode is controlled by parent props; client mode owns local windowing state.

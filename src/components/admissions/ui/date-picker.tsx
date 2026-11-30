@@ -62,7 +62,9 @@ export function AdmissionsDatePicker({
   useEffect(() => {
     // Depend on civil `value` string — never a fresh Date identity each render.
     const next = civilToDate(value);
-    if (next) setMonth(next);
+    if (!next) return;
+    const id = window.setTimeout(() => setMonth(next), 0);
+    return () => window.clearTimeout(id);
   }, [value]);
 
   useEffect(() => {
