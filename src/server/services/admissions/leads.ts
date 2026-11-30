@@ -34,6 +34,7 @@ import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   createServiceRoleClient,
+  isServiceRoleConfigured,
 } from "@/server/db/service-role-client";
 import {
   isScopeColumnMissing,
@@ -1129,7 +1130,7 @@ function throwLeadListReadError(
  * Do NOT select all lean rows — PostgREST max_rows (~1000) under-counts 5k desks
  * and made Total Leads / footer show ~1201 instead of ~5001.
  */
-async function _countLeadQueuesByIndexedHeadCounts(
+async function countLeadQueuesByIndexedHeadCounts(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   input: {
     ctx: AdmissionsAccessContext;
