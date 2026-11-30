@@ -35,6 +35,7 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
+  AdmissionsFilterTrigger,
   AdmissionsLoadingState,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
@@ -68,6 +69,7 @@ import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import {
   fetchLeadDeskBootstrapClient,
+  fetchLeadDeskDrawerClient,
   fetchLeadDeskPageClient,
   leadDeskCursorFromRows,
   type LeadDeskPageCursor,
@@ -90,10 +92,7 @@ import {
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
-  ADMISSION_LEAD_SOURCE_LABELS,
-  ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
-  _ADMISSION_LEAD_STATUSES,
   admissionLeadDisplayName,
   admissionLeadSourceLabel,
   type AdmissionApplicant,
@@ -113,7 +112,7 @@ export type LeadQueueCounts = {
   ALL: number;
   MY: number;
   UNASSIGNED: number;
-  ASSIGNED?: number;
+  ASSIGNED: number;
   NEEDS_FOLLOW_UP: number;
   OVERDUE: number;
   QUALIFIED: number;
@@ -402,6 +401,11 @@ function AdmissionsLeadsWorkspaceView({
   const [isNavPending, startNav] = useTransition();
   const [isListPending, setIsListPending] = useState(false);
   const isBusy = isNavPending || isListPending;
+  const [liveDeskId, setLiveDeskId] = useState(deskId || "");
+  const [liveDeskData, setLiveDeskData] = useState<LeadWorkspaceDeskData | null>(deskData);
+  const [liveDeskLoading, setLiveDeskLoading] = useState(false);
+  const [liveDeskFailed, setLiveDeskFailed] = useState(deskLoadFailed);
+  const deskAbortRef = useRef<AbortController | null>(null);
   // Client-applied filters (Go / search) — avoid full RSC remount for list changes.
   const [appliedFilters, setAppliedFilters] = useState(filters);
   // Page windows are fetched client-side (no RSC). Keep rows visible; cache neighbors.
@@ -1061,10 +1065,56 @@ function AdmissionsLeadsWorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
   }, []);
 
+  useEffect(() => {
+    setLiveDeskId(deskId || "");
+    setLiveDeskData(deskData);
+    setLiveDeskFailed(deskLoadFailed);
+  }, [deskId, deskData, deskLoadFailed]);
+
+  function syncDeskQuery(nextDeskId: string) {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (nextDeskId) url.searchParams.set("desk", nextDeskId);
+    else url.searchParams.delete("desk");
+    const qs = url.searchParams.toString();
+    router.replace(qs ? `${url.pathname}?${qs}` : url.pathname, { scroll: false });
+  }
+
+  function closeDesk() {
+    deskAbortRef.current?.abort();
+    deskAbortRef.current = null;
+    setLiveDeskId("");
+    setLiveDeskData(null);
+    setLiveDeskLoading(false);
+    setLiveDeskFailed(false);
+    syncDeskQuery("");
+  }
+
   function openDesk(leadId: string) {
-    const base = hrefFor({});
-    const joiner = base.includes("?") ? "&" : "?";
-    router.push(`${base}${joiner}desk=${leadId}`);
+    if (!leadId) return;
+    deskAbortRef.current?.abort();
+    const abort = new AbortController();
+    deskAbortRef.current = abort;
+    setLiveDeskId(leadId);
+    setLiveDeskFailed(false);
+    setLiveDeskLoading(true);
+    // Keep prior payload briefly only when switching desks — clear for a fresh open feel.
+    setLiveDeskData((prev) => (prev?.lead.id === leadId ? prev : null));
+    syncDeskQuery(leadId);
+
+    void (async () => {
+      const result = await fetchLeadDeskDrawerClient(leadId, abort.signal);
+      if (abort.signal.aborted) return;
+      if (!result.ok || !result.data) {
+        setLiveDeskData(null);
+        setLiveDeskFailed(true);
+        setLiveDeskLoading(false);
+        return;
+      }
+      setLiveDeskData(result.data);
+      setLiveDeskFailed(false);
+      setLiveDeskLoading(false);
+    })();
   }
 
   function toggleLead(leadId: string) {
@@ -1176,15 +1226,17 @@ function AdmissionsLeadsWorkspaceView({
     return entries;
   }, [canManageLeadOps]);
 
-  const _activeFilterChips = useMemo(() => {
+  const _totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
+
+  const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
     if (
-      filters.queue &&
-      filters.queue !== "ALL" &&
-      filters.queue !== "MY" &&
-      filters.queue !== "UNASSIGNED" &&
-      filters.queue !== "ASSIGNED" &&
-      filters.queue !== "HISTORY"
+      appliedFilters.queue &&
+      appliedFilters.queue !== "ALL" &&
+      appliedFilters.queue !== "MY" &&
+      appliedFilters.queue !== "UNASSIGNED" &&
+      appliedFilters.queue !== "ASSIGNED" &&
+      appliedFilters.queue !== "HISTORY"
     ) {
       const queueLabels: Record<string, string> = {
         NEEDS_FOLLOW_UP: "Needs Follow-up",
@@ -1194,97 +1246,96 @@ function AdmissionsLeadsWorkspaceView({
       };
       chips.push({
         key: "queue",
-        label: queueLabels[filters.queue] ?? filters.queue,
+        label: queueLabels[appliedFilters.queue] ?? appliedFilters.queue,
         clear: { queue: "ALL" },
       });
     }
-    if (filters.status && filters.status !== "ALL") {
-      const statusParts = filters.status.split(",").map((value) => value.trim()).filter(Boolean);
+    if (appliedFilters.status && appliedFilters.status !== "ALL") {
+      const statusParts = appliedFilters.status.split(",").map((value) => value.trim()).filter(Boolean);
       chips.push({
         key: "status",
         label:
           statusParts.length > 1
             ? `Status: ${statusParts.length} selected`
-            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[filters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? filters.status}`,
+            : `Status: ${ADMISSION_LEAD_STATUS_LABELS[appliedFilters.status as keyof typeof ADMISSION_LEAD_STATUS_LABELS] ?? appliedFilters.status}`,
         clear: { status: "ALL" },
       });
     }
-    if (filters.source && filters.source !== "ALL") {
+    if (appliedFilters.source && appliedFilters.source !== "ALL") {
       chips.push({
         key: "source",
-        label: `Source: ${admissionLeadSourceLabel(filters.source)}`,
+        label: `Source: ${admissionLeadSourceLabel(appliedFilters.source)}`,
         clear: { source: "ALL" },
       });
     }
-    if (filters.closingSource && filters.closingSource !== "ALL") {
+    if (appliedFilters.closingSource && appliedFilters.closingSource !== "ALL") {
       chips.push({
         key: "closingSource",
-        label: `Closing: ${admissionLeadSourceLabel(filters.closingSource)}`,
+        label: `Closing: ${admissionLeadSourceLabel(appliedFilters.closingSource)}`,
         clear: { closingSource: "ALL" },
       });
     }
-    if (filters.journey && filters.journey !== "ALL") {
+    if (appliedFilters.journey && appliedFilters.journey !== "ALL") {
       chips.push({
         key: "journey",
-        label: `Journey: ${filters.journey === "HAS_APPLICATION" ? "Application" : "Not Applied"}`,
+        label: `Journey: ${appliedFilters.journey === "HAS_APPLICATION" ? "Application" : "Not Applied"}`,
         clear: { journey: "ALL" },
       });
     }
-    // Created date range lives in the Queue · Start · Quick · End · Go bar — not Filters.
-    if (filters.activityPreset && filters.activityPreset !== "ALL") {
+    if (appliedFilters.activityPreset && appliedFilters.activityPreset !== "ALL") {
       chips.push({
         key: "activityPreset",
-        label: `Last activity: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.activityPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.activityPreset}`,
+        label: `Last activity: ${ADMISSION_DATE_RANGE_PRESET_LABELS[appliedFilters.activityPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? appliedFilters.activityPreset}`,
         clear: { activityPreset: "ALL", activityFrom: "", activityTo: "" },
       });
     }
-    if (filters.followUpPreset && filters.followUpPreset !== "ALL") {
+    if (appliedFilters.followUpPreset && appliedFilters.followUpPreset !== "ALL") {
       chips.push({
         key: "followUpPreset",
-        label: `Next follow-up: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.followUpPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.followUpPreset}`,
+        label: `Next follow-up: ${ADMISSION_DATE_RANGE_PRESET_LABELS[appliedFilters.followUpPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? appliedFilters.followUpPreset}`,
         clear: { followUpPreset: "ALL", followUpFrom: "", followUpTo: "" },
       });
     }
-    if (filters.campaign) {
+    if (appliedFilters.campaign) {
       chips.push({
         key: "campaign",
-        label: `Campaign: ${filters.campaign}`,
+        label: `Campaign: ${appliedFilters.campaign}`,
         clear: { campaign: "" },
       });
     }
-    if (filters.programmeId) {
-      const programme = programmes.find((p) => p.id === filters.programmeId);
+    if (appliedFilters.programmeId) {
+      const programme = programmes.find((p) => p.id === appliedFilters.programmeId);
       chips.push({
         key: "programmeId",
         label: `Programme: ${programme?.code ?? "Selected"}`,
         clear: { programmeId: "" },
       });
     }
-    if (canManageLeadOps && filters.createdByUserId) {
-      const staff = staffOptions.find((s) => s.id === filters.createdByUserId);
+    if (canManageLeadOps && appliedFilters.createdByUserId) {
+      const staff = staffOptions.find((s) => s.id === appliedFilters.createdByUserId);
       chips.push({
         key: "createdByUserId",
         label: `Added by: ${staff?.full_name ?? "Selected"}`,
         clear: { createdByUserId: "" },
       });
     }
-    if (canManageLeadOps && filters.assignedToUserId) {
-      const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
+    if (canManageLeadOps && appliedFilters.assignedToUserId) {
+      const staff = staffOptions.find((s) => s.id === appliedFilters.assignedToUserId);
       chips.push({
         key: "assignedToUserId",
         label: `Assigned: ${staff?.full_name ?? "Selected"}`,
         clear: { assignedToUserId: "" },
       });
     }
-    if (filters.vendor && filters.vendor !== "ALL") {
+    if (appliedFilters.vendor && appliedFilters.vendor !== "ALL") {
       chips.push({
         key: "vendor",
-        label: `Vendor: ${admissionLeadSourceLabel(filters.vendor)}`,
+        label: `Vendor: ${admissionLeadSourceLabel(appliedFilters.vendor)}`,
         clear: { vendor: "ALL" },
       });
     }
-    if (filters.creationMethod && filters.creationMethod !== "ALL") {
-      const methodParts = filters.creationMethod
+    if (appliedFilters.creationMethod && appliedFilters.creationMethod !== "ALL") {
+      const methodParts = appliedFilters.creationMethod
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean);
@@ -1293,43 +1344,26 @@ function AdmissionsLeadsWorkspaceView({
         label:
           methodParts.length > 1
             ? `Method: ${methodParts.length} selected`
-            : `Method: ${LEAD_CREATION_METHOD_LABELS[filters.creationMethod as LeadCreationMethodCode] ?? filters.creationMethod}`,
+            : `Method: ${LEAD_CREATION_METHOD_LABELS[appliedFilters.creationMethod as LeadCreationMethodCode] ?? appliedFilters.creationMethod}`,
         clear: { creationMethod: "ALL" },
       });
     }
-    if (filters.importPreset && filters.importPreset !== "ALL") {
+    if (appliedFilters.importPreset && appliedFilters.importPreset !== "ALL") {
       chips.push({
         key: "importPreset",
-        label: `Import: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.importPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.importPreset}`,
+        label: `Import: ${ADMISSION_DATE_RANGE_PRESET_LABELS[appliedFilters.importPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? appliedFilters.importPreset}`,
         clear: { importPreset: "ALL", importFrom: "", importTo: "" },
       });
     }
-    if (filters.followUpDue && filters.followUpDue !== "ALL") {
+    if (appliedFilters.followUpDue && appliedFilters.followUpDue !== "ALL") {
       chips.push({
         key: "followUpDue",
-        label: `Follow-up: ${filters.followUpDue}`,
+        label: `Follow-up: ${appliedFilters.followUpDue}`,
         clear: { followUpDue: "ALL" },
       });
     }
     return chips;
-  }, [canManageLeadOps, filters, programmes, staffOptions]);
-
-  const _totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
-
-  const _leadSourceFilterOptions = useMemo(
-    () =>
-      (activeSources.length > 0
-        ? activeSources.map((source) => ({
-            code: source.code,
-            name: source.name,
-          }))
-        : ADMISSION_LEAD_SOURCES.map((code) => ({
-            code,
-            name: ADMISSION_LEAD_SOURCE_LABELS[code],
-          }))
-      ).map((row) => ({ value: row.code, label: row.name })),
-    [activeSources],
-  );
+  }, [appliedFilters, canManageLeadOps, programmes, staffOptions]);
 
   function closeCreateModal() {
     setCreateOpen(false);
@@ -1369,7 +1403,7 @@ function AdmissionsLeadsWorkspaceView({
       />
       <AdmissionsPageHeader
         title="Lead Desk"
-        className="relative mb-3 border-b-0 pb-0 [&_h1]:w-full [&_h1]:text-center [&_h1]:text-[18px] [&_h1]:font-bold [&_h1]:leading-snug [&_h1]:text-[#111827] sm:[&_h1]:text-[19px] [&>div:first-child]:w-full [&>div:last-child]:absolute [&>div:last-child]:right-0 [&>div:last-child]:top-0"
+        className="relative mb-3 border-b-0 pb-0 [&_h1]:w-full [&_h1]:text-center [&_h1]:text-[18px] [&_h1]:font-bold [&_h1]:leading-snug [&_h1]:text-[#111827] sm:[&_h1]:text-[19px] [&>div:first-child]:w-full [&>div:last-child]:static [&>div:last-child]:mt-2 [&>div:last-child]:flex [&>div:last-child]:justify-end sm:[&>div:last-child]:absolute sm:[&>div:last-child]:right-0 sm:[&>div:last-child]:top-0 sm:[&>div:last-child]:mt-0"
         actions={
           <AdmissionsBackButton
             label="Back To previous page"
@@ -1390,9 +1424,17 @@ function AdmissionsLeadsWorkspaceView({
           queue: appliedFilters.queue || "ALL",
         }}
         onGo={applyDeskGo}
+        filtersSlot={
+          <AdmissionsFilterTrigger
+            count={activeFilterChips.length}
+            open={filtersOpen}
+            onClick={() => setFiltersOpen(true)}
+            className="h-10 rounded-[2px]"
+          />
+        }
       />
 
-      {deskId && deskLoadFailed ? (
+      {liveDeskId && liveDeskFailed ? (
         <AdmissionsErrorState
           title="Lead workspace could not be opened"
           description="The selected lead desk failed to load. Retry, or open the full lead page."
@@ -1403,81 +1445,54 @@ function AdmissionsLeadsWorkspaceView({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  openDesk(deskId);
-                  router.refresh();
-                }}
+                onClick={() => openDesk(liveDeskId)}
               >
                 Retry desk
               </Button>
               <Button asChild size="sm" variant="outline">
-                <Link href={`/admissions/leads/${deskId}`}>Open full lead</Link>
+                <Link href={`/admissions/leads/${liveDeskId}`}>Open full lead</Link>
               </Button>
-              <Button asChild size="sm" variant="ghost">
-                <Link href={hrefFor({})}>Dismiss</Link>
+              <Button type="button" size="sm" variant="ghost" onClick={closeDesk}>
+                Dismiss
               </Button>
             </>
           }
         />
       ) : null}
-      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} timeZone={timeZone} />
-
-      {!configured ? (
-        <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before managing leads."
-        />
-      ) : null}
-      {loadError ? (
-        <AdmissionsErrorState
-          title="Unable to load leads"
-          description={
-            loadError.trim() ||
-            "Leads could not be loaded. Check your connection and try again."
-          }
-          onRetry={() => {
-            // Hard refresh the RSC payload so Retry never reuses a failed render.
-            router.refresh();
-          }}
-          retryLabel="Retry"
-        />
-      ) : null}
-      {!loadError && secondaryError ? (
-        <AdmissionsErrorState
-          title="Some lead filters could not be loaded"
-          description={secondaryError}
-          onRetry={() => router.refresh()}
-          retryLabel="Retry"
-        />
-      ) : null}
+      <AdmissionsLeadWorkspaceDrawer
+        data={liveDeskData}
+        loading={liveDeskLoading}
+        onClose={closeDesk}
+        timeZone={timeZone}
+      />
 
       <AdmissionsLeadsFilterPanel
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}
         applied={leadDeskDraftFromFilters({
-          status: filters.status,
-          source: filters.source,
-          closingSource: filters.closingSource,
-          assignedToUserId: filters.assignedToUserId,
-          programmeId: filters.programmeId,
-          followUpDue: filters.followUpDue,
-          journey: filters.journey,
-          campaign: filters.campaign,
-          createdPreset: filters.createdPreset,
-          createdFrom: filters.createdFrom,
-          createdTo: filters.createdTo,
-          activityPreset: filters.activityPreset,
-          activityFrom: filters.activityFrom,
-          activityTo: filters.activityTo,
-          followUpPreset: filters.followUpPreset,
-          followUpFrom: filters.followUpFrom,
-          followUpTo: filters.followUpTo,
-          createdByUserId: filters.createdByUserId,
-          vendor: filters.vendor,
-          creationMethod: filters.creationMethod,
-          importPreset: filters.importPreset,
-          importFrom: filters.importFrom,
-          importTo: filters.importTo,
+          status: appliedFilters.status,
+          source: appliedFilters.source,
+          closingSource: appliedFilters.closingSource,
+          assignedToUserId: appliedFilters.assignedToUserId,
+          programmeId: appliedFilters.programmeId,
+          followUpDue: appliedFilters.followUpDue,
+          journey: appliedFilters.journey,
+          campaign: appliedFilters.campaign,
+          createdPreset: appliedFilters.createdPreset,
+          createdFrom: appliedFilters.createdFrom,
+          createdTo: appliedFilters.createdTo,
+          activityPreset: appliedFilters.activityPreset,
+          activityFrom: appliedFilters.activityFrom,
+          activityTo: appliedFilters.activityTo,
+          followUpPreset: appliedFilters.followUpPreset,
+          followUpFrom: appliedFilters.followUpFrom,
+          followUpTo: appliedFilters.followUpTo,
+          createdByUserId: appliedFilters.createdByUserId,
+          vendor: appliedFilters.vendor,
+          creationMethod: appliedFilters.creationMethod,
+          importPreset: appliedFilters.importPreset,
+          importFrom: appliedFilters.importFrom,
+          importTo: appliedFilters.importTo,
         })}
         activeSources={activeSources}
         staffOptions={canManageLeadOps ? staffOptions : []}
@@ -1534,6 +1549,35 @@ function AdmissionsLeadsWorkspaceView({
           );
         }}
       />
+
+      {!configured ? (
+        <AdmissionsErrorState
+          title="Database is not configured"
+          description="Connect Supabase before managing leads."
+        />
+      ) : null}
+      {loadError ? (
+        <AdmissionsErrorState
+          title="Unable to load leads"
+          description={
+            loadError.trim() ||
+            "Leads could not be loaded. Check your connection and try again."
+          }
+          onRetry={() => {
+            // Hard refresh the RSC payload so Retry never reuses a failed render.
+            router.refresh();
+          }}
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!loadError && secondaryError ? (
+        <AdmissionsErrorState
+          title="Some lead filters could not be loaded"
+          description={secondaryError}
+          onRetry={() => router.refresh()}
+          retryLabel="Retry"
+        />
+      ) : null}
 
       {canSelectLeads && selectedLeadIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
@@ -1839,7 +1883,7 @@ function AdmissionsLeadsWorkspaceView({
                 search={appliedFilters.search}
                 sortParam={appliedFilters.sort}
                 pending={isBusy && liveLeads.length > 0}
-                deskId={deskId}
+                deskId={liveDeskId}
                 timeZone={timeZone}
                 canSelectLeads={canSelectLeads}
                 canAssignLeads={canAssignLeads}

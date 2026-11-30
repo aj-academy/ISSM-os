@@ -17,9 +17,13 @@ describe("admissions premium Lead Desk", () => {
     expect(workspace).toContain("AdmissionsLeadsFilterPanel");
     expect(workspace).toContain("LeadDeskDataTable");
     expect(workspace).toContain("LeadDeskSubnav");
-    expect(workspace).not.toContain("AdmissionsFilterTrigger");
+    expect(workspace).toContain("AdmissionsFilterTrigger");
+    expect(workspace).toContain("filtersOpen");
+    expect(workspace).toContain("fetchLeadDeskDrawerClient");
+    expect(workspace).toContain("closeDesk");
     expect(workspace).toContain("LeadDeskDateRangeBar");
     expect(workspace).toContain("queueOptions={quickQueues}");
+    expect(workspace).toContain("filtersSlot=");
     expect(workspace).toContain('data-testid="lead-desk-queue-badges"');
     expect(workspace).not.toContain("AdmissionsFilterChips");
     expect(workspace).not.toContain("DataTable search and page size are in the table toolbar below");
@@ -33,8 +37,15 @@ describe("admissions premium Lead Desk", () => {
     expect(dateBar).toContain("rounded-[2px]");
     expect(dateBar).toContain("FIELD_LABEL_GREY");
     expect(dateBar).toContain("bg-white");
-    expect(dateBar).not.toContain("filtersSlot");
+    expect(dateBar).toContain("filtersSlot");
+    expect(dateBar).toContain("min-[480px]:grid-cols-2");
     expect(dateBar).not.toContain('type="date"');
+    expect(read("src/app/api/admissions/leads/desk/route.ts")).toContain(
+      "loadLeadWorkspaceDeskData",
+    );
+    expect(read("src/server/services/admissions/lead-workspace-desk.ts")).toContain(
+      "includeApplicationLifecycle",
+    );
     const picker = read("src/components/admissions/ui/date-picker.tsx");
     expect(picker).toContain('captionLayout="dropdown"');
     expect(picker).toContain("years_dropdown");

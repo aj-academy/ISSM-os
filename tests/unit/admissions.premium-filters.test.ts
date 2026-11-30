@@ -63,10 +63,11 @@ describe("admissions premium filter system — components", () => {
 });
 
 describe("admissions premium filter system — live modules", () => {
-  it("Lead Desk uses filter panel without expanding inline form grids", () => {
+  it("Lead Desk uses Queue/date bar with Filters trigger + panel", () => {
     const leads = read("src/components/admissions/leads-workspace.tsx");
     expect(leads).toContain("AdmissionsLeadsFilterPanel");
-    expect(leads).not.toContain("AdmissionsFilterTrigger");
+    expect(leads).toContain("AdmissionsFilterTrigger");
+    expect(leads).toContain("filtersOpen");
     expect(leads).toContain("LeadDeskDateRangeBar");
     expect(leads).toContain("LeadDeskDataTable");
     expect(leads).not.toContain("DataTable search and page size are in the table toolbar below");
