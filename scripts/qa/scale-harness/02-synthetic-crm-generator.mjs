@@ -83,6 +83,9 @@ export function generateSyntheticLead(index, baseDate = new Date()) {
   // Created timestamp: progressively distributed over past 90 days
   const createdAt = new Date(baseDate.getTime() - (index % 90) * 86400000 - (index % 86400) * 1000).toISOString();
 
+  const SOURCES = ["DIRECT_ENQUIRY", "META_LEAD_ADS", "GOOGLE_SEARCH", "WALK_IN", "EDUCATION_FAIR"];
+  const source = SOURCES[index % SOURCES.length];
+
   return {
     id,
     institution_id: TEST_INSTITUTION_ID,
@@ -94,6 +97,7 @@ export function generateSyntheticLead(index, baseDate = new Date()) {
     mobile: rawMobile,
     mobile_canonical: mobile,
     status,
+    source,
     assigned_to_user_id: assignedToUserId,
     next_follow_up_at: nextFollowUpAt,
     created_at: createdAt,
