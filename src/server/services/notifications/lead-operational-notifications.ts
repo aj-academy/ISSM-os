@@ -6,6 +6,7 @@
  */
 import "server-only";
 
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { dispatchNotificationEvent } from "@/server/services/notifications/service";
@@ -877,19 +878,5 @@ export async function processLeadDeletionNotifyIntents(
 }
 
 function formatDeletionNotifyTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    }).format(date);
-  } catch {
-    return "";
-  }
+  return formatDisplayDateTime(iso, "Asia/Kolkata", "") || "";
 }

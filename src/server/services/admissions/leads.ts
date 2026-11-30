@@ -2356,7 +2356,7 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
       continue;
     }
 
-    // LEAD_DELETED audit + notify intents are written atomically inside archive_admission_lead.
+    // LEAD_DELETED audit is written atomically inside archive_admission_lead with notify intents.
     if (typeof payload.deletionEventId === "string" && payload.deletionEventId) {
       deletionEventIds.push(payload.deletionEventId);
     }
