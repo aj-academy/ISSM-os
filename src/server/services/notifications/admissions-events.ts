@@ -178,19 +178,78 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .eq("id", leadId)
               .eq("institution_id", instId)
               .maybeSingle(),
-          "id, lead_number, source, external_provider, is_test, deleted_at",
+          "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, is_test, deleted_at",
         );
         if (!lead || lead.deleted_at) return null;
 
-        const recipients = await resolveAdmissionsUsersByRoles(service, instId, [
-          "ADMISSIONS_MANAGER",
-          "ADMISSIONS_ADMIN",
-        ]);
+        const externalProvider = String(lead.external_provider ?? "").toUpperCase();
+        // Bulk Excel/CSV creates use MANUAL_IMPORT — consolidated at import finalize.
+        if (externalProvider === "MANUAL_IMPORT") {
+          return null;
+        }
+
+        const { resolveAdmissionsAdminRecipientIds } = await import(
+          "@/server/services/notifications/lead-operational-notifications"
+        );
+        const createdBy =
+          typeof lead.created_by === "string" && lead.created_by ? String(lead.created_by) : null;
+        const recipients = await resolveAdmissionsAdminRecipientIds(instId, {
+          service,
+          // Avoid redundant self-notification when an admin creates the lead.
+          excludeUserIds: createdBy ? [createdBy] : [],
+        });
         if (recipients.length === 0) return null;
 
-        const isBulk = String(lead.source ?? "") === "BULK_IMPORT";
-        const hourBucket = new Date(event.occurred_at || Date.now()).toISOString().slice(0, 13);
-        const dedupeKey = isBulk ? `bulk:${hourBucket}` : `lead:${lead.id}`;
+        const formOrCampaign = String(lead.external_form_or_campaign ?? "").toUpperCase();
+        const sourceUpper = String(lead.source ?? "").toUpperCase();
+        const knownExternalProviders = new Set([
+          "WEBSITE",
+          "WEBSITE_API",
+          "COLLEGEDUNIA",
+          "SHIKSHA",
+          "META",
+          "META_ADS",
+          "GOOGLE",
+          "GOOGLE_ADS",
+          "VENDOR_API",
+          "PARTNER_API",
+        ]);
+        const isInternalStaff =
+          formOrCampaign === "STAFF_MANUAL" ||
+          (!externalProvider &&
+            !knownExternalProviders.has(sourceUpper) &&
+            sourceUpper !== "WEBSITE");
+        const sourceLabel = String(
+          lead.external_provider ||
+            lead.source ||
+            (isInternalStaff ? "Admissions CRM" : "registered source"),
+        );
+        const leadRef = lead.lead_number ? String(lead.lead_number) : "new lead";
+        const studentName = [lead.first_name, lead.last_name === "-" ? null : lead.last_name]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+        const assignee = lead.assigned_to_user_id ? "Assigned" : "Unassigned";
+
+        const title = isInternalStaff ? "New Lead Added" : "New Lead Received";
+        const bodyText = isInternalStaff
+          ? [
+              "An internal employee has added a new lead to the Admissions CRM.",
+              `Lead ${leadRef}.`,
+              studentName ? `Student: ${studentName}.` : null,
+              `Source: ${sourceLabel}.`,
+              assignee,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : [
+              `A new lead has been received through ${sourceLabel}.`,
+              `Lead ${leadRef}.`,
+              studentName ? `Student: ${studentName}.` : null,
+              assignee,
+            ]
+              .filter(Boolean)
+              .join(" ");
 
         return dispatchNotificationEvent(
           {
@@ -200,14 +259,13 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
             sourceEntityType: "ADMISSION_LEAD",
             sourceEntityId: String(lead.id),
             recipientUserIds: recipients,
-            title: isBulk ? "Imported leads added" : "New lead received",
-            bodyText: isBulk
-              ? "A batch of imported leads was added to Admissions CRM."
-              : `Lead ${lead.lead_number} received (${String(lead.external_provider || lead.source || "CRM")}).`,
-            ctaPath: isBulk ? "/admissions/leads" : `/admissions/leads/${lead.id}`,
+            title,
+            bodyText,
+            ctaPath: `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
             targetId: String(lead.id),
-            dedupeKey,
+            actorUserId: createdBy,
+            dedupeKey: `lead:${lead.id}`,
             priority: "NORMAL",
           },
           { service },
@@ -229,11 +287,36 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .eq("id", leadId)
               .eq("institution_id", instId)
               .maybeSingle(),
-          "id, lead_number, assigned_to_user_id, deleted_at",
+          "id, lead_number, assigned_to_user_id, created_by, created_at, external_provider, deleted_at",
         );
         if (!lead || lead.deleted_at || String(lead.assigned_to_user_id ?? "") !== ownerUserId) {
           return null;
         }
+
+        // Skip per-row assignment noise during bulk import; import summary covers assignees.
+        if (String(lead.external_provider ?? "").toUpperCase() === "MANUAL_IMPORT") {
+          return null;
+        }
+
+        // Create-time self-assignment: counsellor already has on-screen confirmation.
+        if (event.event_type === "LEAD_ASSIGNED") {
+          const createdBy = lead.created_by ? String(lead.created_by) : "";
+          if (createdBy && createdBy === ownerUserId && lead.created_at) {
+            const createdMs = Date.parse(String(lead.created_at));
+            const eventMs = Date.parse(String(event.occurred_at || Date.now()));
+            if (Number.isFinite(createdMs) && Number.isFinite(eventMs) && eventMs - createdMs < 120_000) {
+              return null;
+            }
+          }
+        }
+
+        const { resolveEligibleLeadOwnerRecipientId } = await import(
+          "@/server/services/notifications/lead-operational-notifications"
+        );
+        const eligibleOwner = await resolveEligibleLeadOwnerRecipientId(instId, ownerUserId, {
+          service,
+        });
+        if (!eligibleOwner) return null;
 
         const eventType: IssmNotificationEventType =
           event.event_type === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
@@ -244,13 +327,16 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
             eventType,
             sourceEntityType: "ADMISSION_LEAD",
             sourceEntityId: String(lead.id),
-            recipientUserIds: [ownerUserId],
-            title: eventType === "LEAD_REASSIGNED" ? "Lead reassigned to you" : "New lead assigned",
-            bodyText: `Lead ${lead.lead_number} has been assigned to you for follow-up.`,
+            recipientUserIds: [eligibleOwner],
+            title: eventType === "LEAD_REASSIGNED" ? "Lead reassigned to you" : "New Lead Assigned",
+            bodyText:
+              eventType === "LEAD_REASSIGNED"
+                ? `Lead ${lead.lead_number} has been reassigned to you for follow-up.`
+                : "A new lead has been assigned to you.",
             ctaPath: `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
             targetId: String(lead.id),
-            dedupeKey: event.event_key || `${eventType}:${lead.id}:${ownerUserId}`,
+            dedupeKey: event.event_key || `${eventType}:${lead.id}:${eligibleOwner}`,
             priority: "HIGH",
           },
           { service },
