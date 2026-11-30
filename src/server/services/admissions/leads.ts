@@ -2274,13 +2274,13 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
 export type DeleteLeadsResult = {
   deleted: number;
   skipped: Array<{ leadId: string; reason: string }>;
+  bulkOperationId?: string;
 };
 
 function formatLeadArchiveReason(
-  reason: AdmissionLeadArchiveReason | undefined,
+  reason: AdmissionLeadArchiveReason,
   reasonNotes: string | undefined,
-): string | null {
-  if (!reason) return null;
+): string {
   const label = ADMISSION_LEAD_ARCHIVE_REASON_LABELS[reason];
   const notes = reasonNotes?.trim();
   if (reason === "OTHER") return notes ? `Other: ${notes}` : "Other";
@@ -2294,6 +2294,11 @@ type ArchiveAdmissionLeadRpcResult = {
   status?: string;
   deletedAt?: string;
   deletionReason?: string | null;
+  leadNumber?: string;
+  scopeId?: string | null;
+  deletionEventId?: string;
+  bulkOperationId?: string | null;
+  deletedByRole?: string | null;
 };
 
 /**
@@ -2309,8 +2314,19 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const deletionReason = formatLeadArchiveReason(data.reason, data.reasonNotes);
+  const bulkOperationId = data.leadIds.length > 1 ? crypto.randomUUID() : undefined;
 
   const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
+  let lastArchived:
+    | {
+        leadId: string;
+        leadNumber: string | null;
+        scopeId: string | null;
+        deletedAt: string;
+        deletionEventId: string | null;
+        deletedByRole: string | null;
+      }
+    | undefined;
 
   for (const leadId of data.leadIds) {
     const { data: before, error: beforeError } = await supabase
@@ -2335,6 +2351,7 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
     const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
       p_lead_id: leadId,
       p_deletion_reason: deletionReason,
+      p_bulk_operation_id: bulkOperationId ?? null,
     });
     if (rpcError) {
       logger.error("Lead archive RPC failed", {
@@ -2360,17 +2377,54 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
 
     const deletedAt =
       typeof payload.deletedAt === "string" ? payload.deletedAt : new Date().toISOString();
-    const nextStatus =
-      typeof payload.status === "string" ? payload.status : (before.status as string);
 
-    await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(before as AdmissionLead), {
-      deleted_at: deletedAt,
-      status: nextStatus,
-      archived: true,
-      deletion_reason: deletionReason,
-      via: "archive_admission_lead",
-    });
+    // LEAD_DELETED audit is written atomically inside archive_admission_lead RPC.
+    lastArchived = {
+      leadId,
+      leadNumber: typeof payload.leadNumber === "string" ? payload.leadNumber : null,
+      scopeId:
+        typeof payload.scopeId === "string"
+          ? payload.scopeId
+          : (before.scope_id as string | null) ?? null,
+      deletedAt,
+      deletionEventId:
+        typeof payload.deletionEventId === "string" ? payload.deletionEventId : null,
+      deletedByRole:
+        typeof payload.deletedByRole === "string" ? payload.deletedByRole : null,
+    };
     result.deleted += 1;
+  }
+
+  if (result.deleted > 0) {
+    if (bulkOperationId) {
+      result.bulkOperationId = bulkOperationId;
+    }
+    const { notifyLeadDeleted } = await import(
+      "@/server/services/notifications/lead-operational-notifications"
+    );
+    await notifyLeadDeleted(
+      bulkOperationId
+        ? {
+            institutionId,
+            actorUserId: ctx.session.user.id,
+            reason: deletionReason,
+            deletedAt: lastArchived?.deletedAt ?? new Date().toISOString(),
+            bulkOperationId,
+            deletedCount: result.deleted,
+            actorRole: lastArchived?.deletedByRole ?? null,
+          }
+        : {
+            institutionId,
+            actorUserId: ctx.session.user.id,
+            reason: deletionReason,
+            deletedAt: lastArchived?.deletedAt ?? new Date().toISOString(),
+            leadId: lastArchived?.leadId,
+            leadNumber: lastArchived?.leadNumber,
+            scopeId: lastArchived?.scopeId,
+            deletionEventId: lastArchived?.deletionEventId,
+            actorRole: lastArchived?.deletedByRole ?? null,
+          },
+    );
   }
 
   return result;

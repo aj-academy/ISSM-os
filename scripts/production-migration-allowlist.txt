@@ -65,6 +65,8 @@
 20261130120000_admissions_shiksha_lead_source_seed.sql
 # P0 Unified lead operational notifications — extend notification_events key check:
 20261130180000_admissions_lead_operational_notification_events.sql
+# Lead deletion history, RPC audit, LEAD_DELETED notifications, Admissions Admin monitor:
+20261201040000_admissions_lead_deletion_history_notify.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql

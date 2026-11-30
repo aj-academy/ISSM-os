@@ -158,11 +158,12 @@ function revalidateAfterLeadArchive() {
   revalidatePath("/admissions/work");
   revalidatePath("/admissions/calls");
   revalidatePath("/admissions/reports");
+  revalidatePath("/admissions/deleted-leads");
   revalidatePath("/super-admin/deleted-leads");
   revalidatePath("/super-admin/data-protection/trash");
 }
 
-/** Archive (soft-delete) one lead and retain Super Admin trash snapshot. */
+/** Delete (recoverable soft-delete) one lead; Super Admin can restore from Trash & Recovery. */
 export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
   const id = String(formData.get("id") ?? "");
   const institutionId = String(formData.get("institutionId") ?? "");
@@ -172,7 +173,7 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
     const result = await deleteLeads(
       {
         leadIds: [id],
-        ...(reason ? { reason } : {}),
+        reason,
         ...(reasonNotes ? { reasonNotes } : {}),
       },
       institutionId,
@@ -181,12 +182,12 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
     if (result.deleted === 0) {
       return {
         ok: false,
-        message: result.skipped[0]?.reason ?? "Lead could not be archived.",
+        message: result.skipped[0]?.reason ?? "Lead could not be deleted.",
       };
     }
     return {
       ok: true,
-      message: "Lead archived. Super Admin can restore it from Trash & Recovery.",
+      message: "Lead deleted. Super Admin can restore it from Trash & Recovery.",
       id,
       deleted: result.deleted,
       skipped: result.skipped.length,
@@ -200,7 +201,7 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
   }
 }
 
-/** Archive (soft-delete) selected leads and retain Super Admin trash snapshots. */
+/** Delete (recoverable soft-delete) selected leads in one bulk operation. */
 export async function bulkDeleteLeadsAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
   const institutionId = String(formData.get("institutionId") ?? "");
   const leadIds = String(formData.get("leadIds") ?? "");
@@ -210,7 +211,7 @@ export async function bulkDeleteLeadsAction(formData: FormData): Promise<Admissi
     const result = await deleteLeads(
       {
         leadIds,
-        ...(reason ? { reason } : {}),
+        reason,
         ...(reasonNotes ? { reasonNotes } : {}),
       },
       institutionId,
@@ -221,14 +222,15 @@ export async function bulkDeleteLeadsAction(formData: FormData): Promise<Admissi
         ok: false,
         message:
           result.skipped[0]?.reason ??
-          "No leads were archived. Converted or already-archived leads are skipped.",
+          "No leads were deleted. Converted or already-deleted leads are skipped.",
       };
     }
     const skippedNote =
       result.skipped.length > 0 ? ` ${result.skipped.length} skipped.` : "";
+    const bulkNote = result.bulkOperationId ? ` Bulk ref ${result.bulkOperationId.slice(0, 8)}.` : "";
     return {
       ok: true,
-      message: `Archived ${result.deleted} lead(s) for Super Admin recovery.${skippedNote}`,
+      message: `Deleted ${result.deleted} lead(s).${bulkNote}${skippedNote}`,
       deleted: result.deleted,
       skipped: result.skipped.length,
     };

@@ -21,6 +21,7 @@ import {
   StickyNote,
 } from "lucide-react";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -1568,6 +1569,8 @@ export function LeadCrmWorkspace({
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [whatsAppComposerOpen, setWhatsAppComposerOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { report } = useGuardedMutation();
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
   const [nowMs, setNowMs] = useState(0);
 
@@ -1745,6 +1748,13 @@ export function LeadCrmWorkspace({
       key: "open-application",
       label: "Open Application",
       href: `/admissions/applications/${lead.converted_application_id}`,
+    });
+  }
+  if (canManageLeads && !lead.converted_application_id) {
+    moreItems.push({
+      key: "delete",
+      label: "Delete",
+      onSelect: () => setDeleteOpen(true),
     });
   }
   moreItems.push({
@@ -2939,6 +2949,18 @@ export function LeadCrmWorkspace({
           }}
         />
       ) : null}
+      <LeadDeleteDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        institutionId={institutionId}
+        mode="single"
+        leadId={lead.id}
+        leadLabel={`${admissionLeadDisplayName(lead)} · ${lead.lead_number}`}
+        onSuccess={(message) => {
+          report({ ok: true, message });
+          router.push("/admissions/leads");
+        }}
+      />
     </div>
   );
 }

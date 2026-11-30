@@ -21,6 +21,29 @@ export type LeadSubmissionOrigin = "INTERNAL" | "EXTERNAL" | "IMPORT";
  * Managers, Module Admins, and Global Super Admins are NOT auto-included unless
  * they also hold ADMISSIONS_ADMIN (or are the eligible assigned owner elsewhere).
  */
+/** Active institution users with GLOBAL_SUPER_ADMIN or SUPER_ADMIN platform roles. */
+export async function resolveSuperAdminRecipientIds(
+  institutionId: string,
+  options: { service?: ServiceClient } = {},
+): Promise<string[]> {
+  const service = options.service ?? createServiceRoleClient();
+  const userIds = new Set<string>();
+  const { data: globalRoleRows } = await service
+    .from("user_roles")
+    .select("user_id, users!inner(institution_id, status), roles!inner(code)")
+    .eq("status", "ACTIVE")
+    .eq("users.institution_id", institutionId)
+    .eq("users.status", "ACTIVE");
+  for (const row of globalRoleRows ?? []) {
+    const roleObj = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    const code = (roleObj as { code?: string } | null)?.code;
+    if (code === "GLOBAL_SUPER_ADMIN" || code === "SUPER_ADMIN") {
+      userIds.add(String(row.user_id));
+    }
+  }
+  return [...userIds];
+}
+
 export async function resolveAdmissionsAdminRecipientIds(
   institutionId: string,
   options: { service?: ServiceClient; excludeUserIds?: readonly string[] } = {},
@@ -548,4 +571,151 @@ export async function buildImportBatchNotifySummaryFromRows(
     newAssignedByOwner,
     failedRows: options.failedRows,
   };
+}
+
+function formatActorRoleLabel(roleCode: string | null | undefined): string {
+  const code = String(roleCode ?? "").trim();
+  if (!code) return "Admissions staff";
+  return code.replace(/_/g, " ");
+}
+
+export type NotifyLeadDeletedInput = {
+  institutionId: string;
+  actorUserId: string;
+  reason: string | null;
+  deletedAt: string;
+  /** Single delete */
+  leadId?: string;
+  leadNumber?: string | null;
+  scopeId?: string | null;
+  deletionEventId?: string | null;
+  actorRole?: string | null;
+  /** Bulk delete */
+  bulkOperationId?: string | null;
+  deletedCount?: number;
+};
+
+/**
+ * Admissions Admin + Super Admin alert when leads are soft-deleted.
+ * Best-effort; never throws. Actor may receive the alert when eligible.
+ */
+export async function notifyLeadDeleted(
+  input: NotifyLeadDeletedInput,
+): Promise<{ notified: boolean; reason?: string }> {
+  if (!isNotificationsEnabled()) return { notified: false, reason: "FEATURE_DISABLED" };
+
+  const isBulk =
+    typeof input.deletedCount === "number" &&
+    input.deletedCount > 1 &&
+    typeof input.bulkOperationId === "string" &&
+    input.bulkOperationId.length > 0;
+  const isSingle = !isBulk && typeof input.leadId === "string" && input.leadId.length > 0;
+  if (!isBulk && !isSingle) {
+    return { notified: false, reason: "INVALID_INPUT" };
+  }
+
+  try {
+    const service = createServiceRoleClient();
+    const [adminIds, superAdminIds] = await Promise.all([
+      resolveAdmissionsAdminRecipientIds(input.institutionId, { service }),
+      resolveSuperAdminRecipientIds(input.institutionId, { service }),
+    ]);
+    const recipientIds = [...new Set([...adminIds, ...superAdminIds])];
+    if (recipientIds.length === 0) {
+      return { notified: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
+    }
+
+    const actorName = await loadUserDisplayName(service, input.actorUserId);
+    const actorRoleLabel = formatActorRoleLabel(input.actorRole);
+    const actorLead = actorName ? `${actorName} (${actorRoleLabel})` : actorRoleLabel;
+    const reasonLine = input.reason ? `Reason: ${input.reason}.` : "";
+    const when = formatDeletionNotifyTime(input.deletedAt);
+
+    if (isBulk) {
+      const count = input.deletedCount ?? 0;
+      const bulkId = input.bulkOperationId!;
+      const body = [
+        `${actorLead} deleted ${count} lead(s).`,
+        reasonLine,
+        when ? `Time: ${when}.` : null,
+        `Bulk operation ${bulkId.slice(0, 8)}.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const result = await dispatchNotificationEvent(
+        {
+          institutionId: input.institutionId,
+          scopeId: null,
+          eventType: "LEAD_DELETED",
+          sourceEntityType: "ADMISSION_LEAD",
+          sourceEntityId: bulkId,
+          recipientUserIds: recipientIds,
+          title: "Leads deleted (bulk)",
+          bodyText: body,
+          ctaPath: `/admissions/deleted-leads?bulk=${bulkId}`,
+          targetType: "ADMISSION_LEAD",
+          targetId: bulkId,
+          actorUserId: input.actorUserId,
+          dedupeKey: `lead-deleted-bulk:${bulkId}`,
+          priority: "HIGH",
+        },
+        { service },
+      );
+      return { notified: result.createdNotificationCount > 0 };
+    }
+
+    const leadRef = input.leadNumber ? String(input.leadNumber) : "lead";
+    const body = [
+      `${actorLead} deleted lead ${leadRef}.`,
+      reasonLine,
+      when ? `Time: ${when}.` : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const dedupe =
+      input.deletionEventId ??
+      `lead-deleted:${input.leadId}:${input.deletedAt.slice(0, 19)}`;
+
+    const result = await dispatchNotificationEvent(
+      {
+        institutionId: input.institutionId,
+        scopeId: input.scopeId ?? null,
+        eventType: "LEAD_DELETED",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: input.leadId!,
+        recipientUserIds: recipientIds,
+        title: "Lead deleted",
+        bodyText: body,
+        ctaPath: `/admissions/deleted-leads/${input.leadId}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: input.leadId!,
+        actorUserId: input.actorUserId,
+        dedupeKey: `lead-deleted:${dedupe}`,
+        priority: "HIGH",
+      },
+      { service },
+    );
+    return { notified: result.createdNotificationCount > 0 };
+  } catch {
+    return { notified: false, reason: "NOTIFY_FAILED" };
+  }
+}
+
+function formatDeletionNotifyTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(date);
+  } catch {
+    return "";
+  }
 }

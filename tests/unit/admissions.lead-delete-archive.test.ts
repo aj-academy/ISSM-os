@@ -9,6 +9,9 @@ function read(file: string) {
 const migration = read(
   "supabase/migrations/20261004140000_admissions_deleted_leads_archive.sql",
 );
+const historyMigration = read(
+  "supabase/migrations/20261201040000_admissions_lead_deletion_history_notify.sql",
+);
 const reasonMigration = read(
   "supabase/migrations/20261016120000_admissions_lead_archive_reason_and_ops_filters.sql",
 );
@@ -27,6 +30,8 @@ const reporting = read("src/server/services/admissions/reporting/index.ts");
 const actions = read("src/server/actions/admissions-leads.ts");
 const workspace = read("src/components/admissions/leads-workspace.tsx");
 const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
+const deleteDialog = read("src/components/admissions/lead-delete-dialog.tsx");
+const notifyOps = read("src/server/services/notifications/lead-operational-notifications.ts");
 const gsaPage = read("src/app/(protected)/super-admin/deleted-leads/page.tsx");
 const trashPage = read("src/app/(protected)/super-admin/data-protection/trash/page.tsx");
 const trashWorkspace = read("src/components/super-admin/data-protection-trash-workspace.tsx");
@@ -55,14 +60,20 @@ describe("admissions lead delete archive", () => {
     expect(validation).toContain("admissionLeadBulkDeleteSchema");
   });
 
-  it("archives through canonical RPC and keeps LEAD_DELETED audit", () => {
+  it("archives through canonical RPC with RPC-atomic audit and notifications", () => {
     expect(service).toContain("export async function deleteLeads");
     expect(service).toContain('rpc("archive_admission_lead"');
-    expect(service).toContain("LEAD_DELETED");
+    expect(service).toContain("p_bulk_operation_id");
+    expect(service).toContain("LEAD_DELETED audit is written atomically");
+    expect(service).not.toContain('audit(ctx.session, "LEAD_DELETED"');
+    expect(service).toContain("notifyLeadDeleted");
+    expect(service).toContain("bulkOperationId");
     expect(service).toContain('.is("deleted_at", null)');
     expect(service).toContain("listDeletedLeadsForSuperAdmin");
     expect(service).toContain("requireGlobalSuperAdmin");
-    expect(service).toContain('via: "archive_admission_lead"');
+    expect(historyMigration).toContain("admission_lead_deletion_events");
+    expect(historyMigration).toContain("LEAD_DELETED");
+    expect(notifyOps).toContain("notifyLeadDeleted");
   });
 
   it("guards archive fields from direct authenticated mutation", () => {
@@ -120,21 +131,27 @@ describe("admissions lead delete archive", () => {
     expect(actions).toContain('revalidatePath("/admissions/work")');
   });
 
-  it("exposes single and bulk archive actions", () => {
+  it("requires deletion reason and exposes delete actions", () => {
     expect(actions).toContain("deleteLeadAction");
     expect(actions).toContain("bulkDeleteLeadsAction");
+    expect(actions).toContain("/admissions/deleted-leads");
     expect(actions).toContain("/super-admin/deleted-leads");
-    expect(actions).toContain("Lead archived");
+    expect(actions).toContain("Lead deleted");
     expect(validation).toContain("admissionLeadBulkDeleteSchema");
+    expect(validation).toContain("Duplicate lead");
+    expect(validation).toContain("at most 100 leads");
+    expect(validation).toMatch(/reason:\s*z\.enum\(ADMISSION_LEAD_ARCHIVE_REASONS\)/);
+    expect(validation).not.toMatch(/reason:\s*z\.enum\(ADMISSION_LEAD_ARCHIVE_REASONS\)\.optional/);
   });
 
-  it("wires Command Desk Archive UI and Super Admin trash page", () => {
-    expect(workspace).toContain("bulkDeleteLeadsAction");
-    expect(workspace).toContain("handleBulkDelete");
-    expect(workspace).toContain("Archive");
-    expect(moreMenu).toContain("deleteLeadAction");
-    expect(moreMenu).toContain("Archive this lead?");
-    expect(moreMenu).toContain("Archive");
+  it("wires Command Desk Delete UI and Super Admin trash page", () => {
+    expect(workspace).toContain("LeadDeleteDialog");
+    expect(workspace).toContain("handleBulkDeleteOpen");
+    expect(workspace).toContain("Delete selected leads");
+    expect(moreMenu).toContain("LeadDeleteDialog");
+    expect(moreMenu).toContain("Delete");
+    expect(deleteDialog).toContain("recoverable deletion");
+    expect(deleteDialog).toContain("Reason (required)");
     expect(gsaNav).toContain("/super-admin/data-protection/trash");
     expect(gsaPage).toContain("/super-admin/data-protection/trash");
     expect(trashPage).toContain("listCentralizedTrash");
