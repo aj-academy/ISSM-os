@@ -66,13 +66,21 @@ describe("admissions hydration datetime", () => {
   });
 
   it("loads the institution timezone for the four admissions surfaces", () => {
-    const pages = [
-      "src/app/(protected)/admissions/leads/page.tsx",
+    // Lead Desk still bootstraps catalogues on the client, and the shell passes
+    // the institution timezone so the first date paint is not UTC.
+    const leadsPage = read("src/app/(protected)/admissions/leads/page.tsx");
+    expect(leadsPage).toContain("bootstrapClient");
+    expect(leadsPage).toContain("getInstitutionTimezone(ctx.session.user.institution_id)");
+    expect(leadsPage).toContain("timeZone={timeZone}");
+    expect(leadsPage).not.toMatch(/params\.(timeZone|timezone)/);
+    const deskBootstrap = read("src/app/api/admissions/leads/desk-bootstrap/route.ts");
+    expect(deskBootstrap).toContain("getInstitutionTimezone");
+
+    for (const file of [
       "src/app/(protected)/admissions/leads/[leadId]/page.tsx",
       "src/app/(protected)/admissions/applications/page.tsx",
       "src/app/(protected)/admissions/integrations/history/page.tsx",
-    ];
-    for (const file of pages) {
+    ]) {
       const source = read(file);
       expect(source, file).toContain("getInstitutionTimezone(ctx.session.user.institution_id)");
       expect(source, file).toContain("timeZone={timeZone}");

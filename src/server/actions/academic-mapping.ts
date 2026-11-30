@@ -149,6 +149,21 @@ export async function inviteAcademicsStaffAction(input: {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Academics staff invite failed");
+      if (safe.fieldErrors?.failureCode === "FACULTY_PROFILE_PROVISION_FAILED") {
+        return {
+          ok: false,
+          message: safe.message,
+          fieldErrors: safe.fieldErrors,
+        };
+      }
+      if (safe.fieldErrors?.authProvisioned === "true") {
+        return {
+          ok: false,
+          message:
+            "The invitation email may already have been sent, but staff access could not be completed. Retry to finish provisioning without creating a duplicate account.",
+          fieldErrors: safe.fieldErrors,
+        };
+      }
       return { ok: false, message: "Unable to create invitation. Please try again." };
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

@@ -435,10 +435,14 @@ describe("command center access boundaries", () => {
       expect(source).toContain("createAuthenticatedServerClient");
       expect(source).not.toContain("createServiceRoleClient");
     }
+    // Lead Desk list may use service-role page reads for speed, but only after
+    // requireAdmissionsUser + explicit institution and counsellor scope filters.
     expect(leads).toContain("institution_id");
     expect(leads).toContain('.eq("institution_id", institutionId)');
     expect(leads).toContain("assertNotVendorCrmReader");
+    expect(leads).toContain("requireAdmissionsUser");
     expect(leads).toContain("createAuthenticatedServerClient");
+    expect(leads).toContain("createServiceRoleClient");
     expect(leads).toContain("Scope + counsellor filters are applied explicitly");
     expect(selector).toContain("ctx.session.user.institution_id");
     expect(selector).toContain("convertedApplicationIds");

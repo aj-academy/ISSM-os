@@ -429,9 +429,9 @@ function AdmissionsLeadsWorkspaceView({
   );
   // Content fingerprint — ignores unstable array/object identities from RSC.
   const propsListSyncKey = `${propsFilterKey}|${page}|${pageSize}|${total}|${listTotalExactProp ? 1 : 0}|${leads.length}|${leads[0]?.id ?? ""}|${leads[leads.length - 1]?.id ?? ""}`;
-
-  useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect -- mirror the server page into live desk state */
+  const [syncedPropsListKey, setSyncedPropsListKey] = useState(propsListSyncKey);
+  if (propsListSyncKey !== syncedPropsListKey) {
+    setSyncedPropsListKey(propsListSyncKey);
     setAppliedFilters(filters);
     setLivePage(page);
     setLivePageSize(pageSize);
@@ -439,6 +439,18 @@ function AdmissionsLeadsWorkspaceView({
     // with the provisional empty RSC payload.
     if (leads.length > 0 || !bootstrapClient) {
       setLiveLeads(leads);
+    }
+    if (listTotalExactProp) {
+      setLiveListTotal(total);
+      setLiveListTotalExact(true);
+    } else if (total > 0) {
+      setLiveListTotal((prev) => (prev > 0 ? prev : total));
+    }
+  }
+
+  // Page-window cache is a ref — update outside render (no setState).
+  useEffect(() => {
+    if (leads.length > 0 || !bootstrapClient) {
       pageCacheRef.current.clear();
       pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
         rows: leads,
@@ -458,28 +470,24 @@ function AdmissionsLeadsWorkspaceView({
         );
       }
     }
-    if (listTotalExactProp) {
-      setLiveListTotal(total);
-      setLiveListTotalExact(true);
-    } else {
-      setLiveListTotal((prev) => (prev > 0 ? prev : total));
-    }
-    /* eslint-enable react-hooks/set-state-in-effect */
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on fingerprint only
   }, [propsListSyncKey]);
 
   // Streamed exact COUNT from deferred Suspense (does not block first page paint).
-  useEffect(() => {
-    if (!deferred?.listTotalReady || !deferred.listTotal) return;
-    /* eslint-disable react-hooks/set-state-in-effect -- apply the deferred count when it arrives */
+  const deferredListTotalKey =
+    deferred?.listTotalReady && deferred.listTotal
+      ? `${deferred.listTotal.total}|${deferred.listTotal.totalExact ? 1 : 0}`
+      : "";
+  const [syncedDeferredListTotalKey, setSyncedDeferredListTotalKey] = useState("");
+  if (
+    deferredListTotalKey &&
+    deferredListTotalKey !== syncedDeferredListTotalKey &&
+    deferred?.listTotal
+  ) {
+    setSyncedDeferredListTotalKey(deferredListTotalKey);
     setLiveListTotal(deferred.listTotal.total);
     setLiveListTotalExact(deferred.listTotal.totalExact);
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [
-    deferred?.listTotalReady,
-    deferred?.listTotal?.total,
-    deferred?.listTotal?.totalExact,
-  ]);
+  }
 
   function navPush(href: string) {
     startNav(() => {
@@ -954,9 +962,8 @@ function AdmissionsLeadsWorkspaceView({
         })();
       }
     } else {
-      /* eslint-disable-next-line react-hooks/set-state-in-effect -- show the list as pending before the desk fetch */
-      setIsListPending(true);
       void (async () => {
+        setIsListPending(true);
         try {
           const page1Input = buildDeskListInput(filters, startPage, startSize, {
             skipAttribution: true,
@@ -1051,13 +1058,21 @@ function AdmissionsLeadsWorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
   }, []);
 
-  useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect -- follow the selected desk record from the server */
+  const [syncedDeskProps, setSyncedDeskProps] = useState({
+    deskId: deskId || "",
+    deskData,
+    deskLoadFailed,
+  });
+  if (
+    (deskId || "") !== syncedDeskProps.deskId ||
+    deskData !== syncedDeskProps.deskData ||
+    deskLoadFailed !== syncedDeskProps.deskLoadFailed
+  ) {
+    setSyncedDeskProps({ deskId: deskId || "", deskData, deskLoadFailed });
     setLiveDeskId(deskId || "");
     setLiveDeskData(deskData);
     setLiveDeskFailed(deskLoadFailed);
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [deskId, deskData, deskLoadFailed]);
+  }
 
   function syncDeskQuery(nextDeskId: string) {
     if (typeof window === "undefined") return;

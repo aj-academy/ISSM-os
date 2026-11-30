@@ -146,20 +146,23 @@ export function IssmDataTable<T>({
   const [clientSort, setClientSort] = useState<IssmDataTableSortState>(null);
   const [pageSort, setPageSort] = useState<IssmDataTableSortState>(null);
   const [cachedRows, setCachedRows] = useState<readonly T[]>(rows);
+  const [cachedRowsSource, setCachedRowsSource] = useState({
+    rows,
+    loading,
+    keepRowsWhileLoading,
+  });
+  if (
+    rows !== cachedRowsSource.rows ||
+    loading !== cachedRowsSource.loading ||
+    keepRowsWhileLoading !== cachedRowsSource.keepRowsWhileLoading
+  ) {
+    setCachedRowsSource({ rows, loading, keepRowsWhileLoading });
+    if (rows.length > 0 || !loading || !keepRowsWhileLoading) {
+      setCachedRows(rows);
+    }
+  }
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect -- keep the last rows visible during a refetch */
-    if (rows.length > 0) {
-      setCachedRows(rows);
-      return;
-    }
-    if (!loading || !keepRowsWhileLoading) {
-      setCachedRows(rows);
-    }
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [rows, loading, keepRowsWhileLoading]);
 
   const sourceRows =
     loading && keepRowsWhileLoading && rows.length === 0 && cachedRows.length > 0
@@ -182,11 +185,14 @@ export function IssmDataTable<T>({
   }, [serverSearch]);
 
   // New server page window → clear local page sort so order matches the fetched rows.
-  useEffect(() => {
-    if (!usePageLocalSort) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new server page must not keep the previous page sort
+  const pageSortWindowKey = `${usePageLocalSort ? 1 : 0}|${serverPage}|${serverPageSize ?? ""}|${serverSearch}`;
+  const [pageSortWindow, setPageSortWindow] = useState(pageSortWindowKey);
+  if (usePageLocalSort && pageSortWindowKey !== pageSortWindow) {
+    setPageSortWindow(pageSortWindowKey);
     setPageSort(null);
-  }, [usePageLocalSort, serverPage, serverPageSize, serverSearch]);
+  } else if (!usePageLocalSort && pageSortWindowKey !== pageSortWindow) {
+    setPageSortWindow(pageSortWindowKey);
+  }
 
   // Server mode is controlled by parent props; client mode owns local windowing state.
   // Search draft keeps keystrokes visible while the server page is in flight.

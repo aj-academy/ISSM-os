@@ -47,6 +47,7 @@ export function AdmissionsDatePicker({
   const selected = useMemo(() => civilToDate(value), [value]);
   const [month, setMonth] = useState<Date>(() => selected ?? new Date());
   const [monthValue, setMonthValue] = useState(value);
+  // Sync calendar month when the civil value prop changes (render-time adjust).
   if (value !== monthValue) {
     setMonthValue(value);
     if (selected) setMonth(selected);

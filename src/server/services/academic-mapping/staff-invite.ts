@@ -207,14 +207,17 @@ async function ensureFacultyProfile(input: {
   phone?: string | null;
   actorUserId: string;
 }) {
-  const supabase = await createAuthenticatedServerClient();
+  // Service-role write after server authz: authenticated RLS campus WITH CHECK can
+  // fail for newly provisioned users even after campus grant, leaving Auth invite
+  // orphans with FACULTY role but no faculty_profiles row.
+  const supabase = createServiceRoleClient();
   const { data: existing } = await supabase
     .from("faculty_profiles")
     .select("id")
     .eq("institution_id", input.institutionId)
     .eq("user_id", input.userId)
     .maybeSingle();
-  if (existing) return existing.id;
+  if (existing) return existing.id as string;
 
   const local = input.email.split("@")[0]?.replace(/[^a-z0-9]/gi, "").slice(0, 12) || "FAC";
   const employeeId = `FAC-${local}-${input.userId.replace(/-/g, "").slice(0, 6)}`.toUpperCase();
@@ -238,14 +241,43 @@ async function ensureFacultyProfile(input: {
     .single();
   if (error) {
     if (error.code === "23505") {
+      const { data: raced } = await supabase
+        .from("faculty_profiles")
+        .select("id")
+        .eq("institution_id", input.institutionId)
+        .eq("user_id", input.userId)
+        .maybeSingle();
+      if (raced?.id) return raced.id as string;
       throw new AppError(
         "CONFLICT",
         "An account or invitation already exists for this email.",
       );
     }
-    throw new AppError("INTERNAL_ERROR");
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "The staff account was invited but the faculty profile could not be completed. Retry to finish provisioning without sending another invitation.",
+      {
+        fieldErrors: {
+          failureCode: "FACULTY_PROFILE_PROVISION_FAILED",
+          resolvedUserId: input.userId,
+          authProvisioned: "true",
+        },
+      },
+    );
   }
   return data.id as string;
+}
+
+async function hasFacultyProfile(institutionId: string, userId: string) {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new AppError("INTERNAL_ERROR");
+  return Boolean(data?.id);
 }
 
 /**
@@ -343,25 +375,40 @@ export async function inviteAcademicsStaff(input: {
         outcome: "ACCESS_ASSIGNED" as const,
       };
     }
-    if (existingRoleId) {
+    if (existingRoleId && input.role === "FACULTY") {
+      const profileReady = await hasFacultyProfile(institutionId, existing.id);
+      if (profileReady) {
+        throw new AppError(
+          "CONFLICT",
+          "An account or invitation already exists for this email.",
+        );
+      }
+      // Partial prior invite: Auth/role/campus may exist without faculty_profiles.
+      // Complete the profile without re-sending an invitation email.
+      userId = existing.id;
+      reused = true;
+      provisioned = false;
+      delivery = "REUSED";
+    } else if (existingRoleId) {
       throw new AppError(
         "CONFLICT",
         "An account or invitation already exists for this email.",
       );
+    } else {
+      const authUser = await provisionAuthUser({
+        email,
+        fullName: existing.full_name || fullName,
+        institutionId,
+        role: input.role,
+        actorUserId: session.user.id,
+        existingUserId: existing.id,
+        inviteRedirectModule: "ACADEMICS",
+      });
+      userId = authUser.id;
+      reused = authUser.reused;
+      provisioned = authUser.provisioned;
+      delivery = authUser.delivery;
     }
-    const authUser = await provisionAuthUser({
-      email,
-      fullName: existing.full_name || fullName,
-      institutionId,
-      role: input.role,
-      actorUserId: session.user.id,
-      existingUserId: existing.id,
-      inviteRedirectModule: "ACADEMICS",
-    });
-    userId = authUser.id;
-    reused = authUser.reused;
-    provisioned = authUser.provisioned;
-    delivery = authUser.delivery;
   } else {
     const authUser = await provisionAuthUser({
       email,

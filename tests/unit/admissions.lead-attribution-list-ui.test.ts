@@ -25,6 +25,7 @@ describe("lead attribution list + filters wiring", () => {
     expect(chunks).toContain('.is("created_by", null)');
     expect(chunks).toContain("batchId: batch.id");
     expect(chunks).toContain('provider: "MANUAL_IMPORT"');
+    expect(chunks).toContain("uploadedByUserId: batch.uploaded_by ?? batch.confirmed_by ?? null");
   });
 
   it("leads workspace surfaces Added by and Source / Vendor", () => {

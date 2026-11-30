@@ -13,6 +13,7 @@ const workspace = read("src/components/admissions/lead-imports-workspace.tsx");
 const detail = read("src/components/admissions/lead-import-batch-detail.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
 const leadsWorkspace = read("src/components/admissions/leads-workspace.tsx");
+const leadDeskSubnav = read("src/components/admissions/lead-desk-subnav.tsx");
 
 describe("admissions lead import UI contracts", () => {
   it("wires the imports list route with staff auth and real batch data", () => {
@@ -72,10 +73,10 @@ describe("admissions lead import UI contracts", () => {
   });
 
   it("links leads workspace to bulk imports for lead-ops managers", () => {
-    const subnav = read("src/components/admissions/lead-desk-subnav.tsx");
     expect(leadsWorkspace).toContain("LeadDeskSubnav");
     expect(leadsWorkspace).toContain("canManageLeadOps={canManageLeadOps}");
-    expect(subnav).toContain('href: "/admissions/imports"');
-    expect(subnav).toContain("show: canManageLeadOps");
+    expect(leadDeskSubnav).toContain('href: "/admissions/imports"');
+    expect(leadDeskSubnav).toContain("show: canManageLeadOps");
+    expect(leadDeskSubnav).toContain("Import leads");
   });
 });

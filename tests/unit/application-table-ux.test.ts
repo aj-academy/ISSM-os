@@ -67,6 +67,7 @@ describe("application table UX standard", () => {
       const src = read(file);
       if (file.endsWith("leads-workspace.tsx")) {
         expect(src, file).toContain("LeadDeskDataTable");
+        expect(src, file).toContain("pageLocalSort");
         const desk = read("src/components/admissions/lead-desk-data-table.tsx");
         expect(desk, file).toContain("IssmDataTable");
         expect(desk, file).not.toMatch(/>\s*Previous\s*</);
