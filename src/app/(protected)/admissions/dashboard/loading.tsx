@@ -1,12 +1,18 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+import { AdmissionsProgressLoader } from "@/components/admissions/ui";
 
 /**
- * Dashboard content loading — shared red spinner (sidebar stays via admissions layout).
+ * Dashboard load — pink progress bar aligned to the top (no middle jump).
  */
 export default function Loading() {
   return (
-    <div className="flex min-h-[50vh] items-center justify-center px-4 py-10">
-      <AdmissionsLoadingState label="Loading admissions dashboard…" />
+    <div className="issm-adm-dashboard-frame">
+      <AdmissionsProgressLoader
+        label="Loading admissions dashboard…"
+        detail="Pipeline KPIs and charts are preparing."
+        tone="brand"
+        align="center"
+        fullScreen
+      />
     </div>
   );
 }

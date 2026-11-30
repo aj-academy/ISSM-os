@@ -34,20 +34,27 @@ export function AdmissionsModal({
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
-    const focusable = panel?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    );
-    focusable?.[0]?.focus();
+    // Prefer the first field control so typing works immediately — never the header Close (X).
+    const preferred =
+      panel?.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+      ) ??
+      panel?.querySelector<HTMLElement>(
+        'button:not([disabled]):not([aria-label="Close"]):not([aria-label="Close dialog"]), [href], [tabindex]:not([tabindex="-1"])',
+      );
+    preferred?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !panel) return;
@@ -76,7 +83,8 @@ export function AdmissionsModal({
       document.body.style.overflow = prevOverflow;
       previouslyFocused.current?.focus?.();
     };
-  }, [open, onClose]);
+    // Only re-bind when open toggles — unstable onClose identities must not steal focus mid-typing.
+  }, [open]);
 
   if (!open) return null;
 

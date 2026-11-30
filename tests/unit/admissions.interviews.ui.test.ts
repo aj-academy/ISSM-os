@@ -39,13 +39,12 @@ describe("admissions interview UI contracts", () => {
     expect(setup).toContain("scoring criteria");
     expect(interviewsPage).toContain("InterviewsWorkspace");
     expect(interviewsPage).toContain("listInterviews");
-    expect(workspace).toContain("Interviews");
+    expect(workspace).toContain("IssmDataTable");
     expect(workspace).toContain("Interviewer");
     expect(workspace).toContain("Round");
-    expect(workspace).toContain(">Date<");
-    expect(workspace).toContain(">Time<");
-    expect(workspace).toContain('role="tablist"');
-    expect(workspace).toContain("cards=");
+    expect(workspace).toContain('label: "Date"');
+    expect(workspace).toContain('label: "Time"');
+    expect(workspace).toContain("AdmissionsProcessDeskChrome");
     expect(detailWorkspace).toContain("Finalize interview");
     expect(detailWorkspace).toContain("Submit evaluation");
   });

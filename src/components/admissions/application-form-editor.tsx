@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   Copy,
   ExternalLink,
-  GripVertical,
   Pencil,
   Plus,
   Trash2,
@@ -122,6 +121,7 @@ export function AdmissionsApplicationFormEditor({
   const [error, setError] = useState<string | null>(null);
   const [exitOpen, setExitOpen] = useState(false);
   const [editIndex, setEditIndex] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState<AdmissionFormQuestion | null>(null);
   const [copied, setCopied] = useState(false);
 
   const questionsDirty = questionsFingerprint(questions) !== savedFingerprint;
@@ -290,25 +290,60 @@ export function AdmissionsApplicationFormEditor({
     }
   }
 
-  const editing = editIndex != null ? questions[editIndex] : null;
+  function openQuestionEditor(index: number) {
+    const question = questions[index];
+    if (!question) return;
+    setEditIndex(index);
+    setEditDraft({ ...question, options: [...(question.options ?? [])] });
+  }
+
+  function closeQuestionEditor() {
+    setEditIndex(null);
+    setEditDraft(null);
+  }
+
+  function commitQuestionEditor() {
+    if (editIndex == null || !editDraft) {
+      closeQuestionEditor();
+      return;
+    }
+    const label = editDraft.label.trim();
+    const key = editDraft.question_key.trim();
+    if (!label || !key) {
+      setError("Question label and key are required.");
+      return;
+    }
+    setQuestions((current) => {
+      const next = [...current];
+      next[editIndex] = {
+        ...editDraft,
+        label,
+        question_key: key,
+        options: [...(editDraft.options ?? [])],
+      };
+      return next;
+    });
+    setError(null);
+    closeQuestionEditor();
+  }
 
   return (
-    <div className="space-y-4">
-      <header className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-sm sm:p-4">
+    <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      <header className="rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)] sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={requestExit}
-                className="issm-adm-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--issm-line)] bg-white px-3 text-[13px] font-semibold text-[var(--issm-ink)] hover:border-[var(--issm-brand)]/40 hover:bg-[var(--issm-brand-soft)]/40"
+                className="issm-adm-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-[13px] font-semibold text-[var(--issm-ink)] hover:border-[var(--issm-brand)]/40 hover:bg-[var(--issm-brand-soft)]/40"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden />
                 Back to Forms
               </button>
               <AdmissionsStatusBadge label={form.status} tone={statusTone(form.status)} />
               {isDirty ? (
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                <span className="rounded-[2px] bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
                   Unsaved changes
                 </span>
               ) : null}
@@ -554,7 +589,7 @@ export function AdmissionsApplicationFormEditor({
                         key={preset.id}
                         type="button"
                         onClick={() => addPreset(preset)}
-                        className="inline-flex min-h-[36px] items-center rounded-full border border-[var(--issm-line)] bg-white px-3 text-[12px] font-semibold text-[var(--issm-ink)] hover:border-[var(--issm-brand)]/50 hover:bg-[var(--issm-brand-soft)]/45"
+                        className="inline-flex min-h-[36px] items-center rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-[12px] font-semibold text-[var(--issm-ink)] hover:border-[var(--issm-brand)]/50 hover:bg-[var(--issm-brand-soft)]/45"
                       >
                         <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
                         {preset.label}
@@ -572,7 +607,7 @@ export function AdmissionsApplicationFormEditor({
                         key={preset.id}
                         type="button"
                         onClick={() => addPreset(preset)}
-                        className="inline-flex min-h-[36px] items-center rounded-full border border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)]/55 px-3 text-[12px] font-semibold text-[var(--issm-brand-dark)] hover:bg-[var(--issm-brand-soft)]"
+                        className="inline-flex min-h-[36px] items-center rounded-[2px] border border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)]/55 px-3 text-[12px] font-semibold text-[var(--issm-brand-dark)] hover:bg-[var(--issm-brand-soft)]"
                       >
                         <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
                         {preset.label}
@@ -593,101 +628,109 @@ export function AdmissionsApplicationFormEditor({
               <form data-issm-confirm="save" action={saveQuestionsAction}>
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="formId" value={form.id} />
-                <Button type="submit" size="sm" disabled={savePending || !questionsDirty}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="rounded-[2px] bg-[var(--issm-brand)] text-white hover:bg-[var(--issm-brand-dark)]"
+                  disabled={savePending || !questionsDirty}
+                >
                   {savePending ? "Saving…" : "Save questions"}
                 </Button>
               </form>
             ) : null
           }
         >
-          <div className="space-y-3">
+          <div className="space-y-2">
             {questions.map((question, index) => (
               <article
-                key={`${question.question_key}-${index}`}
-                className="rounded-xl border border-[var(--issm-line)] bg-gradient-to-b from-white to-[var(--issm-canvas)]/40 p-3 shadow-sm"
+                key={`question-row-${index}`}
+                className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-2 rounded-[2px] border border-[var(--issm-line)] bg-white p-3 sm:gap-3"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                        <GripVertical className="h-3.5 w-3.5" aria-hidden />
-                        Q{index + 1}
-                      </span>
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                        {humanType(question.question_type)}
-                      </span>
-                      {question.required ? (
-                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                          Required
-                        </span>
-                      ) : null}
-                      {question.mapping_key ? (
-                        <span className="rounded-full bg-[var(--issm-brand-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--issm-brand-dark)]">
-                          {question.mapping_key}
-                        </span>
-                      ) : null}
-                    </div>
-                    <h3 className="m-0 text-[15px] font-semibold text-[var(--issm-ink)]">
-                      {question.label?.trim() || "Untitled question"}
-                    </h3>
-                    <p className="m-0 mt-1 font-mono text-[11px] text-[var(--issm-muted)]">
-                      {question.question_key}
-                    </p>
-                  </div>
-                  {canManage ? (
-                    <div className="flex flex-wrap gap-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setEditIndex(index)}
-                        data-issm-click="off"
-                        aria-label={`Edit question ${index + 1}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => moveQuestion(index, -1)}
-                        disabled={index === 0}
-                        aria-label="Move up"
-                      >
-                        ↑
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => moveQuestion(index, 1)}
-                        disabled={index === questions.length - 1}
-                        aria-label="Move down"
-                      >
-                        ↓
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => duplicateQuestion(index)}
-                        aria-label="Duplicate question"
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => removeQuestion(index)}
-                        disabled={questions.length <= 1}
-                        aria-label="Delete question"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                      </Button>
-                    </div>
-                  ) : null}
+                <div className="flex h-9 w-9 items-center justify-center rounded-[2px] bg-[var(--issm-bg)] text-[11px] font-bold text-[var(--issm-muted)]">
+                  Q{index + 1}
                 </div>
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-[2px] bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700">
+                      {humanType(question.question_type)}
+                    </span>
+                    {question.required ? (
+                      <span className="rounded-[2px] bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                        Required
+                      </span>
+                    ) : null}
+                    {question.mapping_key ? (
+                      <span className="rounded-[2px] bg-[var(--issm-brand-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--issm-brand-dark)]">
+                        {question.mapping_key}
+                      </span>
+                    ) : null}
+                  </div>
+                  <h3 className="m-0 truncate text-[14px] font-semibold text-[var(--issm-ink)]">
+                    {question.label?.trim() || "Untitled question"}
+                  </h3>
+                  <p className="m-0 font-mono text-[11px] text-[var(--issm-muted)]">
+                    {question.question_key || "—"}
+                  </p>
+                </div>
+                {canManage ? (
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-[2px] px-2"
+                      onClick={() => openQuestionEditor(index)}
+                      data-issm-click="off"
+                      aria-label={`Edit question ${index + 1}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      <span className="ml-1 hidden sm:inline">Edit</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-[2px] px-2"
+                      onClick={() => moveQuestion(index, -1)}
+                      disabled={index === 0}
+                      aria-label="Move up"
+                    >
+                      ↑
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-[2px] px-2"
+                      onClick={() => moveQuestion(index, 1)}
+                      disabled={index === questions.length - 1}
+                      aria-label="Move down"
+                    >
+                      ↓
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-[2px] px-2"
+                      onClick={() => duplicateQuestion(index)}
+                      aria-label="Duplicate question"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 rounded-[2px] px-2 text-[var(--issm-brand)]"
+                      onClick={() => removeQuestion(index)}
+                      disabled={questions.length <= 1}
+                      aria-label="Delete question"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    </Button>
+                  </div>
+                ) : null}
               </article>
             ))}
 
@@ -696,7 +739,13 @@ export function AdmissionsApplicationFormEditor({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setQuestions((q) => [...q, blankQuestion(q.length)])}
+                className="rounded-[2px]"
+                onClick={() => {
+                  setQuestions((q) => {
+                    const next = [...q, blankQuestion(q.length)];
+                    return next;
+                  });
+                }}
               >
                 <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                 Add blank question
@@ -750,38 +799,49 @@ export function AdmissionsApplicationFormEditor({
       </AdmissionsModal>
 
       <AdmissionsModal
-        open={editIndex != null && editing != null}
-        onClose={() => setEditIndex(null)}
-        title={editing ? `Edit question ${editIndex! + 1}` : "Edit question"}
-        description="Update label, type, mapping, and options."
+        open={editIndex != null && editDraft != null}
+        onClose={closeQuestionEditor}
+        title={editIndex != null ? `Edit question ${editIndex + 1}` : "Edit question"}
+        description="Update label, type, mapping, and options. Click Apply to keep changes."
         size="lg"
         footer={
-          <Button type="button" onClick={() => setEditIndex(null)}>
-            Done
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" className="rounded-[2px]" onClick={closeQuestionEditor}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="rounded-[2px] bg-[var(--issm-brand)] text-white hover:bg-[var(--issm-brand-dark)]"
+              onClick={commitQuestionEditor}
+            >
+              Apply
+            </Button>
+          </div>
         }
       >
-        {editing && editIndex != null ? (
+        {editDraft ? (
           <div className="grid gap-3 md:grid-cols-2">
             <AdmissionsField id="edit-label" label="Label" required>
               <Input
                 id="edit-label"
-                value={editing.label}
+                value={editDraft.label}
+                autoComplete="off"
                 onChange={(e) => {
-                  const next = [...questions];
-                  next[editIndex] = { ...editing, label: e.target.value };
-                  setQuestions(next);
+                  setEditDraft((current) =>
+                    current ? { ...current, label: e.target.value } : current,
+                  );
                 }}
               />
             </AdmissionsField>
             <AdmissionsField id="edit-key" label="Question key" required>
               <Input
                 id="edit-key"
-                value={editing.question_key}
+                value={editDraft.question_key}
+                autoComplete="off"
                 onChange={(e) => {
-                  const next = [...questions];
-                  next[editIndex] = { ...editing, question_key: e.target.value };
-                  setQuestions(next);
+                  setEditDraft((current) =>
+                    current ? { ...current, question_key: e.target.value } : current,
+                  );
                 }}
               />
             </AdmissionsField>
@@ -789,25 +849,26 @@ export function AdmissionsApplicationFormEditor({
               <select
                 id="edit-type"
                 className={admissionsControlClassName}
-                value={editing.question_type}
+                value={editDraft.question_type}
                 onChange={(e) => {
                   const nextType = e.target.value as AdmissionFormQuestionType;
-                  const hadDocumentMapping =
-                    documentTypeCodeFromMappingKey(editing.mapping_key) !== null;
-                  const next = [...questions];
-                  next[editIndex] = {
-                    ...editing,
-                    question_type: nextType,
-                    mapping_key:
-                      nextType === "FILE_UPLOAD"
-                        ? hadDocumentMapping
-                          ? editing.mapping_key
-                          : null
-                        : hadDocumentMapping
-                          ? null
-                          : editing.mapping_key,
-                  };
-                  setQuestions(next);
+                  setEditDraft((current) => {
+                    if (!current) return current;
+                    const hadDocumentMapping =
+                      documentTypeCodeFromMappingKey(current.mapping_key) !== null;
+                    return {
+                      ...current,
+                      question_type: nextType,
+                      mapping_key:
+                        nextType === "FILE_UPLOAD"
+                          ? hadDocumentMapping
+                            ? current.mapping_key
+                            : null
+                          : hadDocumentMapping
+                            ? null
+                            : current.mapping_key,
+                    };
+                  });
                 }}
               >
                 {QUESTION_TYPES.map((type) => (
@@ -817,7 +878,7 @@ export function AdmissionsApplicationFormEditor({
                 ))}
               </select>
             </AdmissionsField>
-            {editing.question_type === "FILE_UPLOAD" ? (
+            {editDraft.question_type === "FILE_UPLOAD" ? (
               <AdmissionsField
                 id="edit-doc"
                 label="Document type code"
@@ -825,16 +886,21 @@ export function AdmissionsApplicationFormEditor({
               >
                 <Input
                   id="edit-doc"
-                  value={documentTypeCodeFromMappingKey(editing.mapping_key) ?? ""}
+                  value={documentTypeCodeFromMappingKey(editDraft.mapping_key) ?? ""}
                   placeholder="DOCUMENT_TYPE_CODE"
+                  autoComplete="off"
                   onChange={(e) => {
-                    const code = e.target.value.trim().toUpperCase();
-                    const next = [...questions];
-                    next[editIndex] = {
-                      ...editing,
-                      mapping_key: code ? `${FORM_DOCUMENT_MAPPING_PREFIX}${code}` : null,
-                    };
-                    setQuestions(next);
+                    const nextCode = e.target.value.trim().toUpperCase();
+                    setEditDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            mapping_key: nextCode
+                              ? `${FORM_DOCUMENT_MAPPING_PREFIX}${nextCode}`
+                              : null,
+                          }
+                        : current,
+                    );
                   }}
                 />
               </AdmissionsField>
@@ -843,14 +909,13 @@ export function AdmissionsApplicationFormEditor({
                 <select
                   id="edit-map"
                   className={admissionsControlClassName}
-                  value={editing.mapping_key ?? ""}
+                  value={editDraft.mapping_key ?? ""}
                   onChange={(e) => {
-                    const next = [...questions];
-                    next[editIndex] = {
-                      ...editing,
-                      mapping_key: e.target.value || null,
-                    };
-                    setQuestions(next);
+                    setEditDraft((current) =>
+                      current
+                        ? { ...current, mapping_key: e.target.value || null }
+                        : current,
+                    );
                   }}
                 >
                   <option value="">Custom answer only</option>
@@ -865,30 +930,33 @@ export function AdmissionsApplicationFormEditor({
             <label className="flex items-center gap-2 text-sm md:col-span-2">
               <input
                 type="checkbox"
-                checked={Boolean(editing.required)}
+                checked={Boolean(editDraft.required)}
                 onChange={(e) => {
-                  const next = [...questions];
-                  next[editIndex] = { ...editing, required: e.target.checked };
-                  setQuestions(next);
+                  setEditDraft((current) =>
+                    current ? { ...current, required: e.target.checked } : current,
+                  );
                 }}
               />
               Required
             </label>
-            {["DROPDOWN", "RADIO", "CHECKBOX", "MULTI_SELECT"].includes(editing.question_type) ? (
+            {["DROPDOWN", "RADIO", "CHECKBOX", "MULTI_SELECT"].includes(editDraft.question_type) ? (
               <AdmissionsField id="edit-opts" label="Options (comma-separated)" className="md:col-span-2">
                 <Input
                   id="edit-opts"
-                  value={(editing.options ?? []).map(String).join(", ")}
+                  value={(editDraft.options ?? []).map(String).join(", ")}
+                  autoComplete="off"
                   onChange={(e) => {
-                    const next = [...questions];
-                    next[editIndex] = {
-                      ...editing,
-                      options: e.target.value
-                        .split(",")
-                        .map((v) => v.trim())
-                        .filter(Boolean),
-                    };
-                    setQuestions(next);
+                    setEditDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            options: e.target.value
+                              .split(",")
+                              .map((value) => value.trim())
+                              .filter(Boolean),
+                          }
+                        : current,
+                    );
                   }}
                 />
               </AdmissionsField>

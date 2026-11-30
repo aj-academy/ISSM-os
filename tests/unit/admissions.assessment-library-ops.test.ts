@@ -61,7 +61,8 @@ describe("assessment library ops", () => {
     expect(libraryUi).toContain("Copy Link");
     expect(libraryUi).toContain("copyMetAttemptLinkAction");
     expect(libraryUi).toContain("AssessmentLibraryMoreMenu");
-    expect(libraryUi).toContain("cards=");
+    expect(libraryUi).toContain("IssmDataTable");
+    expect(libraryUi).toContain("admissions-assessment-library");
     expect(libraryUi).toContain("AssignedAttemptsPanel");
     expect(libraryUi).toContain("ResultsAttemptsPanel");
     expect(libraryUi).toContain("View Result");

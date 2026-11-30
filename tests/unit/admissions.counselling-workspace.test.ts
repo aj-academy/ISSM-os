@@ -29,8 +29,8 @@ describe("admissions counselling workspace wiring", () => {
     expect(workspace).toContain("Apply Filters");
     expect(workspace).toContain("All Universities");
     expect(workspace).toContain("University Not Set");
-    // AdmissionsDataTable already wraps children in <table>; do not nest another.
-    expect(workspace).toContain("<AdmissionsDataTable");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain('mode="server"');
     expect(workspace).not.toMatch(/<table[\s>]/);
   });
 
@@ -41,6 +41,7 @@ describe("admissions counselling workspace wiring", () => {
     expect(service).toContain("export async function listCounsellorDiscussions");
     expect(service).toContain("classifyCounsellingQueueStatus");
     expect(service).toContain("loadBusinessJourneySnapshots");
+    expect(service).toContain("listDiscussionWorkspacePersistedPage");
     expect(service).toContain("Does not create tables/RPCs");
     expect(service).not.toMatch(/create table public\./i);
   });

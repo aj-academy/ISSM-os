@@ -25,8 +25,11 @@ function dateFilterPayload(dateFilters?: {
   from?: string | null;
   to?: string | null;
 }) {
+  // Reporting presets use PREVIOUS_MONTH; Command Center historically used LAST_MONTH.
+  const rawPreset = dateFilters?.datePreset ?? "LAST_7_DAYS";
+  const datePreset = rawPreset === "LAST_MONTH" ? "PREVIOUS_MONTH" : rawPreset;
   return {
-    datePreset: dateFilters?.datePreset ?? "LAST_30_DAYS",
+    datePreset,
     from: dateFilters?.from ?? undefined,
     to: dateFilters?.to ?? undefined,
   };

@@ -12,6 +12,7 @@ import {
   AdmissionsErrorState,
   AdmissionsField,
   AdmissionsPageHeader,
+  AdmissionsProgressLoader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
@@ -293,7 +294,11 @@ export function AdmissionsLeadImportsWorkspace({
               <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">Selected: {file.name}</p>
             ) : null}
             {inspectPending ? (
-              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">Reading headers…</p>
+              <AdmissionsProgressLoader
+                label="Reading headers…"
+                detail="Scanning your upload for column names."
+                className="mt-3 py-4"
+              />
             ) : null}
             {inspectError ? (
               <p className="m-0 mt-2 text-xs text-red-700" role="alert">
@@ -516,6 +521,13 @@ export function AdmissionsLeadImportsWorkspace({
                   {previewPending ? "Validating…" : "Validate & Preview Import"}
                 </Button>
               </div>
+              {previewPending ? (
+                <AdmissionsProgressLoader
+                  label="Validating import…"
+                  detail="Checking mandatory Name + Mobile and optional field mappings."
+                  className="py-4"
+                />
+              ) : null}
               {previewResult && !previewResult.ok ? (
                 <p className="m-0 text-sm text-red-700" role="alert">
                   {previewResult.message}

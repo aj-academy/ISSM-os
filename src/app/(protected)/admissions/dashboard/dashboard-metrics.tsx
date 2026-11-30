@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { AdmissionsCommandCenter } from "@/components/admissions/command-center";
 import { CommandCenterSecondaryCharts } from "@/components/admissions/command-center-secondary";
+import { AdmissionsProgressLoader } from "@/components/admissions/ui";
 import {
   hasAdvancedCommandCenterFilters,
   type CommandCenterFilterOptions,
@@ -14,18 +15,12 @@ import {
 
 function SecondaryChartsFallback() {
   return (
-    <div
-      className="space-y-4 rounded-[10px] border border-dashed border-[var(--issm-line)] px-4 py-8"
-      aria-busy="true"
-      aria-label="Loading secondary analytics"
-    >
-      <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">
-        Loading Business Journey and charts…
-      </p>
-      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-        Funnel, process queue, growth trend, and rankings load after executive and pipeline KPIs.
-      </p>
-    </div>
+    <AdmissionsProgressLoader
+      label="Loading Business Journey and charts…"
+      detail="Funnel, process queue, growth trend, and rankings load after executive and pipeline KPIs."
+      tone="brand"
+      align="center"
+    />
   );
 }
 

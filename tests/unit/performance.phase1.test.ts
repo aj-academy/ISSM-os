@@ -130,7 +130,10 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
     expect(read("src/app/(protected)/placements/reports/loading.tsx")).toContain("OpsReportSkeleton");
     expect(
       read("src/app/(protected)/admissions/dashboard/loading.tsx"),
-    ).toContain("aria-busy");
+    ).toContain("AdmissionsProgressLoader");
+    expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
+      'aria-busy="true"',
+    );
     expect(
       read("src/app/(protected)/super-admin/loading.tsx"),
     ).toContain("aria-busy");

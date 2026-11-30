@@ -7,13 +7,14 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SetupStatusMoreMenu } from "@/components/admissions/setup-status-more-menu";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import {
-  AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsField,
   AdmissionsModal,
-  AdmissionsPageHeader,
+  AdmissionsProcessDeskChrome,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
@@ -28,7 +29,7 @@ import {
   unpublishFormAction,
   type AdmissionsFormActionResult,
 } from "@/server/actions/admissions-application-forms";
-import type { AdmissionFormListItem, AdmissionFormStatus } from "@/server/services/admissions/application-forms";
+import type { AdmissionFormListItem } from "@/server/services/admissions/application-forms";
 
 const BASE = "/admissions/applications/forms";
 
@@ -89,6 +90,23 @@ export function AdmissionsApplicationFormsWorkspace({
     });
   }, [forms, search, status]);
 
+  const formColumns = useMemo<IssmDataTableColumn<AdmissionFormListItem>[]>(
+    () => [
+      { key: "title", label: "Title", getValue: (row) => row.title },
+      { key: "code", label: "Code", getValue: (row) => row.code },
+      { key: "type", label: "Type", getValue: (row) => row.form_type },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+      {
+        key: "submissions",
+        label: "Submissions",
+        getValue: (row) => String(row.submissionCount ?? ""),
+      },
+      { key: "updated", label: "Updated", getValue: (row) => row.updated_at },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
   function run(action: (formData: FormData) => Promise<AdmissionsFormActionResult>, formId: string, extra?: Record<string, string>) {
     const formData = new FormData();
     formData.set("formId", formId);
@@ -143,12 +161,16 @@ export function AdmissionsApplicationFormsWorkspace({
 
   return (
     <div className="max-w-full min-w-0 space-y-3 overflow-x-hidden pb-[env(safe-area-inset-bottom)]">
-      <AdmissionsPageHeader
-        title="Application Forms"
-        size="compact"
+      <AdmissionsProcessDeskChrome
+        fallbackHref="/admissions/applications"
         actions={
           canManage ? (
-            <Button type="button" size="sm" onClick={() => setShowCreate((open) => !open)}>
+            <Button
+              type="button"
+              size="sm"
+              className="rounded-[2px] bg-[var(--issm-brand)] text-white hover:bg-[var(--issm-brand-dark)]"
+              onClick={() => setShowCreate((open) => !open)}
+            >
               {showCreate ? "Close" : "Create Form"}
             </Button>
           ) : undefined
@@ -222,69 +244,45 @@ export function AdmissionsApplicationFormsWorkspace({
       {visible.length === 0 ? (
         <AdmissionsEmptyState title="No forms" description="No forms match this search or status." />
       ) : (
-        <>
-          <div className="hidden md:block">
-            <AdmissionsDataTable stickyHeader>
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Code</th>
-                  <th>Type</th>
-                  <th>Status</th>
-                  <th>Submissions</th>
-                  <th>Updated</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((form) => (
-                  <tr key={form.id}>
-                    <td className="font-semibold">
-                      <Link href={`${BASE}/${form.id}`} className="text-[var(--issm-ink)] no-underline">
-                        {form.title}
-                      </Link>
-                    </td>
-                    <td className="font-mono text-[11px]">{form.code}</td>
-                    <td className="text-[11px]">{form.form_type}</td>
-                    <td>
-                      <AdmissionsStatusBadge label={form.status} />
-                    </td>
-                    <td className="tabular-nums">{form.submissionCount ?? "—"}</td>
-                    <td className="text-[12px]">{formatUpdated(form.updated_at)}</td>
-                    <td>
-                      {canManage ? (
-                        <SetupStatusMoreMenu label={`Actions for ${form.title}`} actions={menuActions(form)} />
-                      ) : (
-                        <Button asChild size="sm" variant="outline">
-                          <Link href={`${BASE}/${form.id}`}>Open</Link>
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </AdmissionsDataTable>
-          </div>
-          <ul className="m-0 grid gap-2 p-0 md:hidden">
-            {visible.map((form) => (
-              <li key={form.id} className="list-none rounded-lg border border-[var(--issm-line)] p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="m-0 truncate font-semibold">{form.title}</p>
-                    <p className="m-0 font-mono text-[11px] text-[var(--issm-muted)]">{form.code}</p>
-                  </div>
-                  {canManage ? <SetupStatusMoreMenu label={`Actions for ${form.title}`} actions={menuActions(form)} /> : null}
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
-                  <AdmissionsStatusBadge label={form.status as AdmissionFormStatus} />
-                  <span>{form.form_type}</span>
-                  <span>{form.submissionCount ?? 0} submissions</span>
-                  <span>{formatUpdated(form.updated_at)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
+        <IssmDataTable
+          tableId="admissions-application-forms"
+          mode="client"
+          columnSort={false}
+          rows={visible}
+          columns={formColumns}
+          getRowKey={(row) => row.id}
+          defaultPageSize={25}
+          emptyMessage="No forms match this search or status."
+          renderRow={(form) => (
+            <>
+              <td className="font-semibold">
+                <Link href={`${BASE}/${form.id}`} className="text-[var(--issm-ink)] no-underline">
+                  {form.title}
+                </Link>
+              </td>
+              <td className="font-mono text-[11px]">{form.code}</td>
+              <td className="text-[11px]">{form.form_type}</td>
+              <td>
+                <AdmissionsStatusBadge label={form.status} />
+              </td>
+              <td className="tabular-nums">{form.submissionCount ?? "—"}</td>
+              <td className="text-[12px]">{formatUpdated(form.updated_at)}</td>
+              <td>
+                {canManage ? (
+                  <SetupStatusMoreMenu label={`Actions for ${form.title}`} actions={menuActions(form)} />
+                ) : (
+                  <Button
+                    asChild
+                    size="sm"
+                    className="h-8 rounded-[2px] bg-[var(--issm-brand)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--issm-brand-dark)]"
+                  >
+                    <Link href={`${BASE}/${form.id}`}>Open</Link>
+                  </Button>
+                )}
+              </td>
+            </>
+          )}
+        />
       )}
 
       <AdmissionsModal

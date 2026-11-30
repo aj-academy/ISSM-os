@@ -42,7 +42,7 @@ describe("admissions operational queues UI contracts", () => {
     expect(service).toContain("?tab=eligibility");
     expect(service).toContain("?tab=assessment");
     expect(workspace).toContain("row.href");
-    expect(workspace).toContain("AdmissionsDataTable");
+    expect(workspace).toContain("IssmDataTable");
     expect(workspace).toContain("AdmissionsEmptyState");
     expect(workspace).toContain("AdmissionsErrorState");
   });

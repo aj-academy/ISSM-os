@@ -34,7 +34,12 @@ describe("admissions applications UI contracts", () => {
     expect(workspace).toContain("OPEN offering");
     expect(workspace).toContain("AdmissionsPageHeader");
     expect(workspace).toContain("AdmissionsSectionCard");
-    expect(workspace).toContain("AdmissionsDataTable");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain("AdmissionsDatePicker");
+    expect(workspace).not.toContain('type="date"');
+    expect(workspace).not.toContain("All cycles · All programmes");
+    expect(workspace).not.toContain('title="Applications"');
+    expect(workspace).not.toContain("AdmissionsDataTable");
     expect(workspace).not.toMatch(/from \"@\/components\/ui\/card\"/);
     expect(workspace).not.toMatch(/dummy|mock applicant|fake application/i);
   });

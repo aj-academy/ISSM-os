@@ -4,18 +4,20 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Filter } from "lucide-react";
-import { DataTablePagination } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
-  AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsField,
   AdmissionsFilterBar,
   AdmissionsModal,
+  AdmissionsProcessDeskChrome,
   AdmissionsStatusBadge,
   admissionsControlClassName,
 } from "@/components/admissions/ui";
+import { AdmissionsDatePicker } from "@/components/admissions/ui/date-picker";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { ISSM_DATA_TABLE_PAGE_SIZES } from "@/lib/datatable/initialize-datatable";
 import {
   FEE_DISCUSSION_QUEUE_STATUS_LABELS,
   FEE_DISCUSSION_QUEUE_STATUSES,
@@ -114,7 +116,7 @@ export function AdmissionsFeeDiscussionWorkspace({
   canFilterByCounsellor,
   configured,
   loadError,
-  roleLabel,
+  roleLabel: _roleLabel,
 }: {
   items: AdmissionFeeDiscussionListItem[];
   total: number;
@@ -132,7 +134,6 @@ export function AdmissionsFeeDiscussionWorkspace({
   const router = useRouter();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<AdvancedDraft>(() => draftFromFilters(filters));
-  const [searchDraft, setSearchDraft] = useState(filters.search);
 
   function hrefFor(next: Partial<FeeDiscussionFilters>) {
     const merged = { ...filters, ...next };
@@ -190,7 +191,42 @@ export function AdmissionsFeeDiscussionWorkspace({
 
   const activeFilterCount = countAdvancedFilters(filters);
   const hasAdvancedFilters = activeFilterCount > 0;
-  const totalPages = Math.max(1, Math.ceil(total / filters.pageSize));
+
+  const columns = useMemo<IssmDataTableColumn<AdmissionFeeDiscussionListItem>[]>(
+    () => [
+      { key: "student", label: "Student", getValue: (row) => row.student_name },
+      { key: "application", label: "Application", getValue: (row) => row.application_number },
+      {
+        key: "programme",
+        label: "Programme",
+        getValue: (row) =>
+          row.programme_code ? `${row.programme_code} — ${row.programme_name}` : "",
+        className: "hidden md:table-cell",
+      },
+      {
+        key: "university",
+        label: "University",
+        getValue: (row) => row.awarding_university_name ?? "",
+        className: "hidden lg:table-cell",
+      },
+      {
+        key: "counsellor",
+        label: "Counsellor",
+        getValue: (row) => row.assigned_counsellor_name ?? "",
+        className: "hidden md:table-cell",
+      },
+      { key: "scheduled", label: "Scheduled", getValue: (row) => row.scheduled_at ?? "" },
+      { key: "status", label: "Status", getValue: (row) => row.queue_status },
+      {
+        key: "next",
+        label: "Next Action",
+        getValue: (row) => row.next_action ?? "",
+        className: "hidden xl:table-cell",
+      },
+      { key: "actions", label: "Open", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<FeeDiscussionFilters> }> = [];
@@ -247,10 +283,8 @@ export function AdmissionsFeeDiscussionWorkspace({
         };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-xs text-[var(--issm-muted)]">{roleLabel}</p>
-      </div>
+    <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      <AdmissionsProcessDeskChrome fallbackHref="/admissions/dashboard" />
 
       {!configured ? (
         <AdmissionsEmptyState
@@ -304,26 +338,6 @@ export function AdmissionsFeeDiscussionWorkspace({
             ))}
           </select>
         </AdmissionsField>
-        <AdmissionsField id="feeDiscussionSearch" label="Search" className="min-w-0 w-full basis-full sm:min-w-[200px] sm:w-auto sm:flex-[2]">
-          <form
-            className="flex min-w-0 flex-wrap gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              router.push(hrefFor({ search: searchDraft.trim(), page: 1 }));
-            }}
-          >
-            <Input
-              id="feeDiscussionSearch"
-              value={searchDraft}
-              onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="Student, application, email…"
-              className="h-11 min-w-0 flex-1 sm:h-9"
-            />
-            <Button type="submit" size="sm" variant="outline" className="h-11 sm:h-9">
-              Search
-            </Button>
-          </form>
-        </AdmissionsField>
         <div className="pb-0.5">
           <Button
             type="button"
@@ -368,85 +382,89 @@ export function AdmissionsFeeDiscussionWorkspace({
         </div>
       ) : null}
 
-      {!loadError && configured && items.length === 0 ? (
-        <AdmissionsEmptyState title={emptyCopy.title} description={emptyCopy.description} />
-      ) : null}
-
-      {items.length > 0 ? (
-        <AdmissionsDataTable className="[&_table]:min-w-[720px]">
-          <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-            <tr>
-              <th className="px-3 py-2 font-semibold">Student</th>
-              <th className="px-3 py-2 font-semibold">Application</th>
-              <th className="hidden px-3 py-2 font-semibold md:table-cell">Programme</th>
-              <th className="hidden px-3 py-2 font-semibold lg:table-cell">University</th>
-              <th className="hidden px-3 py-2 font-semibold md:table-cell">Counsellor</th>
-              <th className="px-3 py-2 font-semibold">Scheduled</th>
-              <th className="px-3 py-2 font-semibold">Status</th>
-              <th className="hidden px-3 py-2 font-semibold xl:table-cell">Next Action</th>
-              <th className="px-3 py-2 font-semibold">Open</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((row) => (
-              <tr
-                key={row.application_id}
-                className="border-b border-[var(--issm-line)]/70 last:border-0"
-              >
-                <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">
-                  {row.student_name}
-                </td>
-                <td className="px-3 py-2.5 tabular-nums text-[var(--issm-muted)]">
+      {!loadError && configured ? (
+        items.length === 0 &&
+        !filters.search.trim() &&
+        !filters.awardingUniversityId &&
+        !hasAdvancedFilters ? (
+          <AdmissionsEmptyState title={emptyCopy.title} description={emptyCopy.description} />
+        ) : (
+          <IssmDataTable
+            tableId="admissions-fee-discussion"
+            mode="server"
+            columnSort={false}
+            preserveDataOnLoading
+            rows={items}
+            columns={columns}
+            getRowKey={(row) => row.application_id}
+            defaultPageSize={20}
+            pageSizeOptions={ISSM_DATA_TABLE_PAGE_SIZES}
+            serverTotal={total}
+            serverPage={filters.page}
+            serverPageSize={filters.pageSize}
+            serverSearch={filters.search}
+            hasActiveSearch={
+              Boolean(filters.search.trim()) ||
+              Boolean(filters.awardingUniversityId) ||
+              hasAdvancedFilters
+            }
+            searchPlaceholder="Student, application, email…"
+            emptyMessage={emptyCopy.title}
+            noMatchMessage={emptyCopy.description}
+            tableClassName="[&_table]:min-w-[720px]"
+            onServerQueryChange={(query) => {
+              router.push(
+                hrefFor({
+                  search: query.search,
+                  page: query.page,
+                  pageSize: query.pageSize,
+                }),
+              );
+            }}
+            renderRow={(row) => (
+              <>
+                <td className="text-[12px] font-semibold text-[var(--issm-ink)]">{row.student_name}</td>
+                <td className="font-mono text-[11px] text-[var(--issm-muted)]">
                   {row.application_number}
                 </td>
-                <td className="hidden px-3 py-2.5 md:table-cell">
-                  {row.programme_code
-                    ? `${row.programme_code} — ${row.programme_name}`
-                    : "—"}
+                <td className="hidden text-[11px] md:table-cell">
+                  {row.programme_code ? `${row.programme_code} — ${row.programme_name}` : "—"}
                 </td>
-                <td className="hidden px-3 py-2.5 lg:table-cell">
+                <td className="hidden text-[11px] lg:table-cell">
                   {row.awarding_university_name ?? (
                     <span className="text-[var(--issm-amber)]">Not set</span>
                   )}
                 </td>
-                <td className="hidden px-3 py-2.5 md:table-cell">
+                <td className="hidden text-[11px] md:table-cell">
                   {row.assigned_counsellor_name ?? "—"}
                 </td>
-                <td className="px-3 py-2.5 whitespace-nowrap text-[var(--issm-muted)]">
+                <td className="whitespace-nowrap text-[11px] text-[var(--issm-muted)]">
                   {formatDateTime(row.scheduled_at)}
                 </td>
-                <td className="px-3 py-2.5">
+                <td>
                   <AdmissionsStatusBadge
                     label={FEE_DISCUSSION_QUEUE_STATUS_LABELS[row.queue_status]}
                     tone={toneForQueueStatus(row.queue_status)}
                   />
                 </td>
-                <td className="hidden px-3 py-2.5 text-[var(--issm-muted)] xl:table-cell">
+                <td className="hidden text-[11px] text-[var(--issm-muted)] xl:table-cell">
                   {row.next_action}
                 </td>
-                <td className="px-3 py-2.5">
-                  <Button asChild size="sm" variant="outline">
+                <td>
+                  <Button
+                    asChild
+                    size="sm"
+                    className="h-8 rounded-[2px] bg-[var(--issm-brand)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--issm-brand-dark)]"
+                  >
                     <Link href={`/admissions/applications/${row.application_id}?tab=fees`}>
                       Open
                     </Link>
                   </Button>
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </AdmissionsDataTable>
-      ) : null}
-
-      {configured && !loadError ? (
-        <DataTablePagination
-          page={filters.page}
-          totalPages={totalPages}
-          total={total}
-          pageSize={filters.pageSize}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
-          alwaysShow
-        />
+              </>
+            )}
+          />
+        )
       ) : null}
 
       <AdmissionsModal
@@ -546,44 +564,44 @@ export function AdmissionsFeeDiscussionWorkspace({
             </select>
           </AdmissionsField>
           <AdmissionsField id="scheduledFrom" label="Scheduled from">
-            <Input
-              id="scheduledFrom"
-              type="date"
-              value={draft.scheduledFrom}
-              onChange={(event) =>
-                setDraft((prev) => ({ ...prev, scheduledFrom: event.target.value }))
-              }
-            />
+            <div className="h-10 overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white">
+              <AdmissionsDatePicker
+                value={draft.scheduledFrom}
+                onChange={(next) => setDraft((prev) => ({ ...prev, scheduledFrom: next }))}
+                placeholder="From date"
+                aria-label="Scheduled from"
+              />
+            </div>
           </AdmissionsField>
           <AdmissionsField id="scheduledTo" label="Scheduled to">
-            <Input
-              id="scheduledTo"
-              type="date"
-              value={draft.scheduledTo}
-              onChange={(event) =>
-                setDraft((prev) => ({ ...prev, scheduledTo: event.target.value }))
-              }
-            />
+            <div className="h-10 overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white">
+              <AdmissionsDatePicker
+                value={draft.scheduledTo}
+                onChange={(next) => setDraft((prev) => ({ ...prev, scheduledTo: next }))}
+                placeholder="To date"
+                aria-label="Scheduled to"
+              />
+            </div>
           </AdmissionsField>
           <AdmissionsField id="completedFrom" label="Completed from">
-            <Input
-              id="completedFrom"
-              type="date"
-              value={draft.completedFrom}
-              onChange={(event) =>
-                setDraft((prev) => ({ ...prev, completedFrom: event.target.value }))
-              }
-            />
+            <div className="h-10 overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white">
+              <AdmissionsDatePicker
+                value={draft.completedFrom}
+                onChange={(next) => setDraft((prev) => ({ ...prev, completedFrom: next }))}
+                placeholder="From date"
+                aria-label="Completed from"
+              />
+            </div>
           </AdmissionsField>
           <AdmissionsField id="completedTo" label="Completed to">
-            <Input
-              id="completedTo"
-              type="date"
-              value={draft.completedTo}
-              onChange={(event) =>
-                setDraft((prev) => ({ ...prev, completedTo: event.target.value }))
-              }
-            />
+            <div className="h-10 overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white">
+              <AdmissionsDatePicker
+                value={draft.completedTo}
+                onChange={(next) => setDraft((prev) => ({ ...prev, completedTo: next }))}
+                placeholder="To date"
+                aria-label="Completed to"
+              />
+            </div>
           </AdmissionsField>
         </div>
       </AdmissionsModal>

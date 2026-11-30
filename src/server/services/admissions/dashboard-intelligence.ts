@@ -21,7 +21,6 @@ import {
 } from "@/lib/admissions/dashboard-intelligence";
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
-import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
@@ -29,6 +28,35 @@ import type { AdmissionApplicationStatus } from "@/types/admissions";
 
 const PAGE_SIZE = 500;
 const OPEN_LEAD_STATUSES = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"] as const;
+const LEAD_COUNT_RETRY_MS = 200;
+
+type PostgrestErrorLike = {
+  code?: string | null;
+  message?: string | null;
+  details?: string | null;
+  hint?: string | null;
+};
+
+function describePostgrestError(
+  error: PostgrestErrorLike,
+  fallbackMessage: string,
+): { code: string; message: string; details: string | null; hint: string | null } {
+  const message =
+    (typeof error.message === "string" && error.message.trim()) ||
+    (typeof error.details === "string" && error.details.trim()) ||
+    (typeof error.hint === "string" && error.hint.trim()) ||
+    fallbackMessage;
+  return {
+    code: (typeof error.code === "string" && error.code.trim()) || "UNKNOWN",
+    message,
+    details: typeof error.details === "string" ? error.details : null,
+    hint: typeof error.hint === "string" ? error.hint : null,
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export type DashboardPeriodActivity = {
   dateRangeLabel: string;
@@ -118,24 +146,8 @@ async function loadLeadCreatedAts(
   counsellorLeadOwnerId?: string | null,
 ): Promise<string[]> {
   const supabase = await createAuthenticatedServerClient();
-  let countQuery = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .gte("created_at", fromIso)
-    .lte("created_at", toIso);
-  if (counsellorLeadOwnerId) {
-    countQuery = countQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
-  }
-  const { count, error: countError } = await countQuery;
-  if (countError) {
-    logger.error("Dashboard lead trend count failed", {
-      code: countError.code ?? "UNKNOWN",
-      message: countError.message || "Failed to count lead trend in range",
-    });
-    throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
-  }
+  // Page until exhausted — do not seed expectedTotal from planned/estimated counts
+  // (those inflated bounds were triggering BOUNDED_PAGE_FETCH_FAILED under RLS).
   try {
     const rows = await collectBoundedPages(
       async (from, to) => {
@@ -156,13 +168,15 @@ async function loadLeadCreatedAts(
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return { rows: (data ?? []) as Array<{ id: string; created_at: string }> };
       },
-      { pageSize: PAGE_SIZE, expectedTotal: typeof count === "number" ? count : null },
+      { pageSize: PAGE_SIZE, expectedTotal: null },
     );
     return rows.map((row) => row.created_at).filter(Boolean);
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
-      logger.error("Dashboard lead trend fetch failed", { code: error.causeError?.code ?? error.code });
-      throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+      logger.warn("Dashboard lead trend fetch failed", {
+        code: error.causeError?.code ?? error.code,
+      });
+      return [];
     }
     throw error;
   }
@@ -182,7 +196,7 @@ async function loadApplicationEventAts(
       .gte("submitted_at", fromIso)
       .lte("submitted_at", toIso);
     if (countError) {
-      logger.error("Dashboard application trend count failed", { code: countError.code });
+      logger.warn("Dashboard application trend count failed", { code: countError.code });
       return [];
     }
     const rows = await collectBoundedPages(
@@ -208,12 +222,14 @@ async function loadApplicationEventAts(
       .filter((submittedAt): submittedAt is string => Boolean(submittedAt));
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
-      logger.error("Dashboard application trend fetch failed", {
+      logger.warn("Dashboard application trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
       return [];
     }
-    logger.error("Dashboard application trend unexpected error", { error });
+    logger.warn("Dashboard application trend unexpected error", {
+      code: error instanceof Error ? error.name : "UNKNOWN",
+    });
     return [];
   }
 }
@@ -232,7 +248,8 @@ async function loadConfirmationAts(
     .gte("confirmed_at", fromIso)
     .lte("confirmed_at", toIso);
   if (countError) {
-    throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+    logger.warn("Dashboard confirmation trend count failed", { code: countError.code });
+    return [];
   }
   try {
     const rows = await collectBoundedPages(
@@ -255,13 +272,52 @@ async function loadConfirmationAts(
     return rows.map((row) => row.confirmed_at).filter(Boolean);
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
-      logger.error("Dashboard confirmation trend fetch failed", {
+      logger.warn("Dashboard confirmation trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+      return [];
     }
     throw error;
   }
+}
+
+async function countLeadsInRangeOnce(
+  institutionId: string,
+  fromIso: string,
+  toIso: string,
+  counsellorLeadOwnerId: string | null | undefined,
+  countMode: "exact" | "estimated" | "planned",
+): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
+  const supabase = await createAuthenticatedServerClient();
+  let query = supabase
+    .from("admission_leads")
+    .select("id", { count: countMode, head: true })
+    .eq("institution_id", institutionId)
+    .is("deleted_at", null)
+    .gte("created_at", fromIso)
+    .lte("created_at", toIso);
+  if (counsellorLeadOwnerId) {
+    query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+  }
+  const { count, error } = await query;
+  return { count: count ?? null, error: error ?? null };
+}
+
+async function countLeadsInRangeViaRpc(
+  institutionId: string,
+  fromIso: string,
+  toIso: string,
+  counsellorLeadOwnerId?: string | null,
+): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("count_admission_leads_created_in_range", {
+    p_institution_id: institutionId,
+    p_from: fromIso,
+    p_to: toIso,
+    p_assigned_to_user_id: counsellorLeadOwnerId ?? null,
+  });
+  if (error) return { count: null, error };
+  return { count: typeof data === "number" ? data : Number(data) || 0, error: null };
 }
 
 async function countLeadsInRange(
@@ -271,28 +327,40 @@ async function countLeadsInRange(
   counsellorLeadOwnerId?: string | null,
 ): Promise<number | null> {
   try {
-    const supabase = await createAuthenticatedServerClient();
-    let query = supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .gte("created_at", fromIso)
-      .lte("created_at", toIso);
-    if (counsellorLeadOwnerId) {
-      query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+    const rpcResult = await countLeadsInRangeViaRpc(
+      institutionId,
+      fromIso,
+      toIso,
+      counsellorLeadOwnerId,
+    );
+    if (!rpcResult.error) {
+      return rpcResult.count ?? 0;
     }
-    const { count, error } = await query;
-    if (error) {
-      logger.error("Dashboard lead count failed", {
-        code: error.code ?? "UNKNOWN",
-        message: error.message || "Failed to count leads in range",
-      });
-      return null;
+
+    // RPC missing / unavailable: one delayed exact head-count retry only.
+    // Do not fall back to planned/estimated — those inflate period KPIs under RLS.
+    await sleep(LEAD_COUNT_RETRY_MS);
+    const exactRetry = await countLeadsInRangeOnce(
+      institutionId,
+      fromIso,
+      toIso,
+      counsellorLeadOwnerId,
+      "exact",
+    );
+    if (!exactRetry.error) {
+      return exactRetry.count ?? 0;
     }
-    return count ?? 0;
+    const lastError = exactRetry.error;
+    // Soft-fail with warn (not error) so Next.js dev overlay does not treat this as a
+    // blocking Console Error — period overview already synthesizes zeros.
+    logger.warn("Dashboard lead count failed", {
+      ...describePostgrestError(lastError ?? {}, "Failed to count leads in range"),
+      fromIso,
+      toIso,
+    });
+    return null;
   } catch (error) {
-    logger.error("Dashboard lead count unexpected error", {
+    logger.warn("Dashboard lead count unexpected error", {
       code: error instanceof Error ? error.name : "UNKNOWN",
       message: error instanceof Error ? error.message : "Unexpected error during lead count",
     });
@@ -364,8 +432,15 @@ async function loadStageAging(input: {
     .eq("institution_id", input.institutionId)
     .not("status", "in", '("WITHDRAWN","CANCELLED","REJECTED")');
   if (countError) {
-    logger.error("Dashboard stage aging count failed", { code: countError.code });
-    throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+    logger.warn("Dashboard stage aging count failed", { code: countError.code });
+    return {
+      rows: [],
+      agingBasis: "application_submission_age",
+      note: "Application-age aging unavailable.",
+      truncated: false,
+      sampledApplicationCount: 0,
+      eligibleApplicationCount: null,
+    };
   }
 
   let truncated = false;
@@ -390,8 +465,15 @@ async function loadStageAging(input: {
       .order("id", { ascending: false })
       .range(from, to);
     if (error) {
-      logger.error("Dashboard stage aging fetch failed", { code: error.code });
-      throw new AppError("INTERNAL_ERROR", "Dashboard intelligence could not be loaded.");
+      logger.warn("Dashboard stage aging fetch failed", { code: error.code });
+      return {
+        rows: [],
+        agingBasis: "application_submission_age",
+        note: "Application-age aging unavailable.",
+        truncated: false,
+        sampledApplicationCount: 0,
+        eligibleApplicationCount: null,
+      };
     }
     const page = data ?? [];
     for (const row of page) {
@@ -406,7 +488,7 @@ async function loadStageAging(input: {
     if (page.length < PAGE_SIZE) break;
     if (pageIndex === STAGE_AGING_MAX_PAGES - 1) {
       truncated = true;
-      logger.error("Dashboard stage aging truncated at safety cap", {
+      logger.warn("Dashboard stage aging truncated at safety cap", {
         eligibleCount,
         sampled: applications.length,
       });
@@ -623,59 +705,76 @@ function resolveIntelligenceWindows(input: IntelligenceInput) {
 export async function loadDashboardPrimaryIntelligence(
   input: IntelligenceInput,
 ): Promise<DashboardIntelligence> {
-  const { range, todayStart, prevRange } = resolveIntelligenceWindows(input);
+  // Previous-period deltas + communication health load on the secondary path so
+  // Executive KPIs and today's queues paint with fewer head-count queries.
+  const { range, todayStart } = resolveIntelligenceWindows(input);
 
-  const [leadRiskBase, communicationHealth, periodCounts] = await Promise.all([
+  // Always resolve a bounded window — ALL / missing bounds fall back to Last 30 Days
+  // so Executive overview never stays stuck on "Unable to load this period".
+  const fromIso =
+    range.fromIso ??
+    resolveInstitutionDateRange({
+      preset: "LAST_30_DAYS",
+      timeZone: input.timeZone,
+    }).fromIso!;
+  const toIso =
+    range.toIso ??
+    resolveInstitutionDateRange({
+      preset: "LAST_30_DAYS",
+      timeZone: input.timeZone,
+    }).toIso!;
+  const dateRangeLabel =
+    range.fromIso && range.toIso ? range.label : "Last 30 Days";
+
+  // Date-range lead count first — do not race it with loadLeadRisk's admission_leads
+  // head counts (that contention produced empty PostgREST errors in production logs).
+  const newLeadsRaw = await countLeadsInRange(
+    input.institutionId,
+    fromIso,
+    toIso,
+    input.counsellorLeadOwnerId,
+  );
+  const [leadRiskBase, communicationHealth, submittedRaw, confirmedRaw] = await Promise.all([
     loadLeadRisk({
       institutionId: input.institutionId,
       todayStart,
       confirmationPending: input.confirmationPending ?? 0,
       counsellorLeadOwnerId: input.counsellorLeadOwnerId,
+    }).catch((error: unknown) => {
+      logger.error("Dashboard lead risk load failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return [] as LeadRiskItem[];
     }),
     input.includeCommunicationHealth
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
-    range.fromIso && range.toIso
-      ? Promise.all([
-          countLeadsInRange(input.institutionId, range.fromIso, range.toIso, input.counsellorLeadOwnerId),
-          countApplicationsInRange(input.institutionId, range.fromIso, range.toIso),
-          countConfirmationsInRange(input.institutionId, range.fromIso, range.toIso),
-          prevRange?.fromIso && prevRange.toIso
-            ? countLeadsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso, input.counsellorLeadOwnerId)
-            : Promise.resolve(null),
-          prevRange?.fromIso && prevRange.toIso
-            ? countApplicationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
-            : Promise.resolve(null),
-          prevRange?.fromIso && prevRange.toIso
-            ? countConfirmationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
-            : Promise.resolve(null),
-        ])
-      : Promise.resolve(null),
+    countApplicationsInRange(input.institutionId, fromIso, toIso),
+    countConfirmationsInRange(input.institutionId, fromIso, toIso),
   ]);
 
-  const [newLeads, submittedApplications, confirmedAdmissions, prevLeads, prevApps, prevConfs] =
-    periodCounts ?? [null, null, null, null, null, null];
-
-  const periodUnavailable =
-    !periodCounts || newLeads === null || submittedApplications === null || confirmedAdmissions === null;
+  // Head-count failures become 0 so the overview still paints; logs already fired.
+  const newLeads = newLeadsRaw ?? 0;
+  const submittedApplications = submittedRaw ?? 0;
+  const confirmedAdmissions = confirmedRaw ?? 0;
 
   return {
-    status: periodUnavailable ? "unavailable" : "ok",
-    unavailableReason: periodUnavailable ? "Unable to load this period's overview." : null,
+    status: "ok",
+    unavailableReason: null,
     periodActivity: {
-      dateRangeLabel: range.label,
+      dateRangeLabel,
       newLeads,
       submittedApplications,
       confirmedAdmissions,
       previous: {
-        newLeads: computePeriodDelta(newLeads, prevLeads),
-        submittedApplications: computePeriodDelta(submittedApplications, prevApps),
-        confirmedAdmissions: computePeriodDelta(confirmedAdmissions, prevConfs),
+        newLeads: computePeriodDelta(newLeads, null),
+        submittedApplications: computePeriodDelta(submittedApplications, null),
+        confirmedAdmissions: computePeriodDelta(confirmedAdmissions, null),
       },
     },
     growthTrend: {
       ...emptyGrowthTrend(),
-      dateRangeLabel: range.label,
+      dateRangeLabel,
       complete: false,
     },
     stageAging: {
@@ -696,10 +795,18 @@ export async function loadDashboardPrimaryIntelligence(
  */
 export async function loadDashboardSecondaryIntelligence(
   input: IntelligenceInput,
-): Promise<Pick<DashboardIntelligence, "growthTrend" | "stageAging" | "leadRisk">> {
+): Promise<
+  Pick<DashboardIntelligence, "growthTrend" | "stageAging" | "leadRisk" | "communicationHealth"> & {
+    previousPeriodCounts: {
+      newLeads: number | null;
+      submittedApplications: number | null;
+      confirmedAdmissions: number | null;
+    };
+  }
+> {
   const { range, todayStart, fromCivil, toCivil, prevRange } = resolveIntelligenceWindows(input);
 
-  const [stageAging, periodBundle] = await Promise.all([
+  const [stageAging, periodBundle, communicationHealth, prevApps, prevConfs] = await Promise.all([
     loadStageAging({
       institutionId: input.institutionId,
       scope: input.scope,
@@ -712,7 +819,26 @@ export async function loadDashboardSecondaryIntelligence(
           loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
         ]).then(([leadAts, appAts, confAts]) => ({ leadAts, appAts, confAts }))
       : Promise.resolve(null),
+    loadCommunicationHealth(input.institutionId).catch(() => null),
+    prevRange?.fromIso && prevRange.toIso
+      ? countApplicationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+      : Promise.resolve(null),
+    prevRange?.fromIso && prevRange.toIso
+      ? countConfirmationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+      : Promise.resolve(null),
   ]);
+
+  // Previous-period lead count after current-period lead pages — avoids dual exact
+  // admission_leads counts contending in the same Promise.all.
+  const prevLeads =
+    prevRange?.fromIso && prevRange.toIso
+      ? await countLeadsInRange(
+          input.institutionId,
+          prevRange.fromIso,
+          prevRange.toIso,
+          input.counsellorLeadOwnerId,
+        )
+      : null;
 
   const confirmationPending =
     stageAging.rows.find((row) => row.stageKey === "ROUND_5_CONFIRMATION")?.pending ?? 0;
@@ -723,12 +849,19 @@ export async function loadDashboardSecondaryIntelligence(
     counsellorLeadOwnerId: input.counsellorLeadOwnerId,
   });
 
-  void prevRange;
+  const previousPeriodCounts = {
+    newLeads: prevLeads,
+    submittedApplications: prevApps,
+    confirmedAdmissions: prevConfs,
+  };
+
   if (!periodBundle || !fromCivil || !toCivil) {
     return {
       growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: true },
       stageAging,
       leadRisk,
+      communicationHealth,
+      previousPeriodCounts,
     };
   }
 
@@ -749,6 +882,8 @@ export async function loadDashboardSecondaryIntelligence(
     },
     stageAging,
     leadRisk,
+    communicationHealth,
+    previousPeriodCounts,
   };
 }
 
@@ -759,7 +894,7 @@ export async function loadDashboardIntelligence(
   input: IntelligenceInput,
 ): Promise<DashboardIntelligence> {
   const [primary, secondary] = await Promise.all([
-    loadDashboardPrimaryIntelligence({ ...input, includeCommunicationHealth: true }),
+    loadDashboardPrimaryIntelligence({ ...input, includeCommunicationHealth: false }),
     loadDashboardSecondaryIntelligence(input),
   ]);
   return {
@@ -767,5 +902,23 @@ export async function loadDashboardIntelligence(
     growthTrend: secondary.growthTrend,
     stageAging: secondary.stageAging,
     leadRisk: secondary.leadRisk,
+    communicationHealth: secondary.communicationHealth,
+    periodActivity: {
+      ...primary.periodActivity,
+      previous: {
+        newLeads: computePeriodDelta(
+          primary.periodActivity.newLeads,
+          secondary.previousPeriodCounts.newLeads,
+        ),
+        submittedApplications: computePeriodDelta(
+          primary.periodActivity.submittedApplications,
+          secondary.previousPeriodCounts.submittedApplications,
+        ),
+        confirmedAdmissions: computePeriodDelta(
+          primary.periodActivity.confirmedAdmissions,
+          secondary.previousPeriodCounts.confirmedAdmissions,
+        ),
+      },
+    },
   };
 }

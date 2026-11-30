@@ -1007,7 +1007,7 @@ export async function listAdmissionConfirmations(
   {
     let countQuery = supabase
       .from("admission_confirmations")
-      .select(CONFIRMATION_LIST_SELECT, { count: "exact", head: true })
+      .select(CONFIRMATION_LIST_SELECT, { count: "estimated", head: true })
       .eq("institution_id", institutionId);
     if (applicationIds) countQuery = countQuery.in("application_id", applicationIds);
     if (data.status === "CONFIRMED" || data.status === "CANCELLED") {

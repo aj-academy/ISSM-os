@@ -117,7 +117,8 @@ export function AdmissionsPageSkeleton({
   return (
     <AdmissionsLoadingState
       label={label.endsWith("…") || label.endsWith("...") ? label : `${label}…`}
-      className={cn("min-h-[50vh]", className)}
+      fullScreen
+      className={className}
     />
   );
 }

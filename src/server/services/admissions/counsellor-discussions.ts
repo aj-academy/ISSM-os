@@ -15,12 +15,9 @@ import {
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { sanitizeSearchTerm } from "@/lib/search";
-import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
   admissionCounsellorDiscussionListQuerySchema,
   admissionCounsellorDiscussionSaveSchema,
-  admissionsListOffset,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
@@ -30,9 +27,18 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import {
-  loadBusinessJourneySnapshots,
-} from "@/server/services/admissions/business-journey-snapshots";
+  fetchPersistedDiscussionTabCounts,
+  listDiscussionWorkspacePersistedPage,
+  resolveDiscussionWorkspaceSearchApplicationIds,
+  scanDiscussionWorkspaceCounts,
+  scanDiscussionWorkspaceQueue,
+  loadLeadsForApplicationIds,
+  resolveCounsellorApplicationIds,
+  type DiscussionWorkspaceApplicationFilters,
+} from "@/server/services/admissions/discussion-workspace-list";
+import type { BusinessJourneySnapshot } from "@/lib/admissions/business-journey";
 import {
   admissionApplicantDisplayName,
   type AdmissionApplicationCounsellorPanel,
@@ -133,6 +139,13 @@ const COUNSELLING_LIST_SELECT = `
   )
 `;
 
+const COUNSELLING_DISCUSSION_PAGE_SELECT = `
+  id, application_id, status, scheduled_at, discussed_at, next_action_notes, updated_at, created_at,
+  admission_applications!inner (
+    ${COUNSELLING_LIST_SELECT.replace(/\n/g, " ").trim()}
+  )
+`;
+
 function oneJoin<T>(value: T | T[] | null | undefined): T | null {
   if (value == null) return null;
   return Array.isArray(value) ? (value[0] ?? null) : value;
@@ -192,6 +205,116 @@ export type CounsellorDiscussionListResult = {
   counts: Record<CounsellingQueueStatus, number>;
 };
 
+function buildCounsellingDiscussionListItem(input: {
+  applicationRow: Record<string, unknown>;
+  discussion: Record<string, unknown> | null;
+  snapshot: BusinessJourneySnapshot;
+  counsellor: { id: string | null; name: string | null };
+}): AdmissionCounsellorDiscussionListItem | null {
+  const applicationId = String(input.applicationRow.id);
+  const discussionStatus =
+    (input.discussion?.status as AdmissionCounsellorDiscussion["status"] | undefined) ?? null;
+  const queueStatus = classifyCounsellingQueueStatus(input.snapshot, discussionStatus);
+  if (!queueStatus) return null;
+
+  const applicant = oneJoin(
+    input.applicationRow.admission_applicants as
+      | {
+          first_name: string;
+          middle_name: string | null;
+          last_name: string;
+        }
+      | {
+          first_name: string;
+          middle_name: string | null;
+          last_name: string;
+        }[]
+      | null,
+  );
+  const offering = oneJoin(
+    input.applicationRow.admission_program_offerings as
+      | Record<string, unknown>
+      | Record<string, unknown>[]
+      | null,
+  );
+  const programme = oneJoin(
+    offering?.programmes as
+      | { id: string; code: string; name: string }
+      | { id: string; code: string; name: string }[]
+      | null,
+  );
+  const intake = oneJoin(
+    offering?.admission_intakes as
+      | { id: string; code: string; name: string }
+      | { id: string; code: string; name: string }[]
+      | null,
+  );
+  const university = oneJoin(
+    input.applicationRow.admission_awarding_universities as
+      | { code: string; name: string }
+      | { code: string; name: string }[]
+      | null,
+  );
+
+  const scheduledAt = (input.discussion?.scheduled_at as string | null) ?? null;
+  const completedAt = (input.discussion?.discussed_at as string | null) ?? null;
+
+  return {
+    application_id: applicationId,
+    application_number: String(input.applicationRow.application_number ?? ""),
+    student_name: applicant ? admissionApplicantDisplayName(applicant) : "—",
+    programme_id: programme?.id ?? null,
+    programme_code: programme?.code ?? "",
+    programme_name: programme?.name ?? "",
+    intake_id: intake?.id ?? null,
+    intake_code: intake?.code ?? "",
+    awarding_university_id: (input.applicationRow.awarding_university_id as string | null) ?? null,
+    awarding_university_name: university?.name ?? null,
+    awarding_university_code: university?.code ?? null,
+    assigned_counsellor_id: input.counsellor.id,
+    assigned_counsellor_name: input.counsellor.name,
+    discussion_id: input.discussion ? String(input.discussion.id) : null,
+    discussion_status: discussionStatus,
+    queue_status: queueStatus,
+    scheduled_at: scheduledAt,
+    completed_at: completedAt,
+    last_activity: counsellingQueueLastActivity({
+      discussionUpdatedAt: (input.discussion?.updated_at as string | null) ?? null,
+      discussedAt: completedAt,
+      scheduledAt,
+      applicationUpdatedAt: String(
+        input.applicationRow.updated_at ?? input.applicationRow.created_at,
+      ),
+    }),
+    next_action: counsellingQueueNextAction(input.snapshot, queueStatus),
+    next_action_notes: (input.discussion?.next_action_notes as string | null) ?? null,
+  };
+}
+
+function counsellingWorkspaceApplicationFilters(
+  query: {
+    programmeId?: string;
+    intakeId?: string;
+    awardingUniversityId?: string;
+  },
+  searchApplicationIds: string[] | null,
+): DiscussionWorkspaceApplicationFilters {
+  return {
+    programmeId: query.programmeId,
+    intakeId: query.intakeId,
+    awardingUniversityId: query.awardingUniversityId,
+    universityUnset: COUNSELLING_UNIVERSITY_UNSET,
+    applicationIds: searchApplicationIds,
+  };
+}
+
+const counsellingScanAndCountShared = {
+  pickDiscussionStatus: (discussion: Record<string, unknown> | null) =>
+    (discussion?.status as string | undefined) ?? null,
+  inDateRange,
+  passesExtraFilters: () => true,
+};
+
 /**
  * Operational counselling workspace list.
  * AWAITING includes R3-eligible applications without a discussion row.
@@ -205,68 +328,6 @@ export async function listCounsellorDiscussions(
   const query = parseOrThrow(admissionCounsellorDiscussionListQuerySchema, input ?? {});
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const from = admissionsListOffset(query);
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  let request: any = supabase
-    .from("admission_applications")
-    .select(COUNSELLING_LIST_SELECT)
-    .eq("institution_id", institutionId)
-    .eq("status", "SUBMITTED")
-    .order("updated_at", { ascending: false });
-
-  if (query.programmeId) {
-    request = request.eq("admission_program_offerings.programme_id", query.programmeId);
-  }
-  if (query.intakeId) {
-    request = request.eq("admission_program_offerings.admission_intake_id", query.intakeId);
-  }
-  if (query.awardingUniversityId === COUNSELLING_UNIVERSITY_UNSET) {
-    request = request.is("awarding_university_id", null);
-  } else if (query.awardingUniversityId) {
-    request = request.eq("awarding_university_id", query.awardingUniversityId);
-  }
-
-  if (query.search) {
-    const term = sanitizeSearchTerm(query.search);
-    const applicantFilters = postgrestIlikeOr(
-      ["first_name", "middle_name", "last_name", "email", "mobile"],
-      term,
-    );
-    const applicationNumberFilter = postgrestIlikeOr(["application_number"], term);
-    let applicantIds: string[] = [];
-    if (applicantFilters) {
-      const { data: applicantMatches, error: applicantSearchError } = await supabase
-        .from("admission_applicants")
-        .select("id")
-        .eq("institution_id", institutionId)
-        .or(applicantFilters)
-        .limit(50);
-      if (applicantSearchError) {
-        logger.error("Counselling list applicant search failed", {
-          code: applicantSearchError.code ?? "UNKNOWN",
-        });
-        throw new AppError("INTERNAL_ERROR");
-      }
-      applicantIds = (applicantMatches ?? []).map((row) => row.id as string);
-    }
-    if (applicantIds.length > 0 && applicationNumberFilter) {
-      request = request.or(
-        `${applicationNumberFilter},applicant_id.in.(${applicantIds.join(",")})`,
-      );
-    } else if (applicationNumberFilter) {
-      request = request.or(applicationNumberFilter);
-    }
-  }
-
-  const { data, error } = await request;
-  if (error) {
-    logger.error("Counselling list load failed", { code: error.code ?? "UNKNOWN" });
-    throw new AppError("INTERNAL_ERROR");
-  }
-
-  const appRows = (data ?? []) as Record<string, unknown>[];
-  const applicationIds = appRows.map((row) => String(row.id));
 
   const emptyCounts: Record<CounsellingQueueStatus, number> = {
     AWAITING: 0,
@@ -274,190 +335,162 @@ export async function listCounsellorDiscussions(
     COMPLETED: 0,
     CANCELLED: 0,
   };
-  if (applicationIds.length === 0) {
+
+  let searchApplicationIds: string[] | null = null;
+  if (query.search) {
+    searchApplicationIds = await resolveDiscussionWorkspaceSearchApplicationIds(
+      supabase,
+      institutionId,
+      query.search,
+    );
+    if (searchApplicationIds.length === 0) {
+      return {
+        rows: [],
+        total: 0,
+        page: query.page,
+        pageSize: query.pageSize,
+        counts: emptyCounts,
+      };
+    }
+  }
+
+  const applicationFilters = counsellingWorkspaceApplicationFilters(query, searchApplicationIds);
+  const counsellorApplicationIds = query.counsellorId
+    ? await resolveCounsellorApplicationIds(supabase, institutionId, query.counsellorId)
+    : null;
+
+  if (query.status !== "AWAITING") {
+    const [page, persistedCounts, awaitingCounts] = await Promise.all([
+      listDiscussionWorkspacePersistedPage({
+        supabase,
+        institutionId,
+        table: "admission_counsellor_discussions",
+        discussionListSelect: COUNSELLING_DISCUSSION_PAGE_SELECT,
+        status: query.status,
+        page: query.page,
+        pageSize: query.pageSize,
+        applicationFilters,
+        counsellorId: query.counsellorId,
+        scheduledFrom: query.scheduledFrom,
+        scheduledTo: query.scheduledTo,
+        completedFrom: query.completedFrom,
+        completedTo: query.completedTo,
+      }),
+      fetchPersistedDiscussionTabCounts(
+        supabase,
+        institutionId,
+        "admission_counsellor_discussions",
+        applicationFilters,
+        counsellorApplicationIds,
+      ),
+      scanDiscussionWorkspaceCounts<CounsellingQueueStatus>({
+        supabase,
+        institutionId,
+        applicationListSelect: COUNSELLING_LIST_SELECT,
+        discussionTable: "admission_counsellor_discussions",
+        applicationFilters,
+        status: "AWAITING",
+        page: query.page,
+        pageSize: query.pageSize,
+        counsellorId: query.counsellorId,
+        scheduledFrom: query.scheduledFrom,
+        scheduledTo: query.scheduledTo,
+        completedFrom: query.completedFrom,
+        completedTo: query.completedTo,
+        classifyQueueStatus: (snapshot, discussionStatus) =>
+          classifyCounsellingQueueStatus(
+            snapshot,
+            discussionStatus as AdmissionCounsellorDiscussion["status"] | null,
+          ),
+        countsSeed: emptyCounts,
+        ...counsellingScanAndCountShared,
+      }),
+    ]);
+
+    const pageApplicationIds = page.applicationRows.map((row) => String(row.id));
+    const discussionByApp = new Map<string, Record<string, unknown>>();
+    for (const row of page.discussionRows) {
+      discussionByApp.set(String(row.application_id), row);
+    }
+
+    const [snapshots, leadsByApp] = await Promise.all([
+      loadBusinessJourneySnapshots({
+        institutionId,
+        applications: page.applicationRows.map((row) => ({
+          id: String(row.id),
+          status: row.status as AdmissionApplicationStatus,
+          offeringId: (row.admission_program_offering_id as string | null) ?? null,
+        })),
+      }),
+      loadLeadsForApplicationIds(supabase, institutionId, pageApplicationIds),
+    ]);
+
+    const rows: AdmissionCounsellorDiscussionListItem[] = [];
+    for (const applicationRow of page.applicationRows) {
+      const applicationId = String(applicationRow.id);
+      const discussion = discussionByApp.get(applicationId) ?? null;
+      const snapshot = snapshots.get(applicationId);
+      if (!snapshot) continue;
+      const item = buildCounsellingDiscussionListItem({
+        applicationRow,
+        discussion,
+        snapshot,
+        counsellor: leadsByApp.get(applicationId) ?? { id: null, name: null },
+      });
+      if (item && item.queue_status === query.status) {
+        rows.push(item);
+      }
+    }
+
+    const counts: Record<CounsellingQueueStatus, number> = {
+      ...awaitingCounts,
+      ...persistedCounts,
+      [query.status]: page.total,
+    };
+
     return {
-      rows: [],
-      total: 0,
+      rows,
+      total: page.total,
       page: query.page,
       pageSize: query.pageSize,
-      counts: emptyCounts,
+      counts,
     };
   }
 
-  const [snapshots, discussionsResult, leadsResult] = await Promise.all([
-    loadBusinessJourneySnapshots({
-      institutionId,
-      applications: appRows.map((row) => ({
-        id: String(row.id),
-        status: row.status as AdmissionApplicationStatus,
-        offeringId: (row.admission_program_offering_id as string | null) ?? null,
-      })),
-    }),
-    supabase
-      .from("admission_counsellor_discussions")
-      .select(
-        "id, application_id, status, scheduled_at, discussed_at, next_action_notes, updated_at, created_at",
-      )
-      .eq("institution_id", institutionId)
-      .in("application_id", applicationIds),
-    supabase
-      .from("admission_leads")
-      .select(
-        "converted_application_id, assigned_to_user_id, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
-      )
-      .eq("institution_id", institutionId)
-      .in("converted_application_id", applicationIds),
-  ]);
-
-  if (discussionsResult.error) {
-    logger.error("Counselling discussions batch failed", {
-      code: discussionsResult.error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  if (leadsResult.error) {
-    logger.error("Counselling leads batch failed", {
-      code: leadsResult.error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-
-  const discussionByApp = new Map<string, Record<string, unknown>>();
-  for (const row of discussionsResult.data ?? []) {
-    discussionByApp.set(String(row.application_id), row as Record<string, unknown>);
-  }
-
-  const counsellorByApp = new Map<
-    string,
-    { id: string | null; name: string | null }
-  >();
-  for (const row of leadsResult.data ?? []) {
-    const appId = row.converted_application_id as string | null;
-    if (!appId) continue;
-    const user = oneJoin(
-      row.users as { full_name: string } | { full_name: string }[] | null,
-    );
-    counsellorByApp.set(appId, {
-      id: (row.assigned_to_user_id as string | null) ?? null,
-      name: user?.full_name ?? null,
-    });
-  }
-
-  const classified: AdmissionCounsellorDiscussionListItem[] = [];
-  const counts = { ...emptyCounts };
-
-  for (const row of appRows) {
-    const applicationId = String(row.id);
-    const snapshot = snapshots.get(applicationId);
-    if (!snapshot) continue;
-
-    const discussion = discussionByApp.get(applicationId) ?? null;
-    const discussionStatus =
-      (discussion?.status as AdmissionCounsellorDiscussion["status"] | undefined) ?? null;
-    const queueStatus = classifyCounsellingQueueStatus(snapshot, discussionStatus);
-    if (!queueStatus) continue;
-
-    const applicant = oneJoin(
-      row.admission_applicants as
-        | {
-            first_name: string;
-            middle_name: string | null;
-            last_name: string;
-          }
-        | {
-            first_name: string;
-            middle_name: string | null;
-            last_name: string;
-          }[]
-        | null,
-    );
-    const offering = oneJoin(
-      row.admission_program_offerings as Record<string, unknown> | Record<string, unknown>[] | null,
-    );
-    const programme = oneJoin(
-      offering?.programmes as
-        | { id: string; code: string; name: string }
-        | { id: string; code: string; name: string }[]
-        | null,
-    );
-    const intake = oneJoin(
-      offering?.admission_intakes as
-        | { id: string; code: string; name: string }
-        | { id: string; code: string; name: string }[]
-        | null,
-    );
-    const university = oneJoin(
-      row.admission_awarding_universities as
-        | { code: string; name: string }
-        | { code: string; name: string }[]
-        | null,
-    );
-    const counsellor = counsellorByApp.get(applicationId) ?? { id: null, name: null };
-
-    if (query.counsellorId && counsellor.id !== query.counsellorId) {
-      continue;
-    }
-
-    const scheduledAt = (discussion?.scheduled_at as string | null) ?? null;
-    const completedAt = (discussion?.discussed_at as string | null) ?? null;
-    if (
-      (query.scheduledFrom || query.scheduledTo) &&
-      !inDateRange(scheduledAt, query.scheduledFrom, query.scheduledTo)
-    ) {
-      continue;
-    }
-    if (
-      (query.completedFrom || query.completedTo) &&
-      !inDateRange(completedAt, query.completedFrom, query.completedTo)
-    ) {
-      continue;
-    }
-
-    const item: AdmissionCounsellorDiscussionListItem = {
-      application_id: applicationId,
-      application_number: String(row.application_number ?? ""),
-      student_name: applicant
-        ? admissionApplicantDisplayName(applicant)
-        : "—",
-      programme_id: programme?.id ?? null,
-      programme_code: programme?.code ?? "",
-      programme_name: programme?.name ?? "",
-      intake_id: intake?.id ?? null,
-      intake_code: intake?.code ?? "",
-      awarding_university_id: (row.awarding_university_id as string | null) ?? null,
-      awarding_university_name: university?.name ?? null,
-      awarding_university_code: university?.code ?? null,
-      assigned_counsellor_id: counsellor.id,
-      assigned_counsellor_name: counsellor.name,
-      discussion_id: discussion ? String(discussion.id) : null,
-      discussion_status: discussionStatus,
-      queue_status: queueStatus,
-      scheduled_at: scheduledAt,
-      completed_at: completedAt,
-      last_activity: counsellingQueueLastActivity({
-        discussionUpdatedAt: (discussion?.updated_at as string | null) ?? null,
-        discussedAt: completedAt,
-        scheduledAt,
-        applicationUpdatedAt: String(row.updated_at ?? row.created_at),
-      }),
-      next_action: counsellingQueueNextAction(snapshot, queueStatus),
-      next_action_notes: (discussion?.next_action_notes as string | null) ?? null,
-    };
-
-    counts[queueStatus] += 1;
-    classified.push(item);
-  }
-
-  const filtered = classified.filter((row) => row.queue_status === query.status);
-  const sorted = sortCounsellingRows(filtered, query.status);
-  const rows = sorted.slice(from, from + query.pageSize);
-
-  return {
-    rows,
-    total: sorted.length,
+  const scanned = await scanDiscussionWorkspaceQueue<
+    CounsellingQueueStatus,
+    AdmissionCounsellorDiscussionListItem
+  >({
+    supabase,
+    institutionId,
+    applicationListSelect: COUNSELLING_LIST_SELECT,
+    discussionTable: "admission_counsellor_discussions",
+    applicationFilters,
+    status: query.status,
     page: query.page,
     pageSize: query.pageSize,
-    counts,
+    counsellorId: query.counsellorId,
+    scheduledFrom: query.scheduledFrom,
+    scheduledTo: query.scheduledTo,
+    completedFrom: query.completedFrom,
+    completedTo: query.completedTo,
+    classifyQueueStatus: (snapshot, discussionStatus) =>
+      classifyCounsellingQueueStatus(
+        snapshot,
+        discussionStatus as AdmissionCounsellorDiscussion["status"] | null,
+      ),
+    buildListItem: buildCounsellingDiscussionListItem,
+    sortRows: sortCounsellingRows,
+    countsSeed: emptyCounts,
+    ...counsellingScanAndCountShared,
+  });
+
+  return {
+    rows: scanned.rows,
+    total: scanned.total,
+    page: query.page,
+    pageSize: query.pageSize,
+    counts: scanned.counts,
   };
 }
 
