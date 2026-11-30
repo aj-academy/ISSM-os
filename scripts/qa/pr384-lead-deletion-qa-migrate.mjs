@@ -223,7 +223,7 @@ try {
         [ver, name, [body]],
       );
       return true;
-    } catch (error) {
+    } catch {
       try {
         await client.query(
           `insert into supabase_migrations.schema_migrations (version)

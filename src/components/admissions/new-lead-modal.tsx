@@ -156,6 +156,7 @@ export function NewLeadModal({
     if (!open) return;
     const nextMobile = canonicalIntakeMobile(initialDraftMobile);
     if (!nextMobile) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync draft fields from navigation query params
     setMobile((current) => (current === nextMobile ? current : nextMobile));
     if (initialDraftEmail.trim()) {
       setEmail((current) =>
@@ -168,6 +169,7 @@ export function NewLeadModal({
   // Open common alert when duplicate results arrive.
   useEffect(() => {
     if (!open || checkingDuplicates || !hasDuplicates) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- open dialog when async duplicate results arrive
     setDupAlertOpen(true);
   }, [
     open,

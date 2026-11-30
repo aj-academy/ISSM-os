@@ -2307,16 +2307,6 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
 
   const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
   const deletionEventIds: string[] = [];
-  let lastArchived:
-    | {
-        leadId: string;
-        leadNumber: string | null;
-        scopeId: string | null;
-        deletedAt: string;
-        deletionEventId: string | null;
-        deletedByRole: string | null;
-      }
-    | undefined;
 
   for (const leadId of data.leadIds) {
     const { data: before, error: beforeError } = await supabase
@@ -2366,23 +2356,7 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
       continue;
     }
 
-    const deletedAt =
-      typeof payload.deletedAt === "string" ? payload.deletedAt : new Date().toISOString();
-
-    // LEAD_DELETED audit is written atomically inside archive_admission_lead RPC.
-    lastArchived = {
-      leadId,
-      leadNumber: typeof payload.leadNumber === "string" ? payload.leadNumber : null,
-      scopeId:
-        typeof payload.scopeId === "string"
-          ? payload.scopeId
-          : (before.scope_id as string | null) ?? null,
-      deletedAt,
-      deletionEventId:
-        typeof payload.deletionEventId === "string" ? payload.deletionEventId : null,
-      deletedByRole:
-        typeof payload.deletedByRole === "string" ? payload.deletedByRole : null,
-    };
+    // LEAD_DELETED audit + notify intents are written atomically inside archive_admission_lead.
     if (typeof payload.deletionEventId === "string" && payload.deletionEventId) {
       deletionEventIds.push(payload.deletionEventId);
     }
