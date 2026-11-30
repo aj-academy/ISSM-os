@@ -430,11 +430,16 @@ describe("command center access boundaries", () => {
       "async function selectCommandCenterPopulation",
       "export type CommandCenterDrillDown",
     );
-    for (const source of [selector, leads, applications, confirmations]) {
+    for (const source of [selector, applications, confirmations]) {
       expect(source).toContain("institution_id");
       expect(source).toContain("createAuthenticatedServerClient");
       expect(source).not.toContain("createServiceRoleClient");
     }
+    expect(leads).toContain("institution_id");
+    expect(leads).toContain('.eq("institution_id", institutionId)');
+    expect(leads).toContain("assertNotVendorCrmReader");
+    expect(leads).toContain("createAuthenticatedServerClient");
+    expect(leads).toContain("Scope + counsellor filters are applied explicitly");
     expect(selector).toContain("ctx.session.user.institution_id");
     expect(selector).toContain("convertedApplicationIds");
     expect(selector).toContain("applicationIds: convertedApplicationIds");

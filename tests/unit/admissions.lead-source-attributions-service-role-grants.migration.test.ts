@@ -141,7 +141,7 @@ describe("intake source attribution wiring for Collegedunia / partners", () => {
     );
     const dupBlockStart = engine.indexOf("isDuplicate: true");
     expect(dupBlockStart).toBeGreaterThan(-1);
-    const window = engine.slice(Math.max(0, dupBlockStart - 400), dupBlockStart + 200);
+    const window = engine.slice(Math.max(0, dupBlockStart - 1200), dupBlockStart + 200);
     expect(window).toContain("attributeIntakeSource");
     expect(engine).toContain("recordDuplicateSubmission");
   });

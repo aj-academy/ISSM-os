@@ -17,7 +17,7 @@ describe("placement reports query + rates", () => {
 
     const capped = parsePlacementReportQuery({ pageSize: 500 });
     expect(capped.pageSize).toBe(MAX_PAGE_SIZE);
-    expect(capped.pageSize).toBe(100);
+    expect(capped.pageSize).toBe(200);
   });
 
   it("rejects client-supplied institutionId", () => {

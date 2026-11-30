@@ -72,7 +72,10 @@ describe("admissions lead import UI contracts", () => {
   });
 
   it("links leads workspace to bulk imports for lead-ops managers", () => {
-    expect(leadsWorkspace).toContain("/admissions/imports");
-    expect(leadsWorkspace).toContain("canManageLeadOps");
+    const subnav = read("src/components/admissions/lead-desk-subnav.tsx");
+    expect(leadsWorkspace).toContain("LeadDeskSubnav");
+    expect(leadsWorkspace).toContain("canManageLeadOps={canManageLeadOps}");
+    expect(subnav).toContain('href: "/admissions/imports"');
+    expect(subnav).toContain("show: canManageLeadOps");
   });
 });

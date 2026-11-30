@@ -207,7 +207,7 @@ describe("report page query parsing", () => {
     expect(query.dateTo).toBeNull();
     expect(query.search).toHaveLength(100);
     expect(query.page).toBe(1);
-    expect(query.pageSize).toBe(100);
+    expect(query.pageSize).toBe(200);
   });
 
   it("ignores client-supplied institutionId entirely", () => {

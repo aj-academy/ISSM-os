@@ -23,7 +23,8 @@ describe("lead attribution list + filters wiring", () => {
     const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
     expect(chunks).toContain("created_by: batch.uploaded_by");
     expect(chunks).toContain('.is("created_by", null)');
-    expect(chunks).toContain("capturedByUserId: batch.uploaded_by ?? null");
+    expect(chunks).toContain("batchId: batch.id");
+    expect(chunks).toContain('provider: "MANUAL_IMPORT"');
   });
 
   it("leads workspace surfaces Added by and Source / Vendor", () => {
