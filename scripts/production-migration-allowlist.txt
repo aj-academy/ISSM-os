@@ -61,6 +61,10 @@
 20261124150000_notifications_v1_service_role_least_privilege_grants.sql
 # P0 Lead attribution — recover import uploader on created_by + contributor filter index:
 20261130153000_admissions_lead_created_by_import_backfill.sql
+# PR #379 Shiksha partner lead intake — Production apply-one allowlist:
+20261130120000_admissions_shiksha_lead_source_seed.sql
+# P0 Unified lead operational notifications — extend notification_events key check:
+20261130180000_admissions_lead_operational_notification_events.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql

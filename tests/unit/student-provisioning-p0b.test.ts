@@ -761,6 +761,41 @@ describe("P0-B student provisioning, timeout transport & post-claim Auth reconci
     expect(resetPasswordForEmail).toHaveBeenCalledTimes(2);
   });
 
+  it("reuses invited Auth without resend when academic activation recovery is requested", async () => {
+    seedAppUser({ id: USER_ID, email: EMAIL, institution_id: INSTITUTION });
+    getUserById.mockResolvedValue({
+      data: {
+        user: {
+          id: USER_ID,
+          email: EMAIL,
+          email_confirmed_at: null,
+          last_sign_in_at: null,
+          invited_at: "2026-10-01T10:00:00Z",
+        },
+      },
+      error: null,
+    });
+
+    const recovered = await provisionAuthUser({
+      email: EMAIL,
+      fullName: "Partial Activate Student",
+      institutionId: INSTITUTION,
+      role: "STUDENT",
+      actorUserId: ACTOR_ID,
+      existingUserId: USER_ID,
+      reuseInvitedWithoutResend: true,
+    });
+
+    expect(recovered).toMatchObject({
+      id: USER_ID,
+      reused: true,
+      delivery: "REUSED",
+    });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(rpcCalls.filter((c) => c.fn === "claim_student_auth_invite_lease")).toHaveLength(0);
+  });
+
   it("fails closed on definitive 429/SMTP errors and allows immediate recovery retry", async () => {
     inviteUserByEmail
       .mockResolvedValueOnce({

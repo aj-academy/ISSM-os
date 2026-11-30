@@ -1284,6 +1284,8 @@ async function recordStaffManualDuplicateAttempt(params: {
       sourceCode: params.sourceCode,
       vendorLabel: `STAFF:${params.actorUserId}${params.actorEmail ? `:${params.actorEmail}` : ""}`,
       existingLeadId: params.existingLeadId,
+      actorUserId: params.actorUserId,
+      origin: "INTERNAL",
       // Minimal PII: no name/email/mobile of the attempted enquiry.
     });
   } catch {
@@ -1740,6 +1742,10 @@ export async function createLead(
         "Lead was created but is not visible in Lead Management. Retry create or contact support.",
       );
     }
+    void import("@/server/services/notifications/admissions-events").then(
+      ({ flushNotificationsForAggregateBestEffort }) =>
+        flushNotificationsForAggregateBestEffort(institutionId, leadId),
+    );
     return {
       outcome: "CREATED",
       lead: payload.lead as AdmissionLead,
@@ -1748,6 +1754,10 @@ export async function createLead(
       reason: null,
     };
   }
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(institutionId, leadId),
+  );
   return {
     outcome: "CREATED",
     lead,

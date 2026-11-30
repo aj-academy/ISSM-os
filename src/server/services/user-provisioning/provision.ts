@@ -7,6 +7,7 @@ import {
 import { authInviteRedirectTo } from "@/lib/env/app-url";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import { resolveStoredDataClass } from "@/lib/identity/data-class";
 import type { OsModule } from "@/lib/modules/catalog";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -711,6 +712,12 @@ async function reconcileExistingStudentAuthUser(input: {
   institutionId: string;
   inviteRedirectModule?: OsModule;
   inviteRedirectTo?: string;
+  /**
+   * Academic Enrol & Activate recovery: Auth invite may already have succeeded
+   * while later academic persistence failed. Reuse the existing identity and
+   * never auto-resend invite/recovery email on retry.
+   */
+  reuseInvitedWithoutResend?: boolean;
 }): Promise<ProvisionedAuthIdentity> {
   await waitForAppUser(input.authUserId, {
     failureCode: "AUTH_USER_SYNC_PENDING",
@@ -726,6 +733,19 @@ async function reconcileExistingStudentAuthUser(input: {
     );
   }
   if (preCheck.kind === "activated") {
+    return {
+      id: input.authUserId,
+      email: input.email,
+      reused: true,
+      provisioned: false,
+      delivery: "REUSED",
+    };
+  }
+
+  // Partial-activation recovery: invitation already dispatched (or Auth row
+  // already exists for this student). Academic retries must not send another
+  // email; password setup remains with the owner via the original invite.
+  if (input.reuseInvitedWithoutResend) {
     return {
       id: input.authUserId,
       email: input.email,
@@ -784,6 +804,12 @@ export async function ensureAuthAppUser(input: {
    * before reusing an existing application user so unactivated students are invited.
    */
   verifyExistingActivation?: boolean;
+  /**
+   * When true with verifyExistingActivation, reuse an existing invited Auth user
+   * without claiming a lease or dispatching another invite/recovery email.
+   * Used by Academics Enrol & Activate after a prior invite succeeded.
+   */
+  reuseInvitedWithoutResend?: boolean;
 }): Promise<ProvisionedAuthIdentity> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -806,6 +832,7 @@ export async function ensureAuthAppUser(input: {
         institutionId: input.institutionId,
         inviteRedirectModule: input.inviteRedirectModule,
         inviteRedirectTo: input.inviteRedirectTo,
+        reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
       });
     }
     await waitForAppUser(input.existingUserId, {
@@ -830,6 +857,7 @@ export async function ensureAuthAppUser(input: {
         institutionId: input.institutionId,
         inviteRedirectModule: input.inviteRedirectModule,
         inviteRedirectTo: input.inviteRedirectTo,
+        reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
       });
     }
     return {
@@ -859,6 +887,7 @@ export async function ensureAuthAppUser(input: {
         institutionId: input.institutionId,
         inviteRedirectModule: input.inviteRedirectModule,
         inviteRedirectTo: input.inviteRedirectTo,
+        reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
       });
     }
 
@@ -889,6 +918,7 @@ export async function ensureAuthAppUser(input: {
           institutionId: input.institutionId,
           inviteRedirectModule: input.inviteRedirectModule,
           inviteRedirectTo: input.inviteRedirectTo,
+          reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
         });
       }
       const racedAuthId = await findAuthUserIdByEmail(email);
@@ -900,6 +930,7 @@ export async function ensureAuthAppUser(input: {
           institutionId: input.institutionId,
           inviteRedirectModule: input.inviteRedirectModule,
           inviteRedirectTo: input.inviteRedirectTo,
+          reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
         });
       }
       throw new AppError(
@@ -1049,6 +1080,7 @@ export async function ensureAuthAppUser(input: {
           institutionId: input.institutionId,
           inviteRedirectModule: input.inviteRedirectModule,
           inviteRedirectTo: input.inviteRedirectTo,
+          reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
         });
       }
       return reuseActivatedOrResendInvite({
@@ -1124,6 +1156,11 @@ export async function provisionAuthUser(input: {
   /** Skip invite and reconcile this known Auth/app user id (orphan recovery). */
   existingUserId?: string | null;
   inviteRedirectModule?: OsModule;
+  /**
+   * Academics Enrol & Activate: after Auth invite already succeeded, retry
+   * academic persistence without automatically resending the invitation.
+   */
+  reuseInvitedWithoutResend?: boolean;
 }): Promise<ProvisionedAuthIdentity> {
   const identity = await ensureAuthAppUser({
     email: input.email,
@@ -1132,10 +1169,55 @@ export async function provisionAuthUser(input: {
     existingUserId: input.existingUserId,
     inviteRedirectModule: input.inviteRedirectModule,
     verifyExistingActivation: input.role === "STUDENT",
+    reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
   });
   await assignRole(identity.id, input.role, input.actorUserId);
   await grantAcademicsModule(identity.id, input.institutionId, input.actorUserId);
+  if (input.role === "STUDENT") {
+    await alignStudentDataClassWithTestActor(identity.id, input.actorUserId);
+  }
   return identity;
+}
+
+/**
+ * TEST Academics actors cannot read UNKNOWN-class student profiles (restrictive
+ * same-data-class RLS). When a TEST actor provisions/activates a student, align
+ * the student to TEST so Enrol & Activate UI and View Student remain usable.
+ */
+async function alignStudentDataClassWithTestActor(studentUserId: string, actorUserId: string) {
+  const supabase = createServiceRoleClient();
+  const { data: actor, error: actorError } = await supabase
+    .from("users")
+    .select("data_class")
+    .eq("id", actorUserId)
+    .maybeSingle();
+  if (actorError) {
+    logger.error("Actor data_class lookup failed during student align", { code: actorError.code });
+    return;
+  }
+  if (resolveStoredDataClass(actor?.data_class) !== "TEST") return;
+
+  const { data: student, error: studentError } = await supabase
+    .from("users")
+    .select("data_class")
+    .eq("id", studentUserId)
+    .maybeSingle();
+  if (studentError) {
+    logger.error("Student data_class lookup failed during align", { code: studentError.code });
+    return;
+  }
+  if (resolveStoredDataClass(student?.data_class) === "TEST") return;
+
+  const { error } = await supabase.rpc("classify_user_data_class", {
+    p_user_id: studentUserId,
+    p_data_class: "TEST",
+    p_evidence: "ADMIN_VERIFIED",
+    p_reason:
+      "Academics TEST actor activated student; align data_class for same-class profile RLS.",
+  });
+  if (error) {
+    logger.error("Student data_class align failed", { code: error.code ?? "classify" });
+  }
 }
 
 async function waitForAppUser(
