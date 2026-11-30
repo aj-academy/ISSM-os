@@ -6,6 +6,7 @@ import { Bell, CheckCheck, RefreshCw, Settings } from "lucide-react";
 import { useAdmissionsNotifications } from "@/components/notifications/admissions-notification-provider";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationPriorityV1 } from "@/types/notifications";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 function priorityBadgeClass(priority: NotificationPriorityV1): string {
@@ -117,10 +118,7 @@ export function AdmissionsNotificationBell() {
 
           <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--issm-line)]">
             {loading && items.length === 0 ? (
-              <div className="space-y-2 p-3">
-                <div className="h-12 animate-pulse rounded bg-[var(--issm-adm-skeleton-soft)]" />
-                <div className="h-12 animate-pulse rounded bg-[var(--issm-adm-skeleton-soft)]" />
-              </div>
+              <IssmLoader variant="section" label="Loading notifications…" className="m-3 min-h-[8rem]" />
             ) : error && items.length === 0 ? (
               <div className="p-4 text-center">
                 <p className="m-0 text-[12px] text-[var(--issm-danger)]">{error}</p>

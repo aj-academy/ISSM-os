@@ -498,7 +498,7 @@ describe("Detail, empty and loading states", () => {
   it("AUIR-26 loading skeleton is announced", () => {
     const html = render(createElement(AssessmentListSkeleton));
     expect(html).toContain('role="status"');
-    expect(html).toContain("Loading assessments");
+    expect(html).toContain("Loading Assessments");
   });
 });
 

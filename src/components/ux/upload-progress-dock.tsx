@@ -48,7 +48,7 @@ function ProgressBar({ task }: { task: UploadTask }) {
             ? "h-full w-full bg-[var(--issm-green)]"
             : failed
               ? "h-full w-full bg-[var(--issm-danger)]"
-              : "issm-adm-skeleton h-full w-full"
+              : "h-full w-full bg-[var(--issm-brand)]"
         }
       />
     </div>
