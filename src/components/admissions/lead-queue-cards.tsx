@@ -1,5 +1,6 @@
 import { LeadDeskQueueCountsPublisher } from "@/components/admissions/lead-desk-queue-counts-sync";
 import type { LeadQueueCounts } from "./leads-workspace";
+import { IssmSpinner } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 export const toneBorder: Record<string, string> = {
@@ -161,7 +162,7 @@ export function LeadQueueSummaryCardsSkeleton({
             )}
           >
             <span>{card.label}</span>
-            <span className="inline-block h-3 w-5 animate-pulse rounded-[2px] bg-current/25" />
+            <IssmSpinner className="size-3 border-2 text-current" />
           </div>
         );
       })}

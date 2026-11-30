@@ -8,11 +8,12 @@ export type IssmLoaderVariant =
   | "inline"
   | "button"
   | "table"
-  | "skeleton"
   | "blocking";
 
-const skeletonClass = "issm-adm-skeleton";
-
+/**
+ * Compact ring used in buttons and inline status.
+ * Page, section, and table loading use the same ring at the Lead Desk size.
+ */
 export function IssmSpinner({ className }: { className?: string }) {
   return (
     <span
@@ -43,24 +44,31 @@ export function IssmPendingLabel({
   );
 }
 
-function SkeletonBar({ className }: { className?: string }) {
-  return <span className={cn(skeletonClass, "block", className)} aria-hidden />;
+/**
+ * The Lead Desk loader. Every non-button variant uses this mark:
+ * 24px ring, 3px stroke, ISSM red, horizontal center, semibold label.
+ */
+function LeadDeskMark({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <IssmSpinner className="size-6 border-[3px]" />
+      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{label}</p>
+    </div>
+  );
 }
 
 /**
- * One ISSM loading treatment. Route and table variants keep surrounding layout.
- * Blocking is for a positioned parent during a save or delete, not for background refresh.
+ * One ISSM loading treatment. Route loaders keep the application shell mounted.
+ * Blocking covers a positioned parent during a save or delete, not a background refresh.
  */
 export function IssmLoader({
   variant = "inline",
-  label = "Loading",
+  label = "Loading…",
   className,
-  rows = 5,
 }: {
   variant?: IssmLoaderVariant;
   label?: string;
   className?: string;
-  rows?: number;
 }) {
   if (variant === "button") {
     return <IssmSpinner className={cn("text-current", className)} />;
@@ -68,31 +76,18 @@ export function IssmLoader({
 
   if (variant === "inline") {
     return (
-      <span className={cn("inline-flex items-center gap-2 text-sm text-[var(--issm-muted)]", className)} role="status" aria-live="polite">
+      <span
+        className={cn("inline-flex items-center gap-2 text-sm text-[var(--issm-muted)]", className)}
+        role="status"
+        aria-live="polite"
+      >
         <IssmSpinner />
         <span>{label}</span>
       </span>
     );
   }
 
-  if (variant === "skeleton" || variant === "table") {
-    return (
-      <div className={cn("space-y-2", className)} role="status" aria-busy="true" aria-label={label}>
-        {variant === "table" ? <SkeletonBar className="h-8 w-full" /> : null}
-        {Array.from({ length: rows }).map((_, index) => (
-          <SkeletonBar key={index} className="h-6 w-full" />
-        ))}
-        <span className="sr-only">{label}</span>
-      </div>
-    );
-  }
-
-  const body = (
-    <div className="flex flex-col items-center gap-3 text-center">
-      <IssmSpinner className="size-6 border-[3px]" />
-      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{label}</p>
-    </div>
-  );
+  const body = <LeadDeskMark label={label} />;
 
   if (variant === "blocking") {
     return (
@@ -110,27 +105,11 @@ export function IssmLoader({
     );
   }
 
-  if (variant === "section") {
-    return (
-      <div
-        className={cn(
-          "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6",
-          className,
-        )}
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-      >
-        {body}
-      </div>
-    );
-  }
-
   return (
     <div
       className={cn(
-        "flex items-center justify-center p-6",
-        variant === "page" ? "min-h-screen" : "min-h-[40vh]",
+        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6",
+        variant === "page" || variant === "route" ? "min-h-[28rem]" : null,
         className,
       )}
       role="status"

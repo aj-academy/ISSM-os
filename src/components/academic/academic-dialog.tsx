@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 const MODAL_SIZE = {
@@ -118,12 +119,7 @@ export function AcademicDialog({
 
         <div className="academic-dialog-body min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-hidden">
           {loading ? (
-            <div className="space-y-3 py-6" aria-busy="true" aria-live="polite">
-              <div className="h-4 w-1/3 animate-pulse rounded bg-[var(--issm-line)]" />
-              <div className="h-4 w-2/3 animate-pulse rounded bg-[var(--issm-line)]" />
-              <div className="h-24 w-full animate-pulse rounded bg-[var(--issm-line)]" />
-              <span className="sr-only">Loading</span>
-            </div>
+            <IssmLoader variant="section" label="Loading…" className="min-h-[12rem] border-0 bg-transparent" />
           ) : error ? (
             <div className="space-y-4 py-6" role="alert">
               <p className="text-[14px] text-destructive">{error}</p>
