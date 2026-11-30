@@ -32,7 +32,10 @@ export function AdmissionsLoadingButton({
     >
       {loading ? (
         <>
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+          <Loader2
+            className="h-4 w-4 shrink-0 animate-spin text-[var(--issm-brand,#c93656)]"
+            aria-hidden
+          />
           <span>{loadingLabel}</span>
         </>
       ) : (
