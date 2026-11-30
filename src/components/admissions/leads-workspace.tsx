@@ -93,7 +93,7 @@ import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
-  ADMISSION_LEAD_STATUSES,
+  _ADMISSION_LEAD_STATUSES,
   admissionLeadDisplayName,
   admissionLeadSourceLabel,
   type AdmissionApplicant,
@@ -160,7 +160,7 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function initials(name: string) {
+function _initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
@@ -203,6 +203,36 @@ export function AdmissionsLeadsWorkspace(
       </LeadDeskDeferredSyncProvider>
     </LeadDeskQueueCountsSyncProvider>
   );
+}
+
+function deskFiltersCacheKey(next: Record<string, unknown>) {
+  return JSON.stringify({
+    search: next.search,
+    status: next.status,
+    source: next.source,
+    closingSource: next.closingSource,
+    assignedToUserId: next.assignedToUserId,
+    programmeId: next.programmeId,
+    followUpDue: next.followUpDue,
+    queue: next.queue,
+    journey: next.journey,
+    campaign: next.campaign,
+    createdPreset: next.createdPreset,
+    createdFrom: next.createdFrom,
+    createdTo: next.createdTo,
+    activityPreset: next.activityPreset,
+    activityFrom: next.activityFrom,
+    activityTo: next.activityTo,
+    followUpPreset: next.followUpPreset,
+    followUpFrom: next.followUpFrom,
+    followUpTo: next.followUpTo,
+    createdByUserId: next.createdByUserId,
+    vendor: next.vendor,
+    creationMethod: next.creationMethod,
+    importPreset: next.importPreset,
+    importFrom: next.importFrom,
+    importTo: next.importTo,
+  });
 }
 
 function AdmissionsLeadsWorkspaceView({
@@ -395,36 +425,6 @@ function AdmissionsLeadsWorkspaceView({
   const pageFetchGenRef = useRef(0);
   const pageAbortRef = useRef<AbortController | null>(null);
 
-  function deskFiltersCacheKey(next: typeof filters) {
-    return JSON.stringify({
-      search: next.search,
-      status: next.status,
-      source: next.source,
-      closingSource: next.closingSource,
-      assignedToUserId: next.assignedToUserId,
-      programmeId: next.programmeId,
-      followUpDue: next.followUpDue,
-      queue: next.queue,
-      journey: next.journey,
-      campaign: next.campaign,
-      createdPreset: next.createdPreset,
-      createdFrom: next.createdFrom,
-      createdTo: next.createdTo,
-      activityPreset: next.activityPreset,
-      activityFrom: next.activityFrom,
-      activityTo: next.activityTo,
-      followUpPreset: next.followUpPreset,
-      followUpFrom: next.followUpFrom,
-      followUpTo: next.followUpTo,
-      createdByUserId: next.createdByUserId,
-      vendor: next.vendor,
-      creationMethod: next.creationMethod,
-      importPreset: next.importPreset,
-      importFrom: next.importFrom,
-      importTo: next.importTo,
-    });
-  }
-
   const propsFilterKey = useMemo(() => deskFiltersCacheKey(filters), [filters]);
   const filterCacheKey = useMemo(
     () => deskFiltersCacheKey(appliedFilters),
@@ -434,50 +434,57 @@ function AdmissionsLeadsWorkspaceView({
   const propsListSyncKey = `${propsFilterKey}|${page}|${pageSize}|${total}|${listTotalExactProp ? 1 : 0}|${leads.length}|${leads[0]?.id ?? ""}|${leads[leads.length - 1]?.id ?? ""}`;
 
   useEffect(() => {
-    setAppliedFilters(filters);
-    setLivePage(page);
-    setLivePageSize(pageSize);
-    // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
-    // with the provisional empty RSC payload.
-    if (leads.length > 0 || !bootstrapClient) {
-      setLiveLeads(leads);
-      pageCacheRef.current.clear();
-      pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
-        rows: leads,
-        total,
-        totalExact: listTotalExactProp,
-        nextCursor: leadDeskCursorFromRows(leads),
-      });
-      if (warmPage2 && warmPage2.rows.length > 0) {
-        pageCacheRef.current.set(
-          `${propsFilterKey}|${warmPage2.page}|${warmPage2.pageSize}`,
-          {
-            rows: warmPage2.rows,
-            total: warmPage2.total,
-            totalExact: listTotalExactProp,
-            nextCursor: leadDeskCursorFromRows(warmPage2.rows),
-          },
-        );
+    const id = window.setTimeout(() => {
+      setAppliedFilters(filters);
+      setLivePage(page);
+      setLivePageSize(pageSize);
+      // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
+      // with the provisional empty RSC payload.
+      if (leads.length > 0 || !bootstrapClient) {
+        setLiveLeads(leads);
+        pageCacheRef.current.clear();
+        pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
+          rows: leads,
+          total,
+          totalExact: listTotalExactProp,
+          nextCursor: leadDeskCursorFromRows(leads),
+        });
+        if (warmPage2 && warmPage2.rows.length > 0) {
+          pageCacheRef.current.set(
+            `${propsFilterKey}|${warmPage2.page}|${warmPage2.pageSize}`,
+            {
+              rows: warmPage2.rows,
+              total: warmPage2.total,
+              totalExact: listTotalExactProp,
+              nextCursor: leadDeskCursorFromRows(warmPage2.rows),
+            },
+          );
+        }
       }
-    }
-    if (listTotalExactProp) {
-      setLiveListTotal(total);
-      setLiveListTotalExact(true);
-    } else {
-      setLiveListTotal((prev) => (prev > 0 ? prev : total));
-    }
+      if (listTotalExactProp) {
+        setLiveListTotal(total);
+        setLiveListTotalExact(true);
+      } else {
+        setLiveListTotal((prev) => (prev > 0 ? prev : total));
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on fingerprint only
   }, [propsListSyncKey]);
 
   // Streamed exact COUNT from deferred Suspense (does not block first page paint).
   useEffect(() => {
     if (!deferred?.listTotalReady || !deferred.listTotal) return;
-    setLiveListTotal(deferred.listTotal.total);
-    setLiveListTotalExact(deferred.listTotal.totalExact);
+    const id = window.setTimeout(() => {
+      if (deferred?.listTotal) {
+        setLiveListTotal(deferred.listTotal.total);
+        setLiveListTotalExact(deferred.listTotal.totalExact);
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [
     deferred?.listTotalReady,
-    deferred?.listTotal?.total,
-    deferred?.listTotal?.totalExact,
+    deferred?.listTotal,
   ]);
 
   function navPush(href: string) {
@@ -502,7 +509,7 @@ function AdmissionsLeadsWorkspaceView({
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
-  const bulkSelectableLeads = useMemo(
+  const _bulkSelectableLeads = useMemo(
     () => liveLeads.filter((lead) => lead.status !== "CONVERTED"),
     [liveLeads],
   );
@@ -739,6 +746,7 @@ function AdmissionsLeadsWorkspaceView({
         // Prefetch is best-effort.
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefetch helpers are stable
     [],
   );
 
@@ -957,7 +965,7 @@ function AdmissionsLeadsWorkspaceView({
         })();
       }
     } else {
-      setIsListPending(true);
+      window.setTimeout(() => setIsListPending(true), 0);
       void (async () => {
         try {
           const page1Input = buildDeskListInput(filters, startPage, startSize, {
@@ -1168,7 +1176,7 @@ function AdmissionsLeadsWorkspaceView({
     return entries;
   }, [canManageLeadOps]);
 
-  const activeFilterChips = useMemo(() => {
+  const _activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
     if (
       filters.queue &&
@@ -1306,9 +1314,9 @@ function AdmissionsLeadsWorkspaceView({
     return chips;
   }, [canManageLeadOps, filters, programmes, staffOptions]);
 
-  const totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
+  const _totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
 
-  const leadSourceFilterOptions = useMemo(
+  const _leadSourceFilterOptions = useMemo(
     () =>
       (activeSources.length > 0
         ? activeSources.map((source) => ({

@@ -61,7 +61,7 @@ export async function fetchLeadDeskPageClient(
       pageSize: typeof payload.pageSize === "number" ? payload.pageSize : 50,
       nextCursor: payload.nextCursor ?? null,
     };
-  } catch (error) {
+  } catch {
     if (signal?.aborted) {
       return {
         ok: false,

@@ -35,7 +35,7 @@ function csvEscape(value) {
   return s;
 }
 
-function buildRows(total) {
+function _buildRows(total) {
   const header = [
     "Student Name",
     "Mobile Number",
