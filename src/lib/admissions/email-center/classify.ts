@@ -2,6 +2,7 @@
  * Pure Email Center classification helpers (no I/O).
  * Counts SMTP job acceptance (SENT), not inbox delivery, unless delivered_at is set.
  */
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 export const EMAIL_CENTER_TYPE_KEYS = [
   "ENQUIRY_ACKNOWLEDGEMENT",
@@ -77,18 +78,7 @@ export function formatEmailCenterDateTime(
   value: string | null | undefined,
   timeZone = "Asia/Kolkata",
 ): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone,
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
+  return formatDisplayDateTime(value, { timeZone, fallbackTimeZone: "Asia/Kolkata" });
 }
 
 export function civilDateInTimeZone(iso: string, timeZone: string): string {

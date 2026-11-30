@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ function formatWhen(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return formatDisplayDateTime(date);
 }
 
 export function SectionClassTeacherPanel({

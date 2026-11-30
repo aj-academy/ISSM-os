@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
@@ -26,13 +27,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function toDatetimeLocalValue(value: string | null) {
@@ -142,8 +137,8 @@ export function ApplicationOfferPanel({
                 className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
               />
             </label>
-            <Button type="submit" disabled={createPending}>
-              {createPending ? "Creating…" : "Create draft offer"}
+            <Button type="submit" disabled={createPending} loading={createPending} loadingLabel="Creating…">
+              Create draft offer
             </Button>
           </form>
         ) : null}
@@ -310,16 +305,16 @@ function OfferLifecycleForms({
                 className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
               />
             </label>
-            <Button type="submit" variant="outline" disabled={updatePending}>
-              {updatePending ? "Saving…" : "Update draft"}
+            <Button type="submit" variant="outline" disabled={updatePending} loading={updatePending} loadingLabel="Saving…">
+              Update draft
             </Button>
           </form>
           <form data-issm-confirm="save" action={issueAction}>
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="id" value={offer.id} />
-            <Button type="submit" disabled={issuePending}>
-              {issuePending ? "Issuing…" : "Issue offer"}
+            <Button type="submit" disabled={issuePending} loading={issuePending} loadingLabel="Issuing…">
+              Issue offer
             </Button>
           </form>
         </>
@@ -338,8 +333,8 @@ function OfferLifecycleForms({
                 className="mt-1 h-10 w-56 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
               />
             </label>
-            <Button type="submit" disabled={acceptPending}>
-              {acceptPending ? "Accepting…" : "Accept offer"}
+            <Button type="submit" disabled={acceptPending} loading={acceptPending} loadingLabel="Accepting…">
+              Accept offer
             </Button>
           </form>
           <form data-issm-confirm="save" action={declineAction} className="space-y-2">
@@ -354,8 +349,8 @@ function OfferLifecycleForms({
                 className="mt-1 h-10 w-56 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
               />
             </label>
-            <Button type="submit" variant="outline" disabled={declinePending}>
-              {declinePending ? "Declining…" : "Decline offer"}
+            <Button type="submit" variant="outline" disabled={declinePending} loading={declinePending} loadingLabel="Declining…">
+              Decline offer
             </Button>
           </form>
           <form data-issm-confirm="save" action={withdrawAction} className="space-y-2">
@@ -370,8 +365,8 @@ function OfferLifecycleForms({
                 className="mt-1 h-10 w-56 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
               />
             </label>
-            <Button type="submit" variant="outline" disabled={withdrawPending}>
-              {withdrawPending ? "Withdrawing…" : "Withdraw offer"}
+            <Button type="submit" variant="outline" disabled={withdrawPending} loading={withdrawPending} loadingLabel="Withdrawing…">
+              Withdraw offer
             </Button>
           </form>
         </div>
@@ -448,8 +443,8 @@ function ReissueForm({
           className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
         />
       </label>
-      <Button type="submit" disabled={pending}>
-        {pending ? "Reissuing…" : "Reissue as new draft"}
+      <Button type="submit" disabled={pending} loading={pending} loadingLabel="Reissuing…">
+        Reissue as new draft
       </Button>
     </form>
   );

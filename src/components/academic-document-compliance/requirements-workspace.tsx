@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -252,7 +253,7 @@ export function RequirementsWorkspace({
                   </td>
                   <td className="px-3 py-2">{scopeLabel(row)}</td>
                   <td className="px-3 py-2">
-                    {row.dueAt ? new Date(row.dueAt).toLocaleDateString() : "—"}
+                    {row.dueAt ? formatDisplayDate(row.dueAt) : "—"}
                   </td>
                   <td className="px-3 py-2">
                     {ACADEMIC_COMPLIANCE_REQUIREMENT_STATUS_LABELS[row.status]}
@@ -292,8 +293,8 @@ export function RequirementsWorkspace({
               <Button type="button" size="compact" variant="outline" onClick={() => setEditor(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" form="requirement-form" disabled={pending}>
-                {pending ? "Saving…" : "Save requirement"}
+              <Button type="submit" size="compact" form="requirement-form" disabled={pending} loading={pending} loadingLabel="Saving…">
+                Save requirement
               </Button>
             </>
           }

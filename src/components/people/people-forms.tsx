@@ -79,8 +79,8 @@ export function StudentForm({
       ) : null}
       {!hideSubmit ? (
         <div>
-          <Button type="submit" size="compact" disabled={pending}>
-            {pending ? "Saving..." : "Save student"}
+          <Button type="submit" size="compact" disabled={pending} loading={pending} loadingLabel="Saving...">
+            Save student
           </Button>
         </div>
       ) : null}
@@ -163,8 +163,8 @@ export function FacultyForm({
       ) : null}
       {!hideSubmit ? (
         <div className="sm:col-span-2">
-          <Button type="submit" size="compact" disabled={pending}>
-            {pending ? "Saving..." : "Save faculty"}
+          <Button type="submit" size="compact" disabled={pending} loading={pending} loadingLabel="Saving...">
+            Save faculty
           </Button>
         </div>
       ) : null}

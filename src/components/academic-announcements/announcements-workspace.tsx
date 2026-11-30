@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
@@ -151,8 +152,8 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
             </p>
           ) : null}
           <div className="flex justify-end">
-            <Button type="submit" disabled={pending}>
-              {pending ? "Saving…" : "Save draft"}
+            <Button type="submit" disabled={pending} loading={pending} loadingLabel="Saving…">
+              Save draft
             </Button>
           </div>
         </form>
@@ -203,7 +204,7 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
                       item.audience}
                   </td>
                   <td className="px-3 py-2">{ACADEMIC_ANNOUNCEMENT_STATUS_LABELS[item.status]}</td>
-                  <td className="px-3 py-2">{item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "—"}</td>
+                  <td className="px-3 py-2">{item.publishedAt ? formatDisplayDateTime(item.publishedAt) : "—"}</td>
                   <td className="px-3 py-2 text-right">
                     <AcademicIconActions>
                       <AcademicIconAction
@@ -258,7 +259,7 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
           <p className="mt-3 text-[12px] text-[var(--issm-muted)]">
             Status: {ACADEMIC_ANNOUNCEMENT_STATUS_LABELS[viewItem.status]}
             {viewItem.publishedAt
-              ? ` · Published ${new Date(viewItem.publishedAt).toLocaleString()}`
+              ? ` · Published ${formatDisplayDateTime(viewItem.publishedAt)}`
               : ""}
           </p>
         </AcademicsLargeModal>

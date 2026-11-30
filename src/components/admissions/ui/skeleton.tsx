@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AdmissionsLoadingState } from "@/components/admissions/ui/empty-state";
+import { IssmSpinner } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 function SkeletonBlock({ className }: { className?: string }) {
@@ -14,7 +15,10 @@ export function AdmissionsSkeleton({ className }: { className?: string }) {
 export function AdmissionsSkeletonPageHeader({ className }: { className?: string }) {
   return (
     <div className={cn("mb-5 space-y-2 border-b border-[var(--issm-line)] pb-3", className)}>
-      <SkeletonBlock className="h-5 w-48" />
+      <div className="flex items-center gap-2">
+        <IssmSpinner />
+        <SkeletonBlock className="h-5 w-48" />
+      </div>
       <SkeletonBlock className="issm-adm-skeleton-soft h-3 w-72 max-w-full" />
     </div>
   );

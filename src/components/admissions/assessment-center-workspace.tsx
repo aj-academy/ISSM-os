@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
@@ -832,8 +833,8 @@ function CreateAssessmentWizard({
               >
                 Back
               </Button>
-              <Button type="submit" disabled={pending || saveBlocked}>
-                {pending ? "Saving draft…" : "Continue"}
+              <Button type="submit" disabled={pending || saveBlocked} loading={pending} loadingLabel="Saving draft…">
+                Continue
               </Button>
             </div>
           </form>
@@ -1177,7 +1178,7 @@ function LibraryTable({
       try {
         await navigator.clipboard.writeText(result.metUrl);
         setCopiedLink(result.metUrl);
-        onMessage(`${result.message} Expires ${new Date(result.tokenExpiresAt).toLocaleString()}.`);
+        onMessage(`${result.message} Expires ${formatDisplayDateTime(result.tokenExpiresAt)}.`);
       } catch {
         setCopiedLink(result.metUrl);
         onMessage(result.message);
@@ -1417,8 +1418,8 @@ function LibraryTable({
             >
               Cancel
             </Button>
-            <Button type="button" disabled={pending || !confirm} onClick={runLibraryAction}>
-              {pending ? "Working…" : "Confirm"}
+            <Button type="button" disabled={pending || !confirm} onClick={runLibraryAction} loading={pending} loadingLabel="Working…">
+              Confirm
             </Button>
           </div>
         }

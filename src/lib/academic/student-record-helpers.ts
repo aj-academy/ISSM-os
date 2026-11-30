@@ -1,3 +1,4 @@
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
 import type { AcademicDocumentMetadata } from "@/types/academic-documents";
 import type {
   StudentAssessmentRecord,
@@ -14,28 +15,11 @@ export type StudentSemesterHistoryGroup = {
 };
 
 export function formatStudentDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium",
-      timeZone: "Asia/Kolkata",
-    }).format(new Date(iso));
-  } catch {
-    return String(iso);
-  }
+  return formatDisplayDate(iso, { timeZone: "Asia/Kolkata" });
 }
 
 export function formatStudentDateTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "Asia/Kolkata",
-    }).format(new Date(iso));
-  } catch {
-    return String(iso);
-  }
+  return formatDisplayDateTime(iso, { timeZone: "Asia/Kolkata" });
 }
 
 export function formatByteSize(bytes: number | null | undefined): string {

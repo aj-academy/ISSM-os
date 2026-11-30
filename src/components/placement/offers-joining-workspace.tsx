@@ -624,8 +624,8 @@ export function OffersJoiningWorkspace({
                       <Input name="staffRemarks" className="mt-1 h-9" maxLength={4000} />
                     </label>
                   </div>
-                  <Button type="submit" disabled={createOfferPending} className="h-9">
-                    {createOfferPending ? "Creating…" : "Create offer draft"}
+                  <Button type="submit" disabled={createOfferPending} className="h-9" loading={createOfferPending} loadingLabel="Creating…">
+                    Create offer draft
                   </Button>
                 </form>
               ) : null}
@@ -781,8 +781,8 @@ export function OffersJoiningWorkspace({
                     </div>
                     {(selected.offer_status === "DRAFT" ||
                       selected.offer_status === "READY_TO_PUBLISH") && (
-                      <Button type="submit" disabled={updateDraftPending} className="h-9">
-                        {updateDraftPending ? "Saving…" : "Save draft"}
+                      <Button type="submit" disabled={updateDraftPending} className="h-9" loading={updateDraftPending} loadingLabel="Saving…">
+                        Save draft
                       </Button>
                     )}
                   </form>
@@ -934,8 +934,8 @@ export function OffersJoiningWorkspace({
                       <Input name="decisionNotes" className="mt-1 h-9" maxLength={2000} />
                     </label>
                   </div>
-                  <Button type="submit" disabled={decisionPending}>
-                    {decisionPending ? "Recording…" : "Record decision"}
+                  <Button type="submit" disabled={decisionPending} loading={decisionPending} loadingLabel="Recording…">
+                    Record decision
                   </Button>
                 </form>
               ) : selected.offer_status === "ACCEPTED" ||
@@ -981,8 +981,8 @@ export function OffersJoiningWorkspace({
                 <form data-issm-confirm="save" action={createJoinAction}>
                   <input type="hidden" name="driveId" value={selected.drive_id} />
                   <input type="hidden" name="offerId" value={selected.offer_id ?? ""} />
-                  <Button type="submit" disabled={createJoinPending}>
-                    {createJoinPending ? "Creating…" : "Create joining"}
+                  <Button type="submit" disabled={createJoinPending} loading={createJoinPending} loadingLabel="Creating…">
+                    Create joining
                   </Button>
                 </form>
               ) : null}

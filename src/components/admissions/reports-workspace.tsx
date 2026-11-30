@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -387,11 +388,7 @@ export function AdmissionsReportsWorkspace({
   const summaryStats = report?.summary.slice(0, 4) ?? [];
   const generatedLabel = useMemo(
     () =>
-      new Intl.DateTimeFormat("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "Asia/Kolkata",
-      }).format(new Date()),
+      formatDisplayDateTime(new Date(), { timeZone: "Asia/Kolkata" }),
     [],
   );
 

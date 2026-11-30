@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
@@ -14,7 +15,7 @@ function formatWhen(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString();
+  return formatDisplayDateTime(date);
 }
 
 function ConsentBadge({ status }: { status: AssessmentMonitoringDossier["consentStatus"] }) {

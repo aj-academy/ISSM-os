@@ -150,8 +150,8 @@ export function ApplicationR1ProgressionPanel({
           </ul>
         ) : null}
         {ui.showComplete ? (
-          <Button type="button" disabled={pending} onClick={onComplete}>
-            {pending ? "Saving…" : "Complete R1 & Move to R2"}
+          <Button type="button" disabled={pending} onClick={onComplete} loading={pending} loadingLabel="Saving…">
+            {"Complete R1 & Move to R2"}
           </Button>
         ) : null}
         {ui.showWaive ? (
@@ -169,8 +169,8 @@ export function ApplicationR1ProgressionPanel({
               className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
               placeholder="Why this applicant does not need R1"
             />
-            <Button type="submit" variant="outline" disabled={pending}>
-              {pending ? "Saving…" : "Mark R1 not required"}
+            <Button type="submit" variant="outline" disabled={pending} loading={pending} loadingLabel="Saving…">
+              Mark R1 not required
             </Button>
           </form>
         ) : null}

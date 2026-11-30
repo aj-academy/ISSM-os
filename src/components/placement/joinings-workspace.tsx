@@ -472,8 +472,8 @@ export function JoiningsWorkspace({
                 type="submit"
                 size="compact"
                 disabled={createPending || eligibleOffers.length === 0}
-              >
-                {createPending ? "Creating…" : "Create"}
+               loading={createPending} loadingLabel="Creating…">
+                Create
               </Button>
             </PlacementModalFooter>
           </form>
@@ -522,8 +522,8 @@ export function JoiningsWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={editPending}>
-                {editPending ? "Saving…" : "Save"}
+              <Button type="submit" size="compact" disabled={editPending} loading={editPending} loadingLabel="Saving…">
+                Save
               </Button>
             </PlacementModalFooter>
           </form>
@@ -571,8 +571,8 @@ export function JoiningsWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={joinedPending}>
-                {joinedPending ? "Finalizing…" : "Mark Joined"}
+              <Button type="submit" size="compact" disabled={joinedPending} loading={joinedPending} loadingLabel="Finalizing…">
+                Mark Joined
               </Button>
             </PlacementModalFooter>
           </form>
@@ -626,8 +626,8 @@ export function JoiningsWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={notJoinedPending || !notJoinedReason}>
-                {notJoinedPending ? "Finalizing…" : "Mark Not Joined"}
+              <Button type="submit" size="compact" disabled={notJoinedPending || !notJoinedReason} loading={notJoinedPending} loadingLabel="Finalizing…">
+                Mark Not Joined
               </Button>
             </PlacementModalFooter>
           </form>
@@ -752,8 +752,8 @@ export function JoiningsWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={correctPending}>
-                {correctPending ? "Saving…" : "Save correction"}
+              <Button type="submit" size="compact" disabled={correctPending} loading={correctPending} loadingLabel="Saving…">
+                Save correction
               </Button>
             </PlacementModalFooter>
           </form>

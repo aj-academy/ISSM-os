@@ -654,8 +654,8 @@ function DeleteConfirmButton({
         size="compact"
         disabled={pending}
         className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
-      >
-        {pending ? "Working..." : "Delete"}
+       loading={pending} loadingLabel="Working...">
+        Delete
       </Button>
       {result && !result.ok ? <p className="mt-2 text-xs text-destructive">{result.message}</p> : null}
     </form>

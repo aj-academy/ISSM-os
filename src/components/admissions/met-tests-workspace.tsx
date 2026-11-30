@@ -102,8 +102,8 @@ export function AdmissionsMetTestsWorkspace({
               <p className="md:col-span-2 text-sm text-red-700">{createResult.message}</p>
             ) : null}
             <div className="md:col-span-2">
-              <Button type="submit" size="sm" disabled={createPending}>
-                {createPending ? "Creating…" : "Create draft test"}
+              <Button type="submit" size="sm" disabled={createPending} loading={createPending} loadingLabel="Creating…">
+                Create draft test
               </Button>
             </div>
           </form>

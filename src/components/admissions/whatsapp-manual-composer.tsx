@@ -120,8 +120,8 @@ export function WhatsAppManualComposer({
               <option value="UNKNOWN">Unknown</option>
             </select>
           </label>
-          <Button type="submit" size="sm" variant="outline" disabled={consentPending}>
-            {consentPending ? "Saving…" : "Save consent"}
+          <Button type="submit" size="sm" variant="outline" disabled={consentPending} loading={consentPending} loadingLabel="Saving…">
+            Save consent
           </Button>
           {consentResult && !consentResult.ok ? (
             <p className="m-0 w-full text-xs text-red-700">{consentResult.message}</p>
@@ -176,8 +176,8 @@ export function WhatsAppManualComposer({
           <Button
             type="submit"
             disabled={sendPending || !templateId || templates.length === 0 || !mobile}
-          >
-            {sendPending ? "Queueing…" : "Queue WhatsApp message"}
+           loading={sendPending} loadingLabel="Queueing…">
+            Queue WhatsApp message
           </Button>
           {sendResult && !sendResult.ok ? (
             <p className="m-0 text-xs text-red-700">{sendResult.message}</p>

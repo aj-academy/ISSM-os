@@ -124,8 +124,8 @@ export function AdmissionsApplicationImportWorkspace({
               without email are imported as NEEDS_REVIEW when the offering resolves. Rows whose
               offering cannot be resolved go to the intake inbox.
             </p>
-            <Button type="submit" size="sm" disabled={pending}>
-              {pending ? "Importing…" : "Validate & import"}
+            <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Importing…">
+              {"Validate & import"}
             </Button>
           </form>
         )}
