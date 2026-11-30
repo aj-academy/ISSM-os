@@ -1163,7 +1163,10 @@ function AdmissionsLeadsWorkspaceView({
    * Fetches beyond the current page (chunks of 200) so "500" is not capped at page size 50.
    */
   async function selectByCount(count: number) {
-    const safe = Math.max(0, Math.floor(count));
+    const { ADMISSION_LEAD_DELETE_MAX_SELECTION } = await import(
+      "@/lib/admissions/lead-deletion-limits"
+    );
+    const safe = Math.max(0, Math.min(Math.floor(count), ADMISSION_LEAD_DELETE_MAX_SELECTION));
     if (safe <= 0) {
       setSelectedLeadIds(new Set());
       setSelectedLeadMeta(new Map());

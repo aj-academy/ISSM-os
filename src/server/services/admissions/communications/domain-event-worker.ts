@@ -11,7 +11,9 @@ import {
   notifyAdmissionsOperationalFailure,
   processFollowupNotificationSweep,
 } from "@/server/services/notifications/admissions-events";
+import { processPendingLeadDeletionNotifyIntents } from "@/server/services/notifications/lead-operational-notifications";
 import { processPendingPushDeliveries } from "@/server/services/notifications/push-dispatcher";
+import { processLeadDeletionJobs } from "@/server/services/admissions/lead-deletion-jobs";
 
 export type DomainEventWorkerSummary = {
   claimed: number;
@@ -38,6 +40,8 @@ export async function processDomainEventBatch(options: {
   const reminderPlan = await planReminders();
   const remindersFired = await fireDueReminders({ limit: 50 });
   await processFollowupNotificationSweep().catch(() => ({ dueNotified: 0, overdueNotified: 0 }));
+  await processLeadDeletionJobs({ limit: 3 }).catch(() => ({ processed: 0 }));
+  await processPendingLeadDeletionNotifyIntents({ limit: 25 }).catch(() => ({ processed: 0 }));
 
   const outbox = createAdmissionDomainEventOutbox();
   const claimed = await outbox.claim({ limit: options.limit ?? 25 });

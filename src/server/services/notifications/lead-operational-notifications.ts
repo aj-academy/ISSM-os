@@ -880,3 +880,64 @@ export async function processLeadDeletionNotifyIntents(
 function formatDeletionNotifyTime(iso: string): string {
   return formatDisplayDateTime(iso, { timeZone: "Asia/Kolkata", fallback: "" });
 }
+
+/**
+ * Worker drain for PENDING deletion notify intents (BULK first, then SINGLE).
+ * Safe to call without an open browser tab; durable outbox remains source of truth.
+ */
+export async function processPendingLeadDeletionNotifyIntents(options: {
+  limit?: number;
+} = {}): Promise<{ processed: number }> {
+  const limit = Math.max(1, Math.min(options.limit ?? 25, 100));
+  let processed = 0;
+  try {
+    const service = createServiceRoleClient();
+    const { data: bulkRows } = await service
+      .from("admission_lead_deletion_notify_intents")
+      .select("institution_id, bulk_operation_id")
+      .eq("kind", "BULK")
+      .eq("status", "PENDING")
+      .order("created_at", { ascending: true })
+      .limit(limit);
+
+    for (const row of bulkRows ?? []) {
+      const institutionId =
+        typeof row.institution_id === "string" ? row.institution_id : null;
+      const bulkOperationId =
+        typeof row.bulk_operation_id === "string" ? row.bulk_operation_id : null;
+      if (!institutionId || !bulkOperationId) continue;
+      await processLeadDeletionNotifyIntents({ institutionId, bulkOperationId });
+      processed += 1;
+    }
+
+    const remaining = Math.max(0, limit - processed);
+    if (remaining === 0) return { processed };
+
+    const { data: singleRows } = await service
+      .from("admission_lead_deletion_notify_intents")
+      .select("institution_id, deletion_event_id")
+      .eq("kind", "SINGLE")
+      .eq("status", "PENDING")
+      .order("created_at", { ascending: true })
+      .limit(remaining);
+
+    const byInstitution = new Map<string, string[]>();
+    for (const row of singleRows ?? []) {
+      const institutionId =
+        typeof row.institution_id === "string" ? row.institution_id : null;
+      const eventId =
+        typeof row.deletion_event_id === "string" ? row.deletion_event_id : null;
+      if (!institutionId || !eventId) continue;
+      const list = byInstitution.get(institutionId) ?? [];
+      list.push(eventId);
+      byInstitution.set(institutionId, list);
+    }
+    for (const [institutionId, deletionEventIds] of byInstitution) {
+      await processLeadDeletionNotifyIntents({ institutionId, deletionEventIds });
+      processed += deletionEventIds.length;
+    }
+  } catch {
+    // never throw to workers
+  }
+  return { processed };
+}

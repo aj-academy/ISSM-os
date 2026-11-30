@@ -22,6 +22,9 @@ export type AdmissionsLeadsActionResult =
       convertedApplicationId?: string;
       deleted?: number;
       skipped?: number;
+      skippedDetails?: Array<{ leadId: string; reason: string }>;
+      bulkOperationId?: string;
+      requested?: number;
       outcome?: "CREATED" | "EXISTING_LEAD" | "AMBIGUOUS_DUPLICATE";
       existingLeadId?: string | null;
       emailMatchLeadId?: string | null;
@@ -33,6 +36,10 @@ export type AdmissionsLeadsActionResult =
       outcome?: string;
       existingLeadId?: string | null;
       emailMatchLeadId?: string | null;
+      deleted?: number;
+      skipped?: number;
+      skippedDetails?: Array<{ leadId: string; reason: string }>;
+      bulkOperationId?: string;
     };
 
 const LEADS_PATH = "/admissions/leads";
@@ -207,22 +214,34 @@ export async function bulkDeleteLeadsAction(formData: FormData): Promise<Admissi
   const leadIds = String(formData.get("leadIds") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   const reasonNotes = String(formData.get("reasonNotes") ?? "").trim();
+  const bulkOperationIdRaw = String(formData.get("bulkOperationId") ?? "").trim();
+  const finalizeNotifyRaw = String(formData.get("finalizeNotify") ?? "true").trim();
+  const finalizeNotify = finalizeNotifyRaw !== "false";
   try {
     const result = await deleteLeads(
       {
         leadIds,
         reason,
         ...(reasonNotes ? { reasonNotes } : {}),
+        ...(bulkOperationIdRaw ? { bulkOperationId: bulkOperationIdRaw } : {}),
+        finalizeNotify,
       },
       institutionId,
     );
-    revalidateAfterLeadArchive();
+    // Revalidate only when this request finalizes (last client chunk / single call).
+    if (finalizeNotify) {
+      revalidateAfterLeadArchive();
+    }
     if (result.deleted === 0) {
       return {
         ok: false,
         message:
           result.skipped[0]?.reason ??
           "No leads were deleted. Converted or already-deleted leads are skipped.",
+        deleted: 0,
+        skipped: result.skipped.length,
+        skippedDetails: result.skipped,
+        bulkOperationId: result.bulkOperationId,
       };
     }
     const skippedNote =
@@ -233,13 +252,23 @@ export async function bulkDeleteLeadsAction(formData: FormData): Promise<Admissi
       message: `Deleted ${result.deleted} lead(s).${bulkNote}${skippedNote}`,
       deleted: result.deleted,
       skipped: result.skipped.length,
+      skippedDetails: result.skipped,
+      bulkOperationId: result.bulkOperationId,
+      requested: result.requested,
     };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Admissions bulk lead delete action failed");
     }
-    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+    const fieldMessage = safe.fieldErrors
+      ? Object.values(safe.fieldErrors).find((value) => Boolean(value?.trim()))
+      : undefined;
+    return {
+      ok: false,
+      message: fieldMessage || safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
   }
 }
 

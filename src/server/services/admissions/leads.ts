@@ -9,6 +9,10 @@ import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
+  ADMISSION_LEAD_DELETE_RPC_CHUNK,
+  ADMISSION_LEAD_DELETE_SYNC_MAX,
+} from "@/lib/admissions/lead-deletion-limits";
+import {
   admissionLeadAssignSchema,
   admissionLeadBulkDeleteSchema,
   admissionLeadConvertSchema,
@@ -2273,6 +2277,10 @@ export type DeleteLeadsResult = {
   deleted: number;
   skipped: Array<{ leadId: string; reason: string }>;
   bulkOperationId?: string;
+  /** Present when work continues via durable job / worker. */
+  jobId?: string;
+  status?: "COMPLETED" | "RUNNING";
+  requested?: number;
 };
 
 type ArchiveAdmissionLeadRpcResult = {
@@ -2290,10 +2298,28 @@ type ArchiveAdmissionLeadRpcResult = {
   notifyIntentId?: string | null;
 };
 
+type ArchiveAdmissionLeadsBulkRpcResult = {
+  code?: string;
+  message?: string;
+  deleted?: number;
+  requested?: number;
+  bulkOperationId?: string;
+  deletionEventIds?: string[];
+  skipped?: Array<{ leadId?: string; code?: string; message?: string }>;
+};
+
+function chunkIds<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
 /**
- * Soft-delete (archive) leads via canonical SECURITY DEFINER RPC.
- * Direct PostgREST updates to deleted_at / deleted_by / deletion_reason are blocked.
- * Converted / already-archived / out-of-scope leads are skipped.
+ * Soft-delete (archive) leads via canonical SECURITY DEFINER RPCs.
+ * Single lead: archive_admission_lead.
+ * Bulk: archive_admission_leads_bulk in bounded chunks (no per-lead SELECT + RPC fan-out).
  */
 export async function deleteLeads(input: unknown, clientInstitutionId: string): Promise<DeleteLeadsResult> {
   requireConfigured();
@@ -2302,37 +2328,36 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
   const data = parseOrThrow(admissionLeadBulkDeleteSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const bulkOperationId = data.leadIds.length > 1 ? crypto.randomUUID() : undefined;
   const reasonNotes = data.reasonNotes?.trim() || null;
+  const leadIds = data.leadIds;
+  const finalizeNotify = data.finalizeNotify !== false;
+  const isBulk = leadIds.length > 1 || Boolean(data.bulkOperationId);
+  const bulkOperationId = isBulk
+    ? (data.bulkOperationId ?? crypto.randomUUID())
+    : undefined;
 
-  const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
+  if (leadIds.length > ADMISSION_LEAD_DELETE_SYNC_MAX) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Delete at most ${ADMISSION_LEAD_DELETE_SYNC_MAX} leads per request. Reduce the selection and try again.`,
+    );
+  }
+
+  const result: DeleteLeadsResult = {
+    deleted: 0,
+    skipped: [],
+    requested: leadIds.length,
+    status: "COMPLETED",
+  };
   const deletionEventIds: string[] = [];
 
-  for (const leadId of data.leadIds) {
-    const { data: before, error: beforeError } = await supabase
-      .from("admission_leads")
-      .select("*")
-      .eq("id", leadId)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
-    if (beforeError) {
-      result.skipped.push({ leadId, reason: "Unable to load lead." });
-      continue;
-    }
-    if (!before) {
-      result.skipped.push({ leadId, reason: "Lead not found." });
-      continue;
-    }
-    if (!canAccessAssignedLead(ctx, (before.assigned_to_user_id as string | null) ?? null)) {
-      result.skipped.push({ leadId, reason: "Lead not found." });
-      continue;
-    }
-
+  if (!isBulk) {
+    const leadId = leadIds[0]!;
     const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
       p_lead_id: leadId,
       p_reason_code: data.reason,
       p_reason_notes: reasonNotes,
-      p_bulk_operation_id: bulkOperationId ?? null,
+      p_bulk_operation_id: null,
     });
     if (rpcError) {
       logger.error("Lead archive RPC failed", {
@@ -2340,9 +2365,8 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
         message: rpcError.message,
       });
       result.skipped.push({ leadId, reason: "Unable to archive lead." });
-      continue;
+      return result;
     }
-
     const payload = (rpcData ?? {}) as ArchiveAdmissionLeadRpcResult;
     const code = typeof payload.code === "string" ? payload.code : "ARCHIVE_FAILED";
     if (code !== "ARCHIVED") {
@@ -2353,28 +2377,80 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
             ? payload.message
             : "Unable to archive lead.",
       });
-      continue;
+      return result;
     }
-
-    // LEAD_DELETED audit is written atomically inside archive_admission_lead with notify intents.
     if (typeof payload.deletionEventId === "string" && payload.deletionEventId) {
       deletionEventIds.push(payload.deletionEventId);
     }
-    result.deleted += 1;
+    result.deleted = 1;
+  } else {
+    result.bulkOperationId = bulkOperationId;
+    for (const chunk of chunkIds(leadIds, ADMISSION_LEAD_DELETE_RPC_CHUNK)) {
+      const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_leads_bulk", {
+        p_lead_ids: chunk,
+        p_reason_code: data.reason,
+        p_reason_notes: reasonNotes,
+        p_bulk_operation_id: bulkOperationId,
+      });
+      if (rpcError) {
+        logger.error("Lead bulk archive RPC failed", {
+          code: rpcError.code,
+          message: rpcError.message,
+          chunkSize: chunk.length,
+        });
+        for (const leadId of chunk) {
+          result.skipped.push({ leadId, reason: "Unable to archive lead." });
+        }
+        continue;
+      }
+      const payload = (rpcData ?? {}) as ArchiveAdmissionLeadsBulkRpcResult;
+      if (payload.code && payload.code !== "OK") {
+        for (const leadId of chunk) {
+          result.skipped.push({
+            leadId,
+            reason:
+              typeof payload.message === "string" && payload.message
+                ? payload.message
+                : "Unable to archive lead.",
+          });
+        }
+        continue;
+      }
+      result.deleted += Number(payload.deleted ?? 0);
+      for (const row of payload.skipped ?? []) {
+        if (!row?.leadId) continue;
+        result.skipped.push({
+          leadId: String(row.leadId),
+          reason:
+            typeof row.message === "string" && row.message
+              ? row.message
+              : "Unable to archive lead.",
+        });
+      }
+      for (const eventId of payload.deletionEventIds ?? []) {
+        if (typeof eventId === "string" && eventId) deletionEventIds.push(eventId);
+      }
+    }
   }
 
-  if (result.deleted > 0) {
-    if (bulkOperationId) {
-      result.bulkOperationId = bulkOperationId;
-    }
-    const { processLeadDeletionNotifyIntents } = await import(
-      "@/server/services/notifications/lead-operational-notifications"
-    );
-    await processLeadDeletionNotifyIntents({
-      institutionId,
-      bulkOperationId: bulkOperationId ?? null,
-      deletionEventIds: deletionEventIds.length > 0 ? deletionEventIds : undefined,
-    });
+  // Fan out durable notify intents without blocking acknowledgement on push delivery.
+  // Final bulk chunk may delete 0 locally but earlier chunks still created a BULK intent.
+  if (
+    finalizeNotify &&
+    (result.deleted > 0 || (Boolean(bulkOperationId) && Boolean(data.bulkOperationId)))
+  ) {
+    void import("@/server/services/notifications/lead-operational-notifications")
+      .then(({ processLeadDeletionNotifyIntents }) =>
+        processLeadDeletionNotifyIntents({
+          institutionId,
+          bulkOperationId: bulkOperationId ?? null,
+          deletionEventIds:
+            !isBulk && deletionEventIds.length > 0 ? deletionEventIds : undefined,
+        }),
+      )
+      .catch(() => {
+        // Intent rows remain PENDING for worker/retry.
+      });
   }
 
   return result;

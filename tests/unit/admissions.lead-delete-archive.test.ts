@@ -66,18 +66,31 @@ describe("admissions lead delete archive", () => {
   it("archives through canonical RPC with RPC-atomic audit and notifications", () => {
     expect(service).toContain("export async function deleteLeads");
     expect(service).toContain('rpc("archive_admission_lead"');
+    expect(service).toContain('rpc("archive_admission_leads_bulk"');
     expect(service).toContain("p_reason_code");
     expect(service).toContain("p_reason_notes");
     expect(service).toContain("p_bulk_operation_id");
     expect(service).not.toContain("p_deletion_reason");
     expect(service).toContain("processLeadDeletionNotifyIntents");
-    expect(service).toContain("LEAD_DELETED audit is written atomically");
     expect(service).not.toContain('audit(ctx.session, "LEAD_DELETED"');
     expect(service).toContain("bulkOperationId");
+    expect(service).toContain("ADMISSION_LEAD_DELETE_RPC_CHUNK");
     expect(service).toContain('.is("deleted_at", null)');
     expect(service).toContain("listDeletedLeadsForSuperAdmin");
     expect(service).toContain("requireGlobalSuperAdmin");
     expect(historyMigration).toContain("admission_lead_deletion_events");
+    const bulkPerfMigration = read(
+      "supabase/migrations/20261201060000_admissions_lead_bulk_archive_perf.sql",
+    );
+    const bulkSetbasedMigration = read(
+      "supabase/migrations/20261201061500_admissions_lead_bulk_archive_setbased.sql",
+    );
+    expect(bulkPerfMigration).toContain("archive_admission_leads_bulk");
+    expect(bulkPerfMigration).toContain("admission_lead_deletion_jobs");
+    expect(bulkSetbasedMigration).toContain("tmp_bulk_archive_leads");
+    expect(bulkSetbasedMigration).toContain("Set-based bounded bulk soft-delete");
+    expect(deleteDialog).toContain("ADMISSION_LEAD_DELETE_RPC_CHUNK");
+    expect(deleteDialog).toContain("Download failure report");
     expect(historyMigration).toContain("LEAD_DELETED");
     expect(hardeningMigration).toContain("admission_lead_deletion_notify_intents");
     expect(hardeningMigration).toContain("admission_lead_deletion_events_select_admin");
@@ -152,7 +165,8 @@ describe("admissions lead delete archive", () => {
     expect(actions).toContain("Lead deleted");
     expect(validation).toContain("admissionLeadBulkDeleteSchema");
     expect(validation).toContain("Duplicate lead");
-    expect(validation).toContain("at most 100 leads");
+    expect(validation).toContain("ADMISSION_LEAD_DELETE_MAX_SELECTION");
+    expect(validation).toContain("admissionLeadDeleteSelectionLimitMessage");
     expect(validation).toMatch(/reason:\s*z\.enum\(ADMISSION_LEAD_ARCHIVE_REASONS\)/);
     expect(validation).not.toMatch(/reason:\s*z\.enum\(ADMISSION_LEAD_ARCHIVE_REASONS\)\.optional/);
   });
