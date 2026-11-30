@@ -57,10 +57,7 @@ export default async function AdmissionsLeadsPage({
       <ShellPageChrome pageTitle="Leads" />
       <Suspense
         fallback={
-          <AdmissionsLoadingState
-            label="Loading Lead Desk…"
-            className="min-h-[28rem]"
-          />
+          <AdmissionsLoadingState label="Loading Lead Desk…" />
         }
       >
         <AdmissionsLeadsWorkspaceLoader searchParams={searchParams} ctx={ctx} />

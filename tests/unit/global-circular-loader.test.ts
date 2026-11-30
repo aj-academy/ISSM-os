@@ -28,12 +28,19 @@ const FORBIDDEN = [
 describe("global circular loader", () => {
   it("keeps the Lead Desk ring as the only loading mark", () => {
     const loader = read("src/components/ux/issm-loader.tsx");
-    expect(loader).toContain("size-6 border-[3px]");
-    expect(loader).toContain("text-[var(--issm-brand)]");
-    expect(loader).toContain("motion-reduce:animate-none");
+    expect(loader).toContain("outer: 46");
+    expect(loader).toContain('const LOADER_RED = "#d91d52"');
+    expect(loader).toContain('const LOADER_TRACK = "#f6c9d6"');
+    expect(loader).toContain("issm-loader-arc-inner");
+    expect(loader).toContain("min-h-[calc(100dvh-6.75rem)]");
+    expect(loader).not.toContain("rounded-lg border");
     expect(loader).toContain('aria-busy="true"');
     expect(loader).toContain('role="status"');
     expect(loader).not.toContain("issm-adm-skeleton");
+    const css = read("src/app/globals.css");
+    expect(css).toContain("--issm-loader-red: #d91d52");
+    expect(css).toContain("--issm-loader-track: #f6c9d6");
+    expect(css).toContain("issm-loader-spin 0.8s linear infinite");
     const leads = read("src/app/(protected)/admissions/leads/loading.tsx");
     expect(leads).toContain("AdmissionsLoadingState");
     expect(leads).toContain("Loading Lead Desk…");

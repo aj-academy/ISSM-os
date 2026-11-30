@@ -5,5 +5,5 @@ import { AdmissionsLoadingState } from "@/components/admissions/ui";
  * The persistent admissions layout keeps the sidebar mounted.
  */
 export default function AdmissionsLoading() {
-  return <AdmissionsLoadingState label="Loading admissions…" className="min-h-[28rem]" />;
+  return <AdmissionsLoadingState label="Loading admissions…" />;
 }
