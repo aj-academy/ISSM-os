@@ -47,6 +47,12 @@ export type RecordDuplicateSubmissionInput = {
   existingLeadId?: string | null;
   attributionId?: string | null;
   receivedAt?: string | null;
+  /** Authenticated staff actor when known (never trust client-supplied alone). */
+  actorUserId?: string | null;
+  /** INTERNAL | EXTERNAL | IMPORT — drives recipient-facing copy. */
+  origin?: "INTERNAL" | "EXTERNAL" | "IMPORT" | null;
+  /** Bulk import rows are summarised at batch finalize. */
+  suppressNotification?: boolean;
 };
 
 /** Idempotent insert for inbox rows (unique on import_row_id / intake_event_id). */
@@ -84,7 +90,45 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     if (error.code === "23505") return { id: null as string | null, created: false };
     throw new AppError("INTERNAL_ERROR");
   }
-  return { id: (data?.id as string | undefined) ?? null, created: Boolean(data?.id) };
+  const createdId = (data?.id as string | undefined) ?? null;
+  const created = Boolean(createdId);
+
+  // Notify after durable inbox insert so a rejected duplicate insert cannot
+  // roll back the operational alert. Never blocks the caller on notify failure.
+  if (created && input.existingLeadId) {
+    try {
+      const { notifyDuplicateLeadDetected } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await notifyDuplicateLeadDetected({
+        institutionId: input.institutionId,
+        existingLeadId: input.existingLeadId,
+        duplicateSubmissionId: createdId,
+        matchReason: input.matchReason,
+        sourceCode: input.sourceCode,
+        vendorLabel: input.vendorLabel,
+        duplicateType: input.duplicateType,
+        origin:
+          input.origin ??
+          (input.duplicateType === "IMPORT"
+            ? "IMPORT"
+            : input.actorUserId
+              ? "INTERNAL"
+              : "EXTERNAL"),
+        actorUserId: input.actorUserId ?? null,
+        intakeEventId: input.intakeEventId,
+        importBatchId: input.importBatchId,
+        suppressNotification:
+          input.suppressNotification === true ||
+          input.duplicateType === "IMPORT" ||
+          Boolean(input.importBatchId),
+      });
+    } catch {
+      // Operational notify must not fail intake / staff create.
+    }
+  }
+
+  return { id: createdId, created };
 }
 
 export type DuplicateInboxListQuery = {
@@ -217,7 +261,8 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
     .from("admission_lead_duplicate_submissions")
     .select(
       "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at",
-      { count: "exact" },
+      // Estimated: exact total is not worth multi-second desk latency on this inbox.
+      { count: "estimated" },
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .order("received_at", { ascending: false })
@@ -405,9 +450,10 @@ export async function countDuplicateInboxQueues() {
   const base = () =>
     supabase
       .from("admission_lead_duplicate_submissions")
-      .select("id", { count: "exact", head: true })
+      .select("id", { count: "estimated", head: true })
       .eq("institution_id", institutionId);
 
+  // KPI cards are directional; estimated counts avoid 6× exact COUNT under load.
   const [all, today, vendor, importDup, integration, needsReview] = await Promise.all([
     base(),
     base().gte("received_at", startToday.toISOString()),

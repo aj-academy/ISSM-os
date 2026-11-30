@@ -23,6 +23,8 @@ vi.mock("@/server/db/authenticated-client", () => ({
 }));
 vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => h.client,
+  // Keep RPC / two-wave auth path under test; lean buckets covered separately.
+  isServiceRoleConfigured: () => false,
 }));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),

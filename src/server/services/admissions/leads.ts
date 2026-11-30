@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { buildLeadContributionAttribution } from "@/lib/admissions/lead-contribution-attribution";
+import { LEAD_DESK_SORT_COLUMN } from "@/lib/admissions/lead-desk-table";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -31,10 +32,14 @@ import {
 } from "@/server/authz/admissions";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  createServiceRoleClient,
+  isServiceRoleConfigured,
+} from "@/server/db/service-role-client";
 import {
   isScopeColumnMissing,
   isScopeTableMissing,
+  loadActorScopeContext,
   resolveActorWriteScopeId,
 } from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
@@ -46,6 +51,7 @@ import {
   isCounsellorLeadScoped,
   resolveCounsellorListOwnerFilter,
 } from "@/server/services/admissions/lead-access";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   ACTIVE_WORKLOAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
@@ -70,6 +76,28 @@ function requireConfigured() {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
 }
+
+/** Request-memoized — listLeads / queue counts share one scope lookup per actor. */
+const loadCachedActorScopeContext = cache(async (userId: string) =>
+  loadActorScopeContext(userId, createServiceRoleClient()),
+);
+
+/** Request-memoized REAL scope ids for service-role list filtering. */
+const loadCachedRealScopeIds = cache(async (institutionId: string) => {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("data_scopes")
+    .select("id")
+    .eq("institution_id", institutionId)
+    .eq("kind", "REAL");
+  if (error) {
+    if (!isScopeTableMissing(error) && !isScopeColumnMissing(error)) {
+      logger.warn("Lead desk REAL scope lookup skipped", { code: error.code });
+    }
+    return null as string[] | null;
+  }
+  return (data ?? []).map((row) => row.id as string).filter((id) => Boolean(id));
+});
 
 function parseOrThrow<T>(
   schema: {
@@ -338,8 +366,13 @@ async function enrichLeadContributionAttribution(
   rows: AdmissionLeadListItem[],
 ): Promise<AdmissionLeadListItem[]> {
   if (rows.length === 0) return rows;
+  // Only MANUAL_IMPORT rows need batch-uploader lookup. Demo/API/manual staff rows
+  // already label correctly without an extra attributions round-trip.
   const needsEnrichment = rows.filter(
-    (row) => !row.created_by_name && !row.created_by,
+    (row) =>
+      !row.created_by_name &&
+      !row.created_by &&
+      row.external_provider === "MANUAL_IMPORT",
   );
   if (needsEnrichment.length === 0) {
     return rows.map((row) => applyContributionLabels(row));
@@ -403,6 +436,7 @@ async function enrichLeadContributionAttribution(
   });
 }
 
+/** Detail / single-lead select — embeds are fine for one row. */
 const LEAD_LIST_SELECT = `
   id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
   alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
@@ -415,14 +449,129 @@ const LEAD_LIST_SELECT = `
   admission_lead_sources!admission_leads_primary_source_fkey ( code, name, category )
 `;
 
+/**
+ * Desk page window only — no PostgREST embeds.
+ * Nested resource embeds under RLS were multi-second at 100–200 rows; labels hydrate
+ * in three small `.in(id, …)` lookups after the page fetch.
+ */
+const LEAD_DESK_PAGE_SELECT = `
+  id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
+  alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
+  assigned_to_user_id, enquiry_summary, next_follow_up_at, converted_applicant_id,
+  converted_application_id, converted_at, external_provider, external_lead_id,
+  external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by
+`;
+
+async function hydrateLeadDeskPageRows(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  rawRows: Record<string, unknown>[],
+): Promise<AdmissionLeadListItem[]> {
+  if (rawRows.length === 0) return [];
+
+  const programmeIds = [
+    ...new Set(
+      rawRows
+        .map((row) => row.programme_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  const userIds = [
+    ...new Set(
+      rawRows
+        .flatMap((row) => [row.assigned_to_user_id, row.created_by])
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  const sourceIds = [
+    ...new Set(
+      rawRows
+        .map((row) => row.primary_source_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+
+  const [programmeResult, userResult, sourceResult] = await Promise.all([
+    programmeIds.length > 0
+      ? supabase
+          .from("programmes")
+          .select("id, code, name")
+          .eq("institution_id", institutionId)
+          .in("id", programmeIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; code: string; name: string }>, error: null }),
+    userIds.length > 0
+      ? supabase.from("users").select("id, full_name, email").in("id", userIds)
+      : Promise.resolve({
+          data: [] as Array<{ id: string; full_name: string; email: string }>,
+          error: null,
+        }),
+    sourceIds.length > 0
+      ? supabase
+          .from("admission_lead_sources")
+          .select("id, code, name, category")
+          .eq("institution_id", institutionId)
+          .in("id", sourceIds)
+      : Promise.resolve({
+          data: [] as Array<{ id: string; code: string; name: string; category: string }>,
+          error: null,
+        }),
+  ]);
+
+  if (programmeResult.error) {
+    logger.warn("Lead desk programme hydrate skipped", { code: programmeResult.error.code });
+  }
+  if (userResult.error) {
+    logger.warn("Lead desk user hydrate skipped", { code: userResult.error.code });
+  }
+  if (sourceResult.error) {
+    logger.warn("Lead desk source hydrate skipped", { code: sourceResult.error.code });
+  }
+
+  const programmesById = new Map(
+    (programmeResult.data ?? []).map((row) => [row.id, { code: row.code, name: row.name }]),
+  );
+  const usersById = new Map(
+    (userResult.data ?? []).map((row) => [
+      row.id,
+      { full_name: row.full_name, email: row.email },
+    ]),
+  );
+  const sourcesById = new Map(
+    (sourceResult.data ?? []).map((row) => [
+      row.id,
+      { code: row.code, name: row.name, category: row.category },
+    ]),
+  );
+
+  return rawRows.map((row) => {
+    const programmeId = typeof row.programme_id === "string" ? row.programme_id : null;
+    const assigneeId =
+      typeof row.assigned_to_user_id === "string" ? row.assigned_to_user_id : null;
+    const createdById = typeof row.created_by === "string" ? row.created_by : null;
+    const sourceId = typeof row.primary_source_id === "string" ? row.primary_source_id : null;
+    const createdBy = createdById ? usersById.get(createdById) : null;
+    return mapLeadRow({
+      ...row,
+      programmes: programmeId ? programmesById.get(programmeId) ?? null : null,
+      users: assigneeId ? usersById.get(assigneeId) ?? null : null,
+      created_by_user: createdBy ? { full_name: createdBy.full_name } : null,
+      admission_lead_sources: sourceId ? sourcesById.get(sourceId) ?? null : null,
+    });
+  });
+}
+
 const LEAD_CLOSING_SELECT =
   "closing_source_id, closing_source_set_by, closing_source_set_at, closing_source_note";
 
-export const listAssignableLeadStaff = cache(async () => {
+export const listAssignableLeadStaff = cache(async (options?: {
+  /** When false, skip scanning admission_leads for workload badges (list filters). Default true. */
+  includeWorkloadCounts?: boolean;
+}) => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const includeWorkloadCounts = options?.includeWorkloadCounts !== false;
   const { data, error } = await supabase
     .from("admissions_staff_memberships")
     .select(
@@ -470,7 +619,8 @@ export const listAssignableLeadStaff = cache(async () => {
   }
   const unique = [...byId.values()];
   const ids = unique.map((row) => row.id);
-  if (ids.length > 0) {
+  // Full lead scan under RLS is multi-second at 5k+ rows — skip for filter dropdowns.
+  if (includeWorkloadCounts && ids.length > 0) {
     const { data: leadRows, error: leadError } = await supabase
       .from("admission_leads")
       .select("assigned_to_user_id")
@@ -524,46 +674,116 @@ export async function listLeads(
   total: number;
   page: number;
   pageSize: number;
+  /** True when `total` is an exact filtered COUNT (not has-more heuristic). */
+  totalExact?: boolean;
 }> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
   if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
-    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  const supabase = await createAuthenticatedServerClient();
+  // Authz runs above. Prefer service-role page reads: authenticated PostgREST+RLS on
+  // admission_leads was 3–6s/page on QA (5k DEMO_PERF), while the same window is ~300ms
+  // with service role. Scope + counsellor filters are applied explicitly in this query.
+  const useServiceList = isServiceRoleConfigured();
+  const supabase = useServiceList
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
   if (drillDown && drillDown.leadIds.length === 0) {
-    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
-  const timeZone = await getInstitutionTimezone(institutionId);
 
-  // Separate exact count (id-only) from the joined page select so Postgres does not
-  // count through embeds — a common cause of statement timeouts (57014) under load.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  let countRequest: any = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null);
+  const needsInstitutionTz =
+    Boolean(query.createdPreset && query.createdPreset !== "ALL") ||
+    Boolean(query.createdFrom || query.createdTo) ||
+    Boolean(query.importPreset && query.importPreset !== "ALL") ||
+    Boolean(query.importFrom || query.importTo) ||
+    Boolean(query.activityPreset && query.activityPreset !== "ALL") ||
+    Boolean(query.activityFrom || query.activityTo) ||
+    Boolean(query.followUpPreset && query.followUpPreset !== "ALL") ||
+    Boolean(query.followUpFrom || query.followUpTo) ||
+    query.queue === "OVERDUE" ||
+    query.queue === "NEEDS_FOLLOW_UP" ||
+    query.followUpDue === "OVERDUE" ||
+    query.followUpDue === "TODAY" ||
+    query.followUpDue === "UPCOMING";
 
+  const sortKey = query.sort?.key as keyof typeof LEAD_DESK_SORT_COLUMN | undefined;
+  const orderColumn =
+    sortKey && LEAD_DESK_SORT_COLUMN[sortKey]
+      ? LEAD_DESK_SORT_COLUMN[sortKey]
+      : "created_at";
+  const orderAscending = query.sort?.direction === "asc";
+  const useKeyset =
+    Boolean(query.afterCreatedAt && query.afterId) &&
+    orderColumn === "created_at" &&
+    !orderAscending;
+
+  // Overlap timezone + scope lookups before the page select (was sequential).
+  const [timeZone, scopeCtx, realScopeIds] = await Promise.all([
+    needsInstitutionTz ? getInstitutionTimezone(institutionId) : Promise.resolve(null),
+    useServiceList
+      ? loadCachedActorScopeContext(ctx.session.user.id)
+      : Promise.resolve(null),
+    useServiceList ? loadCachedRealScopeIds(institutionId) : Promise.resolve(null),
+  ]);
+
+  // Exact matching total with the page window (service-role only). RLS COUNT is too
+  // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
+  // skipCount: page-size / Next flips reuse a known exact total (faster dropdown changes).
+  const wantExactCount = useServiceList && !query.skipCount;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
-    .select(LEAD_LIST_SELECT)
+    .select(LEAD_DESK_PAGE_SELECT, wantExactCount ? { count: "exact" } : undefined)
     .eq("institution_id", institutionId)
     .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(from, from + query.pageSize - 1);
+    .order(orderColumn, { ascending: orderAscending, nullsFirst: orderAscending })
+    // Stable secondary key — required for keyset + deterministic pages at 20k+.
+    .order("id", { ascending: orderAscending });
+
+  if (useKeyset) {
+    const afterCreatedAt = query.afterCreatedAt as string;
+    const afterId = query.afterId as string;
+    // (created_at, id) < (cursor) in DESC order ≡ created_at < cursor OR (eq AND id < cursor)
+    // Quote timestamptz literals so PostgREST accepts ISO values with `:`.
+    request = request
+      .or(
+        `created_at.lt."${afterCreatedAt}",and(created_at.eq."${afterCreatedAt}",id.lt.${afterId})`,
+      )
+      .range(0, query.pageSize - 1);
+  } else {
+    request = request.range(from, from + query.pageSize - 1);
+  }
 
   const applyBoth = (fn: (q: typeof request) => typeof request) => {
     request = fn(request);
-    countRequest = fn(countRequest);
   };
+
+  if (useServiceList && scopeCtx?.scopesAvailable) {
+    if (scopeCtx.actorKind === "TEST") {
+      if (scopeCtx.actorScopeIds.length === 0) {
+        return {
+          rows: [],
+          total: 0,
+          page: query.page,
+          pageSize: query.pageSize,
+          totalExact: true,
+        };
+      }
+      applyBoth((q) => q.in("scope_id", scopeCtx.actorScopeIds));
+    } else if (realScopeIds === null) {
+      // Lookup failed / tables missing — leave unfiltered (legacy allow).
+    } else if (realScopeIds.length > 0) {
+      applyBoth((q) => q.or(`scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`));
+    } else {
+      applyBoth((q) => q.is("scope_id", null));
+    }
+  }
 
   if (drillDown && drillDown.leadIds.length > 0) {
     const ids = [...new Set(drillDown.leadIds)];
@@ -801,58 +1021,77 @@ export async function listLeads(
     }
   }
 
-  // Page rows before exact total. Parallel page+count on the joined select has
-  // competed with queue KPIs and other staff sessions for the same table (57014).
+  // Service-role select includes exact count; RLS path keeps has-more heuristic only.
   const pageStartedAt = Date.now();
-  const countStartedAt = Date.now();
-  const [pageResult, countResult] = await Promise.all([
-    Promise.resolve(request).then((res) => ({ ...res, ms: Date.now() - pageStartedAt })),
-    Promise.resolve(countRequest).then((res) => ({ ...res, ms: Date.now() - countStartedAt })),
-  ]);
-  const { data, error, ms: pageMs } = pageResult;
+  const pageResult = await Promise.resolve(request).then((res) => ({
+    ...res,
+    ms: Date.now() - pageStartedAt,
+  }));
+  const { data, error, count, ms: pageMs } = pageResult;
   if (error) {
     throwLeadListReadError(error, "page", pageMs);
   }
 
-  const { count, error: countError, ms: countMs } = countResult;
+  const hydrateStartedAt = Date.now();
+  const mapped = await hydrateLeadDeskPageRows(
+    supabase,
+    institutionId,
+    (data ?? []) as Record<string, unknown>[],
+  );
+  const rows = query.skipAttribution
+    ? mapped.map((row) => ({ ...row }))
+    : await enrichLeadContributionAttribution(supabase, institutionId, mapped);
+  const hydrateMs = Date.now() - hydrateStartedAt;
+
+  const mightHaveMore = rows.length >= query.pageSize;
+  // Keyset windows report has-more relative to the requested page number (UI still page-based).
+  const totalBase = useKeyset ? Math.max(0, (query.page - 1) * query.pageSize) : from;
+  let exactTotal =
+    wantExactCount && typeof count === "number" && Number.isFinite(count) && count >= 0
+      ? count
+      : null;
+
   // Resilient count resolution: If on page 1 and returned rows are fewer than pageSize,
   // the total is known deterministically (0 <= rows < pageSize) without depending on a
   // full table count scan or failing if count times out under concurrent load.
-  let resolvedTotal = count ?? 0;
-  if (countError) {
-    if (from === 0 && Array.isArray(data) && data.length < query.pageSize) {
-      resolvedTotal = data.length;
-      logger.warn("Admissions lead total count failed; recovered with page 1 deterministic count", {
-        pageMs,
-        countMs,
-        rows: data.length,
-      });
-    } else {
-      throwLeadListReadError(countError, "count", countMs);
-    }
-  } else if (from === 0 && Array.isArray(data) && data.length < query.pageSize) {
-    resolvedTotal = data.length;
+  if (exactTotal == null && from === 0 && !useKeyset && rows.length < query.pageSize) {
+    exactTotal = rows.length;
   }
 
-  const mapped = (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row));
-  const rows = await enrichLeadContributionAttribution(supabase, institutionId, mapped);
+  const total =
+    exactTotal != null
+      ? exactTotal
+      : mightHaveMore
+        ? totalBase + query.pageSize + 1
+        : totalBase + rows.length;
+  const countMs = exactTotal != null ? pageMs : 0;
+
   // Successful empty reads must surface as empty-state UI, never as load failures.
-  if (rows.length === 0 && resolvedTotal === 0) {
+  if (rows.length === 0 && total === 0) {
     logger.info("Admissions lead list empty", {
       pageMs,
+      hydrateMs,
       countMs,
       queue: query.queue,
       page: query.page,
     });
-  } else if (pageMs >= 2_000 || countMs >= 2_000) {
-    logger.warn("Admissions lead list slow", { pageMs, countMs, rows: rows.length, total: resolvedTotal });
+  } else if (pageMs + hydrateMs >= 2_000 || countMs >= 2_000) {
+    logger.warn("Admissions lead list slow", {
+      pageMs,
+      hydrateMs,
+      countMs,
+      rows: rows.length,
+      total,
+      pageSize: query.pageSize,
+    });
   }
 
   return {
     rows,
-    total: resolvedTotal,
+    total,
     page: query.page,
     pageSize: query.pageSize,
+    totalExact: exactTotal != null,
   };
 }
 
@@ -891,6 +1130,146 @@ function throwLeadListReadError(
   throw new AppError("INTERNAL_ERROR");
 }
 
+/**
+ * Exact queue KPIs via indexed head counts (service role).
+ * Do NOT select all lean rows — PostgREST max_rows (~1000) under-counts 5k desks
+ * and made Total Leads / footer show ~1201 instead of ~5001.
+ */
+async function countLeadQueuesByIndexedHeadCounts(input: {
+  ctx: AdmissionsAccessContext;
+  institutionId: string;
+  counsellorScoped: boolean;
+  todayStart: string;
+  todayEnd: string;
+  leadIds: string[] | null;
+}) {
+  const supabase = createServiceRoleClient();
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+  const userId = input.ctx.session.user.id;
+  const empty = {
+    ALL: 0,
+    MY: 0,
+    UNASSIGNED: 0,
+    ASSIGNED: 0,
+    NEEDS_FOLLOW_UP: 0,
+    OVERDUE: 0,
+    QUALIFIED: 0,
+    CONVERTED: 0,
+  };
+
+  const scopeCtx = await loadActorScopeContext(userId, supabase);
+  let scopeIds: string[] | null = null;
+  if (scopeCtx.scopesAvailable) {
+    if (scopeCtx.actorKind === "TEST") {
+      if (scopeCtx.actorScopeIds.length === 0) return empty;
+      scopeIds = scopeCtx.actorScopeIds;
+    } else {
+      const { data: realScopes, error: realScopeError } = await supabase
+        .from("data_scopes")
+        .select("id")
+        .eq("institution_id", input.institutionId)
+        .eq("kind", "REAL");
+      if (realScopeError) {
+        if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
+          logger.warn("Lead queue REAL scope lookup skipped", { code: realScopeError.code });
+        }
+      } else {
+        const realIds = (realScopes ?? [])
+          .map((row) => row.id as string)
+          .filter((id) => Boolean(id));
+        if (realIds.length > 0) scopeIds = realIds;
+      }
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  const base = (): any => {
+    let q = supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", input.institutionId)
+      .is("deleted_at", null);
+    if (input.leadIds && input.leadIds.length > 0) {
+      q = q.in("id", input.leadIds);
+    }
+    if (input.counsellorScoped) {
+      q = q.eq("assigned_to_user_id", userId);
+    }
+    if (scopeIds && scopeIds.length > 0) {
+      q = q.in("scope_id", scopeIds);
+    }
+    return q;
+  };
+
+  const startedAt = Date.now();
+  const wave1 = await Promise.all([
+    base(),
+    base().eq("assigned_to_user_id", userId),
+    input.counsellorScoped
+      ? Promise.resolve({ count: 0, error: null })
+      : base().is("assigned_to_user_id", null).in("status", openStatuses),
+    input.counsellorScoped
+      ? Promise.resolve({ count: 0, error: null })
+      : base().not("assigned_to_user_id", "is", null),
+  ]);
+  const wave2 = await Promise.all([
+    base().eq("status", "QUALIFIED"),
+    base()
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gte("next_follow_up_at", input.todayStart)
+      .lte("next_follow_up_at", input.todayEnd),
+    base()
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .lt("next_follow_up_at", input.todayStart),
+    base().eq("status", "CONVERTED"),
+  ]);
+  const results = [...wave1, ...wave2] as Array<{
+    count?: number | null;
+    error?: { code?: string; message?: string } | null;
+  }>;
+
+  const failed = results.find((result) => result.error);
+  if (failed?.error) {
+    const code = failed.error.code ?? "UNKNOWN";
+    const ms = Date.now() - startedAt;
+    logger.error("Admissions lead queue indexed head count failed", { code, ms });
+    if (isPostgresStatementTimeout(failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    if (isTransientUpstreamTimeout(failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts could not be loaded because the connection timed out. Please retry.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+  }
+
+  const ms = Date.now() - startedAt;
+  if (ms >= 2_000) {
+    logger.warn("Admissions lead queue indexed head count slow", { ms });
+  }
+
+  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
+    results.map((result) => result.count ?? 0);
+
+  return {
+    ALL: all,
+    MY: mine,
+    UNASSIGNED: unassigned,
+    ASSIGNED: assigned,
+    NEEDS_FOLLOW_UP: needsFollowUp,
+    OVERDUE: overdue,
+    QUALIFIED: qualified,
+    CONVERTED: converted,
+  };
+}
+
 /** Compact queue totals for Lead Command Desk summary cards. */
 export async function countLeadQueues(
   drillDown?: {
@@ -905,7 +1284,6 @@ export async function countLeadQueues(
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
-  const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const { resolveInstitutionDateRange } = await import("@/lib/admissions/institution-date-range");
@@ -929,6 +1307,21 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
+
+  // Fast path (same idea as listLeads): indexed exact head counts under service role.
+  // Lean row `.length` buckets were wrong at 5k — PostgREST max_rows caps ~1000.
+  if (isServiceRoleConfigured()) {
+    return countLeadQueuesByIndexedHeadCounts({
+      ctx,
+      institutionId,
+      counsellorScoped,
+      todayStart,
+      todayEnd,
+      leadIds: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+    });
+  }
+
+  const supabase = await createAuthenticatedServerClient();
 
   // High-performance single-pass aggregation RPC (consolidates 8 queries into 1 under SECURITY INVOKER).
   if (typeof supabase.rpc === "function") {
@@ -1313,6 +1706,8 @@ async function recordStaffManualDuplicateAttempt(params: {
       sourceCode: params.sourceCode,
       vendorLabel: `STAFF:${params.actorUserId}${params.actorEmail ? `:${params.actorEmail}` : ""}`,
       existingLeadId: params.existingLeadId,
+      actorUserId: params.actorUserId,
+      origin: "INTERNAL",
       // Minimal PII: no name/email/mobile of the attempted enquiry.
     });
   } catch {
@@ -1769,6 +2164,10 @@ export async function createLead(
         "Lead was created but is not visible in Lead Management. Retry create or contact support.",
       );
     }
+    void import("@/server/services/notifications/admissions-events").then(
+      ({ flushNotificationsForAggregateBestEffort }) =>
+        flushNotificationsForAggregateBestEffort(institutionId, leadId),
+    );
     return {
       outcome: "CREATED",
       lead: payload.lead as AdmissionLead,
@@ -1777,6 +2176,10 @@ export async function createLead(
       reason: null,
     };
   }
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(institutionId, leadId),
+  );
   return {
     outcome: "CREATED",
     lead,

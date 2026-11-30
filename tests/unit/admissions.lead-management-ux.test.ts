@@ -33,12 +33,12 @@ describe("admissions lead management UX upgrade contracts", () => {
     expect(access).toMatch(/cannot reassign|Only an Admissions Manager|lead-ops/i);
   });
 
-  it("compact filter UX with summary cards and removable chips", () => {
+  it("compact queue bar with summary badges", () => {
     expect(workspace).toContain("queueCounts");
-    expect(workspace).toContain("Filters");
-    expect(workspace).toContain("Clear all");
+    expect(workspace).toContain("LeadDeskDateRangeBar");
+    expect(workspace).toContain("queueOptions={quickQueues}");
     expect(workspace).toContain("Needs Follow-up");
-    expect(workspace).toContain("activeFilterChips");
+    expect(workspace).toContain("LeadQueueSummaryCards");
   });
 
   it("import wizard keeps mapping, validation, and history", () => {
