@@ -78,7 +78,7 @@ export default async function GlobalSuperAdminStoragePage({
       title="Storage"
       sidebarCurrent="storage"
     >
-      <Suspense fallback={<IssmLoader variant="section" label="Loading storage…" className="min-h-[28rem]" />}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading storage…" />}>
         <PlatformStorageWorkspace overview={overview} files={files} loadError={loadError} />
       </Suspense>
     </GlobalSuperAdminPageShell>

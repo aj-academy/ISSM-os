@@ -1,5 +1,7 @@
 import { AdmissionsLoadingState } from "@/components/admissions/ui";
 
 export default function AdmissionsLeadsLoading() {
-  return <AdmissionsLoadingState label="Loading Lead Desk…" fullScreen />;
+  return (
+    <AdmissionsLoadingState label="Loading Lead Desk…" />
+  );
 }

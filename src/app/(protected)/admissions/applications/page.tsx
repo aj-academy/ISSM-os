@@ -41,7 +41,7 @@ function first(value: string | string[] | undefined) {
 }
 
 function ApplicationsWorkspaceSkeleton() {
-  return <AdmissionsLoadingState label="Loading Applications…" className="min-h-[28rem]" />;
+  return <AdmissionsLoadingState label="Loading Applications…" />;
 }
 
 async function ApplicationsWorkspaceLoader({

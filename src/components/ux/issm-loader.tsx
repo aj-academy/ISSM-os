@@ -10,19 +10,52 @@ export type IssmLoaderVariant =
   | "table"
   | "blocking";
 
+/** Explicit brand colors. Module themes must not turn the ring grey. */
+const LOADER_RED = "#d91d52";
+const LOADER_TRACK = "#f6c9d6";
+
+type RingSize = "page" | "compact";
+
+const RING: Record<RingSize, { outer: number; inner: number; outerWidth: number; innerWidth: number }> = {
+  page: { outer: 46, inner: 26, outerWidth: 4, innerWidth: 3 },
+  compact: { outer: 16, inner: 9, outerWidth: 2, innerWidth: 1.5 },
+};
+
 /**
- * Compact ring used in buttons and inline status.
- * Page, section, and table loading use the same ring at the Lead Desk size.
+ * Two arcs: a light-pink track with a red outer arc, and a smaller red inner arc.
+ * Page size is 46px. Compact is the same drawing scaled for buttons and inline status.
  */
-export function IssmSpinner({ className }: { className?: string }) {
+export function IssmSpinner({ className, size = "compact" }: { className?: string; size?: RingSize }) {
+  const ring = RING[size];
+  const inset = (ring.outer - ring.inner) / 2;
   return (
     <span
-      className={cn(
-        "inline-block size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent text-[var(--issm-brand)] motion-reduce:animate-none",
-        className,
-      )}
+      className={cn("issm-loader-mark relative inline-block shrink-0", className)}
+      style={{ width: ring.outer, height: ring.outer }}
       aria-hidden
-    />
+    >
+      <span
+        className="issm-loader-arc absolute inset-0 box-border rounded-full"
+        style={{
+          borderStyle: "solid",
+          borderWidth: ring.outerWidth,
+          borderColor: LOADER_TRACK,
+          borderTopColor: LOADER_RED,
+          borderRightColor: LOADER_RED,
+        }}
+      />
+      <span
+        className="issm-loader-arc-inner absolute box-border rounded-full"
+        style={{
+          inset,
+          borderStyle: "solid",
+          borderWidth: ring.innerWidth,
+          borderColor: "transparent",
+          borderTopColor: LOADER_RED,
+          borderLeftColor: LOADER_RED,
+        }}
+      />
+    </span>
   );
 }
 
@@ -38,28 +71,24 @@ export function IssmPendingLabel({
   if (!pending) return <>{children}</>;
   return (
     <>
-      <IssmSpinner className="text-current" />
+      <IssmSpinner size="compact" />
       <span>{label}</span>
     </>
   );
 }
 
-/**
- * The Lead Desk loader. Every non-button variant uses this mark:
- * 24px ring, 3px stroke, ISSM red, horizontal center, semibold label.
- */
-function LeadDeskMark({ label }: { label: string }) {
+function LoaderCopy({ label, size }: { label: string; size: RingSize }) {
   return (
-    <div className="flex flex-col items-center gap-3 text-center">
-      <IssmSpinner className="size-6 border-[3px]" />
-      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{label}</p>
+    <div className="flex flex-col items-center justify-center gap-3 text-center">
+      <IssmSpinner size={size} />
+      <p className="m-0 text-[length:var(--issm-adm-body)] font-medium leading-5 text-[var(--issm-ink)]">{label}</p>
     </div>
   );
 }
 
 /**
- * One ISSM loading treatment. Route loaders keep the application shell mounted.
- * Blocking covers a positioned parent during a save or delete, not a background refresh.
+ * Shared ISSM loading treatment. Full-page states center in the content area
+ * with no card, border, or shadow. The shell sidebar and header stay mounted.
  */
 export function IssmLoader({
   variant = "inline",
@@ -71,31 +100,28 @@ export function IssmLoader({
   className?: string;
 }) {
   if (variant === "button") {
-    return <IssmSpinner className={cn("text-current", className)} />;
+    return <IssmSpinner size="compact" className={className} />;
   }
 
   if (variant === "inline") {
     return (
       <span
-        className={cn("inline-flex items-center gap-2 text-sm text-[var(--issm-muted)]", className)}
+        className={cn("inline-flex items-center gap-2 text-sm text-[var(--issm-ink)]", className)}
         role="status"
         aria-live="polite"
       >
-        <IssmSpinner />
+        <IssmSpinner size="compact" />
         <span>{label}</span>
       </span>
     );
   }
 
-  const body = <LeadDeskMark label={label} />;
+  const body = <LoaderCopy label={label} size="page" />;
 
   if (variant === "blocking") {
     return (
       <div
-        className={cn(
-          "absolute inset-0 z-20 flex items-center justify-center bg-white/80 p-4",
-          className,
-        )}
+        className={cn("absolute inset-0 z-20 flex items-center justify-center bg-white/80 p-4", className)}
         role="status"
         aria-live="polite"
         aria-busy="true"
@@ -108,8 +134,8 @@ export function IssmLoader({
   return (
     <div
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6",
-        variant === "page" || variant === "route" ? "min-h-[28rem]" : null,
+        "flex w-full items-center justify-center bg-transparent p-6 shadow-none",
+        "min-h-[calc(100dvh-6.75rem)]",
         className,
       )}
       role="status"

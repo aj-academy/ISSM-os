@@ -211,7 +211,7 @@ export default async function GlobalSuperAdminAdmissionsDataPage({
       <div className="mb-4">
         <DataWorkspaceNav />
       </div>
-      <Suspense fallback={<IssmLoader variant="section" label="Loading Admissions…" className="min-h-[28rem]" />}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading Admissions…" />}>
         <PlatformDataWorkspace
           tabs={tabs}
           columns={columns}

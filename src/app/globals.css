@@ -63,6 +63,8 @@
   --issm-adm-section: 16px;
   --issm-adm-kpi: 28px;
   --issm-adm-body: 14px;
+  --issm-loader-red: #d91d52;
+  --issm-loader-track: #f6c9d6;
   --issm-adm-meta: 13px;
   --issm-adm-micro: 12px;
   --issm-adm-label: 12px;
@@ -714,6 +716,27 @@ body:has(.issm-shell-admissions) {
   flex-shrink: 0;
   margin-top: auto;
   background: #fff;
+}
+
+@keyframes issm-loader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.issm-loader-arc {
+  animation: issm-loader-spin 0.8s linear infinite;
+}
+
+.issm-loader-arc-inner {
+  animation: issm-loader-spin 0.55s linear infinite reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .issm-loader-arc,
+  .issm-loader-arc-inner {
+    animation: none;
+  }
 }
 
 .issm-adm-focus-ring:focus-visible {

@@ -1,5 +1,10 @@
+import { AutomationShell } from "@/components/admissions/automation/automation-shell";
 import { AdmissionsLoadingState } from "@/components/admissions/ui";
 
 export default function EmailCenterLoading() {
-  return <AdmissionsLoadingState label="Loading Email Center…" fullScreen />;
+  return (
+    <AutomationShell>
+      <AdmissionsLoadingState label="Loading Email Center…" />
+    </AutomationShell>
+  );
 }

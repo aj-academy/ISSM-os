@@ -53,7 +53,7 @@ export default async function GlobalSuperAdminUsersPage({
         title="Module Admins"
         sidebarCurrent="users"
       >
-        <Suspense fallback={<IssmLoader variant="section" label="Loading module admins…" className="min-h-[28rem]" />}>
+        <Suspense fallback={<IssmLoader variant="section" label="Loading module admins…" />}>
           <SuperAdminModuleAdminsWorkspace
             admins={admins}
             users={users}
@@ -109,7 +109,7 @@ export default async function GlobalSuperAdminUsersPage({
       title="Users"
       sidebarCurrent="users"
     >
-      <Suspense fallback={<IssmLoader variant="section" label="Loading users…" className="min-h-[28rem]" />}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading users…" />}>
         <SuperAdminUsersWorkspace
           users={usersPage.items}
           total={usersPage.total}
