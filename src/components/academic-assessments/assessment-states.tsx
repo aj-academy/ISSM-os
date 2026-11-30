@@ -114,7 +114,7 @@ export function AssessmentNotFoundState({ backHref }: { backHref: string }) {
 }
 
 function SkeletonBar({ className }: { className: string }) {
-  return <span className={`block animate-pulse rounded bg-[#eef1f5] ${className}`} />;
+  return <span className={`issm-adm-skeleton block ${className}`} />;
 }
 
 export function AssessmentListSkeleton() {

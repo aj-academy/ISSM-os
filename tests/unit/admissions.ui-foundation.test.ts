@@ -244,9 +244,7 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(dashboardLoading).toContain("AdmissionsLoadingState");
     expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");
-    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
-      "issm-adm-spinner",
-    );
+    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain("IssmLoader");
     expect(read("src/components/admissions/ui/empty-state.tsx")).not.toContain(
       "rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)]",
     );
@@ -363,6 +361,7 @@ describe("admissions UI foundation — lists and detail", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     expect(workspace).toContain("LeadDeskDataTable");
+    expect(workspace).toContain("AdmissionsDataTable");
     expect(deskTable).toContain("IssmDataTable");
     expect(deskTable).toContain("AdmissionsStatusBadge");
     expect(deskTable).toContain('label: "Lead"');

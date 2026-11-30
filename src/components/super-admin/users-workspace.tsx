@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -630,7 +631,7 @@ export function SuperAdminUsersWorkspace({
                         <li key={item.id} className="rounded-md border border-[var(--issm-line)] px-3 py-2">
                           <p>{item.summary}</p>
                           <p className="text-xs text-muted-foreground">
-                            {new Date(item.at).toLocaleString()}
+                            {formatDisplayDateTime(item.at)}
                           </p>
                         </li>
                       ))}

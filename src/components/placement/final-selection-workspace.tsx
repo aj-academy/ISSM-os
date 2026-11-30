@@ -761,8 +761,8 @@ export function FinalSelectionWorkspace({
                 size="compact"
                 className={PLACEMENT_MODAL_DESTRUCTIVE_BUTTON}
                 disabled={deletePending}
-              >
-                {deletePending ? "Removing…" : "Remove"}
+               loading={deletePending} loadingLabel="Removing…">
+                Remove
               </Button>
             </PlacementModalFooter>
           </form>
@@ -887,8 +887,8 @@ function ResultModal({
           <Button type="button" variant="secondary" size="compact" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="compact" disabled={pending}>
-            {pending ? "Saving…" : "Save Result"}
+          <Button type="submit" size="compact" disabled={pending} loading={pending} loadingLabel="Saving…">
+            Save Result
           </Button>
         </PlacementModalFooter>
       </form>
@@ -1012,8 +1012,8 @@ function CorrectModal({
           <Button type="button" variant="secondary" size="compact" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="compact" disabled={pending}>
-            {pending ? "Saving…" : "Save Correction"}
+          <Button type="submit" size="compact" disabled={pending} loading={pending} loadingLabel="Saving…">
+            Save Correction
           </Button>
         </PlacementModalFooter>
       </form>

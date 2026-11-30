@@ -197,8 +197,8 @@ function JourneyCard({
           </label>
 
           <div className="flex flex-wrap items-end gap-2 md:col-span-2 lg:col-span-3">
-            <Button type="submit" disabled={savePending} size="sm">
-              {savePending ? "Saving…" : "Save journey"}
+            <Button type="submit" disabled={savePending} size="sm" loading={savePending} loadingLabel="Saving…">
+              Save journey
             </Button>
             <Button
               type="submit"
@@ -206,8 +206,8 @@ function JourneyCard({
               variant="outline"
               size="sm"
               disabled={previewPending}
-            >
-              {previewPending ? "Previewing…" : "Preview behaviour"}
+             loading={previewPending} loadingLabel="Previewing…">
+              Preview behaviour
             </Button>
           </div>
 
@@ -274,8 +274,8 @@ export function WhatsAppJourneysWorkspace({
       >
         {canManage ? (
           <form data-issm-confirm="save" action={ensureAction} className="flex flex-wrap items-center gap-3">
-            <Button type="submit" variant="outline" size="sm" disabled={ensurePending}>
-              {ensurePending ? "Installing…" : "Install / refresh journey catalog"}
+            <Button type="submit" variant="outline" size="sm" disabled={ensurePending} loading={ensurePending} loadingLabel="Installing…">
+              Install / refresh journey catalog
             </Button>
             {ensureResult ? (
               <span

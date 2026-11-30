@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AdmissionsAlertDialog } from "@/components/admissions/ui/alert-dialog";
+import { AdmissionsDatePicker } from "@/components/admissions/ui/date-picker";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
 import {
   AdmissionsErrorState,
@@ -12,6 +14,8 @@ import {
   admissionsControlClassName,
   admissionsTextareaClassName,
 } from "@/components/admissions/ui";
+import { canonicalIntakeMobile } from "@/lib/admissions/lead-intake-helpers";
+import { cn } from "@/lib/utils";
 import {
   createLeadAction,
   type AdmissionsLeadsActionResult,
@@ -29,6 +33,25 @@ type StaffOption = { id: string; full_name: string; email: string; role_code: st
 type ProgrammeOption = { id: string; code: string; name: string };
 type OfferingOption = { id: string; label: string };
 
+type FieldErrors = {
+  firstName?: string;
+  lastName?: string;
+  mobile?: string;
+  email?: string;
+  source?: string;
+};
+
+const sharpControlClassName = cn(admissionsControlClassName, "rounded-[2px]");
+const sharpTextareaClassName = cn(admissionsTextareaClassName, "rounded-[2px]");
+const sharpInputClassName = "rounded-[2px]";
+const invalidControlClassName =
+  "border-[var(--issm-brand,#d91d52)] focus-visible:border-[var(--issm-brand,#d91d52)] focus-visible:ring-[var(--issm-brand,#d91d52)]/25";
+
+function isValidEmail(value: string) {
+  if (!value.trim()) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
 export function NewLeadModal({
   open,
   onClose,
@@ -42,6 +65,8 @@ export function NewLeadModal({
   duplicateLeads,
   duplicateApplicants,
   restrictedDuplicateCount = 0,
+  initialDraftMobile = "",
+  initialDraftEmail = "",
   onCheckDuplicates,
   checkingDuplicates,
 }: {
@@ -71,6 +96,8 @@ export function NewLeadModal({
   duplicateApplicants: AdmissionApplicant[];
   /** Matches found institution-wide that this user cannot open (no PII exposed). */
   restrictedDuplicateCount?: number;
+  initialDraftMobile?: string;
+  initialDraftEmail?: string;
   onCheckDuplicates: (mobile: string, email: string) => void;
   checkingDuplicates?: boolean;
 }) {
@@ -87,10 +114,108 @@ export function NewLeadModal({
     "OTHER";
   const router = useRouter();
   const [toast, setToast] = useState<{ id: string; message: string } | null>(null);
+  const [mobile, setMobile] = useState(() => canonicalIntakeMobile(initialDraftMobile));
+  const [email, setEmail] = useState(initialDraftEmail);
+  const [dupAlertOpen, setDupAlertOpen] = useState(false);
+  const [followUpDate, setFollowUpDate] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [source, setSource] = useState(defaultSource);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [lastCheckedKey, setLastCheckedKey] = useState("");
   const hasDuplicates =
     duplicateLeads.length > 0 ||
     duplicateApplicants.length > 0 ||
     restrictedDuplicateCount > 0;
+
+  // Reset the create form only when the modal opens (not when duplicate URL params refresh).
+  const [seenOpen, setSeenOpen] = useState(false);
+  const openingNow = open !== seenOpen && open;
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) {
+      const nextMobile = canonicalIntakeMobile(initialDraftMobile);
+      const nextEmail = initialDraftEmail.trim();
+      setMobile(nextMobile);
+      setEmail(nextEmail);
+      setFollowUpDate("");
+      setFirstName("");
+      setLastName("");
+      setSource(defaultSource);
+      setFieldErrors({});
+      setDupAlertOpen(false);
+      setLastCheckedKey(nextMobile.length >= 10 ? `${nextMobile}|${nextEmail}` : "");
+    } else {
+      setDupAlertOpen(false);
+    }
+  }
+
+  // Keep mobile/email in sync when duplicate-check navigation returns results.
+  const draftSyncKey = `${canonicalIntakeMobile(initialDraftMobile)}|${initialDraftEmail.trim()}`;
+  const [syncedDraftKey, setSyncedDraftKey] = useState(draftSyncKey);
+  if (open && draftSyncKey !== syncedDraftKey) {
+    setSyncedDraftKey(draftSyncKey);
+    const nextMobile = canonicalIntakeMobile(initialDraftMobile);
+    if (nextMobile) {
+      setMobile((current) => (current === nextMobile ? current : nextMobile));
+      if (initialDraftEmail.trim()) {
+        setEmail((current) =>
+          current.trim() === initialDraftEmail.trim() ? current : initialDraftEmail.trim(),
+        );
+      }
+      setLastCheckedKey(`${nextMobile}|${initialDraftEmail.trim()}`);
+    }
+  }
+
+  // Open the alert when the modal opens onto duplicates, a check finishes, or the match set changes.
+  const dupKey = `${duplicateLeads.length}|${duplicateApplicants.length}|${restrictedDuplicateCount}`;
+  const [seenDupKey, setSeenDupKey] = useState(dupKey);
+  const duplicatesChanged = dupKey !== seenDupKey;
+  if (duplicatesChanged) setSeenDupKey(dupKey);
+  const [seenChecking, setSeenChecking] = useState(Boolean(checkingDuplicates));
+  const checkFinished = seenChecking && !checkingDuplicates;
+  if (Boolean(checkingDuplicates) !== seenChecking) {
+    setSeenChecking(Boolean(checkingDuplicates));
+  }
+  if (
+    open &&
+    !checkingDuplicates &&
+    hasDuplicates &&
+    (openingNow || checkFinished || duplicatesChanged)
+  ) {
+    setDupAlertOpen(true);
+  }
+
+  function runDuplicateCheck(mobileRaw: string, emailRaw: string, force = false) {
+    const nextMobile = canonicalIntakeMobile(mobileRaw);
+    const nextEmail = emailRaw.trim();
+    if (nextMobile.length < 10) return;
+    const key = `${nextMobile}|${nextEmail}`;
+    if (!force && key === lastCheckedKey) return;
+    setLastCheckedKey(key);
+    onCheckDuplicates(nextMobile, nextEmail);
+  }
+
+  function onMobileChange(value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 15);
+    setMobile(digits);
+    if (fieldErrors.mobile) {
+      setFieldErrors((prev) => ({ ...prev, mobile: undefined }));
+    }
+    if (digits.length === 10) {
+      runDuplicateCheck(digits, email);
+    }
+  }
+
+  function validateCreateFields(): FieldErrors {
+    const next: FieldErrors = {};
+    if (!firstName.trim()) next.firstName = "First name is required.";
+    if (!lastName.trim()) next.lastName = "Last name is required.";
+    if (mobile.length < 10) next.mobile = "Enter a valid 10-digit mobile number.";
+    if (!isValidEmail(email)) next.email = "Enter a valid email address.";
+    if (!source.trim()) next.source = "Source is required.";
+    return next;
+  }
 
   const [createResult, createAction, createPending] = useActionState(
     async (_prev: AdmissionsLeadsActionResult | null, formData: FormData) => {
@@ -118,115 +243,144 @@ export function NewLeadModal({
         open={open}
         onClose={onClose}
         title="New Lead"
-        description="Fast enquiry capture. Check for duplicates before creating."
-        size="lg"
+        description="Complete the enquiry. Mobile is checked for existing leads after 10 digits."
+        size="xl"
         footer={
           <>
-            <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={createPending}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-[2px]"
+              onClick={onClose}
+              disabled={createPending}
+            >
               Cancel
             </Button>
-            <Button type="submit" form="new-lead-form" size="sm" disabled={createPending}>
-              {createPending ? "Saving…" : "Create Lead"}
+            <Button
+              type="submit"
+              form="new-lead-form"
+              size="sm"
+              className="rounded-[2px]"
+              disabled={createPending || checkingDuplicates}
+              loading={createPending}
+              loadingLabel="Saving…"
+            >
+              Create Lead
             </Button>
           </>
         }
       >
-        <div className="space-y-5">
-          <form data-issm-confirm="save"
-            className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        <div className="mx-auto w-full max-w-3xl space-y-4">
+          <form
+            data-issm-confirm="save"
+            id="new-lead-form"
+            action={createAction}
+            noValidate
+            className="space-y-4"
             onSubmit={(event) => {
-              event.preventDefault();
-              const formData = new FormData(event.currentTarget);
-              onCheckDuplicates(
-                String(formData.get("draftMobile") ?? ""),
-                String(formData.get("draftEmail") ?? ""),
-              );
+              const nextErrors = validateCreateFields();
+              setFieldErrors(nextErrors);
+              if (Object.keys(nextErrors).length > 0) {
+                event.preventDefault();
+                return;
+              }
+              if (mobile.length >= 10) {
+                runDuplicateCheck(mobile, email, true);
+              }
             }}
           >
-            <AdmissionsField id="draftMobile" label="Mobile">
-              <Input id="draftMobile" name="draftMobile" placeholder="Check duplicates" />
-            </AdmissionsField>
-            <AdmissionsField id="draftEmail" label="Email">
-              <Input id="draftEmail" name="draftEmail" type="email" placeholder="Optional" />
-            </AdmissionsField>
-            <Button type="submit" variant="outline" size="sm" disabled={checkingDuplicates}>
-              {checkingDuplicates ? "Checking…" : "Check duplicates"}
-            </Button>
-          </form>
-
-          {hasDuplicates ? (
-            <div
-              className="space-y-3 rounded-lg border border-[var(--issm-amber)]/50 bg-[var(--issm-amber)]/10 p-3"
-              role="status"
-            >
-              <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
-                Possible existing lead
-              </p>
-              {restrictedDuplicateCount > 0 ? (
-                <p className="m-0 text-sm text-[var(--issm-ink)]">
-                  {
-                    "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required."
-                  }
-                </p>
-              ) : null}
-              {duplicateLeads.map((lead) => (
-                <div
-                  key={lead.id}
-                  className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                >
-                  <div>
-                    <span className="font-semibold">{admissionLeadDisplayName(lead)}</span>
-                    <span className="text-[var(--issm-muted)]">
-                      {" "}
-                      · {lead.mobile} · {lead.status}
-                      {lead.assigned_to_name
-                        ? ` · ${lead.assigned_to_name}`
-                        : ""}
-                    </span>
-                  </div>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={`/admissions/leads/${lead.id}`}>Open Existing Lead</Link>
-                  </Button>
-                </div>
-              ))}
-              {duplicateApplicants.map((applicant) => (
-                <div
-                  key={applicant.id}
-                  className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                >
-                  <div>
-                    Applicant · {admissionLeadDisplayName(applicant)} · {applicant.mobile}
-                  </div>
-                  <Button asChild size="sm" variant="outline">
-                    <Link href={`/admissions/applicants/${applicant.id}`}>Open applicant</Link>
-                  </Button>
-                </div>
-              ))}
-              <p className="m-0 text-xs text-[var(--issm-muted)]">
-                Cancel or open the existing record. Continue only for a legitimate repeat enquiry.
-              </p>
-            </div>
-          ) : null}
-
-          <form data-issm-confirm="save" id="new-lead-form" action={createAction} className="space-y-4">
             <input type="hidden" name="institutionId" value={institutionId} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <AdmissionsField id="firstName" label="Lead name (first)" required>
-                <Input id="firstName" name="firstName" required autoComplete="given-name" />
+            <input
+              type="hidden"
+              name="nextFollowUpAt"
+              value={followUpDate ? `${followUpDate}T09:00:00` : ""}
+            />
+            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+              <AdmissionsField
+                id="firstName"
+                label="Lead name (first)"
+                required
+                error={fieldErrors.firstName}
+              >
+                <Input
+                  id="firstName"
+                  name="firstName"
+                  autoComplete="given-name"
+                  value={firstName}
+                  aria-invalid={Boolean(fieldErrors.firstName)}
+                  className={cn(
+                    sharpInputClassName,
+                    fieldErrors.firstName && invalidControlClassName,
+                  )}
+                  onChange={(event) => {
+                    setFirstName(event.target.value);
+                    if (fieldErrors.firstName) {
+                      setFieldErrors((prev) => ({ ...prev, firstName: undefined }));
+                    }
+                  }}
+                />
               </AdmissionsField>
-              <AdmissionsField id="lastName" label="Last name" required>
-                <Input id="lastName" name="lastName" required autoComplete="family-name" />
+              <AdmissionsField
+                id="lastName"
+                label="Last name"
+                required
+                error={fieldErrors.lastName}
+              >
+                <Input
+                  id="lastName"
+                  name="lastName"
+                  autoComplete="family-name"
+                  value={lastName}
+                  aria-invalid={Boolean(fieldErrors.lastName)}
+                  className={cn(
+                    sharpInputClassName,
+                    fieldErrors.lastName && invalidControlClassName,
+                  )}
+                  onChange={(event) => {
+                    setLastName(event.target.value);
+                    if (fieldErrors.lastName) {
+                      setFieldErrors((prev) => ({ ...prev, lastName: undefined }));
+                    }
+                  }}
+                />
               </AdmissionsField>
               <AdmissionsField id="middleName" label="Middle name">
-                <Input id="middleName" name="middleName" />
+                <Input id="middleName" name="middleName" className={sharpInputClassName} />
               </AdmissionsField>
-              <AdmissionsField id="mobile" label="Mobile number" required>
-                <Input id="mobile" name="mobile" required inputMode="tel" autoComplete="tel" />
+              <AdmissionsField
+                id="mobile"
+                label="Mobile number"
+                required
+                error={fieldErrors.mobile}
+                help={
+                  checkingDuplicates
+                    ? "Checking for existing leads…"
+                    : "Existing-lead lookup runs automatically after 10 digits."
+                }
+              >
+                <Input
+                  id="mobile"
+                  name="mobile"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  maxLength={15}
+                  value={mobile}
+                  aria-invalid={Boolean(fieldErrors.mobile)}
+                  className={cn(
+                    sharpInputClassName,
+                    fieldErrors.mobile && invalidControlClassName,
+                  )}
+                  onChange={(event) => onMobileChange(event.target.value)}
+                  onBlur={() => {
+                    if (mobile.length >= 10) runDuplicateCheck(mobile, email);
+                  }}
+                />
               </AdmissionsField>
               <AdmissionsField
                 id="alternateMobile"
                 label="Alternate mobile"
-                help="Optional second contact number. Stored on the lead record."
+                help="Optional second contact number."
               >
                 <Input
                   id="alternateMobile"
@@ -234,27 +388,60 @@ export function NewLeadModal({
                   inputMode="tel"
                   autoComplete="tel"
                   placeholder="Optional"
+                  className={sharpInputClassName}
                 />
               </AdmissionsField>
-              <AdmissionsField id="email" label="Email">
-                <Input id="email" name="email" type="email" />
+              <AdmissionsField id="email" label="Email" error={fieldErrors.email}>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  value={email}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  className={cn(
+                    sharpInputClassName,
+                    fieldErrors.email && invalidControlClassName,
+                  )}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    if (fieldErrors.email) {
+                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    }
+                  }}
+                  onBlur={() => {
+                    if (mobile.length >= 10 && email.trim()) {
+                      runDuplicateCheck(mobile, email);
+                    }
+                  }}
+                />
               </AdmissionsField>
               <AdmissionsField
                 id="source"
                 label="Source"
                 required
-                help="Select an approved acquisition source. New sources are managed in Settings → Lead Sources."
+                error={fieldErrors.source}
+                help="Approved acquisition source from Settings → Lead Sources."
               >
                 <select
                   id="source"
                   name="source"
-                  required
-                  className={admissionsControlClassName}
-                  defaultValue={defaultSource}
+                  value={source}
+                  aria-invalid={Boolean(fieldErrors.source)}
+                  className={cn(
+                    sharpControlClassName,
+                    fieldErrors.source && invalidControlClassName,
+                  )}
+                  onChange={(event) => {
+                    setSource(event.target.value);
+                    if (fieldErrors.source) {
+                      setFieldErrors((prev) => ({ ...prev, source: undefined }));
+                    }
+                  }}
                 >
-                  {sourceOptions.map((source) => (
-                    <option key={source.code} value={source.code}>
-                      {source.name}
+                  <option value="">Select source</option>
+                  {sourceOptions.map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.name}
                     </option>
                   ))}
                 </select>
@@ -263,7 +450,7 @@ export function NewLeadModal({
                 <select
                   id="programmeId"
                   name="programmeId"
-                  className={admissionsControlClassName}
+                  className={sharpControlClassName}
                   defaultValue=""
                 >
                   <option value="">Undecided</option>
@@ -278,7 +465,7 @@ export function NewLeadModal({
                 <select
                   id="admissionProgramOfferingId"
                   name="admissionProgramOfferingId"
-                  className={admissionsControlClassName}
+                  className={sharpControlClassName}
                   defaultValue=""
                 >
                   <option value="">Not selected yet</option>
@@ -294,7 +481,7 @@ export function NewLeadModal({
                   <select
                     id="assignedToUserId"
                     name="assignedToUserId"
-                    className={admissionsControlClassName}
+                    className={sharpControlClassName}
                     defaultValue=""
                   >
                     <option value="">Unassigned</option>
@@ -307,7 +494,14 @@ export function NewLeadModal({
                 </AdmissionsField>
               ) : null}
               <AdmissionsField id="nextFollowUpAt" label="Follow-up">
-                <Input id="nextFollowUpAt" name="nextFollowUpAt" type="datetime-local" />
+                <div className="h-10 overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white">
+                  <AdmissionsDatePicker
+                    value={followUpDate}
+                    onChange={setFollowUpDate}
+                    placeholder="Select follow-up date"
+                    aria-label="Follow-up date"
+                  />
+                </div>
               </AdmissionsField>
             </div>
             <AdmissionsField id="enquirySummary" label="Notes">
@@ -315,7 +509,7 @@ export function NewLeadModal({
                 id="enquirySummary"
                 name="enquirySummary"
                 rows={3}
-                className={admissionsTextareaClassName}
+                className={sharpTextareaClassName}
               />
             </AdmissionsField>
 
@@ -329,17 +523,77 @@ export function NewLeadModal({
         </div>
       </AdmissionsModal>
 
+      <AdmissionsAlertDialog
+        open={dupAlertOpen && hasDuplicates}
+        onClose={() => setDupAlertOpen(false)}
+        title="Possible existing lead"
+        description="This mobile already matches an enquiry in Admissions CRM."
+        acknowledgeLabel="Got it"
+        size="md"
+      >
+        <div className="space-y-3">
+          {restrictedDuplicateCount > 0 ? (
+            <p className="m-0 border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[13px] text-[var(--issm-ink)]">
+              {
+                "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required."
+              }
+            </p>
+          ) : null}
+          {duplicateLeads.map((lead) => (
+            <div
+              key={lead.id}
+              className="flex flex-wrap items-center justify-between gap-2 border border-[var(--issm-line)] px-3 py-2.5 text-sm"
+            >
+              <div className="min-w-0">
+                <span className="font-semibold text-[var(--issm-ink)]">
+                  {admissionLeadDisplayName(lead)}
+                </span>
+                <span className="block text-[12px] text-[var(--issm-muted)] sm:inline sm:pl-1">
+                  {lead.mobile} · {lead.status}
+                  {lead.assigned_to_name ? ` · ${lead.assigned_to_name}` : ""}
+                </span>
+              </div>
+              <Button asChild size="sm" variant="outline" className="rounded-[2px]">
+                <Link href={`/admissions/leads/${lead.id}`}>Open Existing Lead</Link>
+              </Button>
+            </div>
+          ))}
+          {duplicateApplicants.map((applicant) => (
+            <div
+              key={applicant.id}
+              className="flex flex-wrap items-center justify-between gap-2 border border-[var(--issm-line)] px-3 py-2.5 text-sm"
+            >
+              <div className="min-w-0">
+                Applicant · {admissionLeadDisplayName(applicant)} · {applicant.mobile}
+              </div>
+              <Button asChild size="sm" variant="outline" className="rounded-[2px]">
+                <Link href={`/admissions/applicants/${applicant.id}`}>Open applicant</Link>
+              </Button>
+            </div>
+          ))}
+          <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+            Open the existing record, or continue only for a legitimate repeat enquiry.
+          </p>
+        </div>
+      </AdmissionsAlertDialog>
+
       {toast ? (
         <div
-          className="fixed bottom-4 right-4 z-[90] max-w-sm rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3 shadow-lg"
+          className="fixed bottom-4 right-4 z-[90] max-w-sm rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3 shadow-lg"
           role="status"
         >
           <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{toast.message}</p>
           <div className="mt-2 flex gap-2">
-            <Button asChild size="sm" variant="outline">
+            <Button asChild size="sm" variant="outline" className="rounded-[2px]">
               <Link href={`/admissions/leads/${toast.id}`}>Open Lead</Link>
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setToast(null)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="rounded-[2px]"
+              onClick={() => setToast(null)}
+            >
               Dismiss
             </Button>
           </div>

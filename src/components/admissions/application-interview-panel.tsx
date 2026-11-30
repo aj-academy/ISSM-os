@@ -327,15 +327,15 @@ export function ApplicationInterviewPanel({
               <Button
                 type="submit"
                 disabled={schedulePending || selectedPanel.length === 0 || !institutionTimeZone}
-              >
-                {schedulePending ? "Scheduling…" : "Schedule interview"}
+               loading={schedulePending} loadingLabel="Scheduling…">
+                Schedule interview
               </Button>
               <Button
                 type="submit"
                 formAction={scheduleSendAction}
                 disabled={scheduleSendPending || selectedPanel.length === 0 || !institutionTimeZone}
-              >
-                {scheduleSendPending ? "Scheduling…" : "Schedule & Send"}
+               loading={scheduleSendPending} loadingLabel="Scheduling…">
+                {"Schedule & Send"}
               </Button>
             </div>
             <p className="text-xs text-[var(--issm-muted)]">

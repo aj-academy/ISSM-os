@@ -84,8 +84,8 @@
   --issm-adm-modal-md: 36rem;
   --issm-adm-modal-lg: 42rem;
   --issm-adm-content-max: 72rem;
-  --issm-adm-skeleton: #e8ecf2;
-  --issm-adm-skeleton-soft: #f1f3f7;
+  --issm-adm-skeleton: color-mix(in srgb, var(--issm-brand) 16%, white);
+  --issm-adm-skeleton-soft: var(--issm-brand-soft);
 
   --foreground: var(--issm-ink);
   --card: var(--issm-surface);
@@ -2174,6 +2174,13 @@ textarea:not(:disabled) {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.issm-datatable__leading-head,
+.issm-datatable__leading {
+  width: 2.5rem;
+  text-align: center;
   vertical-align: middle;
 }
 

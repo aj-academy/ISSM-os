@@ -1046,8 +1046,8 @@ export function AdmissionsApplicationsWorkspace({
                   !createOfferingId ||
                   createUniversityOptions.length === 0
                 }
-              >
-                {createAppPending ? "Saving…" : "Save draft"}
+               loading={createAppPending} loadingLabel="Saving…">
+                Save draft
               </Button>
               <Button
                 type="submit"
@@ -1060,8 +1060,8 @@ export function AdmissionsApplicationsWorkspace({
                   !createOfferingId ||
                   createUniversityOptions.length === 0
                 }
-              >
-                {createAppPending ? "Submitting…" : "Submit application"}
+               loading={createAppPending} loadingLabel="Submitting…">
+                Submit application
               </Button>
             </div>
           }
@@ -1505,8 +1505,8 @@ export function AdmissionsApplicationsWorkspace({
               size="sm"
               form="applications-filters-form"
               disabled={isFilterPending}
-            >
-              {isFilterPending ? "Applying…" : "Apply filters"}
+             loading={isFilterPending} loadingLabel="Applying…">
+              Apply filters
             </Button>
           </>
         }

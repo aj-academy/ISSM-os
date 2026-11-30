@@ -84,8 +84,8 @@ export function LoginForm({ module }: { module: LoginModule }) {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Signing in..." : "Sign in"}
+      <Button type="submit" className="w-full" disabled={pending} loading={pending} loadingLabel="Signing in...">
+        Sign in
       </Button>
     </form>
   );

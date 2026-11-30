@@ -72,6 +72,7 @@ describe("admissions lead assignment UI contracts", () => {
     expect(leadsWorkspace).toContain("Assignment History");
     expect(leadsWorkspace).toContain("Assign {unassignedIds.length} Unassigned");
     expect(leadsWorkspace).toContain("Reassign {assignedIds.length} Assigned");
+    expect(leadsWorkspace).toContain('lead.assigned_to_user_id ? "Reassign" : "Assign"');
     expect(deskTable).toContain('lead.assigned_to_user_id ? "Reassign" : "Assign"');
     expect(assignDialog).toContain("Mixed selection detected");
     expect(assignDialog).toContain("process first assignments and reassignments separately");

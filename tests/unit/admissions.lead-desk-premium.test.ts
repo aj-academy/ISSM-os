@@ -21,7 +21,14 @@ describe("admissions premium Lead Desk", () => {
     expect(workspace).toContain("filtersOpen");
     expect(workspace).toContain("fetchLeadDeskDrawerClient");
     expect(workspace).toContain("closeDesk");
+    expect(workspace).toContain("Paint Overview instantly from the visible list row");
+    expect(workspace).toContain("liveLeads.find((row) => row.id === leadId)");
     expect(workspace).toContain("LeadDeskDateRangeBar");
+    const drawer = read("src/components/admissions/ui/drawer.tsx");
+    expect(drawer).toContain("cursor-pointer");
+    expect(drawer).toContain("hover:bg-[var(--issm-brand-soft)]");
+    expect(drawer).toContain("active:bg-[var(--issm-brand)]");
+    expect(drawer).toContain("active:text-white");
     expect(workspace).toContain("queueOptions={quickQueues}");
     expect(workspace).toContain("filtersSlot=");
     expect(workspace).toContain('data-testid="lead-desk-queue-badges"');
@@ -43,9 +50,11 @@ describe("admissions premium Lead Desk", () => {
     expect(read("src/app/api/admissions/leads/desk/route.ts")).toContain(
       "loadLeadWorkspaceDeskData",
     );
-    expect(read("src/server/services/admissions/lead-workspace-desk.ts")).toContain(
-      "includeApplicationLifecycle",
-    );
+    const deskService = read("src/server/services/admissions/lead-workspace-desk.ts");
+    expect(deskService).toContain("includeApplicationLifecycle");
+    expect(deskService).toContain("getLead(leadId)");
+    expect(deskService).toContain("listLeadFollowups(leadId)");
+    expect(deskService).toMatch(/Promise\.all\(\[[\s\S]*getLead\(leadId\)/);
     const picker = read("src/components/admissions/ui/date-picker.tsx");
     expect(picker).toContain('captionLayout="dropdown"');
     expect(picker).toContain("years_dropdown");
@@ -87,7 +96,7 @@ describe("admissions premium Lead Desk", () => {
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     const deskConfig = read("src/lib/admissions/lead-desk-table.ts");
     expect(deskConfig).toContain("LEAD_DESK_DEFAULT_PAGE_SIZE");
-    expect(deskConfig).toContain("= 50");
+    expect(deskConfig).toContain("= 100");
     expect(deskConfig).toContain("[10, 20, 50, 100, 200]");
     expect(workspace).toContain("fetchLeadDeskPageClient");
     expect(workspace).toContain("AbortController");
@@ -100,6 +109,9 @@ describe("admissions premium Lead Desk", () => {
     expect(deskTable).toContain("columnSort={false}");
     expect(deskTable).not.toContain("pageLocalSort");
     expect(deskTable).toContain("toolbarEnd");
+    expect(deskTable).toContain("leadingBeforeSno");
+    expect(deskTable).not.toContain('key: "__select"');
+    expect(read("src/components/datatable/issm-data-table.tsx")).toContain("leadingBeforeSno");
     expect(deskTable).toContain("lead-desk-select-all");
     expect(deskTable).toContain("lead-desk-select-count-input");
     expect(deskTable).toContain("onSelectByCount");

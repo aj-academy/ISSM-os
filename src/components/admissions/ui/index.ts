@@ -60,5 +60,6 @@ export {
 export { AdmissionsDialogHeader, AdmissionsDialogActions } from "./dialog-chrome";
 export { AdmissionsModal } from "./modal";
 export { AdmissionsConfirmDialog } from "./confirm-dialog";
+export { AdmissionsAlertDialog } from "./alert-dialog";
 export { AdmissionsLoadingButton } from "./loading-button";
 export { ADMISSIONS_BUTTON_HIERARCHY } from "./button-hierarchy";

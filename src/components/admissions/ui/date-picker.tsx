@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DayPicker } from "react-day-picker";
 import { CalendarDays } from "lucide-react";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { cn } from "@/lib/utils";
 import "react-day-picker/style.css";
 
@@ -20,13 +21,8 @@ function dateToCivil(date: Date): string {
 }
 
 function formatCivilDisplay(civil: string): string {
-  const date = civilToDate(civil);
-  if (!date) return "Select date";
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+  if (!civilToDate(civil)) return "Select date";
+  return formatDisplayDate(civil);
 }
 
 /** Professional calendar date picker — civil YYYY-MM-DD value. */
@@ -49,13 +45,12 @@ export function AdmissionsDatePicker({
   const rootRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
   const selected = useMemo(() => civilToDate(value), [value]);
-  const [month, setMonth] = useState<Date>(() => civilToDate(value) ?? new Date());
+  const [month, setMonth] = useState<Date>(() => selected ?? new Date());
   const [monthValue, setMonthValue] = useState(value);
   // Sync calendar month when the civil value prop changes (render-time adjust).
   if (value !== monthValue) {
     setMonthValue(value);
-    const next = civilToDate(value);
-    if (next) setMonth(next);
+    if (selected) setMonth(selected);
   }
 
   const yearBounds = useMemo(() => {
@@ -115,7 +110,7 @@ export function AdmissionsDatePicker({
           id={listboxId}
           role="dialog"
           aria-label={ariaLabel}
-          className="absolute left-0 top-[calc(100%+4px)] z-40 min-w-[19rem] rounded-[2px] border border-[var(--issm-line)] bg-white p-3 shadow-lg"
+          className="absolute left-0 top-[calc(100%+4px)] z-[95] min-w-[19rem] rounded-[2px] border border-[var(--issm-line)] bg-white p-3 shadow-lg"
         >
           <DayPicker
             mode="single"

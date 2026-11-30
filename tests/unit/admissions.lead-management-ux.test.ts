@@ -21,7 +21,10 @@ describe("admissions lead management UX upgrade contracts", () => {
     expect(modal).toContain('role="dialog"');
     expect(modal).toContain("aria-modal");
     expect(modal).toContain("Escape");
+    expect(modal).toContain("sm:rounded-[2px]");
+    expect(modal).toContain('"xl"');
     expect(newLead).toContain("AdmissionsModal");
+    expect(newLead).toContain("AdmissionsAlertDialog");
     expect(assign).toContain("AdmissionsModal");
   });
 

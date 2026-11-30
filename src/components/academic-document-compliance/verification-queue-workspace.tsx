@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -137,16 +138,7 @@ export function VerificationQueueWorkspace({
                   </td>
                   <td className="px-3 py-2">{row.version}</td>
                   <td className="px-3 py-2">
-                    {new Date(row.uploadedAt).toLocaleString("en-GB", {
-                      timeZone: "UTC",
-                      year: "numeric",
-                      month: "2-digit",
-                      day: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                      hour12: false,
-                    })}{" "}
+                    {formatDisplayDateTime(row.uploadedAt, { timeZone: "UTC" })}{" "}
                     UTC
                   </td>
                   <td className="px-3 py-2 text-right">

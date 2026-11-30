@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 export type HrAttendanceSourceSystem =
   | "ESSL_CSV"
@@ -395,5 +397,8 @@ export function previewAttendanceImport(opts: {
   };
 }
 
-/** Asia/Kolkata display helper — re-exported for backwards compatibility. */
-export { formatPunchInKolkata } from "./attendance-formatting";
+/** Asia/Kolkata display helper — does not invent missing punch direction. */
+export function formatPunchInKolkata(isoOrDate: string | Date) {
+  const date = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  return formatDisplayDateTime(date, { timeZone: "Asia/Kolkata" });
+}

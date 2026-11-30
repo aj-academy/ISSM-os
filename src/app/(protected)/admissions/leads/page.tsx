@@ -22,6 +22,7 @@ import {
 import { listRecentAssignmentHistory } from "@/server/services/admissions/lead-assignment";
 import { loadLeadWorkspaceDeskData } from "@/server/services/admissions/lead-workspace-desk";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
 import type { LeadListSourceExtras } from "@/lib/admissions/lead-list-presentation";
 
@@ -76,6 +77,7 @@ async function AdmissionsLeadsWorkspaceLoader({
   ctx: Awaited<ReturnType<typeof guardAdmissionsStaffRoute>>;
 }) {
   const configured = isPublicSupabaseConfigured();
+  const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
   const params = await searchParams;
   const query = admissionsLeadsListQuerySchema.parse({
     page: first(params.page),
@@ -328,6 +330,8 @@ async function AdmissionsLeadsWorkspaceLoader({
       duplicateLeads={duplicateLeads}
       duplicateApplicants={duplicateApplicants}
       restrictedDuplicateCount={restrictedDuplicateCount}
+      draftMobile={draftMobile}
+      draftEmail={draftEmail}
       institutionId={ctx.session.user.institution_id}
       currentUserId={ctx.session.user.id}
       canManageLeads={ctx.canManageLeads}
@@ -342,7 +346,7 @@ async function AdmissionsLeadsWorkspaceLoader({
       deskData={deskData}
       deskId={deskId}
       deskLoadFailed={deskLoadFailed}
-      timeZone={null}
+      timeZone={timeZone}
       canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
       canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
       canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}

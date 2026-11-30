@@ -3,6 +3,7 @@
  * Mirrors SQL contracts in admissions communications migrations.
  */
 import { safeIntakeErrorMessage } from "@/lib/admissions/intake-policy";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 export const ADMISSION_DOMAIN_EVENT_TYPES = [
   "LEAD_CREATED",
@@ -348,14 +349,12 @@ export function findUnresolvedTemplateVariables(
 
 export function formatTemplateDateTime(iso: string | null | undefined, timeZone?: string | null) {
   if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
-  try {
-    return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: timeZone || "Asia/Kolkata" }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "UTC" }).format(date);
-  }
+  const formatted = formatDisplayDateTime(iso, {
+    timeZone: timeZone || "Asia/Kolkata",
+    fallbackTimeZone: "UTC",
+    fallback: "",
+  });
+  return formatted || null;
 }
 
 export const ADMISSION_COMMUNICATION_EMAIL_MAX_LENGTH = 254;

@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import {
   ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS,
@@ -11,16 +12,7 @@ function formatWhen(value: string | null | undefined) {
   try {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
-    return `${date.toLocaleString("en-GB", {
-      timeZone: "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    })} UTC`;
+    return `${formatDisplayDateTime(date, { timeZone: "UTC" })} UTC`;
   } catch {
     return value;
   }

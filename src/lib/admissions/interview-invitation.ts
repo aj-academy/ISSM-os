@@ -1,4 +1,5 @@
 import { isSafeHttpsMeetingUrl } from "@/lib/admissions/meeting-url";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/datetime/display-format";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 
 const UNSENT_INVITATION_STATUSES = new Set(["PENDING", "PROCESSING", "FAILED"]);
@@ -16,22 +17,10 @@ export function formatInterviewSchedule(
 ): InterviewScheduleText | null {
   const zone = timeZone?.trim() ?? "";
   if (!iso || !zone || !isValidIanaTimeZone(zone)) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-IN", {
-    timeZone: zone,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? "";
-  const interviewDate = [part("day"), part("month"), part("year")].filter(Boolean).join(" ");
-  const interviewTime = `${part("hour")}:${part("minute")}`;
-  if (!interviewDate || part("hour") === "" || part("minute") === "") return null;
+  if (Number.isNaN(Date.parse(iso))) return null;
+  const interviewDate = formatDisplayDate(iso, { timeZone: zone, fallback: "" });
+  const interviewTime = formatDisplayTime(iso, { timeZone: zone, fallback: "" });
+  if (!interviewDate || !interviewTime) return null;
   return {
     interview_date: interviewDate,
     interview_time: interviewTime,

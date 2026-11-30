@@ -1072,8 +1072,8 @@ export function InterviewWorkspace({
               <Button type="button" variant="secondary" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={sessionPending}>
-                {sessionPending ? "Saving…" : "Create draft"}
+              <Button type="submit" size="compact" disabled={sessionPending} loading={sessionPending} loadingLabel="Saving…">
+                Create draft
               </Button>
             </PlacementModalFooter>
           </form>
@@ -1154,8 +1154,8 @@ export function InterviewWorkspace({
               <Button type="button" variant="secondary" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={sessionPending}>
-                {sessionPending ? "Saving…" : "Save draft"}
+              <Button type="submit" size="compact" disabled={sessionPending} loading={sessionPending} loadingLabel="Saving…">
+                Save draft
               </Button>
             </PlacementModalFooter>
           </form>

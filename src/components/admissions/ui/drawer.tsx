@@ -69,7 +69,7 @@ export function AdmissionsDrawer({
     <div className="fixed inset-0 z-[70] flex justify-end" role="presentation">
       <button
         type="button"
-        className="absolute inset-0 bg-[var(--issm-navy)]/35"
+        className="absolute inset-0 cursor-pointer bg-[var(--issm-navy)]/35"
         aria-label="Close panel"
         onClick={onClose}
       />
@@ -91,7 +91,7 @@ export function AdmissionsDrawer({
               <button
                 type="button"
                 onClick={onBack}
-                className="issm-adm-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--issm-line)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
+                className="issm-adm-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--issm-line)] text-[var(--issm-navy)] transition-colors hover:border-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)] hover:text-[var(--issm-brand)] active:border-[var(--issm-brand)] active:bg-[var(--issm-brand)] active:text-white"
                 aria-label={backLabel}
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden />
@@ -114,7 +114,7 @@ export function AdmissionsDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="issm-adm-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-[var(--issm-line)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
+            className="issm-adm-focus-ring inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--issm-line)] text-[var(--issm-navy)] transition-colors hover:border-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)] hover:text-[var(--issm-brand)] active:border-[var(--issm-brand)] active:bg-[var(--issm-brand)] active:text-white"
             aria-label={closeLabel}
           >
             <X className="h-4 w-4" aria-hidden />

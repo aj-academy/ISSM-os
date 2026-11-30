@@ -8,6 +8,7 @@
  * - cohort: outcomes for a fixed starting population (not used for mixed stocks)
  */
 
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { addCivilDays } from "@/lib/timetable/day-of-week";
 import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 
@@ -173,10 +174,9 @@ function labelForBucket(key: string, granularity: GrowthGranularity): string {
     });
   }
   if (granularity === "week") {
-    return `Week of ${key.slice(8)}/${key.slice(5, 7)}`;
+    return `Week of ${formatDisplayDate(key)}`;
   }
-  const [, m, d] = key.split("-");
-  return `${d}/${m}`;
+  return formatDisplayDate(key);
 }
 
 /**

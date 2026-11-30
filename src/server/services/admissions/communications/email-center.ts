@@ -1,5 +1,6 @@
 import "server-only";
 
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import {
   classifyEmailCenterType,
   civilDateInTimeZone,
@@ -568,11 +569,7 @@ export async function getEmailCenterReport(filters: EmailCenterFilters): Promise
     .map((row) => toJobView(row, timeZone))
     .filter((view) => matchesSearch(view, filters));
 
-  const generatedAtLabel = new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date());
+  const generatedAtLabel = formatDisplayDateTime(new Date(), { timeZone: "Asia/Kolkata" });
 
   if (filters.report === "type") {
     const counts = Object.fromEntries(EMAIL_CENTER_TYPE_KEYS.map((k) => [k, 0])) as Record<
