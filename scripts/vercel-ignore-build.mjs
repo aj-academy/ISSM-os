@@ -111,6 +111,13 @@ const studentManagementPreview =
 const notificationsV1Preview =
   vercelEnv === "preview" && ref === "feature/issm-notifications-v1";
 
+/**
+ * Temporary: Emergency Performance Release Candidate QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const emergencyPerformanceRcPreview =
+  vercelEnv === "preview" && ref === "release/emergency-performance-rc";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -127,7 +134,8 @@ process.exit(
     duplicateDetectionQaPreview ||
     leadDeskPerfPreview ||
     studentManagementPreview ||
-    notificationsV1Preview
+    notificationsV1Preview ||
+    emergencyPerformanceRcPreview
     ? 1
     : 0,
 );
