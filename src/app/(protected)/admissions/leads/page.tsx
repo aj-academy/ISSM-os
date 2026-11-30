@@ -135,7 +135,7 @@ async function AdmissionsLeadsWorkspaceLoader({
   };
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
-  let queueCounts: LeadQueueCounts = {
+  const queueCounts: LeadQueueCounts = {
     ALL: 0,
     MY: 0,
     UNASSIGNED: 0,
@@ -145,7 +145,6 @@ async function AdmissionsLeadsWorkspaceLoader({
     QUALIFIED: 0,
     CONVERTED: 0,
   };
-  let queueCountsUnavailable = false;
   let assignmentHistory: Awaited<ReturnType<typeof listRecentAssignmentHistory>> = [];
   let drillOpts: DrillOpts = null;
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
@@ -261,7 +260,6 @@ async function AdmissionsLeadsWorkspaceLoader({
       }
     } catch (error) {
       loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
-      queueCountsUnavailable = true;
       if (deskId) deskLoadFailed = true;
     }
   } else if (deskId) {

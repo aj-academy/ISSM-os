@@ -15,7 +15,7 @@ export { isServiceRoleConfigured };
  * 2. authorize the actor first
  * 3. use this only for provisioning, jobs, imports, audit writes, email worker, or webhooks
  */
-export function createServiceRoleClient() {
+export function createServiceRoleClient(options?: { requestTimeoutMs?: number }) {
   if (!isServiceRoleConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Privileged database access is not configured.");
   }
@@ -24,6 +24,12 @@ export function createServiceRoleClient() {
 
   const env = getServerEnv();
   const secret = env.SUPABASE_SECRET_KEY;
+  const timeoutMs =
+    typeof options?.requestTimeoutMs === "number" &&
+    Number.isFinite(options.requestTimeoutMs) &&
+    options.requestTimeoutMs > 0
+      ? options.requestTimeoutMs
+      : null;
 
   return createClient(env.NEXT_PUBLIC_SUPABASE_URL, secret, {
     auth: {
@@ -37,7 +43,23 @@ export function createServiceRoleClient() {
         if (!headers.get("Authorization")) {
           headers.set("Authorization", `Bearer ${secret}`);
         }
-        return fetch(input, { ...init, headers });
+        if (!timeoutMs) {
+          return fetch(input, { ...init, headers });
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+          controller.abort(new Error("AUTH_REQUEST_TIMEOUT"));
+        }, timeoutMs);
+        const signal =
+          init?.signal && typeof AbortSignal.any === "function"
+            ? AbortSignal.any([init.signal, controller.signal])
+            : controller.signal;
+        try {
+          return await fetch(input, { ...init, headers, signal });
+        } finally {
+          clearTimeout(timer);
+        }
       },
     },
   });

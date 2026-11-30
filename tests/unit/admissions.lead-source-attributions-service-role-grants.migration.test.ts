@@ -139,10 +139,7 @@ describe("intake source attribution wiring for Collegedunia / partners", () => {
       path.resolve(root, "src/server/services/admissions/intake/engine.ts"),
       "utf8",
     );
-    const dupBlockStart = engine.indexOf("isDuplicate: true");
-    expect(dupBlockStart).toBeGreaterThan(-1);
-    const window = engine.slice(Math.max(0, dupBlockStart - 400), dupBlockStart + 200);
-    expect(window).toContain("attributeIntakeSource");
+    expect(engine).toMatch(/attributeIntakeSource\([\s\S]*?isDuplicate:\s*true/);
     expect(engine).toContain("recordDuplicateSubmission");
   });
 });

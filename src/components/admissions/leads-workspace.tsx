@@ -159,13 +159,6 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
-}
-
 function LeadListActionIcon({
   title,
   disabled,
@@ -436,8 +429,9 @@ function AdmissionsLeadsWorkspaceView({
   );
   // Content fingerprint — ignores unstable array/object identities from RSC.
   const propsListSyncKey = `${propsFilterKey}|${page}|${pageSize}|${total}|${listTotalExactProp ? 1 : 0}|${leads.length}|${leads[0]?.id ?? ""}|${leads[leads.length - 1]?.id ?? ""}`;
-
-  useEffect(() => {
+  const [syncedPropsListKey, setSyncedPropsListKey] = useState(propsListSyncKey);
+  if (propsListSyncKey !== syncedPropsListKey) {
+    setSyncedPropsListKey(propsListSyncKey);
     setAppliedFilters(filters);
     setLivePage(page);
     setLivePageSize(pageSize);
@@ -445,6 +439,18 @@ function AdmissionsLeadsWorkspaceView({
     // with the provisional empty RSC payload.
     if (leads.length > 0 || !bootstrapClient) {
       setLiveLeads(leads);
+    }
+    if (listTotalExactProp) {
+      setLiveListTotal(total);
+      setLiveListTotalExact(true);
+    } else if (total > 0) {
+      setLiveListTotal((prev) => (prev > 0 ? prev : total));
+    }
+  }
+
+  // Page-window cache is a ref — update outside render (no setState).
+  useEffect(() => {
+    if (leads.length > 0 || !bootstrapClient) {
       pageCacheRef.current.clear();
       pageCacheRef.current.set(`${propsFilterKey}|${page}|${pageSize}`, {
         rows: leads,
@@ -464,25 +470,24 @@ function AdmissionsLeadsWorkspaceView({
         );
       }
     }
-    if (listTotalExactProp) {
-      setLiveListTotal(total);
-      setLiveListTotalExact(true);
-    } else {
-      setLiveListTotal((prev) => (prev > 0 ? prev : total));
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync on fingerprint only
   }, [propsListSyncKey]);
 
   // Streamed exact COUNT from deferred Suspense (does not block first page paint).
-  useEffect(() => {
-    if (!deferred?.listTotalReady || !deferred.listTotal) return;
+  const deferredListTotalKey =
+    deferred?.listTotalReady && deferred.listTotal
+      ? `${deferred.listTotal.total}|${deferred.listTotal.totalExact ? 1 : 0}`
+      : "";
+  const [syncedDeferredListTotalKey, setSyncedDeferredListTotalKey] = useState("");
+  if (
+    deferredListTotalKey &&
+    deferredListTotalKey !== syncedDeferredListTotalKey &&
+    deferred?.listTotal
+  ) {
+    setSyncedDeferredListTotalKey(deferredListTotalKey);
     setLiveListTotal(deferred.listTotal.total);
     setLiveListTotalExact(deferred.listTotal.totalExact);
-  }, [
-    deferred?.listTotalReady,
-    deferred?.listTotal?.total,
-    deferred?.listTotal?.totalExact,
-  ]);
+  }
 
   function navPush(href: string) {
     startNav(() => {
@@ -506,10 +511,6 @@ function AdmissionsLeadsWorkspaceView({
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
-  const bulkSelectableLeads = useMemo(
-    () => liveLeads.filter((lead) => lead.status !== "CONVERTED"),
-    [liveLeads],
-  );
   const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
   const hasActiveLeadFilters = Boolean(
     hasExtraLeadFilters ||
@@ -961,8 +962,8 @@ function AdmissionsLeadsWorkspaceView({
         })();
       }
     } else {
-      setIsListPending(true);
       void (async () => {
+        setIsListPending(true);
         try {
           const page1Input = buildDeskListInput(filters, startPage, startSize, {
             skipAttribution: true,
@@ -1057,11 +1058,21 @@ function AdmissionsLeadsWorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
   }, []);
 
-  useEffect(() => {
+  const [syncedDeskProps, setSyncedDeskProps] = useState({
+    deskId: deskId || "",
+    deskData,
+    deskLoadFailed,
+  });
+  if (
+    (deskId || "") !== syncedDeskProps.deskId ||
+    deskData !== syncedDeskProps.deskData ||
+    deskLoadFailed !== syncedDeskProps.deskLoadFailed
+  ) {
+    setSyncedDeskProps({ deskId: deskId || "", deskData, deskLoadFailed });
     setLiveDeskId(deskId || "");
     setLiveDeskData(deskData);
     setLiveDeskFailed(deskLoadFailed);
-  }, [deskId, deskData, deskLoadFailed]);
+  }
 
   function syncDeskQuery(nextDeskId: string) {
     if (typeof window === "undefined") return;
@@ -1217,8 +1228,6 @@ function AdmissionsLeadsWorkspaceView({
     }
     return entries;
   }, [canManageLeadOps]);
-
-  const totalPages = Math.max(1, Math.ceil(deskListTotal / livePageSize));
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];

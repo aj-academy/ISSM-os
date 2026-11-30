@@ -842,12 +842,24 @@ export async function processAdmissionApplicationIntake(
   if (prior) return prior;
 
   const service = createServiceRoleClient();
-  const { data: offering } = await service
+  const { data: offering, error: offeringError } = await service
     .from("admission_program_offerings")
     .select("id, status, institution_id")
     .eq("id", input.admissionProgramOfferingId)
     .eq("institution_id", input.institutionId)
     .maybeSingle();
+  if (offeringError) {
+    const detail = offeringError.message ?? "";
+    const permissionDenied =
+      offeringError.code === "42501" || /permission denied/i.test(detail);
+    if (permissionDenied) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Programme offering lookup is unavailable. Contact an administrator.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR");
+  }
   if (!offering || offering.status !== "OPEN") {
     return {
       outcome: "INVALID",

@@ -32,12 +32,13 @@ const rows: Row[] = Array.from({ length: 55 }, (_, index) => ({
 const getRowKey = (row: Row) => row.id;
 
 describe("IssmDataTable helpers", () => {
-  it("registers Admissions-aligned page sizes (10/20/25/50/100, default 25)", () => {
+  it("registers Admissions-aligned page sizes (10/20/25/50/100/200, default 25)", () => {
     const config = initializeIssmDataTable("users-access-table");
     expect(config.tableId).toBe("users-access-table");
     expect(config.pageSize).toBe(DEFAULT_PAGE_SIZE);
-    expect([...ISSM_DATA_TABLE_PAGE_SIZES]).toEqual([10, 20, 25, 50, 100]);
+    expect([...ISSM_DATA_TABLE_PAGE_SIZES]).toEqual([10, 20, 25, 50, 100, 200]);
     expect(config.pageSizeOptions).toEqual(ISSM_DATA_TABLE_PAGE_SIZES);
+    expect(MAX_PAGE_SIZE).toBe(200);
     expect(Math.max(...ISSM_DATA_TABLE_PAGE_SIZES)).toBeLessThanOrEqual(MAX_PAGE_SIZE);
   });
 

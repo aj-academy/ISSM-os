@@ -353,15 +353,17 @@ describe("admissions UI foundation — command center", () => {
 describe("admissions UI foundation — lists and detail", () => {
   it("renders lead table with schema-backed columns and filters", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
-    expect(workspace).toContain("AdmissionsDataTable");
-    expect(workspace).toContain("AdmissionsStatusBadge");
-    expect(workspace).toContain("Lead");
-    expect(workspace).toContain("Owner");
-    expect(workspace).toContain("Next Follow-up");
-    expect(workspace).toContain("Programme");
-    expect(workspace).toContain("Source");
-    expect(workspace).not.toMatch(/\bPriority\b/);
-    expect(workspace).not.toMatch(/Last Contact/);
+    const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
+    expect(workspace).toContain("LeadDeskDataTable");
+    expect(deskTable).toContain("IssmDataTable");
+    expect(deskTable).toContain("AdmissionsStatusBadge");
+    expect(deskTable).toContain('label: "Lead"');
+    expect(deskTable).toContain('label: "Assigned"');
+    expect(deskTable).toContain('label: "Next Follow-up"');
+    expect(deskTable).toContain('label: "Programme"');
+    expect(deskTable).toContain('label: "Source / Vendor"');
+    expect(deskTable).not.toMatch(/\bPriority\b/);
+    expect(deskTable).not.toMatch(/Last Contact/);
   });
 
   it("polishes lead detail with a real merged timeline (no CRM phase placeholder)", () => {

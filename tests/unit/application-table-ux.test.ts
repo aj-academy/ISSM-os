@@ -65,6 +65,12 @@ describe("application table UX standard", () => {
   it("converted admissions desks use DataTablePagination with arrow labels", () => {
     for (const file of ADMISSIONS_CONVERTED) {
       const src = read(file);
+      if (file.endsWith("leads-workspace.tsx")) {
+        // Lead Desk uses IssmDataTable via LeadDeskDataTable (page-local sort).
+        expect(src, file).toContain("LeadDeskDataTable");
+        expect(src, file).toContain("pageLocalSort");
+        continue;
+      }
       expect(src, file).toContain("DataTablePagination");
       expect(src, file).not.toMatch(/>\s*Previous\s*</);
       expect(src, file).not.toMatch(/>\s*Next\s*</);

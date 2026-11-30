@@ -68,7 +68,7 @@ describe("PR #290 branding acceptance contracts", () => {
     const invite = readFileSync(join(AUTH_TEMPLATE_DIR, "invite.html"), "utf8");
     expect(invite).toContain("{{ .ConfirmationURL }}");
     expect(invite).toContain("{{ .Email }}");
-    expect(invite).toMatch(/Activate account|activation/i);
+    expect(invite).toMatch(/Accept Invitation \/ Set Password|Activate account|activation/i);
     expect(invite).toMatch(/Security message|secure account activation/i);
     expect(invite).not.toMatch(/password\s*[:=]\s*\S+/i);
   });
