@@ -27,4 +27,14 @@ describe("Production Auth email templates", () => {
     expect(shared).toContain("REPLACE_WITH_PUBLIC_APP_ORIGIN");
     expect(shared).toContain("{{ .ConfirmationURL }}");
   });
+
+  it("ships QA-only TokenHash recovery for localhost callback (not Production)", () => {
+    const qaRecovery = readFileSync(join(ROOT, "qa/recovery.html"), "utf8");
+    expect(qaRecovery).toContain("{{ .TokenHash }}");
+    expect(qaRecovery).toContain("type=recovery");
+    expect(qaRecovery).toContain("http://localhost:3099/auth/callback?token_hash=");
+    expect(qaRecovery).toContain("%2Freset-password%3Fmodule%3DACADEMICS");
+    expect(qaRecovery).not.toContain("{{ .ConfirmationURL }}");
+    expect(qaRecovery).not.toMatch(/https?:\/\/one\.issm\.in/i);
+  });
 });

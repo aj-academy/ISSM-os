@@ -71,3 +71,18 @@ Do **not** copy QA localhost:3099 TokenHash-only template branches into Producti
 Production templates must use `{{ .ConfirmationURL }}` (preserves PKCE + approved HTTPS
 redirects from `inviteUserByEmail` / `redirectTo`). Apply Production Auth templates only
 after an application deployment that accepts both PKCE `code` and `token_hash` callbacks.
+
+## QA localhost recovery (`qa/recovery.html`)
+
+On QA project `wfjfqrhrvfxhtehipnwv`, Auth `site_url` may point at a Vercel preview.
+`{{ .ConfirmationURL }}` then verifies on that host and can redirect to
+`http://localhost:3099/auth/callback?...` with an **implicit** `#access_token=…`
+fragment. The server `/auth/callback` route cannot read URL fragments and only
+accepts `?code=` (PKCE) or `?token_hash=&type=recovery`, so recovery fail-closes to
+`/forgot-password?error=recovery_link_invalid`.
+
+For local QA only, apply `qa/recovery.html`, which builds:
+
+`http://localhost:3099/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=%2Freset-password%3Fmodule%3DACADEMICS`
+
+Never apply `qa/recovery.html` to Production.
