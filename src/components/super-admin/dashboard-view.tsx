@@ -10,13 +10,12 @@ import { moduleAccessLabel } from "@/lib/super-admin/role-labels";
 import type { GlobalSuperAdminDashboardDto } from "@/server/services/global-admin/dashboard";
 import type { PlatformDataOverviewDto } from "@/server/services/global-admin/platform-data";
 import type { PlatformStorageOverviewDto } from "@/server/services/global-admin/platform-storage";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 function formatWhen(iso: string) {
   try {
-    return new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(iso));
+    return formatDisplayDateTime(iso);
   } catch {
     return iso;
   }

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { MoodPrivacyNotice } from "@/components/wellbeing/mood-privacy-notice";
 import { staffMoodOptionFor, type StaffMoodScore } from "@/lib/wellbeing/mood-checkin";
 import type { StaffMoodHistoryItem } from "@/server/services/wellbeing/mood-checkin";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
+
 
 export function MoodCheckinHistory({
   items,
@@ -52,7 +54,7 @@ export function MoodCheckinHistory({
                   ) : null}
                 </div>
                 <p className="text-xs text-[var(--issm-muted)]">
-                  {new Date(item.createdAt).toLocaleString("en-IN", { timeZone })}
+                  {formatDisplayDate(item.createdAt, { timeZone: timeZone })}
                 </p>
               </li>
             );

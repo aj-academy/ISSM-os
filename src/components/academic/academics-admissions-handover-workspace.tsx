@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Eye,
-  Loader2,
   Play,
 } from "lucide-react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
@@ -195,10 +194,10 @@ export function AcademicsAdmissionsHandoverWorkspace({
         <Button
           type="button"
           className="cursor-pointer"
-          disabled={pending}
+          loading={pending}
+          loadingLabel="Fetch Confirmed Students"
           onClick={() => startTransition(() => router.refresh())}
         >
-          {pending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
           Fetch Confirmed Students
         </Button>
       </div>
@@ -239,10 +238,10 @@ export function AcademicsAdmissionsHandoverWorkspace({
             type="button"
             variant="outline"
             className="cursor-pointer"
-            disabled={pending}
+            loading={pending}
+            loadingLabel="Retry"
             onClick={() => startTransition(() => router.refresh())}
           >
-            {pending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
             Retry
           </Button>
         </div>
@@ -452,8 +451,8 @@ export function AcademicsAdmissionsHandoverWorkspace({
                               });
                               })();
                             }}
-                          >
-                            {editUniversityPending ? "Saving…" : "Save university correction"}
+                           loading={editUniversityPending} loadingLabel="Saving…">
+                            Save university correction
                           </Button>
                         </div>
                       </div>
@@ -648,10 +647,10 @@ export function AcademicsAdmissionsHandoverWorkspace({
                         <Button
                           type="button"
                           className="cursor-pointer"
-                          disabled={pending}
+                          loading={pending}
+                          loadingLabel="Confirm Enrol & Activate"
                           onClick={activate}
                         >
-                          {pending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
                           Confirm Enrol & Activate
                         </Button>
                         <Button

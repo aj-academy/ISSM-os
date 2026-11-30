@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 export function AdmissionsEmptyState({
@@ -101,17 +102,5 @@ export function AdmissionsLoadingState({
   label?: string;
   className?: string;
 }) {
-  return (
-    <div
-      className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6 text-center",
-        className,
-      )}
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <p className="m-0 text-[length:var(--issm-adm-body)] text-[var(--issm-muted)]">{label}</p>
-    </div>
-  );
+  return <IssmLoader variant="section" label={label} className={className} />;
 }

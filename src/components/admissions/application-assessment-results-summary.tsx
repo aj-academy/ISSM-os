@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdmissionsSectionCard, AdmissionsStatusBadge } from "@/components/admissions/ui";
 import type { AdmissionsStatusTone } from "@/components/admissions/ui";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import {
   ASSESSMENT_RESULT_OUTCOME_LABELS,
   type AssessmentMarkDisplay,
@@ -27,7 +28,7 @@ function formatWhen(value: string | null) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return formatDisplayDateTime(date);
 }
 
 function MarksLine({

@@ -50,8 +50,8 @@ export function ArchiveDummyProgrammesButton() {
               });
             })();
           }}
-        >
-          {pending ? "Cleaning..." : "Archive development programmes"}
+         loading={pending} loadingLabel="Cleaning...">
+          Archive development programmes
         </Button>
         {message ? <p className="text-[12px] text-[var(--issm-ink)]">{message}</p> : null}
       </div>

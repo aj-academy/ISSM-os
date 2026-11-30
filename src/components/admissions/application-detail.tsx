@@ -661,8 +661,8 @@ export function AdmissionsApplicationDetail({
                       </p>
                     ) : null}
                     <div className="flex gap-2">
-                      <Button type="submit" disabled={updatePending}>
-                        {updatePending ? "Saving…" : "Save draft"}
+                      <Button type="submit" disabled={updatePending} loading={updatePending} loadingLabel="Saving…">
+                        Save draft
                       </Button>
                       <Button type="button" variant="outline" onClick={() => setEditing(false)}>
                         Cancel edit
@@ -682,8 +682,8 @@ export function AdmissionsApplicationDetail({
                     {submitResult.message}
                   </p>
                 ) : null}
-                <Button type="submit" disabled={submitPending}>
-                  {submitPending ? "Submitting…" : "Submit application"}
+                <Button type="submit" disabled={submitPending} loading={submitPending} loadingLabel="Submitting…">
+                  Submit application
                 </Button>
               </form>
             ) : null}
@@ -697,8 +697,8 @@ export function AdmissionsApplicationDetail({
                     {cancelResult.message}
                   </p>
                 ) : null}
-                <Button type="submit" variant="outline" disabled={cancelPending}>
-                  {cancelPending ? "Cancelling…" : "Cancel application"}
+                <Button type="submit" variant="outline" disabled={cancelPending} loading={cancelPending} loadingLabel="Cancelling…">
+                  Cancel application
                 </Button>
               </form>
             ) : null}
@@ -755,8 +755,8 @@ export function AdmissionsApplicationDetail({
                   type="submit"
                   variant="outline"
                   disabled={univPending || offeringUniversities.length === 0}
-                >
-                  {univPending ? "Updating…" : "Update awarding university"}
+                 loading={univPending} loadingLabel="Updating…">
+                  Update awarding university
                 </Button>
               </form>
             ) : null}

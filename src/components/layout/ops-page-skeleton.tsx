@@ -1,12 +1,17 @@
 import type { ReactNode } from "react";
+import { IssmSpinner } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 function Block({ className }: { className?: string }) {
+  return <div className={cn("issm-adm-skeleton", className)} aria-hidden />;
+}
+
+function LoadingTitle({ title }: { title: string }) {
   return (
-    <div
-      className={cn("animate-pulse rounded bg-zinc-200/90", className)}
-      aria-hidden
-    />
+    <div className="flex items-center gap-2">
+      <IssmSpinner />
+      <h1 className="m-0 text-xl font-semibold text-[var(--issm-ink)]">{title}</h1>
+    </div>
   );
 }
 
@@ -29,8 +34,8 @@ export function OpsListPageSkeleton({
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-2">
-          <h1 className="m-0 text-xl font-semibold text-[var(--issm-ink)]">{title}</h1>
-          <Block className="h-3 w-48 bg-zinc-100" />
+          <LoadingTitle title={title} />
+          <Block className="h-3 w-48" />
         </div>
         <div className="flex gap-2">
           <Block className="h-9 w-24" />
@@ -55,8 +60,8 @@ export function OpsListPageSkeleton({
               className="flex items-center gap-4 border-t border-zinc-100 px-3 py-3 first:border-t-0"
             >
               <Block className="h-3 w-28" />
-              <Block className="h-3 w-40 bg-zinc-100" />
-              <Block className="h-3 w-20 bg-zinc-100" />
+              <Block className="issm-adm-skeleton-soft h-3 w-40" />
+              <Block className="issm-adm-skeleton-soft h-3 w-20" />
               <Block className="ml-auto h-3 w-12" />
             </li>
           ))}
@@ -83,9 +88,9 @@ export function OpsDashboardSkeleton({
       aria-busy="true"
       aria-label={title}
     >
-      <div className="space-y-2">
-        <h1 className="m-0 text-xl font-semibold text-[var(--issm-ink)]">{title}</h1>
-        <Block className="h-3 w-56 bg-zinc-100" />
+        <div className="space-y-2">
+        <LoadingTitle title={title} />
+        <Block className="h-3 w-56" />
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: cards }).map((_, index) => (
@@ -93,12 +98,12 @@ export function OpsDashboardSkeleton({
             key={index}
             className="rounded-lg border border-zinc-200 bg-white p-3"
           >
-            <Block className="h-2.5 w-20 bg-zinc-100" />
+            <Block className="issm-adm-skeleton-soft h-2.5 w-20" />
             <Block className="mt-3 h-7 w-14" />
           </div>
         ))}
       </div>
-      <div className="h-48 animate-pulse rounded-lg border border-zinc-200 bg-zinc-50" />
+      <div className="issm-adm-skeleton h-48 rounded-lg border border-[var(--issm-line)]" />
       <span className="sr-only">{title}</span>
     </div>
   );
@@ -118,16 +123,16 @@ export function OpsReportSkeleton({
       aria-busy="true"
       aria-label={title}
     >
-      <div className="space-y-2">
-        <h1 className="m-0 text-xl font-semibold text-[var(--issm-ink)]">{title}</h1>
-        <Block className="h-3 w-64 bg-zinc-100" />
+        <div className="space-y-2">
+        <LoadingTitle title={title} />
+        <Block className="h-3 w-64" />
       </div>
       <div className="flex flex-wrap gap-2">
         <Block className="h-9 w-40" />
         <Block className="h-9 w-40" />
         <Block className="h-9 w-28" />
       </div>
-      <div className="h-64 animate-pulse rounded-lg border border-zinc-200 bg-zinc-50" />
+      <div className="issm-adm-skeleton h-64 rounded-lg border border-[var(--issm-line)]" />
       <span className="sr-only">{title}</span>
     </div>
   );

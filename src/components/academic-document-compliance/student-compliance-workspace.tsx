@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
@@ -198,7 +199,7 @@ export function StudentComplianceWorkspace(data: StudentCompliancePageData) {
                         {ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS[item.checklistStatus]}
                       </td>
                       <td className="px-3 py-2">
-                        {item.dueAt ? new Date(item.dueAt).toLocaleDateString() : "—"}
+                        {item.dueAt ? formatDisplayDate(item.dueAt) : "—"}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <AcademicIconActions>

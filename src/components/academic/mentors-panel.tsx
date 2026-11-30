@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -17,7 +18,7 @@ function formatWhen(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return formatDisplayDateTime(date);
 }
 
 export function MentorsPanel({
@@ -153,8 +154,8 @@ function MentorChangeDialog({
           <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" size="compact" form="mentor-form" disabled={pending || faculty.length === 0}>
-            {pending ? "Saving..." : "Save mentor"}
+          <Button type="submit" size="compact" form="mentor-form" disabled={pending || faculty.length === 0} loading={pending} loadingLabel="Saving...">
+            Save mentor
           </Button>
         </>
       }

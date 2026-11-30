@@ -100,8 +100,8 @@ export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candida
                   (mode === "existing" ? !userId : !fullName.trim() || !email.trim())
                 }
                 onClick={submit}
-              >
-                {pending ? "Saving..." : "Create"}
+               loading={pending} loadingLabel="Saving...">
+                Create
               </Button>
             </>
           }

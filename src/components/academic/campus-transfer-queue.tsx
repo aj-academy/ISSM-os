@@ -9,16 +9,13 @@ import {
   type CampusTransferSetupLoadResult,
 } from "@/components/academic/campus-transfer-setup-modal";
 import { Button } from "@/components/ui/button";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import type { ReadyCampusTransferRow } from "@/server/services/campuses/transfer";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 function formatCampusDate(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
   if (!match) return value.trim() || "—";
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return value;
-  return `${Number(match[3])} ${month} ${match[1]}`;
+  return formatDisplayDate(match[1], { fallback: value });
 }
 
 function display(value: string) {

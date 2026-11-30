@@ -341,8 +341,8 @@ export function AdmissionsApplicationFormEditor({
                   onClick={() => {
                     void runConfirmedSave(saveAll);
                   }}
-                >
-                  {savePending ? "Saving…" : "Save Draft"}
+                 loading={savePending} loadingLabel="Saving…">
+                  Save Draft
                 </Button>
                 {form.status === "PUBLISHED" ? (
                   <form data-issm-confirm="save"
@@ -593,8 +593,8 @@ export function AdmissionsApplicationFormEditor({
               <form data-issm-confirm="save" action={saveQuestionsAction}>
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="formId" value={form.id} />
-                <Button type="submit" size="sm" disabled={savePending || !questionsDirty}>
-                  {savePending ? "Saving…" : "Save questions"}
+                <Button type="submit" size="sm" disabled={savePending || !questionsDirty} loading={savePending} loadingLabel="Saving…">
+                  Save questions
                 </Button>
               </form>
             ) : null

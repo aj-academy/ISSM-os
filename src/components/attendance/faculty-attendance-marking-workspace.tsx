@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
@@ -229,7 +230,7 @@ export function FacultyAttendanceMarkingWorkspace({
         </span>
         {submittedAt ? (
           <span className="text-[var(--issm-muted)]">
-            Submitted {new Date(submittedAt).toLocaleString()}
+            Submitted {formatDisplayDateTime(submittedAt)}
           </span>
         ) : null}
         <span className="text-[var(--issm-muted)]">
@@ -254,8 +255,8 @@ export function FacultyAttendanceMarkingWorkspace({
             Clear All
           </Button>
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button type="button" size="row" variant="outline" disabled={pending} onClick={onSaveDraft}>
-              {pending ? "Saving…" : "Save Draft"}
+            <Button type="button" size="row" variant="outline" disabled={pending} onClick={onSaveDraft} loading={pending} loadingLabel="Saving…">
+              Save Draft
             </Button>
             <Button type="button" size="row" disabled={pending} onClick={onSubmitClick}>
               Submit Attendance
@@ -429,8 +430,8 @@ export function FacultyAttendanceMarkingWorkspace({
                             variant="outline"
                             disabled={hasPending}
                             onClick={() => setCorrectionTarget(row)}
-                          >
-                            {hasPending ? "Pending" : "Request Correction"}
+                           loading={hasPending} loadingLabel="Pending">
+                            Request Correction
                           </Button>
                         ) : (
                           "—"
@@ -464,8 +465,8 @@ export function FacultyAttendanceMarkingWorkspace({
               >
                 Cancel
               </Button>
-              <Button type="button" size="compact" disabled={pending} onClick={onConfirmSubmit}>
-                {pending ? "Submitting…" : "Submit Attendance"}
+              <Button type="button" size="compact" disabled={pending} onClick={onConfirmSubmit} loading={pending} loadingLabel="Submitting…">
+                Submit Attendance
               </Button>
             </div>
           }

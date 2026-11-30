@@ -14,8 +14,8 @@ function read(file: string) {
 describe("admissions hydration datetime", () => {
   it("formats the same UTC text on every host timezone", () => {
     const iso = "2026-10-24T00:30:00.000Z";
-    expect(formatAdmissionDateTime(iso)).toBe("24 Oct 2026, 00:30");
-    expect(formatAdmissionDate(iso)).toBe("24 Oct 2026");
+    expect(formatAdmissionDateTime(iso)).toBe("24/10/26, 00:30");
+    expect(formatAdmissionDate(iso)).toBe("24/10/26");
     expect(formatAdmissionClock(iso)).toBe("00:30");
     expect(formatAdmissionDateTime(null)).toBe("—");
     expect(formatAdmissionClock("")).toBeNull();
@@ -23,18 +23,18 @@ describe("admissions hydration datetime", () => {
 
   it("formats the institution zone and ignores an invalid zone", () => {
     const iso = "2026-10-23T18:30:00.000Z";
-    expect(formatAdmissionDateTime(iso, "Asia/Kolkata")).toBe("24 Oct 2026, 00:00");
-    expect(formatAdmissionDate(iso, "Asia/Kolkata")).toBe("24 Oct 2026");
+    expect(formatAdmissionDateTime(iso, "Asia/Kolkata")).toBe("24/10/26, 00:00");
+    expect(formatAdmissionDate(iso, "Asia/Kolkata")).toBe("24/10/26");
     expect(formatAdmissionClock(iso, "Asia/Kolkata")).toBe("00:00");
-    expect(formatAdmissionDateTime(iso, "America/Los_Angeles")).toBe("23 Oct 2026, 11:30");
-    expect(formatAdmissionDateTime(iso, "Europe/Paris")).toBe("23 Oct 2026, 20:30");
-    expect(formatAdmissionDateTime(iso, "Pacific/Auckland")).toBe("24 Oct 2026, 07:30");
-    expect(formatAdmissionDateTime(iso, "Not/AZone")).toBe("23 Oct 2026, 18:30");
-    expect(formatAdmissionDateTime(iso, "  ")).toBe("23 Oct 2026, 18:30");
+    expect(formatAdmissionDateTime(iso, "America/Los_Angeles")).toBe("23/10/26, 11:30");
+    expect(formatAdmissionDateTime(iso, "Europe/Paris")).toBe("23/10/26, 20:30");
+    expect(formatAdmissionDateTime(iso, "Pacific/Auckland")).toBe("24/10/26, 07:30");
+    expect(formatAdmissionDateTime(iso, "Not/AZone")).toBe("23/10/26, 18:30");
+    expect(formatAdmissionDateTime(iso, "  ")).toBe("23/10/26, 18:30");
   });
 
   it("normalizes midnight hour 24 to 00 so server and client text match", () => {
-    expect(formatAdmissionDateTime("2026-10-24T00:00:00.000Z")).toBe("24 Oct 2026, 00:00");
+    expect(formatAdmissionDateTime("2026-10-24T00:00:00.000Z")).toBe("24/10/26, 00:00");
   });
 
   it("refuses assessment creation that skips the code allocator", () => {

@@ -150,8 +150,8 @@ describe("student management helpers", () => {
     expect(formatByteSize(2048)).toBe("2 KB");
     expect(formatByteSize(2 * 1024 * 1024)).toBe("2 MB");
     expect(formatAcademicActivityAction("STUDENT_PROGRESSED")).toBe("Academic placement progressed");
-    expect(formatStudentDate("2026-10-23T09:22:00Z")).toContain("2026");
-    expect(formatStudentDateTime("2026-10-23T09:22:00Z")).toContain("2026");
+    expect(formatStudentDate("2026-10-23T09:22:00Z")).toBe("23/10/26");
+    expect(formatStudentDateTime("2026-10-23T09:22:00Z")).toBe("23/10/26, 14:52");
     expect(
       activeDocumentsCount([
         { status: "ACTIVE" } as never,

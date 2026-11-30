@@ -1106,8 +1106,8 @@ export function AdmissionsLeadsWorkspace({
                 disabled={bulkDeletePending}
                 onClick={handleBulkDelete}
                 aria-label="Archive selected leads"
-              >
-                {bulkDeletePending ? "Archiving…" : "Archive"}
+               loading={bulkDeletePending} loadingLabel="Archiving…">
+                Archive
               </Button>
             ) : null}
             <Button

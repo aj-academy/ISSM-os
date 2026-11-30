@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -270,7 +271,7 @@ export function LeadRowMoreMenu({
                     disabled={pending}
                     onClick={handleArchive}
                   >
-                    {pending ? "Archiving…" : "Archive"}
+                    <IssmPendingLabel pending={pending} label="Archiving…">Archive</IssmPendingLabel>
                   </button>
                 </div>
               </div>

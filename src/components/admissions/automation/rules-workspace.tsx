@@ -128,8 +128,8 @@ export function AutomationRulesWorkspace({
               Enable immediately (rules are created disabled by default)
             </label>
             <div className="flex items-end">
-              <Button type="submit" disabled={createPending || templates.length === 0}>
-                {createPending ? "Saving…" : "Create rule"}
+              <Button type="submit" disabled={createPending || templates.length === 0} loading={createPending} loadingLabel="Saving…">
+                Create rule
               </Button>
             </div>
           </form>

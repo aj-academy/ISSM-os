@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -124,10 +125,7 @@ function compensationSummary(offer: PlacementOffer) {
 function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(value));
+    return formatDisplayDateTime(value);
   } catch {
     return value;
   }
@@ -834,8 +832,8 @@ export function OffersWorkspace({
                 type="submit"
                 size="compact"
                 disabled={createPending || eligibleSources.length === 0}
-              >
-                {createPending ? "Creating…" : "Create draft"}
+               loading={createPending} loadingLabel="Creating…">
+                Create draft
               </Button>
             </PlacementModalFooter>
           </form>
@@ -857,8 +855,8 @@ export function OffersWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={editPending}>
-                {editPending ? "Saving…" : "Save draft"}
+              <Button type="submit" size="compact" disabled={editPending} loading={editPending} loadingLabel="Saving…">
+                Save draft
               </Button>
             </PlacementModalFooter>
           </form>
@@ -905,8 +903,8 @@ export function OffersWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={transitionPending}>
-                {transitionPending ? "Publishing…" : "Publish offer"}
+              <Button type="submit" size="compact" disabled={transitionPending} loading={transitionPending} loadingLabel="Publishing…">
+                Publish offer
               </Button>
             </PlacementModalFooter>
           </form>
@@ -932,8 +930,8 @@ export function OffersWorkspace({
               <Button type="button" variant="outline" size="compact" onClick={() => setModal(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="compact" disabled={correctPending}>
-                {correctPending ? "Saving…" : "Save correction"}
+              <Button type="submit" size="compact" disabled={correctPending} loading={correctPending} loadingLabel="Saving…">
+                Save correction
               </Button>
             </PlacementModalFooter>
           </form>
@@ -968,8 +966,8 @@ export function OffersWorkspace({
                 size="compact"
                 disabled={transitionPending}
                 className={PLACEMENT_MODAL_DESTRUCTIVE_BUTTON}
-              >
-                {transitionPending ? "Withdrawing…" : "Withdraw offer"}
+               loading={transitionPending} loadingLabel="Withdrawing…">
+                Withdraw offer
               </Button>
             </PlacementModalFooter>
           </form>

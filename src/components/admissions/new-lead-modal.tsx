@@ -124,8 +124,8 @@ export function NewLeadModal({
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={createPending}>
               Cancel
             </Button>
-            <Button type="submit" form="new-lead-form" size="sm" disabled={createPending}>
-              {createPending ? "Saving…" : "Create Lead"}
+            <Button type="submit" form="new-lead-form" size="sm" disabled={createPending} loading={createPending} loadingLabel="Saving…">
+              Create Lead
             </Button>
           </>
         }

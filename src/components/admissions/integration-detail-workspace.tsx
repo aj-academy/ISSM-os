@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
@@ -111,13 +112,7 @@ function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function isSameLocalDay(iso: string, now = new Date()) {
@@ -276,8 +271,8 @@ function AddPortalConnectionForm({
           className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm text-[var(--issm-ink)]"
         />
       </label>
-      <Button type="submit" size="sm" disabled={pending}>
-        {pending ? "Adding…" : "Add connection"}
+      <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Adding…">
+        Add connection
       </Button>
       {result ? (
         <span className={`text-xs ${result.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -342,8 +337,8 @@ function ShikshaTestLeadForm({
             className="rounded border border-[var(--issm-border)] px-2 py-1 font-mono text-xs text-[var(--issm-ink)]"
           />
         </label>
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? "Processing…" : "Process Test Lead"}
+        <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Processing…">
+          Process Test Lead
         </Button>
         {result ? (
           <p className={`m-0 text-xs ${result.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -463,8 +458,8 @@ function ProgrammeMappingEditor({
                     />
                   </label>
                 )}
-                <Button type="submit" size="sm" disabled={pending}>
-                  {pending ? "Saving…" : "Save mapping"}
+                <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Saving…">
+                  Save mapping
                 </Button>
               </form>
             ) : null}
@@ -678,8 +673,8 @@ function AcknowledgementsPanel({
                 className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm text-[var(--issm-ink)]"
               />
             </label>
-            <Button type="submit" size="sm" disabled={pending}>
-              {pending ? "Retrying…" : "Retry acknowledgement"}
+            <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Retrying…">
+              Retry acknowledgement
             </Button>
             {result ? (
               <span

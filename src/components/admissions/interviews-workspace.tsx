@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/datetime/display-format";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,21 +25,14 @@ function formatDate(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return formatDisplayDate(date);
 }
 
 function formatTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayTime(date);
 }
 
 function interviewerLabel(interview: AdmissionInterview) {

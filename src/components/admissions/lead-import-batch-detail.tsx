@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
@@ -41,13 +42,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function shortId(id: string | null) {
@@ -480,8 +475,8 @@ export function AdmissionsLeadImportBatchDetail({
             {canManageLeadOps && batch.status === "IMPORTING" ? (
               <form data-issm-confirm="save" action={continueAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={continuePending}>
-                  {continuePending ? "Importing…" : "Continue import"}
+                <Button type="submit" disabled={continuePending} loading={continuePending} loadingLabel="Importing…">
+                  Continue import
                 </Button>
               </form>
             ) : null}
@@ -490,8 +485,8 @@ export function AdmissionsLeadImportBatchDetail({
             batch.failure_message === "STALE_IMPORTING" ? (
               <form data-issm-confirm="save" action={resumeAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={resumePending}>
-                  {resumePending ? "Resuming…" : "Resume stale import"}
+                <Button type="submit" disabled={resumePending} loading={resumePending} loadingLabel="Resuming…">
+                  Resume stale import
                 </Button>
               </form>
             ) : null}

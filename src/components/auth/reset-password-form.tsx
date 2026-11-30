@@ -63,8 +63,8 @@ export function ResetPasswordForm() {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Updating..." : "Update password"}
+      <Button type="submit" className="w-full" disabled={pending} loading={pending} loadingLabel="Updating...">
+        Update password
       </Button>
       <p className="text-center text-sm text-muted-foreground">
         <Link href={forgotHref} className="underline-offset-4 hover:underline">

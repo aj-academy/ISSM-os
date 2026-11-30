@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
@@ -92,13 +93,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function SecretField({
@@ -231,8 +226,8 @@ export function FieldMappingEditor({
         >
           Add row
         </Button>
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? "Saving…" : "Save mappings"}
+        <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Saving…">
+          Save mappings
         </Button>
         {result ? (
           <span className={`text-xs ${result.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -424,8 +419,8 @@ export function IntegrationConnectionPanel({
                 placeholder="Page access token"
                 configured={secretsConfigured}
               />
-              <Button type="submit" size="sm" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save"}
+              <Button type="submit" size="sm" disabled={secretPending} loading={secretPending} loadingLabel="Saving…">
+                Save
               </Button>
               {secretResult ? (
                 <span className={`text-xs ${secretResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -443,8 +438,8 @@ export function IntegrationConnectionPanel({
                 placeholder="Lead form key"
                 configured={secretsConfigured}
               />
-              <Button type="submit" size="sm" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save lead form key"}
+              <Button type="submit" size="sm" disabled={secretPending} loading={secretPending} loadingLabel="Saving…">
+                Save lead form key
               </Button>
               {secretResult ? (
                 <span className={`text-xs ${secretResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -467,8 +462,8 @@ export function IntegrationConnectionPanel({
                 placeholder="Webhook key"
                 configured={secretsConfigured}
               />
-              <Button type="submit" size="sm" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save"}
+              <Button type="submit" size="sm" disabled={secretPending} loading={secretPending} loadingLabel="Saving…">
+                Save
               </Button>
               {secretResult ? (
                 <span
@@ -559,8 +554,8 @@ export function IntegrationConnectionPanel({
                   />
                 </label>
                 <div>
-                  <Button type="submit" size="sm" disabled={secretPending}>
-                    {secretPending ? "Saving…" : "Save service account"}
+                  <Button type="submit" size="sm" disabled={secretPending} loading={secretPending} loadingLabel="Saving…">
+                    Save service account
                   </Button>
                 </div>
               </form>
@@ -580,8 +575,8 @@ export function IntegrationConnectionPanel({
               {showTest ? (
               <form data-issm-confirm="save" action={syncAction}>
                 <input type="hidden" name="integrationId" value={integration.id} />
-                <Button type="submit" size="sm" disabled={syncPending}>
-                  {syncPending ? "Syncing…" : "Sync now"}
+                <Button type="submit" size="sm" disabled={syncPending} loading={syncPending} loadingLabel="Syncing…">
+                  Sync now
                 </Button>
                 {syncResult ? (
                   <span className={`ml-2 text-xs ${syncResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -614,8 +609,8 @@ export function IntegrationConnectionPanel({
           {showConnection && (provider === "WEBSITE_API" || provider === "COLLEGEDUNIA") ? (
             <form data-issm-confirm="save" action={keyAction} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="integrationId" value={integration.id} />
-              <Button type="submit" size="sm" disabled={keyPending}>
-                {keyPending ? "Generating…" : "Generate API key"}
+              <Button type="submit" size="sm" disabled={keyPending} loading={keyPending} loadingLabel="Generating…">
+                Generate API key
               </Button>
               {keyResult?.ok && keyResult.apiKeyOnce ? (
                 <code className="rounded bg-[var(--issm-soft)] px-2 py-1 text-xs">
@@ -645,8 +640,8 @@ export function IntegrationConnectionPanel({
           <div className="flex flex-wrap gap-2">
             <form data-issm-confirm="save" action={testAction}>
               <input type="hidden" name="integrationId" value={integration.id} />
-              <Button type="submit" size="sm" variant="outline" disabled={testPending}>
-                {testPending ? "Testing…" : "Test Connection"}
+              <Button type="submit" size="sm" variant="outline" disabled={testPending} loading={testPending} loadingLabel="Testing…">
+                Test Connection
               </Button>
             </form>
             <Button asChild size="sm" variant="outline">

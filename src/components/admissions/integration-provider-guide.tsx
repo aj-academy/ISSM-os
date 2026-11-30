@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useSyncExternalStore } from "react";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
@@ -261,7 +262,7 @@ export function WebsiteDeveloperReference({
             </p>
             <p className="m-0 mt-1 text-[var(--issm-ink)]">
               {latest
-                ? `${latestName || "Lead"} · ${new Date(latest.received_at).toLocaleString()}`
+                ? `${latestName || "Lead"} · ${formatDisplayDateTime(latest.received_at)}`
                 : "No lead received yet"}
             </p>
           </div>
