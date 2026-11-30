@@ -846,6 +846,13 @@ export const admissionsLeadsListQuerySchema = z
     followUpPreset: z.unknown().optional(),
     followUpFrom: z.unknown().optional(),
     followUpTo: z.unknown().optional(),
+    createdByUserId: z.unknown().optional(),
+    vendor: z.unknown().optional(),
+    vendorSourceId: z.unknown().optional(),
+    creationMethod: z.unknown().optional(),
+    importPreset: z.unknown().optional(),
+    importFrom: z.unknown().optional(),
+    importTo: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
@@ -952,6 +959,41 @@ export const admissionsLeadsListQuerySchema = z
       followUpPreset: parseDatePreset(input.followUpPreset),
       followUpFrom: parseIsoDateInput(input.followUpFrom),
       followUpTo: parseIsoDateInput(input.followUpTo),
+      createdByUserId: (() => {
+        const createdByFilter = parseUuidFilterList(input.createdByUserId);
+        return createdByFilter.values.length <= 1
+          ? createdByFilter.value
+          : encodeFilterCsv(createdByFilter.values);
+      })(),
+      createdByUserIds: parseUuidFilterList(input.createdByUserId).values,
+      vendor: (() => {
+        const vendorFilter = parseLeadSourceFilter(input.vendor);
+        return vendorFilter.sourceValues.length <= 1
+          ? vendorFilter.source
+          : encodeFilterCsv(vendorFilter.sourceValues);
+      })(),
+      vendorValues: parseLeadSourceFilter(input.vendor).sourceValues,
+      vendorSourceIds: parseUuidFilterList(input.vendorSourceId).values,
+      creationMethod: (() => {
+        const raw = typeof input.creationMethod === "string" ? input.creationMethod.trim() : "";
+        if (!raw || raw === "ALL") return "ALL";
+        const values = raw
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean);
+        return values.length <= 1 ? (values[0] ?? "ALL") : encodeFilterCsv(values);
+      })(),
+      creationMethodValues: (() => {
+        const raw = typeof input.creationMethod === "string" ? input.creationMethod.trim() : "";
+        if (!raw || raw === "ALL") return [] as string[];
+        return raw
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean);
+      })(),
+      importPreset: parseDatePreset(input.importPreset),
+      importFrom: parseIsoDateInput(input.importFrom),
+      importTo: parseIsoDateInput(input.importTo),
     };
   });
 

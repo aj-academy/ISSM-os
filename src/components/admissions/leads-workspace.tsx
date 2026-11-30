@@ -57,6 +57,10 @@ import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import {
+  LEAD_CREATION_METHOD_LABELS,
+  type LeadCreationMethodCode,
+} from "@/lib/admissions/lead-contribution-attribution";
+import {
   formatLeadListSource,
   leadListJourney,
   type LeadListSourceExtras,
@@ -224,6 +228,12 @@ export function AdmissionsLeadsWorkspace({
     followUpPreset: string;
     followUpFrom: string;
     followUpTo: string;
+    createdByUserId: string;
+    vendor: string;
+    creationMethod: string;
+    importPreset: string;
+    importFrom: string;
+    importTo: string;
   };
   queueCounts?: LeadQueueCounts;
   /** True when KPI queries failed — show unavailable, never fake zeros. */
@@ -338,7 +348,13 @@ export function AdmissionsLeadsWorkspace({
       filters.activityTo ||
       (filters.followUpPreset && filters.followUpPreset !== "ALL") ||
       filters.followUpFrom ||
-      filters.followUpTo,
+      filters.followUpTo ||
+      filters.createdByUserId ||
+      (filters.vendor && filters.vendor !== "ALL") ||
+      (filters.creationMethod && filters.creationMethod !== "ALL") ||
+      (filters.importPreset && filters.importPreset !== "ALL") ||
+      filters.importFrom ||
+      filters.importTo,
   );
 
   function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
@@ -373,6 +389,16 @@ export function AdmissionsLeadsWorkspace({
     }
     if (merged.followUpFrom) params.set("followUpFrom", merged.followUpFrom);
     if (merged.followUpTo) params.set("followUpTo", merged.followUpTo);
+    if (merged.createdByUserId) params.set("createdByUserId", merged.createdByUserId);
+    if (merged.vendor && merged.vendor !== "ALL") params.set("vendor", merged.vendor);
+    if (merged.creationMethod && merged.creationMethod !== "ALL") {
+      params.set("creationMethod", merged.creationMethod);
+    }
+    if (merged.importPreset && merged.importPreset !== "ALL") {
+      params.set("importPreset", merged.importPreset);
+    }
+    if (merged.importFrom) params.set("importFrom", merged.importFrom);
+    if (merged.importTo) params.set("importTo", merged.importTo);
     if (next.draftMobile) params.set("draftMobile", next.draftMobile);
     if (next.draftEmail) params.set("draftEmail", next.draftEmail);
     if (next.page && next.page > 1) params.set("page", String(next.page));
@@ -612,12 +638,48 @@ export function AdmissionsLeadsWorkspace({
         clear: { programmeId: "" },
       });
     }
+    if (canManageLeadOps && filters.createdByUserId) {
+      const staff = staffOptions.find((s) => s.id === filters.createdByUserId);
+      chips.push({
+        key: "createdByUserId",
+        label: `Added by: ${staff?.full_name ?? "Selected"}`,
+        clear: { createdByUserId: "" },
+      });
+    }
     if (canManageLeadOps && filters.assignedToUserId) {
       const staff = staffOptions.find((s) => s.id === filters.assignedToUserId);
       chips.push({
         key: "assignedToUserId",
-        label: `Owner: ${staff?.full_name ?? "Selected"}`,
+        label: `Assigned: ${staff?.full_name ?? "Selected"}`,
         clear: { assignedToUserId: "" },
+      });
+    }
+    if (filters.vendor && filters.vendor !== "ALL") {
+      chips.push({
+        key: "vendor",
+        label: `Vendor: ${admissionLeadSourceLabel(filters.vendor)}`,
+        clear: { vendor: "ALL" },
+      });
+    }
+    if (filters.creationMethod && filters.creationMethod !== "ALL") {
+      const methodParts = filters.creationMethod
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      chips.push({
+        key: "creationMethod",
+        label:
+          methodParts.length > 1
+            ? `Method: ${methodParts.length} selected`
+            : `Method: ${LEAD_CREATION_METHOD_LABELS[filters.creationMethod as LeadCreationMethodCode] ?? filters.creationMethod}`,
+        clear: { creationMethod: "ALL" },
+      });
+    }
+    if (filters.importPreset && filters.importPreset !== "ALL") {
+      chips.push({
+        key: "importPreset",
+        label: `Import: ${ADMISSION_DATE_RANGE_PRESET_LABELS[filters.importPreset as keyof typeof ADMISSION_DATE_RANGE_PRESET_LABELS] ?? filters.importPreset}`,
+        clear: { importPreset: "ALL", importFrom: "", importTo: "" },
       });
     }
     if (filters.followUpDue && filters.followUpDue !== "ALL") {
@@ -912,6 +974,12 @@ export function AdmissionsLeadsWorkspace({
           followUpPreset: filters.followUpPreset,
           followUpFrom: filters.followUpFrom,
           followUpTo: filters.followUpTo,
+          createdByUserId: filters.createdByUserId,
+          vendor: filters.vendor,
+          creationMethod: filters.creationMethod,
+          importPreset: filters.importPreset,
+          importFrom: filters.importFrom,
+          importTo: filters.importTo,
         })}
         activeSources={activeSources}
         staffOptions={canManageLeadOps ? staffOptions : []}
@@ -1205,7 +1273,7 @@ export function AdmissionsLeadsWorkspace({
                     <th className="hidden lg:table-cell">Programme</th>
                     <th className="hidden lg:table-cell">
                       <TableHeaderFilter
-                        label="Source"
+                        label="Source / Vendor"
                         value={filters.source}
                         options={leadSourceFilterOptions}
                         onChange={(value) => {
@@ -1213,7 +1281,8 @@ export function AdmissionsLeadsWorkspace({
                         }}
                       />
                     </th>
-                    <th>Owner</th>
+                    <th className="hidden xl:table-cell">Added by</th>
+                    <th>Assigned</th>
                     <th>
                       <TableHeaderFilter
                         label="Status"
@@ -1240,9 +1309,10 @@ export function AdmissionsLeadsWorkspace({
                     const name = admissionLeadDisplayName(lead);
                     const journey = leadListJourney(lead);
                     const sourceView = formatLeadListSource(
-                      admissionLeadSourceLabel(lead.source),
+                      lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
                       sourceExtrasByLeadId[lead.id],
                     );
+                    const addedBy = lead.added_by_label ?? "—";
                     return (
                       <tr key={lead.id} data-selected={deskOpen ? "true" : undefined}>
                         {canSelectLeads ? (
@@ -1272,6 +1342,9 @@ export function AdmissionsLeadsWorkspace({
                               <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
                                 {lead.lead_number}
                               </span>
+                              <span className="mt-0.5 block max-w-[12rem] truncate text-[10px] text-[var(--issm-muted)] xl:hidden">
+                                Added: {addedBy}
+                              </span>
                             </span>
                           </button>
                         </td>
@@ -1288,15 +1361,27 @@ export function AdmissionsLeadsWorkspace({
                         <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
                           {lead.programme_code ?? "—"}
                         </td>
-                        <td className="hidden max-w-[8rem] text-[11px] lg:table-cell" title={sourceView.title}>
-                          <span className="inline-flex max-w-full items-center gap-1">
-                            <span className="truncate font-medium text-[var(--issm-ink)]">{sourceView.primary}</span>
-                            {sourceView.badge ? (
-                              <span className="shrink-0 rounded bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--issm-muted)]">
-                                {sourceView.badge}
+                        <td className="hidden max-w-[9rem] text-[11px] lg:table-cell" title={sourceView.title}>
+                          <span className="inline-flex max-w-full flex-col gap-0.5">
+                            <span className="inline-flex max-w-full items-center gap-1">
+                              <span className="truncate rounded bg-[var(--issm-bg)] px-1.5 py-0.5 font-medium text-[var(--issm-ink)]">
+                                {sourceView.primary}
+                              </span>
+                              {sourceView.badge ? (
+                                <span className="shrink-0 rounded bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--issm-muted)]">
+                                  {sourceView.badge}
+                                </span>
+                              ) : null}
+                            </span>
+                            {lead.creation_method_label ? (
+                              <span className="truncate text-[10px] text-[var(--issm-muted)]">
+                                {lead.creation_method_label}
                               </span>
                             ) : null}
                           </span>
+                        </td>
+                        <td className="hidden max-w-[8rem] truncate text-[11px] xl:table-cell" title={addedBy}>
+                          {addedBy}
                         </td>
                         <td>
                           {canAssignLeads && lead.status !== "CONVERTED" ? (
@@ -1447,7 +1532,7 @@ export function AdmissionsLeadsWorkspace({
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(
-                  admissionLeadSourceLabel(lead.source),
+                  lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
                   sourceExtrasByLeadId[lead.id],
                 );
                 return (
@@ -1493,8 +1578,12 @@ export function AdmissionsLeadsWorkspace({
                         <p className="m-0 text-[var(--issm-muted)]">No programme</p>
                       )}
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
-                        Source: {sourceView.primary}
+                        Source / Vendor: {sourceView.primary}
                         {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                        {lead.creation_method_label ? ` · ${lead.creation_method_label}` : ""}
+                      </p>
+                      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                        Added by: {lead.added_by_label ?? "—"}
                       </p>
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
                         Assigned:{" "}

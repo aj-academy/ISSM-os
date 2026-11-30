@@ -59,4 +59,6 @@
 20261121140000_issm_notifications_v1.sql
 20261124120000_data_scopes_service_role_select.sql
 20261124150000_notifications_v1_service_role_least_privilege_grants.sql
+# P0 Lead attribution — recover import uploader on created_by + contributor filter index:
+20261130153000_admissions_lead_created_by_import_backfill.sql
 

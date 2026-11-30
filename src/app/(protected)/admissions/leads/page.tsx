@@ -180,6 +180,12 @@ export default async function AdmissionsLeadsPage({
     followUpPreset: first(params.followUpPreset),
     followUpFrom: first(params.followUpFrom),
     followUpTo: first(params.followUpTo),
+    createdByUserId: first(params.createdByUserId),
+    vendor: first(params.vendor),
+    creationMethod: first(params.creationMethod),
+    importPreset: first(params.importPreset),
+    importFrom: first(params.importFrom),
+    importTo: first(params.importTo),
   });
   if (!ctx.canManageLeadOps) {
     const queue = (query.queue ?? "").trim();
@@ -397,6 +403,12 @@ export default async function AdmissionsLeadsPage({
           followUpPreset: query.followUpPreset,
           followUpFrom: query.followUpFrom,
           followUpTo: query.followUpTo,
+          createdByUserId: query.createdByUserId,
+          vendor: query.vendor,
+          creationMethod: query.creationMethod,
+          importPreset: query.importPreset,
+          importFrom: query.importFrom,
+          importTo: query.importTo,
         }}
         queueCounts={queueCounts}
         queueCountsUnavailable={queueCountsUnavailable}
