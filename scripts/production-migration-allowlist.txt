@@ -61,4 +61,7 @@
 20261124150000_notifications_v1_service_role_least_privilege_grants.sql
 # P0 Lead attribution — recover import uploader on created_by + contributor filter index:
 20261130153000_admissions_lead_created_by_import_backfill.sql
+# PR #378 student invite leases + service_role faculty/offering least-privilege grants:
+20261126170000_student_auth_invite_leases.sql
+20261130184500_service_role_faculty_profiles_and_offerings_grants.sql
 
