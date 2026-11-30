@@ -42,8 +42,8 @@ export function ForgotPasswordForm() {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Sending..." : "Send reset link"}
+      <Button type="submit" className="w-full" disabled={pending} loading={pending} loadingLabel="Sending...">
+        Send reset link
       </Button>
       <p className="text-center text-sm text-muted-foreground">
         <Link href={MODULE_LOGIN[moduleCode]} className="underline-offset-4 hover:underline">

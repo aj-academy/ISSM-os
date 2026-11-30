@@ -77,8 +77,8 @@ export function AwardingUniversitiesSetupPanel({
             </p>
           ) : null}
           <div className="md:col-span-2">
-            <Button type="submit" disabled={pending}>
-              {pending ? "Saving…" : "Add awarding university"}
+            <Button type="submit" disabled={pending} loading={pending} loadingLabel="Saving…">
+              Add awarding university
             </Button>
           </div>
         </form>
@@ -128,8 +128,8 @@ export function AwardingUniversitiesSetupPanel({
                     />
                   </label>
                   <div className="flex items-end">
-                    <Button type="submit" size="sm" disabled={pending}>
-                      {pending ? "Saving…" : "Save changes"}
+                    <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Saving…">
+                      Save changes
                     </Button>
                   </div>
                 </form>

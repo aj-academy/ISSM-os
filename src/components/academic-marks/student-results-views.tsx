@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -19,10 +20,7 @@ function typeLabel(type: string) {
 
 function formatDate(iso: string) {
   try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(iso));
+    return formatDisplayDateTime(iso);
   } catch {
     return iso;
   }

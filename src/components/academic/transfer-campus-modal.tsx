@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -126,7 +127,7 @@ export function TransferCampusModal({
           disabled={pending || targets.length === 0}
         >
           <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />
-          {pending ? "Transferring..." : "Transfer campus"}
+          <IssmPendingLabel pending={pending} label="Transferring...">Transfer campus</IssmPendingLabel>
         </Button>
       }
     >

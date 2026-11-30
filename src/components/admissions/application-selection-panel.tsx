@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
@@ -20,13 +21,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 const DECISION_OPTIONS = ["SELECTED", "WAITLISTED", "REJECTED", "HOLD"] as const;
@@ -202,8 +197,8 @@ export function ApplicationSelectionPanel({
                 placeholder="Required when overriding interview recommendation"
               />
             </label>
-            <Button type="submit" disabled={decidePending}>
-              {decidePending ? "Saving…" : "Record decision"}
+            <Button type="submit" disabled={decidePending} loading={decidePending} loadingLabel="Saving…">
+              Record decision
             </Button>
           </form>
         ) : null}

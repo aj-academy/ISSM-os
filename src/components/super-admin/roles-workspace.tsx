@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -78,7 +79,7 @@ export function SuperAdminRolesWorkspace({
       <p className="text-sm text-muted-foreground">
         Role definitions are institution-wide. Individual holders may still be campus-bound. Counts
         are unique people with an active assignment for that role code.
-        {pending ? " Updating…" : ""}
+        <IssmPendingLabel pending={pending} label=" Updating…"></IssmPendingLabel>
       </p>
 
       <DataTableSearch

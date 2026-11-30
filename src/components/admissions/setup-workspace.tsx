@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
@@ -798,8 +799,8 @@ export function AdmissionsSetupWorkspace({
                           </div>
                           <p className="m-0 text-xs text-[var(--issm-muted)]">
                             Seats {offering.seat_capacity} · Waitlist {offering.waitlist_capacity} ·{" "}
-                            {new Date(offering.application_opens_at).toLocaleString()} →{" "}
-                            {new Date(offering.application_closes_at).toLocaleString()}
+                            {formatDisplayDateTime(offering.application_opens_at)} →{" "}
+                            {formatDisplayDateTime(offering.application_closes_at)}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

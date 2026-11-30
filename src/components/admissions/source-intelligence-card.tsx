@@ -209,8 +209,8 @@ export function SourceIntelligenceCard({
                     />
                   </label>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button type="submit" size="sm" disabled={pending || historySources.length === 0}>
-                      {pending ? "Saving…" : "Confirm Closing Source"}
+                    <Button type="submit" size="sm" disabled={pending || historySources.length === 0} loading={pending} loadingLabel="Saving…">
+                      Confirm Closing Source
                     </Button>
                     <Button type="button" size="sm" variant="ghost" onClick={() => setClosingOpen(false)}>
                       Cancel

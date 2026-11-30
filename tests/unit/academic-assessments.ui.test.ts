@@ -197,7 +197,7 @@ describe("Assessment list", () => {
     expect(html).toContain("Model Exam");
     expect(html).toContain("CS101 — Programming");
     expect(html).toContain("BCA — Computer Applications");
-    expect(html).toContain("5 Oct 2026");
+    expect(html).toContain("05/10/26");
     expect(visibleText(html)).not.toMatch(UUID_RE);
   });
 

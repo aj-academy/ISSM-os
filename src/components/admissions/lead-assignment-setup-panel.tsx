@@ -120,8 +120,8 @@ export function AdmissionsLeadAssignmentSetupPanel({
                 className="h-10 w-40 rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
               />
             </div>
-            <Button type="submit" disabled={settingsPending}>
-              {settingsPending ? "Saving…" : "Save settings"}
+            <Button type="submit" disabled={settingsPending} loading={settingsPending} loadingLabel="Saving…">
+              Save settings
             </Button>
             {settingsResult && !settingsResult.ok ? (
               <p className="w-full text-sm text-red-700" role="alert">
@@ -260,8 +260,8 @@ export function AdmissionsLeadAssignmentSetupPanel({
               </select>
             </div>
             <div className="flex items-end">
-              <Button type="submit" disabled={rulePending}>
-                {rulePending ? "Saving…" : "Add rule"}
+              <Button type="submit" disabled={rulePending} loading={rulePending} loadingLabel="Saving…">
+                Add rule
               </Button>
             </div>
             {ruleResult && !ruleResult.ok ? (

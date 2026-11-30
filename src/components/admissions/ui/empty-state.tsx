@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 export function AdmissionsEmptyState({
@@ -94,7 +95,7 @@ export function AdmissionsErrorState({
 }
 
 /**
- * Common Admissions loading fallback — red spinner only (no card/border surface).
+ * Common Admissions loading fallback. The shared ISSM loader is the brand spinner.
  * Use across desks, Suspense fallbacks, and drawer shells.
  */
 export function AdmissionsLoadingState({
@@ -104,23 +105,5 @@ export function AdmissionsLoadingState({
   label?: string;
   className?: string;
 }) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col items-center justify-center gap-3 px-4 py-10 text-center",
-        className,
-      )}
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <span
-        className="issm-adm-spinner inline-block h-8 w-8 shrink-0 animate-spin rounded-full border-2 border-[var(--issm-brand,#c93656)] border-t-transparent"
-        aria-hidden
-      />
-      <p className="m-0 text-[length:var(--issm-adm-body)] font-medium text-[var(--issm-ink)]">
-        {label}
-      </p>
-    </div>
-  );
+  return <IssmLoader variant="section" label={label} className={className} />;
 }

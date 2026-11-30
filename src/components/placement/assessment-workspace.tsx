@@ -420,8 +420,8 @@ function CreateAssessmentModal({
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || !configured}>
-              {pending ? "Creating..." : "Create assessment"}
+            <Button type="submit" disabled={pending || !configured} loading={pending} loadingLabel="Creating...">
+              Create assessment
             </Button>
           </PlacementModalFooter>
         </div>
@@ -903,8 +903,8 @@ function GenerateParticipantsForm({
           ))}
         </select>
       </div>
-      <Button type="submit" disabled={disabled || pending}>
-        {pending ? "Generating..." : "Generate participants"}
+      <Button type="submit" disabled={disabled || pending} loading={pending} loadingLabel="Generating...">
+        Generate participants
       </Button>
       {result ? <PlacementFeedback ok={result.ok} message={result.message} /> : null}
     </form>
@@ -1011,8 +1011,8 @@ function ResultEntryModal({
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Saving..." : "Save result"}
+            <Button type="submit" disabled={pending} loading={pending} loadingLabel="Saving...">
+              Save result
             </Button>
           </PlacementModalFooter>
         </div>
@@ -1051,8 +1051,8 @@ function CsvImportForm({
           placeholder={"register_number,score,outcome\n21CS001,78,QUALIFIED"}
           className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
         />
-        <Button type="submit" disabled={pending}>
-          {pending ? "Importing..." : "Import CSV"}
+        <Button type="submit" disabled={pending} loading={pending} loadingLabel="Importing...">
+          Import CSV
         </Button>
         {result ? (
           <div className="space-y-2">

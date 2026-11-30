@@ -1,25 +1,21 @@
 "use client";
-
 import { useEffect, useId, useMemo, useState, useTransition, type FormEvent } from "react";
-import { Building2, CalendarDays, Check, GraduationCap, Home, Loader2, UserRound } from "lucide-react";
+import { Building2, CalendarDays, Check, GraduationCap, Home, UserRound } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { completeStudentCampusTransferAction } from "@/server/actions/campus-transfer";
 import type { CampusTransferSetup } from "@/server/services/campuses/transfer-allocation";
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export type CampusTransferSetupLoadResult =
   | { ok: true; setup: CampusTransferSetup }
   | { ok: false; message: string };
 
 function formatCampusDate(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
   if (!match) return value.trim() || "—";
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return value;
-  return `${Number(match[3])} ${month} ${match[1]}`;
+  return formatDisplayDate(match[1], { fallback: value });
 }
 
 function display(value: string) {
@@ -217,9 +213,16 @@ export function CampusTransferSetupModal({
       onClose={onClose}
       beforeClose={() => !pending}
       footer={
-        <Button type="submit" form="campus-transfer-setup-form" size="compact" disabled={pending || !canSubmit}>
-          {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
-          {pending ? "Setting up..." : "Complete setup"}
+        <Button
+          type="submit"
+          form="campus-transfer-setup-form"
+          size="compact"
+          disabled={!canSubmit}
+          loading={pending}
+          loadingLabel="Setting up..."
+        >
+          <Check className="h-4 w-4" aria-hidden />
+          Complete setup
         </Button>
       }
     >

@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -111,7 +112,7 @@ export function DataTablePagination({
     >
       <p className="text-muted-foreground">
         Page {page} of {safeTotalPages} · {total} record{total === 1 ? "" : "s"}
-        {pending ? " · Updating…" : ""}
+        <IssmPendingLabel pending={pending} label=" · Updating…"></IssmPendingLabel>
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {pageSizeControl}

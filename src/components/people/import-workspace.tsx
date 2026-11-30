@@ -143,8 +143,8 @@ export function ImportWorkspace({
               accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               className="block w-full text-sm"
             />
-            <Button type="submit" size="compact" disabled={!configured || previewPending}>
-              {previewPending ? "Validating..." : "Upload and preview"}
+            <Button type="submit" size="compact" disabled={!configured || previewPending} loading={previewPending} loadingLabel="Validating...">
+              Upload and preview
             </Button>
             {previewResult ? (
               <p className={`text-sm ${previewResult.ok ? "text-foreground" : "text-destructive"}`}>

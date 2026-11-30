@@ -43,7 +43,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
+  // /api/health stays outside session refresh so the connectivity probe is one cheap request.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

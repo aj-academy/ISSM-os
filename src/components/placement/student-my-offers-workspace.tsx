@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useMemo, type ReactNode } from "react";
 import {
@@ -38,12 +39,7 @@ function formatStudentDate(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
   if (Number.isNaN(date.getTime())) return value.length >= 10 ? value.slice(0, 10) : "—";
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+  return formatDisplayDate(date, { timeZone: "Asia/Kolkata" });
 }
 
 function compensationItems(offer: PlacementStudentOfferItem) {

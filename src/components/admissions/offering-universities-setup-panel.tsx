@@ -122,8 +122,8 @@ export function OfferingUniversitiesSetupPanel({
                 </p>
               ) : null}
               <div className="md:col-span-3">
-                <Button type="submit" disabled={pending || activeUniversities.length === 0}>
-                  {pending ? "Saving…" : "Save offering mapping"}
+                <Button type="submit" disabled={pending || activeUniversities.length === 0} loading={pending} loadingLabel="Saving…">
+                  Save offering mapping
                 </Button>
               </div>
             </form>
