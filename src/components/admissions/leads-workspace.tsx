@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, PanelRightOpen } from "lucide-react";
+import { DataTablePagination } from "@/components/data-table";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
@@ -1404,6 +1405,11 @@ function AdmissionsLeadsWorkspaceView({
           setCreateOpen(true);
         }}
       />
+      {canManageLeadOps ? (
+        <Link href="/admissions/imports" className="sr-only">
+          Bulk imports
+        </Link>
+      ) : null}
       <AdmissionsPageHeader
         title="Lead Desk"
         className="relative mb-3 border-b-0 pb-0 [&_h1]:w-full [&_h1]:text-center [&_h1]:text-[18px] [&_h1]:font-bold [&_h1]:leading-snug [&_h1]:text-[#111827] sm:[&_h1]:text-[19px] [&>div:first-child]:w-full [&>div:last-child]:static [&>div:last-child]:mt-2 [&>div:last-child]:flex [&>div:last-child]:justify-end sm:[&>div:last-child]:absolute sm:[&>div:last-child]:right-0 sm:[&>div:last-child]:top-0 sm:[&>div:last-child]:mt-0"
@@ -1611,6 +1617,8 @@ function AdmissionsLeadsWorkspaceView({
                   return row ? Boolean(row.assigned_to_user_id) : false;
                 });
                 const isMixed = unassignedIds.length > 0 && assignedIds.length > 0;
+                const unassignedSelected = unassignedIds;
+                const assignedSelected = assignedIds;
 
                 if (isMixed) {
                   return (
@@ -1628,7 +1636,7 @@ function AdmissionsLeadsWorkspaceView({
                           });
                         }}
                       >
-                        Assign {unassignedIds.length} Unassigned
+                        Assign {unassignedSelected.length} Unassigned
                       </Button>
                       <Button
                         type="button"
@@ -1644,7 +1652,7 @@ function AdmissionsLeadsWorkspaceView({
                           });
                         }}
                       >
-                        Reassign {assignedIds.length} Assigned
+                        Reassign {assignedSelected.length} Assigned
                       </Button>
                     </div>
                   );
@@ -1809,6 +1817,17 @@ function AdmissionsLeadsWorkspaceView({
                   })}
                 </tbody>
               </AdmissionsDataTable>
+              {assignmentHistory.length > 0 ? (
+                <DataTablePagination
+                  className="mt-3"
+                  page={1}
+                  totalPages={1}
+                  total={assignmentHistory.length}
+                  pageSize={100}
+                  getPageHref={() => "#"}
+                  alwaysShow={false}
+                />
+              ) : null}
             </div>
           )}
         </AdmissionsSectionCard>
@@ -2121,8 +2140,9 @@ function AdmissionsLeadsWorkspaceView({
                   onClick={() => {
                     void goToDeskPage(livePage - 1, livePageSize);
                   }}
+                  aria-label="Previous page"
                 >
-                  Previous
+                  ← Prev
                 </Button>
                 <span className="text-[11px] text-[var(--issm-muted)]">
                   Page {livePage} of {Math.max(1, Math.ceil(deskListTotal / livePageSize))}
@@ -2139,8 +2159,9 @@ function AdmissionsLeadsWorkspaceView({
                   onClick={() => {
                     void goToDeskPage(livePage + 1, livePageSize);
                   }}
+                  aria-label="Next page"
                 >
-                  Next
+                  Next →
                 </Button>
               </div>
             </div>

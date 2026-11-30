@@ -34,7 +34,6 @@ import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   createServiceRoleClient,
-  isServiceRoleConfigured,
 } from "@/server/db/service-role-client";
 import {
   isScopeColumnMissing,
@@ -684,13 +683,7 @@ export async function listLeads(
   if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  // Authz runs above. Prefer service-role page reads: authenticated PostgREST+RLS on
-  // admission_leads was 3–6s/page on QA (5k DEMO_PERF), while the same window is ~300ms
-  // with service role. Scope + counsellor filters are applied explicitly in this query.
-  const useServiceList = isServiceRoleConfigured();
-  const supabase = useServiceList
-    ? createServiceRoleClient()
-    : await createAuthenticatedServerClient();
+  const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
   if (drillDown && drillDown.leadIds.length === 0) {
@@ -1135,15 +1128,17 @@ function throwLeadListReadError(
  * Do NOT select all lean rows — PostgREST max_rows (~1000) under-counts 5k desks
  * and made Total Leads / footer show ~1201 instead of ~5001.
  */
-async function countLeadQueuesByIndexedHeadCounts(input: {
-  ctx: AdmissionsAccessContext;
-  institutionId: string;
-  counsellorScoped: boolean;
-  todayStart: string;
-  todayEnd: string;
-  leadIds: string[] | null;
-}) {
-  const supabase = createServiceRoleClient();
+async function _countLeadQueuesByIndexedHeadCounts(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  input: {
+    ctx: AdmissionsAccessContext;
+    institutionId: string;
+    counsellorScoped: boolean;
+    todayStart: string;
+    todayEnd: string;
+    leadIds: string[] | null;
+  },
+) {
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const userId = input.ctx.session.user.id;
   const empty = {
@@ -1307,20 +1302,6 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
-
-  // Fast path (same idea as listLeads): indexed exact head counts under service role.
-  // Lean row `.length` buckets were wrong at 5k — PostgREST max_rows caps ~1000.
-  if (isServiceRoleConfigured()) {
-    return countLeadQueuesByIndexedHeadCounts({
-      ctx,
-      institutionId,
-      counsellorScoped,
-      todayStart,
-      todayEnd,
-      leadIds: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
-    });
-  }
-
   const supabase = await createAuthenticatedServerClient();
 
   // High-performance single-pass aggregation RPC (consolidates 8 queries into 1 under SECURITY INVOKER).
