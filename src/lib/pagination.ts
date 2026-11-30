@@ -1,7 +1,8 @@
 export const DEFAULT_PAGE = 1;
 /** Application-wide default for growing operational datasets. */
 export const DEFAULT_PAGE_SIZE = 25;
-export const MAX_PAGE_SIZE = 100;
+/** Upper bound for list windows (Lead Desk allows up to 200). */
+export const MAX_PAGE_SIZE = 200;
 
 export type ListQuery = {
   page: number;

@@ -13,6 +13,8 @@ export const ADMISSION_DATE_RANGE_PRESETS = [
   "LAST_30_DAYS",
   "THIS_MONTH",
   "LAST_MONTH",
+  "LAST_2_MONTHS",
+  "LAST_3_MONTHS",
   "CUSTOM",
 ] as const;
 
@@ -26,8 +28,19 @@ export const ADMISSION_DATE_RANGE_PRESET_LABELS: Record<AdmissionDateRangePreset
   LAST_30_DAYS: "Last 30 Days",
   THIS_MONTH: "This Month",
   LAST_MONTH: "Last Month",
+  LAST_2_MONTHS: "Last 2 Months",
+  LAST_3_MONTHS: "Last 3 Months",
   CUSTOM: "Custom Range",
 };
+
+/** Lead Desk Quick dropdown — kept short and CRM-friendly. */
+export const LEAD_DESK_QUICK_DATE_PRESETS = [
+  "TODAY",
+  "YESTERDAY",
+  "THIS_MONTH",
+  "LAST_2_MONTHS",
+  "LAST_3_MONTHS",
+] as const satisfies readonly AdmissionDateRangePreset[];
 
 /**
  * Resolve preset to UTC ISO bounds for timestamptz queries.
