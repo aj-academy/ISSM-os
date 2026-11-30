@@ -73,7 +73,7 @@ export function LeadDeskSubnav({
     <nav
       aria-label="Lead Desk"
       className={cn(
-        "lead-desk-subnav flex flex-wrap items-center gap-x-0 gap-y-1 border-b border-[var(--issm-line)] pb-2.5",
+        "lead-desk-subnav -mx-1 flex max-w-full flex-wrap items-center gap-x-0 gap-y-1 overflow-x-auto border-b border-[var(--issm-line)] px-1 pb-2.5",
         className,
       )}
     >

@@ -73,7 +73,7 @@ function InlineField({
   return (
     <div
       className={cn(
-        "flex min-h-10 min-w-0 flex-1 items-stretch overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white",
+        "flex min-h-10 min-w-0 w-full items-stretch overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white sm:flex-1",
         className,
       )}
     >
@@ -101,6 +101,7 @@ export function LeadDeskDateRangeBar({
   timeZone = null,
   busy = false,
   onGo,
+  filtersSlot = null,
   className,
 }: {
   value: LeadDeskDateRangeValue;
@@ -108,6 +109,8 @@ export function LeadDeskDateRangeBar({
   timeZone?: string | null;
   busy?: boolean;
   onGo: (next: LeadDeskDateRangeValue) => void;
+  /** Optional Filters trigger — full-width under fields on mobile, inline on desktop. */
+  filtersSlot?: ReactNode;
   className?: string;
 }) {
   const initialBounds = useMemo(
@@ -170,68 +173,77 @@ export function LeadDeskDateRangeBar({
   return (
     <div
       className={cn(
-        "lead-desk-date-range flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5",
+        "lead-desk-date-range flex flex-col gap-2 rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center",
         className,
       )}
       data-testid="lead-desk-date-range"
     >
-      <InlineField label="Queue" className="min-w-[12rem] flex-[1.15]">
-        <select
-          value={queue}
-          onChange={(event) => setQueue(event.target.value)}
-          className={selectClass}
-          aria-label="Queue"
+      <div className="grid w-full grid-cols-1 gap-2 min-[480px]:grid-cols-2 sm:contents">
+        <InlineField label="Queue" className="sm:min-w-[11rem] sm:flex-[1.15]">
+          <select
+            value={queue}
+            onChange={(event) => setQueue(event.target.value)}
+            className={selectClass}
+            aria-label="Queue"
+          >
+            {queueOptions.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </InlineField>
+
+        <InlineField label="Quick" className="sm:min-w-[10rem] sm:flex-[1.1]">
+          <select
+            value={preset === "ALL" ? "CUSTOM" : preset}
+            onChange={(event) => onQuickChange(event.target.value as AdmissionDateRangePreset)}
+            className={selectClass}
+            aria-label="Quick"
+          >
+            {quickOptions.map((key) => (
+              <option key={key} value={key}>
+                {ADMISSION_DATE_RANGE_PRESET_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </InlineField>
+
+        <InlineField label="Start date" className="relative z-20 sm:min-w-[10.5rem] sm:flex-1">
+          <AdmissionsDatePicker
+            value={from}
+            onChange={onStartChange}
+            aria-label="Start date"
+            disabled={busy}
+          />
+        </InlineField>
+
+        <InlineField label="End date" className="relative z-20 sm:min-w-[10.5rem] sm:flex-1">
+          <AdmissionsDatePicker
+            value={to}
+            onChange={onEndChange}
+            aria-label="End date"
+            disabled={busy}
+          />
+        </InlineField>
+      </div>
+
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+        <Button
+          type="button"
+          size="sm"
+          className="h-10 min-w-[4.5rem] flex-1 rounded-[2px] px-4 sm:flex-none"
+          disabled={busy || Boolean(rangeError) || !from || !to}
+          onClick={submit}
         >
-          {queueOptions.map((option) => (
-            <option key={option.key} value={option.key}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </InlineField>
-
-      <InlineField label="Quick" className="min-w-[11rem] flex-[1.1]">
-        <select
-          value={preset === "ALL" ? "CUSTOM" : preset}
-          onChange={(event) => onQuickChange(event.target.value as AdmissionDateRangePreset)}
-          className={selectClass}
-          aria-label="Quick"
-        >
-          {quickOptions.map((key) => (
-            <option key={key} value={key}>
-              {ADMISSION_DATE_RANGE_PRESET_LABELS[key]}
-            </option>
-          ))}
-        </select>
-      </InlineField>
-
-      <InlineField label="Start date" className="relative z-20 min-w-[11.5rem] flex-1">
-        <AdmissionsDatePicker
-          value={from}
-          onChange={onStartChange}
-          aria-label="Start date"
-          disabled={busy}
-        />
-      </InlineField>
-
-      <InlineField label="End date" className="relative z-20 min-w-[11.5rem] flex-1">
-        <AdmissionsDatePicker
-          value={to}
-          onChange={onEndChange}
-          aria-label="End date"
-          disabled={busy}
-        />
-      </InlineField>
-
-      <Button
-        type="button"
-        size="sm"
-        className="h-10 min-w-[4.5rem] shrink-0 rounded-[2px] px-4"
-        disabled={busy || Boolean(rangeError) || !from || !to}
-        onClick={submit}
-      >
-        Go
-      </Button>
+          Go
+        </Button>
+        {filtersSlot ? (
+          <div className="flex min-w-0 flex-1 sm:flex-none [&_button]:h-10 [&_button]:w-full sm:[&_button]:w-auto">
+            {filtersSlot}
+          </div>
+        ) : null}
+      </div>
 
       {rangeError ? (
         <p className="m-0 w-full text-[11px] text-[var(--issm-danger)]" role="alert">

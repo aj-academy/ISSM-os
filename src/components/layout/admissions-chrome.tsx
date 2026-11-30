@@ -124,7 +124,7 @@ export function AdmissionsAppFrame({
         userId={notificationConfig?.userId ?? ""}
         institutionId={notificationConfig?.institutionId ?? ""}
       >
-        <div className="issm-adm-frame-with-mobile-nav">
+        <div className="issm-adm-frame-with-mobile-nav max-w-[100vw] overflow-x-hidden">
           <IssmAppShell
             module="ADMISSIONS"
             pageTitle={chrome.pageTitle}
@@ -140,7 +140,7 @@ export function AdmissionsAppFrame({
             institutionShortName={institutionShortName}
             campusView={campusView}
           >
-            {children}
+            <div className="min-w-0 max-w-full overflow-x-hidden">{children}</div>
           </IssmAppShell>
           {/*
             Integration cutover: mobile bottom nav + More drawer is the only Admissions

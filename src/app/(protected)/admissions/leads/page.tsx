@@ -3,7 +3,6 @@ import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
 import { AdmissionsLoadingState } from "@/components/admissions/ui";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
-import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { getServerEnv } from "@/lib/env/server";
 import { isAppError } from "@/lib/errors/app-error";
@@ -16,28 +15,12 @@ import { encodeLeadDeskSortParam } from "@/lib/admissions/lead-desk-table";
 import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { getApplication } from "@/server/services/admissions/applications";
-import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
-import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
-import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
-import { getApplicationInterviewPanel } from "@/server/services/admissions/interviews";
-import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
-import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
-import { getApplicationConfirmationPanel } from "@/server/services/admissions/admission-confirmations";
-import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
-import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
-import { listCallsForLead } from "@/server/services/admissions/lead-calls";
-import { listCrmEvents } from "@/server/services/admissions/crm-events";
 import {
-  getLead,
-  listLeadFollowups,
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
-import {
-  listAssignmentEvents,
-  listRecentAssignmentHistory,
-} from "@/server/services/admissions/lead-assignment";
+import { listRecentAssignmentHistory } from "@/server/services/admissions/lead-assignment";
+import { loadLeadWorkspaceDeskData } from "@/server/services/admissions/lead-workspace-desk";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
 import type { LeadListSourceExtras } from "@/lib/admissions/lead-list-presentation";
@@ -60,89 +43,6 @@ function first(value: string | string[] | undefined) {
 
 function toLoadFailureMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
-}
-
-async function loadDeskData(
-  leadId: string,
-  canManageLeadOps: boolean,
-): Promise<LeadWorkspaceDeskData | null> {
-  try {
-    const lead = await getLead(leadId);
-    const [followups, calls, crmEvents, assignmentEvents] = await Promise.all([
-      listLeadFollowups(leadId),
-      listCallsForLead({ leadId }),
-      listCrmEvents(leadId),
-      listAssignmentEvents(leadId).catch(() => []),
-    ]);
-    let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
-    if (canManageLeadOps) {
-      try {
-        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
-      } catch {
-        communicationJobs = [];
-      }
-    }
-
-    let applicationStages: LeadWorkspaceDeskData["applicationStages"] = null;
-    let applicationNumber: string | null = null;
-    let applicationStatus: string | null = null;
-
-    if (lead.converted_application_id) {
-      try {
-        const applicationId = lead.converted_application_id;
-        const [
-          application,
-          documentChecklist,
-          eligibilityDetail,
-          assessmentPanel,
-          interviewPanel,
-          selectionPanel,
-          offerPanel,
-          confirmationPanel,
-          handoverPanel,
-        ] = await Promise.all([
-          getApplication(applicationId),
-          getApplicationDocumentChecklist(applicationId),
-          getEligibilityReview(applicationId),
-          getApplicationAssessmentPanel(applicationId),
-          getApplicationInterviewPanel(applicationId),
-          getApplicationSelectionPanel(applicationId),
-          getApplicationOfferPanel(applicationId),
-          getApplicationConfirmationPanel(applicationId),
-          getApplicationHandoverPanel(applicationId),
-        ]);
-        applicationNumber = application.application_number;
-        applicationStatus = application.status;
-        applicationStages = deriveApplicationLifecycleStages({
-          application,
-          documentCompleteness: documentChecklist.completeness,
-          eligibilityDetail,
-          assessmentPanel,
-          interviewPanel,
-          selectionPanel,
-          offerPanel,
-          confirmationPanel,
-          handoverPanel,
-        });
-      } catch {
-        applicationStages = null;
-      }
-    }
-
-    return {
-      lead,
-      followups,
-      calls,
-      crmEvents,
-      assignmentEvents,
-      communicationJobs,
-      applicationStages,
-      applicationNumber,
-      applicationStatus,
-    };
-  } catch {
-    return null;
-  }
 }
 
 export default async function AdmissionsLeadsPage({
@@ -285,7 +185,13 @@ async function AdmissionsLeadsWorkspaceLoader({
 
       const criticalJobs: Array<Promise<unknown>> = [page1Promise];
       if (deskId) {
-        criticalJobs.push(loadDeskData(deskId, ctx.canManageLeadOps));
+        // Deep-link only — client open/close uses /api/admissions/leads/desk (fast path).
+        criticalJobs.push(
+          loadLeadWorkspaceDeskData(deskId, {
+            canManageLeadOps: ctx.canManageLeadOps,
+            includeApplicationLifecycle: false,
+          }),
+        );
       }
       if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
         criticalJobs.push(listRecentAssignmentHistory(100));

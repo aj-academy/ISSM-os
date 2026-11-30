@@ -13,6 +13,8 @@ describe("Lead Desk page client + keyset list path", () => {
     const client = read("src/lib/admissions/lead-desk-page-client.ts");
     expect(client).toContain("fetchLeadDeskPageClient");
     expect(client).toContain("/api/admissions/leads/desk-page");
+    expect(client).toContain("fetchLeadDeskDrawerClient");
+    expect(client).toContain("/api/admissions/leads/desk");
     expect(client).toContain("signal");
     expect(client).toContain("leadDeskCursorFromRows");
   });

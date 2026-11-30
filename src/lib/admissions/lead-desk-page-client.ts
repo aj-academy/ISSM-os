@@ -1,6 +1,7 @@
 import type { AdmissionLeadListItem } from "@/types/admissions";
 import type { LeadDeskQueueCounts } from "@/lib/admissions/lead-desk-table";
 import type { LeadDeskCataloguesPayload } from "@/components/admissions/lead-desk-deferred-sync";
+import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 
 export type LeadDeskPageCursor = { createdAt: string; id: string };
 
@@ -101,6 +102,49 @@ export function leadDeskCursorFromRows(
   const last = rows[rows.length - 1];
   if (!last?.created_at || !last?.id) return null;
   return { createdAt: last.created_at, id: last.id };
+}
+
+export type LeadDeskDrawerResult = {
+  ok: boolean;
+  message?: string;
+  data: LeadWorkspaceDeskData | null;
+};
+
+/** Lead workspace drawer payload without remounting Lead Desk RSC. */
+export async function fetchLeadDeskDrawerClient(
+  leadId: string,
+  signal?: AbortSignal,
+  options?: { includeLifecycle?: boolean },
+): Promise<LeadDeskDrawerResult> {
+  try {
+    const params = new URLSearchParams({ leadId });
+    if (options?.includeLifecycle) params.set("includeLifecycle", "1");
+    const response = await fetch(`/api/admissions/leads/desk?${params.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    const payload = (await response.json()) as LeadDeskDrawerResult;
+    if (!response.ok && payload?.ok !== false) {
+      return {
+        ok: false,
+        message: payload?.message ?? "Lead desk request failed.",
+        data: null,
+      };
+    }
+    return {
+      ok: Boolean(payload.ok),
+      message: payload.message,
+      data: payload.data ?? null,
+    };
+  } catch {
+    if (signal?.aborted) {
+      return { ok: false, message: "aborted", data: null };
+    }
+    return { ok: false, message: "Lead desk request failed.", data: null };
+  }
 }
 
 /**
