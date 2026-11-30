@@ -115,5 +115,5 @@ export function AssessmentNotFoundState({ backHref }: { backHref: string }) {
 }
 
 export function AssessmentListSkeleton() {
-  return <IssmLoader variant="section" label="Loading Assessments…" className="min-h-[28rem]" />;
+  return <IssmLoader variant="section" label="Loading Assessments…" />;
 }

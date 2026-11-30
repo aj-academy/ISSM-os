@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { IssmLoader } from "@/components/ux/issm-loader";
-import { cn } from "@/lib/utils";
 
 /** Turn a route title into the Lead Desk label style. */
 export function circularLoaderLabel(title: string): string {
@@ -24,7 +23,7 @@ function RouteCircularLoader({
     <IssmLoader
       variant="section"
       label={circularLoaderLabel(title)}
-      className={cn("min-h-[28rem]", className)}
+      className={className}
     />
   );
 }
