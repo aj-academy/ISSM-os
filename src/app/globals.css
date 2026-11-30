@@ -2122,9 +2122,30 @@ textarea:not(:disabled) {
 }
 
 .issm-datatable__spinner {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 3rem;
   font-weight: 600;
-  color: var(--issm-muted);
+  color: var(--issm-ink);
+}
+
+.issm-datatable__spinner::before {
+  content: "";
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 2px solid var(--issm-brand, #c93656);
+  border-top-color: transparent;
+  animation: issm-adm-spin 0.7s linear infinite;
+}
+
+@keyframes issm-adm-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .issm-datatable__table {

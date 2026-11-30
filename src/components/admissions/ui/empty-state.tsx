@@ -94,7 +94,10 @@ export function AdmissionsErrorState({
   );
 }
 
-/** Inline / panel loading fallback with a real spinner (not pulse skeletons). */
+/**
+ * Common Admissions loading fallback. The shared ISSM loader is the brand spinner.
+ * Use across desks, Suspense fallbacks, and drawer shells.
+ */
 export function AdmissionsLoadingState({
   label = "Loading…",
   className,

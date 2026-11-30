@@ -2,7 +2,6 @@
 
 import { Input } from "@/components/ui/input";
 import {
-  AdmissionsFilterDateRange,
   AdmissionsFilterMultiSelect,
   AdmissionsFilterPanel,
   AdmissionsFilterSection,
@@ -11,10 +10,6 @@ import {
   admissionsControlClassName,
   useFilterDraft,
 } from "@/components/admissions/ui";
-import {
-  ADMISSION_DATE_RANGE_PRESETS,
-  ADMISSION_DATE_RANGE_PRESET_LABELS,
-} from "@/lib/admissions/date-range-presets";
 import { encodeFilterCsv, splitFilterCsv } from "@/lib/admissions/lead-filter-multi";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
@@ -63,6 +58,7 @@ export function leadDeskDraftFromFilters(filters: LeadDeskFilterDraft): LeadDesk
 
 /**
  * Premium Lead Desk filter sheet/drawer.
+ * Date ranges live on the Queue · Quick · Start · End bar — not duplicated here.
  * Apply commits via onApply — multi-select values encode as CSV for listLeads.
  */
 export function AdmissionsLeadsFilterPanel({
@@ -127,17 +123,7 @@ export function AdmissionsLeadsFilterPanel({
       desktopVariant="drawer"
       onCancel={onClose}
       onReset={onReset}
-      onApply={() => {
-        if (
-          draft.createdPreset === "CUSTOM" &&
-          draft.createdFrom &&
-          draft.createdTo &&
-          draft.createdFrom > draft.createdTo
-        ) {
-          return;
-        }
-        onApply(draft);
-      }}
+      onApply={() => onApply(draft)}
     >
       <div className="space-y-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <AdmissionsFilterSection title="Lead criteria">
@@ -223,87 +209,6 @@ export function AdmissionsLeadsFilterPanel({
             ]}
             emptyValue="ALL"
             placeholder="All"
-          />
-        </AdmissionsFilterSection>
-
-        <AdmissionsFilterSection title="Dates">
-          <AdmissionsFilterDateRange
-            id="lead-filter-created"
-            label="Created date"
-            value={{
-              preset: draft.createdPreset,
-              from: draft.createdFrom,
-              to: draft.createdTo,
-            }}
-            onChange={(next) =>
-              setDraft({
-                ...draft,
-                createdPreset: next.preset,
-                createdFrom: next.from,
-                createdTo: next.to,
-              })
-            }
-            presets={ADMISSION_DATE_RANGE_PRESETS}
-            presetLabels={ADMISSION_DATE_RANGE_PRESET_LABELS}
-          />
-          <AdmissionsFilterDateRange
-            id="lead-filter-import"
-            label="Import date"
-            value={{
-              preset: draft.importPreset,
-              from: draft.importFrom,
-              to: draft.importTo,
-            }}
-            onChange={(next) =>
-              setDraft({
-                ...draft,
-                importPreset: next.preset,
-                importFrom: next.from,
-                importTo: next.to,
-              })
-            }
-            presets={ADMISSION_DATE_RANGE_PRESETS}
-            presetLabels={ADMISSION_DATE_RANGE_PRESET_LABELS}
-          />
-          <AdmissionsFilterSelect
-            id="lead-filter-activity"
-            label="Last activity date"
-            value={draft.activityPreset}
-            onChange={(activityPreset) =>
-              setDraft({
-                ...draft,
-                activityPreset,
-                activityFrom: "",
-                activityTo: "",
-              })
-            }
-            options={ADMISSION_DATE_RANGE_PRESETS.filter((p) => p !== "ALL").map((preset) => ({
-              value: preset,
-              label: ADMISSION_DATE_RANGE_PRESET_LABELS[preset],
-            }))}
-            emptyValue="ALL"
-            placeholder={ADMISSION_DATE_RANGE_PRESET_LABELS.ALL}
-            includeEmptyOption
-          />
-          <AdmissionsFilterSelect
-            id="lead-filter-followup-date"
-            label="Next follow-up date"
-            value={draft.followUpPreset}
-            onChange={(followUpPreset) =>
-              setDraft({
-                ...draft,
-                followUpPreset,
-                followUpFrom: "",
-                followUpTo: "",
-              })
-            }
-            options={ADMISSION_DATE_RANGE_PRESETS.filter((p) => p !== "ALL").map((preset) => ({
-              value: preset,
-              label: ADMISSION_DATE_RANGE_PRESET_LABELS[preset],
-            }))}
-            emptyValue="ALL"
-            placeholder={ADMISSION_DATE_RANGE_PRESET_LABELS.ALL}
-            includeEmptyOption
           />
           <AdmissionsFilterSelect
             id="lead-filter-followup-due"

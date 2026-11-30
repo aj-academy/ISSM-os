@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AdmissionsLoadingState } from "@/components/admissions/ui/empty-state";
 import { IssmSpinner } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
@@ -100,11 +101,14 @@ export function AdmissionsSkeletonPanel({ className }: { className?: string }) {
   );
 }
 
-/** Route-level admissions loading composition (layout-stable, no fake content). */
+/**
+ * Route-level admissions loading — shared red spinner only (no card/skeleton chrome).
+ * Props kept for call-site compatibility; layout slots are intentionally unused.
+ */
 export function AdmissionsPageSkeleton({
-  showStats = true,
-  showTable = true,
-  showPanel = false,
+  showStats: _showStats = true,
+  showTable: _showTable = true,
+  showPanel: _showPanel = false,
   className,
   label = "Loading Admissions",
 }: {
@@ -115,18 +119,10 @@ export function AdmissionsPageSkeleton({
   label?: string;
 }) {
   return (
-    <div
-      className={cn("space-y-5", className)}
-      role="status"
-      aria-busy="true"
-      aria-label={label}
-    >
-      <AdmissionsSkeletonPageHeader />
-      {showStats ? <AdmissionsSkeletonStatRow /> : null}
-      {showPanel ? <AdmissionsSkeletonPanel /> : null}
-      {showTable ? <AdmissionsSkeletonTable /> : null}
-      <span className="sr-only">{label}</span>
-    </div>
+    <AdmissionsLoadingState
+      label={label.endsWith("…") || label.endsWith("...") ? label : `${label}…`}
+      className={cn("min-h-[50vh]", className)}
+    />
   );
 }
 
