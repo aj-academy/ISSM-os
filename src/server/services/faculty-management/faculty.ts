@@ -11,6 +11,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsFaculty } from "@/server/authz/people";
 import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
   grantInheritedCampusAccess,
@@ -135,7 +136,9 @@ export async function createFaculty(input: unknown, requestedInstitutionId?: str
     actorUserId: session.user.id,
   });
   await grantInheritedCampusAccess(authUser.id, "ACADEMICS");
-  const supabase = await createAuthenticatedServerClient();
+  // Service-role insert after authz — matches Academics staff invite. Authenticated
+  // RLS WITH CHECK can fail after Auth invite succeeds, leaving orphan FACULTY users.
+  const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("faculty_profiles")
     .insert({
@@ -157,7 +160,18 @@ export async function createFaculty(input: unknown, requestedInstitutionId?: str
     if (error.code === "23505") {
       throw new AppError("CONFLICT", "A faculty member with this employee ID or email already exists.");
     }
-    throw new AppError("INTERNAL_ERROR");
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "The account invitation was sent but the faculty profile could not be completed. Retry to finish provisioning without sending another invitation.",
+      {
+        fieldErrors: {
+          failureCode: "FACULTY_PROFILE_PROVISION_FAILED",
+          resolvedUserId: authUser.id,
+          authProvisioned: "true",
+          delivery: authUser.delivery,
+        },
+      },
+    );
   }
   await syncAppUserStatus({
     userId: authUser.id,

@@ -48,11 +48,26 @@ Never remove `{{ .ConfirmationURL }}` from invite/recovery templates.
 
 ## Files
 
-- `invite.html` — Invite user
+- `invite.html` — Invite user (environment-agnostic logo placeholder)
 - `recovery.html` — Reset password
 - `magic_link.html` — Magic link (if enabled)
 - `confirm_signup.html` — Confirm signup (if used)
+- `production/invite.html` — Production-ready invite (logo host `https://one.issm.in`)
+- `production/recovery.html` — Production-ready recovery
 
-Logo URL placeholder in files:
+Logo URL placeholder in shared files:
 
 `https://REPLACE_WITH_PUBLIC_APP_ORIGIN/email/issm-logo.png`
+
+## Subjects (Supabase Auth → Email Templates)
+
+Shared GoTrue invite templates cannot safely distinguish student vs staff accounts.
+Use one branded activation subject for Auth invites:
+
+- Invite: `Activate Your ISSM Account`
+- Recovery: keep the existing reset-password subject
+
+Do **not** copy QA localhost:3099 TokenHash-only template branches into Production.
+Production templates must use `{{ .ConfirmationURL }}` (preserves PKCE + approved HTTPS
+redirects from `inviteUserByEmail` / `redirectTo`). Apply Production Auth templates only
+after an application deployment that accepts both PKCE `code` and `token_hash` callbacks.

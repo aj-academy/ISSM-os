@@ -69,6 +69,18 @@ describe("Academics staff invitation + access flow", () => {
     expect(workspace).toContain("Copy Setup Link is not available");
   });
 
+  it("completes faculty profiles via service role and reconciles partial invites without resend", () => {
+    expect(service).toContain("createServiceRoleClient");
+    expect(service).toContain("FACULTY_PROFILE_PROVISION_FAILED");
+    expect(service).toContain("hasFacultyProfile");
+    expect(service).toContain("Complete the profile without re-sending an invitation email");
+    expect(actions).toContain("FACULTY_PROFILE_PROVISION_FAILED");
+    expect(actions).toContain("invitation email may already have been sent");
+    const faculty = read("src/server/services/faculty-management/faculty.ts");
+    expect(faculty).toContain("createServiceRoleClient");
+    expect(faculty).toContain("FACULTY_PROFILE_PROVISION_FAILED");
+  });
+
   it("derives batch from section and never shows batch in the Team UI", () => {
     expect(service).toContain("batchId: batch.id");
     expect(service).toContain("resolveSectionContext");
