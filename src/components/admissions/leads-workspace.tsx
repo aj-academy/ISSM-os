@@ -1066,9 +1066,12 @@ function AdmissionsLeadsWorkspaceView({
   }, []);
 
   useEffect(() => {
-    setLiveDeskId(deskId || "");
-    setLiveDeskData(deskData);
-    setLiveDeskFailed(deskLoadFailed);
+    const id = window.setTimeout(() => {
+      setLiveDeskId(deskId || "");
+      setLiveDeskData(deskData);
+      setLiveDeskFailed(deskLoadFailed);
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [deskId, deskData, deskLoadFailed]);
 
   function syncDeskQuery(nextDeskId: string) {
