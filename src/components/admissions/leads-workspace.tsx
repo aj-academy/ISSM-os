@@ -180,6 +180,111 @@ function LeadListActionIcon({
   );
 }
 
+type LeadDeskWorkspaceFilters = {
+  search: string;
+  sort: string | null;
+  status: string;
+  source: string;
+  closingSource: string;
+  assignedToUserId: string;
+  programmeId: string;
+  followUpDue: string;
+  queue: string;
+  journey: string;
+  campaign: string;
+  createdPreset: string;
+  createdFrom: string;
+  createdTo: string;
+  activityPreset: string;
+  activityFrom: string;
+  activityTo: string;
+  followUpPreset: string;
+  followUpFrom: string;
+  followUpTo: string;
+  createdByUserId: string;
+  vendor: string;
+  creationMethod: string;
+  importPreset: string;
+  importFrom: string;
+  importTo: string;
+};
+
+function deskFiltersCacheKey(next: LeadDeskWorkspaceFilters) {
+  return JSON.stringify({
+    search: next.search,
+    status: next.status,
+    source: next.source,
+    closingSource: next.closingSource,
+    assignedToUserId: next.assignedToUserId,
+    programmeId: next.programmeId,
+    followUpDue: next.followUpDue,
+    queue: next.queue,
+    journey: next.journey,
+    campaign: next.campaign,
+    createdPreset: next.createdPreset,
+    createdFrom: next.createdFrom,
+    createdTo: next.createdTo,
+    activityPreset: next.activityPreset,
+    activityFrom: next.activityFrom,
+    activityTo: next.activityTo,
+    followUpPreset: next.followUpPreset,
+    followUpFrom: next.followUpFrom,
+    followUpTo: next.followUpTo,
+    createdByUserId: next.createdByUserId,
+    vendor: next.vendor,
+    creationMethod: next.creationMethod,
+    importPreset: next.importPreset,
+    importFrom: next.importFrom,
+    importTo: next.importTo,
+  });
+}
+
+function buildDeskListInput(
+  nextFilters: LeadDeskWorkspaceFilters,
+  nextPage: number,
+  nextPageSize: number,
+  options?: {
+    cursor?: LeadDeskPageCursor | null;
+    skipAttribution?: boolean;
+    skipCount?: boolean;
+  },
+) {
+  return {
+    page: nextPage,
+    pageSize: nextPageSize,
+    search: nextFilters.search,
+    status: nextFilters.status,
+    source: nextFilters.source,
+    closingSource: nextFilters.closingSource,
+    assignedToUserId: nextFilters.assignedToUserId,
+    programmeId: nextFilters.programmeId,
+    followUpDue: nextFilters.followUpDue,
+    queue: nextFilters.queue,
+    journey: nextFilters.journey,
+    campaign: nextFilters.campaign,
+    createdPreset: nextFilters.createdPreset,
+    createdFrom: nextFilters.createdFrom,
+    createdTo: nextFilters.createdTo,
+    activityPreset: nextFilters.activityPreset,
+    activityFrom: nextFilters.activityFrom,
+    activityTo: nextFilters.activityTo,
+    followUpPreset: nextFilters.followUpPreset,
+    followUpFrom: nextFilters.followUpFrom,
+    followUpTo: nextFilters.followUpTo,
+    createdByUserId: nextFilters.createdByUserId,
+    vendor: nextFilters.vendor,
+    creationMethod: nextFilters.creationMethod,
+    importPreset: nextFilters.importPreset,
+    importFrom: nextFilters.importFrom,
+    importTo: nextFilters.importTo,
+    ...(options?.cursor
+      ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
+      : {}),
+    ...(options?.skipAttribution ? { skipAttribution: true } : {}),
+    ...(options?.skipCount ? { skipCount: true } : {}),
+  };
+}
+
 export function AdmissionsLeadsWorkspace(
   props: ComponentProps<typeof AdmissionsLeadsWorkspaceView>,
 ) {
@@ -247,34 +352,7 @@ function AdmissionsLeadsWorkspaceView({
   listTotalExact?: boolean;
   page: number;
   pageSize: number;
-  filters: {
-    search: string;
-    sort: string | null;
-    status: string;
-    source: string;
-    closingSource: string;
-    assignedToUserId: string;
-    programmeId: string;
-    followUpDue: string;
-    queue: string;
-    journey: string;
-    campaign: string;
-    createdPreset: string;
-    createdFrom: string;
-    createdTo: string;
-    activityPreset: string;
-    activityFrom: string;
-    activityTo: string;
-    followUpPreset: string;
-    followUpFrom: string;
-    followUpTo: string;
-    createdByUserId: string;
-    vendor: string;
-    creationMethod: string;
-    importPreset: string;
-    importFrom: string;
-    importTo: string;
-  };
+  filters: LeadDeskWorkspaceFilters;
   queueCounts?: LeadQueueCounts;
   /** True when KPI queries failed — show unavailable, never fake zeros. */
   queueCountsUnavailable?: boolean;
@@ -397,36 +475,6 @@ function AdmissionsLeadsWorkspaceView({
   >(new Map());
   const pageFetchGenRef = useRef(0);
   const pageAbortRef = useRef<AbortController | null>(null);
-
-  function deskFiltersCacheKey(next: typeof filters) {
-    return JSON.stringify({
-      search: next.search,
-      status: next.status,
-      source: next.source,
-      closingSource: next.closingSource,
-      assignedToUserId: next.assignedToUserId,
-      programmeId: next.programmeId,
-      followUpDue: next.followUpDue,
-      queue: next.queue,
-      journey: next.journey,
-      campaign: next.campaign,
-      createdPreset: next.createdPreset,
-      createdFrom: next.createdFrom,
-      createdTo: next.createdTo,
-      activityPreset: next.activityPreset,
-      activityFrom: next.activityFrom,
-      activityTo: next.activityTo,
-      followUpPreset: next.followUpPreset,
-      followUpFrom: next.followUpFrom,
-      followUpTo: next.followUpTo,
-      createdByUserId: next.createdByUserId,
-      vendor: next.vendor,
-      creationMethod: next.creationMethod,
-      importPreset: next.importPreset,
-      importFrom: next.importFrom,
-      importTo: next.importTo,
-    });
-  }
 
   const propsFilterKey = useMemo(() => deskFiltersCacheKey(filters), [filters]);
   const filterCacheKey = useMemo(
@@ -664,61 +712,18 @@ function AdmissionsLeadsWorkspaceView({
     window.history.replaceState(window.history.state, "", href);
   }
 
-  function buildDeskListInput(
-    nextFilters: typeof filters,
-    nextPage: number,
-    nextPageSize: number,
-    options?: {
-      cursor?: LeadDeskPageCursor | null;
-      skipAttribution?: boolean;
-      skipCount?: boolean;
+  const resolveForwardCursor = useCallback(
+    (
+      nextFilters: typeof filters,
+      nextPage: number,
+      nextPageSize: number,
+    ): LeadDeskPageCursor | null => {
+      if (nextPage <= 1) return null;
+      const prevKey = `${deskFiltersCacheKey(nextFilters)}|${nextPage - 1}|${nextPageSize}`;
+      return pageCacheRef.current.get(prevKey)?.nextCursor ?? null;
     },
-  ) {
-    return {
-      page: nextPage,
-      pageSize: nextPageSize,
-      search: nextFilters.search,
-      status: nextFilters.status,
-      source: nextFilters.source,
-      closingSource: nextFilters.closingSource,
-      assignedToUserId: nextFilters.assignedToUserId,
-      programmeId: nextFilters.programmeId,
-      followUpDue: nextFilters.followUpDue,
-      queue: nextFilters.queue,
-      journey: nextFilters.journey,
-      campaign: nextFilters.campaign,
-      createdPreset: nextFilters.createdPreset,
-      createdFrom: nextFilters.createdFrom,
-      createdTo: nextFilters.createdTo,
-      activityPreset: nextFilters.activityPreset,
-      activityFrom: nextFilters.activityFrom,
-      activityTo: nextFilters.activityTo,
-      followUpPreset: nextFilters.followUpPreset,
-      followUpFrom: nextFilters.followUpFrom,
-      followUpTo: nextFilters.followUpTo,
-      createdByUserId: nextFilters.createdByUserId,
-      vendor: nextFilters.vendor,
-      creationMethod: nextFilters.creationMethod,
-      importPreset: nextFilters.importPreset,
-      importFrom: nextFilters.importFrom,
-      importTo: nextFilters.importTo,
-      ...(options?.cursor
-        ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
-        : {}),
-      ...(options?.skipAttribution ? { skipAttribution: true } : {}),
-      ...(options?.skipCount ? { skipCount: true } : {}),
-    };
-  }
-
-  function resolveForwardCursor(
-    nextFilters: typeof filters,
-    nextPage: number,
-    nextPageSize: number,
-  ): LeadDeskPageCursor | null {
-    if (nextPage <= 1) return null;
-    const prevKey = `${deskFiltersCacheKey(nextFilters)}|${nextPage - 1}|${nextPageSize}`;
-    return pageCacheRef.current.get(prevKey)?.nextCursor ?? null;
-  }
+    [],
+  );
 
   const prefetchDeskPage = useCallback(
     async (
@@ -749,7 +754,7 @@ function AdmissionsLeadsWorkspaceView({
         // Prefetch is best-effort.
       }
     },
-    [],
+    [resolveForwardCursor],
   );
 
   async function loadDeskPage(

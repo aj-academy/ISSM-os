@@ -102,6 +102,11 @@ begin
     raise exception 'ADMISSIONS_VALIDATION: batch and institution are required';
   end if;
 
+  -- Serialize import chunks per institution so concurrent batches cannot both
+  -- accept the same open mobile/email (batch-only locks leave a race).
+  perform pg_advisory_xact_lock(
+    hashtextextended('admissions-bulk-import:' || p_institution_id::text, 0)
+  );
   perform pg_advisory_xact_lock(hashtextextended(p_batch_id::text, 0));
 
   select *

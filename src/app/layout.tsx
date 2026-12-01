@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { PwaInstallDialog } from "@/components/pwa/install-dialog";
 import { PwaRegister } from "@/components/pwa/pwa-register";
@@ -10,10 +10,13 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
+export const viewport: Viewport = {
+  themeColor: "#283068",
+};
+
 export const metadata: Metadata = {
   title: "ISSM College OS",
   description: "Academic Operations for ISSM College",
-  themeColor: "#283068",
   icons: {
     icon: [
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },

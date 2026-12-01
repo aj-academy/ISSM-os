@@ -44,13 +44,22 @@ function oneJoin<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
-export function applyDiscussionWorkspaceApplicationFilters(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  request: any,
+interface DiscussionPostgrestFilterChain {
+  eq(column: string, value: unknown): this;
+  is(column: string, value: null | boolean): this;
+  in(column: string, values: readonly unknown[]): this;
+  gte(column: string, value: unknown): this;
+  lte(column: string, value: unknown): this;
+  order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }): this;
+}
+
+export function applyDiscussionWorkspaceApplicationFilters<
+  T extends DiscussionPostgrestFilterChain,
+>(
+  request: T,
   filters: DiscussionWorkspaceApplicationFilters,
   nestedPrefix = "",
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-): any {
+): T {
   const prefix = nestedPrefix ? `${nestedPrefix}.` : "";
   if (filters.programmeId) {
     request = request.eq(
@@ -263,16 +272,14 @@ export async function resolveCounsellorApplicationIds(
     .filter((id): id is string => Boolean(id));
 }
 
-function applyDiscussionDateFilters(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  request: any,
+function applyDiscussionDateFilters<T extends DiscussionPostgrestFilterChain>(
+  request: T,
   status: PersistedDiscussionStatus,
   scheduledFrom: string,
   scheduledTo: string,
   completedFrom: string,
   completedTo: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-): any {
+): T {
   if (scheduledFrom && (status === "SCHEDULED" || status === "CANCELLED")) {
     request = request.gte("scheduled_at", scheduledFrom);
   }
@@ -288,12 +295,10 @@ function applyDiscussionDateFilters(
   return request;
 }
 
-function orderDiscussionPersistedRows(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  request: any,
+function orderDiscussionPersistedRows<T extends DiscussionPostgrestFilterChain>(
+  request: T,
   status: PersistedDiscussionStatus,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-): any {
+): T {
   if (status === "SCHEDULED") {
     return request
       .order("scheduled_at", { ascending: true, nullsFirst: false })

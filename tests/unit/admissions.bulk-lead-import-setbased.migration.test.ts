@@ -59,6 +59,9 @@ describe("admissions bulk lead import P0 hardening migration", () => {
 
   it("replaces per-row assignment and attribution loops with set-based SQL", () => {
     expect(p0Migration).not.toMatch(/for\s+v_row\s+in/);
+    expect(p0Migration).toContain(
+      "hashtextextended('admissions-bulk-import:' || p_institution_id::text, 0)",
+    );
     expect(p0Migration).toContain("pg_advisory_xact_lock(hashtextextended(p_batch_id::text, 0))");
     expect(p0Migration).toContain("v_numbers[o.ord]");
     expect(p0Migration).not.toContain("admissions_resolve_intake_assignee");

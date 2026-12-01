@@ -32,13 +32,8 @@ async function main() {
       grant all on schema public to postgres;
       grant all on schema public to public;
     `);
-    // Reuse gate DDL by importing the gate module's bootstrap is awkward; inline apply migrations after minimal tables via gate file exec is heavier.
-    // Shell out to gate schema by reading and applying the same files the gate uses.
-    const { spawnSync } = await import("node:child_process");
-    // Apply via SQL copy from 07 by dynamically importing bootstrap is not exported — duplicate apply path:
+    // Apply minimal schema constants from the P0 gate source, then the set-based migrations.
     const gatePath = path.join(__dirname, "07-run-bulk-import-p0-gate.mjs");
-    // Fall through: run benchmark after manually requiring schema from a prior gate is unreliable.
-    // Instead apply migrations + minimal schema from 07 source constants by evaluating apply in-process:
     const gateSource = fs.readFileSync(gatePath, "utf8");
     const schemaMatch = gateSource.match(/const MINIMAL_BULK_IMPORT_SCHEMA = `([\s\S]*?)`;/);
     if (!schemaMatch) throw new Error("Could not extract MINIMAL_BULK_IMPORT_SCHEMA");

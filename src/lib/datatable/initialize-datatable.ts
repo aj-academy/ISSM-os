@@ -8,7 +8,7 @@
  * `.cursor/rules/issm-datatable.mdc`.
  *
  * Page-size options align with Admissions DataTablePagination / lib/pagination
- * (default 25, max 200) and include 10/20 for denser operational desks.
+ * (default 25, max 100) and include 10/20 for denser operational desks.
  */
 
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";

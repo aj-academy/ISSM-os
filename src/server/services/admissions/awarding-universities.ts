@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -64,24 +65,26 @@ function mapRpcError(error: { message?: string; code?: string } | null) {
   throw new AppError("INTERNAL_ERROR");
 }
 
-export async function listAwardingUniversities(options?: {
-  status?: "ACTIVE" | "INACTIVE" | "ALL";
-}): Promise<AdmissionAwardingUniversity[]> {
-  requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  const supabase = await createAuthenticatedServerClient();
-  let query = supabase
-    .from("admission_awarding_universities")
-    .select("*")
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("name");
-  if (options?.status && options.status !== "ALL") {
-    query = query.eq("status", options.status);
-  }
-  const { data, error } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []) as AdmissionAwardingUniversity[];
-}
+export const listAwardingUniversities = cache(
+  async (options?: {
+    status?: "ACTIVE" | "INACTIVE" | "ALL";
+  }): Promise<AdmissionAwardingUniversity[]> => {
+    requireConfigured();
+    const ctx = await requireAdmissionsUser();
+    const supabase = await createAuthenticatedServerClient();
+    let query = supabase
+      .from("admission_awarding_universities")
+      .select("*")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .order("name");
+    if (options?.status && options.status !== "ALL") {
+      query = query.eq("status", options.status);
+    }
+    const { data, error } = await query;
+    if (error) throw new AppError("INTERNAL_ERROR");
+    return (data ?? []) as AdmissionAwardingUniversity[];
+  },
+);
 
 export async function upsertAwardingUniversity(
   input: unknown,
@@ -161,50 +164,52 @@ async function loadAwardingUniversityLookup(
   return byId;
 }
 
-export async function listActiveOfferingUniversityOptions(): Promise<
-  Array<{
-    offeringId: string;
-    awardingUniversityId: string;
-    name: string;
-    code: string;
-  }>
-> {
-  requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  const institutionId = ctx.session.user.institution_id;
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("admission_program_offering_universities")
-    .select("admission_program_offering_id, awarding_university_id")
-    .eq("institution_id", institutionId)
-    .eq("status", "ACTIVE");
-  if (error) {
-    logger.error("Failed to list active offering university options", {
-      code: error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
+export const listActiveOfferingUniversityOptions = cache(
+  async (): Promise<
+    Array<{
+      offeringId: string;
+      awardingUniversityId: string;
+      name: string;
+      code: string;
+    }>
+  > => {
+    requireConfigured();
+    const ctx = await requireAdmissionsUser();
+    const institutionId = ctx.session.user.institution_id;
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("admission_program_offering_universities")
+      .select("admission_program_offering_id, awarding_university_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE");
+    if (error) {
+      logger.error("Failed to list active offering university options", {
+        code: error.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
 
-  const mappings = data ?? [];
-  const universities = await loadAwardingUniversityLookup(
-    supabase,
-    institutionId,
-    mappings.map((row) => row.awarding_university_id as string),
-  );
+    const mappings = data ?? [];
+    const universities = await loadAwardingUniversityLookup(
+      supabase,
+      institutionId,
+      mappings.map((row) => row.awarding_university_id as string),
+    );
 
-  return mappings
-    .map((row) => {
-      const university = universities.get(row.awarding_university_id as string);
-      if (!university || university.status !== "ACTIVE") return null;
-      return {
-        offeringId: row.admission_program_offering_id as string,
-        awardingUniversityId: row.awarding_university_id as string,
-        name: university.name,
-        code: university.code,
-      };
-    })
-    .filter((row): row is NonNullable<typeof row> => Boolean(row));
-}
+    return mappings
+      .map((row) => {
+        const university = universities.get(row.awarding_university_id as string);
+        if (!university || university.status !== "ACTIVE") return null;
+        return {
+          offeringId: row.admission_program_offering_id as string,
+          awardingUniversityId: row.awarding_university_id as string,
+          name: university.name,
+          code: university.code,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => Boolean(row));
+  },
+);
 
 export async function listOfferingUniversities(
   offeringId: string,

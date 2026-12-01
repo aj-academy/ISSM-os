@@ -5,7 +5,7 @@ import { AdmissionsLoadingState } from "@/components/admissions/ui";
  */
 export default function Loading() {
   return (
-    <div className="flex min-h-[50vh] items-center justify-center px-4 py-10">
+    <div className="flex min-h-[50vh] items-center justify-center px-4 py-10" aria-busy="true">
       <AdmissionsLoadingState label="Loading Dashboard…" />
     </div>
   );

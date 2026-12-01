@@ -939,12 +939,12 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           await attributeIntakeSource({
             institutionId: receipt.institution_id,
             leadId: duplicate.existingLeadId,
+            isDuplicate: true,
             sourceCode: validated.source,
             origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
             intakeEventId: finalized.id,
             formOrCampaign: payload.formOrCampaign ?? null,
             importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.batchId ?? null : null,
-            isDuplicate: true,
             incoming: {
               firstName: validated.firstName,
               lastName: validated.lastName,
