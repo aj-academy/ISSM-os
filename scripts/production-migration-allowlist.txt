@@ -78,6 +78,7 @@
 # cannot count unassigned leads after the #381 dashboard RPC is applied.
 20261201120000_admissions_unassigned_visibility_admin_only.sql
 20261201121000_admissions_bulk_lead_import_setbased.sql
+20261201122000_admissions_bulk_lead_import_p0_hardening.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql

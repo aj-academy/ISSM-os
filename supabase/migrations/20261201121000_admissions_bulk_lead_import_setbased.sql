@@ -144,6 +144,9 @@ begin
   v_confirmed_by := v_batch.confirmed_by;
   v_source_filename := v_batch.source_filename;
 
+  -- Multi-chunk callers may reuse one transaction; drop any leftover temp table first.
+  drop table if exists tmp_import_chunk;
+
   create temp table tmp_import_chunk (
     row_id uuid primary key,
     row_number integer not null,
@@ -173,11 +176,13 @@ begin
     outcome text
   ) on commit drop;
 
-  insert into tmp_import_chunk (row_id, row_number, normalized)
+  -- external_lead_id is NOT NULL: populate on INSERT (never leave null for a later UPDATE).
+  insert into tmp_import_chunk (row_id, row_number, normalized, external_lead_id)
   select
     r.id,
     r.row_number,
-    coalesce(r.normalized_payload, '{}'::jsonb)
+    coalesce(r.normalized_payload, '{}'::jsonb),
+    format('import:%s:%s', p_batch_id, r.row_number)
   from public.admission_lead_import_rows r
   where r.batch_id = p_batch_id
     and r.institution_id = p_institution_id

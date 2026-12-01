@@ -9,6 +9,9 @@ function read(file: string) {
 const migration = read(
   "supabase/migrations/20261201121000_admissions_bulk_lead_import_setbased.sql",
 );
+const p0Migration = read(
+  "supabase/migrations/20261201122000_admissions_bulk_lead_import_p0_hardening.sql",
+);
 const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
 const parseFile = read("src/server/services/imports/parse-file.ts");
 
@@ -44,6 +47,47 @@ describe("admissions bulk lead import set-based migration", () => {
     expect(migration).toContain("'remaining'");
     expect(migration).toContain("LEAD_IMPORTED");
     expect(migration).toContain("admission_lead_source_attributions");
+  });
+});
+
+describe("admissions bulk lead import P0 hardening migration", () => {
+  it("sets external_lead_id on initial tmp_import_chunk INSERT", () => {
+    expect(p0Migration).toMatch(
+      /insert into tmp_import_chunk\s*\([^)]*external_lead_id[^)]*\)[\s\S]*format\('import:%s:%s',\s*p_batch_id,\s*r\.row_number\)/,
+    );
+  });
+
+  it("replaces per-row assignment and attribution loops with set-based SQL", () => {
+    expect(p0Migration).not.toMatch(/for\s+v_row\s+in/);
+    expect(p0Migration).toContain("pg_advisory_xact_lock(hashtextextended(p_batch_id::text, 0))");
+    expect(p0Migration).toContain("v_numbers[o.ord]");
+    expect(p0Migration).not.toContain("admissions_resolve_intake_assignee");
+    expect(p0Migration).not.toContain("admissions_intake_assign_lead_once");
+    expect(p0Migration).toContain("tmp_open_leads_by_mobile");
+    expect(p0Migration).toContain("v_strategy = 'FIXED_STAFF'");
+    expect(p0Migration).toContain("v_strategy = 'COUNSELLOR_COLUMN'");
+    expect(p0Migration).toMatch(
+      /insert into public\.admission_lead_source_attributions[\s\S]*on conflict \(lead_id, source_id\) do update/,
+    );
+    expect(p0Migration).toContain("insert into public.admission_lead_duplicate_submissions");
+  });
+
+  it("preserves intake receipts for accepted and duplicate rows", () => {
+    expect(p0Migration).toContain("insert into public.admission_integration_intake_events");
+    expect(p0Migration).toMatch(
+      /on conflict \(institution_id,\s*provider,\s*idempotency_key\)\s+do nothing/,
+    );
+    expect(p0Migration).toMatch(/result[\s\S]*'CREATED'[\s\S]*outcome = 'ACCEPTED'/);
+    expect(p0Migration).toMatch(/result[\s\S]*'DUPLICATE'[\s\S]*outcome = 'DUPLICATE'/);
+  });
+
+  it("keeps service_role-only EXECUTE grants on replaced RPCs", () => {
+    expect(p0Migration).toMatch(
+      /grant execute on function public\.admissions_bulk_import_process_valid_chunk[\s\S]*service_role/,
+    );
+    expect(p0Migration).toMatch(
+      /grant execute on function public\.admissions_allocate_lead_numbers[\s\S]*service_role/,
+    );
   });
 });
 
