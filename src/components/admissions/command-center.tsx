@@ -249,7 +249,7 @@ export function ProcessQueueRow({ item }: { item: QueueItem }) {
   );
 }
 
-function BusinessObjectives({
+export function BusinessObjectives({
   kpis,
   canManageSetup,
 }: {
@@ -440,7 +440,7 @@ export function AdmissionsCommandCenter({
   institutionShortName,
   canManageTeam,
   canManageLeads = false,
-  canManageSetup = false,
+  canManageSetup: _canManageSetup = false,
   configured,
   loadError,
   scopeLabel,
