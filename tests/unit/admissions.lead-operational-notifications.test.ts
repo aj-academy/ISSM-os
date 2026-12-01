@@ -508,9 +508,13 @@ describe("Lead operational notifications (P0 unified)", () => {
     } = await import("@/lib/notifications/v1-config");
     expect(ADMISSIONS_NOTIFICATION_EVENT_TYPES).toContain("DUPLICATE_LEAD_DETECTED");
     expect(ADMISSIONS_NOTIFICATION_EVENT_TYPES).toContain("IMPORT_LEAD_SUMMARY");
+    expect(ADMISSIONS_NOTIFICATION_EVENT_TYPES).toContain("LEAD_DELETED");
     expect(categoryForEventType("DUPLICATE_LEAD_DETECTED")).toBe("ADMISSIONS_LEADS");
+    expect(categoryForEventType("LEAD_DELETED")).toBe("ADMISSIONS_LEADS");
     const push = safePushCopyForEvent("DUPLICATE_LEAD_DETECTED");
     expect(push.body.toLowerCase()).not.toMatch(/@|mobile|phone|\d{10}/);
+    const deletedPush = safePushCopyForEvent("LEAD_DELETED");
+    expect(deletedPush.body.toLowerCase()).not.toMatch(/@|mobile|phone|\d{10}/);
   });
 });
 

@@ -54,6 +54,7 @@ export const ADMISSIONS_NOTIFICATION_EVENT_TYPES = [
   "LEAD_REASSIGNED",
   "DUPLICATE_LEAD_DETECTED",
   "IMPORT_LEAD_SUMMARY",
+  "LEAD_DELETED",
   "FOLLOWUP_DUE",
   "FOLLOWUP_OVERDUE",
   "APPLICATION_SUBMITTED",
@@ -132,6 +133,7 @@ export function categoryForEventType(eventType: string): NotificationCategory {
     case "LEAD_REASSIGNED":
     case "DUPLICATE_LEAD_DETECTED":
     case "IMPORT_LEAD_SUMMARY":
+    case "LEAD_DELETED":
       return "ADMISSIONS_LEADS";
     case "FOLLOWUP_DUE":
     case "FOLLOWUP_OVERDUE":
@@ -169,6 +171,7 @@ export function defaultPriorityForEventType(eventType: IssmNotificationEventType
     case "LEAD_ASSIGNED":
     case "LEAD_REASSIGNED":
     case "DUPLICATE_LEAD_DETECTED":
+    case "LEAD_DELETED":
       return "HIGH";
     case "NEW_LEAD_RECEIVED":
     case "IMPORT_LEAD_SUMMARY":
@@ -235,6 +238,11 @@ export function safePushCopyForEvent(eventType: IssmNotificationEventType): {
       return {
         title: "Lead import summary",
         body: "A lead import batch has finished processing in Admissions CRM.",
+      };
+    case "LEAD_DELETED":
+      return {
+        title: "Lead deleted",
+        body: "An admissions lead was deleted and is available for review in Deleted Leads.",
       };
     case "FOLLOWUP_DUE":
       return {

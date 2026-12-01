@@ -810,6 +810,43 @@ export type AdmissionDeletedLead = {
   deleted_by_name: string | null;
   deleted_at: string;
   deletion_reason?: string | null;
+  deleted_by_role?: string | null;
+  bulk_operation_id?: string | null;
+  created_by_user_id?: string | null;
+  created_by_name?: string | null;
+  vendor_label?: string | null;
+  scope_id?: string | null;
+  latest_deletion_event_id?: string | null;
+};
+
+/** Immutable row from admission_lead_deletion_events (monitoring / audit trail). */
+export type AdmissionLeadDeletionEvent = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  lead_number: string;
+  display_name: string;
+  mobile: string | null;
+  email: string | null;
+  source: string | null;
+  vendor_label: string | null;
+  status_before: string;
+  assigned_to_user_id: string | null;
+  assigned_to_name: string | null;
+  created_by_user_id: string | null;
+  created_by_name: string | null;
+  scope_id: string | null;
+  deleted_by: string;
+  deleted_by_name: string | null;
+  deleted_by_role: string | null;
+  deleted_at: string;
+  deletion_reason: string | null;
+  bulk_operation_id: string | null;
+  recovery_status: "DELETED" | "RESTORED";
+  restored_at: string | null;
+  restored_by: string | null;
+  restored_by_name: string | null;
+  created_at: string;
 };
 
 export type CreateAdmissionLeadResult = {
