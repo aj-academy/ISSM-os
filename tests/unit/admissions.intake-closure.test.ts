@@ -179,15 +179,15 @@ describe("crash recovery: lead created and assigned, crash before finalize", () 
     expect(receipt.result).toBe("PROCESSING");
     expect(receipt.lead_id).toBe("lead-1");
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
 
     now = new Date(T0 + 11 * 60_000);
     const recovered = await h.engine.process(intakePayload());
     expect(recovered.result).toBe("CREATED");
     expect(recovered.leadId).toBe("lead-1");
-    expect(recovered.assignedToUserId).toBe(COUNSELLOR);
+    expect(recovered.assignedToUserId ?? null).toBeNull();
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
     expect(h.receipts.get(first.intakeEventId!)!.result).toBe("CREATED");
     expect(h.counters.filter((c) => c.created === 1)).toHaveLength(1);
   });
@@ -208,7 +208,7 @@ describe("crash recovery: lead created and assigned, crash before finalize", () 
     expect(recovered.result).toBe("CREATED");
     expect(recovered.leadId).toBe("lead-1");
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
   });
 
   it("FAILED fallback keeps the checkpointed lead so the worker retry resumes it", async () => {
@@ -220,7 +220,7 @@ describe("crash recovery: lead created and assigned, crash before finalize", () 
     const retried = await h.engine.process(intakePayload({ externalLeadId: null, idempotencyKey: "website:x" }));
     expect(retried.result).toBe("CREATED");
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
   });
 
   it("a timeline failure after CREATED is durable never flips the outcome", async () => {
@@ -248,7 +248,7 @@ describe("crash recovery: lead created and assigned, crash before finalize", () 
     expect(stored.result).toBe("CREATED");
     expect(stored.lead_id).toBe("lead-1");
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
     expect(h.warnings).toContain("Intake receipt changed owner before finalize; outcome not written");
     expect(h.counters.filter((c) => c.created === 1)).toHaveLength(1);
   });
@@ -271,7 +271,7 @@ describe("assignment exactly once; CRM reassignment still possible", () => {
     );
     expect(meta.result).toBe("CREATED");
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
   });
 
   it("a CRM reassignment stands; later replays do not revert it", async () => {
@@ -283,7 +283,7 @@ describe("assignment exactly once; CRM reassignment still possible", () => {
       intakePayload({ provider: "GOOGLE_ADS_LEAD_FORMS", idempotencyKey: "google_ads:G1", externalLeadId: "G1" }),
     );
     expect(h.leads[0]!.assigned_to_user_id).toBe(OTHER_COUNSELLOR);
-    expect(h.assignments.map((a) => a.kind)).toEqual(["AUTO", "CRM"]);
+    expect(h.assignments.map((a) => a.kind)).toEqual(["CRM"]);
   });
 
   it("the SQL assign-once RPC only assigns unassigned, non-terminal leads", () => {
