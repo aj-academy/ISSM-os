@@ -82,4 +82,6 @@
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql
+# P0 Admissions import history and paginated batch results.
+20261201150000_admissions_lead_import_history.sql
 

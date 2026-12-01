@@ -577,7 +577,7 @@ describe("Excel / CSV import confirm", () => {
       "\n",
     );
     expect(source).toMatch(
-      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.select\("id"\)/,
+      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.is\("archived_at", null\)\s*\.select\("id"\)/,
     );
     expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
     expect(chunks).toContain("LEAD_IMPORT_CHUNK_SIZE = 2000");

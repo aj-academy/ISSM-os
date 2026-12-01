@@ -6,7 +6,7 @@ import {
 } from "@/lib/admissions/import-column-mapping";
 
 const MAX_BYTES = 25 * 1024 * 1024;
-const MAX_ROWS = 50_000;
+const MAX_ROWS = 20_000;
 const ALLOWED_EXT = [".csv", ".xlsx", ".xls"];
 
 function splitCsvMatrix(text: string): string[][] {
@@ -82,7 +82,7 @@ async function readWorkbookRows(file: File): Promise<{
   truncated: boolean;
 }> {
   if (file.size > MAX_BYTES) {
-    throw new AppError("VALIDATION_ERROR", "Import files must be 2 MB or smaller.");
+    throw new AppError("VALIDATION_ERROR", "Import files must be 25 MB or smaller.");
   }
   const name = file.name.toLowerCase();
   if (!ALLOWED_EXT.some((ext) => name.endsWith(ext))) {

@@ -2645,6 +2645,28 @@ export type AdmissionLeadImportPreviewSummary = {
   invalidRows: number;
 };
 
+export const ADMISSION_LEAD_IMPORT_PAGE_SIZES = [50, 100, 200] as const;
+
+export type AdmissionLeadImportPage = {
+  batch: AdmissionLeadImportBatch;
+  rows: AdmissionLeadImportRow[];
+  counts: {
+    total: number;
+    ready: number;
+    needsReview: number;
+    duplicates: number;
+    matchedExisting: number;
+    invalid: number;
+    failed: number;
+    accepted: number;
+    processed: number;
+    assigned: number;
+  };
+  page: number;
+  pageSize: (typeof ADMISSION_LEAD_IMPORT_PAGE_SIZES)[number];
+  totalPages: number;
+};
+
 export type AdmissionLeadAssignmentSettings = {
   institution_id: string;
   mode: AdmissionLeadAssignmentMode;

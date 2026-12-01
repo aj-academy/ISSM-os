@@ -123,7 +123,7 @@ describe("admissions leads UI contracts", () => {
     expect(leadsService).toContain("LEAD_DESK_PAGE_SELECT");
     expect(leadsService).toContain("hydrateLeadDeskPageRows");
     expect(leadsService).toContain("isServiceRoleConfigured");
-    expect(leadsService).toContain("loadActorScopeContext");
+    expect(leadsService).toContain("loadServiceLeadReadAccess");
     expect(leadsService).toContain("countLeadQueuesByIndexedHeadCounts");
     expect(leadsService).toContain('count: "exact"');
     expect(workspace).toContain("queueCountsUnavailable");

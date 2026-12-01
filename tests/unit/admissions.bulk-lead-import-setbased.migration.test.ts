@@ -107,6 +107,6 @@ describe("lead import chunk wiring", () => {
 
   it("raises parse limits for enterprise imports", () => {
     expect(parseFile).toContain("25 * 1024 * 1024");
-    expect(parseFile).toContain("50_000");
+    expect(parseFile).toContain("20_000");
   });
 });

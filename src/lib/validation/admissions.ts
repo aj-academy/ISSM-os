@@ -1246,6 +1246,12 @@ export const admissionLeadImportPreviewMetaSchema = z
     }
   });
 
+export const admissionLeadImportDeleteSchema = z.object({
+  batchIds: z.array(z.string().uuid()).min(1).max(50),
+  reason: z.string().trim().min(1, "Enter a deletion reason.").max(500),
+  confirmed: z.literal(true),
+}).strict();
+
 export const admissionLeadImportConfirmSchema = z
   .object({
     batchId: z.string().uuid("Select a valid import batch."),

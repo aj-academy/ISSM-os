@@ -44,6 +44,12 @@ WITH counts AS (
   UNION ALL
   SELECT 'admission_lead_import_batches', count(*) FROM public.admission_lead_import_batches
   UNION ALL
+  SELECT 'admission_lead_import_batches_active', count(*)
+    FROM public.admission_lead_import_batches WHERE archived_at IS NULL
+  UNION ALL
+  SELECT 'admission_lead_import_batches_archived', count(*)
+    FROM public.admission_lead_import_batches WHERE archived_at IS NOT NULL
+  UNION ALL
   SELECT 'admission_lead_import_rows', count(*) FROM public.admission_lead_import_rows
   UNION ALL
   SELECT 'admission_lead_import_batches_importing', count(*)
@@ -78,6 +84,9 @@ WITH counts AS (
   UNION ALL
   SELECT 'admission_lead_deletion_events_retained_audit', count(*)
     FROM public.admission_lead_deletion_events
+  UNION ALL
+  SELECT 'admission_import_history_deletion_audit_retained', count(*)
+    FROM public.audit_logs WHERE action = 'LEAD_IMPORT_HISTORY_DELETED'
   UNION ALL
   SELECT 'users_active', count(*) FROM public.users WHERE status = 'ACTIVE'
   UNION ALL

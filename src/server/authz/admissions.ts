@@ -519,6 +519,18 @@ export async function requireAdmissionsLeadOpsManager(
   return ctx;
 }
 
+export function canDeleteAdmissionsImportHistory(ctx: AdmissionsAccessContext) {
+  return ctx.canManageLeadOps && (ctx.canManageTeam || ctx.admissionsRole === "ADMISSIONS_ADMIN");
+}
+
+export async function requireAdmissionsImportHistoryAdmin() {
+  const ctx = await requireAdmissionsUser();
+  if (!canDeleteAdmissionsImportHistory(ctx)) {
+    throw new AppError("FORBIDDEN", "Only a Global Super Admin or Admissions Admin can delete import history.");
+  }
+  return ctx;
+}
+
 export function assertLeadAssignmentActorMatchesSession(
   ctx: AdmissionsAccessContext,
   expectedActorUserId?: string | null,

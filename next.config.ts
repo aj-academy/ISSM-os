@@ -22,8 +22,9 @@ const nextConfig: NextConfig = {
     ISSM_EXPECTED_SUPABASE_REF_BUILD: process.env.ISSM_EXPECTED_SUPABASE_REF || "",
   },
   experimental: {
-    // Public admissions forms accept FILE_UPLOAD answers (<= 5 MB each, <= 10 MB total).
-    serverActions: { bodySizeLimit: "12mb" },
+    // Public forms need 12 MB; admissions lead imports accept a bounded 25 MB file
+    // plus multipart metadata so a 20,000-row workbook can reach validation.
+    serverActions: { bodySizeLimit: "26mb" },
   },
   async headers() {
     return [
