@@ -535,6 +535,30 @@ test("student management enhancement branch is allowed only on preview", () => {
   );
 });
 
+test("lead deletion access audit notify branch is allowed only on preview", () => {
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-lead-deletion-access-audit-notify",
+    }),
+    1,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "production",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-lead-deletion-access-audit-notify",
+    }),
+    0,
+  );
+  assert.equal(
+    exitCode({
+      VERCEL_ENV: "preview",
+      VERCEL_GIT_COMMIT_REF: "feature/admissions-lead-deletion-access-audit-notify-extra",
+    }),
+    0,
+  );
+});
+
 test("notifications v1 feature branch is allowed only on preview", () => {
   assert.equal(
     exitCode({

@@ -44,11 +44,12 @@ function oneJoin<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST filter builder chain */
 export function applyDiscussionWorkspaceApplicationFilters(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   filters: DiscussionWorkspaceApplicationFilters,
   nestedPrefix = "",
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 ): any {
   const prefix = nestedPrefix ? `${nestedPrefix}.` : "";
   if (filters.programmeId) {
@@ -77,7 +78,6 @@ export function applyDiscussionWorkspaceApplicationFilters(
   }
   return request;
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /**
  * Resolve institution-scoped application IDs for discussion workspace search.
@@ -263,14 +263,15 @@ export async function resolveCounsellorApplicationIds(
     .filter((id): id is string => Boolean(id));
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST filter builder chain */
 function applyDiscussionDateFilters(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   status: PersistedDiscussionStatus,
   scheduledFrom: string,
   scheduledTo: string,
   completedFrom: string,
   completedTo: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 ): any {
   if (scheduledFrom && (status === "SCHEDULED" || status === "CANCELLED")) {
     request = request.gte("scheduled_at", scheduledFrom);
@@ -288,8 +289,10 @@ function applyDiscussionDateFilters(
 }
 
 function orderDiscussionPersistedRows(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   status: PersistedDiscussionStatus,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 ): any {
   if (status === "SCHEDULED") {
     return request
@@ -305,7 +308,6 @@ function orderDiscussionPersistedRows(
     .order("updated_at", { ascending: false, nullsFirst: false })
     .order("application_id", { ascending: true });
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export type DiscussionWorkspacePersistedPageInput = {
   supabase: SupabaseClient;

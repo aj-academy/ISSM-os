@@ -12,7 +12,6 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, PanelRightOpen } from "lucide-react";
-import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import {
@@ -59,6 +58,8 @@ import {
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
 import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   LeadAssignDialog,
@@ -74,10 +75,7 @@ import {
   leadDeskCursorFromRows,
   type LeadDeskPageCursor,
 } from "@/lib/admissions/lead-desk-page-client";
-import {
-  bulkDeleteLeadsAction,
-  logLeadChannelInitiationAction,
-} from "@/server/actions/admissions-leads";
+import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
@@ -359,7 +357,7 @@ function AdmissionsLeadsWorkspaceView({
   const secondaryError = deferred?.catalogues?.secondaryError ?? secondaryErrorProp;
 
   const router = useRouter();
-  const { confirm } = useIssmConfirm();
+  const { report } = useGuardedMutation();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState(filters.search); // kept for filter chip sync / legacy mobile
@@ -512,8 +510,7 @@ function AdmissionsLeadsWorkspaceView({
     Map<string, { assignedToUserId: string | null }>
   >(() => new Map());
   const [dupPending, startDup] = useTransition();
-  const [bulkDeletePending, startBulkDelete] = useTransition();
-  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
   const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
@@ -1143,7 +1140,7 @@ function AdmissionsLeadsWorkspaceView({
     })();
   }
 
-  function toggleLead(leadId: string) {
+  const toggleLead = useCallback((leadId: string) => {
     const lead = liveLeads.find((row) => row.id === leadId);
     setSelectedLeadIds((prev) => {
       const next = new Set(prev);
@@ -1159,14 +1156,17 @@ function AdmissionsLeadsWorkspaceView({
       }
       return next;
     });
-  }
+  }, [liveLeads]);
 
   /**
    * Select the first N non-converted leads for the active filters/date range.
    * Fetches beyond the current page (chunks of 200) so "500" is not capped at page size 50.
    */
-  async function selectByCount(count: number) {
-    const safe = Math.max(0, Math.floor(count));
+  const selectByCount = useCallback(async (count: number) => {
+    const { ADMISSION_LEAD_DELETE_MAX_SELECTION } = await import(
+      "@/lib/admissions/lead-deletion-limits"
+    );
+    const safe = Math.max(0, Math.min(Math.floor(count), ADMISSION_LEAD_DELETE_MAX_SELECTION));
     if (safe <= 0) {
       setSelectedLeadIds(new Set());
       setSelectedLeadMeta(new Map());
@@ -1177,63 +1177,81 @@ function AdmissionsLeadsWorkspaceView({
     const meta = new Map<string, { assignedToUserId: string | null }>();
     const chunkSize = 200;
     let page = 1;
+    const maxParallel = 3;
 
     while (ids.length < safe) {
-      const result = await fetchLeadDeskPageClient(
-        buildDeskListInput(appliedFilters, page, chunkSize, {
-          skipAttribution: true,
-          skipCount: true,
-        }),
+      const remainingChunks = Math.ceil((safe - ids.length) / chunkSize);
+      const batchSize = Math.min(maxParallel, remainingChunks, Math.max(1, 201 - page));
+      const fetches = Array.from({ length: batchSize }, (_, index) =>
+        fetchLeadDeskPageClient(
+          buildDeskListInput(appliedFilters, page + index, chunkSize, {
+            skipAttribution: true,
+            skipCount: true,
+          }),
+        ),
       );
-      if (!result.ok || result.rows.length === 0) break;
+      const results = await Promise.all(fetches);
+      let hitEnd = false;
 
-      for (const row of result.rows) {
-        if (row.status === "CONVERTED") continue;
-        ids.push(row.id);
-        meta.set(row.id, { assignedToUserId: row.assigned_to_user_id });
+      for (const result of results) {
+        if (!result.ok || result.rows.length === 0) {
+          hitEnd = true;
+          break;
+        }
+        for (const row of result.rows) {
+          if (row.status === "CONVERTED") continue;
+          ids.push(row.id);
+          meta.set(row.id, { assignedToUserId: row.assigned_to_user_id });
+          if (ids.length >= safe) break;
+        }
         if (ids.length >= safe) break;
+        if (result.rows.length < chunkSize) {
+          hitEnd = true;
+          break;
+        }
       }
 
-      if (result.rows.length < chunkSize) break;
-      page += 1;
+      if (hitEnd || ids.length >= safe) break;
+      page += batchSize;
       if (page > 200) break;
     }
 
     setSelectedLeadIds(new Set(ids.slice(0, safe)));
     setSelectedLeadMeta(meta);
-  }
+  }, [appliedFilters]);
 
-  function clearLeadSelection() {
+  const clearLeadSelection = useCallback(() => {
     setSelectedLeadIds(new Set());
     setSelectedLeadMeta(new Map());
-  }
+  }, []);
 
-  async function handleBulkDelete() {
-    const ids = Array.from(selectedLeadIds);
-    if (ids.length === 0) return;
-    const confirmed = await confirm({
-      action: "BULK_DELETE",
-      title: `Archive ${ids.length} selected lead${ids.length === 1 ? "" : "s"}?`,
-      message: "Are you sure you want to delete these selected records?",
-      consequence:
-        "They will be removed from active Admissions views. A Super Admin can restore them later.",
-      confirmLabel: "Archive",
+  const refreshDeskAfterArchive = useCallback(async () => {
+    clearLeadSelection();
+    await loadDeskPage(appliedFilters, livePage, livePageSize, {
+      clearCache: true,
+      showPending: true,
     });
-    if (!confirmed) return;
-    setBulkDeleteError(null);
-    startBulkDelete(async () => {
-      const formData = new FormData();
-      formData.set("institutionId", institutionId);
-      formData.set("leadIds", ids.join(","));
-      formData.set("reason", "NO_LONGER_REQUIRED");
-      const result = await bulkDeleteLeadsAction(formData);
-      if (!result.ok) {
-        setBulkDeleteError(result.message);
-        return;
+    try {
+      const meta = await fetchLeadDeskBootstrapClient(
+        buildDeskListInput(appliedFilters, livePage, livePageSize, {
+          skipAttribution: true,
+          skipCount: false,
+        }),
+      );
+      if (meta.ok && meta.queueCounts) {
+        queueSync?.publish({
+          counts: meta.queueCounts,
+          unavailable: meta.queueCountsUnavailable,
+        });
       }
-      setSelectedLeadIds(new Set());
-      router.refresh();
-    });
+    } catch {
+      // Queue refresh is best-effort; rows already reloaded.
+    }
+  }, [appliedFilters, clearLeadSelection, livePage, livePageSize, queueSync]);
+
+  function handleBulkDeleteOpen() {
+    if (selectedLeadIds.size === 0) return;
+    setBulkDeleteOpen(true);
   }
 
   const quickQueues = useMemo(() => {
@@ -1609,11 +1627,6 @@ function AdmissionsLeadsWorkspaceView({
             <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
               {selectedLeadIds.size} lead{selectedLeadIds.size === 1 ? "" : "s"} selected
             </p>
-            {bulkDeleteError ? (
-              <p className="m-0 mt-1 text-[11px] text-red-700" role="alert">
-                {bulkDeleteError}
-              </p>
-            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {canAssignLeads ? (
@@ -1716,11 +1729,10 @@ function AdmissionsLeadsWorkspaceView({
                 size="sm"
                 variant="outline"
                 className="border-red-300 text-red-700 hover:bg-red-50"
-                disabled={bulkDeletePending}
-                onClick={handleBulkDelete}
-                aria-label="Archive selected leads"
-               loading={bulkDeletePending} loadingLabel="Archiving…">
-                Archive
+                onClick={handleBulkDeleteOpen}
+                aria-label="Delete selected leads"
+              >
+                Delete
               </Button>
             ) : null}
             <Button
@@ -1942,6 +1954,7 @@ function AdmissionsLeadsWorkspaceView({
                       }
                     : undefined
                 }
+                onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
             </div>
@@ -2120,6 +2133,7 @@ function AdmissionsLeadsWorkspaceView({
                         status={lead.status}
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
+                        onArchived={refreshDeskAfterArchive}
                       />
                     </div>
                   </article>
@@ -2247,6 +2261,20 @@ function AdmissionsLeadsWorkspaceView({
           institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
+      <LeadDeleteDialog
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        institutionId={institutionId}
+        mode="bulk"
+        leadIds={Array.from(selectedLeadIds)}
+        leadLabel={`${selectedLeadIds.size} selected lead${selectedLeadIds.size === 1 ? "" : "s"}`}
+        onSuccess={(message) => {
+          setSelectedLeadIds(new Set());
+          setBulkDeleteOpen(false);
+          report({ ok: true, message });
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

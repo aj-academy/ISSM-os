@@ -6,6 +6,7 @@
  */
 import "server-only";
 
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { dispatchNotificationEvent } from "@/server/services/notifications/service";
@@ -21,6 +22,29 @@ export type LeadSubmissionOrigin = "INTERNAL" | "EXTERNAL" | "IMPORT";
  * Managers, Module Admins, and Global Super Admins are NOT auto-included unless
  * they also hold ADMISSIONS_ADMIN (or are the eligible assigned owner elsewhere).
  */
+/** Active institution users with GLOBAL_SUPER_ADMIN or SUPER_ADMIN platform roles. */
+export async function resolveSuperAdminRecipientIds(
+  institutionId: string,
+  options: { service?: ServiceClient } = {},
+): Promise<string[]> {
+  const service = options.service ?? createServiceRoleClient();
+  const userIds = new Set<string>();
+  const { data: globalRoleRows } = await service
+    .from("user_roles")
+    .select("user_id, users!inner(institution_id, status), roles!inner(code)")
+    .eq("status", "ACTIVE")
+    .eq("users.institution_id", institutionId)
+    .eq("users.status", "ACTIVE");
+  for (const row of globalRoleRows ?? []) {
+    const roleObj = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    const code = (roleObj as { code?: string } | null)?.code;
+    if (code === "GLOBAL_SUPER_ADMIN" || code === "SUPER_ADMIN") {
+      userIds.add(String(row.user_id));
+    }
+  }
+  return [...userIds];
+}
+
 export async function resolveAdmissionsAdminRecipientIds(
   institutionId: string,
   options: { service?: ServiceClient; excludeUserIds?: readonly string[] } = {},
@@ -548,4 +572,372 @@ export async function buildImportBatchNotifySummaryFromRows(
     newAssignedByOwner,
     failedRows: options.failedRows,
   };
+}
+
+function formatActorRoleLabel(roleCode: string | null | undefined): string {
+  const code = String(roleCode ?? "").trim();
+  if (!code) return "Admissions staff";
+  return code.replace(/_/g, " ");
+}
+
+export type NotifyLeadDeletedInput = {
+  institutionId: string;
+  actorUserId: string;
+  reason: string | null;
+  deletedAt: string;
+  /** Single delete */
+  leadId?: string;
+  leadNumber?: string | null;
+  scopeId?: string | null;
+  deletionEventId?: string | null;
+  actorRole?: string | null;
+  /** Bulk delete */
+  bulkOperationId?: string | null;
+  deletedCount?: number;
+};
+
+/**
+ * Admissions Admin + Super Admin alert when leads are soft-deleted.
+ * Best-effort; never throws. Actor may receive the alert when eligible.
+ */
+export async function notifyLeadDeleted(
+  input: NotifyLeadDeletedInput,
+): Promise<{ notified: boolean; reason?: string }> {
+  if (!isNotificationsEnabled()) return { notified: false, reason: "FEATURE_DISABLED" };
+
+  const isBulk =
+    typeof input.deletedCount === "number" &&
+    input.deletedCount >= 1 &&
+    typeof input.bulkOperationId === "string" &&
+    input.bulkOperationId.length > 0;
+  const isSingle = !isBulk && typeof input.leadId === "string" && input.leadId.length > 0;
+  if (!isBulk && !isSingle) {
+    return { notified: false, reason: "INVALID_INPUT" };
+  }
+
+  try {
+    const service = createServiceRoleClient();
+    const [adminIds, superAdminIds] = await Promise.all([
+      resolveAdmissionsAdminRecipientIds(input.institutionId, { service }),
+      resolveSuperAdminRecipientIds(input.institutionId, { service }),
+    ]);
+    const recipientIds = [...new Set([...adminIds, ...superAdminIds])];
+    if (recipientIds.length === 0) {
+      return { notified: false, reason: "NO_ELIGIBLE_RECIPIENTS" };
+    }
+
+    const actorName = await loadUserDisplayName(service, input.actorUserId);
+    const actorRoleLabel = formatActorRoleLabel(input.actorRole);
+    const actorLead = actorName ? `${actorName} (${actorRoleLabel})` : actorRoleLabel;
+    const reasonLine = input.reason ? `Reason: ${input.reason}.` : "";
+    const when = formatDeletionNotifyTime(input.deletedAt);
+
+    if (isBulk) {
+      const count = input.deletedCount ?? 0;
+      const bulkId = input.bulkOperationId!;
+      const body = [
+        `${actorLead} deleted ${count} lead(s).`,
+        reasonLine,
+        when ? `Time: ${when}.` : null,
+        `Bulk operation ${bulkId.slice(0, 8)}.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const result = await dispatchNotificationEvent(
+        {
+          institutionId: input.institutionId,
+          scopeId: null,
+          eventType: "LEAD_DELETED",
+          sourceEntityType: "ADMISSION_LEAD",
+          sourceEntityId: bulkId,
+          recipientUserIds: recipientIds,
+          title: "Leads deleted (bulk)",
+          bodyText: body,
+          ctaPath: `/admissions/deleted-leads?bulk=${bulkId}`,
+          targetType: "ADMISSION_LEAD",
+          targetId: bulkId,
+          actorUserId: input.actorUserId,
+          dedupeKey: `lead-deleted-bulk:${bulkId}`,
+          priority: "HIGH",
+        },
+        { service },
+      );
+      return { notified: result.createdNotificationCount > 0 };
+    }
+
+    const leadRef = input.leadNumber ? String(input.leadNumber) : "lead";
+    const body = [
+      `${actorLead} deleted lead ${leadRef}.`,
+      reasonLine,
+      when ? `Time: ${when}.` : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const dedupe =
+      input.deletionEventId ??
+      `lead-deleted:${input.leadId}:${input.deletedAt.slice(0, 19)}`;
+
+    const result = await dispatchNotificationEvent(
+      {
+        institutionId: input.institutionId,
+        scopeId: input.scopeId ?? null,
+        eventType: "LEAD_DELETED",
+        sourceEntityType: "ADMISSION_LEAD",
+        sourceEntityId: input.leadId!,
+        recipientUserIds: recipientIds,
+        title: "Lead deleted",
+        bodyText: body,
+        ctaPath: `/admissions/deleted-leads/${input.leadId}`,
+        targetType: "ADMISSION_LEAD",
+        targetId: input.leadId!,
+        actorUserId: input.actorUserId,
+        dedupeKey: `lead-deleted:${dedupe}`,
+        priority: "HIGH",
+      },
+      { service },
+    );
+    return { notified: result.createdNotificationCount > 0 };
+  } catch {
+    return { notified: false, reason: "NOTIFY_FAILED" };
+  }
+}
+
+export type ProcessLeadDeletionNotifyIntentsInput = {
+  institutionId: string;
+  bulkOperationId?: string | null;
+  deletionEventIds?: string[];
+};
+
+/**
+ * Drain PENDING rows from admission_lead_deletion_notify_intents.
+ * Best-effort; never throws to deleteLeads callers.
+ */
+export async function processLeadDeletionNotifyIntents(
+  input: ProcessLeadDeletionNotifyIntentsInput,
+): Promise<void> {
+  try {
+    const service = createServiceRoleClient();
+    const nowIso = new Date().toISOString();
+
+    const markIntent = async (
+      id: string,
+      patch: Record<string, unknown>,
+    ): Promise<void> => {
+      await service
+        .from("admission_lead_deletion_notify_intents")
+        .update({ ...patch, updated_at: nowIso })
+        .eq("id", id);
+    };
+
+    if (!isNotificationsEnabled()) {
+      if (input.bulkOperationId) {
+        await service
+          .from("admission_lead_deletion_notify_intents")
+          .update({ status: "DEFERRED", last_error: "FEATURE_DISABLED", updated_at: nowIso })
+          .eq("institution_id", input.institutionId)
+          .eq("bulk_operation_id", input.bulkOperationId)
+          .eq("status", "PENDING");
+      }
+      if (input.deletionEventIds?.length) {
+        await service
+          .from("admission_lead_deletion_notify_intents")
+          .update({ status: "DEFERRED", last_error: "FEATURE_DISABLED", updated_at: nowIso })
+          .eq("institution_id", input.institutionId)
+          .in("deletion_event_id", input.deletionEventIds)
+          .eq("kind", "SINGLE")
+          .eq("status", "PENDING");
+      }
+      return;
+    }
+
+    if (input.bulkOperationId) {
+      const { data: bulkRows, error: bulkError } = await service
+        .from("admission_lead_deletion_notify_intents")
+        .select("*")
+        .eq("institution_id", input.institutionId)
+        .eq("bulk_operation_id", input.bulkOperationId)
+        .eq("kind", "BULK")
+        .eq("status", "PENDING")
+        .limit(1);
+      if (bulkError) return;
+
+      const bulkIntent = bulkRows?.[0] as Record<string, unknown> | undefined;
+      if (bulkIntent && typeof bulkIntent.id === "string") {
+        const result = await notifyLeadDeleted({
+          institutionId: input.institutionId,
+          actorUserId: String(bulkIntent.actor_user_id ?? ""),
+          reason: typeof bulkIntent.reason === "string" ? bulkIntent.reason : null,
+          deletedAt:
+            typeof bulkIntent.deleted_at === "string"
+              ? bulkIntent.deleted_at
+              : nowIso,
+          bulkOperationId: input.bulkOperationId,
+          deletedCount: Number(bulkIntent.deleted_count ?? 1),
+          actorRole:
+            typeof bulkIntent.actor_role === "string" ? bulkIntent.actor_role : null,
+        });
+        let bulkOk = false;
+        if (result.reason === "NO_ELIGIBLE_RECIPIENTS") {
+          await markIntent(bulkIntent.id, {
+            status: "FAILED",
+            attempts: Number(bulkIntent.attempts ?? 0) + 1,
+            last_error: "NO_ELIGIBLE_RECIPIENTS",
+          });
+        } else if (result.notified) {
+          bulkOk = true;
+          await markIntent(bulkIntent.id, {
+            status: "DELIVERED",
+            attempts: Number(bulkIntent.attempts ?? 0) + 1,
+            last_error: null,
+          });
+        } else {
+          await markIntent(bulkIntent.id, {
+            status: "FAILED",
+            attempts: Number(bulkIntent.attempts ?? 0) + 1,
+            last_error: result.reason ?? "NOTIFY_FAILED",
+          });
+        }
+
+        // Individual rows are covered by the bulk summary only after successful fanout.
+        // Leave them PENDING on failure so a later retry can re-process the bulk intent.
+        if (bulkOk && input.deletionEventIds?.length) {
+          await service
+            .from("admission_lead_deletion_notify_intents")
+            .update({
+              status: "DELIVERED",
+              last_error: "COVERED_BY_BULK",
+              updated_at: nowIso,
+            })
+            .eq("institution_id", input.institutionId)
+            .eq("kind", "SINGLE")
+            .in("deletion_event_id", input.deletionEventIds)
+            .eq("status", "PENDING");
+        }
+      }
+      return;
+    }
+
+    if (!input.deletionEventIds?.length) return;
+
+    const { data: singleRows, error: singleError } = await service
+      .from("admission_lead_deletion_notify_intents")
+      .select("*")
+      .eq("institution_id", input.institutionId)
+      .eq("kind", "SINGLE")
+      .in("deletion_event_id", input.deletionEventIds)
+      .eq("status", "PENDING");
+    if (singleError) return;
+
+    for (const row of singleRows ?? []) {
+      const intent = row as Record<string, unknown>;
+      const id = typeof intent.id === "string" ? intent.id : null;
+      if (!id) continue;
+
+      const result = await notifyLeadDeleted({
+        institutionId: input.institutionId,
+        actorUserId: String(intent.actor_user_id ?? ""),
+        reason: typeof intent.reason === "string" ? intent.reason : null,
+        deletedAt:
+          typeof intent.deleted_at === "string" ? intent.deleted_at : nowIso,
+        leadId: typeof intent.lead_id === "string" ? intent.lead_id : undefined,
+        leadNumber:
+          typeof intent.lead_number === "string" ? intent.lead_number : null,
+        scopeId: typeof intent.scope_id === "string" ? intent.scope_id : null,
+        deletionEventId:
+          typeof intent.deletion_event_id === "string"
+            ? intent.deletion_event_id
+            : null,
+        actorRole:
+          typeof intent.actor_role === "string" ? intent.actor_role : null,
+      });
+
+      if (result.reason === "NO_ELIGIBLE_RECIPIENTS") {
+        await markIntent(id, {
+          status: "FAILED",
+          attempts: Number(intent.attempts ?? 0) + 1,
+          last_error: "NO_ELIGIBLE_RECIPIENTS",
+        });
+      } else if (result.notified) {
+        await markIntent(id, {
+          status: "DELIVERED",
+          attempts: Number(intent.attempts ?? 0) + 1,
+          last_error: null,
+        });
+      } else {
+        await markIntent(id, {
+          status: "FAILED",
+          attempts: Number(intent.attempts ?? 0) + 1,
+          last_error: result.reason ?? "NOTIFY_FAILED",
+        });
+      }
+    }
+  } catch {
+    // never throw
+  }
+}
+
+function formatDeletionNotifyTime(iso: string): string {
+  return formatDisplayDateTime(iso, { timeZone: "Asia/Kolkata", fallback: "" });
+}
+
+/**
+ * Worker drain for PENDING deletion notify intents (BULK first, then SINGLE).
+ * Safe to call without an open browser tab; durable outbox remains source of truth.
+ */
+export async function processPendingLeadDeletionNotifyIntents(options: {
+  limit?: number;
+} = {}): Promise<{ processed: number }> {
+  const limit = Math.max(1, Math.min(options.limit ?? 25, 100));
+  let processed = 0;
+  try {
+    const service = createServiceRoleClient();
+    const { data: bulkRows } = await service
+      .from("admission_lead_deletion_notify_intents")
+      .select("institution_id, bulk_operation_id")
+      .eq("kind", "BULK")
+      .eq("status", "PENDING")
+      .order("created_at", { ascending: true })
+      .limit(limit);
+
+    for (const row of bulkRows ?? []) {
+      const institutionId =
+        typeof row.institution_id === "string" ? row.institution_id : null;
+      const bulkOperationId =
+        typeof row.bulk_operation_id === "string" ? row.bulk_operation_id : null;
+      if (!institutionId || !bulkOperationId) continue;
+      await processLeadDeletionNotifyIntents({ institutionId, bulkOperationId });
+      processed += 1;
+    }
+
+    const remaining = Math.max(0, limit - processed);
+    if (remaining === 0) return { processed };
+
+    const { data: singleRows } = await service
+      .from("admission_lead_deletion_notify_intents")
+      .select("institution_id, deletion_event_id")
+      .eq("kind", "SINGLE")
+      .eq("status", "PENDING")
+      .order("created_at", { ascending: true })
+      .limit(remaining);
+
+    const byInstitution = new Map<string, string[]>();
+    for (const row of singleRows ?? []) {
+      const institutionId =
+        typeof row.institution_id === "string" ? row.institution_id : null;
+      const eventId =
+        typeof row.deletion_event_id === "string" ? row.deletion_event_id : null;
+      if (!institutionId || !eventId) continue;
+      const list = byInstitution.get(institutionId) ?? [];
+      list.push(eventId);
+      byInstitution.set(institutionId, list);
+    }
+    for (const [institutionId, deletionEventIds] of byInstitution) {
+      await processLeadDeletionNotifyIntents({ institutionId, deletionEventIds });
+      processed += deletionEventIds.length;
+    }
+  } catch {
+    // never throw to workers
+  }
+  return { processed };
 }

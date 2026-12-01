@@ -131,7 +131,7 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
     expect(
       read("src/app/(protected)/admissions/dashboard/loading.tsx"),
     ).toContain("AdmissionsLoadingState");
-    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
+    expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
       'aria-busy="true"',
     );
     expect(

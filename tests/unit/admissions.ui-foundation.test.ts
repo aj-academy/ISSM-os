@@ -241,14 +241,23 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(loading).toContain("AdmissionsLoadingState");
     expect(loading).not.toContain("AdmissionsPageSkeleton");
     expect(loading).not.toContain("Loading Admissions…");
+    expect(index).toContain("AdmissionsProgressLoader");
     expect(dashboardLoading).toContain("AdmissionsLoadingState");
+    expect(dashboardLoading).not.toContain("AdmissionsProgressLoader");
+    expect(dashboardLoading).not.toContain("issm-adm-spinner");
     expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");
     expect(read("src/app/(protected)/admissions/imports/loading.tsx")).toContain(
       "AdmissionsProgressLoader",
     );
+    expect(read("src/app/(protected)/admissions/imports/loading.tsx")).not.toContain(
+      "AdmissionsLoadingState",
+    );
+    expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
+      "issm-adm-progress",
+    );
     expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
-      "issm-adm-spinner",
+      'variant="section"',
     );
     expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
       "fullScreen",

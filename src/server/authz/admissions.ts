@@ -611,3 +611,27 @@ export async function guardAdmissionsReportsRoute() {
     return settleRouteAuthFailure(error, "ADMISSIONS");
   }
 }
+
+export async function requireAdmissionsDeletedLeadsMonitor(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  if (
+    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" ||
+    ctx.admissionsRole === "SUPER_ADMIN" ||
+    ctx.admissionsRole === "MODULE_ADMIN" ||
+    ctx.admissionsRole === "ADMISSIONS_ADMIN"
+  ) {
+    return ctx;
+  }
+  throw new AppError(
+    "FORBIDDEN",
+    "Deleted Leads monitoring is available to Admissions Admin and Super Admin only.",
+  );
+}
+
+export async function guardAdmissionsDeletedLeadsMonitorRoute() {
+  try {
+    return await requireAdmissionsDeletedLeadsMonitor();
+  } catch (error) {
+    return settleRouteAuthFailure(error, "ADMISSIONS");
+  }
+}

@@ -38,6 +38,7 @@ describe("selected students search correction", () => {
 
   it("implements uncapped two-stage search with empty-match short circuit", () => {
     const service = read("src/server/services/admissions/selection.ts");
+    const stubs = read("src/server/services/admissions/selected-students-list.ts");
 
     expect(service).toMatch(/async function resolveSelectedStudentsSearchApplicationIds/);
     expect(service).toContain('postgrestIlikeOr(["application_number"], term)');
@@ -52,10 +53,10 @@ describe("selected students search correction", () => {
     expect(service).toContain("if (searchApplicationIds.length === 0)");
     expect(service).toContain("counts: emptyCounts");
 
-    // Still authoritative SELECTED + institution scope.
-    expect(service).toContain('.eq("institution_id", institutionId)');
+    // Still authoritative SELECTED + institution scope (stub collector owns decision filter).
+    expect(stubs).toContain('.eq("institution_id", institutionId)');
+    expect(stubs).toContain('.eq("decision", "SELECTED")');
     expect(service).toContain("loadSelectedDecisionStubs");
-    expect(service).toMatch(/decision\s*=\s*SELECTED|selectionDecision:\s*"SELECTED"/);
     expect(service).toContain("classifySelectedStudentScope");
     expect(service).toContain("resolveAuthoritativeOffer");
 

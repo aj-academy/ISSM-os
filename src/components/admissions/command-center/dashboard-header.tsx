@@ -55,16 +55,9 @@ export function DashboardHeader({
   const [pending, startTransition] = useTransition();
   const requestId = useRef(0);
   const bounds = useMemo(() => civilBounds(filters), [filters]);
-  const [from, setFrom] = useState(bounds.from);
-  const [to, setTo] = useState(bounds.to);
-  const [syncedBounds, setSyncedBounds] = useState(bounds);
+  const from = bounds.from;
+  const to = bounds.to;
   const [dateOpen, setDateOpen] = useState(false);
-
-  if (bounds.from !== syncedBounds.from || bounds.to !== syncedBounds.to) {
-    setSyncedBounds(bounds);
-    setFrom(bounds.from);
-    setTo(bounds.to);
-  }
 
   function navigate(next: CommandCenterFilters) {
     const token = ++requestId.current;
@@ -77,8 +70,6 @@ export function DashboardHeader({
   }
 
   function applyCustomRange(nextFrom: string, nextTo: string) {
-    setFrom(nextFrom);
-    setTo(nextTo);
     navigate({ ...filters, datePreset: "CUSTOM", from: nextFrom, to: nextTo });
   }
 
