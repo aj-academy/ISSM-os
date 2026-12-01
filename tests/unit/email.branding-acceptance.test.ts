@@ -74,7 +74,7 @@ describe("PR #290 branding acceptance contracts", () => {
   });
 
   it("Auth recovery/magic_link/confirm templates preserve GoTrue vars and mobile meta", () => {
-    for (const file of ["recovery.html", "magic_link.html", "confirm_signup.html", "invite.html"]) {
+    for (const file of ["magic_link.html", "confirm_signup.html", "invite.html"]) {
       const html = readFileSync(join(AUTH_TEMPLATE_DIR, file), "utf8");
       expect(html).toContain('name="viewport"');
       expect(html).toContain("{{ .ConfirmationURL }}");
@@ -82,6 +82,15 @@ describe("PR #290 branding acceptance contracts", () => {
       expect(html).toContain("REPLACE_WITH_PUBLIC_APP_ORIGIN");
       expect(html).not.toMatch(/password\s*[:=]\s*['\"]?\w+/i);
     }
+    const recovery = readFileSync(join(AUTH_TEMPLATE_DIR, "recovery.html"), "utf8");
+    expect(recovery).toContain('name="viewport"');
+    expect(recovery).toContain("{{ .TokenHash }}");
+    expect(recovery).toContain("{{ .SiteURL }}/auth/recover?");
+    expect(recovery).toContain("type=recovery");
+    expect(recovery).toContain("{{ .RedirectTo }}");
+    expect(recovery).toContain("/email/issm-logo.png");
+    expect(recovery).not.toContain("{{ .ConfirmationURL }}");
+    expect(recovery).not.toMatch(/password\s*[:=]\s*['\"]?\w+/i);
   });
 
   it("module welcome subjects differ by module without duplicating Auth copy", () => {
