@@ -222,6 +222,7 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeads,
   canManageLeadOps = false,
   canAssignLeads = false,
+  canViewUnassignedLeads = false,
   activeSources: activeSourcesProp = [],
   sourceExtrasByLeadId = {},
   configured,
@@ -321,6 +322,8 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeadOps?: boolean;
   /** Assign / reassign ownership — Admin + GSA only (not Manager). */
   canAssignLeads?: boolean;
+  /** Unassigned queue visibility — Admin + GSA only (not Manager). */
+  canViewUnassignedLeads?: boolean;
   configured: boolean;
   loadError?: string;
   /** Non-fatal filter/option failures — does not hide a successful lead list. */
@@ -1259,8 +1262,10 @@ function AdmissionsLeadsWorkspaceView({
     const entries: Array<{ key: string; label: string }> = [
       { key: "ALL", label: allLabel },
     ];
-    if (canManageLeadOps) {
+    if (canViewUnassignedLeads) {
       entries.push({ key: "UNASSIGNED", label: "Unassigned Leads" });
+    }
+    if (canManageLeadOps) {
       entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
     }
     entries.push({ key: "MY", label: "My Leads" });
@@ -1268,7 +1273,7 @@ function AdmissionsLeadsWorkspaceView({
       entries.push({ key: "HISTORY", label: "Assignment History" });
     }
     return entries;
-  }, [canManageLeadOps]);
+  }, [canManageLeadOps, canViewUnassignedLeads]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];

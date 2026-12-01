@@ -562,8 +562,8 @@ describe("Excel / CSV import confirm", () => {
     expect(source).toMatch(
       /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.select\("id"\)/,
     );
-    expect(chunks).toContain('idempotencyKey: `import:${batch.id}:${row.row_number}`');
-    expect(chunks).toContain("processAdmissionLeadIntake");
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(chunks).toContain("LEAD_IMPORT_CHUNK_SIZE = 2000");
     expect(source.match(/rejectOverLimit: true/g)?.length).toBeGreaterThanOrEqual(2);
   });
 

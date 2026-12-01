@@ -461,8 +461,8 @@ export function canManageAdmissionsLeadOps(
 
 /**
  * Assign / reassign is Admin + GSA / Admissions module admin only.
- * Admissions Managers retain institution lead visibility and other lead-ops
- * (import, Duplicate Inbox) but cannot change lead ownership.
+ * Admissions Managers retain other lead-ops (import, Duplicate Inbox) but
+ * cannot change lead ownership and cannot see unassigned leads.
  */
 export function canAssignOrReassignAdmissionsLeads(
   roles: RoleCode[],
@@ -475,6 +475,25 @@ export function canAssignOrReassignAdmissionsLeads(
   }
   if (!hasAdmissionsModule) return false;
   return staffRole === "ADMISSIONS_ADMIN";
+}
+
+/**
+ * Unassigned-lead visibility is Super Admin / Admissions Admin only.
+ * Managers, counsellors, officers, and other staff see zero unassigned leads
+ * until an authorized assign operation grants portfolio ownership.
+ */
+export function canViewUnassignedAdmissionsLeads(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canAssignOrReassignAdmissionsLeads(
+    roles,
+    hasAdmissionsModule,
+    moduleRoles,
+    staffRole,
+  );
 }
 
 export function assertCanManageAdmissionsLeadOps(

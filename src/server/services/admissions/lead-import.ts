@@ -216,10 +216,16 @@ export async function previewLeadImport(
   const institutionId = ctx.session.user.institution_id;
   const meta = admissionLeadImportPreviewMetaSchema.parse({
     fixedSource: options.fixedSource ?? null,
-    assignmentStrategy: options.assignmentStrategy ?? "COUNSELLOR_COLUMN",
+    assignmentStrategy: options.assignmentStrategy ?? "UNASSIGNED",
     fixedAssigneeUserId: options.fixedAssigneeUserId ?? "",
   });
   const assignmentStrategy = meta.assignmentStrategy;
+  if (assignmentStrategy !== "UNASSIGNED" && !ctx.canAssignLeads) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Super Admin or Admissions Admin can assign counsellors during import. Use Unassigned.",
+    );
+  }
   const fixedAssigneeUserId =
     assignmentStrategy === "FIXED_STAFF" ? (meta.fixedAssigneeUserId ?? null) : null;
 

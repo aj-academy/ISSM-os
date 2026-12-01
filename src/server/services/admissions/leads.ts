@@ -683,7 +683,10 @@ export async function listLeads(
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
-  if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
+  if (
+    (isCounsellorLeadScoped(ctx) || !ctx.canViewUnassignedLeads) &&
+    query.queue === "UNASSIGNED"
+  ) {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
   // Authz runs above. Prefer service-role page reads: authenticated PostgREST+RLS on
@@ -811,6 +814,9 @@ export async function listLeads(
     applyBoth((q) => q.eq("assigned_to_user_id", ownerScope.forcedOwnerId));
   } else if (query.assignedToUserId) {
     applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
+  } else if (ownerScope.rejectUnassignedQueue) {
+    // Managers (and other non–unassigned viewers) never see unassigned rows in ALL.
+    applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   }
 
   const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
@@ -1167,6 +1173,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     }
   }
 
+  const canViewUnassigned = Boolean(input.ctx.canViewUnassignedLeads);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
     let q = supabase
@@ -1179,6 +1186,9 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     }
     if (input.counsellorScoped) {
       q = q.eq("assigned_to_user_id", userId);
+    } else if (!canViewUnassigned) {
+      // Managers and other non-admin viewers: supervisory assigned portfolio only.
+      q = q.not("assigned_to_user_id", "is", null);
     }
     if (scopeIds && scopeIds.length > 0) {
       q = q.in("scope_id", scopeIds);
@@ -1188,13 +1198,14 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
 
   const startedAt = Date.now();
   const zero = Promise.resolve({ count: 0, error: null });
+  const hideUnassigned = input.counsellorScoped || !canViewUnassigned;
   // One parallel wave. Dashboard profile skips desk-only buckets (MY/ASSIGNED/QUALIFIED/CONVERTED).
   const results = (await Promise.all(
     profile === "dashboard"
       ? [
           base(),
           zero,
-          input.counsellorScoped
+          hideUnassigned
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
           zero,
@@ -1213,7 +1224,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
       : [
           base(),
           base().eq("assigned_to_user_id", userId),
-          input.counsellorScoped
+          hideUnassigned
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
           input.counsellorScoped
@@ -1389,7 +1400,10 @@ export async function countLeadQueues(
       return {
         ALL: Number(counts.ALL ?? 0),
         MY: Number(counts.MY ?? 0),
-        UNASSIGNED: counsellorScoped ? 0 : Number(counts.UNASSIGNED ?? 0),
+        UNASSIGNED:
+          counsellorScoped || !ctx.canViewUnassignedLeads
+            ? 0
+            : Number(counts.UNASSIGNED ?? 0),
         ASSIGNED: counsellorScoped ? 0 : Number(counts.ASSIGNED ?? 0),
         NEEDS_FOLLOW_UP: Number(counts.NEEDS_FOLLOW_UP ?? 0),
         OVERDUE: Number(counts.OVERDUE ?? 0),

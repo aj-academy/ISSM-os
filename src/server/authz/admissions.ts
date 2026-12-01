@@ -45,6 +45,7 @@ import {
   canVerifyAdmissionsDocuments,
   canViewAdmissionsReports,
   canViewAdmissionsTeamReports,
+  canViewUnassignedAdmissionsLeads,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
 import { requireModule } from "@/server/authz/modules";
@@ -85,6 +86,8 @@ export type AdmissionsAccessContext = {
   /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
   canAssignLeads: boolean;
   canReassignLeads: boolean;
+  /** Unassigned lead visibility — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
+  canViewUnassignedLeads: boolean;
   canAccessDeletionRequests: boolean;
   /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */
   canManageLeadSources: boolean;
@@ -145,6 +148,7 @@ export {
   canVerifyAdmissionsDocuments,
   canViewAdmissionsReports,
   canViewAdmissionsTeamReports,
+  canViewUnassignedAdmissionsLeads,
 } from "@/lib/admissions/access";
 
 function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsAccessContext {
@@ -172,6 +176,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageLeadOps: true,
     canAssignLeads: true,
     canReassignLeads: true,
+    canViewUnassignedLeads: true,
     canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: true,
     canManageCrmOperations: true,
@@ -263,6 +268,15 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
   const canAssign = forceCounsellorLeadScope
     ? false
     : canAssignOrReassignAdmissionsLeads(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
+
+  const canViewUnassigned = forceCounsellorLeadScope
+    ? false
+    : canViewUnassignedAdmissionsLeads(
         session.roles,
         true,
         session.moduleRoles,
@@ -361,6 +375,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     canManageLeadOps,
     canAssignLeads: canAssign,
     canReassignLeads: canAssign,
+    canViewUnassignedLeads: canViewUnassigned,
     canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,

@@ -71,6 +71,9 @@
 20261201053000_admissions_lead_deletion_remove_archive_defaults.sql
 20261201060000_admissions_lead_bulk_archive_perf.sql
 20261201061500_admissions_lead_bulk_archive_setbased.sql
+# Unassigned visibility Admin-only + set-based bulk CRM import (Prod only after explicit approval):
+20261201120000_admissions_unassigned_visibility_admin_only.sql
+20261201121000_admissions_bulk_lead_import_setbased.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql

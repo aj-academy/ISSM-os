@@ -285,7 +285,7 @@ export function AdmissionsLeadImportBatchDetail({
       : undefined;
   const strategy = (batch.assignment_strategy ??
     mappingMeta?.assignmentStrategy ??
-    "COUNSELLOR_COLUMN") as AdmissionLeadImportAssignmentStrategy;
+    "UNASSIGNED") as AdmissionLeadImportAssignmentStrategy;
   const fixedAssigneeId = batch.fixed_assignee_user_id ?? mappingMeta?.fixedAssigneeUserId ?? null;
   const assignmentLabel =
     strategy === "FIXED_STAFF"

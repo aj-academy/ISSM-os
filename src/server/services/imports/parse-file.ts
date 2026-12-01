@@ -5,8 +5,8 @@ import {
   type ImportColumnMapping,
 } from "@/lib/admissions/import-column-mapping";
 
-const MAX_BYTES = 2 * 1024 * 1024;
-const MAX_ROWS = 2000;
+const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_ROWS = 50_000;
 const ALLOWED_EXT = [".csv", ".xlsx", ".xls"];
 
 function splitCsvMatrix(text: string): string[][] {

@@ -94,6 +94,7 @@ export function AdmissionsLeadImportsWorkspace({
   staffOptions = [],
   sources,
   canManageLeadOps,
+  canAssignLeads = false,
   configured,
   loadError,
   roleLabel,
@@ -103,6 +104,8 @@ export function AdmissionsLeadImportsWorkspace({
   staffOptions?: Array<{ id: string; full_name: string; email: string }>;
   sources: readonly AdmissionLeadSource[] | readonly AdmissionLeadSourceOption[];
   canManageLeadOps: boolean;
+  /** FIXED_STAFF / COUNSELLOR_COLUMN — Admin / GSA only. */
+  canAssignLeads?: boolean;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -499,7 +502,10 @@ export function AdmissionsLeadImportsWorkspace({
                 >
                   <fieldset className="m-0 space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
                     <legend className="sr-only">Assignment strategy</legend>
-                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES.map((strategy) => (
+                    {(canAssignLeads
+                      ? ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES
+                      : (["UNASSIGNED"] as const)
+                    ).map((strategy) => (
                       <label
                         key={strategy}
                         className={cn(
