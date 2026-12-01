@@ -576,7 +576,7 @@ describe("Excel / CSV import confirm", () => {
       "\n",
     );
     expect(source).toMatch(
-      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.select\("id"\)/,
+      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.is\("archived_at", null\)\s*\.select\("id"\)/,
     );
     expect(chunks).toContain('idempotencyKey: `import:${batch.id}:${row.row_number}`');
     expect(chunks).toContain("processAdmissionLeadIntake");
