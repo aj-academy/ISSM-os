@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { IssmLoader } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 export function AdmissionsEmptyState({

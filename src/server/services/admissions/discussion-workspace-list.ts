@@ -44,7 +44,7 @@ function oneJoin<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+/* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST filter builder chain */
 export function applyDiscussionWorkspaceApplicationFilters(
   request: any,
   filters: DiscussionWorkspaceApplicationFilters,
@@ -77,6 +77,7 @@ export function applyDiscussionWorkspaceApplicationFilters(
   }
   return request;
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /**
  * Resolve institution-scoped application IDs for discussion workspace search.
@@ -262,8 +263,8 @@ export async function resolveCounsellorApplicationIds(
     .filter((id): id is string => Boolean(id));
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- PostgREST filter builder chain */
 function applyDiscussionDateFilters(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   status: PersistedDiscussionStatus,
   scheduledFrom: string,
@@ -287,7 +288,6 @@ function applyDiscussionDateFilters(
 }
 
 function orderDiscussionPersistedRows(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   status: PersistedDiscussionStatus,
 ): any {
@@ -305,6 +305,7 @@ function orderDiscussionPersistedRows(
     .order("updated_at", { ascending: false, nullsFirst: false })
     .order("application_id", { ascending: true });
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export type DiscussionWorkspacePersistedPageInput = {
   supabase: SupabaseClient;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CalendarRange } from "lucide-react";
 import { AdmissionsAlertDialog } from "@/components/admissions/ui/alert-dialog";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
@@ -23,13 +23,14 @@ export function DateRangeDialog({
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
   const [alertOpen, setAlertOpen] = useState(false);
+  const [syncKey, setSyncKey] = useState(`${open}:${from}:${to}`);
+  const nextSyncKey = `${open}:${from}:${to}`;
 
-  useEffect(() => {
-    if (open) {
-      setDraftFrom(from);
-      setDraftTo(to);
-    }
-  }, [open, from, to]);
+  if (open && nextSyncKey !== syncKey) {
+    setSyncKey(nextSyncKey);
+    setDraftFrom(from);
+    setDraftTo(to);
+  }
 
   function submit() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draftFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(draftTo)) {

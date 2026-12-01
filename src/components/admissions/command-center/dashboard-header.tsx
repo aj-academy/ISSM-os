@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
@@ -57,12 +57,14 @@ export function DashboardHeader({
   const bounds = useMemo(() => civilBounds(filters), [filters]);
   const [from, setFrom] = useState(bounds.from);
   const [to, setTo] = useState(bounds.to);
+  const [syncedBounds, setSyncedBounds] = useState(bounds);
   const [dateOpen, setDateOpen] = useState(false);
 
-  useEffect(() => {
+  if (bounds.from !== syncedBounds.from || bounds.to !== syncedBounds.to) {
+    setSyncedBounds(bounds);
     setFrom(bounds.from);
     setTo(bounds.to);
-  }, [bounds.from, bounds.to]);
+  }
 
   function navigate(next: CommandCenterFilters) {
     const token = ++requestId.current;
