@@ -1131,6 +1131,7 @@ function throwLeadListReadError(
     throw new AppError(
       "INTERNAL_ERROR",
       "Leads are taking too long to load under current load. Please retry.",
+      { cause: { code, phase, durationMs } },
     );
   }
   if (isTransientUpstreamTimeout(error)) {

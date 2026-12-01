@@ -18,6 +18,8 @@ export async function POST(request: Request) {
     const skipCatalogues =
       body.skipCatalogues === true || body.skipCatalogues === "true";
     const skipList = body.skipList === true || body.skipList === "true";
+    // After a failed SSR list, fetch metadata without launching another lead scan.
+    const skipTotal = skipList && (body.skipTotal === true || body.skipTotal === "true");
 
     const { listLeads, countLeadQueues, listAssignableLeadStaff } = await import(
       "@/server/services/admissions/leads"
@@ -41,6 +43,7 @@ export async function POST(request: Request) {
       createMode: _createMode,
       skipCatalogues: _skipCatalogues,
       skipList: _skipList,
+      skipTotal: _skipTotal,
       ...listFields
     } = body;
 
@@ -68,7 +71,9 @@ export async function POST(request: Request) {
       tzOutcome,
       offeringsOutcome,
     ] = await Promise.allSettled([
-      listLeads(listInput),
+      skipTotal
+        ? Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 50, totalExact: false })
+        : listLeads(listInput),
       countLeadQueues(null),
       skipCatalogues
         ? Promise.resolve([])

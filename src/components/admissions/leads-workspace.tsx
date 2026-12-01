@@ -1,5 +1,7 @@
 "use client";
 
+import { leadDeskBootstrapPlan } from "@/lib/admissions/lead-desk-bootstrap";
+
 import {
   useCallback,
   useEffect,
@@ -917,9 +919,10 @@ function AdmissionsLeadsWorkspaceView({
    * Counts remain authoritative from meta; page windows stay cached for Next/Prev.
    */
   useEffect(() => {
-    if (!configured || loadError) return;
-    const shouldBootstrap = bootstrapClient || leads.length === 0;
-    if (!shouldBootstrap) return;
+    const bootstrapPlan = leadDeskBootstrapPlan({
+      configured, bootstrapClient, hasRows: leads.length > 0, loadError,
+    });
+    if (!bootstrapPlan.loadMeta) return;
 
     const abort = new AbortController();
     const startPage = Math.max(1, page);
@@ -968,7 +971,7 @@ function AdmissionsLeadsWorkspaceView({
           }
         })();
       }
-    } else {
+    } else if (bootstrapPlan.loadRows) {
       void (async () => {
         setIsListPending(true);
         try {
@@ -1026,6 +1029,7 @@ function AdmissionsLeadsWorkspaceView({
             }),
             createMode,
             skipList: true,
+            skipTotal: Boolean(loadError),
           },
           abort.signal,
         );
