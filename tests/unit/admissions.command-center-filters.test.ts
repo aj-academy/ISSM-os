@@ -436,19 +436,24 @@ describe("command center access boundaries", () => {
       expect(source).toContain("createAuthenticatedServerClient");
       expect(source).not.toContain("createServiceRoleClient");
     }
-    // Lead Desk list enforces authenticated RLS after requireAdmissionsUser
-    // and explicit institution + counsellor scope filters (no service-role bypass).
+    // Lead Desk may use service-role indexed heads for queue speed, but only after
+    // requireAdmissionsUser + explicit institution and counsellor scope filters.
     expect(leads).toContain("institution_id");
     expect(leads).toContain('.eq("institution_id", institutionId)');
     expect(leads).toContain("assertNotVendorCrmReader");
     expect(leads).toContain("requireAdmissionsUser");
     expect(leads).toContain("createAuthenticatedServerClient");
-    expect(leads).not.toContain("createServiceRoleClient");
+    expect(leads).toContain("createServiceRoleClient");
     expect(leads).toContain("isCounsellorLeadScoped");
     expect(selector).toContain("ctx.session.user.institution_id");
     expect(selector).toContain("convertedApplicationIds");
     expect(selector).toContain("applicationIds: convertedApplicationIds");
+    // Strict drill-down null-safety: empty/invalid match sets never expand to unrestricted leads.
     expect(leads).toContain("drillDownLeadIds.length === 0");
+    // Queue counts gate service-role heads behind auth + explicit institution scope.
+    const leadsSource = read("src/server/services/admissions/leads.ts");
+    expect(leadsSource).toContain("isServiceRoleConfigured");
+    expect(leadsSource).toContain("leadIds: drillDownLeadIds");
     expect(applications).toContain("drillDown.applicationIds.length === 0");
     expect(confirmations).toContain("applicationIds.length === 0");
     expect(population).toContain('eq("status", "COMPLETED")');

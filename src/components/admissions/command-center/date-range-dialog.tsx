@@ -7,7 +7,7 @@ import { AdmissionsModal } from "@/components/admissions/ui/modal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function DateRangeDialog({
+function DateRangeDialogBody({
   open,
   onClose,
   from,
@@ -102,6 +102,32 @@ export function DateRangeDialog({
         acknowledgeLabel="Got it"
       />
     </>
+  );
+}
+
+export function DateRangeDialog({
+  open,
+  onClose,
+  from,
+  to,
+  onApply,
+}: {
+  open: boolean;
+  onClose: () => void;
+  from: string;
+  to: string;
+  onApply: (from: string, to: string) => void;
+}) {
+  if (!open) return null;
+  return (
+    <DateRangeDialogBody
+      key={`${from}|${to}|${open ? "1" : "0"}`}
+      open={open}
+      onClose={onClose}
+      from={from}
+      to={to}
+      onApply={onApply}
+    />
   );
 }
 

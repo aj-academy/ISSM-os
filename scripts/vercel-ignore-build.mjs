@@ -118,6 +118,11 @@ const notificationsV1Preview =
 const emergencyPerformanceRcPreview =
   vercelEnv === "preview" && ref === "release/emergency-performance-rc";
 
+/** Temporary: lead deletion access/audit/notify QA Preview only — do not broaden. */
+const leadDeletionAccessAuditNotifyPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-lead-deletion-access-audit-notify";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -135,7 +140,8 @@ process.exit(
     leadDeskPerfPreview ||
     studentManagementPreview ||
     notificationsV1Preview ||
-    emergencyPerformanceRcPreview
+    emergencyPerformanceRcPreview ||
+    leadDeletionAccessAuditNotifyPreview
     ? 1
     : 0,
 );

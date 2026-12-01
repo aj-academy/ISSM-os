@@ -10,16 +10,29 @@ function read(relPath: string) {
 
 describe("App Speed Optimizations: Dashboard and Applications", () => {
   describe("Route 1: Dashboard (/admissions/dashboard)", () => {
-    it("groups exact-count queries into coordinated waves, consolidates queue counts via RPC, and isolates period lead counts", () => {
+    it("loads primary KPIs in one parallel first-paint wave with lead queue RPC", () => {
       const reportingSource = read("src/server/services/admissions/reporting/index.ts");
-      expect(reportingSource).toContain("get_admission_lead_queue_counts");
-      expect(reportingSource).toContain("// Wave 1: Core executive & pipeline KPIs");
-      expect(reportingSource).toContain("// Wave 2: Operational queue & activity counts");
-      // Wave 1 must not race period intelligence lead counts (empty PostgREST errors).
+      expect(reportingSource).toContain('profile: "dashboard"');
+      expect(reportingSource).toContain("countLeadQueues(null,");
+      expect(reportingSource).toContain("Single first-paint wave");
+      expect(reportingSource).toContain("loadDashboardPrimaryIntelligence({");
+      // Period intelligence runs inside the same Promise.all as stock/queue counts.
       expect(reportingSource).toMatch(
-        /const intelligenceBase = await loadDashboardPrimaryIntelligence\(/,
+        /const \[\s*leadQueues,[\s\S]*?intelligenceBase,\s*\] = await Promise\.all\(/,
       );
-      expect(reportingSource).toMatch(/Promise\.all\(/);
+    });
+
+    it("streams dashboard shell before primary KPI auth/work", () => {
+      const dashboardPage = read("src/app/(protected)/admissions/dashboard/page.tsx");
+      expect(dashboardPage).toContain("<ShellPageChrome />");
+      expect(dashboardPage).toContain("Loading pipeline KPIs…");
+      // Top-level page must not await staff guard before Suspense can paint the shell.
+      const pageFn = dashboardPage.slice(
+        dashboardPage.indexOf("export default async function AdmissionsDashboardPage"),
+      );
+      expect(pageFn).not.toMatch(
+        /await guardAdmissionsStaffRoute\(\);\s*const configured/,
+      );
     });
 
     it("keeps filter option masters off the dashboard critical path", () => {

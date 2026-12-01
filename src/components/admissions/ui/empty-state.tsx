@@ -95,7 +95,7 @@ export function AdmissionsErrorState({
 }
 
 /**
- * Common Admissions loading fallback — centered brand double-arc spinner (no card chrome).
+ * Common Admissions loading fallback — shared IssmLoader ring / brand double-arc spinner (no card chrome).
  * Use across desks, route loading.tsx, Suspense fallbacks, and drawer shells.
  */
 export function AdmissionsLoadingState({
@@ -113,7 +113,9 @@ export function AdmissionsLoadingState({
       variant="section"
       label={label}
       className={cn(
-        fullScreen ? "min-h-[calc(100dvh-9.5rem)] py-16 sm:min-h-[calc(100dvh-8rem)]" : null,
+        fullScreen
+          ? "min-h-[calc(100dvh-9.5rem)] py-16 sm:min-h-[calc(100dvh-8rem)]"
+          : undefined,
         className,
       )}
     />

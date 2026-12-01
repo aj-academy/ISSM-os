@@ -352,6 +352,7 @@ export function AdmissionsCommandCenter({
   institutionShortName,
   canManageTeam,
   canManageLeads = false,
+  canManageSetup: _canManageSetup = false,
   configured,
   loadError,
   scopeLabel,
@@ -437,6 +438,7 @@ export function AdmissionsCommandCenter({
   const showPipelineOverview = !isReviewer && !isPanel;
   void institutionName;
   void institutionShortName;
+  void _canManageSetup;
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
@@ -926,19 +928,21 @@ export function AdmissionsCommandCenter({
           )}
         >
           <AnalyticsCard title="Pipeline Overview">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-center">
-              <div className="flex justify-center sm:justify-start">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] sm:items-center">
+              <div className="flex justify-center">
                 <DonutChart
-                  variant="pie"
-                  size={156}
+                  variant="donut"
+                  size={208}
+                  thickness={28}
+                  showPercentLabels
                   centerValue={conversionCenter}
-                  centerLabel="Conv."
+                  centerLabel="Conversion"
                   aria-label="Pipeline overview"
                   segments={[
                     {
                       label: "Applications",
                       value: displayApps,
-                      color: "#3b82f6",
+                      color: "var(--issm-blue)",
                     },
                     {
                       label: "Confirmed",
@@ -953,7 +957,7 @@ export function AdmissionsCommandCenter({
                     {
                       label: "New leads",
                       value: periodLeads,
-                      color: "#7c3aed",
+                      color: "var(--issm-navy)",
                     },
                   ]}
                 />
@@ -964,7 +968,7 @@ export function AdmissionsCommandCenter({
                     label: "Applications",
                     value: displayApps,
                     href: linkTo(applicationsHrefForBusinessRound("ALL")),
-                    color: "#3b82f6",
+                    color: "var(--issm-blue)",
                   },
                   {
                     label: "Confirmed",
@@ -982,7 +986,7 @@ export function AdmissionsCommandCenter({
                     label: "New leads",
                     value: periodLeads,
                     href: linkTo(isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads"),
-                    color: "#7c3aed",
+                    color: "var(--issm-navy)",
                   },
                   {
                     label: "Duplicate contacts",
@@ -996,21 +1000,47 @@ export function AdmissionsCommandCenter({
                     href: linkTo("/admissions/duplicates"),
                     color: "var(--issm-brand)",
                   },
-                ].map((row) => (
-                  <li key={row.label} className="list-none min-w-0">
-                    <Link
-                      href={row.href}
-                      prefetch={false}
-                      className="flex items-center gap-2 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-2.5 py-2 no-underline transition hover:border-[var(--issm-navy)]/25"
-                    >
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: row.color }} />
-                      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--issm-ink)]">
-                        {row.label}
-                      </span>
-                      <span className="shrink-0 text-[13px] font-bold tabular-nums">{row.value ?? 0}</span>
-                    </Link>
-                  </li>
-                ))}
+                ].map((row) => {
+                  const chartTotal =
+                    Math.max(0, displayApps) +
+                    Math.max(0, displayConfirmed) +
+                    Math.max(0, displayUnassigned) +
+                    Math.max(0, periodLeads);
+                  const inChart =
+                    row.label === "Applications" ||
+                    row.label === "Confirmed" ||
+                    row.label === "Unassigned leads" ||
+                    row.label === "New leads";
+                  const percent =
+                    inChart && chartTotal > 0
+                      ? Math.round((Math.max(0, Number(row.value ?? 0)) / chartTotal) * 100)
+                      : null;
+                  return (
+                    <li key={row.label} className="list-none min-w-0">
+                      <Link
+                        href={row.href}
+                        prefetch={false}
+                        className="flex items-center gap-2.5 rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 no-underline transition hover:border-[var(--issm-navy)]/30 hover:bg-[var(--issm-bg)]"
+                      >
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full"
+                          style={{ background: row.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--issm-ink)]">
+                          {row.label}
+                        </span>
+                        {percent != null ? (
+                          <span className="shrink-0 text-[11px] font-semibold tabular-nums text-[var(--issm-muted)]">
+                            {percent}%
+                          </span>
+                        ) : null}
+                        <span className="shrink-0 text-[13px] font-bold tabular-nums text-[var(--issm-navy)]">
+                          {row.value ?? 0}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </AnalyticsCard>

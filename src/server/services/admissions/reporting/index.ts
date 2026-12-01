@@ -18,6 +18,10 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  createServiceRoleClient,
+  isServiceRoleConfigured,
+} from "@/server/db/service-role-client";
+import {
   buildFunnelStages,
   toConversionPercent,
   type FunnelCounts,
@@ -37,6 +41,7 @@ import {
   unavailableDashboardIntelligence,
   type DashboardIntelligence,
 } from "@/server/services/admissions/dashboard-intelligence";
+import { countLeadQueues } from "@/server/services/admissions/leads";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -2433,6 +2438,7 @@ export async function getDashboardPrimaryAnalytics(
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<AdmissionsDashboardAnalytics> {
   const {
+    ctx,
     institutionId,
     parsedFilters,
     timeZone,
@@ -2442,20 +2448,10 @@ export async function getDashboardPrimaryAnalytics(
     scope: resolvedScope,
     counsellorLeadOwnerId,
   } = await resolveDashboardContext(rawFilters, scope);
-  const supabase = await createAuthenticatedServerClient();
-  const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
-  const scopedLeads = (): any => {
-    let q = supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null);
-    if (counsellorLeadOwnerId) q = q.eq("assigned_to_user_id", counsellorLeadOwnerId);
-    return q;
-  };
+  // Auth already enforced above — service-role indexed heads avoid RLS re-eval on stock KPIs.
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const scopedTasks = (): any => {
     let q = supabase
@@ -2483,104 +2479,77 @@ export async function getDashboardPrimaryAnalytics(
     return q;
   };
 
-  // High-performance consolidated queue counts RPC (SECURITY INVOKER).
-  // Consolidates 4 separate admission_leads queries (ALL, UNASSIGNED, NEEDS_FOLLOW_UP, OVERDUE)
-  // into 1 single-pass database round-trip while strictly preserving RLS & counsellor isolation.
-  const queueCountsPromise = (async () => {
-    try {
-      const { data: rpcCounts, error: rpcError } = await supabase.rpc(
-        "get_admission_lead_queue_counts",
-        {
-          p_institution_id: institutionId,
-          p_user_id: counsellorLeadOwnerId ?? null,
-          p_today_start: todayStart,
-          p_today_end: todayEnd,
-          p_lead_ids: null,
-          p_counsellor_scoped: Boolean(counsellorLeadOwnerId),
-        },
-      );
-      if (!rpcError && rpcCounts && typeof rpcCounts === "object") {
-        return rpcCounts as Record<string, number>;
-      }
-    } catch {
-      // Fall through to resilient fallback individual queries below
-    }
-    return null;
-  })();
+  const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+  const primaryStartedAt = Date.now();
 
-  // Executed in coordinated waves to prevent PostgreSQL/PostgREST connection pool
-  // exhaustion and lock contention while preserving identical metric results.
-  // Wave 1: Core executive & pipeline KPIs only (no period lead counts — those collide
-  // with scopedLeads head counts and were returning empty PostgREST errors).
+  // Single first-paint wave: lead queue RPC + essential non-lead counts + period intelligence.
+  // Avoids Wave1 → await intelligence → Wave2 serial barrier (~3× wall-clock).
   const [
-    queueRpcCounts,
-    { count: newLeads },
-    { count: applications },
+    leadQueues,
     { count: journeyApplications },
-    { count: selected },
-    { count: offersIssued },
     { count: confirmedAdmissions },
+    { count: offersIssued },
+    { count: selected },
     { count: pendingEligibility },
     { count: upcomingInterviews },
+    { count: pendingDocuments },
+    { count: openTasks },
+    { count: tasksDueToday },
+    { count: callbacksDue },
+    intelligenceBase,
   ] = await Promise.all([
-    queueCountsPromise,
-    scopedLeads().eq("status", "NEW"),
-    supabase.from("admission_applications").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
-    // Matches Business Journey overview.applications (excludes DRAFT / CANCELLED).
+    countLeadQueues(null, {
+      ctx,
+      todayStart,
+      todayEnd,
+      profile: "dashboard",
+    }).catch((error: unknown) => {
+      logger.warn("Dashboard lead queue counts failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return {
+        ALL: 0,
+        MY: 0,
+        UNASSIGNED: 0,
+        ASSIGNED: 0,
+        NEEDS_FOLLOW_UP: 0,
+        OVERDUE: 0,
+        QUALIFIED: 0,
+        CONVERTED: 0,
+      };
+    }),
     supabase
       .from("admission_applications")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .not("status", "in", '("DRAFT","CANCELLED")'),
-    supabase.from("admission_selection_decisions").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("decision", "SELECTED"),
-    supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "ISSUED"),
-    supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED"),
-    supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
-    supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["SCHEDULED", "IN_PROGRESS"]).gte("scheduled_at", todayStart).lte("scheduled_at", soon),
-  ]);
-
-  // Period intelligence between waves so date-range lead counts are not racing
-  // Wave 1/2 scopedLeads head counts (those collisions returned empty PostgREST errors).
-  const intelligenceBase = await loadDashboardPrimaryIntelligence({
-    institutionId,
-    timeZone,
-    datePreset: parsedFilters.datePreset,
-    customFrom: parsedFilters.from ?? null,
-    customTo: parsedFilters.to ?? null,
-    scope: resolvedScope,
-    counsellorLeadOwnerId,
-    includeCommunicationHealth: false,
-    confirmationPending: 0,
-  }).catch((error: unknown) => {
-    logger.warn("Admissions dashboard primary intelligence load failed", {
-      code: error instanceof Error ? error.name : "UNKNOWN",
-    });
-    return null;
-  });
-
-  // Wave 2: Operational queue & activity counts (plus RPC fallback only when RPC is unavailable).
-  const [
-    { count: pendingHandovers },
-    { count: pendingOffers },
-    { count: recentConfirmations },
-    { count: eligible },
-    { count: interviewed },
-    { count: offersTotal },
-    { count: pendingDocuments },
-    { count: openTasks },
-    { count: tasksDueToday },
-    { count: callbacksDue },
-    fallbackTotal,
-    fallbackFollowups,
-    fallbackOverdue,
-    fallbackUnassigned,
-  ] = await Promise.all([
-    supabase.from("admission_student_handovers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "NEEDS_RETRY", "NEEDS_REVIEW", "FAILED"]),
-    supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["DRAFT", "ISSUED"]),
-    supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED").gte("confirmed_at", weekAgo),
-    supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"]),
-    supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "COMPLETED"),
-    supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ISSUED", "ACCEPTED", "DECLINED", "EXPIRED", "WITHDRAWN"]),
+    supabase
+      .from("admission_confirmations")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "CONFIRMED"),
+    supabase
+      .from("admission_offers")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "ISSUED"),
+    supabase
+      .from("admission_selection_decisions")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("decision", "SELECTED"),
+    supabase
+      .from("admission_eligibility_reviews")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
+    supabase
+      .from("admission_interviews")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .in("status", ["SCHEDULED", "IN_PROGRESS"])
+      .gte("scheduled_at", todayStart)
+      .lte("scheduled_at", soon),
     supabase
       .from("admission_application_documents")
       .select("id", { count: "exact", head: true })
@@ -2590,31 +2559,40 @@ export async function getDashboardPrimaryAnalytics(
     scopedTasks(),
     scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd),
     scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd),
-    queueRpcCounts == null ? scopedLeads() : Promise.resolve({ count: null }),
-    queueRpcCounts == null
-      ? scopedLeads().in("status", openLeadStatuses).gte("next_follow_up_at", todayStart).lte("next_follow_up_at", todayEnd)
-      : Promise.resolve({ count: null }),
-    queueRpcCounts == null
-      ? scopedLeads().in("status", openLeadStatuses).lt("next_follow_up_at", todayStart)
-      : Promise.resolve({ count: null }),
-    queueRpcCounts == null && !counsellorLeadOwnerId
-      ? scopedLeads().in("status", openLeadStatuses).is("assigned_to_user_id", null)
-      : Promise.resolve({ count: 0 }),
+    loadDashboardPrimaryIntelligence({
+      institutionId,
+      timeZone,
+      datePreset: parsedFilters.datePreset,
+      customFrom: parsedFilters.from ?? null,
+      customTo: parsedFilters.to ?? null,
+      scope: resolvedScope,
+      counsellorLeadOwnerId,
+      actorUserId: ctx.session.user.id,
+      includeCommunicationHealth: false,
+      confirmationPending: 0,
+    }).catch((error: unknown) => {
+      logger.warn("Admissions dashboard primary intelligence load failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
   ]);
 
-  const totalLeads: number | null = queueRpcCounts?.ALL ?? fallbackTotal.count ?? null;
-  const followUpsToday: number | null = queueRpcCounts?.NEEDS_FOLLOW_UP ?? fallbackFollowups.count ?? null;
-  const overdueFollowUps: number | null = queueRpcCounts?.OVERDUE ?? fallbackOverdue.count ?? null;
-  const unassignedLeads: number | null = counsellorLeadOwnerId
-    ? 0
-    : (queueRpcCounts?.UNASSIGNED ?? fallbackUnassigned.count ?? null);
+  const primaryMs = Date.now() - primaryStartedAt;
+  if (primaryMs >= 1_000) {
+    logger.warn("Admissions dashboard primary analytics slow", { ms: primaryMs });
+  } else {
+    logger.info("Admissions dashboard primary analytics", { ms: primaryMs });
+  }
 
-  const applicationsCount = journeyApplications ?? applications ?? 0;
+  const totalLeads = leadQueues.ALL ?? 0;
+  const newLeads = intelligenceBase?.periodActivity.newLeads ?? 0;
+  const applicationsCount = journeyApplications ?? 0;
   const confirmedCount = confirmedAdmissions ?? 0;
+  const followUpsToday = leadQueues.NEEDS_FOLLOW_UP ?? 0;
+  const overdueFollowUps = leadQueues.OVERDUE ?? 0;
+  const unassignedLeads = counsellorLeadOwnerId ? 0 : (leadQueues.UNASSIGNED ?? 0);
 
-  // pending_confirmation depends on Business Journey snapshots — omit until secondary loads.
-  // If the dedicated period query failed, synthesize an OK overview from Wave 1 stock counts
-  // so the dashboard never blocks on "Unable to load this period's overview".
   const intelligence = intelligenceBase
     ? {
         ...intelligenceBase,
@@ -2622,7 +2600,7 @@ export async function getDashboardPrimaryAnalytics(
         unavailableReason: null,
         periodActivity: {
           ...intelligenceBase.periodActivity,
-          newLeads: intelligenceBase.periodActivity.newLeads ?? newLeads ?? 0,
+          newLeads: intelligenceBase.periodActivity.newLeads ?? newLeads,
           submittedApplications:
             intelligenceBase.periodActivity.submittedApplications ?? applicationsCount,
           confirmedAdmissions:
@@ -2636,7 +2614,7 @@ export async function getDashboardPrimaryAnalytics(
         unavailableReason: null,
         periodActivity: {
           dateRangeLabel: performanceDateRange.label,
-          newLeads: newLeads ?? 0,
+          newLeads,
           submittedApplications: applicationsCount,
           confirmedAdmissions: confirmedCount,
           previous: unavailableDashboardIntelligence(performanceDateRange.label, "")
@@ -2645,27 +2623,29 @@ export async function getDashboardPrimaryAnalytics(
         leadRisk: [],
         communicationHealth: null,
       };
+
   const businessJourney = emptyDeferredBusinessJourney({
-    totalLeads: totalLeads ?? 0,
+    totalLeads,
     applications: applicationsCount,
     confirmed: confirmedCount,
     scope: resolvedScope,
   });
 
+  // Funnel stock fillers deferred to secondary Business Journey (zeros keep shape valid).
   const counts: FunnelCounts = {
-    leads: totalLeads ?? 0,
+    leads: totalLeads,
     applications: applicationsCount,
-    eligible: eligible ?? 0,
-    interviewed: interviewed ?? 0,
+    eligible: 0,
+    interviewed: 0,
     selected: selected ?? 0,
-    offers: offersTotal ?? 0,
+    offers: offersIssued ?? 0,
     confirmed: confirmedCount,
   };
 
   return {
     kpis: {
-      totalLeads: totalLeads ?? 0,
-      newLeads: newLeads ?? 0,
+      totalLeads,
+      newLeads,
       applications: applicationsCount,
       selected: selected ?? 0,
       offersIssued: offersIssued ?? 0,
@@ -2673,15 +2653,15 @@ export async function getDashboardPrimaryAnalytics(
       pendingDocuments: pendingDocuments ?? 0,
       pendingEligibility: pendingEligibility ?? 0,
       upcomingInterviews: upcomingInterviews ?? 0,
-      pendingHandovers: pendingHandovers ?? 0,
+      pendingHandovers: 0,
     },
     queues: {
-      followUpsToday: followUpsToday ?? 0,
-      overdueFollowUps: overdueFollowUps ?? 0,
-      unassignedLeads: unassignedLeads ?? 0,
+      followUpsToday,
+      overdueFollowUps,
+      unassignedLeads,
       upcomingInterviews: upcomingInterviews ?? 0,
-      pendingOffers: pendingOffers ?? 0,
-      recentConfirmations: recentConfirmations ?? 0,
+      pendingOffers: 0,
+      recentConfirmations: 0,
       openTasks: openTasks ?? 0,
       tasksDueToday: tasksDueToday ?? 0,
       callbacksDue: callbacksDue ?? 0,
@@ -2708,6 +2688,7 @@ export async function getDashboardSecondaryAnalytics(
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<DashboardSecondaryAnalytics> {
   const {
+    ctx,
     institutionId,
     parsedFilters,
     timeZone,
@@ -2734,6 +2715,7 @@ export async function getDashboardSecondaryAnalytics(
     customTo: parsedFilters.to ?? null,
     scope: resolvedScope,
     counsellorLeadOwnerId,
+    actorUserId: ctx.session.user.id,
   }).catch((error: unknown) => {
     logger.warn("Admissions dashboard secondary intelligence load failed", {
       code: error instanceof Error ? error.name : "UNKNOWN",
