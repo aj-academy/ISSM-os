@@ -19,6 +19,7 @@ export function LeadRowMoreMenu({
   status: _status,
   canManageLeads,
   convertedApplicationId,
+  onArchived,
 }: {
   leadId: string;
   leadLabel: string;
@@ -26,6 +27,8 @@ export function LeadRowMoreMenu({
   status: AdmissionLeadStatus;
   canManageLeads: boolean;
   convertedApplicationId: string | null;
+  /** Prefer soft desk reload over full RSC refresh when provided. */
+  onArchived?: () => void | Promise<void>;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -163,9 +166,13 @@ export function LeadRowMoreMenu({
         mode="single"
         leadId={leadId}
         leadLabel={leadLabel}
-        onSuccess={(message) => {
+        onSuccess={async (message) => {
           report({ ok: true, message });
-          router.refresh();
+          if (onArchived) {
+            await onArchived();
+          } else {
+            router.refresh();
+          }
         }}
       />
     </>

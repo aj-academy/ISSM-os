@@ -143,6 +143,7 @@ export type LeadDeskDataTableProps = {
   }) => void;
   onWhatsAppCompose: (lead: AdmissionLeadListItem) => void;
   onEmailCompose?: (lead: AdmissionLeadListItem) => void;
+  onArchived?: () => void | Promise<void>;
   onQueryChange: (query: {
     page: number;
     pageSize: number;
@@ -176,6 +177,7 @@ export function LeadDeskDataTable({
   onAssign,
   onWhatsAppCompose,
   onEmailCompose,
+  onArchived,
   onQueryChange,
   toolbarLeft,
 }: LeadDeskDataTableProps) {
@@ -316,6 +318,24 @@ export function LeadDeskDataTable({
     return cols;
   }, []);
 
+  const leadingSelectColumn = useMemo(() => {
+    if (!canSelectLeads) return undefined;
+    return {
+      header: <span className="sr-only">Select</span>,
+      className: "w-10",
+      cell: (lead: AdmissionLeadListItem) =>
+        lead.status !== "CONVERTED" ? (
+          <input
+            type="checkbox"
+            className="cursor-pointer"
+            aria-label={`Select lead ${lead.lead_number}`}
+            checked={selectedLeadIds.has(lead.id)}
+            onChange={() => onToggleLead(lead.id)}
+          />
+        ) : null,
+    };
+  }, [canSelectLeads, onToggleLead, selectedLeadIds]);
+
   function emitQuery(next: {
     page: number;
     pageSize: number;
@@ -358,24 +378,7 @@ export function LeadDeskDataTable({
         emptyMessage="No leads found."
         noMatchMessage="No leads matched your search."
         onServerQueryChange={emitQuery}
-        leadingBeforeSno={
-          canSelectLeads
-            ? {
-                header: <span className="sr-only">Select</span>,
-                className: "w-10",
-                cell: (lead) =>
-                  lead.status !== "CONVERTED" ? (
-                    <input
-                      type="checkbox"
-                      className="cursor-pointer"
-                      aria-label={`Select lead ${lead.lead_number}`}
-                      checked={selectedLeadIds.has(lead.id)}
-                      onChange={() => onToggleLead(lead.id)}
-                    />
-                  ) : null,
-              }
-            : undefined
-        }
+        leadingBeforeSno={leadingSelectColumn}
         toolbarEnd={
           canSelectLeads && bulkSelectable.length > 0 ? (
             <div className="relative flex items-center gap-1.5">
@@ -660,6 +663,7 @@ export function LeadDeskDataTable({
                     status={lead.status}
                     canManageLeads={canManageLeads}
                     convertedApplicationId={lead.converted_application_id}
+                    onArchived={onArchived}
                   />
                 </div>
               </td>

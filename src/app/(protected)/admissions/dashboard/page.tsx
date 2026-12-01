@@ -94,7 +94,7 @@ export default async function AdmissionsDashboardPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await guardAdmissionsStaffRoute();
+  // Auth runs inside DashboardStream so ShellPageChrome + Suspense fallback paint immediately.
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
   const filters = parseCommandCenterFilters(params);

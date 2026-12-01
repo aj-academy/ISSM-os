@@ -246,6 +246,7 @@ export function DonutChart({
   variant = "donut",
   centerLabel,
   centerValue,
+  showPercentLabels = false,
   "aria-label": ariaLabel = "Distribution chart",
 }: {
   segments: Array<{ label: string; value: number; color: string }>;
@@ -255,12 +256,19 @@ export function DonutChart({
   variant?: "donut" | "pie";
   centerLabel?: string;
   centerValue?: string | number;
+  /** Draw readable % labels around the outer ring (skips slices under 4%). */
+  showPercentLabels?: boolean;
   "aria-label"?: string;
 }) {
   const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
-  const strokeWidth = variant === "pie" ? size / 2 : thickness;
-  const radius = variant === "pie" ? size / 4 : (size - thickness) / 2;
+  // Donut: keep a wide hollow center. Pie: thicker fill with room for center copy.
+  const strokeWidth =
+    variant === "pie" ? Math.max(28, Math.round(size * 0.28)) : Math.max(18, thickness);
+  const radius =
+    variant === "pie" ? (size - strokeWidth) / 2 : (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
+  const cx = size / 2;
+  const cy = size / 2;
 
   if (total <= 0) {
     return (
@@ -279,6 +287,8 @@ export function DonutChart({
     color: string;
     length: number;
     dashoffset: number;
+    percent: number;
+    midAngleRad: number;
   }> = [];
   {
     let prior = 0;
@@ -286,69 +296,100 @@ export function DonutChart({
       const value = Math.max(0, segment.value);
       if (value === 0) continue;
       const length = (value / total) * circumference;
+      const startFraction = prior / circumference;
+      const midFraction = startFraction + value / total / 2;
+      // Chart starts at 12 o'clock (after -90° rotation).
+      const midAngleRad = midFraction * Math.PI * 2 - Math.PI / 2;
       arcs.push({
         label: segment.label,
         value,
         color: segment.color,
         length,
         dashoffset: -prior,
+        percent: Math.round((value / total) * 100),
+        midAngleRad,
       });
       prior += length;
     }
   }
 
   const showCenter = centerLabel || centerValue !== undefined;
+  const labelRadius = radius + strokeWidth / 2 + (showPercentLabels ? 14 : 0);
+  const svgPad = showPercentLabels ? 28 : 0;
+  const svgSize = size + svgPad * 2;
 
   return (
-    <div className="relative mx-auto shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={ariaLabel}>
-        {arcs.map((arc) => (
+    <div
+      className="relative mx-auto shrink-0"
+      style={{ width: svgSize, height: svgSize }}
+    >
+      <svg
+        width={svgSize}
+        height={svgSize}
+        viewBox={`0 0 ${svgSize} ${svgSize}`}
+        role="img"
+        aria-label={ariaLabel}
+      >
+        <g transform={`translate(${svgPad} ${svgPad})`}>
           <circle
-            key={arc.label}
-            cx={size / 2}
-            cy={size / 2}
+            cx={cx}
+            cy={cy}
             r={radius}
             fill="none"
-            stroke={arc.color}
+            stroke="var(--issm-line)"
             strokeWidth={strokeWidth}
-            strokeDasharray={`${arc.length} ${circumference - arc.length}`}
-            strokeDashoffset={arc.dashoffset}
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-            aria-label={`${arc.label}: ${arc.value}`}
-          >
-            <title>{`${arc.label}: ${arc.value} (${Math.round((arc.value / total) * 100)}%)`}</title>
-          </circle>
-        ))}
-        {variant === "pie" && showCenter ? (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={size * 0.16}
-            fill="white"
-            stroke="rgba(255,255,255,0.92)"
-            strokeWidth={2}
+            opacity={0.55}
           />
-        ) : null}
+          {arcs.map((arc) => (
+            <circle
+              key={arc.label}
+              cx={cx}
+              cy={cy}
+              r={radius}
+              fill="none"
+              stroke={arc.color}
+              strokeWidth={strokeWidth}
+              strokeLinecap="butt"
+              strokeDasharray={`${arc.length} ${circumference - arc.length}`}
+              strokeDashoffset={arc.dashoffset}
+              transform={`rotate(-90 ${cx} ${cy})`}
+              aria-label={`${arc.label}: ${arc.value} (${arc.percent}%)`}
+            >
+              <title>{`${arc.label}: ${arc.value} (${arc.percent}%)`}</title>
+            </circle>
+          ))}
+          {showPercentLabels
+            ? arcs
+                .filter((arc) => arc.percent >= 4)
+                .map((arc) => {
+                  const x = cx + Math.cos(arc.midAngleRad) * labelRadius;
+                  const y = cy + Math.sin(arc.midAngleRad) * labelRadius;
+                  return (
+                    <text
+                      key={`${arc.label}-pct`}
+                      x={x}
+                      y={y}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      className="fill-[var(--issm-ink)]"
+                      style={{ fontSize: 11, fontWeight: 700 }}
+                    >
+                      {arc.percent}%
+                    </text>
+                  );
+                })
+            : null}
+        </g>
       </svg>
       {showCenter ? (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
           {centerValue !== undefined ? (
-            <span
-              className={cn(
-                "font-bold tabular-nums leading-none text-[var(--issm-ink)]",
-                variant === "pie" ? "text-[15px] sm:text-[16px]" : "text-[20px]",
-              )}
-            >
+            <span className="text-[22px] font-bold tabular-nums leading-none text-[var(--issm-navy)] sm:text-[26px]">
               {centerValue}
             </span>
           ) : null}
           {centerLabel ? (
-            <span
-              className={cn(
-                "font-medium text-[var(--issm-muted)]",
-                variant === "pie" ? "mt-0.5 text-[9px]" : "mt-1 text-[11px]",
-              )}
-            >
+            <span className="mt-1.5 max-w-[7.5rem] text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
               {centerLabel}
             </span>
           ) : null}
@@ -360,13 +401,13 @@ export function DonutChart({
 
 const SOURCE_COLORS = [
   "var(--issm-navy)",
+  "var(--issm-blue)",
   "var(--issm-brand)",
-  "#3b82f6",
+  "var(--issm-green)",
+  "var(--issm-amber)",
+  "var(--issm-danger)",
+  "#4b6cb7",
   "#0f766e",
-  "#b45309",
-  "#64748b",
-  "#7c3aed",
-  "#be123c",
 ];
 
 export function sourceColorAt(index: number) {
