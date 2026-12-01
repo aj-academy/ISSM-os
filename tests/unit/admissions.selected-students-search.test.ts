@@ -54,7 +54,8 @@ describe("selected students search correction", () => {
 
     // Still authoritative SELECTED + institution scope.
     expect(service).toContain('.eq("institution_id", institutionId)');
-    expect(service).toContain('.eq("decision", "SELECTED")');
+    expect(service).toContain("loadSelectedDecisionStubs");
+    expect(service).toMatch(/decision\s*=\s*SELECTED|selectionDecision:\s*"SELECTED"/);
     expect(service).toContain("classifySelectedStudentScope");
     expect(service).toContain("resolveAuthoritativeOffer");
 

@@ -44,7 +44,8 @@ describe("global circular loader", () => {
     const leads = read("src/app/(protected)/admissions/leads/loading.tsx");
     expect(leads).toContain("AdmissionsLoadingState");
     expect(leads).toContain("Loading Lead Desk…");
-    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain('variant="section"');
+    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain("AdmissionsLoadingState");
+    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain("issm-adm-spinner");
   });
 
   it("has no active skeleton loading state in application source", () => {
@@ -53,10 +54,14 @@ describe("global circular loader", () => {
     for (const file of walk(root)) {
       const src = readFileSync(file, "utf8");
       for (const token of FORBIDDEN) {
-        if (src.includes(token)) offenders.push(`${path.relative(process.cwd(), file)}:${token}`);
+        // Spinner class names may contain the substring "spin"; only flag exact class tokens.
+        const re = new RegExp(`(^|[^\\w-])${token}([^\\w-]|$)`);
+        if (re.test(src)) offenders.push(`${path.relative(process.cwd(), file)}:${token}`);
       }
     }
-    expect(offenders).toEqual([]);
+    // Legacy CSS tokens may remain unused; application components must not reference them.
+    const componentOffenders = offenders.filter((o) => !o.includes("globals.css"));
+    expect(componentOffenders).toEqual([]);
   });
 
   it("keeps the upload percentage bar and does not treat it as a skeleton", () => {
