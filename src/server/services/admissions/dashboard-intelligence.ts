@@ -28,10 +28,10 @@ import {
   isServiceRoleConfigured,
 } from "@/server/db/service-role-client";
 import {
-  isScopeColumnMissing,
-  isScopeTableMissing,
-  loadActorScopeContext,
-} from "@/server/identity/service-scope";
+  applyLeadReadAccess,
+  loadServiceLeadReadAccess,
+  requireLeadReadSession,
+} from "@/server/services/admissions/lead-read-access";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 
@@ -150,43 +150,11 @@ async function loadLeadCreatedAts(
   counsellorLeadOwnerId?: string | null,
   actorUserId?: string | null,
 ): Promise<string[]> {
-  // Prefer scoped service-role paging — authenticated RLS scans of admission_leads
-  // hit statement timeout (57014) under admissions_lead_row_visible in Production.
-  const useServiceRole = isServiceRoleConfigured();
-  const supabase = useServiceRole
-    ? createServiceRoleClient()
-    : await createAuthenticatedServerClient();
-
-  let testScopeIds: string[] | null = null;
-  let realScopeIds: string[] | null = null;
-  let realScopeLookupFailed = false;
-  if (useServiceRole && actorUserId) {
-    const scopeCtx = await loadActorScopeContext(actorUserId, supabase);
-    if (scopeCtx.scopesAvailable) {
-      if (scopeCtx.actorKind === "TEST") {
-        if (scopeCtx.actorScopeIds.length === 0) return [];
-        testScopeIds = scopeCtx.actorScopeIds;
-      } else {
-        const { data: realScopes, error: realScopeError } = await supabase
-          .from("data_scopes")
-          .select("id")
-          .eq("institution_id", institutionId)
-          .eq("kind", "REAL");
-        if (realScopeError) {
-          if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
-            logger.warn("Dashboard lead trend REAL scope lookup skipped", {
-              code: realScopeError.code,
-            });
-          }
-          realScopeLookupFailed = true;
-        } else {
-          realScopeIds = (realScopes ?? [])
-            .map((row) => row.id as string)
-            .filter((id) => Boolean(id));
-        }
-      }
-    }
-  }
+  const access = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, actorUserId)
+    : null;
+  if (access?.empty) return [];
+  const supabase = access?.supabase ?? (await requireLeadReadSession(actorUserId)).supabase;
 
   // Page until exhausted — do not seed expectedTotal from planned/estimated counts
   // (those inflated bounds were triggering BOUNDED_PAGE_FETCH_FAILED under RLS).
@@ -206,17 +174,7 @@ async function loadLeadCreatedAts(
         if (counsellorLeadOwnerId) {
           pageQuery = pageQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
         }
-        if (testScopeIds && testScopeIds.length > 0) {
-          pageQuery = pageQuery.in("scope_id", testScopeIds);
-        } else if (!realScopeLookupFailed && realScopeIds) {
-          if (realScopeIds.length > 0) {
-            pageQuery = pageQuery.or(
-              `scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`,
-            );
-          } else {
-            pageQuery = pageQuery.is("scope_id", null);
-          }
-        }
+        if (access) pageQuery = applyLeadReadAccess(pageQuery, access);
         const { data, error } = await pageQuery;
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return { rows: (data ?? []) as Array<{ id: string; created_at: string }> };
@@ -334,93 +292,6 @@ async function loadConfirmationAts(
   }
 }
 
-async function countLeadsInRangeOnce(
-  institutionId: string,
-  fromIso: string,
-  toIso: string,
-  counsellorLeadOwnerId: string | null | undefined,
-  countMode: "exact" | "estimated" | "planned",
-  options?: { useServiceRole?: boolean; actorUserId?: string | null },
-): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
-  const useServiceRole = Boolean(options?.useServiceRole) && isServiceRoleConfigured();
-  const supabase = useServiceRole
-    ? createServiceRoleClient()
-    : await createAuthenticatedServerClient();
-
-  let testScopeIds: string[] | null = null;
-  let realScopeIds: string[] | null = null;
-  let realScopeLookupFailed = false;
-  if (useServiceRole && options?.actorUserId) {
-    const scopeCtx = await loadActorScopeContext(options.actorUserId, supabase);
-    if (scopeCtx.scopesAvailable) {
-      if (scopeCtx.actorKind === "TEST") {
-        if (scopeCtx.actorScopeIds.length === 0) {
-          return { count: 0, error: null };
-        }
-        testScopeIds = scopeCtx.actorScopeIds;
-      } else {
-        const { data: realScopes, error: realScopeError } = await supabase
-          .from("data_scopes")
-          .select("id")
-          .eq("institution_id", institutionId)
-          .eq("kind", "REAL");
-        if (realScopeError) {
-          if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
-            logger.warn("Dashboard lead count REAL scope lookup skipped", {
-              code: realScopeError.code,
-            });
-          }
-          realScopeLookupFailed = true;
-        } else {
-          realScopeIds = (realScopes ?? [])
-            .map((row) => row.id as string)
-            .filter((id) => Boolean(id));
-        }
-      }
-    }
-  }
-
-  let query = supabase
-    .from("admission_leads")
-    .select("id", { count: countMode, head: true })
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .gte("created_at", fromIso)
-    .lte("created_at", toIso);
-  if (counsellorLeadOwnerId) {
-    query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
-  }
-  // Mirror listLeads service-role scope filters (REAL includes null scope_id).
-  if (testScopeIds && testScopeIds.length > 0) {
-    query = query.in("scope_id", testScopeIds);
-  } else if (!realScopeLookupFailed && realScopeIds) {
-    if (realScopeIds.length > 0) {
-      query = query.or(`scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`);
-    } else {
-      query = query.is("scope_id", null);
-    }
-  }
-  const { count, error } = await query;
-  return { count: count ?? null, error: error ?? null };
-}
-
-async function countLeadsInRangeViaRpc(
-  institutionId: string,
-  fromIso: string,
-  toIso: string,
-  counsellorLeadOwnerId?: string | null,
-): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("count_admission_leads_created_in_range", {
-    p_institution_id: institutionId,
-    p_from: fromIso,
-    p_to: toIso,
-    p_assigned_to_user_id: counsellorLeadOwnerId ?? null,
-  });
-  if (error) return { count: null, error };
-  return { count: typeof data === "number" ? data : Number(data) || 0, error: null };
-}
-
 async function countLeadsInRange(
   institutionId: string,
   fromIso: string,
@@ -429,53 +300,42 @@ async function countLeadsInRange(
   actorUserId?: string | null,
 ): Promise<number | null> {
   try {
-    const rpcResult = await countLeadsInRangeViaRpc(
-      institutionId,
-      fromIso,
-      toIso,
-      counsellorLeadOwnerId,
-    );
+    const { supabase: authenticated } = await requireLeadReadSession(actorUserId);
+    const rpcResult = await authenticated.rpc("count_admission_leads_created_in_range", {
+      p_institution_id: institutionId,
+      p_from: fromIso,
+      p_to: toIso,
+      p_assigned_to_user_id: counsellorLeadOwnerId ?? null,
+    });
     if (!rpcResult.error) {
-      return rpcResult.count ?? 0;
+      return typeof rpcResult.data === "number" ? rpcResult.data : Number(rpcResult.data) || 0;
     }
 
-    // Prefer service-role indexed exact over authenticated RLS exact — RLS head counts
-    // on 5k+ leads were the Command Center "Loading pipeline KPIs…" stall.
-    if (isServiceRoleConfigured()) {
-      const serviceRetry = await countLeadsInRangeOnce(
-        institutionId,
-        fromIso,
-        toIso,
-        counsellorLeadOwnerId,
-        "exact",
-        { useServiceRole: true, actorUserId: actorUserId ?? counsellorLeadOwnerId ?? null },
-      );
-      if (!serviceRetry.error) {
-        return serviceRetry.count ?? 0;
-      }
-      logger.warn("Dashboard lead count failed", {
-        ...describePostgrestError(serviceRetry.error ?? {}, "Failed to count leads in range"),
-        fromIso,
-        toIso,
-      });
+    // Retry a missing routine or a timed-out count. Authorization errors are final.
+    if (!["42883", "PGRST202", "57014"].includes(rpcResult.error.code)) {
+      logger.warn("Dashboard lead count RPC failed", { code: rpcResult.error.code });
       return null;
     }
 
-    const exactRetry = await countLeadsInRangeOnce(
-      institutionId,
-      fromIso,
-      toIso,
-      counsellorLeadOwnerId,
-      "exact",
-    );
-    if (!exactRetry.error) {
-      return exactRetry.count ?? 0;
+    const access = isServiceRoleConfigured()
+      ? await loadServiceLeadReadAccess(institutionId, actorUserId)
+      : null;
+    if (access?.empty) return 0;
+    let query = (access?.supabase ?? authenticated)
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .gte("created_at", fromIso)
+      .lte("created_at", toIso);
+    if (counsellorLeadOwnerId) {
+      query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
     }
-    const lastError = exactRetry.error;
-    // Soft-fail with warn (not error) so Next.js dev overlay does not treat this as a
-    // blocking Console Error — period overview already synthesizes zeros.
+    if (access) query = applyLeadReadAccess(query, access);
+    const { count, error } = await query;
+    if (!error) return count ?? 0;
     logger.warn("Dashboard lead count failed", {
-      ...describePostgrestError(lastError ?? {}, "Failed to count leads in range"),
+      ...describePostgrestError(error, "Failed to count leads in range"),
       fromIso,
       toIso,
     });
@@ -769,9 +629,7 @@ async function loadLeadRisk(input: {
 async function loadCommunicationHealth(
   institutionId: string,
 ): Promise<DashboardIntelligence["communicationHealth"]> {
-  // Institution-scoped head counts only — service role avoids RLS re-eval timeouts
-  // observed on communication job KPIs under Production admissions load.
-  const supabase = await dashboardCountClient();
+  const supabase = await createAuthenticatedServerClient();
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [{ count: pending, error: pendingError }, { count: failed, error: failedError }] =
     await Promise.all([
@@ -806,7 +664,7 @@ type IntelligenceInput = {
   customTo?: string | null;
   scope?: AdmissionsPopulationScope | null;
   counsellorLeadOwnerId?: string | null;
-  /** Authenticated actor — used for TEST/REAL scope filters on service-role counts. */
+  /** Verify identity against the authenticated session before reading lead metrics. */
   actorUserId?: string | null;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
