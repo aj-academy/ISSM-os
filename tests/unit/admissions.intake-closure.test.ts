@@ -17,7 +17,6 @@ import {
 import { classifyMetaGraphFailure } from "@/lib/admissions/meta-lead-payload";
 import { ADMISSION_INTAKE_RESULTS } from "@/types/admissions";
 import {
-  COUNSELLOR,
   INST,
   OTHER_COUNSELLOR,
   OTHER_INST,
