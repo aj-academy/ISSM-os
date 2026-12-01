@@ -249,7 +249,7 @@ export function AdmissionsApplicationsWorkspace({
 }) {
   const router = useRouter();
   const [isFilterPending, startFilterTransition] = useTransition();
-  const [pendingRoundStatus, setPendingRoundStatus] = useState<string | null>(null);
+  const [, setPendingRoundStatus] = useState<string | null>(null);
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );

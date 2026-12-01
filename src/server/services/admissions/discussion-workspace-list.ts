@@ -44,11 +44,12 @@ function oneJoin<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 export function applyDiscussionWorkspaceApplicationFilters(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   filters: DiscussionWorkspaceApplicationFilters,
   nestedPrefix = "",
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 ): any {
   const prefix = nestedPrefix ? `${nestedPrefix}.` : "";
   if (filters.programmeId) {
@@ -270,6 +271,7 @@ function applyDiscussionDateFilters(
   scheduledTo: string,
   completedFrom: string,
   completedTo: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 ): any {
   if (scheduledFrom && (status === "SCHEDULED" || status === "CANCELLED")) {
     request = request.gte("scheduled_at", scheduledFrom);
@@ -290,6 +292,7 @@ function orderDiscussionPersistedRows(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   request: any,
   status: PersistedDiscussionStatus,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
 ): any {
   if (status === "SCHEDULED") {
     return request

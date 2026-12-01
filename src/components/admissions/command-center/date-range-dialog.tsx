@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CalendarRange } from "lucide-react";
 import { AdmissionsAlertDialog } from "@/components/admissions/ui/alert-dialog";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function DateRangeDialog({
+function DateRangeDialogBody({
   open,
   onClose,
   from,
@@ -23,13 +23,6 @@ export function DateRangeDialog({
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
   const [alertOpen, setAlertOpen] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setDraftFrom(from);
-      setDraftTo(to);
-    }
-  }, [open, from, to]);
 
   function submit() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draftFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(draftTo)) {
@@ -99,6 +92,32 @@ export function DateRangeDialog({
         acknowledgeLabel="Got it"
       />
     </>
+  );
+}
+
+export function DateRangeDialog({
+  open,
+  onClose,
+  from,
+  to,
+  onApply,
+}: {
+  open: boolean;
+  onClose: () => void;
+  from: string;
+  to: string;
+  onApply: (from: string, to: string) => void;
+}) {
+  if (!open) return null;
+  return (
+    <DateRangeDialogBody
+      key={`${from}|${to}|${open ? "1" : "0"}`}
+      open={open}
+      onClose={onClose}
+      from={from}
+      to={to}
+      onApply={onApply}
+    />
   );
 }
 
