@@ -1290,6 +1290,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
         "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
+    // Never coerce a failed count query into a genuine zero.
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
@@ -1302,6 +1303,8 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     results.map((result) => result.count ?? 0);
 
   return {
+    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
+    // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
@@ -1450,16 +1453,85 @@ export async function countLeadQueues(
   }
 
   // Fallback: exact head counts via authenticated client under RLS
-  return countLeadQueuesByIndexedHeadCounts({
-    ctx,
-    institutionId,
-    counsellorScoped,
-    todayStart,
-    todayEnd,
-    leadIds: drillDownLeadIds,
-    profile,
-    supabase,
-  });
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  const base = (): any => {
+    let q = supabase
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null);
+    if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
+      q = q.in("id", drillDownLeadIds);
+    }
+    if (counsellorScoped) {
+      q = q.eq("assigned_to_user_id", ctx.session.user.id);
+    }
+    return q;
+  };
+
+  // Two waves instead of seven concurrent exact counts — lowers peak PostgREST
+  // pressure on admission_leads when several counsellors open Leads together.
+  const wave1 = await Promise.all([
+    base(),
+    base().eq("assigned_to_user_id", ctx.session.user.id),
+    counsellorScoped
+      ? Promise.resolve({ count: 0 })
+      : base().is("assigned_to_user_id", null).in("status", openStatuses),
+    counsellorScoped
+      ? Promise.resolve({ count: 0 })
+      : base().not("assigned_to_user_id", "is", null),
+  ]);
+  const wave2 = await Promise.all([
+    base().eq("status", "QUALIFIED"),
+    base()
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gte("next_follow_up_at", todayStart)
+      .lte("next_follow_up_at", todayEnd),
+    base()
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .lt("next_follow_up_at", todayStart),
+    base().eq("status", "CONVERTED"),
+  ]);
+  const results = [...wave1, ...wave2];
+
+  const failed = results.find((result) => result.error);
+  if (failed?.error) {
+    const code = failed.error.code ?? "UNKNOWN";
+    logger.error("Admissions lead queue count failed", { code });
+    if (isPostgresStatementTimeout(failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    if (isTransientUpstreamTimeout(failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts could not be loaded because the connection timed out. Please retry.",
+      );
+    }
+    // Never coerce a failed count query into a genuine zero.
+    throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+  }
+
+  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
+    results.map((result) => result.count ?? 0);
+
+  return {
+    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
+    // Do not coerce with ?? 0 here — failed counts already throw above.
+    ALL: all,
+    MY: mine,
+    UNASSIGNED: unassigned,
+    ASSIGNED: assigned,
+    NEEDS_FOLLOW_UP: needsFollowUp,
+    OVERDUE: overdue,
+    QUALIFIED: qualified,
+    CONVERTED: converted,
+  };
 }
 
 export async function getLead(leadId: string) {
