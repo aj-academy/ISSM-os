@@ -1,25 +1,26 @@
 "use client";
 import { formatDisplayDate, formatDisplayTime } from "@/lib/datetime/display-format";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-} from "@/components/ui/card";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { type AdmissionInterview } from "@/types/admissions";
 import {
-  AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsErrorState,
   AdmissionsField,
   AdmissionsFilterBar,
+  AdmissionsProcessDeskChrome,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
   toneForInterviewStatus,
 } from "@/components/admissions/ui";
 import { OPERATIONAL_QUEUE_UNIVERSITY_UNSET } from "@/lib/admissions/operational-queue";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { ISSM_DATA_TABLE_PAGE_SIZES } from "@/lib/datatable/initialize-datatable";
 
 function formatDate(value: string | null) {
   if (!value) return "—";
@@ -43,7 +44,7 @@ function interviewerLabel(interview: AdmissionInterview) {
   return `${names[0]} +${names.length - 1}`;
 }
 
-export function InterviewsWorkspace({
+export function AdmissionsInterviewsWorkspace({
   interviews,
   total = interviews.length,
   page = 1,
@@ -53,7 +54,7 @@ export function InterviewsWorkspace({
   awardingUniversityId = "",
   configured,
   loadError,
-  roleLabel,
+  roleLabel: _roleLabel,
 }: {
   interviews: AdmissionInterview[];
   total?: number;
@@ -67,7 +68,32 @@ export function InterviewsWorkspace({
   roleLabel: string;
 }) {
   const router = useRouter();
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  const columns = useMemo<IssmDataTableColumn<AdmissionInterview>[]>(
+    () => [
+      {
+        key: "applicant",
+        label: "Applicant",
+        getValue: (row) => row.applicant_name ?? "",
+      },
+      {
+        key: "application",
+        label: "Application No.",
+        getValue: (row) => row.application_number ?? "",
+      },
+      {
+        key: "interviewer",
+        label: "Interviewer",
+        getValue: (row) => interviewerLabel(row),
+      },
+      { key: "round", label: "Round", getValue: (row) => row.round_name ?? "" },
+      { key: "date", label: "Date", getValue: (row) => row.scheduled_at ?? "" },
+      { key: "time", label: "Time", getValue: (row) => row.scheduled_at ?? "" },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   const setFilter = (next: "all" | "mine" | "upcoming") => {
     const url = new URL(window.location.href);
@@ -88,17 +114,20 @@ export function InterviewsWorkspace({
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   };
 
-  const setPage = (next: number) => {
+  const setPage = (next: number, nextPageSize = pageSize) => {
     const url = new URL(window.location.href);
     if (next <= 1) url.searchParams.delete("page");
     else url.searchParams.set("page", String(next));
+    if (nextPageSize !== 50) url.searchParams.set("pageSize", String(nextPageSize));
+    else url.searchParams.delete("pageSize");
     router.push(`${url.pathname}?${url.searchParams.toString()}`);
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-[var(--issm-muted)]">{roleLabel}</p>
+    <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      <AdmissionsProcessDeskChrome fallbackHref="/admissions/dashboard" />
+
+      <div className="rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
         <AdmissionsFilterBar className="gap-2">
           {universities ? (
             <AdmissionsField
@@ -122,189 +151,94 @@ export function InterviewsWorkspace({
               </select>
             </AdmissionsField>
           ) : null}
-          <div
-            className="inline-flex w-full min-w-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/60 p-0.5 sm:w-auto"
-            role="tablist"
-            aria-label="Interview filters"
-          >
-            {(
-              [
-                ["all", "All"],
-                ["mine", "Mine"],
-                ["upcoming", "Upcoming"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={filter === value}
-                className={`min-h-9 flex-1 rounded-md px-3 text-xs font-semibold transition sm:flex-none ${
-                  filter === value
-                    ? "bg-[var(--issm-navy)] text-white shadow-sm"
-                    : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]"
-                }`}
-                onClick={() => setFilter(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {(
+            [
+              ["all", "All"],
+              ["mine", "Mine"],
+              ["upcoming", "Upcoming"],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              className="rounded-[2px]"
+              variant={filter === value ? "default" : "outline"}
+              onClick={() => setFilter(value)}
+            >
+              {label}
+            </Button>
+          ))}
         </AdmissionsFilterBar>
       </div>
 
       {!configured ? (
-        <Card>
-          <CardContent className="py-6 text-sm text-[var(--issm-muted)]">
-            Database is not configured.
-          </CardContent>
-        </Card>
+        <AdmissionsErrorState description="Database is not configured." />
       ) : null}
-
       {loadError ? (
-        <p className="text-sm text-red-700" role="alert">
-          {loadError}
-        </p>
+        <AdmissionsErrorState description={loadError} />
       ) : null}
 
-      <AdmissionsSectionCard title="Interviews">
-        {interviews.length === 0 ? (
+      <AdmissionsSectionCard description={`${total} interview${total === 1 ? "" : "s"}`}>
+        {!configured || loadError ? null : interviews.length === 0 ? (
           <AdmissionsEmptyState
             title="No interviews match this filter"
             description="Try a different filter or schedule interviews from an application."
           />
         ) : (
-          <AdmissionsDataTable
-            cards={interviews.map((interview) => (
-              <li
-                key={interview.id}
-                className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
-                      {interview.applicant_name || "Applicant"}
-                    </p>
-                    <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
-                      {interview.application_number ?? "—"}
-                    </p>
-                  </div>
+          <IssmDataTable
+            tableId="admissions-interviews"
+            mode="server"
+            columnSort={false}
+            preserveDataOnLoading
+            rows={interviews}
+            columns={columns}
+            getRowKey={(row) => row.id}
+            defaultPageSize={50}
+            pageSizeOptions={ISSM_DATA_TABLE_PAGE_SIZES}
+            serverTotal={total}
+            serverPage={page}
+            serverPageSize={pageSize}
+            emptyMessage="No interviews match this filter"
+            onServerQueryChange={(query) => {
+              setPage(query.page, query.pageSize);
+            }}
+            renderRow={(interview) => (
+              <>
+                <td className="text-[12px] font-semibold">
+                  {interview.applicant_name || "Applicant"}
+                </td>
+                <td className="font-mono text-[11px]">
+                  {interview.application_number ?? "—"}
+                </td>
+                <td className="text-[11px]">{interviewerLabel(interview)}</td>
+                <td className="text-[11px]">{interview.round_name ?? "—"}</td>
+                <td className="whitespace-nowrap text-[11px]">
+                  {formatDate(interview.scheduled_at)}
+                </td>
+                <td className="whitespace-nowrap text-[11px]">
+                  {formatTime(interview.scheduled_at)}
+                </td>
+                <td>
                   <AdmissionsStatusBadge
                     domain="interview"
                     value={interview.status}
                     tone={toneForInterviewStatus(interview.status)}
                   />
-                </div>
-                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                  <div className="min-w-0">
-                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                      Interviewer
-                    </dt>
-                    <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">
-                      {interviewerLabel(interview)}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                      Round
-                    </dt>
-                    <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">
-                      {interview.round_name ?? "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                      Date
-                    </dt>
-                    <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
-                      {formatDate(interview.scheduled_at)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                      Time
-                    </dt>
-                    <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
-                      {formatTime(interview.scheduled_at)}
-                    </dd>
-                  </div>
-                </dl>
-                <Button asChild size="sm" variant="outline" className="mt-3 h-11">
-                  <Link href={`/admissions/interviews/${interview.id}`}>Open</Link>
-                </Button>
-              </li>
-            ))}
-          >
-            <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-              <tr>
-                <th className="px-2 py-2 font-semibold">Applicant</th>
-                <th className="px-2 py-2 font-semibold">Application No.</th>
-                <th className="px-2 py-2 font-semibold">Interviewer</th>
-                <th className="px-2 py-2 font-semibold">Round</th>
-                <th className="px-2 py-2 font-semibold">Date</th>
-                <th className="px-2 py-2 font-semibold">Time</th>
-                <th className="px-2 py-2 font-semibold">Status</th>
-                <th className="px-2 py-2 font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {interviews.map((interview) => (
-                <tr key={interview.id} className="border-b border-[var(--issm-line)]">
-                  <td className="px-2 py-3 font-semibold">
-                    {interview.applicant_name || "Applicant"}
-                  </td>
-                  <td className="px-2 py-3 font-mono text-xs">
-                    {interview.application_number ?? "—"}
-                  </td>
-                  <td className="px-2 py-3">{interviewerLabel(interview)}</td>
-                  <td className="px-2 py-3">{interview.round_name ?? "—"}</td>
-                  <td className="px-2 py-3">{formatDate(interview.scheduled_at)}</td>
-                  <td className="px-2 py-3">{formatTime(interview.scheduled_at)}</td>
-                  <td className="px-2 py-3">
-                    <AdmissionsStatusBadge
-                      domain="interview"
-                      value={interview.status}
-                      tone={toneForInterviewStatus(interview.status)}
-                    />
-                  </td>
-                  <td className="px-2 py-3">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`/admissions/interviews/${interview.id}`}>Open</Link>
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </AdmissionsDataTable>
+                </td>
+                <td>
+                  <Button
+                    asChild
+                    size="sm"
+                    className="h-8 rounded-[2px] bg-[var(--issm-brand)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--issm-brand-dark)]"
+                  >
+                    <Link href={`/admissions/interviews/${interview.id}`}>Open</Link>
+                  </Button>
+                </td>
+              </>
+            )}
+          />
         )}
-        {total > pageSize ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--issm-muted)]">
-            <p className="m-0">
-              Showing {(page - 1) * pageSize + (interviews.length ? 1 : 0)}–
-              {(page - 1) * pageSize + interviews.length} of {total}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={page <= 1}
-                onClick={() => setPage(page - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={page >= totalPages}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        ) : null}
       </AdmissionsSectionCard>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsPageHeader,
+  AdmissionsProgressLoader,
   AdmissionsSectionCard,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
@@ -561,13 +562,34 @@ export function AdmissionsLeadImportBatchDetail({
         {resumeResult && resumeResult.ok ? (
           <p className="mb-2 text-sm text-[var(--issm-green)]">{resumeResult.message}</p>
         ) : null}
-        {batch.status === "IMPORTING" ? (
-          <p className="text-sm text-[var(--issm-muted)]" role="status">
-            Importing in the background: {batch.processed_rows} of {batch.valid_rows} valid rows processed
-            {batch.failed_rows > 0 ? ` (${batch.failed_rows} failed)` : ""}. This page auto-advances
-            chunks every few seconds (and the Admissions worker continues when scheduled). Use Continue
-            import to push the next chunk immediately.
-          </p>
+        {batch.status === "IMPORTING" || confirmPending || continuePending ? (
+          <div className="space-y-2">
+            <AdmissionsProgressLoader
+              label={
+                batch.status === "IMPORTING"
+                  ? "Importing leads…"
+                  : confirmPending
+                    ? "Starting import…"
+                    : "Advancing import…"
+              }
+              value={
+                batch.valid_rows > 0
+                  ? Math.min(
+                      100,
+                      Math.round((batch.processed_rows / Math.max(1, batch.valid_rows)) * 100),
+                    )
+                  : undefined
+              }
+              detail={
+                batch.valid_rows > 0
+                  ? `${batch.processed_rows} of ${batch.valid_rows} valid rows processed${
+                      batch.failed_rows > 0 ? ` · ${batch.failed_rows} failed` : ""
+                    }. Auto-advances every few seconds; use Continue import to push the next chunk.`
+                  : "Preparing realtime progress from the import batch…"
+              }
+              className="py-4"
+            />
+          </div>
         ) : null}
         {batch.status === "PARTIAL" ? (
           <p className="text-sm text-[var(--issm-muted)]">

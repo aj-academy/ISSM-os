@@ -413,7 +413,7 @@ export async function listOffers(filters: unknown = {}): Promise<AdmissionOffer[
   {
     let countQuery = supabase
       .from("admission_offers")
-      .select(OFFER_LIST_SELECT, { count: "exact", head: true })
+      .select(OFFER_LIST_SELECT, { count: "estimated", head: true })
       .eq("institution_id", institutionId);
     if (data.awardingUniversityId === OFFER_UNIVERSITY_UNSET) {
       countQuery = countQuery.is("awarding_university_id", null);

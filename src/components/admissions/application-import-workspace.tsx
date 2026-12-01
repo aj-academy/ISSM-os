@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsDataTable,
+  AdmissionsField,
   AdmissionsPageHeader,
+  AdmissionsProgressLoader,
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import {
@@ -90,6 +92,8 @@ export function AdmissionsApplicationImportWorkspace({
                 return;
               }
               startTransition(async () => {
+                setError(null);
+                setMessage(null);
                 try {
                   const parsed = await readApplicationImportFile(file);
                   const payload = new FormData();
@@ -112,29 +116,35 @@ export function AdmissionsApplicationImportWorkspace({
               });
             }}
           >
-            <input
-              type="file"
-              name="file"
-              accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            <AdmissionsField
+              id="application-import-file"
+              label="CSV or XLSX file"
               required
-              className="block w-full text-sm"
-            />
-            <p className="m-0 text-xs text-[var(--issm-muted)]">
-              Name-only files split the first word as first name and the rest as last name. Rows
-              without email are imported as NEEDS_REVIEW when the offering resolves. Rows whose
-              offering cannot be resolved go to the intake inbox.
-            </p>
-            <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Importing…">
-              {"Validate & import"}
+              error={error ?? undefined}
+              help="Name-only files split the first word as first name and the rest as last name. Rows without email are imported as NEEDS_REVIEW when the offering resolves."
+            >
+              <input
+                id="application-import-file"
+                type="file"
+                name="file"
+                accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                required
+                className="block w-full text-sm"
+              />
+            </AdmissionsField>
+            <Button type="submit" size="sm" disabled={pending}>
+              {pending ? "Importing…" : "Validate & import"}
             </Button>
+            {pending ? (
+              <AdmissionsProgressLoader
+                label="Importing applications…"
+                detail="Validating rows and writing through the canonical intake service."
+                className="py-4"
+              />
+            ) : null}
           </form>
         )}
-        {message ? <p className="mt-3 text-sm text-emerald-800">{message}</p> : null}
-        {error ? (
-          <p className="mt-3 text-sm text-red-700" role="alert">
-            {error}
-          </p>
-        ) : null}
+        {message && !error ? <p className="mt-3 text-sm text-emerald-800">{message}</p> : null}
       </AdmissionsSectionCard>
 
       {rows.length > 0 ? (

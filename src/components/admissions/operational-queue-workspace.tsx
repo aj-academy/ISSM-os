@@ -1,22 +1,24 @@
 "use client";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
-  AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsField,
   AdmissionsFilterBar,
-  AdmissionsPageHeader,
+  AdmissionsProcessDeskChrome,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
 } from "@/components/admissions/ui";
 import { OPERATIONAL_QUEUE_UNIVERSITY_UNSET } from "@/lib/admissions/operational-queue";
 import type { OperationalQueueRow } from "@/server/services/admissions/operational-queues";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 
 export type OperationalQueueFilterOption = {
   value: string;
@@ -31,8 +33,8 @@ function formatDateTime(value: string | null) {
 }
 
 export function OperationalQueueWorkspace({
-  title,
-  description,
+  title: _title,
+  description: _description,
   basePath,
   queueParam = "queue",
   activeQueue,
@@ -42,7 +44,7 @@ export function OperationalQueueWorkspace({
   awardingUniversityId = "",
   configured,
   loadError,
-  roleLabel,
+  roleLabel: _roleLabel,
   emptyTitle = "Nothing in this queue",
   emptyDescription = "No applications match this operational queue right now.",
 }: {
@@ -62,6 +64,19 @@ export function OperationalQueueWorkspace({
   emptyDescription?: string;
 }) {
   const router = useRouter();
+  const activeLabel = filters.find((f) => f.value === activeQueue)?.label ?? "Queue";
+
+  const columns = useMemo<IssmDataTableColumn<OperationalQueueRow>[]>(
+    () => [
+      { key: "application", label: "Application", getValue: (row) => row.applicationNumber },
+      { key: "applicant", label: "Applicant", getValue: (row) => row.applicantName },
+      { key: "programme", label: "Programme", getValue: (row) => row.programmeName },
+      { key: "status", label: "Status", getValue: (row) => row.statusLabel },
+      { key: "updated", label: "Updated", getValue: (row) => row.updatedAt ?? "" },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   function setQueue(next: string) {
     const url = new URL(window.location.href);
@@ -79,88 +94,89 @@ export function OperationalQueueWorkspace({
   }
 
   return (
-    <div className="space-y-4">
-      <AdmissionsPageHeader
-        title={title}
-        description={description}
-        meta={<span className="text-xs text-[var(--issm-muted)]">{roleLabel}</span>}
-      />
+    <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
+      <AdmissionsProcessDeskChrome fallbackHref="/admissions/dashboard" />
 
-      <AdmissionsFilterBar>
-        {universities ? (
-          <AdmissionsField id="awardingUniversityId" label="University" className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1">
-            <select
+      <div className="rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
+        <AdmissionsFilterBar>
+          {universities ? (
+            <AdmissionsField
               id="awardingUniversityId"
-              className={admissionsControlClassName}
-              value={awardingUniversityId}
-              onChange={(event) => setUniversity(event.target.value)}
+              label="University"
+              className="min-w-0 w-full basis-full sm:min-w-[12rem] sm:w-auto sm:flex-1"
             >
-              <option value="">All Universities</option>
-              <option value={OPERATIONAL_QUEUE_UNIVERSITY_UNSET}>University Not Set</option>
-              {universities.map((university) => (
-                <option key={university.id} value={university.id}>
-                  {university.name}
-                </option>
-              ))}
-            </select>
-          </AdmissionsField>
-        ) : null}
-        {filters.map((filter) => (
-          <Button
-            key={filter.value}
-            type="button"
-            size="sm"
-            variant={activeQueue === filter.value ? "default" : "outline"}
-            onClick={() => setQueue(filter.value)}
-          >
-            {filter.label}
-          </Button>
-        ))}
-      </AdmissionsFilterBar>
+              <select
+                id="awardingUniversityId"
+                className={admissionsControlClassName}
+                value={awardingUniversityId}
+                onChange={(event) => setUniversity(event.target.value)}
+              >
+                <option value="">All Universities</option>
+                <option value={OPERATIONAL_QUEUE_UNIVERSITY_UNSET}>University Not Set</option>
+                {universities.map((university) => (
+                  <option key={university.id} value={university.id}>
+                    {university.name}
+                  </option>
+                ))}
+              </select>
+            </AdmissionsField>
+          ) : null}
+          {filters.map((filter) => (
+            <Button
+              key={filter.value}
+              type="button"
+              size="sm"
+              className="rounded-[2px]"
+              variant={activeQueue === filter.value ? "default" : "outline"}
+              onClick={() => setQueue(filter.value)}
+            >
+              {filter.label}
+            </Button>
+          ))}
+        </AdmissionsFilterBar>
+      </div>
 
-      {!configured ? (
-        <AdmissionsErrorState description="Database is not configured." />
-      ) : null}
-
+      {!configured ? <AdmissionsErrorState description="Database is not configured." /> : null}
       {loadError ? <AdmissionsErrorState description={loadError} /> : null}
 
       <AdmissionsSectionCard
-        title={filters.find((f) => f.value === activeQueue)?.label ?? title}
-        description={`${rows.length} application${rows.length === 1 ? "" : "s"}`}
+        description={`${activeLabel} · ${rows.length} application${rows.length === 1 ? "" : "s"}`}
+        className="rounded-[2px]"
       >
         {rows.length === 0 ? (
           <AdmissionsEmptyState title={emptyTitle} description={emptyDescription} />
         ) : (
-          <AdmissionsDataTable>
-            <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-              <tr>
-                <th className="px-2 py-2 font-semibold">Application</th>
-                <th className="px-2 py-2 font-semibold">Applicant</th>
-                <th className="px-2 py-2 font-semibold">Programme</th>
-                <th className="px-2 py-2 font-semibold">Status</th>
-                <th className="px-2 py-2 font-semibold">Updated</th>
-                <th className="px-2 py-2 font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.applicationId} className="border-b border-[var(--issm-line)]">
-                  <td className="px-2 py-3 font-mono text-xs">{row.applicationNumber}</td>
-                  <td className="px-2 py-3 font-semibold">{row.applicantName}</td>
-                  <td className="px-2 py-3">{row.programmeName}</td>
-                  <td className="px-2 py-3">
-                    <AdmissionsStatusBadge label={row.statusLabel} tone="info" />
-                  </td>
-                  <td className="px-2 py-3">{formatDateTime(row.updatedAt)}</td>
-                  <td className="px-2 py-3">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={row.href}>Open</Link>
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </AdmissionsDataTable>
+          <IssmDataTable
+            tableId="admissions-operational-queue"
+            mode="client"
+            columnSort={false}
+            rows={rows}
+            columns={columns}
+            getRowKey={(row) => row.applicationId}
+            defaultPageSize={25}
+            searchPlaceholder="Search application, applicant, programme…"
+            emptyMessage={emptyTitle}
+            renderRow={(row) => (
+              <>
+                <td className="font-mono text-[11px]">{row.applicationNumber}</td>
+                <td className="text-[12px] font-semibold">{row.applicantName}</td>
+                <td className="text-[11px]">{row.programmeName}</td>
+                <td>
+                  <AdmissionsStatusBadge label={row.statusLabel} tone="info" />
+                </td>
+                <td className="whitespace-nowrap text-[11px]">{formatDateTime(row.updatedAt)}</td>
+                <td>
+                  <Button
+                    asChild
+                    size="sm"
+                    className="h-8 rounded-[2px] bg-[var(--issm-brand)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--issm-brand-dark)]"
+                  >
+                    <Link href={row.href}>Open</Link>
+                  </Button>
+                </td>
+              </>
+            )}
+          />
         )}
       </AdmissionsSectionCard>
     </div>

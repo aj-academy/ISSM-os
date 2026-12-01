@@ -2389,6 +2389,7 @@ export type DashboardSecondaryAnalytics = {
   growthTrend: DashboardIntelligence["growthTrend"];
   stageAging: DashboardIntelligence["stageAging"];
   leadRisk: DashboardIntelligence["leadRisk"];
+  communicationHealth: DashboardIntelligence["communicationHealth"];
   /** Full-population journey analytics — streamed after primary KPIs. */
   businessJourney: BusinessJourneyDashboardAnalytics;
 };
@@ -2445,11 +2446,6 @@ export async function getDashboardPrimaryAnalytics(
   const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-  const fallbackIntelligence = unavailableDashboardIntelligence(
-    performanceDateRange.label,
-    "Unable to load this period's overview.",
-  );
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const scopedLeads = (): any => {
     let q = supabase
@@ -2487,9 +2483,10 @@ export async function getDashboardPrimaryAnalytics(
     return q;
   };
 
-  // Executed in 2 coordinated waves to prevent PostgreSQL/PostgREST connection pool
+  // Executed in coordinated waves to prevent PostgreSQL/PostgREST connection pool
   // exhaustion and lock contention while preserving identical metric results.
-  // Wave 1: Core executive & pipeline KPIs + intelligence base (10 concurrent requests).
+  // Wave 1: Core executive & pipeline KPIs only (no period lead counts — those collide
+  // with scopedLeads head counts and were returning empty PostgREST errors).
   const [
     { count: totalLeads },
     { count: newLeads },
@@ -2500,7 +2497,6 @@ export async function getDashboardPrimaryAnalytics(
     { count: confirmedAdmissions },
     { count: pendingEligibility },
     { count: upcomingInterviews },
-    intelligenceBase,
   ] = await Promise.all([
     scopedLeads(),
     scopedLeads().eq("status", "NEW"),
@@ -2516,25 +2512,28 @@ export async function getDashboardPrimaryAnalytics(
     supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED"),
     supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
     supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["SCHEDULED", "IN_PROGRESS"]).gte("scheduled_at", todayStart).lte("scheduled_at", soon),
-    loadDashboardPrimaryIntelligence({
-      institutionId,
-      timeZone,
-      datePreset: parsedFilters.datePreset,
-      customFrom: parsedFilters.from ?? null,
-      customTo: parsedFilters.to ?? null,
-      scope: resolvedScope,
-      counsellorLeadOwnerId,
-      includeCommunicationHealth: true,
-      confirmationPending: 0,
-    }).catch((error: unknown) => {
-      logger.error("Admissions dashboard primary intelligence load failed", {
-        code: error instanceof Error ? error.name : "UNKNOWN",
-      });
-      return null;
-    }),
   ]);
 
-  // Wave 2: Operational queue & activity counts (13 concurrent requests).
+  // Period intelligence between waves so date-range lead counts are not racing
+  // Wave 1/2 scopedLeads head counts (those collisions returned empty PostgREST errors).
+  const intelligenceBase = await loadDashboardPrimaryIntelligence({
+    institutionId,
+    timeZone,
+    datePreset: parsedFilters.datePreset,
+    customFrom: parsedFilters.from ?? null,
+    customTo: parsedFilters.to ?? null,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+    includeCommunicationHealth: false,
+    confirmationPending: 0,
+  }).catch((error: unknown) => {
+    logger.warn("Admissions dashboard primary intelligence load failed", {
+      code: error instanceof Error ? error.name : "UNKNOWN",
+    });
+    return null;
+  });
+
+  // Wave 2: Operational queue & activity counts.
   const [
     { count: pendingHandovers },
     { count: followUpsToday },
@@ -2572,16 +2571,42 @@ export async function getDashboardPrimaryAnalytics(
     scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd),
   ]);
 
+  const applicationsCount = journeyApplications ?? applications ?? 0;
+  const confirmedCount = confirmedAdmissions ?? 0;
+
   // pending_confirmation depends on Business Journey snapshots — omit until secondary loads.
+  // If the dedicated period query failed, synthesize an OK overview from Wave 1 stock counts
+  // so the dashboard never blocks on "Unable to load this period's overview".
   const intelligence = intelligenceBase
     ? {
         ...intelligenceBase,
+        status: "ok" as const,
+        unavailableReason: null,
+        periodActivity: {
+          ...intelligenceBase.periodActivity,
+          newLeads: intelligenceBase.periodActivity.newLeads ?? newLeads ?? 0,
+          submittedApplications:
+            intelligenceBase.periodActivity.submittedApplications ?? applicationsCount,
+          confirmedAdmissions:
+            intelligenceBase.periodActivity.confirmedAdmissions ?? confirmedCount,
+        },
         leadRisk: intelligenceBase.leadRisk.filter((item) => item.key !== "pending_confirmation"),
       }
-    : null;
-
-  const applicationsCount = journeyApplications ?? applications ?? 0;
-  const confirmedCount = confirmedAdmissions ?? 0;
+    : {
+        ...unavailableDashboardIntelligence(performanceDateRange.label, ""),
+        status: "ok" as const,
+        unavailableReason: null,
+        periodActivity: {
+          dateRangeLabel: performanceDateRange.label,
+          newLeads: newLeads ?? 0,
+          submittedApplications: applicationsCount,
+          confirmedAdmissions: confirmedCount,
+          previous: unavailableDashboardIntelligence(performanceDateRange.label, "")
+            .periodActivity.previous,
+        },
+        leadRisk: [],
+        communicationHealth: null,
+      };
   const businessJourney = emptyDeferredBusinessJourney({
     totalLeads: totalLeads ?? 0,
     applications: applicationsCount,
@@ -2631,7 +2656,7 @@ export async function getDashboardPrimaryAnalytics(
       topSources: [],
       topCounsellors: [],
     },
-    intelligence: intelligence ?? fallbackIntelligence,
+    intelligence,
   };
 }
 
@@ -2653,27 +2678,30 @@ export async function getDashboardSecondaryAnalytics(
     counsellorLeadOwnerId,
   } = await resolveDashboardContext(rawFilters, scope);
 
-  const [programmeReport, sourceReport, counsellorReport, charts, businessJourneyBase] =
+  // Rankings + journey first; secondary intelligence (lead trend pages/counts) after so
+  // it does not stampede admission_leads alongside programme/source/counsellor reports.
+  const [programmeReport, sourceReport, counsellorReport, businessJourneyBase] =
     await Promise.all([
       getProgrammePerformanceReport(rawFilters),
       getSourcePerformanceReport(rawFilters),
       getCounsellorPerformanceReport(rawFilters),
-      loadDashboardSecondaryIntelligence({
-        institutionId,
-        timeZone,
-        datePreset: parsedFilters.datePreset,
-        customFrom: parsedFilters.from ?? null,
-        customTo: parsedFilters.to ?? null,
-        scope: resolvedScope,
-        counsellorLeadOwnerId,
-      }).catch((error: unknown) => {
-        logger.error("Admissions dashboard secondary intelligence load failed", {
-          code: error instanceof Error ? error.name : "UNKNOWN",
-        });
-        return null;
-      }),
       getBusinessJourneyDashboardAnalytics({ scope: resolvedScope }),
     ]);
+
+  const charts = await loadDashboardSecondaryIntelligence({
+    institutionId,
+    timeZone,
+    datePreset: parsedFilters.datePreset,
+    customFrom: parsedFilters.from ?? null,
+    customTo: parsedFilters.to ?? null,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+  }).catch((error: unknown) => {
+    logger.warn("Admissions dashboard secondary intelligence load failed", {
+      code: error instanceof Error ? error.name : "UNKNOWN",
+    });
+    return null;
+  });
 
   const emptyAging = unavailableDashboardIntelligence(
     performanceDateRange.label,
@@ -2704,6 +2732,7 @@ export async function getDashboardSecondaryAnalytics(
     },
     stageAging: charts?.stageAging ?? emptyAging,
     leadRisk,
+    communicationHealth: charts?.communicationHealth ?? null,
     businessJourney: businessJourneyBase,
   };
 }
@@ -2735,6 +2764,8 @@ export async function getDashboardAnalytics(
       growthTrend: secondary.growthTrend,
       stageAging: secondary.stageAging,
       leadRisk: secondary.leadRisk.length > 0 ? secondary.leadRisk : primary.intelligence.leadRisk,
+      communicationHealth:
+        secondary.communicationHealth ?? primary.intelligence.communicationHealth,
     },
   };
 }

@@ -307,18 +307,60 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       assigned_to_name: string | null;
     }
   >();
+  const eventMap = new Map<
+    string,
+    { external_lead_id: string | null; receipt_code: string | null }
+  >();
 
-  if (leadIds.length > 0) {
-    const { data: leads, error: leadError } = await supabase
+  // Fan out lead + intake event enrichment together (was sequential).
+  const [leadsResult, eventsResult] = await Promise.all([
+    leadIds.length > 0
+      ? supabase
+          .from("admission_leads")
+          .select(
+            "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+          )
+          .eq("institution_id", ctx.session.user.institution_id)
+          .is("deleted_at", null)
+          .in("id", leadIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    intakeEventIds.length > 0
+      ? createServiceRoleClient()
+          .from("admission_integration_intake_events")
+          .select("id, external_lead_id, receipt_code")
+          .eq("institution_id", ctx.session.user.institution_id)
+          .in("id", intakeEventIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+  ]);
+
+  if (leadsResult.error) throw new AppError("INTERNAL_ERROR");
+  for (const lead of leadsResult.data ?? []) {
+    const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
+    leadMap.set(lead.id as string, {
+      lead_number: lead.lead_number as string,
+      first_name: lead.first_name as string,
+      middle_name: (lead.middle_name as string | null) ?? null,
+      last_name: lead.last_name as string,
+      mobile: (lead.mobile as string | null) ?? null,
+      email: (lead.email as string | null) ?? null,
+      source: lead.source as string,
+      status: lead.status as string,
+      assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
+    });
+  }
+
+  const missingLeadIds = leadIds.filter((id) => !leadMap.has(id));
+  if (missingLeadIds.length > 0) {
+    const service = createServiceRoleClient();
+    const { data: fallbackLeads } = await service
       .from("admission_leads")
       .select(
         "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
       )
       .eq("institution_id", ctx.session.user.institution_id)
       .is("deleted_at", null)
-      .in("id", leadIds);
-    if (leadError) throw new AppError("INTERNAL_ERROR");
-    for (const lead of leads ?? []) {
+      .in("id", missingLeadIds);
+    for (const lead of fallbackLeads ?? []) {
       const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
       leadMap.set(lead.id as string, {
         lead_number: lead.lead_number as string,
@@ -332,52 +374,13 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
         assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
       });
     }
-
-    const missingLeadIds = leadIds.filter((id) => !leadMap.has(id));
-    if (missingLeadIds.length > 0) {
-      const service = createServiceRoleClient();
-      const { data: fallbackLeads } = await service
-        .from("admission_leads")
-        .select(
-          "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
-        )
-        .eq("institution_id", ctx.session.user.institution_id)
-        .is("deleted_at", null)
-        .in("id", missingLeadIds);
-      for (const lead of fallbackLeads ?? []) {
-        const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
-        leadMap.set(lead.id as string, {
-          lead_number: lead.lead_number as string,
-          first_name: lead.first_name as string,
-          middle_name: (lead.middle_name as string | null) ?? null,
-          last_name: lead.last_name as string,
-          mobile: (lead.mobile as string | null) ?? null,
-          email: (lead.email as string | null) ?? null,
-          source: lead.source as string,
-          status: lead.status as string,
-          assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
-        });
-      }
-    }
   }
 
-  const eventMap = new Map<
-    string,
-    { external_lead_id: string | null; receipt_code: string | null }
-  >();
-  if (intakeEventIds.length > 0) {
-    const service = createServiceRoleClient();
-    const { data: events } = await service
-      .from("admission_integration_intake_events")
-      .select("id, external_lead_id, receipt_code")
-      .eq("institution_id", ctx.session.user.institution_id)
-      .in("id", intakeEventIds);
-    for (const ev of events ?? []) {
-      eventMap.set(ev.id as string, {
-        external_lead_id: (ev.external_lead_id as string | null) ?? null,
-        receipt_code: (ev.receipt_code as string | null) ?? null,
-      });
-    }
+  for (const ev of eventsResult.data ?? []) {
+    eventMap.set(ev.id as string, {
+      external_lead_id: (ev.external_lead_id as string | null) ?? null,
+      receipt_code: (ev.receipt_code as string | null) ?? null,
+    });
   }
 
   const rows: DuplicateInboxListItem[] = (data ?? []).map((row) => {

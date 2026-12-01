@@ -7,13 +7,19 @@ import {
   type PeriodDelta,
   type StageAgingRow,
 } from "@/lib/admissions/dashboard-intelligence";
+import { AdmissionsStatCard } from "@/components/admissions/ui/stat-card";
 import { cn } from "@/lib/utils";
-import { ClickableSurface, NavChevron, ProgressBar, sourceColorAt } from "./dashboard-primitives";
+import {
+  ClickableSurface,
+  LineChart,
+  ProgressBar,
+  sourceColorAt,
+} from "./dashboard-primitives";
 
 const SERIES = [
-  { key: "newLeads" as const, label: "New leads", color: "var(--issm-navy)" },
-  { key: "submittedApplications" as const, label: "Submitted applications", color: "var(--issm-brand)" },
-  { key: "confirmedAdmissions" as const, label: "Confirmed admissions", color: "var(--issm-green)" },
+  { key: "newLeads" as const, label: "Leads", color: "var(--issm-navy)" },
+  { key: "submittedApplications" as const, label: "Applications", color: "#3b82f6" },
+  { key: "confirmedAdmissions" as const, label: "Confirmed", color: "var(--issm-green)" },
 ];
 
 export function MetricKindBadge({ kind }: { kind: "stock" | "period" | "cohort" }) {
@@ -26,6 +32,7 @@ export function MetricKindBadge({ kind }: { kind: "stock" | "period" | "cohort" 
   );
 }
 
+/** @deprecated Prefer AdmissionsStatCard — kept as a thin wrapper for older imports/tests. */
 export function ExecutiveKpiCard({
   label,
   value,
@@ -38,48 +45,25 @@ export function ExecutiveKpiCard({
 }: {
   label: string;
   value: number | string | null | undefined;
-  /** Kept for call-site compatibility; not rendered in the premium Command Center. */
   hint?: string;
   href: string;
-  /** Kept for call-site compatibility; comparisons are hidden in the premium Command Center. */
   delta?: PeriodDelta | null;
-  /** Kept for call-site compatibility; kind badges are hidden in the premium Command Center. */
   kind?: "stock" | "period" | "cohort";
   tone?: "default" | "brand" | "success" | "warning";
   icon: ReactNode;
 }) {
   void _delta;
   void _kind;
-  void hint;
   return (
-    <ClickableSurface
+    <AdmissionsStatCard
+      label={label}
+      value={value}
+      hint={hint}
       href={href}
-      ariaLabel={`${label}: ${value ?? "Unavailable"}`}
-      className="flex h-full flex-col p-4"
+      tone={tone}
+      icon={icon}
       data-testid="executive-kpi"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <span
-          className={cn(
-            "inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]",
-            tone === "success" && "text-[var(--issm-green)]",
-            tone === "warning" && "text-[var(--issm-amber)]",
-            tone === "brand" && "text-[var(--issm-brand)]",
-            tone === "default" && "text-[var(--issm-navy)]",
-          )}
-          aria-hidden
-        >
-          {icon}
-        </span>
-        <NavChevron />
-      </div>
-      <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-        {label}
-      </p>
-      <p className="m-0 mt-1 text-[28px] font-bold leading-none tabular-nums text-[var(--issm-ink)] sm:text-[30px]">
-        {value === null || value === undefined ? "—" : value}
-      </p>
-    </ClickableSurface>
+    />
   );
 }
 
@@ -96,59 +80,40 @@ export function GrowthTrendChart({
 }) {
   if (points.length === 0 || points.every((p) => p.newLeads + p.submittedApplications + p.confirmedAdmissions === 0)) {
     return (
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-10 text-center text-[13px] text-[var(--issm-muted)]">
+      <div className="rounded-2xl border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-4 py-10 text-center text-[13px] text-[var(--issm-muted)]">
         No growth activity in {dateRangeLabel}.
       </div>
     );
   }
 
-  const max = Math.max(
-    ...points.flatMap((p) => [p.newLeads, p.submittedApplications, p.confirmedAdmissions]),
-    1,
-  );
-  const visible = points.length > 24 ? points.filter((_, i) => i % Math.ceil(points.length / 24) === 0 || i === points.length - 1) : points;
+  const visible =
+    points.length > 30
+      ? points.filter((_, i) => i % Math.ceil(points.length / 30) === 0 || i === points.length - 1)
+      : points;
 
   return (
-    <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+    <div className="min-w-0 overflow-x-auto">
       {!complete ? (
-        <p className="m-0 mb-3 rounded-md border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-[12px] text-[var(--issm-ink)]">
-          Growth trend totals may be incomplete for this range — underlying series failed a completeness check.
+        <p className="m-0 mb-3 rounded-xl border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-3 py-2 text-[12px] text-[var(--issm-ink)]">
+          Growth trend may be incomplete for this range.
         </p>
       ) : null}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-          Grouped by {granularity} · event dates (leads created, apps submitted, confirmations confirmed)
-        </p>
-        <ul className="m-0 flex flex-wrap gap-3 p-0">
-          {SERIES.map((series) => (
-            <li key={series.key} className="list-none flex items-center gap-1.5 text-[12px] text-[var(--issm-ink)]">
-              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: series.color }} aria-hidden />
-              {series.label}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="flex h-48 items-end gap-1.5 overflow-x-auto pb-6" role="img" aria-label="Admissions growth trend">
-        {visible.map((point) => (
-          <div key={point.key} className="flex min-w-[2.25rem] flex-1 flex-col items-center gap-1">
-            <div className="flex h-40 w-full items-end justify-center gap-0.5">
-              {SERIES.map((series) => {
-                const value = point[series.key];
-                const height = Math.max(value > 0 ? 8 : 0, (value / max) * 100);
-                return (
-                  <div
-                    key={series.key}
-                    title={`${point.label}: ${series.label} ${value}`}
-                    className="w-[30%] max-w-[10px] rounded-t-sm"
-                    style={{ height: `${height}%`, background: series.color, opacity: value === 0 ? 0.15 : 1 }}
-                  />
-                );
-              })}
-            </div>
-            <span className="max-w-full truncate text-[10px] text-[var(--issm-muted)]">{point.label}</span>
-          </div>
-        ))}
-      </div>
+      <p className="m-0 mb-2 text-[11px] text-[var(--issm-muted)]">
+        {dateRangeLabel} · {granularity}
+      </p>
+      <LineChart
+        aria-label="Admissions growth trend"
+        series={SERIES.map((series) => ({
+          key: series.key,
+          label: series.label,
+          color: series.color,
+          points: visible.map((point) => ({
+            key: point.key,
+            label: point.label,
+            value: point[series.key],
+          })),
+        }))}
+      />
     </div>
   );
 }
@@ -211,11 +176,13 @@ export function StageAgingChart({
           <li key={row.stageKey} className="list-none">
             <ClickableSurface href={row.href} className="px-3 py-2.5">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-[var(--issm-ink)]">{row.stageLabel}</span>
+                <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--issm-ink)]">
+                  {row.stageLabel}
+                </span>
                 <span className="text-[13px] font-bold tabular-nums">{row.pending}</span>
               </div>
               <div
-                className="flex h-3 overflow-hidden rounded-full bg-[var(--issm-bg)]"
+                className="flex h-3 max-w-full overflow-hidden rounded-full bg-[var(--issm-bg)]"
                 style={{ width: `${Math.max(12, (row.pending / max) * 100)}%` }}
               >
                 {AGING_BUCKET_ORDER.map((bucket) => {
@@ -241,6 +208,24 @@ export function StageAgingChart({
   );
 }
 
+const RISK_TONES = {
+  urgent: {
+    badge: "bg-[rgba(196,61,75,0.12)] text-[var(--issm-danger)]",
+    bar: "bg-[var(--issm-danger)]",
+    border: "border-[rgba(196,61,75,0.2)]",
+  },
+  warning: {
+    badge: "bg-[rgba(194,120,3,0.12)] text-[var(--issm-amber)]",
+    bar: "bg-[var(--issm-amber)]",
+    border: "border-[rgba(194,120,3,0.22)]",
+  },
+  info: {
+    badge: "bg-[rgba(37,99,235,0.12)] text-[#2563eb]",
+    bar: "bg-[#2563eb]",
+    border: "border-[rgba(37,99,235,0.2)]",
+  },
+} as const;
+
 export function LeadRiskMonitor({
   items,
   linkTo,
@@ -250,36 +235,45 @@ export function LeadRiskMonitor({
 }) {
   if (items.length === 0) {
     return (
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] px-3 py-6 text-center text-[12px] text-[var(--issm-muted)]">
-        No risk indicators available.
+      <div className="rounded-2xl border border-[var(--issm-green)]/25 bg-[rgba(21,128,93,0.06)] px-4 py-6 text-center text-[13px] text-[var(--issm-muted)]">
+        No operational alerts right now.
       </div>
     );
   }
+  const max = Math.max(...items.map((item) => item.count), 1);
   return (
-    <ul className="m-0 grid gap-2 p-0 sm:grid-cols-2">
-      {items.map((item) => (
-        <li key={item.key} className="list-none">
-          <ClickableSurface
-            href={linkTo(item.href)}
-            data-testid="operational-alert"
-            className={cn(
-              "px-3 py-3",
-              item.severity === "urgent" && item.count > 0 && "border-[var(--issm-amber)]/35",
-            )}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="m-0 text-[12px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  {item.label}
-                </p>
-                <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">{item.count}</p>
-                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{item.hint}</p>
+    <ul className="m-0 grid gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+      {items.map((item) => {
+        const tone = RISK_TONES[item.severity] ?? RISK_TONES.info;
+        return (
+          <li key={item.key} className="list-none min-w-0">
+            <ClickableSurface
+              href={linkTo(item.href)}
+              data-testid="operational-alert"
+              className={cn(
+                "overflow-hidden rounded-2xl border px-3.5 py-3 shadow-[0_8px_18px_rgba(24,38,91,0.05)]",
+                tone.border,
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{item.label}</p>
+                  <p className="m-0 mt-1 line-clamp-2 text-[11px] text-[var(--issm-muted)]">{item.hint}</p>
+                </div>
+                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums", tone.badge)}>
+                  {item.count}
+                </span>
               </div>
-              <NavChevron />
-            </div>
-          </ClickableSurface>
-        </li>
-      ))}
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--issm-bg)]">
+                <div
+                  className={cn("h-full rounded-full", tone.bar)}
+                  style={{ width: `${Math.max(8, (item.count / max) * 100)}%` }}
+                />
+              </div>
+            </ClickableSurface>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -295,7 +289,7 @@ export function SourceConversionChart({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
+      <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
         No primary-source leads in {dateRangeLabel}.
       </div>
     );
@@ -307,62 +301,57 @@ export function SourceConversionChart({
     applications: Number(row.applications ?? 0),
     confirmed: Number(row.confirmedAdmissions ?? row.confirmed ?? 0),
   }));
-  const max = Math.max(...parsed.flatMap((row) => [row.leads, row.applications, row.confirmed]), 1);
+  const maxLeads = Math.max(...parsed.map((row) => row.leads), 1);
+  const totalLeads = parsed.reduce((sum, row) => sum + row.leads, 0);
 
   return (
-    <div className="space-y-3">
-      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-        Primary source attribution · {dateRangeLabel} · one lead counted once
-      </p>
-      <ul className="m-0 flex flex-wrap gap-3 p-0 text-[12px]">
-        <li className="list-none flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[var(--issm-navy)]" /> Leads
-        </li>
-        <li className="list-none flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[var(--issm-brand)]" /> Applications
-        </li>
-        <li className="list-none flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[var(--issm-green)]" /> Confirmed
-        </li>
-      </ul>
-      <ul className="m-0 grid gap-2 p-0">
-        {parsed.map((row, index) => (
-          <li key={row.source} className="list-none">
-            <ClickableSurface href={hrefForSource(row.source)} className="p-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-2">
+    <div className="min-w-0 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="m-0 truncate text-[12px] text-[var(--issm-muted)]">{dateRangeLabel}</p>
+        <span className="shrink-0 rounded-full bg-[rgba(24,38,91,0.08)] px-2 py-0.5 text-[11px] font-bold text-[var(--issm-navy)]">
+          {totalLeads} leads
+        </span>
+      </div>
+      <ul className="m-0 grid gap-2.5 p-0">
+        {parsed.map((row, index) => {
+          const share = totalLeads > 0 ? Math.round((row.leads / totalLeads) * 1000) / 10 : 0;
+          return (
+            <li key={row.source} className="list-none min-w-0">
+              <ClickableSurface href={hrefForSource(row.source)} className="rounded-2xl px-3 py-2.5">
+                <div className="mb-2 flex items-center gap-2">
                   <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[10px] font-bold text-white"
                     style={{ background: sourceColorAt(index) }}
                     aria-hidden
-                  />
-                  <span className="truncate text-[13px] font-semibold text-[var(--issm-ink)]">{row.source}</span>
-                </span>
-                <NavChevron />
-              </div>
-              <div className="grid gap-1.5">
-                {(
-                  [
-                    ["Leads", row.leads, "var(--issm-navy)"],
-                    ["Applications", row.applications, "var(--issm-brand)"],
-                    ["Confirmed", row.confirmed, "var(--issm-green)"],
-                  ] as const
-                ).map(([label, value, color]) => (
-                  <div key={label} className="flex items-center gap-2">
-                    <span className="w-24 shrink-0 text-[11px] text-[var(--issm-muted)]">{label}</span>
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--issm-bg)]">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${(value / max) * 100}%`, background: color }}
-                      />
-                    </div>
-                    <span className="w-8 text-right text-[12px] font-semibold tabular-nums">{value}</span>
+                  >
+                    {row.source.slice(0, 2)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-[13px] font-semibold text-[var(--issm-ink)]">{row.source}</p>
+                    <p className="m-0 truncate text-[11px] text-[var(--issm-muted)]">
+                      {row.applications} apps · {row.confirmed} confirmed
+                    </p>
                   </div>
-                ))}
-              </div>
-            </ClickableSurface>
-          </li>
-        ))}
+                  <span className="shrink-0 text-[13px] font-bold tabular-nums text-[var(--issm-ink)]">
+                    {row.leads}
+                  </span>
+                  <span className="w-10 shrink-0 text-right text-[11px] font-semibold tabular-nums text-[var(--issm-muted)]">
+                    {share}%
+                  </span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-[var(--issm-bg)]">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.max(6, (row.leads / maxLeads) * 100)}%`,
+                      background: sourceColorAt(index),
+                    }}
+                  />
+                </div>
+              </ClickableSurface>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -396,28 +385,48 @@ export function ProgrammeComparisonChart({
 
   return (
     <ul className="m-0 grid gap-2 p-0">
-      {parsed.map((row) => (
-        <li key={row.id || row.name} className="list-none">
-          <ClickableSurface href={hrefForProgramme(row.id, row.name)} className="p-3">
-            <div className="mb-2 flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="m-0 truncate text-[13px] font-semibold text-[var(--issm-ink)]">{row.name}</p>
-                <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-                  {row.leads} leads · {row.applications || "—"} apps · {row.confirmed} confirmed
-                  {row.conversion !== null && row.conversion !== undefined
-                    ? ` · ${typeof row.conversion === "number" ? `${row.conversion}%` : row.conversion}`
-                    : ""}
-                </p>
+      {parsed.map((row, index) => {
+        const conversion =
+          typeof row.conversion === "number"
+            ? row.conversion
+            : row.applications > 0
+              ? Math.round((row.confirmed / row.applications) * 1000) / 10
+              : null;
+        return (
+          <li key={row.id || row.name} className="list-none min-w-0">
+            <ClickableSurface
+              href={hrefForProgramme(row.id, row.name)}
+              className="rounded-2xl border border-[var(--issm-line)] p-2.5 shadow-[0_8px_18px_rgba(24,38,91,0.04)]"
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold text-white shadow-md"
+                  style={{ background: sourceColorAt(index) }}
+                  aria-hidden
+                >
+                  {row.name.slice(0, 2).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="m-0 min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--issm-ink)]">
+                      {row.name}
+                    </p>
+                    <span className="shrink-0 rounded-full bg-[rgba(21,128,93,0.12)] px-2 py-0.5 text-[11px] font-bold text-[var(--issm-green)]">
+                      {conversion == null ? "—" : `${conversion}%`}
+                    </span>
+                  </div>
+                  <p className="m-0 mt-1 truncate text-[11px] text-[var(--issm-muted)]">
+                    {row.leads} interested · {row.applications} apps · {row.confirmed} confirmed
+                  </p>
+                  <div className="mt-2">
+                    <ProgressBar value={(row.confirmed / max) * 100} tone="success" size="lg" />
+                  </div>
+                </div>
               </div>
-              <NavChevron />
-            </div>
-            <div className="space-y-1">
-              <ProgressBar value={(row.leads / max) * 100} tone="navy" />
-              <ProgressBar value={(row.confirmed / max) * 100} tone="success" />
-            </div>
-          </ClickableSurface>
-        </li>
-      ))}
+            </ClickableSurface>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -432,26 +441,23 @@ export function CommunicationHealthCard({
   href: string;
 }) {
   return (
-    <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
-      <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Communication automation health</p>
-      <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-        Email job queue states — not delivery receipts. WhatsApp analytics appear only when delivery tracking exists.
-      </p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <div className="rounded-lg border border-[var(--issm-line)] px-3 py-2">
-          <p className="m-0 text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">Email pending</p>
-          <p className="m-0 mt-1 text-[22px] font-bold tabular-nums">{pending}</p>
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-2xl border border-[rgba(37,99,235,0.18)] bg-[rgba(37,99,235,0.08)] px-3 py-3">
+          <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[#2563eb]">Pending</p>
+          <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">{pending}</p>
         </div>
-        <div className="rounded-lg border border-[var(--issm-line)] px-3 py-2">
-          <p className="m-0 text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">Failed (7 days)</p>
-          <p className="m-0 mt-1 text-[22px] font-bold tabular-nums">{failed}</p>
+        <div className="rounded-2xl border border-[rgba(196,61,75,0.18)] bg-[rgba(196,61,75,0.08)] px-3 py-3">
+          <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-danger)]">Failed</p>
+          <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">{failed}</p>
         </div>
       </div>
-      <div className="mt-3">
-        <Link href={href} className="text-[13px] font-semibold text-[var(--issm-navy)] no-underline hover:underline">
-          Open automation operations
-        </Link>
-      </div>
+      <Link
+        href={href}
+        className="inline-flex text-[12px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
+      >
+        Open automation
+      </Link>
     </div>
   );
 }

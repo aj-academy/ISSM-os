@@ -1,114 +1,33 @@
 import type { ReactNode } from "react";
 import { AdmissionsLoadingState } from "@/components/admissions/ui/empty-state";
-import { IssmSpinner } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
-function SkeletonBlock({ className }: { className?: string }) {
-  return <div className={cn("issm-adm-skeleton", className)} aria-hidden />;
+function Circular({ label, className }: { label: string; className?: string }) {
+  return <AdmissionsLoadingState label={label} className={className} />;
 }
 
-/** Single skeleton bar/block. */
+/** @deprecated Use AdmissionsLoadingState. Renders the Lead Desk circular loader. */
 export function AdmissionsSkeleton({ className }: { className?: string }) {
-  return <SkeletonBlock className={className} />;
+  return <Circular label="Loading…" className={cn("min-h-0", className)} />;
 }
 
 export function AdmissionsSkeletonPageHeader({ className }: { className?: string }) {
-  return (
-    <div className={cn("mb-5 space-y-2 border-b border-[var(--issm-line)] pb-3", className)}>
-      <div className="flex items-center gap-2">
-        <IssmSpinner />
-        <SkeletonBlock className="h-5 w-48" />
-      </div>
-      <SkeletonBlock className="issm-adm-skeleton-soft h-3 w-72 max-w-full" />
-    </div>
-  );
+  return <Circular label="Loading…" className={className} />;
 }
 
-export function AdmissionsSkeletonStatRow({
-  count = 4,
-  className,
-}: {
-  count?: number;
-  className?: string;
-}) {
-  return (
-    <div className={cn("grid gap-3 sm:grid-cols-2 lg:grid-cols-4", className)}>
-      {Array.from({ length: count }).map((_, index) => (
-        <div
-          key={index}
-          className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)]"
-        >
-          <SkeletonBlock className="issm-adm-skeleton-soft h-2.5 w-20" />
-          <SkeletonBlock className="mt-3 h-6 w-14" />
-        </div>
-      ))}
-    </div>
-  );
+export function AdmissionsSkeletonStatRow({ className }: { count?: number; className?: string }) {
+  return <Circular label="Loading…" className={className} />;
 }
 
-export function AdmissionsSkeletonTable({
-  rows = 6,
-  className,
-}: {
-  rows?: number;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]",
-        className,
-      )}
-    >
-      <div className="border-b border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-3 py-2">
-        <div className="flex gap-4">
-          <SkeletonBlock className="h-3 w-16" />
-          <SkeletonBlock className="h-3 w-24" />
-          <SkeletonBlock className="h-3 w-20" />
-          <SkeletonBlock className="ml-auto h-3 w-14" />
-        </div>
-      </div>
-      <ul className="m-0 list-none space-y-0 p-0">
-        {Array.from({ length: rows }).map((_, index) => (
-          <li
-            key={index}
-            className="flex items-center gap-4 border-t border-[var(--issm-line)] px-3 py-2.5 first:border-t-0"
-          >
-            <SkeletonBlock className="h-3 w-28" />
-            <SkeletonBlock className="issm-adm-skeleton-soft h-3 w-20" />
-            <SkeletonBlock className="issm-adm-skeleton-soft h-3 w-16" />
-            <SkeletonBlock className="ml-auto h-3 w-12" />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+export function AdmissionsSkeletonTable({ className }: { rows?: number; className?: string }) {
+  return <Circular label="Loading…" className={className} />;
 }
 
 export function AdmissionsSkeletonPanel({ className }: { className?: string }) {
-  return (
-    <div
-      className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]",
-        className,
-      )}
-    >
-      <SkeletonBlock className="h-4 w-40" />
-      <SkeletonBlock className="issm-adm-skeleton-soft mt-3 h-3 w-full" />
-      <SkeletonBlock className="issm-adm-skeleton-soft mt-2 h-3 w-4/5 max-w-md" />
-      <SkeletonBlock className="mt-4 h-24 w-full" />
-    </div>
-  );
+  return <Circular label="Loading…" className={className} />;
 }
 
-/**
- * Route-level admissions loading — shared red spinner only (no card/skeleton chrome).
- * Props kept for call-site compatibility; layout slots are intentionally unused.
- */
 export function AdmissionsPageSkeleton({
-  showStats: _showStats = true,
-  showTable: _showTable = true,
-  showPanel: _showPanel = false,
   className,
   label = "Loading Admissions",
 }: {
@@ -121,47 +40,24 @@ export function AdmissionsPageSkeleton({
   return (
     <AdmissionsLoadingState
       label={label.endsWith("…") || label.endsWith("...") ? label : `${label}…`}
-      className={cn("min-h-[50vh]", className)}
+      fullScreen
+      className={className}
     />
   );
 }
 
-export function AdmissionsSkeletonList({
-  rows = 4,
-  className,
-}: {
-  rows?: number;
-  className?: string;
-}) {
-  return (
-    <ul className={cn("m-0 space-y-2 p-0", className)}>
-      {Array.from({ length: rows }).map((_, index) => (
-        <li
-          key={index}
-          className="flex list-none items-center justify-between gap-3 rounded border border-[var(--issm-line)] px-3 py-2"
-        >
-          <SkeletonBlock className="h-3 w-40" />
-          <SkeletonBlock className="issm-adm-skeleton-soft h-3 w-10" />
-        </li>
-      ))}
-    </ul>
-  );
+export function AdmissionsSkeletonList({ className }: { rows?: number; className?: string }) {
+  return <Circular label="Loading…" className={className} />;
 }
 
-/** Escape hatch for custom skeleton layouts. */
 export function AdmissionsSkeletonFrame({
-  children,
   className,
   label = "Loading",
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   className?: string;
   label?: string;
 }) {
-  return (
-    <div className={className} role="status" aria-busy="true" aria-label={label}>
-      {children}
-      <span className="sr-only">{label}</span>
-    </div>
-  );
+  const text = label.endsWith("…") ? label : `${label}…`;
+  return <AdmissionsLoadingState label={text} className={className} />;
 }

@@ -8,20 +8,54 @@ export type IssmLoaderVariant =
   | "inline"
   | "button"
   | "table"
-  | "skeleton"
   | "blocking";
 
-const skeletonClass = "issm-adm-skeleton";
+/** Explicit brand colors. Module themes must not turn the ring grey. */
+const LOADER_RED = "#d91d52";
+const LOADER_TRACK = "#f6c9d6";
 
-export function IssmSpinner({ className }: { className?: string }) {
+type RingSize = "page" | "compact";
+
+const RING: Record<RingSize, { outer: number; inner: number; outerWidth: number; innerWidth: number }> = {
+  page: { outer: 46, inner: 26, outerWidth: 4, innerWidth: 3 },
+  compact: { outer: 16, inner: 9, outerWidth: 2, innerWidth: 1.5 },
+};
+
+/**
+ * Two arcs: a light-pink track with a red outer arc, and a smaller red inner arc.
+ * Page size is 46px. Compact is the same drawing scaled for buttons and inline status.
+ */
+export function IssmSpinner({ className, size = "compact" }: { className?: string; size?: RingSize }) {
+  const ring = RING[size];
+  const inset = (ring.outer - ring.inner) / 2;
   return (
     <span
-      className={cn(
-        "inline-block size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent text-[var(--issm-brand)] motion-reduce:animate-none",
-        className,
-      )}
+      className={cn("issm-loader-mark relative inline-block shrink-0", className)}
+      style={{ width: ring.outer, height: ring.outer }}
       aria-hidden
-    />
+    >
+      <span
+        className="issm-loader-arc absolute inset-0 box-border rounded-full"
+        style={{
+          borderStyle: "solid",
+          borderWidth: ring.outerWidth,
+          borderColor: LOADER_TRACK,
+          borderTopColor: LOADER_RED,
+          borderRightColor: LOADER_RED,
+        }}
+      />
+      <span
+        className="issm-loader-arc-inner absolute box-border rounded-full"
+        style={{
+          inset,
+          borderStyle: "solid",
+          borderWidth: ring.innerWidth,
+          borderColor: "transparent",
+          borderTopColor: LOADER_RED,
+          borderLeftColor: LOADER_RED,
+        }}
+      />
+    </span>
   );
 }
 
@@ -37,86 +71,57 @@ export function IssmPendingLabel({
   if (!pending) return <>{children}</>;
   return (
     <>
-      <IssmSpinner className="text-current" />
+      <IssmSpinner size="compact" />
       <span>{label}</span>
     </>
   );
 }
 
-function SkeletonBar({ className }: { className?: string }) {
-  return <span className={cn(skeletonClass, "block", className)} aria-hidden />;
+function LoaderCopy({ label, size }: { label: string; size: RingSize }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 text-center">
+      <IssmSpinner size={size} />
+      <p className="m-0 text-[length:var(--issm-adm-body)] font-medium leading-5 text-[var(--issm-ink)]">{label}</p>
+    </div>
+  );
 }
 
 /**
- * One ISSM loading treatment. Route and table variants keep surrounding layout.
- * Blocking is for a positioned parent during a save or delete, not for background refresh.
+ * Shared ISSM loading treatment. Full-page states center in the content area
+ * with no card, border, or shadow. The shell sidebar and header stay mounted.
  */
 export function IssmLoader({
   variant = "inline",
-  label = "Loading",
+  label = "Loading…",
   className,
-  rows = 5,
 }: {
   variant?: IssmLoaderVariant;
   label?: string;
   className?: string;
-  rows?: number;
 }) {
   if (variant === "button") {
-    return <IssmSpinner className={cn("text-current", className)} />;
+    return <IssmSpinner size="compact" className={className} />;
   }
 
   if (variant === "inline") {
     return (
-      <span className={cn("inline-flex items-center gap-2 text-sm text-[var(--issm-muted)]", className)} role="status" aria-live="polite">
-        <IssmSpinner />
+      <span
+        className={cn("inline-flex items-center gap-2 text-sm text-[var(--issm-ink)]", className)}
+        role="status"
+        aria-live="polite"
+      >
+        <IssmSpinner size="compact" />
         <span>{label}</span>
       </span>
     );
   }
 
-  if (variant === "skeleton" || variant === "table") {
-    return (
-      <div className={cn("space-y-2", className)} role="status" aria-busy="true" aria-label={label}>
-        {variant === "table" ? <SkeletonBar className="h-8 w-full" /> : null}
-        {Array.from({ length: rows }).map((_, index) => (
-          <SkeletonBar key={index} className="h-6 w-full" />
-        ))}
-        <span className="sr-only">{label}</span>
-      </div>
-    );
-  }
-
-  const body = (
-    <div className="flex flex-col items-center gap-3 text-center">
-      <IssmSpinner className="size-6 border-[3px]" />
-      <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">{label}</p>
-    </div>
-  );
+  const body = <LoaderCopy label={label} size="page" />;
 
   if (variant === "blocking") {
     return (
       <div
-        className={cn(
-          "absolute inset-0 z-20 flex items-center justify-center bg-white/80 p-4",
-          className,
-        )}
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-      >
-        {body}
-      </div>
-    );
-  }
-
-  if (variant === "section") {
-    return (
-      <div
-        className={cn(
-          "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6",
-          className,
-        )}
+        className={cn("absolute inset-0 z-20 flex items-center justify-center bg-white/80 p-4", className)}
         role="status"
         aria-live="polite"
         aria-busy="true"
@@ -129,8 +134,8 @@ export function IssmLoader({
   return (
     <div
       className={cn(
-        "flex items-center justify-center p-6",
-        variant === "page" ? "min-h-screen" : "min-h-[40vh]",
+        "flex w-full items-center justify-center bg-transparent p-6 shadow-none",
+        "min-h-[calc(100dvh-6.75rem)]",
         className,
       )}
       role="status"

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { canCreateAssessment, type AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
 
 const EMPTY_MESSAGE: Record<AssessmentWorkspaceRole, string> = {
@@ -113,30 +114,6 @@ export function AssessmentNotFoundState({ backHref }: { backHref: string }) {
   );
 }
 
-function SkeletonBar({ className }: { className: string }) {
-  return <span className={`issm-adm-skeleton block ${className}`} />;
-}
-
 export function AssessmentListSkeleton() {
-  return (
-    <div className="space-y-3" role="status" aria-live="polite" aria-busy="true">
-      <span className="sr-only">Loading assessments…</span>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-hidden>
-        {Array.from({ length: 5 }, (_, index) => (
-          <div key={index} className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
-            <SkeletonBar className="h-3 w-20" />
-            <SkeletonBar className="h-4 w-10" />
-          </div>
-        ))}
-      </div>
-      <div className="rounded-md border border-[var(--issm-line)] bg-white p-2" aria-hidden>
-        <SkeletonBar className="h-8 w-full" />
-      </div>
-      <div className="space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-white p-3" aria-hidden>
-        {Array.from({ length: 6 }, (_, index) => (
-          <SkeletonBar key={index} className="h-6 w-full" />
-        ))}
-      </div>
-    </div>
-  );
+  return <IssmLoader variant="section" label="Loading Assessments…" />;
 }
