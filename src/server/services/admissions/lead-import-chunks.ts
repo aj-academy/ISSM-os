@@ -290,6 +290,10 @@ async function processRow(
       preferredAssigneeId,
       forceUnassigned: strategy === "UNASSIGNED",
       receivedAt: new Date().toISOString(),
+      metadata: {
+        creationMethod: "MANUAL_IMPORT",
+        capturedByUserId: batch.uploaded_by ?? null,
+      },
     });
 
     if (intake.result === "DUPLICATE") {

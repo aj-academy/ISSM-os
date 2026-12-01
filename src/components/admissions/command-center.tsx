@@ -249,94 +249,6 @@ export function ProcessQueueRow({ item }: { item: QueueItem }) {
   );
 }
 
-function _BusinessObjectives({
-  kpis,
-  canManageSetup,
-}: {
-  kpis: AdmissionsCommandCenterMetrics["kpis"];
-  queues: AdmissionsCommandCenterMetrics["queues"];
-  canManageSetup: boolean;
-}) {
-  const health = [
-    {
-      label: "Apps ÷ active leads",
-      value: pct(kpis.applications, kpis.totalLeads),
-      hint: `${kpis.applications}/${kpis.totalLeads} · stock ratio, not a closed cohort (may exceed 100%)`,
-    },
-    {
-      label: "Confirmed ÷ issued offers",
-      value: pct(kpis.confirmedAdmissions, kpis.offersIssued),
-      hint: `${kpis.confirmedAdmissions}/${kpis.offersIssued || "—"} · N/A when no offers`,
-    },
-    {
-      label: "Confirmed ÷ active leads",
-      value: pct(kpis.confirmedAdmissions, kpis.totalLeads),
-      hint: `${kpis.confirmedAdmissions}/${kpis.totalLeads} · inventory ratio`,
-    },
-  ].filter((row) => row.value !== null);
-
-  return (
-    <div className="grid gap-3 lg:grid-cols-12">
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3 lg:col-span-5">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-navy)]">
-            <Target className="h-4 w-4" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="m-0 text-[12px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Admissions target
-            </p>
-            <p className="m-0 mt-1 text-[14px] font-semibold text-[var(--issm-ink)]">
-              No target configured
-            </p>
-            <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-              No enrollment target table exists yet. Seat capacity remains the operational capacity signal.
-              Confirmed now:{" "}
-              <span className="font-semibold text-[var(--issm-ink)]">{kpis.confirmedAdmissions}</span>
-            </p>
-            {canManageSetup ? (
-              <div className="mt-2">
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/settings">Open settings</Link>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 lg:col-span-7">
-        <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Business health</p>
-        <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-          Stock inventory ratios from current pipeline counts — not period cohort conversion.
-        </p>
-        {health.length === 0 ? (
-          <p className="m-0 mt-3 text-[12px] text-[var(--issm-muted)]">
-            Ratios appear once leads enter the pipeline.
-          </p>
-        ) : (
-          <ul className="m-0 mt-3 grid gap-2 p-0 sm:grid-cols-3">
-            {health.map((row) => (
-              <li key={row.label} className="list-none rounded-lg border border-[var(--issm-line)] px-3 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[var(--issm-ink)]">{row.label}</span>
-                  <span className="text-[13px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {formatPct(row.value)}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <ProgressBar value={Math.min(100, row.value ?? 0)} tone="navy" />
-                </div>
-                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{row.hint}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function TeamPerformance({
   performance,
   queues,
@@ -526,6 +438,7 @@ export function AdmissionsCommandCenter({
   const showPipelineOverview = !isReviewer && !isPanel;
   void institutionName;
   void institutionShortName;
+  void _canManageSetup;
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }

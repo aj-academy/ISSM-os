@@ -24,6 +24,16 @@ function DateRangeDialogBody({
   const [draftTo, setDraftTo] = useState(to);
   const [alertOpen, setAlertOpen] = useState(false);
 
+  const syncKey = open ? `${from}|${to}` : "";
+  const [syncedKey, setSyncedKey] = useState(syncKey);
+  if (syncKey !== syncedKey) {
+    setSyncedKey(syncKey);
+    if (open) {
+      setDraftFrom(from);
+      setDraftTo(to);
+    }
+  }
+
   function submit() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draftFrom) || !/^\d{4}-\d{2}-\d{2}$/.test(draftTo)) {
       setAlertOpen(true);

@@ -87,8 +87,6 @@
   --issm-adm-modal-lg: 42rem;
   --issm-adm-content-max: 72rem;
   --issm-adm-dashboard-max: 100%;
-  --issm-adm-skeleton: #e8ecf2;
-  --issm-adm-skeleton-soft: #f1f3f7;
 
   --foreground: var(--issm-ink);
   --card: var(--issm-surface);
@@ -2154,39 +2152,7 @@ textarea:not(:disabled) {
   border-radius: 9999px;
   border: 2px solid var(--issm-brand, #c93656);
   border-top-color: transparent;
-  animation: issm-adm-spin 0.7s linear infinite;
-}
-
-@keyframes issm-adm-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Professional centered Admissions loader — brand red dual ring. */
-.issm-adm-spinner {
-  position: relative;
-  display: inline-block;
-  width: 2.75rem;
-  height: 2.75rem;
-  flex-shrink: 0;
-  border-radius: 9999px;
-  border: 2.5px solid color-mix(in srgb, var(--issm-brand, #c93656) 18%, transparent);
-  border-top-color: var(--issm-brand, #c93656);
-  border-right-color: color-mix(in srgb, var(--issm-brand, #c93656) 72%, transparent);
-  animation: issm-adm-spin 0.7s cubic-bezier(0.4, 0.15, 0.2, 1) infinite;
-  will-change: transform;
-}
-
-.issm-adm-spinner::after {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  border-bottom-color: var(--issm-brand-dark, #b81745);
-  border-left-color: color-mix(in srgb, var(--issm-brand-dark, #b81745) 55%, transparent);
-  animation: issm-adm-spin 1.1s linear infinite reverse;
+  animation: issm-loader-spin 0.7s linear infinite;
 }
 
 /* Green progress — modal track, tick marks, shiny fill that reaches the end. */

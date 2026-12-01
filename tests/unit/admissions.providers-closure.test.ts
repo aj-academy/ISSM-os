@@ -66,6 +66,22 @@ vi.mock("@/server/services/admissions/rate-limit", () => ({
   websiteLeadRateBucketKey: (institutionId: string, ip: string | null) => `${institutionId}:${ip ?? "none"}`,
 }));
 
+vi.mock("@/server/services/admissions/lead-sources", () => ({
+  resolveSourceByCodeOrId: async (opts: { institutionId: string; sourceCode?: string | null; sourceId?: string | null }) => ({
+    id: opts.sourceId ?? `src-${opts.sourceCode ?? "test"}`,
+    institution_id: opts.institutionId,
+    code: opts.sourceCode ?? "WEBSITE",
+    name: opts.sourceCode ?? "Website",
+    category: "ORGANIC",
+    is_active: true,
+  }),
+  recordLeadSourceAttribution: async () => ({ attributionId: "attr-closure-test-1" }),
+}));
+
+vi.mock("@/server/services/admissions/lead-duplicate-inbox", () => ({
+  recordDuplicateSubmission: async () => ({ id: "dup-closure-test-1" }),
+}));
+
 const APP_SECRET = "meta-app-secret-for-unit-tests";
 const PAGE_TOKEN = "EAAunit-test-page-token";
 const GOOGLE_KEY = "google-webhook-key-unit-test";

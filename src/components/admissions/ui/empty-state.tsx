@@ -95,7 +95,7 @@ export function AdmissionsErrorState({
 }
 
 /**
- * Common Admissions loading fallback — shared IssmLoader ring (no card chrome).
+ * Common Admissions loading fallback — shared IssmLoader ring / brand double-arc spinner (no card chrome).
  * Use across desks, route loading.tsx, Suspense fallbacks, and drawer shells.
  */
 export function AdmissionsLoadingState({

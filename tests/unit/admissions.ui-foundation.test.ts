@@ -256,6 +256,7 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
       "issm-adm-progress",
     );
+    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain("IssmLoader");
     expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
       'variant="section"',
     );
@@ -395,8 +396,6 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("AdmissionsKpiGrid");
     expect(commandCenter).toContain("Retry");
     expect(commandCenter).not.toContain("from \"@/components/ui/card\"");
-    // No invented admissions targets — empty state until config exists.
-    expect(commandCenter).toContain("No target configured");
     expect(commandCenter).toContain("programmeId");
     expect(commandCenter).toContain("linkTo(primaryCta.href)");
   });

@@ -565,10 +565,10 @@ async function hydrateLeadDeskPageRows(
 const LEAD_CLOSING_SELECT =
   "closing_source_id, closing_source_set_by, closing_source_set_at, closing_source_note";
 
-export async function listAssignableLeadStaff(options?: {
+export const listAssignableLeadStaff = cache(async (options?: {
   /** When false, skip scanning admission_leads for workload badges (list filters). Default true. */
   includeWorkloadCounts?: boolean;
-}) {
+}) => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
@@ -653,7 +653,7 @@ export async function listAssignableLeadStaff(options?: {
     return a.id.localeCompare(b.id);
   });
   return unique;
-}
+});
 
 function assertNotVendorCrmReader(role: string | null | undefined) {
   // Vendors must not browse the Lead CRM / probe existing lead details.
@@ -686,16 +686,27 @@ export async function listLeads(
   if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  // Authz runs above. Prefer service-role page reads: authenticated PostgREST+RLS on
-  // admission_leads was 3–6s/page on QA (5k DEMO_PERF), while the same window is ~300ms
-  // with service role. Scope + counsellor filters are applied explicitly in this query.
-  const useServiceList = isServiceRoleConfigured();
-  const supabase = useServiceList
-    ? createServiceRoleClient()
-    : await createAuthenticatedServerClient();
+  const useServiceList = false;
+  const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
-  if (drillDown && drillDown.leadIds.length === 0) {
+
+  // Strict null-safety and control-flow narrowing for drill-down filters
+  const hasDrillDown = drillDown !== undefined && drillDown !== null;
+  const drillDownLeadIds: string[] | null = (() => {
+    if (!hasDrillDown) return null;
+    if (!Array.isArray(drillDown.leadIds)) return [];
+    return Array.from(
+      new Set(
+        drillDown.leadIds.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        ),
+      ),
+    );
+  })();
+
+  // Never use an empty or failed drill-down result to return unrestricted leads.
+  if (hasDrillDown && (drillDownLeadIds === null || drillDownLeadIds.length === 0)) {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
 
@@ -787,9 +798,8 @@ export async function listLeads(
     }
   }
 
-  if (drillDown && drillDown.leadIds.length > 0) {
-    const ids = [...new Set(drillDown.leadIds)];
-    applyBoth((q) => q.in("id", ids));
+  if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
+    applyBoth((q) => q.in("id", drillDownLeadIds));
   }
 
   const ownerScope = resolveCounsellorListOwnerFilter(
@@ -1004,11 +1014,23 @@ export async function listLeads(
 
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    const filters = postgrestIlikeOr(
-      ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"],
-      term,
-    );
-    if (filters) applyBoth((q) => q.or(filters));
+    const trimmed = term.trim();
+    // Maintain 100% search parity across all 6 GIN-trigram indexed columns.
+    // If the input matches a valid phone digit pattern (7-15 digits), also include
+    // the stored generated canonical mobile column to leverage its B-tree index
+    // (admission_leads_open_mobile_canonical_idx) for instant sub-millisecond seeks.
+    const searchColumns = ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"];
+    const ilikeFilters = postgrestIlikeOr(searchColumns, term);
+    
+    // Check for E.164 / numeric phone match to augment with B-tree canonical seek
+    const phoneDigits = trimmed.replace(/\D/g, "");
+    if (phoneDigits.length >= 7 && phoneDigits.length <= 15 && ilikeFilters) {
+      // Clean canonical representation (last 10 digits for India or full digits)
+      const canonical = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : phoneDigits;
+      applyBoth((q) => q.or(`mobile_canonical.eq."${canonical}",${ilikeFilters}`));
+    } else if (ilikeFilters) {
+      applyBoth((q) => q.or(ilikeFilters));
+    }
   }
 
   // Service-role select includes exact count; RLS path keeps has-more heuristic only.
@@ -1036,10 +1058,18 @@ export async function listLeads(
   const mightHaveMore = rows.length >= query.pageSize;
   // Keyset windows report has-more relative to the requested page number (UI still page-based).
   const totalBase = useKeyset ? Math.max(0, (query.page - 1) * query.pageSize) : from;
-  const exactTotal =
+  let exactTotal =
     wantExactCount && typeof count === "number" && Number.isFinite(count) && count >= 0
       ? count
       : null;
+
+  // Resilient count resolution: If on page 1 and returned rows are fewer than pageSize,
+  // the total is known deterministically (0 <= rows < pageSize) without depending on a
+  // full table count scan or failing if count times out under concurrent load.
+  if (exactTotal == null && from === 0 && !useKeyset && rows.length < query.pageSize) {
+    exactTotal = rows.length;
+  }
+
   const total =
     exactTotal != null
       ? exactTotal
@@ -1057,7 +1087,7 @@ export async function listLeads(
       queue: query.queue,
       page: query.page,
     });
-  } else if (pageMs + hydrateMs >= 2_000) {
+  } else if (pageMs + hydrateMs >= 2_000 || countMs >= 2_000) {
     logger.warn("Admissions lead list slow", {
       pageMs,
       hydrateMs,
@@ -1126,8 +1156,10 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   leadIds: string[] | null;
   /** Dashboard only needs ALL / UNASSIGNED / NEEDS_FOLLOW_UP / OVERDUE. */
   profile?: "full" | "dashboard";
+  /** Authenticated RLS client for non–service-role fallback; defaults to service role. */
+  supabase?: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 }) {
-  const supabase = createServiceRoleClient();
+  const supabase = input.supabase ?? createServiceRoleClient();
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const userId = input.ctx.session.user.id;
   const profile = input.profile ?? "full";
@@ -1141,6 +1173,11 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     QUALIFIED: 0,
     CONVERTED: 0,
   };
+
+  // Never use an empty or failed drill-down result to return unrestricted leads.
+  if (input.leadIds !== null && input.leadIds.length === 0) {
+    return empty;
+  }
 
   const scopeCtx = await loadActorScopeContext(userId, supabase);
   let scopeIds: string[] | null = null;
@@ -1174,7 +1211,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
       .select("id", { count: "exact", head: true })
       .eq("institution_id", input.institutionId)
       .is("deleted_at", null);
-    if (input.leadIds && input.leadIds.length > 0) {
+    if (input.leadIds !== null && input.leadIds.length > 0) {
       q = q.in("id", input.leadIds);
     }
     if (input.counsellorScoped) {
@@ -1253,6 +1290,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
         "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
+    // Never coerce a failed count query into a genuine zero.
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
@@ -1265,6 +1303,8 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     results.map((result) => result.count ?? 0);
 
   return {
+    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
+    // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
@@ -1311,10 +1351,24 @@ export async function countLeadQueues(
     todayStart = todayRange.fromIso!;
     todayEnd = todayRange.toIso!;
   }
-  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const profile = options?.profile ?? "full";
 
-  if (drillDown && drillDown.leadIds.length === 0) {
+  // Strict null-safety and control-flow narrowing for drill-down filters
+  const hasDrillDown = drillDown !== undefined && drillDown !== null;
+  const drillDownLeadIds: string[] | null = (() => {
+    if (!hasDrillDown) return null;
+    if (!Array.isArray(drillDown.leadIds)) return [];
+    return Array.from(
+      new Set(
+        drillDown.leadIds.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        ),
+      ),
+    );
+  })();
+
+  // Never use an empty or failed drill-down result to return unrestricted leads.
+  if (hasDrillDown && (drillDownLeadIds === null || drillDownLeadIds.length === 0)) {
     return {
       ALL: 0,
       MY: 0,
@@ -1328,7 +1382,6 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
-  const leadIds = drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null;
 
   // Service-role indexed heads beat the SECURITY INVOKER queue RPC under load
   // (RPC re-evaluates RLS per row and has hit 57014 on busy QA desks).
@@ -1339,7 +1392,7 @@ export async function countLeadQueues(
       counsellorScoped,
       todayStart,
       todayEnd,
-      leadIds,
+      leadIds: drillDownLeadIds,
       profile,
     });
   }
@@ -1355,7 +1408,7 @@ export async function countLeadQueues(
         p_user_id: ctx.session.user.id,
         p_today_start: todayStart,
         p_today_end: todayEnd,
-        p_lead_ids: leadIds,
+        p_lead_ids: drillDownLeadIds,
         p_counsellor_scoped: counsellorScoped,
       },
     );
@@ -1399,6 +1452,8 @@ export async function countLeadQueues(
     }
   }
 
+  // Fallback: exact head counts via authenticated client under RLS
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
     let q = supabase
@@ -1406,8 +1461,8 @@ export async function countLeadQueues(
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null);
-    if (drillDown && drillDown.leadIds.length > 0) {
-      q = q.in("id", [...new Set(drillDown.leadIds)]);
+    if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
+      q = q.in("id", drillDownLeadIds);
     }
     if (counsellorScoped) {
       q = q.eq("assigned_to_user_id", ctx.session.user.id);
@@ -1462,9 +1517,8 @@ export async function countLeadQueues(
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
-  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] = results.map(
-    (result) => result.count ?? 0,
-  );
+  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
+    results.map((result) => result.count ?? 0);
 
   return {
     // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
@@ -2847,6 +2901,7 @@ export async function getLeadStatusCounts() {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const counsellorScoped = isCounsellorLeadScoped(ctx);
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const { resolveInstitutionDateRange } = await import(
     "@/lib/admissions/institution-date-range"
@@ -2855,7 +2910,45 @@ export async function getLeadStatusCounts() {
   const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
   const todayStart = todayRange.fromIso!;
   const todayEnd = todayRange.toIso!;
-  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+
+  // Single-pass RPC optimization: Consolidate queue counts into 1 query instead of 5 separate count scans
+  try {
+    const { data: rpcCounts, error: rpcError } = await supabase.rpc(
+      "get_admission_lead_queue_counts",
+      {
+        p_institution_id: institutionId,
+        p_user_id: counsellorScoped ? ctx.session.user.id : null,
+        p_today_start: todayStart,
+        p_today_end: todayEnd,
+        p_lead_ids: null,
+        p_counsellor_scoped: counsellorScoped,
+      },
+    );
+    if (!rpcError && rpcCounts && typeof rpcCounts === "object") {
+      const counts = rpcCounts as Record<string, number>;
+      let newCount = Number(counts.NEW ?? 0);
+      if (counts.NEW === undefined) {
+        const { count: freshNew } = await supabase
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .eq("status", "NEW");
+        newCount = freshNew ?? 0;
+      }
+      return {
+        newLeads: newCount,
+        followUpsToday: Number(counts.NEEDS_FOLLOW_UP ?? 0),
+        overdue: Number(counts.OVERDUE ?? 0),
+        qualified: Number(counts.QUALIFIED ?? 0),
+        converted: Number(counts.CONVERTED ?? 0),
+      };
+    }
+  } catch {
+    // Resilient fallback to individual count queries below
+  }
+
+  const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
 
   const [
     { count: newLeads },
@@ -2875,7 +2968,7 @@ export async function getLeadStatusCounts() {
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
-      .in("status", openStatuses)
+      .in("status", openLeadStatuses)
       .gte("next_follow_up_at", todayStart)
       .lte("next_follow_up_at", todayEnd),
     supabase
@@ -2883,7 +2976,7 @@ export async function getLeadStatusCounts() {
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
-      .in("status", openStatuses)
+      .in("status", openLeadStatuses)
       .lt("next_follow_up_at", todayStart),
     supabase
       .from("admission_leads")

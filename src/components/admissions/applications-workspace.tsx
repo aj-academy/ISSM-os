@@ -249,7 +249,6 @@ export function AdmissionsApplicationsWorkspace({
 }) {
   const router = useRouter();
   const [isFilterPending, startFilterTransition] = useTransition();
-  const [, setPendingRoundStatus] = useState<string | null>(null);
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );
@@ -479,10 +478,8 @@ export function AdmissionsApplicationsWorkspace({
     liveProgrammes.length,
   ]);
 
-  function navigateWithFilters(href: string, optimistic?: { roundStatus?: string }) {
-    if (optimistic?.roundStatus != null) {
-      setPendingRoundStatus(optimistic.roundStatus);
-    }
+  function navigateWithFilters(href: string, _optimistic?: { roundStatus?: string }) {
+    void _optimistic;
     startFilterTransition(() => {
       router.push(href);
     });

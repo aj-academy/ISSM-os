@@ -148,16 +148,16 @@ export function DuplicateInboxWorkspace({
   const activeQueue = resolveActiveQueue(liveFilters);
   const busy = isPending || listPending;
 
-  /* Sync list props from RSC / soft-nav without client refetch. */
-  /* eslint-disable react-hooks/set-state-in-effect -- intentional prop mirror for client pagination */
-  useEffect(() => {
+  const propsSyncKey = `${page}|${pageSize}|${total}|${rows.length}|${rows[0]?.id ?? ""}|${rows[rows.length - 1]?.id ?? ""}|${JSON.stringify(filters)}`;
+  const [syncedPropsKey, setSyncedPropsKey] = useState(propsSyncKey);
+  if (propsSyncKey !== syncedPropsKey) {
+    setSyncedPropsKey(propsSyncKey);
     setLiveRows(rows);
     setLiveTotal(total);
     setLivePage(page);
     setLivePageSize(pageSize);
     setLiveFilters(filters);
-  }, [rows, total, page, pageSize, filters]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }
 
   useEffect(() => {
     if (!bootstrapQueueCounts || !configured || loadError) return;

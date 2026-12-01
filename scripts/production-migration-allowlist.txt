@@ -71,6 +71,8 @@
 20261201053000_admissions_lead_deletion_remove_archive_defaults.sql
 20261201060000_admissions_lead_bulk_archive_perf.sql
 20261201061500_admissions_lead_bulk_archive_setbased.sql
+# PR #381 emergency performance RC — dashboard period lead-count RPC (QA applied; Prod pending approval):
+20261201043000_dashboard_lead_count_in_range_rpc.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql

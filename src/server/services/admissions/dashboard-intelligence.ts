@@ -615,28 +615,39 @@ async function loadLeadRisk(input: {
   todayStart: string;
   confirmationPending: number;
   counsellorLeadOwnerId?: string | null;
+  unassigned?: number;
+  overdueFollowUps?: number;
 }): Promise<LeadRiskItem[]> {
   const supabase = await createAuthenticatedServerClient();
   const threeDaysAgo = new Date(Date.parse(input.todayStart) - 3 * 86_400_000).toISOString();
 
-  const unassignedQuery = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", input.institutionId)
-    .is("deleted_at", null)
-    .in("status", [...OPEN_LEAD_STATUSES])
-    .is("assigned_to_user_id", null);
+  const unassignedQuery =
+    input.unassigned !== undefined
+      ? Promise.resolve({ count: input.unassigned })
+      : supabase
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", input.institutionId)
+          .is("deleted_at", null)
+          .in("status", [...OPEN_LEAD_STATUSES])
+          .is("assigned_to_user_id", null);
 
-  let overdueQuery = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", input.institutionId)
-    .is("deleted_at", null)
-    .in("status", [...OPEN_LEAD_STATUSES])
-    .lt("next_follow_up_at", input.todayStart);
-  if (input.counsellorLeadOwnerId) {
-    overdueQuery = overdueQuery.eq("assigned_to_user_id", input.counsellorLeadOwnerId);
-  }
+  const overdueQuery: Promise<{ count: number | null }> =
+    input.overdueFollowUps !== undefined
+      ? Promise.resolve({ count: input.overdueFollowUps })
+      : (async () => {
+          let q = supabase
+            .from("admission_leads")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", input.institutionId)
+            .is("deleted_at", null)
+            .in("status", [...OPEN_LEAD_STATUSES])
+            .lt("next_follow_up_at", input.todayStart);
+          if (input.counsellorLeadOwnerId) {
+            q = q.eq("assigned_to_user_id", input.counsellorLeadOwnerId);
+          }
+          return q;
+        })();
 
   let awaitingQuery = supabase
     .from("admission_leads")
@@ -654,7 +665,9 @@ async function loadLeadRisk(input: {
     { count: overdueFollowUps },
     { count: awaitingFirstContact },
   ] = await Promise.all([
-    input.counsellorLeadOwnerId ? Promise.resolve({ count: 0 }) : unassignedQuery,
+    input.counsellorLeadOwnerId && input.unassigned === undefined
+      ? Promise.resolve({ count: 0 })
+      : unassignedQuery,
     overdueQuery,
     awaitingQuery,
   ]);
@@ -738,6 +751,8 @@ type IntelligenceInput = {
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
+  unassigned?: number;
+  overdueFollowUps?: number;
 };
 
 function resolveIntelligenceWindows(input: IntelligenceInput) {
