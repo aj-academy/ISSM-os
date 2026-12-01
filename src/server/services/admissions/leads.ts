@@ -686,8 +686,14 @@ export async function listLeads(
   if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  const useServiceList = false;
-  const supabase = await createAuthenticatedServerClient();
+  // Authz runs above. Prefer service-role page reads: authenticated PostgREST+RLS on
+  // admission_leads was 3–6s/page on QA (5k DEMO_PERF) and times out in Production under
+  // admissions_lead_row_visible / operational_scope_visible, while the same window is ~300ms
+  // with service role. Scope + counsellor filters are applied explicitly in this query.
+  const useServiceList = isServiceRoleConfigured();
+  const supabase = useServiceList
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
 
@@ -1179,28 +1185,19 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     return empty;
   }
 
-  const scopeCtx = await loadActorScopeContext(userId, supabase);
-  let scopeIds: string[] | null = null;
+  // Request-memoized scope lookups — same helpers as listLeads so desk-page + KPIs
+  // share one actor/REAL scope round-trip under service role.
+  const scopeCtx = await loadCachedActorScopeContext(userId);
+  let testScopeIds: string[] | null = null;
+  let realScopeIds: string[] | null = null;
+  let realScopeLookupFailed = false;
   if (scopeCtx.scopesAvailable) {
     if (scopeCtx.actorKind === "TEST") {
       if (scopeCtx.actorScopeIds.length === 0) return empty;
-      scopeIds = scopeCtx.actorScopeIds;
+      testScopeIds = scopeCtx.actorScopeIds;
     } else {
-      const { data: realScopes, error: realScopeError } = await supabase
-        .from("data_scopes")
-        .select("id")
-        .eq("institution_id", input.institutionId)
-        .eq("kind", "REAL");
-      if (realScopeError) {
-        if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
-          logger.warn("Lead queue REAL scope lookup skipped", { code: realScopeError.code });
-        }
-      } else {
-        const realIds = (realScopes ?? [])
-          .map((row) => row.id as string)
-          .filter((id) => Boolean(id));
-        if (realIds.length > 0) scopeIds = realIds;
-      }
+      realScopeIds = await loadCachedRealScopeIds(input.institutionId);
+      realScopeLookupFailed = realScopeIds === null;
     }
   }
 
@@ -1217,8 +1214,15 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     if (input.counsellorScoped) {
       q = q.eq("assigned_to_user_id", userId);
     }
-    if (scopeIds && scopeIds.length > 0) {
-      q = q.in("scope_id", scopeIds);
+    // Mirror listLeads service-role scope filters (REAL includes null scope_id).
+    if (testScopeIds && testScopeIds.length > 0) {
+      q = q.in("scope_id", testScopeIds);
+    } else if (!realScopeLookupFailed && realScopeIds) {
+      if (realScopeIds.length > 0) {
+        q = q.or(`scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`);
+      } else {
+        q = q.is("scope_id", null);
+      }
     }
     return q;
   };

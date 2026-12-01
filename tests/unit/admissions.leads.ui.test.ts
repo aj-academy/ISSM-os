@@ -123,8 +123,14 @@ describe("admissions leads UI contracts", () => {
     expect(leadsService).toContain("LEAD_DESK_PAGE_SELECT");
     expect(leadsService).toContain("hydrateLeadDeskPageRows");
     expect(leadsService).toContain("isServiceRoleConfigured");
+    expect(leadsService).toContain("const useServiceList = isServiceRoleConfigured()");
+    expect(leadsService).toContain("createServiceRoleClient()");
+    expect(leadsService).not.toContain("const useServiceList = false");
     expect(leadsService).toContain("loadActorScopeContext");
     expect(leadsService).toContain("countLeadQueuesByIndexedHeadCounts");
+    expect(leadsService).toContain(
+      "scope_id.is.null,scope_id.in.(${realScopeIds.join(\",\")})",
+    );
     expect(leadsService).toContain('count: "exact"');
     expect(workspace).toContain("queueCountsUnavailable");
     expect(read("src/components/admissions/lead-queue-cards.tsx")).toContain(

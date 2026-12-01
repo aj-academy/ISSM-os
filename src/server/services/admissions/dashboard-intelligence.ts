@@ -148,8 +148,46 @@ async function loadLeadCreatedAts(
   fromIso: string,
   toIso: string,
   counsellorLeadOwnerId?: string | null,
+  actorUserId?: string | null,
 ): Promise<string[]> {
-  const supabase = await createAuthenticatedServerClient();
+  // Prefer scoped service-role paging — authenticated RLS scans of admission_leads
+  // hit statement timeout (57014) under admissions_lead_row_visible in Production.
+  const useServiceRole = isServiceRoleConfigured();
+  const supabase = useServiceRole
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+
+  let testScopeIds: string[] | null = null;
+  let realScopeIds: string[] | null = null;
+  let realScopeLookupFailed = false;
+  if (useServiceRole && actorUserId) {
+    const scopeCtx = await loadActorScopeContext(actorUserId, supabase);
+    if (scopeCtx.scopesAvailable) {
+      if (scopeCtx.actorKind === "TEST") {
+        if (scopeCtx.actorScopeIds.length === 0) return [];
+        testScopeIds = scopeCtx.actorScopeIds;
+      } else {
+        const { data: realScopes, error: realScopeError } = await supabase
+          .from("data_scopes")
+          .select("id")
+          .eq("institution_id", institutionId)
+          .eq("kind", "REAL");
+        if (realScopeError) {
+          if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
+            logger.warn("Dashboard lead trend REAL scope lookup skipped", {
+              code: realScopeError.code,
+            });
+          }
+          realScopeLookupFailed = true;
+        } else {
+          realScopeIds = (realScopes ?? [])
+            .map((row) => row.id as string)
+            .filter((id) => Boolean(id));
+        }
+      }
+    }
+  }
+
   // Page until exhausted — do not seed expectedTotal from planned/estimated counts
   // (those inflated bounds were triggering BOUNDED_PAGE_FETCH_FAILED under RLS).
   try {
@@ -167,6 +205,17 @@ async function loadLeadCreatedAts(
           .range(from, to);
         if (counsellorLeadOwnerId) {
           pageQuery = pageQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
+        }
+        if (testScopeIds && testScopeIds.length > 0) {
+          pageQuery = pageQuery.in("scope_id", testScopeIds);
+        } else if (!realScopeLookupFailed && realScopeIds) {
+          if (realScopeIds.length > 0) {
+            pageQuery = pageQuery.or(
+              `scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`,
+            );
+          } else {
+            pageQuery = pageQuery.is("scope_id", null);
+          }
         }
         const { data, error } = await pageQuery;
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
@@ -298,7 +347,9 @@ async function countLeadsInRangeOnce(
     ? createServiceRoleClient()
     : await createAuthenticatedServerClient();
 
-  let scopeIds: string[] | null = null;
+  let testScopeIds: string[] | null = null;
+  let realScopeIds: string[] | null = null;
+  let realScopeLookupFailed = false;
   if (useServiceRole && options?.actorUserId) {
     const scopeCtx = await loadActorScopeContext(options.actorUserId, supabase);
     if (scopeCtx.scopesAvailable) {
@@ -306,7 +357,7 @@ async function countLeadsInRangeOnce(
         if (scopeCtx.actorScopeIds.length === 0) {
           return { count: 0, error: null };
         }
-        scopeIds = scopeCtx.actorScopeIds;
+        testScopeIds = scopeCtx.actorScopeIds;
       } else {
         const { data: realScopes, error: realScopeError } = await supabase
           .from("data_scopes")
@@ -319,11 +370,11 @@ async function countLeadsInRangeOnce(
               code: realScopeError.code,
             });
           }
+          realScopeLookupFailed = true;
         } else {
-          const realIds = (realScopes ?? [])
+          realScopeIds = (realScopes ?? [])
             .map((row) => row.id as string)
             .filter((id) => Boolean(id));
-          if (realIds.length > 0) scopeIds = realIds;
         }
       }
     }
@@ -339,8 +390,15 @@ async function countLeadsInRangeOnce(
   if (counsellorLeadOwnerId) {
     query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
   }
-  if (scopeIds && scopeIds.length > 0) {
-    query = query.in("scope_id", scopeIds);
+  // Mirror listLeads service-role scope filters (REAL includes null scope_id).
+  if (testScopeIds && testScopeIds.length > 0) {
+    query = query.in("scope_id", testScopeIds);
+  } else if (!realScopeLookupFailed && realScopeIds) {
+    if (realScopeIds.length > 0) {
+      query = query.or(`scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`);
+    } else {
+      query = query.is("scope_id", null);
+    }
   }
   const { count, error } = await query;
   return { count: count ?? null, error: error ?? null };
@@ -711,7 +769,9 @@ async function loadLeadRisk(input: {
 async function loadCommunicationHealth(
   institutionId: string,
 ): Promise<DashboardIntelligence["communicationHealth"]> {
-  const supabase = await createAuthenticatedServerClient();
+  // Institution-scoped head counts only — service role avoids RLS re-eval timeouts
+  // observed on communication job KPIs under Production admissions load.
+  const supabase = await dashboardCountClient();
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [{ count: pending, error: pendingError }, { count: failed, error: failedError }] =
     await Promise.all([
@@ -889,7 +949,13 @@ export async function loadDashboardSecondaryIntelligence(
     }),
     range.fromIso && range.toIso && fromCivil && toCivil
       ? Promise.all([
-          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso, input.counsellorLeadOwnerId),
+          loadLeadCreatedAts(
+            input.institutionId,
+            range.fromIso,
+            range.toIso,
+            input.counsellorLeadOwnerId,
+            input.actorUserId,
+          ),
           loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
           loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
         ]).then(([leadAts, appAts, confAts]) => ({ leadAts, appAts, confAts }))
