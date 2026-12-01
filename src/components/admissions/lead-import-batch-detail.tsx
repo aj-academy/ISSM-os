@@ -1,8 +1,9 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import {
   AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsPageHeader,
+  AdmissionsProgressLoader,
   AdmissionsSectionCard,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
@@ -41,13 +43,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function shortId(id: string | null) {
@@ -195,6 +191,37 @@ export function AdmissionsLeadImportBatchDetail({
     null,
   );
   useActionResultToast(continueResult);
+
+  // Auto-advance IMPORTING batches so large files do not wait on manual Continue
+  // or a missing/slow cron tick. Lease + row status keep concurrent calls safe.
+  const autoAdvanceBusy = useRef(false);
+  useEffect(() => {
+    if (!canManageLeadOps || batch.status !== "IMPORTING") return;
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled || autoAdvanceBusy.current || continuePending) return;
+      autoAdvanceBusy.current = true;
+      try {
+        const formData = new FormData();
+        formData.set("batchId", batch.id);
+        const result = await continueLeadImportAction(formData);
+        if (!cancelled) router.refresh();
+        if (!cancelled && result.ok === false) {
+          // Leave toast to the manual Continue path; keep polling for transient lease misses.
+        }
+      } finally {
+        autoAdvanceBusy.current = false;
+      }
+    };
+    const id = window.setInterval(() => {
+      void tick();
+    }, 4_000);
+    void tick();
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [batch.id, batch.status, canManageLeadOps, continuePending, router]);
 
   const [resumeResult, resumeAction, resumePending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -480,8 +507,8 @@ export function AdmissionsLeadImportBatchDetail({
             {canManageLeadOps && batch.status === "IMPORTING" ? (
               <form data-issm-confirm="save" action={continueAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={continuePending}>
-                  {continuePending ? "Importing…" : "Continue import"}
+                <Button type="submit" disabled={continuePending} loading={continuePending} loadingLabel="Importing…">
+                  Continue import
                 </Button>
               </form>
             ) : null}
@@ -490,8 +517,8 @@ export function AdmissionsLeadImportBatchDetail({
             batch.failure_message === "STALE_IMPORTING" ? (
               <form data-issm-confirm="save" action={resumeAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={resumePending}>
-                  {resumePending ? "Resuming…" : "Resume stale import"}
+                <Button type="submit" disabled={resumePending} loading={resumePending} loadingLabel="Resuming…">
+                  Resume stale import
                 </Button>
               </form>
             ) : null}
@@ -535,12 +562,34 @@ export function AdmissionsLeadImportBatchDetail({
         {resumeResult && resumeResult.ok ? (
           <p className="mb-2 text-sm text-[var(--issm-green)]">{resumeResult.message}</p>
         ) : null}
-        {batch.status === "IMPORTING" ? (
-          <p className="text-sm text-[var(--issm-muted)]" role="status">
-            Importing in the background: {batch.processed_rows} of {batch.valid_rows} valid rows processed
-            {batch.failed_rows > 0 ? ` (${batch.failed_rows} failed)` : ""}. The Admissions worker continues
-            automatically when scheduled; use Continue import to process the next chunk now.
-          </p>
+        {batch.status === "IMPORTING" || confirmPending || continuePending ? (
+          <div className="space-y-2">
+            <AdmissionsProgressLoader
+              label={
+                batch.status === "IMPORTING"
+                  ? "Importing leads…"
+                  : confirmPending
+                    ? "Starting import…"
+                    : "Advancing import…"
+              }
+              value={
+                batch.valid_rows > 0
+                  ? Math.min(
+                      100,
+                      Math.round((batch.processed_rows / Math.max(1, batch.valid_rows)) * 100),
+                    )
+                  : undefined
+              }
+              detail={
+                batch.valid_rows > 0
+                  ? `${batch.processed_rows} of ${batch.valid_rows} valid rows processed${
+                      batch.failed_rows > 0 ? ` · ${batch.failed_rows} failed` : ""
+                    }. Auto-advances every few seconds; use Continue import to push the next chunk.`
+                  : "Preparing realtime progress from the import batch…"
+              }
+              className="py-4"
+            />
+          </div>
         ) : null}
         {batch.status === "PARTIAL" ? (
           <p className="text-sm text-[var(--issm-muted)]">

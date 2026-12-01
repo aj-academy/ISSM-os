@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -221,12 +222,7 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
                   {overview.recentJobs.map((job) => (
                     <tr key={job.id} className="border-b border-[var(--issm-line)]/70">
                       <td className="py-2 pr-3 text-[12px]">
-                        {new Date(job.created_at).toLocaleString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatDisplayDateTime(job.created_at)}
                       </td>
                       <td className="py-2 pr-3 text-[12px]">{job.channel}</td>
                       <td className="py-2 pr-3 text-[12px]">{job.trigger_source}</td>

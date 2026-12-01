@@ -91,8 +91,8 @@ export function FacultyAttendanceCorrectionDialog({
           <Button type="button" size="compact" variant="outline" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="button" size="compact" disabled={pending || pendingRequest} onClick={onSubmit}>
-            {pending ? "Submitting…" : "Submit Request"}
+          <Button type="button" size="compact" disabled={pending || pendingRequest} onClick={onSubmit} loading={pending} loadingLabel="Submitting…">
+            Submit Request
           </Button>
         </div>
       }

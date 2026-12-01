@@ -118,7 +118,8 @@ describe("command center filters", () => {
     expect(filters.unassigned).toBe(true);
     expect(filters.datePreset).toBe("LAST_7_DAYS");
     expect(isCommandCenterFilterEmpty(filters)).toBe(false);
-    expect(commandCenterFilterCount(filters)).toBe(6);
+    // Default 7-day window does not count toward the chip total.
+    expect(commandCenterFilterCount(filters)).toBe(5);
   });
 
   it("keeps an empty filter off the dashboard URL", () => {
@@ -127,11 +128,11 @@ describe("command center filters", () => {
     );
   });
 
-  it("defaults an empty filter to the last 30 days and does not count that window", () => {
+  it("defaults an empty filter to the last 7 days and does not count that window", () => {
     const filters = parseCommandCenterFilters({});
-    expect(filters.datePreset).toBe("LAST_30_DAYS");
+    expect(filters.datePreset).toBe("LAST_7_DAYS");
     expect(filters.datePreset).toBe(COMMAND_CENTER_DEFAULT_DATE_PRESET);
-    expect(EMPTY_COMMAND_CENTER_FILTERS.datePreset).toBe("LAST_30_DAYS");
+    expect(EMPTY_COMMAND_CENTER_FILTERS.datePreset).toBe("LAST_7_DAYS");
     expect(isCommandCenterFilterEmpty(filters)).toBe(true);
     expect(commandCenterFilterCount(filters)).toBe(0);
     expect(commandCenterFilterChips(filters, emptyOptions()).some((chip) => chip.param === "datePreset")).toBe(
@@ -153,9 +154,9 @@ describe("command center filters", () => {
   });
 
   it("treats date-only windows as non-advanced so stock KPIs stay institution-wide", () => {
-    const seven = parseCommandCenterFilters({ datePreset: "LAST_7_DAYS" });
-    expect(isCommandCenterFilterEmpty(seven)).toBe(false);
-    expect(hasAdvancedCommandCenterFilters(seven)).toBe(false);
+    const thirty = parseCommandCenterFilters({ datePreset: "LAST_30_DAYS" });
+    expect(isCommandCenterFilterEmpty(thirty)).toBe(false);
+    expect(hasAdvancedCommandCenterFilters(thirty)).toBe(false);
     const withProgramme = parseCommandCenterFilters({
       datePreset: "LAST_7_DAYS",
       programmeId: PROGRAMME_A,
@@ -163,10 +164,10 @@ describe("command center filters", () => {
     expect(hasAdvancedCommandCenterFilters(withProgramme)).toBe(true);
   });
 
-  it("restores the 30-day default when the date chip is cleared", () => {
+  it("restores the 7-day default when the date chip is cleared", () => {
     const allTime = parseCommandCenterFilters({ datePreset: "ALL" });
     const cleared = withoutCommandCenterFilterValue(allTime, "datePreset", "ALL");
-    expect(cleared.datePreset).toBe("LAST_30_DAYS");
+    expect(cleared.datePreset).toBe("LAST_7_DAYS");
     expect(isCommandCenterFilterEmpty(cleared)).toBe(true);
     expect(commandCenterFiltersHref("/admissions/dashboard", EMPTY_COMMAND_CENTER_FILTERS)).toBe(
       "/admissions/dashboard",
@@ -430,15 +431,29 @@ describe("command center access boundaries", () => {
       "async function selectCommandCenterPopulation",
       "export type CommandCenterDrillDown",
     );
-    for (const source of [selector, leads, applications, confirmations]) {
+    for (const source of [selector, applications, confirmations]) {
       expect(source).toContain("institution_id");
       expect(source).toContain("createAuthenticatedServerClient");
       expect(source).not.toContain("createServiceRoleClient");
     }
+    // Lead Desk may use service-role indexed heads for queue speed, but only after
+    // requireAdmissionsUser + explicit institution and counsellor scope filters.
+    expect(leads).toContain("institution_id");
+    expect(leads).toContain('.eq("institution_id", institutionId)');
+    expect(leads).toContain("assertNotVendorCrmReader");
+    expect(leads).toContain("requireAdmissionsUser");
+    expect(leads).toContain("createAuthenticatedServerClient");
+    expect(leads).toContain("createServiceRoleClient");
+    expect(leads).toContain("isCounsellorLeadScoped");
     expect(selector).toContain("ctx.session.user.institution_id");
     expect(selector).toContain("convertedApplicationIds");
     expect(selector).toContain("applicationIds: convertedApplicationIds");
-    expect(leads).toContain("drillDown.leadIds.length === 0");
+    // Strict drill-down null-safety: empty/invalid match sets never expand to unrestricted leads.
+    expect(leads).toContain("drillDownLeadIds.length === 0");
+    // Queue counts gate service-role heads behind auth + explicit institution scope.
+    const leadsSource = read("src/server/services/admissions/leads.ts");
+    expect(leadsSource).toContain("isServiceRoleConfigured");
+    expect(leadsSource).toContain("leadIds: drillDownLeadIds");
     expect(applications).toContain("drillDown.applicationIds.length === 0");
     expect(confirmations).toContain("applicationIds.length === 0");
     expect(population).toContain('eq("status", "COMPLETED")');

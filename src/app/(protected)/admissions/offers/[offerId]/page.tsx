@@ -14,6 +14,8 @@ import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSION_OFFER_STATUS_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getOffer } from "@/server/services/admissions/offers";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +23,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export default async function AdmissionsOfferDetailPage({

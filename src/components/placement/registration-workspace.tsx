@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useTransition } from "react";
@@ -242,7 +243,7 @@ export function RegistrationWorkspace({
                     )}
                   </td>
                   <td className={PLACEMENT_TD_LAST}>
-                    {row.responded_at ? new Date(row.responded_at).toLocaleString() : "—"}
+                    {row.responded_at ? formatDisplayDateTime(row.responded_at) : "—"}
                   </td>
                 </>
               )}

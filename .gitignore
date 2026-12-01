@@ -10,6 +10,8 @@ out
 # env / secrets
 .env
 .env.local
+.env.qa.local
+.env.storage-qa.local
 .env.development.local
 .env.test.local
 .env.production.local

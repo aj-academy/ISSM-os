@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useActionState } from "react";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
@@ -39,12 +40,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export function AutomationOperationsWorkspace({
@@ -184,8 +180,8 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
         {canRetry ? (
           <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="jobId" value={job.id} />
-            <Button type="submit" size="sm" variant="outline" disabled={pending}>
-              {pending ? "…" : "Retry"}
+            <Button type="submit" size="sm" variant="outline" disabled={pending} loading={pending} loadingLabel="…">
+              Retry
             </Button>
             {result && !result.ok ? (
               <p className="mt-1 text-xs text-[var(--issm-danger)]">{result.message}</p>

@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
@@ -42,10 +43,7 @@ function newOperationKey() {
 function formatWhen(value: string | null | undefined) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(value));
+    return formatDisplayDateTime(value);
   } catch {
     return value;
   }
@@ -606,8 +604,8 @@ export function WhatsAppInboxWorkspace({
                           className="rounded-md border border-[var(--issm-border)] bg-white px-3 py-2"
                         />
                       </label>
-                      <Button type="submit" disabled={!windowOpen || sendBusy}>
-                        {sessionPending ? "Queueing…" : "Queue reply"}
+                      <Button type="submit" disabled={!windowOpen || sendBusy} loading={sessionPending} loadingLabel="Queueing…">
+                        Queue reply
                       </Button>
                       {sessionResult ? (
                         <p
@@ -675,8 +673,8 @@ export function WhatsAppInboxWorkspace({
                       <Button
                         type="submit"
                         disabled={sendBusy || !thread.conversation.lead_id || templates.length === 0}
-                      >
-                        {templatePending ? "Queueing…" : "Queue template"}
+                       loading={templatePending} loadingLabel="Queueing…">
+                        Queue template
                       </Button>
                       {templateResult ? (
                         <p
@@ -735,8 +733,8 @@ export function WhatsAppInboxWorkspace({
                           />
                         </label>
                       </div>
-                      <Button type="submit" disabled={!windowOpen || sendBusy}>
-                        {mediaPending ? "Queueing…" : "Queue media"}
+                      <Button type="submit" disabled={!windowOpen || sendBusy} loading={mediaPending} loadingLabel="Queueing…">
+                        Queue media
                       </Button>
                       {mediaResult ? (
                         <p

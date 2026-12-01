@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { logoutAction, signOutAllDevicesAction } from "@/server/auth/actions";
+import { revokeDevicePushBeforeSignOut } from "@/lib/notifications/client-device";
 import { clearPwaStateAfterSignOut } from "@/components/pwa/clear-pwa-state";
 import { broadcastActiveAuthUser } from "@/lib/auth/active-identity-sync";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export function SignOutButton({
 
   function signOut() {
     startTransition(async () => {
+      await revokeDevicePushBeforeSignOut();
       // Local scope only — does not revoke other devices.
       await logoutAction({ scope: "local" });
       broadcastActiveAuthUser(null);
@@ -58,6 +60,7 @@ export function SignOutButton({
     });
     if (!ok) return;
     startTransition(async () => {
+      await revokeDevicePushBeforeSignOut();
       await signOutAllDevicesAction();
       finishHere();
     });

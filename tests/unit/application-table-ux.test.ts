@@ -18,6 +18,10 @@ const ADMISSIONS_CONVERTED = [
   "src/components/admissions/counselling-workspace.tsx",
   "src/components/admissions/fee-discussion-workspace.tsx",
   "src/components/admissions/selected-students-workspace.tsx",
+  "src/components/admissions/interviews-workspace.tsx",
+  "src/components/admissions/offers-workspace.tsx",
+  "src/components/admissions/confirmed-admissions-workspace.tsx",
+  "src/components/admissions/application-forms-workspace.tsx",
 ] as const;
 
 const ACADEMICS_CONVERTED = [
@@ -65,6 +69,56 @@ describe("application table UX standard", () => {
   it("converted admissions desks use DataTablePagination with arrow labels", () => {
     for (const file of ADMISSIONS_CONVERTED) {
       const src = read(file);
+      if (file.endsWith("leads-workspace.tsx")) {
+        expect(src, file).toContain("LeadDeskDataTable");
+        expect(src, file).toContain("pageLocalSort");
+        const desk = read("src/components/admissions/lead-desk-data-table.tsx");
+        expect(desk, file).toContain("IssmDataTable");
+        expect(desk, file).not.toMatch(/>\s*Previous\s*</);
+        expect(desk, file).not.toMatch(/>\s*Next\s*</);
+        continue;
+      }
+      if (file.endsWith("duplicate-inbox-workspace.tsx")) {
+        // Duplicate Inbox uses shared IssmDataTable chrome (same as Lead Desk).
+        expect(src, file).toContain("IssmDataTable");
+        expect(src, file).toContain('mode="server"');
+        expect(src, file).toContain("LeadDeskDateRangeBar");
+        expect(src, file).toContain("duplicate-inbox-queue-badges");
+        continue;
+      }
+      if (file.endsWith("applications-workspace.tsx")) {
+        // Applications list uses shared IssmDataTable chrome (same as Lead Desk).
+        expect(src, file).toContain("IssmDataTable");
+        expect(src, file).toContain('mode="server"');
+        expect(src, file).toContain("AdmissionsDatePicker");
+        continue;
+      }
+      if (
+        file.endsWith("counselling-workspace.tsx") ||
+        file.endsWith("fee-discussion-workspace.tsx") ||
+        file.endsWith("selected-students-workspace.tsx")
+      ) {
+        expect(src, file).toContain("IssmDataTable");
+        expect(src, file).toContain('mode="server"');
+        expect(src, file).toContain("AdmissionsDatePicker");
+        continue;
+      }
+      if (file.endsWith("interviews-workspace.tsx")) {
+        expect(src, file).toContain("IssmDataTable");
+        expect(src, file).toContain('mode="server"');
+        expect(src, file).toContain("AdmissionsProcessDeskChrome");
+        continue;
+      }
+      if (
+        file.endsWith("offers-workspace.tsx") ||
+        file.endsWith("confirmed-admissions-workspace.tsx") ||
+        file.endsWith("application-forms-workspace.tsx")
+      ) {
+        expect(src, file).toContain("IssmDataTable");
+        expect(src, file).toContain('mode="client"');
+        expect(src, file).toContain("AdmissionsProcessDeskChrome");
+        continue;
+      }
       expect(src, file).toContain("DataTablePagination");
       expect(src, file).not.toMatch(/>\s*Previous\s*</);
       expect(src, file).not.toMatch(/>\s*Next\s*</);

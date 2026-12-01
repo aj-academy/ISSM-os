@@ -128,12 +128,16 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
       "OpsDashboardSkeleton",
     );
     expect(read("src/app/(protected)/placements/reports/loading.tsx")).toContain("OpsReportSkeleton");
-    expect(
-      read("src/app/(protected)/admissions/dashboard/loading.tsx"),
-    ).toContain("aria-busy");
+    const dashboardLoading = read("src/app/(protected)/admissions/dashboard/loading.tsx");
+    expect(dashboardLoading).toContain("AdmissionsLoadingState");
+    expect(read("src/components/ux/issm-loader.tsx")).toContain('aria-busy="true"');
+    expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
+      'aria-busy="true"',
+    );
     expect(
       read("src/app/(protected)/super-admin/loading.tsx"),
     ).toContain("aria-busy");
-    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain('aria-busy="true"');
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain("IssmLoader");
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).not.toContain("issm-adm-skeleton");
   });
 });

@@ -422,8 +422,8 @@ export function TimetableCreateForm({
       {result ? (
         <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
       ) : null}
-      <Button type="submit" disabled={pending || !assignmentId}>
-        {pending ? "Saving..." : "Save Class"}
+      <Button type="submit" disabled={pending || !assignmentId} loading={pending} loadingLabel="Saving...">
+        Save Class
       </Button>
     </form>
   );
@@ -598,8 +598,8 @@ export function TimetableEditForm({
       {result ? (
         <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>{result.message}</p>
       ) : null}
-      <Button type="submit" disabled={pending || !assignmentId}>
-        {pending ? "Saving..." : "Save changes"}
+      <Button type="submit" disabled={pending || !assignmentId} loading={pending} loadingLabel="Saving...">
+        Save changes
       </Button>
     </form>
   );

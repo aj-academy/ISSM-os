@@ -22,6 +22,10 @@ import {
   StudentAcademicActionModal,
   StudentProfileActionModal,
 } from "@/components/academic/people-action-modals";
+import {
+  StudentEditDialog,
+  type StudentEditorTab,
+} from "@/components/academic/student-edit-workspace";
 import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
@@ -72,6 +76,7 @@ export function PeopleWorkspace({
   const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
+  const [editInitialTab, setEditInitialTab] = useState<StudentEditorTab>("basic");
   const selectionScope = `${kind}|${page}|${search}|${status}`;
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
     scope: selectionScope,
@@ -167,6 +172,7 @@ export function PeopleWorkspace({
   function closeForm() {
     setMode("list");
     setEditing(null);
+    setEditInitialTab("basic");
   }
 
   return (
@@ -341,9 +347,23 @@ export function PeopleWorkspace({
                             data-record-id={id}
                             onClick={() => {
                               setEditing(row);
+                              setEditInitialTab("basic");
                               setMode("edit");
                             }}
                           />
+                          {kind === "students" ? (
+                            <AcademicIconAction
+                              label={`Documents for ${String(row.full_name)}`}
+                              icon="documents"
+                              data-action="DOCUMENTS"
+                              data-record-id={id}
+                              onClick={() => {
+                                setEditing(row);
+                                setEditInitialTab("documents");
+                                setMode("edit");
+                              }}
+                            />
+                          ) : null}
                           {String(row.status) === "ACTIVE" ? (
                             <AcademicIconAction
                               label={`Delete ${String(row.full_name)}`}
@@ -376,7 +396,16 @@ export function PeopleWorkspace({
         />
       </div>
 
-      {mode !== "list" ? (
+      {mode !== "list" && kind === "students" && mode === "edit" && editing?.id ? (
+        <StudentEditDialog
+          key={`student-edit-${String(editing.id)}-${editInitialTab}`}
+          studentId={String(editing.id)}
+          initialName={String(editing.full_name ?? "")}
+          initialTab={editInitialTab}
+          onClose={closeForm}
+          onSaved={() => router.refresh()}
+        />
+      ) : mode !== "list" ? (
         <PeopleFormDialog
           key={`${mode}-${editing?.id ?? "new"}`}
           kind={kind}
@@ -463,13 +492,27 @@ export function PeopleWorkspace({
       ) : null}
 
       {viewId && kind === "students" ? (
-        <StudentProfileActionModal studentId={viewId} onClose={() => setViewId(null)} />
+        <StudentProfileActionModal
+          studentId={viewId}
+          onClose={() => setViewId(null)}
+          onOpenAcademicRecord={(id) => {
+            setViewId(null);
+            setAcademicId(id);
+          }}
+        />
       ) : null}
       {viewId && kind === "faculty" ? (
         <FacultyProfileActionModal facultyId={viewId} onClose={() => setViewId(null)} />
       ) : null}
       {academicId ? (
-        <StudentAcademicActionModal studentId={academicId} onClose={() => setAcademicId(null)} />
+        <StudentAcademicActionModal
+          studentId={academicId}
+          onClose={() => setAcademicId(null)}
+          onOpenProfile={(id) => {
+            setAcademicId(null);
+            setViewId(id);
+          }}
+        />
       ) : null}
     </div>
   );
@@ -611,8 +654,8 @@ function DeleteConfirmButton({
         size="compact"
         disabled={pending}
         className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
-      >
-        {pending ? "Working..." : "Delete"}
+       loading={pending} loadingLabel="Working...">
+        Delete
       </Button>
       {result && !result.ok ? <p className="mt-2 text-xs text-destructive">{result.message}</p> : null}
     </form>

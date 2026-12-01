@@ -1,5 +1,6 @@
 import "server-only";
 
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -978,10 +979,12 @@ export async function queueAssessmentSubmittedEmail(input: {
   const email = applicant?.email?.trim();
   if (!email) return "SKIPPED";
 
-  const submitted = new Date(input.submittedAt);
-  const assessmentAt = Number.isNaN(submitted.getTime())
-    ? input.submittedAt
-    : submitted.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+  const formattedSubmitted = formatDisplayDateTime(input.submittedAt, {
+    timeZone: "UTC",
+    fallbackTimeZone: "UTC",
+    fallback: "",
+  });
+  const assessmentAt = formattedSubmitted ? `${formattedSubmitted} UTC` : input.submittedAt;
 
   const { error } = await service.from("admission_communication_jobs").insert({
     institution_id: input.institutionId,

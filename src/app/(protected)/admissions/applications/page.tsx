@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AdmissionsLoadingState } from "@/components/admissions/ui";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -40,51 +41,7 @@ function first(value: string | string[] | undefined) {
 }
 
 function ApplicationsWorkspaceSkeleton() {
-  return (
-    <div
-      className="max-w-full min-w-0 space-y-3 overflow-x-hidden"
-      aria-busy="true"
-      aria-label="Loading Applications"
-    >
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="h-6 w-36 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="mt-1 h-3.5 w-48 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        </div>
-        <div className="h-4 w-20 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-      </div>
-
-      <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
-        <div className="h-9 w-full animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        </div>
-      </div>
-
-      <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]">
-        <div className="flex items-center justify-between pb-3">
-          <div className="h-5 w-28 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="h-4 w-20 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        </div>
-        <div className="space-y-2.5 pt-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between rounded-md border border-[var(--issm-line)]/50 p-3"
-            >
-              <div className="space-y-1.5">
-                <div className="h-4 w-40 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-                <div className="h-3 w-56 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-              </div>
-              <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--issm-surface-muted)]" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  return <AdmissionsLoadingState label="Loading Applications…" />;
 }
 
 async function ApplicationsWorkspaceLoader({

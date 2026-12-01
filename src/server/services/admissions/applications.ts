@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import {
   APPLICATION_SEARCH_APPLICANT_BATCH,
   APPLICATION_SEARCH_ID_CHUNK,
@@ -161,24 +162,26 @@ async function preferOperationalCampusForWrite(input: unknown): Promise<string |
 }
 
 /** Optional campus label for Admissions UI (institution-wide reads do not require a selection). */
-export async function getOperationalCampus(): Promise<{
-  id: string;
-  code: string;
-  name: string;
-} | null> {
-  const campusId = await preferActorCampusId();
-  if (!campusId) return null;
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("campuses")
-    .select("id, code, name")
-    .eq("id", campusId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const code = String(data.code ?? "");
-  const name = String(data.name ?? "").trim() || code || "Campus";
-  return { id: String(data.id), code, name };
-}
+export const getOperationalCampus = cache(
+  async (): Promise<{
+    id: string;
+    code: string;
+    name: string;
+  } | null> => {
+    const campusId = await preferActorCampusId();
+    if (!campusId) return null;
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("campuses")
+      .select("id, code, name")
+      .eq("id", campusId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const code = String(data.code ?? "");
+    const name = String(data.name ?? "").trim() || code || "Campus";
+    return { id: String(data.id), code, name };
+  },
+);
 
 async function audit(
   session: AdmissionsAccessContext["session"],
@@ -1153,6 +1156,10 @@ export async function submitApplication(input: unknown, clientInstitutionId: str
       module: "ADMISSIONS",
     },
   );
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, submitted.id),
+  );
   return submitted;
 }
 
@@ -1228,7 +1235,7 @@ export async function getApplicationStatusCounts() {
   };
 }
 
-export async function listOpenOfferingsForApplications() {
+export const listOpenOfferingsForApplications = cache(async () => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
@@ -1291,4 +1298,4 @@ export async function listOpenOfferingsForApplications() {
       label: `${programme?.code ?? "?"} — ${programme?.name ?? "Programme"} · ${intake?.name ?? "Intake"} · ${cycle?.name ?? "Cycle"}`,
     };
   });
-}
+});

@@ -810,6 +810,43 @@ export type AdmissionDeletedLead = {
   deleted_by_name: string | null;
   deleted_at: string;
   deletion_reason?: string | null;
+  deleted_by_role?: string | null;
+  bulk_operation_id?: string | null;
+  created_by_user_id?: string | null;
+  created_by_name?: string | null;
+  vendor_label?: string | null;
+  scope_id?: string | null;
+  latest_deletion_event_id?: string | null;
+};
+
+/** Immutable row from admission_lead_deletion_events (monitoring / audit trail). */
+export type AdmissionLeadDeletionEvent = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  lead_number: string;
+  display_name: string;
+  mobile: string | null;
+  email: string | null;
+  source: string | null;
+  vendor_label: string | null;
+  status_before: string;
+  assigned_to_user_id: string | null;
+  assigned_to_name: string | null;
+  created_by_user_id: string | null;
+  created_by_name: string | null;
+  scope_id: string | null;
+  deleted_by: string;
+  deleted_by_name: string | null;
+  deleted_by_role: string | null;
+  deleted_at: string;
+  deletion_reason: string | null;
+  bulk_operation_id: string | null;
+  recovery_status: "DELETED" | "RESTORED";
+  restored_at: string | null;
+  restored_by: string | null;
+  restored_by_name: string | null;
+  created_at: string;
 };
 
 export type CreateAdmissionLeadResult = {
@@ -828,6 +865,22 @@ export type AdmissionLeadListItem = AdmissionLead & {
   assigned_to_email: string | null;
   /** Status of linked application when converted_application_id is set (Lead Desk). */
   linked_application_status?: "DRAFT" | "SUBMITTED" | "CANCELLED" | null;
+  /** Staff full name from created_by FK (manual create / backfilled import uploader). */
+  created_by_name?: string | null;
+  /** Import batch uploader name when created_by is null but batch evidence exists. */
+  uploaded_by_name?: string | null;
+  /** Primary catalogue source display name when primary_source_id is set. */
+  primary_source_name?: string | null;
+  primary_source_category?: string | null;
+  /** Primary attribution import batch when available (list enrichment / export). */
+  import_batch_id?: string | null;
+  /** Display: Added / Uploaded By (staff name or integration/vendor label). */
+  added_by_label?: string | null;
+  /** Compact Source / Vendor tag for list + export. */
+  source_vendor_label?: string | null;
+  /** Derived creation channel label (Manual Entry, Excel Import, Collegedunia, …). */
+  creation_method_label?: string | null;
+  creation_method_code?: string | null;
 };
 
 export type AdmissionLeadFollowup = {

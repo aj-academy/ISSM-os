@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { AcademicSchedulingShell } from "@/components/academic-scheduling/academic-scheduling-shell";
 import { ClassContextStep } from "@/components/academic-scheduling/class-context-step";
 import { ReviewStep } from "@/components/academic-scheduling/review-step";
@@ -119,7 +120,7 @@ export function AcademicSchedulingPageView({
 
       {configured && step === "timetable" ? (
         <div className="space-y-3">
-          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading timetable…</p>}>
+          <Suspense fallback={<IssmLoader variant="section" label="Loading Timetable…" />}>
             <TimetableManagerWorkspace
               key={`${context.programmeId}:${context.academicYearId}:${context.sectionId}:${weekStart}`}
               basePath={basePath}

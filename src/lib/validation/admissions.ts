@@ -12,6 +12,15 @@ import {
   parseLeadStatusFilter,
   parseUuidFilterList,
 } from "@/lib/admissions/lead-filter-multi";
+import {
+  LEAD_DESK_DEFAULT_PAGE_SIZE,
+  LEAD_DESK_PAGE_SIZES,
+  parseLeadDeskSortParam,
+} from "@/lib/admissions/lead-desk-table";
+import {
+  ADMISSION_LEAD_DELETE_MAX_SELECTION,
+  admissionLeadDeleteSelectionLimitMessage,
+} from "@/lib/admissions/lead-deletion-limits";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
@@ -827,6 +836,7 @@ export const admissionsLeadsListQuerySchema = z
     page: z.unknown().optional(),
     pageSize: z.unknown().optional(),
     search: z.unknown().optional(),
+    sort: z.unknown().optional(),
     status: z.unknown().optional(),
     source: z.unknown().optional(),
     closingSource: z.unknown().optional(),
@@ -846,10 +856,30 @@ export const admissionsLeadsListQuerySchema = z
     followUpPreset: z.unknown().optional(),
     followUpFrom: z.unknown().optional(),
     followUpTo: z.unknown().optional(),
+    createdByUserId: z.unknown().optional(),
+    vendor: z.unknown().optional(),
+    vendorSourceId: z.unknown().optional(),
+    creationMethod: z.unknown().optional(),
+    importPreset: z.unknown().optional(),
+    importFrom: z.unknown().optional(),
+    importTo: z.unknown().optional(),
+    /** Keyset cursor (created_at ISO) for Next-page seeks — avoids deep OFFSET. */
+    afterCreatedAt: z.unknown().optional(),
+    /** Keyset cursor id — tie-breaker with afterCreatedAt. */
+    afterId: z.unknown().optional(),
+    /** Prefetch-only: skip MANUAL_IMPORT attribution round-trips. */
+    skipAttribution: z.unknown().optional(),
+    /** Page-size / Next flips: skip exact COUNT when client already has an authoritative total. */
+    skipCount: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
-    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    // Lead Desk DataTable: 10/20/50/100/200, default 50 (not the app-wide 25).
+    const pageSizeRaw = toPositiveInt(input.pageSize, LEAD_DESK_DEFAULT_PAGE_SIZE);
+    const pageSize = (LEAD_DESK_PAGE_SIZES as readonly number[]).includes(pageSizeRaw)
+      ? pageSizeRaw
+      : LEAD_DESK_DEFAULT_PAGE_SIZE;
+    const sort = parseLeadDeskSortParam(input.sort);
     const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
     const statusFilter = parseLeadStatusFilter(input.status);
     const status =
@@ -929,6 +959,7 @@ export const admissionsLeadsListQuerySchema = z
       page,
       pageSize,
       search: rawSearch.slice(0, MAX_SEARCH),
+      sort,
       status: status as AdmissionLeadStatus | "ALL" | string,
       statusValues: statusFilter.statusValues,
       source: source as AdmissionLeadSource | "ALL" | string,
@@ -952,6 +983,64 @@ export const admissionsLeadsListQuerySchema = z
       followUpPreset: parseDatePreset(input.followUpPreset),
       followUpFrom: parseIsoDateInput(input.followUpFrom),
       followUpTo: parseIsoDateInput(input.followUpTo),
+      createdByUserId: (() => {
+        const createdByFilter = parseUuidFilterList(input.createdByUserId);
+        return createdByFilter.values.length <= 1
+          ? createdByFilter.value
+          : encodeFilterCsv(createdByFilter.values);
+      })(),
+      createdByUserIds: parseUuidFilterList(input.createdByUserId).values,
+      vendor: (() => {
+        const vendorFilter = parseLeadSourceFilter(input.vendor);
+        return vendorFilter.sourceValues.length <= 1
+          ? vendorFilter.source
+          : encodeFilterCsv(vendorFilter.sourceValues);
+      })(),
+      vendorValues: parseLeadSourceFilter(input.vendor).sourceValues,
+      vendorSourceIds: parseUuidFilterList(input.vendorSourceId).values,
+      creationMethod: (() => {
+        const raw = typeof input.creationMethod === "string" ? input.creationMethod.trim() : "";
+        if (!raw || raw === "ALL") return "ALL";
+        const values = raw
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean);
+        return values.length <= 1 ? (values[0] ?? "ALL") : encodeFilterCsv(values);
+      })(),
+      creationMethodValues: (() => {
+        const raw = typeof input.creationMethod === "string" ? input.creationMethod.trim() : "";
+        if (!raw || raw === "ALL") return [] as string[];
+        return raw
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean);
+      })(),
+      importPreset: parseDatePreset(input.importPreset),
+      importFrom: parseIsoDateInput(input.importFrom),
+      importTo: parseIsoDateInput(input.importTo),
+      afterCreatedAt: (() => {
+        const raw =
+          typeof input.afterCreatedAt === "string" ? input.afterCreatedAt.trim() : "";
+        if (!raw) return null;
+        const ms = Date.parse(raw);
+        return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+      })(),
+      afterId: (() => {
+        const raw = typeof input.afterId === "string" ? input.afterId.trim() : "";
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          raw,
+        )
+          ? raw
+          : null;
+      })(),
+      skipAttribution:
+        input.skipAttribution === true ||
+        input.skipAttribution === "true" ||
+        input.skipAttribution === "1",
+      skipCount:
+        input.skipCount === true ||
+        input.skipCount === "true" ||
+        input.skipCount === "1",
     };
   });
 
@@ -1038,24 +1127,54 @@ export const ADMISSION_LEAD_ARCHIVE_REASONS = [
 export type AdmissionLeadArchiveReason = (typeof ADMISSION_LEAD_ARCHIVE_REASONS)[number];
 
 export const ADMISSION_LEAD_ARCHIVE_REASON_LABELS: Record<AdmissionLeadArchiveReason, string> = {
-  DUPLICATE: "Duplicate",
-  CREATED_BY_MISTAKE: "Created by mistake",
-  INVALID_RECORD: "Invalid record",
+  DUPLICATE: "Duplicate lead",
+  CREATED_BY_MISTAKE: "Incorrect entry",
+  INVALID_RECORD: "Invalid contact details",
   NO_LONGER_REQUIRED: "No longer required",
-  TEST_DATA: "Test data",
+  TEST_DATA: "Test entry",
   OTHER: "Other",
 };
 
+const admissionLeadBulkDeleteIdListSchema = z
+  .union([z.array(z.string().uuid()), z.string()])
+  .transform((value) => {
+    const list = Array.isArray(value)
+      ? value
+      : String(value)
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+    // Deduplicate while preserving first-seen order.
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const id of list) {
+      if (!z.string().uuid().safeParse(id).success) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      unique.push(id);
+    }
+    return unique;
+  })
+  .refine((value) => value.length > 0, "Select at least one lead.")
+  .refine(
+    (value) => value.length <= ADMISSION_LEAD_DELETE_MAX_SELECTION,
+    admissionLeadDeleteSelectionLimitMessage(),
+  );
+
 export const admissionLeadBulkDeleteSchema = z
   .object({
-    leadIds: admissionLeadIdListSchema,
-    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS).optional(),
+    leadIds: admissionLeadBulkDeleteIdListSchema,
+    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS),
     reasonNotes: z
       .string()
       .trim()
       .max(500, "Keep the archive note under 500 characters.")
       .optional()
       .or(z.literal("")),
+    /** Stable id across client-side chunked bulk deletes. */
+    bulkOperationId: z.string().uuid().optional(),
+    /** When false, skip notify fan-out (intermediate chunks). Default true. */
+    finalizeNotify: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

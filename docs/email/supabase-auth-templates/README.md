@@ -48,11 +48,46 @@ Never remove `{{ .ConfirmationURL }}` from invite/recovery templates.
 
 ## Files
 
-- `invite.html` — Invite user
+- `invite.html` — Invite user (environment-agnostic logo placeholder)
 - `recovery.html` — Reset password
 - `magic_link.html` — Magic link (if enabled)
 - `confirm_signup.html` — Confirm signup (if used)
+- `production/invite.html` — Production-ready invite (logo host `https://one.issm.in`)
+- `production/recovery.html` — Production-ready recovery
 
-Logo URL placeholder in files:
+Logo URL placeholder in shared files:
 
 `https://REPLACE_WITH_PUBLIC_APP_ORIGIN/email/issm-logo.png`
+
+## Subjects (Supabase Auth → Email Templates)
+
+Shared GoTrue invite templates cannot safely distinguish student vs staff accounts.
+Use one branded activation subject for Auth invites:
+
+- Invite: `Activate Your ISSM Account`
+- Recovery: keep the existing reset-password subject
+
+Do **not** copy QA localhost:3099 templates into Production.
+
+- **Production invite** (`production/invite.html`): keep `{{ .ConfirmationURL }}` unless a
+  verified invite defect requires TokenHash.
+- **Production recovery** (`production/recovery.html`): use TokenHash →
+  `{{ .SiteURL }}/auth/recover?token_hash={{ .TokenHash }}&type=recovery&redirect_to={{ .RedirectTo }}`
+  then user confirms via POST `/auth/recover/confirm` (`verifyOtp` type=recovery). This is
+  cross-browser safe (no PKCE verifier) and resists email-scanner GET prefetch.
+  Apply only after `/auth/recover` is deployed.
+
+## QA localhost recovery (`qa/recovery.html`)
+
+On QA project `wfjfqrhrvfxhtehipnwv`, Auth `site_url` may point at a Vercel preview.
+`{{ .ConfirmationURL }}` then verifies on that host and can redirect to
+`http://localhost:3099/auth/callback?...` with an **implicit** `#access_token=…`
+fragment. The server `/auth/callback` route cannot read URL fragments and only
+accepts `?code=` (PKCE) or `?token_hash=&type=recovery`, so recovery fail-closes to
+`/forgot-password?error=recovery_link_invalid`.
+
+For local QA only, apply `qa/recovery.html`, which builds:
+
+`http://localhost:3099/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=%2Freset-password%3Fmodule%3DACADEMICS`
+
+Never apply `qa/recovery.html` to Production.

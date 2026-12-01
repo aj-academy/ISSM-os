@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useMemo, useState } from "react";
@@ -111,13 +112,7 @@ function formatDateTime(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function isSameLocalDay(iso: string, now = new Date()) {
@@ -276,8 +271,8 @@ function AddPortalConnectionForm({
           className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm text-[var(--issm-ink)]"
         />
       </label>
-      <Button type="submit" size="sm" disabled={pending}>
-        {pending ? "Adding…" : "Add connection"}
+      <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Adding…">
+        Add connection
       </Button>
       {result ? (
         <span className={`text-xs ${result.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -342,8 +337,8 @@ function ShikshaTestLeadForm({
             className="rounded border border-[var(--issm-border)] px-2 py-1 font-mono text-xs text-[var(--issm-ink)]"
           />
         </label>
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? "Processing…" : "Process Test Lead"}
+        <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Processing…">
+          Process Test Lead
         </Button>
         {result ? (
           <p className={`m-0 text-xs ${result.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}>
@@ -463,8 +458,8 @@ function ProgrammeMappingEditor({
                     />
                   </label>
                 )}
-                <Button type="submit" size="sm" disabled={pending}>
-                  {pending ? "Saving…" : "Save mapping"}
+                <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Saving…">
+                  Save mapping
                 </Button>
               </form>
             ) : null}
@@ -678,8 +673,8 @@ function AcknowledgementsPanel({
                 className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm text-[var(--issm-ink)]"
               />
             </label>
-            <Button type="submit" size="sm" disabled={pending}>
-              {pending ? "Retrying…" : "Retry acknowledgement"}
+            <Button type="submit" size="sm" disabled={pending} loading={pending} loadingLabel="Retrying…">
+              Retry acknowledgement
             </Button>
             {result ? (
               <span
@@ -790,8 +785,8 @@ export function AdmissionsIntegrationDetailWorkspace({
       ) : null}
       {isShiksha && portalKey ? (
         <AdmissionsSectionCard
-          title="Local test record"
-          description="Creates a record inside ISSM so a test lead can be processed. This does not connect to Shiksha."
+          title="Create connection"
+          description="Creates a disabled Shiksha connection so you can generate a dedicated API key and map courses. Does not go live until you enable it."
         >
           <AddPortalConnectionForm provider={portalKey} canConfigure={canConfigure} />
         </AdmissionsSectionCard>
@@ -811,6 +806,20 @@ export function AdmissionsIntegrationDetailWorkspace({
           statusLabel={summary.label}
           latest={recentEvents[0] ?? null}
         />
+      ) : null}
+      {isShiksha ? (
+        <AdmissionsSectionCard
+          title="Partner endpoint (proposed)"
+          description="Contract is PROPOSED until Shiksha confirms. Keep disabled in Production."
+        >
+          <p className="m-0 font-mono text-xs text-[var(--issm-ink)]">
+            POST /api/public/admissions/partners/shiksha/{institutionId}
+          </p>
+          <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
+            Auth: X-ISSM-Lead-Key or Authorization Bearer (dedicated Shiksha key). Source is forced
+            to SHIKSHA. See docs/admissions-shiksha-lead-api.md.
+          </p>
+        </AdmissionsSectionCard>
       ) : null}
       {isCollegedunia ? (
         <AdmissionsSectionCard
@@ -895,7 +904,18 @@ export function AdmissionsIntegrationDetailWorkspace({
         </AdmissionsSectionCard>
       ) : null}
       {isShiksha ? (
-        <ShikshaTestLeadForm integrations={providerIntegrations} canConfigure={canConfigure} />
+        <>
+          <AdmissionsSectionCard
+            title="Connection test"
+            description="Confirms the API key is saved. Does not call Shiksha and does not create a partner lead."
+          >
+            <p className="m-0 text-sm text-[var(--issm-muted)]">
+              Partner contract remains PROPOSED. Use offline unit tests and QA synthetic posts after
+              the connection is enabled in QA only.
+            </p>
+          </AdmissionsSectionCard>
+          <ShikshaTestLeadForm integrations={providerIntegrations} canConfigure={canConfigure} />
+        </>
       ) : null}
       {isCollegedunia ? (
         <AdmissionsSectionCard

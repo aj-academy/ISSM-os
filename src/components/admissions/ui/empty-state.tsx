@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 export function AdmissionsEmptyState({
@@ -54,7 +55,7 @@ export function AdmissionsErrorState({
   className,
 }: {
   title?: string;
-  description: string;
+  description?: string | null;
   /** Custom action cluster (overrides onRetry button when provided alone is fine). */
   action?: ReactNode;
   retryLabel?: string;
@@ -70,9 +71,11 @@ export function AdmissionsErrorState({
       role="alert"
     >
       <p className="m-0 font-semibold">{title}</p>
-      <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-danger)]/90">
-        {description}
-      </p>
+      {description && description !== title ? (
+        <p className="m-0 mt-1 text-[length:var(--issm-adm-micro)] text-[var(--issm-danger)]/90">
+          {description}
+        </p>
+      ) : null}
       {action || onRetry ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {action}
@@ -91,25 +94,30 @@ export function AdmissionsErrorState({
   );
 }
 
-/** Inline / panel loading fallback. Prefer skeletons for route-level loading. */
+/**
+ * Common Admissions loading fallback — shared IssmLoader ring / brand double-arc spinner (no card chrome).
+ * Use across desks, route loading.tsx, Suspense fallbacks, and drawer shells.
+ */
 export function AdmissionsLoadingState({
   label = "Loading…",
   className,
+  fullScreen = false,
 }: {
   label?: string;
   className?: string;
+  /** Center in the visible main pane (page-to-page navigation). */
+  fullScreen?: boolean;
 }) {
   return (
-    <div
+    <IssmLoader
+      variant="section"
+      label={label}
       className={cn(
-        "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-6 text-center",
+        fullScreen
+          ? "min-h-[calc(100dvh-9.5rem)] py-16 sm:min-h-[calc(100dvh-8rem)]"
+          : undefined,
         className,
       )}
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <p className="m-0 text-[length:var(--issm-adm-body)] text-[var(--issm-muted)]">{label}</p>
-    </div>
+    />
   );
 }

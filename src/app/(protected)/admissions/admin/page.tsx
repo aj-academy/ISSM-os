@@ -31,6 +31,11 @@ const ADMIN_LINKS: Array<{
     href: "/admissions/leads",
   },
   {
+    title: "Deleted Leads",
+    description: "Read-only monitor — deletion history, filters, and audit trail.",
+    href: "/admissions/deleted-leads",
+  },
+  {
     title: "Imports",
     description: "Bulk lead intake — upload CSV/XLSX, review, and confirm.",
     href: "/admissions/imports",

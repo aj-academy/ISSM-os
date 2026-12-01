@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useSyncExternalStore } from "react";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
@@ -131,13 +132,21 @@ export function IntegrationProviderGuide({
   if (providerKey === "SHIKSHA") {
     return (
       <AdmissionsSectionCard
-        title="Provider Setup Required"
-        description="Live Shiksha API is blocked pending official specification. Test Lead uses mock fixture."
+        title="Shiksha partner API"
+        description="Proposed contract — configure in QA, keep disabled until partner confirmation."
       >
-        <p className="m-0 text-sm text-[var(--issm-ink)]">
-          ISSM does not have an official Shiksha API or webhook contract. This connector cannot be
-          marked connected. A local test lead can be processed after you create a test record, and
-          that test does not call Shiksha.
+        <StepList
+          steps={[
+            "Create a Shiksha connection record (stays disabled by default).",
+            "Generate a dedicated API key and copy it once. Never reuse Collegedunia or Website keys.",
+            "Map partner course values to ISSM programmes (MBA / PGPM). Unknown courses become programme-neutral leads.",
+            "Share the proposed endpoint only after QA proof. Do not enable in Production without approval.",
+          ]}
+        />
+        <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
+          See <code className="text-xs">docs/admissions-shiksha-lead-api.md</code>. Partner field
+          names may change until Shiksha confirms the contract. Hub Test Lead (mock) remains
+          available for offline QA.
         </p>
       </AdmissionsSectionCard>
     );
@@ -261,7 +270,7 @@ export function WebsiteDeveloperReference({
             </p>
             <p className="m-0 mt-1 text-[var(--issm-ink)]">
               {latest
-                ? `${latestName || "Lead"} · ${new Date(latest.received_at).toLocaleString()}`
+                ? `${latestName || "Lead"} · ${formatDisplayDateTime(latest.received_at)}`
                 : "No lead received yet"}
             </p>
           </div>

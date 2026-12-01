@@ -229,7 +229,11 @@ export async function signOutAllDevicesAction() {
 
   const supabase = await createAuthenticatedServerClient();
   try {
-    await requireAuthenticatedUser();
+    const session = await requireAuthenticatedUser();
+    const { revokeAllPushDevicesForUser } = await import(
+      "@/server/services/notifications/v1-inbox"
+    );
+    await revokeAllPushDevicesForUser(session.user.id, session.user.institution_id);
     await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
   } catch {
     // Session may already be gone. Still revoke refresh tokens when possible.

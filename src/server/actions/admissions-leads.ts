@@ -22,6 +22,9 @@ export type AdmissionsLeadsActionResult =
       convertedApplicationId?: string;
       deleted?: number;
       skipped?: number;
+      skippedDetails?: Array<{ leadId: string; reason: string }>;
+      bulkOperationId?: string;
+      requested?: number;
       outcome?: "CREATED" | "EXISTING_LEAD" | "AMBIGUOUS_DUPLICATE";
       existingLeadId?: string | null;
       emailMatchLeadId?: string | null;
@@ -33,6 +36,10 @@ export type AdmissionsLeadsActionResult =
       outcome?: string;
       existingLeadId?: string | null;
       emailMatchLeadId?: string | null;
+      deleted?: number;
+      skipped?: number;
+      skippedDetails?: Array<{ leadId: string; reason: string }>;
+      bulkOperationId?: string;
     };
 
 const LEADS_PATH = "/admissions/leads";
@@ -95,18 +102,19 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
         return {
           ok: false,
           message:
-            "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+            "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
           outcome: "EXISTING_LEAD",
           existingLeadId: result.existingLeadId,
           fieldErrors: {
             mobile:
-              "This mobile number is already registered in ISSM Admissions. Please contact your Admissions Admin.",
+              "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
           },
         };
       }
       return {
         ok: true,
-        message: "Lead already exists — opening the existing record.",
+        message:
+          "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Opening the existing record.",
         id: existingId,
         outcome: "EXISTING_LEAD",
         existingLeadId: result.existingLeadId,
@@ -157,11 +165,12 @@ function revalidateAfterLeadArchive() {
   revalidatePath("/admissions/work");
   revalidatePath("/admissions/calls");
   revalidatePath("/admissions/reports");
+  revalidatePath("/admissions/deleted-leads");
   revalidatePath("/super-admin/deleted-leads");
   revalidatePath("/super-admin/data-protection/trash");
 }
 
-/** Archive (soft-delete) one lead and retain Super Admin trash snapshot. */
+/** Delete (recoverable soft-delete) one lead; Super Admin can restore from Trash & Recovery. */
 export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
   const id = String(formData.get("id") ?? "");
   const institutionId = String(formData.get("institutionId") ?? "");
@@ -171,7 +180,7 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
     const result = await deleteLeads(
       {
         leadIds: [id],
-        ...(reason ? { reason } : {}),
+        reason,
         ...(reasonNotes ? { reasonNotes } : {}),
       },
       institutionId,
@@ -180,12 +189,12 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
     if (result.deleted === 0) {
       return {
         ok: false,
-        message: result.skipped[0]?.reason ?? "Lead could not be archived.",
+        message: result.skipped[0]?.reason ?? "Lead could not be deleted.",
       };
     }
     return {
       ok: true,
-      message: "Lead archived. Super Admin can restore it from Trash & Recovery.",
+      message: "Lead deleted. Super Admin can restore it from Trash & Recovery.",
       id,
       deleted: result.deleted,
       skipped: result.skipped.length,
@@ -199,44 +208,67 @@ export async function deleteLeadAction(formData: FormData): Promise<AdmissionsLe
   }
 }
 
-/** Archive (soft-delete) selected leads and retain Super Admin trash snapshots. */
+/** Delete (recoverable soft-delete) selected leads in one bulk operation. */
 export async function bulkDeleteLeadsAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
   const institutionId = String(formData.get("institutionId") ?? "");
   const leadIds = String(formData.get("leadIds") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   const reasonNotes = String(formData.get("reasonNotes") ?? "").trim();
+  const bulkOperationIdRaw = String(formData.get("bulkOperationId") ?? "").trim();
+  const finalizeNotifyRaw = String(formData.get("finalizeNotify") ?? "true").trim();
+  const finalizeNotify = finalizeNotifyRaw !== "false";
   try {
     const result = await deleteLeads(
       {
         leadIds,
-        ...(reason ? { reason } : {}),
+        reason,
         ...(reasonNotes ? { reasonNotes } : {}),
+        ...(bulkOperationIdRaw ? { bulkOperationId: bulkOperationIdRaw } : {}),
+        finalizeNotify,
       },
       institutionId,
     );
-    revalidateAfterLeadArchive();
+    // Revalidate only when this request finalizes (last client chunk / single call).
+    if (finalizeNotify) {
+      revalidateAfterLeadArchive();
+    }
     if (result.deleted === 0) {
       return {
         ok: false,
         message:
           result.skipped[0]?.reason ??
-          "No leads were archived. Converted or already-archived leads are skipped.",
+          "No leads were deleted. Converted or already-deleted leads are skipped.",
+        deleted: 0,
+        skipped: result.skipped.length,
+        skippedDetails: result.skipped,
+        bulkOperationId: result.bulkOperationId,
       };
     }
     const skippedNote =
       result.skipped.length > 0 ? ` ${result.skipped.length} skipped.` : "";
+    const bulkNote = result.bulkOperationId ? ` Bulk ref ${result.bulkOperationId.slice(0, 8)}.` : "";
     return {
       ok: true,
-      message: `Archived ${result.deleted} lead(s) for Super Admin recovery.${skippedNote}`,
+      message: `Deleted ${result.deleted} lead(s).${bulkNote}${skippedNote}`,
       deleted: result.deleted,
       skipped: result.skipped.length,
+      skippedDetails: result.skipped,
+      bulkOperationId: result.bulkOperationId,
+      requested: result.requested,
     };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Admissions bulk lead delete action failed");
     }
-    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+    const fieldMessage = safe.fieldErrors
+      ? Object.values(safe.fieldErrors).find((value) => Boolean(value?.trim()))
+      : undefined;
+    return {
+      ok: false,
+      message: fieldMessage || safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
   }
 }
 
@@ -307,4 +339,45 @@ export async function resolveDuplicateSubmissionAction(input: {
     () => resolveDuplicateSubmission(input),
     ["/admissions/duplicates"],
   );
+}
+
+/**
+ * Soft page window for Lead Desk DataTable — list rows only (no RSC remount).
+ * Used for Next/Prev/pageSize so pagination does not wait on a full soft-nav.
+ */
+export async function fetchLeadDeskPageAction(input: Record<string, unknown>) {
+  try {
+    const { listLeads } = await import("@/server/services/admissions/leads");
+    const result = await listLeads(input);
+    const last = result.rows[result.rows.length - 1];
+    return {
+      ok: true as const,
+      rows: result.rows,
+      total: result.total,
+      totalExact: Boolean(result.totalExact),
+      page: result.page,
+      pageSize: result.pageSize,
+      nextCursor:
+        last?.created_at && last?.id
+          ? { createdAt: last.created_at, id: last.id }
+          : null,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Lead Desk page fetch failed");
+    }
+    return {
+      ok: false as const,
+      message: safe.message,
+      rows: [] as Awaited<
+        ReturnType<typeof import("@/server/services/admissions/leads").listLeads>
+      >["rows"],
+      total: 0,
+      totalExact: true,
+      page: 1,
+      pageSize: 50,
+      nextCursor: null,
+    };
+  }
 }

@@ -8,6 +8,7 @@ import {
   isUpcomingAssessment,
 } from "@/lib/academic/assessment-upcoming";
 import { isCivilDate } from "@/lib/academic/faculty-access";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/datetime/display-format";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import type {
   AcademicAssessment,
@@ -417,14 +418,12 @@ function validZone(timeZone: string | null): timeZone is string {
 
 export function formatStudentAssessmentDate(iso: string | null, timeZone: string | null) {
   if (!iso || !validZone(timeZone) || Number.isNaN(Date.parse(iso))) return "—";
-  return new Intl.DateTimeFormat("en-IN", { timeZone, dateStyle: "medium" }).format(new Date(iso));
+  return formatDisplayDate(iso, { timeZone });
 }
 
 export function formatStudentAssessmentTime(iso: string | null, timeZone: string | null) {
   if (!iso || !validZone(timeZone) || Number.isNaN(Date.parse(iso))) return "—";
-  return new Intl.DateTimeFormat("en-IN", { timeZone, timeStyle: "short", hourCycle: "h23" }).format(
-    new Date(iso),
-  );
+  return formatDisplayTime(iso, { timeZone });
 }
 
 /** "Today" / "Tomorrow" in institution time; null when the timezone is unknown or it is later. */

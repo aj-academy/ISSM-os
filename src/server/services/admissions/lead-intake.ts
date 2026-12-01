@@ -584,6 +584,44 @@ export async function processAdmissionLeadIntake(
   } catch {
     logger.warn("Vendor acknowledgement queue skipped after intake");
   }
+  // College bulk import creates hundreds/thousands of leads per chunk. Flushing
+  // notifications synchronously per row dominates wall time; domain-event worker
+  // still drains LEAD_CREATED / LEAD_ASSIGNED for MANUAL_IMPORT asynchronously.
+  if (result.result === "CREATED" && result.leadId && payload.provider !== "MANUAL_IMPORT") {
+    try {
+      const { flushNotificationsForAggregateBestEffort } = await import(
+        "@/server/services/notifications/admissions-events"
+      );
+      await flushNotificationsForAggregateBestEffort(payload.institutionId, result.leadId);
+    } catch {
+      // Never block or roll back intake receipts.
+    }
+  }
+  if (
+    result.result === "AUTH_ERROR" ||
+    result.result === "PROVIDER_ERROR" ||
+    result.result === "PERMANENT_FAILURE"
+  ) {
+    try {
+      const { notifyAdmissionsOperationalFailure } = await import(
+        "@/server/services/notifications/admissions-events"
+      );
+      await notifyAdmissionsOperationalFailure({
+        institutionId: payload.institutionId,
+        scopeId: (result as { scopeId?: string | null }).scopeId ?? null,
+        eventType: "WEBSITE_INTEGRATION_FAILURE",
+        sourceEntityType: "ADMISSION_INTEGRATION_INTAKE",
+        sourceEntityId: result.intakeEventId ?? payload.integrationId ?? payload.institutionId,
+        title: "Lead integration delivery failure",
+        bodyText: `An inbound lead integration (${payload.provider}) reported ${result.result.toLowerCase().replace(/_/g, " ")}.`,
+        ctaPath: "/admissions/integrations/history",
+        targetType: "INTEGRATIONS",
+        cooldownKey: `intake-fail:${payload.provider}:${payload.integrationId ?? "default"}`,
+      });
+    } catch {
+      // Never block or roll back intake receipts because notifications failed.
+    }
+  }
   return result;
 }
 

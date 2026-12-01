@@ -23,7 +23,6 @@ import {
   AdmissionsLoadingState,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
-  AdmissionsSkeletonStatRow,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
   AdmissionsStatusKindBadge,
@@ -230,10 +229,6 @@ export function AdmissionsDesignSystemShowcase() {
           onRetry={() => undefined}
         />
       </div>
-
-      <AdmissionsSectionCard title="Loading skeletons">
-        <AdmissionsSkeletonStatRow count={4} />
-      </AdmissionsSectionCard>
 
       <AdmissionsNavigationPreview />
 

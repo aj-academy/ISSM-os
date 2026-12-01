@@ -397,8 +397,8 @@ export function SuperAdminModuleAdminsWorkspace({
                     Continue
                   </Button>
                 ) : (
-                  <Button type="button" size="compact" disabled={pending} onClick={assign}>
-                    {pending ? "Assigning..." : "Create / Assign"}
+                  <Button type="button" size="compact" disabled={pending} onClick={assign} loading={pending} loadingLabel="Assigning...">
+                    Create / Assign
                   </Button>
                 )}
               </>

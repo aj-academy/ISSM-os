@@ -21,6 +21,8 @@ import {
   getStudentCurrentCampusLabel,
 } from "@/server/services/campuses/transfer-display";
 import type { ModuleRoleAssignment, RoleCode } from "@/types/roles";
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 const STATUS_LABEL: Record<CampusTransferHistoryRow["status"], string> = {
   READY_FOR_ALLOCATION: "Ready for allocation",
@@ -41,21 +43,11 @@ function formatWhen(value: string | null) {
     const [year, month, day] = value.split("-").map(Number);
     const date = new Date(year, (month ?? 1) - 1, day);
     if (Number.isNaN(date.getTime())) return value;
-    return date.toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    return formatDisplayDate(date);
   }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export async function AdmissionTransferPanel({

@@ -262,8 +262,8 @@ export function WeeklyDraftEditor({
         <Button type="button" size="compact" variant="outline" disabled={pending} onClick={validate}>
           Validate changes
         </Button>
-        <Button type="button" size="compact" disabled={pending || Object.keys(pendingCells).length === 0} onClick={save}>
-          {pending ? "Saving…" : "Save draft"}
+        <Button type="button" size="compact" disabled={pending || Object.keys(pendingCells).length === 0} onClick={save} loading={pending} loadingLabel="Saving…">
+          Save draft
         </Button>
       </div>
       <p className="text-[12px] text-[var(--issm-muted)]">

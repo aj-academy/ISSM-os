@@ -277,8 +277,8 @@ export function CoordinatorAttendanceWorkspace({
               >
                 Cancel
               </Button>
-              <Button type="button" size="compact" disabled={pending} onClick={declareLeave}>
-                {pending ? "Saving…" : "Confirm"}
+              <Button type="button" size="compact" disabled={pending} onClick={declareLeave} loading={pending} loadingLabel="Saving…">
+                Confirm
               </Button>
             </div>
           }

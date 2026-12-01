@@ -2,17 +2,13 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import {
   isPasswordResetDestination,
+  isValidTokenHash,
+  parseAllowedOtpType,
   recoveryFailurePath,
+  resolveRecoveryNext,
 } from "@/lib/auth/recovery-callback";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 import { assertPublicSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
-
-function safeRedirectPath(value: string | null) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) {
-    return "/";
-  }
-  return value;
-}
 
 type SessionCookie = {
   name: string;
@@ -21,53 +17,91 @@ type SessionCookie = {
 };
 
 /**
- * Auth code exchange must write session cookies onto the redirect response.
- * Setting cookies only via next/headers (or discarding them on a bare redirect)
- * leaves the browser without a durable session after password-reset / OAuth flows.
+ * Auth code exchange and token-hash verification must write session cookies onto
+ * the redirect response. Setting cookies only via next/headers (or discarding them
+ * on a bare redirect) leaves the browser without a durable session after
+ * invitation / password-reset / OAuth flows.
+ *
+ * Recovery emails should prefer TokenHash → /auth/recover (confirm POST) so the
+ * flow works cross-browser without a PKCE verifier and survives email scanners.
+ * This route still accepts TokenHash GET and PKCE ?code= for invite/compat.
  */
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
-  const code = url.searchParams.get("code");
-  const next = safeRedirectPath(url.searchParams.get("next"));
+  const hasCode = url.searchParams.has("code");
+  const hasTokenHash = url.searchParams.has("token_hash");
+  const hasOtpType = url.searchParams.has("type");
+  const code = url.searchParams.get("code")?.trim() || null;
+  const rawTokenHash = url.searchParams.get("token_hash");
+  const otpType = parseAllowedOtpType(url.searchParams.get("type"));
+  const next = resolveRecoveryNext({
+    nextParam: url.searchParams.get("next"),
+    redirectToParam: url.searchParams.get("redirect_to"),
+    allowedOrigins: [
+      request.nextUrl.origin,
+      "https://one.issm.in",
+      "https://issm-os.vercel.app",
+    ],
+    otpType,
+  });
   const cookiesToSet: SessionCookie[] = [];
   let exchangeSucceeded = false;
 
-  if (code && isPublicSupabaseConfigured()) {
-    assertPublicSupabaseDeploymentIsolationFromEnv();
-    const env = getPublicEnv();
-    const supabase = createServerClient(
-      env.NEXT_PUBLIC_SUPABASE_URL,
-      env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-      {
-        cookies: {
-          getAll() {
-            return request.cookies.getAll();
-          },
-          setAll(nextCookies) {
-            cookiesToSet.length = 0;
-            for (const cookie of nextCookies) {
-              cookiesToSet.push(cookie);
-              request.cookies.set(cookie.name, cookie.value);
-            }
+  const mixedAuthFlow = hasCode && (hasTokenHash || hasOtpType);
+
+  if (!mixedAuthFlow && isPublicSupabaseConfigured()) {
+    const canExchangeCode = hasCode && !hasTokenHash && !hasOtpType && Boolean(code);
+    const canVerifyTokenHash =
+      !hasCode && (hasTokenHash || hasOtpType) && isValidTokenHash(rawTokenHash) && otpType !== null;
+
+    if (canExchangeCode || canVerifyTokenHash) {
+      assertPublicSupabaseDeploymentIsolationFromEnv();
+      const env = getPublicEnv();
+      const supabase = createServerClient(
+        env.NEXT_PUBLIC_SUPABASE_URL,
+        env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+        {
+          cookies: {
+            getAll() {
+              return request.cookies.getAll();
+            },
+            setAll(nextCookies) {
+              cookiesToSet.length = 0;
+              for (const cookie of nextCookies) {
+                cookiesToSet.push(cookie);
+                request.cookies.set(cookie.name, cookie.value);
+              }
+            },
           },
         },
-      },
-    );
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) {
-      // Do not propagate partial/invalid session cookies after a failed exchange.
-      cookiesToSet.length = 0;
-      exchangeSucceeded = false;
-    } else {
-      exchangeSucceeded = true;
+      );
+
+      const { error } = canExchangeCode
+        ? await supabase.auth.exchangeCodeForSession(code!)
+        : await supabase.auth.verifyOtp({
+            token_hash: rawTokenHash!.trim(),
+            type: otpType!,
+          });
+
+      if (error) {
+        // Do not propagate partial/invalid session cookies after a failed exchange/verification.
+        cookiesToSet.length = 0;
+        exchangeSucceeded = false;
+      } else {
+        exchangeSucceeded = true;
+      }
     }
   }
 
   const resetDestination = isPasswordResetDestination(next);
-  const exchangeFailed = Boolean(code) && !exchangeSucceeded;
-  const missingCodeForReset = !code && resetDestination;
+  const hasAuthAttempt = hasCode || hasTokenHash || hasOtpType;
+  const exchangeFailed = hasAuthAttempt && !exchangeSucceeded;
+  const missingCodeForReset = !hasAuthAttempt && resetDestination;
+  // Recovery/invite OTP without a successful session must never fall through to "/".
+  const recoveryWithoutDestination =
+    !hasAuthAttempt && (otpType === "recovery" || otpType === "invite");
 
-  if (exchangeFailed || missingCodeForReset) {
+  if (exchangeFailed || missingCodeForReset || recoveryWithoutDestination) {
     const failureUrl = new URL(recoveryFailurePath(next), request.nextUrl.origin);
     return NextResponse.redirect(failureUrl);
   }

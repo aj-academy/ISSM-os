@@ -15,6 +15,8 @@ import {
 import { HtmlExamFrame } from "@/components/admissions/html-exam-frame";
 import { storeMetMonitoringSnapshotAction } from "@/server/actions/admissions-assessment-monitoring";
 import { recordMetMonitoringEventAction } from "@/server/actions/admissions-met-runner";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 import {
   saveMetAnswerAction,
   startMetAttemptAction,
@@ -44,13 +46,7 @@ function formatDateTime(value: string | null) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export function MetRunner({ token, initialView }: { token: string; initialView: MetPublicView }) {
@@ -331,9 +327,7 @@ function Done({ summary }: { summary: MetResultSummary }) {
         </p>
       ) : null}
       <p className="mt-4 text-sm">
-        {pending
-          ? "Submitted successfully. Status: Under Review."
-          : "Submitted successfully. Status: Submitted Successfully."}
+        <IssmPendingLabel pending={pending} label="Submitted successfully. Status: Under Review.">Submitted successfully. Status: Submitted Successfully.</IssmPendingLabel>
       </p>
       <p className="mt-2 text-sm text-muted-foreground">
         Marks are not shown on this page. Our Admissions Team will contact you about the next steps.

@@ -1,13 +1,7 @@
-import Link from "next/link";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock3,
-  Inbox,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { LeadDeskQueueCountsPublisher } from "@/components/admissions/lead-desk-queue-counts-sync";
 import type { LeadQueueCounts } from "./leads-workspace";
+import { IssmSpinner } from "@/components/ux/issm-loader";
+import { cn } from "@/lib/utils";
 
 export const toneBorder: Record<string, string> = {
   default: "border-l-[var(--issm-navy)]",
@@ -15,6 +9,30 @@ export const toneBorder: Record<string, string> = {
   success: "border-l-[var(--issm-green)]",
   warning: "border-l-[var(--issm-amber)]",
   danger: "border-l-[var(--issm-danger)]",
+  info: "border-l-[var(--issm-blue)]",
+};
+
+/** Match Admissions sidebar selected chip: brand-soft bg + brand-dark text. */
+const badgeFilledPink =
+  "border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)] text-[var(--issm-brand-dark)]";
+const badgeActivePink =
+  "border-[var(--issm-brand)] bg-[var(--issm-brand-soft)] text-[var(--issm-brand-dark)] ring-2 ring-[var(--issm-brand)]/25 ring-offset-1";
+const badgeToneClass: Record<string, string> = {
+  default: badgeActivePink,
+  brand: badgeActivePink,
+  success: badgeActivePink,
+  warning: badgeActivePink,
+  danger: badgeActivePink,
+  info: badgeActivePink,
+};
+
+const badgeIdleClass: Record<string, string> = {
+  default: badgeFilledPink,
+  brand: badgeFilledPink,
+  success: badgeFilledPink,
+  warning: badgeFilledPink,
+  danger: badgeFilledPink,
+  info: badgeFilledPink,
 };
 
 export const summaryCardDefinitions = [
@@ -22,46 +40,41 @@ export const summaryCardDefinitions = [
     key: "ALL",
     label: "Total Leads",
     hint: "All enquiries",
-    icon: Inbox,
     tone: "default" as const,
   },
   {
     key: "MY",
     label: "My Leads",
     hint: "Assigned to you",
-    icon: UserRound,
     tone: "brand" as const,
   },
   {
     key: "UNASSIGNED",
     label: "Unassigned",
     hint: "Needs assignment",
-    icon: Users,
     tone: "warning" as const,
   },
   {
     key: "NEEDS_FOLLOW_UP",
     label: "Needs Follow-up",
     hint: "Due today",
-    icon: Clock3,
     tone: "info" as const,
   },
   {
     key: "OVERDUE",
     label: "Overdue",
     hint: "Follow-up required",
-    icon: AlertTriangle,
     tone: "danger" as const,
   },
   {
     key: "CONVERTED",
     label: "Converted",
     hint: "Applications created",
-    icon: CheckCircle2,
     tone: "success" as const,
   },
 ];
 
+/** @deprecated Badges are display-only; kept for callers/tests that still import it. */
 export function buildQueueHref(
   searchParams: Record<string, string | string[] | undefined>,
   queueKey: string,
@@ -86,42 +99,41 @@ export function LeadQueueSummaryCards({
   queueCounts,
   queueCountsUnavailable = false,
   activeQueue,
-  searchParams,
+  searchParams: _searchParams,
 }: {
   queueCounts: LeadQueueCounts;
   queueCountsUnavailable?: boolean;
   activeQueue?: string;
-  searchParams: Record<string, string | string[] | undefined>;
+  /** Retained for streamed page wiring; badges are not links. */
+  searchParams?: Record<string, string | string[] | undefined>;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6" data-testid="lead-queue-cards">
+    <div
+      className="flex flex-wrap items-center justify-start gap-1.5"
+      data-testid="lead-queue-cards"
+      aria-label="Lead queue totals"
+    >
+      <LeadDeskQueueCountsPublisher
+        counts={queueCounts}
+        unavailable={queueCountsUnavailable}
+      />
       {summaryCardDefinitions.map((card) => {
-        const Icon = card.icon;
         const active = (activeQueue || "ALL") === card.key;
         const count = queueCounts[card.key as keyof LeadQueueCounts] ?? 0;
         return (
-          <Link
+          <span
             key={card.key}
-            href={buildQueueHref(searchParams, card.key)}
-            className={
-              active
-                ? `block rounded-lg border border-[var(--issm-brand)]/40 border-l-4 bg-[var(--issm-brand-soft)] px-3 py-3 no-underline ${toneBorder[card.tone]}`
-                : `block rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 no-underline transition hover:border-[var(--issm-brand)]/35 ${toneBorder[card.tone]}`
-            }
+            title={card.hint}
+            className={cn(
+              "inline-flex cursor-default items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[11px] font-semibold",
+              active ? badgeToneClass[card.tone] : badgeIdleClass[card.tone],
+            )}
           >
-            <div className="flex items-start justify-between gap-2">
-              <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                {card.label}
-              </p>
-              <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
-            </div>
-            <p className="m-0 mt-1 text-xl font-bold tabular-nums text-[var(--issm-ink)]">
+            <span>{card.label}</span>
+            <span className="tabular-nums">
               {queueCountsUnavailable ? "—" : count}
-            </p>
-            <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-              {queueCountsUnavailable ? "Counts unavailable — retry" : card.hint}
-            </p>
-          </Link>
+            </span>
+          </span>
         );
       })}
     </div>
@@ -134,29 +146,23 @@ export function LeadQueueSummaryCardsSkeleton({
   activeQueue?: string;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6" data-testid="lead-queue-skeleton">
+    <div
+      className="flex flex-wrap items-center justify-start gap-1.5"
+      data-testid="lead-queue-skeleton"
+      aria-label="Loading lead queue totals"
+    >
       {summaryCardDefinitions.map((card) => {
-        const Icon = card.icon;
         const active = (activeQueue || "ALL") === card.key;
         return (
           <div
             key={card.key}
-            className={
-              active
-                ? `block rounded-lg border border-[var(--issm-brand)]/40 border-l-4 bg-[var(--issm-brand-soft)] px-3 py-3 ${toneBorder[card.tone]}`
-                : `block rounded-lg border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 ${toneBorder[card.tone]}`
-            }
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[11px] font-semibold",
+              active ? badgeToneClass[card.tone] : badgeIdleClass[card.tone],
+            )}
           >
-            <div className="flex items-start justify-between gap-2">
-              <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                {card.label}
-              </p>
-              <Icon className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
-            </div>
-            <div className="mt-1.5 h-6 w-12 animate-pulse rounded bg-[var(--issm-line)]/50" />
-            <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-              {card.hint}
-            </p>
+            <span>{card.label}</span>
+            <IssmSpinner className="size-3 border-2 text-current" />
           </div>
         );
       })}

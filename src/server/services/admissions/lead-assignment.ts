@@ -655,7 +655,7 @@ async function reassignLeadInternal(params: {
 export async function reassignLead(input: unknown): Promise<AdmissionLead> {
   requireConfigured();
   const data = parseOrThrow(admissionLeadReassignSchema, input);
-  return reassignLeadInternal({
+  const updated = await reassignLeadInternal({
     leadId: data.leadId,
     assigneeUserId: data.newAssigneeUserId,
     reason: data.reason,
@@ -663,6 +663,11 @@ export async function reassignLead(input: unknown): Promise<AdmissionLead> {
     expectedPreviousOwnerUserId: data.expectedPreviousOwnerUserId ?? null,
     expectedActorUserId: data.expectedActorUserId ?? null,
   });
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(updated.institution_id, updated.id),
+  );
+  return updated;
 }
 
 // ---------------------------------------------------------------------------

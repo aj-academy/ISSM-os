@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
@@ -54,7 +55,7 @@ function fileTypeLabel(mimeType: string, fileName: string) {
 
 function formatUploadedAt(iso: string) {
   try {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(iso));
+    return formatDisplayDate(iso);
   } catch {
     return iso;
   }
@@ -464,8 +465,8 @@ export function DocumentsWorkspace(
                   (selfUpload && !selfOwner) ||
                   (!selfUpload && (!selectedOwner || ownerOptions.length === 0))
                 }
-              >
-                {pending ? "Uploading…" : "Upload document"}
+               loading={pending} loadingLabel="Uploading…">
+                Upload document
               </Button>
             </div>
           </form>

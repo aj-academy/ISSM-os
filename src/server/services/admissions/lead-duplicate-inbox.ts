@@ -47,6 +47,12 @@ export type RecordDuplicateSubmissionInput = {
   existingLeadId?: string | null;
   attributionId?: string | null;
   receivedAt?: string | null;
+  /** Authenticated staff actor when known (never trust client-supplied alone). */
+  actorUserId?: string | null;
+  /** INTERNAL | EXTERNAL | IMPORT — drives recipient-facing copy. */
+  origin?: "INTERNAL" | "EXTERNAL" | "IMPORT" | null;
+  /** Bulk import rows are summarised at batch finalize. */
+  suppressNotification?: boolean;
 };
 
 /** Idempotent insert for inbox rows (unique on import_row_id / intake_event_id). */
@@ -84,7 +90,45 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     if (error.code === "23505") return { id: null as string | null, created: false };
     throw new AppError("INTERNAL_ERROR");
   }
-  return { id: (data?.id as string | undefined) ?? null, created: Boolean(data?.id) };
+  const createdId = (data?.id as string | undefined) ?? null;
+  const created = Boolean(createdId);
+
+  // Notify after durable inbox insert so a rejected duplicate insert cannot
+  // roll back the operational alert. Never blocks the caller on notify failure.
+  if (created && input.existingLeadId) {
+    try {
+      const { notifyDuplicateLeadDetected } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await notifyDuplicateLeadDetected({
+        institutionId: input.institutionId,
+        existingLeadId: input.existingLeadId,
+        duplicateSubmissionId: createdId,
+        matchReason: input.matchReason,
+        sourceCode: input.sourceCode,
+        vendorLabel: input.vendorLabel,
+        duplicateType: input.duplicateType,
+        origin:
+          input.origin ??
+          (input.duplicateType === "IMPORT"
+            ? "IMPORT"
+            : input.actorUserId
+              ? "INTERNAL"
+              : "EXTERNAL"),
+        actorUserId: input.actorUserId ?? null,
+        intakeEventId: input.intakeEventId,
+        importBatchId: input.importBatchId,
+        suppressNotification:
+          input.suppressNotification === true ||
+          input.duplicateType === "IMPORT" ||
+          Boolean(input.importBatchId),
+      });
+    } catch {
+      // Operational notify must not fail intake / staff create.
+    }
+  }
+
+  return { id: createdId, created };
 }
 
 export type DuplicateInboxListQuery = {
@@ -122,7 +166,31 @@ export function isDuplicateIdentityMismatch(input: {
   existingFirstName?: string | null;
   existingLastName?: string | null;
   existingDisplayName?: string | null;
+  incomingMobile?: string | null;
+  existingMobile?: string | null;
+  incomingEmail?: string | null;
+  existingEmail?: string | null;
+  matchReason?: string | null;
 }): boolean {
+  if (input.matchReason === "AMBIGUOUS_MOBILE_EMAIL_CONFLICT") {
+    return true;
+  }
+  // Check email-only match with different mobile number (e.g. enquiry 661 scenario)
+  if (input.incomingEmail && input.existingEmail) {
+    const incMail = String(input.incomingEmail).trim().toLowerCase();
+    const exMail = String(input.existingEmail).trim().toLowerCase();
+    if (incMail && exMail && incMail === exMail) {
+      if (input.incomingMobile && input.existingMobile) {
+        const canon = (m: string) => m.replace(/\D+/g, "").slice(-10);
+        const incMob = canon(String(input.incomingMobile));
+        const exMob = canon(String(input.existingMobile));
+        if (incMob && exMob && incMob !== exMob) {
+          return true;
+        }
+      }
+    }
+  }
+
   const norm = (value: string | null | undefined) =>
     String(value ?? "")
       .trim()
@@ -193,7 +261,8 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
     .from("admission_lead_duplicate_submissions")
     .select(
       "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at",
-      { count: "exact" },
+      // Estimated: exact total is not worth multi-second desk latency on this inbox.
+      { count: "estimated" },
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .order("received_at", { ascending: false })
@@ -238,18 +307,60 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       assigned_to_name: string | null;
     }
   >();
+  const eventMap = new Map<
+    string,
+    { external_lead_id: string | null; receipt_code: string | null }
+  >();
 
-  if (leadIds.length > 0) {
-    const { data: leads, error: leadError } = await supabase
+  // Fan out lead + intake event enrichment together (was sequential).
+  const [leadsResult, eventsResult] = await Promise.all([
+    leadIds.length > 0
+      ? supabase
+          .from("admission_leads")
+          .select(
+            "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+          )
+          .eq("institution_id", ctx.session.user.institution_id)
+          .is("deleted_at", null)
+          .in("id", leadIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    intakeEventIds.length > 0
+      ? createServiceRoleClient()
+          .from("admission_integration_intake_events")
+          .select("id, external_lead_id, receipt_code")
+          .eq("institution_id", ctx.session.user.institution_id)
+          .in("id", intakeEventIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+  ]);
+
+  if (leadsResult.error) throw new AppError("INTERNAL_ERROR");
+  for (const lead of leadsResult.data ?? []) {
+    const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
+    leadMap.set(lead.id as string, {
+      lead_number: lead.lead_number as string,
+      first_name: lead.first_name as string,
+      middle_name: (lead.middle_name as string | null) ?? null,
+      last_name: lead.last_name as string,
+      mobile: (lead.mobile as string | null) ?? null,
+      email: (lead.email as string | null) ?? null,
+      source: lead.source as string,
+      status: lead.status as string,
+      assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
+    });
+  }
+
+  const missingLeadIds = leadIds.filter((id) => !leadMap.has(id));
+  if (missingLeadIds.length > 0) {
+    const service = createServiceRoleClient();
+    const { data: fallbackLeads } = await service
       .from("admission_leads")
       .select(
         "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
       )
       .eq("institution_id", ctx.session.user.institution_id)
       .is("deleted_at", null)
-      .in("id", leadIds);
-    if (leadError) throw new AppError("INTERNAL_ERROR");
-    for (const lead of leads ?? []) {
+      .in("id", missingLeadIds);
+    for (const lead of fallbackLeads ?? []) {
       const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
       leadMap.set(lead.id as string, {
         lead_number: lead.lead_number as string,
@@ -263,52 +374,13 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
         assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
       });
     }
-
-    const missingLeadIds = leadIds.filter((id) => !leadMap.has(id));
-    if (missingLeadIds.length > 0) {
-      const service = createServiceRoleClient();
-      const { data: fallbackLeads } = await service
-        .from("admission_leads")
-        .select(
-          "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
-        )
-        .eq("institution_id", ctx.session.user.institution_id)
-        .is("deleted_at", null)
-        .in("id", missingLeadIds);
-      for (const lead of fallbackLeads ?? []) {
-        const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
-        leadMap.set(lead.id as string, {
-          lead_number: lead.lead_number as string,
-          first_name: lead.first_name as string,
-          middle_name: (lead.middle_name as string | null) ?? null,
-          last_name: lead.last_name as string,
-          mobile: (lead.mobile as string | null) ?? null,
-          email: (lead.email as string | null) ?? null,
-          source: lead.source as string,
-          status: lead.status as string,
-          assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
-        });
-      }
-    }
   }
 
-  const eventMap = new Map<
-    string,
-    { external_lead_id: string | null; receipt_code: string | null }
-  >();
-  if (intakeEventIds.length > 0) {
-    const service = createServiceRoleClient();
-    const { data: events } = await service
-      .from("admission_integration_intake_events")
-      .select("id, external_lead_id, receipt_code")
-      .eq("institution_id", ctx.session.user.institution_id)
-      .in("id", intakeEventIds);
-    for (const ev of events ?? []) {
-      eventMap.set(ev.id as string, {
-        external_lead_id: (ev.external_lead_id as string | null) ?? null,
-        receipt_code: (ev.receipt_code as string | null) ?? null,
-      });
-    }
+  for (const ev of eventsResult.data ?? []) {
+    eventMap.set(ev.id as string, {
+      external_lead_id: (ev.external_lead_id as string | null) ?? null,
+      receipt_code: (ev.receipt_code as string | null) ?? null,
+    });
   }
 
   const rows: DuplicateInboxListItem[] = (data ?? []).map((row) => {
@@ -329,6 +401,11 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       existingFirstName: lead?.first_name ?? null,
       existingLastName: lead?.last_name ?? null,
       existingDisplayName,
+      incomingMobile,
+      existingMobile: lead?.mobile ?? null,
+      incomingEmail,
+      existingEmail: lead?.email ?? null,
+      matchReason: (row.match_reason as string | null) ?? null,
     });
 
     return {
@@ -376,9 +453,10 @@ export async function countDuplicateInboxQueues() {
   const base = () =>
     supabase
       .from("admission_lead_duplicate_submissions")
-      .select("id", { count: "exact", head: true })
+      .select("id", { count: "estimated", head: true })
       .eq("institution_id", institutionId);
 
+  // KPI cards are directional; estimated counts avoid 6× exact COUNT under load.
   const [all, today, vendor, importDup, integration, needsReview] = await Promise.all([
     base(),
     base().gte("received_at", startToday.toISOString()),

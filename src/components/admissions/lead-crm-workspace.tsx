@@ -21,6 +21,7 @@ import {
   StickyNote,
 } from "lucide-react";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -1568,6 +1569,8 @@ export function LeadCrmWorkspace({
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [whatsAppComposerOpen, setWhatsAppComposerOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { report } = useGuardedMutation();
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
   const [nowMs, setNowMs] = useState(0);
 
@@ -1747,6 +1750,13 @@ export function LeadCrmWorkspace({
       href: `/admissions/applications/${lead.converted_application_id}`,
     });
   }
+  if (canManageLeads && !lead.converted_application_id) {
+    moreItems.push({
+      key: "delete",
+      label: "Delete",
+      onSelect: () => setDeleteOpen(true),
+    });
+  }
   moreItems.push({
     key: "compose-whatsapp",
     label: "WhatsApp message",
@@ -1803,10 +1813,12 @@ export function LeadCrmWorkspace({
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <MetaItem label="Owner">{lead.assigned_to_name ?? "Unassigned"}</MetaItem>
+              <MetaItem label="Added / uploaded by">{lead.added_by_label ?? "—"}</MetaItem>
               <MetaItem label="Programme">{programmeLabel}</MetaItem>
               <MetaItem label="Mobile">{lead.mobile?.trim() ? lead.mobile : "Restricted / not available"}</MetaItem>
               <MetaItem label="Email">{lead.email?.trim() ? lead.email : "Restricted / not available"}</MetaItem>
-              <MetaItem label="Primary source">{primarySourceLabel}</MetaItem>
+              <MetaItem label="Primary source">{lead.source_vendor_label ?? primarySourceLabel}</MetaItem>
+              <MetaItem label="Creation method">{lead.creation_method_label ?? "—"}</MetaItem>
             </div>
           </div>
 
@@ -2532,6 +2544,12 @@ export function LeadCrmWorkspace({
                 label="Received"
                 value={formatDateTime(lead.intake_received_at ?? lead.created_at, timeZone)}
               />
+              <InfoRow label="Added / uploaded by" value={lead.added_by_label ?? "Not recorded"} />
+              <InfoRow label="Creation method" value={lead.creation_method_label ?? "Not recorded"} />
+              <InfoRow
+                label="Import batch"
+                value={lead.import_batch_id ? lead.import_batch_id.slice(0, 8) : "—"}
+              />
               <InfoRow label="Provider" value={lead.external_provider ?? "Not recorded"} />
               <InfoRow
                 label="Form / Campaign"
@@ -2931,6 +2949,18 @@ export function LeadCrmWorkspace({
           }}
         />
       ) : null}
+      <LeadDeleteDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        institutionId={institutionId}
+        mode="single"
+        leadId={lead.id}
+        leadLabel={`${admissionLeadDisplayName(lead)} · ${lead.lead_number}`}
+        onSuccess={(message) => {
+          report({ ok: true, message });
+          router.push("/admissions/leads");
+        }}
+      />
     </div>
   );
 }

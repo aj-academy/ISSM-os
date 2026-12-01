@@ -200,8 +200,8 @@ export function SubjectCreateWizard({
               Continue
             </Button>
           ) : (
-            <Button type="button" size="compact" onClick={save} disabled={pending}>
-              {pending ? "Saving..." : "Save Subject"}
+            <Button type="button" size="compact" onClick={save} disabled={pending} loading={pending} loadingLabel="Saving...">
+              Save Subject
             </Button>
           )}
         </>

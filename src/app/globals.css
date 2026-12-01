@@ -63,6 +63,8 @@
   --issm-adm-section: 16px;
   --issm-adm-kpi: 28px;
   --issm-adm-body: 14px;
+  --issm-loader-red: #d91d52;
+  --issm-loader-track: #f6c9d6;
   --issm-adm-meta: 13px;
   --issm-adm-micro: 12px;
   --issm-adm-label: 12px;
@@ -84,8 +86,7 @@
   --issm-adm-modal-md: 36rem;
   --issm-adm-modal-lg: 42rem;
   --issm-adm-content-max: 72rem;
-  --issm-adm-skeleton: #e8ecf2;
-  --issm-adm-skeleton-soft: #f1f3f7;
+  --issm-adm-dashboard-max: 100%;
 
   --foreground: var(--issm-ink);
   --card: var(--issm-surface);
@@ -190,6 +191,18 @@ body {
   max-width: min(100%, var(--issm-adm-content-max));
   margin-inline: auto;
   min-width: 0;
+}
+
+.issm-adm-dashboard-frame {
+  width: 100%;
+  max-width: min(100%, var(--issm-adm-dashboard-max));
+  margin-inline: auto;
+  min-width: 0;
+  padding-inline: clamp(0.75rem, 1.5vw, 1.25rem);
+}
+
+.issm-adm-progress-track[data-size="xl"] {
+  height: 1.35rem;
 }
 
 .issm-adm-truncate-name {
@@ -703,25 +716,25 @@ body:has(.issm-shell-admissions) {
   background: #fff;
 }
 
-/* Admissions skeleton pulse — subtle, layout-stable loading foundation */
-@keyframes issm-adm-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
+@keyframes issm-loader-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
-.issm-adm-skeleton {
-  background: var(--issm-adm-skeleton);
-  border-radius: 6px;
-  animation: issm-adm-skeleton-pulse 1.4s ease-in-out infinite;
+.issm-loader-arc {
+  animation: issm-loader-spin 0.8s linear infinite;
 }
 
-.issm-adm-skeleton-soft {
-  background: var(--issm-adm-skeleton-soft);
+.issm-loader-arc-inner {
+  animation: issm-loader-spin 0.55s linear infinite reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .issm-loader-arc,
+  .issm-loader-arc-inner {
+    animation: none;
+  }
 }
 
 .issm-adm-focus-ring:focus-visible {
@@ -2025,9 +2038,22 @@ textarea:not(:disabled) {
   border-radius: 2px;
   background: #fff;
   padding: 0 0.65rem;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
   color: var(--issm-ink);
   outline: none;
+}
+
+/* Lead Desk Queue / Quick / date-picker selects — same control font as DataTable. */
+.lead-desk-select,
+.lead-desk-date-range select,
+.issm-day-picker select {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
 }
 
 .issm-datatable__footer .issm-datatable__pager button,
@@ -2047,7 +2073,45 @@ textarea:not(:disabled) {
   border-radius: 0 !important;
 }
 
+/* Lead Desk: page-size left; search + Select all on the right. */
+.lead-desk-datatable .issm-datatable__search {
+  flex: 0 1 12rem;
+  width: min(22rem, 100%);
+  max-width: 12rem;
+  margin-left: auto;
+}
+
+.lead-desk-datatable .issm-datatable__toolbar-end {
+  margin-left: 0;
+}
+
+/* Lead Desk: black headers + body text (action icons keep own colors). */
+.lead-desk-datatable .issm-datatable__table thead th,
+.lead-desk-datatable .issm-datatable__table thead th * {
+  color: #111827 !important;
+}
+
+.lead-desk-datatable .issm-datatable__table thead th {
+  border-right: 1px solid #cfd3db !important;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.lead-desk-datatable .issm-datatable__table thead th:last-child {
+  border-right: none !important;
+}
+
+.lead-desk-datatable .issm-datatable__table tbody td {
+  border-right: 1px solid #eceef2;
+  color: #111827;
+}
+
+.lead-desk-datatable .issm-datatable__table tbody td:last-child {
+  border-right: none;
+}
+
 .issm-datatable__scroll {
+  position: relative;
   overflow: auto;
   max-height: min(70vh, calc(100dvh - 16rem));
   min-width: 0;
@@ -2055,6 +2119,182 @@ textarea:not(:disabled) {
   min-height: 0;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Soft refetch: keep rows visible (TQ ADT preserveDataOnLoading). */
+.issm-datatable__refetch-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.issm-datatable__scroll.is-refetching .issm-datatable__table {
+  opacity: 0.92;
+}
+
+.issm-datatable__spinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 3rem;
+  font-weight: 600;
+  color: var(--issm-ink);
+}
+
+.issm-datatable__spinner::before {
+  content: "";
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 2px solid var(--issm-brand, #c93656);
+  border-top-color: transparent;
+  animation: issm-loader-spin 0.7s linear infinite;
+}
+
+/* Green progress — modal track, tick marks, shiny fill that reaches the end. */
+.issm-adm-progress-track {
+  position: relative;
+  height: 0.85rem;
+  overflow: hidden;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--issm-green, #12805c) 28%, var(--issm-line, #d7dde5));
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #0f172a 8%, transparent),
+      transparent 42%
+    ),
+    color-mix(in srgb, var(--issm-green, #12805c) 12%, #eef2f0);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 23, 42, 0.12),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.issm-adm-progress-track[data-size="lg"] {
+  height: 1.1rem;
+}
+
+.issm-adm-progress-ticks {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(25% - 1px),
+    color-mix(in srgb, #0f172a 22%, transparent) calc(25% - 1px),
+    color-mix(in srgb, #0f172a 22%, transparent) 25%
+  );
+  background-size: 100% 100%;
+  opacity: 0.55;
+  mix-blend-mode: multiply;
+}
+
+.issm-adm-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  height: 100%;
+  max-width: 100%;
+  border-radius: 9999px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.08) 42%,
+      transparent 58%
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--issm-green, #12805c) 72%, #0b5c42),
+      var(--issm-green, #12805c) 55%,
+      color-mix(in srgb, var(--issm-green, #12805c) 78%, #34d399)
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 10px color-mix(in srgb, var(--issm-green, #12805c) 35%, transparent);
+  transition: width 0.35s cubic-bezier(0.4, 0.15, 0.2, 1);
+}
+
+.issm-adm-progress-fill[data-complete="true"] {
+  width: 100% !important;
+  right: 0;
+  border-radius: 9999px;
+}
+
+.issm-adm-progress-fill[data-tone="brand"] {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, transparent 55%),
+    linear-gradient(90deg, color-mix(in srgb, var(--issm-brand) 80%, #7f1d1d), var(--issm-brand));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.issm-adm-progress-fill[data-tone="navy"] {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, transparent 55%),
+    linear-gradient(90deg, color-mix(in srgb, var(--issm-navy) 78%, #020617), var(--issm-navy));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.issm-adm-progress-fill[data-tone="warning"] {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, transparent 55%),
+    linear-gradient(90deg, color-mix(in srgb, var(--issm-amber) 78%, #92400e), var(--issm-amber));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.issm-adm-progress-fill[data-tone="neutral"] {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, transparent 55%),
+    linear-gradient(90deg, #64748b, #94a3b8);
+}
+
+.issm-adm-progress-indeterminate {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 38%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--issm-green, #12805c) 90%, white),
+    transparent
+  );
+  animation: issm-adm-progress-sweep 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.issm-adm-progress-track[data-tone="brand"] {
+  border-color: color-mix(in srgb, var(--issm-brand) 28%, var(--issm-line, #d7dde5));
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #0f172a 6%, transparent), transparent 42%),
+    color-mix(in srgb, var(--issm-brand) 10%, #fdf0f4);
+}
+
+.issm-adm-progress-indeterminate[data-tone="brand"] {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--issm-brand) 92%, white),
+    var(--issm-brand),
+    color-mix(in srgb, var(--issm-brand) 92%, white),
+    transparent
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--issm-brand) 35%, transparent);
+}
+
+@keyframes issm-adm-progress-sweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
 }
 
 .issm-datatable__table {
@@ -2083,6 +2323,13 @@ textarea:not(:disabled) {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.issm-datatable__leading-head,
+.issm-datatable__leading {
+  width: 2.5rem;
+  text-align: center;
   vertical-align: middle;
 }
 

@@ -1,4 +1,6 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -736,7 +738,7 @@ export function TimetableManagerWorkspace({
                       {visible.map((row) => (
                         <p key={`${row.entryId}-${row.startTime}`} className="truncate text-[10px]">
                           {row.startTime.slice(0, 5)} {row.subjectName}
-                          {row.pending ? " · Pending" : ""}
+                          <IssmPendingLabel pending={row.pending} label=" · Pending"></IssmPendingLabel>
                         </p>
                       ))}
                       {classes.length > 2 ? (
@@ -862,8 +864,8 @@ export function TimetableManagerWorkspace({
             disabled={!contextActive || pendingAllocations.length === 0 || assignPending}
             onClick={assignTimetable}
             data-action="ASSIGN_TIMETABLE"
-          >
-            {assignPending ? "Assigning…" : "Assign Timetable"}
+           loading={assignPending} loadingLabel="Assigning…">
+            Assign Timetable
           </Button>
         </div>
       ) : null}
@@ -1063,7 +1065,7 @@ export function TimetableManagerWorkspace({
               <li key={item.id} className="border-b border-[var(--issm-line)] pb-3 text-sm">
                 <p className="font-medium">{item.summary}</p>
                 <p className="text-[12px] text-[var(--issm-muted)]">
-                  {new Date(item.at).toLocaleString()} · {item.actorLabel}
+                  {formatDisplayDateTime(item.at)} · {item.actorLabel}
                 </p>
               </li>
             ))}

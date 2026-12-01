@@ -1,11 +1,9 @@
-import { AdmissionsPageSkeleton } from "@/components/admissions/ui";
+import { AdmissionsLoadingState } from "@/components/admissions/ui";
 
 export default function AdmissionsLeadsLoading() {
   return (
-    <AdmissionsPageSkeleton
-      label="Loading Lead Command Desk"
-      showStats={false}
-      showTable
-    />
+    <div aria-busy="true">
+      <AdmissionsLoadingState label="Loading Lead Desk…" />
+    </div>
   );
 }

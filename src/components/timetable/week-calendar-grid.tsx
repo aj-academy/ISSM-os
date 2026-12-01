@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useMemo } from "react";
 import { isoWeekdayFromCivilDate } from "@/lib/timetable/day-of-week";
@@ -207,7 +208,7 @@ export function WeekCalendarGrid({
                     <p className="font-semibold leading-tight">{row.subjectName}</p>
                     <p className="leading-tight opacity-90">
                       {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)}
-                      {pending ? " · Pending" : ""}
+                      <IssmPendingLabel pending={pending} label=" · Pending"></IssmPendingLabel>
                     </p>
                     {showFaculty ? (
                       <p className="leading-tight opacity-80">{row.facultyName}</p>

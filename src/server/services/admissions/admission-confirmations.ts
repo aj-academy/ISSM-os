@@ -502,6 +502,10 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
       application_id: confirmation.application_id ?? data.applicationId,
     },
   });
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, confirmation.id),
+  );
   return confirmation;
 }
 
@@ -1003,7 +1007,7 @@ export async function listAdmissionConfirmations(
   {
     let countQuery = supabase
       .from("admission_confirmations")
-      .select(CONFIRMATION_LIST_SELECT, { count: "exact", head: true })
+      .select(CONFIRMATION_LIST_SELECT, { count: "estimated", head: true })
       .eq("institution_id", institutionId);
     if (applicationIds) countQuery = countQuery.in("application_id", applicationIds);
     if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
