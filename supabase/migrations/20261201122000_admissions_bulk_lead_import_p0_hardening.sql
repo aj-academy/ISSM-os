@@ -719,6 +719,24 @@ begin
     and t.dup_lead_id is not null
   on conflict (institution_id, provider, idempotency_key) do nothing;
 
+  -- Within-chunk duplicates have no existing CRM lead yet; point them at the
+  -- kept new lead so finalizeBatch counts them as duplicates (WITH_LEAD), not failures.
+  update tmp_import_chunk t
+  set dup_lead_id = keep.new_lead_id
+  from tmp_import_chunk keep
+  where t.within_file_dup
+    and t.outcome = 'DUPLICATE'
+    and t.dup_lead_id is null
+    and keep.new_lead_id is not null
+    and keep.row_number < t.row_number
+    and (
+      keep.mobile_canonical = t.mobile_canonical
+      or (
+        t.email_normalized is not null
+        and keep.email_normalized = t.email_normalized
+      )
+    );
+
   update public.admission_lead_import_rows r
   set
     status = 'ACCEPTED',

@@ -2577,6 +2577,7 @@ export async function getDashboardPrimaryAnalytics(
       scope: resolvedScope,
       counsellorLeadOwnerId,
       actorUserId: ctx.session.user.id,
+      canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
       includeCommunicationHealth: false,
       confirmationPending: 0,
     }).catch((error: unknown) => {
@@ -2725,6 +2726,7 @@ export async function getDashboardSecondaryAnalytics(
     scope: resolvedScope,
     counsellorLeadOwnerId,
     actorUserId: ctx.session.user.id,
+    canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
   }).catch((error: unknown) => {
     logger.warn("Admissions dashboard secondary intelligence load failed", {
       code: error instanceof Error ? error.name : "UNKNOWN",

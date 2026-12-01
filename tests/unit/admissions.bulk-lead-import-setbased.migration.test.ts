@@ -73,6 +73,7 @@ describe("admissions bulk lead import P0 hardening migration", () => {
       /insert into public\.admission_lead_source_attributions[\s\S]*on conflict \(lead_id, source_id\) do update/,
     );
     expect(p0Migration).toContain("insert into public.admission_lead_duplicate_submissions");
+    expect(p0Migration).toContain("Within-chunk duplicates have no existing CRM lead yet");
   });
 
   it("preserves intake receipts for accepted and duplicate rows", () => {

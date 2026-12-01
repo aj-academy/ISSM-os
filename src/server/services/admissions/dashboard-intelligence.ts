@@ -291,7 +291,11 @@ async function countLeadsInRangeOnce(
   toIso: string,
   counsellorLeadOwnerId: string | null | undefined,
   countMode: "exact" | "estimated" | "planned",
-  options?: { useServiceRole?: boolean; actorUserId?: string | null },
+  options?: {
+    useServiceRole?: boolean;
+    actorUserId?: string | null;
+    canViewUnassignedLeads?: boolean;
+  },
 ): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
   const useServiceRole = Boolean(options?.useServiceRole) && isServiceRoleConfigured();
   const supabase = useServiceRole
@@ -338,6 +342,9 @@ async function countLeadsInRangeOnce(
     .lte("created_at", toIso);
   if (counsellorLeadOwnerId) {
     query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+  } else if (options?.canViewUnassignedLeads === false) {
+    // Mirror RPC overlay: Managers must not count unassigned via service-role fallback.
+    query = query.not("assigned_to_user_id", "is", null);
   }
   if (scopeIds && scopeIds.length > 0) {
     query = query.in("scope_id", scopeIds);
@@ -369,6 +376,7 @@ async function countLeadsInRange(
   toIso: string,
   counsellorLeadOwnerId?: string | null,
   actorUserId?: string | null,
+  canViewUnassignedLeads?: boolean,
 ): Promise<number | null> {
   try {
     const rpcResult = await countLeadsInRangeViaRpc(
@@ -390,7 +398,11 @@ async function countLeadsInRange(
         toIso,
         counsellorLeadOwnerId,
         "exact",
-        { useServiceRole: true, actorUserId: actorUserId ?? counsellorLeadOwnerId ?? null },
+        {
+          useServiceRole: true,
+          actorUserId: actorUserId ?? counsellorLeadOwnerId ?? null,
+          canViewUnassignedLeads,
+        },
       );
       if (!serviceRetry.error) {
         return serviceRetry.count ?? 0;
@@ -409,6 +421,7 @@ async function countLeadsInRange(
       toIso,
       counsellorLeadOwnerId,
       "exact",
+      { canViewUnassignedLeads },
     );
     if (!exactRetry.error) {
       return exactRetry.count ?? 0;
@@ -748,6 +761,8 @@ type IntelligenceInput = {
   counsellorLeadOwnerId?: string | null;
   /** Authenticated actor — used for TEST/REAL scope filters on service-role counts. */
   actorUserId?: string | null;
+  /** When false, service-role lead period counts exclude unassigned (Admin-only visibility). */
+  canViewUnassignedLeads?: boolean;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
@@ -820,6 +835,7 @@ export async function loadDashboardPrimaryIntelligence(
       toIso,
       input.counsellorLeadOwnerId,
       input.actorUserId,
+      input.canViewUnassignedLeads,
     ),
     countApplicationsInRange(input.institutionId, fromIso, toIso),
     countConfirmationsInRange(input.institutionId, fromIso, toIso),
@@ -913,6 +929,7 @@ export async function loadDashboardSecondaryIntelligence(
           prevRange.toIso,
           input.counsellorLeadOwnerId,
           input.actorUserId,
+          input.canViewUnassignedLeads,
         )
       : null;
 
