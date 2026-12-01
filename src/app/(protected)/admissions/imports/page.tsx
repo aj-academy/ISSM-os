@@ -7,7 +7,7 @@ import {
   ADMISSION_LEAD_SOURCE_LABELS,
   ADMISSION_LEAD_SOURCES,
 } from "@/types/admissions";
-import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { canDeleteAdmissionsImportHistory, guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listEligibleCounsellors } from "@/server/services/admissions/lead-assignment";
 import { listLeadImportBatches } from "@/server/services/admissions/lead-import";
 import { listLeadSources } from "@/server/services/admissions/lead-sources";
@@ -85,6 +85,7 @@ export default async function AdmissionsLeadImportsPage() {
         staffOptions={staffOptions}
         sources={sources}
         canManageLeadOps={ctx.canManageLeadOps}
+        canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
         configured={configured}
         loadError={loadError}
         roleLabel={roleLabel}

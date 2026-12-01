@@ -1,11 +1,11 @@
 "use client";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
-import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LeadImportDeleteDialog } from "@/components/admissions/lead-import-delete-dialog";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsDataTable,
@@ -15,13 +15,12 @@ import {
   AdmissionsSectionCard,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
 } from "@/components/admissions/ui";
 import {
   confirmLeadImportAction,
   continueLeadImportAction,
   discardLeadImportOptionalFieldsAction,
-  exportLeadImportDuplicateCsvAction,
-  exportLeadImportRejectedCsvAction,
   type AdmissionsLeadImportActionResult,
 } from "@/server/actions/admissions-lead-import";
 import { isLeadImportSingleNameLast } from "@/lib/admissions/lead-import-validation";
@@ -31,9 +30,11 @@ import {
 } from "@/server/actions/admissions-communications";
 import {
   ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS,
+  ADMISSION_LEAD_IMPORT_PAGE_SIZES,
   admissionLeadSourceLabel,
   type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
+  type AdmissionLeadImportPage,
   type AdmissionLeadImportRow,
 } from "@/types/admissions";
 
@@ -132,35 +133,23 @@ function counsellorLabel(
   return "Unassigned";
 }
 
-function downloadCsv(csv: string, filename: string) {
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
 export function AdmissionsLeadImportBatchDetail({
-  batch,
-  rows,
+  detail,
   staffNamesById,
   canManageLeadOps,
+  canDeleteHistory,
   roleLabel,
 }: {
-  batch: AdmissionLeadImportBatch;
-  rows: AdmissionLeadImportRow[];
+  detail: AdmissionLeadImportPage;
   staffNamesById: Record<string, string>;
   canManageLeadOps: boolean;
+  canDeleteHistory: boolean;
   roleLabel: string;
 }) {
+  const { batch, rows, counts, page, pageSize, totalPages } = detail;
   const router = useRouter();
-  const { report } = useGuardedMutation();
-  const [exportError, setExportError] = useState<string | null>(null);
-  const [exportPending, setExportPending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const batchUrl = `${BASE}/${batch.id}`;
 
   const [confirmResult, confirmAction, confirmPending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
@@ -233,50 +222,11 @@ export function AdmissionsLeadImportBatchDetail({
   );
   useActionResultToast(resumeResult);
 
-  async function handleExportInvalid() {
-    setExportError(null);
-    setExportPending(true);
-    try {
-      const formData = new FormData();
-      formData.set("batchId", batch.id);
-      const result = await exportLeadImportRejectedCsvAction(formData);
-      if (result.ok) {
-        downloadCsv(result.csv, result.filename);
-      } else {
-        setExportError(result.message);
-        report(result);
-      }
-    } finally {
-      setExportPending(false);
-    }
-  }
-
-  async function handleExportDuplicates() {
-    setExportError(null);
-    setExportPending(true);
-    try {
-      const formData = new FormData();
-      formData.set("batchId", batch.id);
-      const result = await exportLeadImportDuplicateCsvAction(formData);
-      if (result.ok) {
-        downloadCsv(result.csv, result.filename);
-      } else {
-        setExportError(result.message);
-        report(result);
-      }
-    } finally {
-      setExportPending(false);
-    }
-  }
-
-  const validRows = rows.filter((row) => row.status === "VALID" || row.status === "ACCEPTED");
-  const duplicateRows = rows.filter((row) => row.status === "DUPLICATE");
-  const needsReviewRows = rows.filter((row) => row.status === "NEEDS_REVIEW");
-  const invalidRows = rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED");
-  const acceptedRows = rows.filter((row) => row.status === "ACCEPTED");
-  const assignedCreatedCount = acceptedRows.filter((row) => Boolean(row.assigned_to_user_id)).length;
-  const readyCount = batch.status === "PREVIEWED" ? validRows.length : batch.valid_rows;
-  const canConfirm = batch.status === "PREVIEWED" && readyCount > 0 && needsReviewRows.length === 0;
+  const { ready: readyCount, duplicates, needsReview, invalid, failed, accepted, processed, assigned: assignedCreatedCount } = counts;
+  const processableCount = readyCount + processed;
+  const invalidExportCount = invalid + failed;
+  const onlyExisting = counts.total > 0 && counts.matchedExisting === counts.total;
+  const canConfirm = batch.status === "PREVIEWED" && readyCount > 0 && needsReview === 0;
   const mappingMeta =
     batch.column_mapping && typeof batch.column_mapping === "object"
       ? (batch.column_mapping.__importAssignment as
@@ -309,9 +259,14 @@ export function AdmissionsLeadImportBatchDetail({
           </div>
         }
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href={BASE}>Back to imports</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href={BASE}>Back to imports</Link>
+            </Button>
+            {canDeleteHistory && batch.status !== "IMPORTING" ? (
+              <Button type="button" variant="destructive" size="sm" onClick={() => setDeleting(true)}>Delete</Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -319,30 +274,30 @@ export function AdmissionsLeadImportBatchDetail({
         <AdmissionsStatCard
           label="Ready"
           value={String(readyCount)}
-          hint={`${batch.total_rows} uploaded`}
+          hint={`${counts.total} staged`}
           tone="success"
         />
         <AdmissionsStatCard
-          label="Existing"
-          value={String(batch.duplicate_rows)}
-          hint="Matched existing lead"
+          label="Duplicates"
+          value={String(duplicates)}
+          hint={`${counts.matchedExisting} matched existing leads`}
           tone="warning"
         />
         <AdmissionsStatCard
           label="Needs review"
-          value={String(needsReviewRows.length)}
+          value={String(needsReview)}
           hint="Optional fields unresolved"
           tone="warning"
         />
         <AdmissionsStatCard
           label="Invalid"
-          value={String(invalidRows.filter((row) => row.status === "INVALID").length)}
+          value={String(invalid)}
           hint="Blocking errors only"
           tone="danger"
         />
         <AdmissionsStatCard
           label="Created"
-          value={String(batch.accepted_rows)}
+          value={String(accepted)}
           hint={batch.status === "COMPLETED" || batch.status === "PARTIAL" ? "Import result" : "After confirm"}
           tone="brand"
         />
@@ -351,21 +306,17 @@ export function AdmissionsLeadImportBatchDetail({
       {batch.status === "COMPLETED" || batch.status === "PARTIAL" ? (
         <AdmissionsSectionCard
           title="Import completed"
-          description={`${batch.accepted_rows} created · ${assignedCreatedCount} assigned · ${batch.duplicate_rows} skipped duplicates · ${batch.invalid_rows + batch.failed_rows} failed/invalid`}
+          description={`${accepted} created · ${assignedCreatedCount} assigned · ${duplicates} skipped duplicates · ${invalidExportCount} failed/invalid`}
           actions={
             <div className="flex flex-wrap gap-2">
               <Button asChild size="sm">
                 <Link href="/admissions/leads">View Imported Leads</Link>
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleExportInvalid}
-                disabled={exportPending || invalidRows.length === 0}
-              >
-                Download Error Rows
-              </Button>
+              {invalidExportCount > 0 ? (
+                <Button asChild size="sm" variant="outline">
+                  <a href={`${batchUrl}/export?kind=invalid`}>Download Error Rows</a>
+                </Button>
+              ) : null}
               <Button asChild size="sm" variant="outline">
                 <Link href={BASE}>Import Another File</Link>
               </Button>
@@ -375,7 +326,7 @@ export function AdmissionsLeadImportBatchDetail({
           <dl className="m-0 grid gap-2 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
-              <dd className="m-0 font-semibold">{batch.accepted_rows}</dd>
+              <dd className="m-0 font-semibold">{accepted}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Assigned</dt>
@@ -391,11 +342,11 @@ export function AdmissionsLeadImportBatchDetail({
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
                 Duplicates skipped
               </dt>
-              <dd className="m-0">{batch.duplicate_rows}</dd>
+              <dd className="m-0">{duplicates}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Failed</dt>
-              <dd className="m-0">{batch.invalid_rows + batch.failed_rows}</dd>
+              <dd className="m-0">{invalidExportCount}</dd>
             </div>
           </dl>
           <p className="m-0 mt-3 text-sm text-[var(--issm-muted)]">
@@ -406,11 +357,11 @@ export function AdmissionsLeadImportBatchDetail({
 
       {batch.status === "PREVIEWED" ? (
         <AdmissionsSectionCard
-          title={readyCount > 0 ? "Ready to import" : "Resolve issues to continue"}
+          title={onlyExisting ? "Preview complete" : canConfirm ? "Ready to import" : "Resolve issues to continue"}
           description={
-            readyCount > 0
-              ? `${readyCount} ready · ${duplicateRows.length} existing · ${needsReviewRows.length} need review · ${invalidRows.filter((r) => r.status === "INVALID").length} invalid`
-              : needsReviewRows.length > 0
+            onlyExisting ? "All rows match existing leads. No new leads to import."
+              : readyCount > 0 ? `${readyCount} ready · ${duplicates} duplicate · ${needsReview} need review · ${invalid} invalid`
+              : needsReview > 0
                 ? "Optional fields need mapping, or import without them."
                 : "No rows are ready. Fix blocking errors (Name / Mobile) and re-upload."
           }
@@ -422,19 +373,19 @@ export function AdmissionsLeadImportBatchDetail({
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Existing leads
+                Duplicates
               </dt>
-              <dd className="m-0">{batch.duplicate_rows}</dd>
+              <dd className="m-0">{duplicates}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
                 Needs review
               </dt>
-              <dd className="m-0">{needsReviewRows.length}</dd>
+              <dd className="m-0">{needsReview}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Invalid</dt>
-              <dd className="m-0">{invalidRows.filter((r) => r.status === "INVALID").length}</dd>
+              <dd className="m-0">{invalid}</dd>
             </div>
             <div>
               <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Source</dt>
@@ -452,47 +403,40 @@ export function AdmissionsLeadImportBatchDetail({
       ) : null}
 
       <AdmissionsSectionCard
-        title={batch.status === "PREVIEWED" ? "Confirm import" : "Import progress"}
+        title={onlyExisting ? "Batch downloads" : batch.status === "PREVIEWED" ? "Confirm import" : "Import progress"}
         description={
-          batch.status === "PREVIEWED"
+          onlyExisting ? (batch.status === "PREVIEWED" ? undefined : "All rows match existing leads. No new leads to import.")
+            : batch.status === "PREVIEWED"
             ? canConfirm
-              ? `Import ${readyCount} ready leads. Assignment: ${assignmentLabel}. Existing (${batch.duplicate_rows}) and invalid rows are excluded.`
-              : needsReviewRows.length > 0
+              ? `Import ${readyCount} ready leads. Assignment: ${assignmentLabel}. Duplicates (${duplicates}) and invalid rows are excluded.`
+              : needsReview > 0
                 ? "Resolve optional warnings first, or import without optional fields."
                 : "Resolve Issues to Continue"
             : "Only READY rows are imported. Existing and invalid rows are skipped and can be exported below."
         }
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleExportInvalid}
-              disabled={exportPending || invalidRows.length === 0}
-            >
-              {exportPending ? "Exporting…" : `Download Invalid Rows (${invalidRows.length})`}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleExportDuplicates}
-              disabled={exportPending || duplicateRows.length === 0}
-            >
-              {exportPending ? "Exporting…" : `Download Duplicate Rows (${duplicateRows.length})`}
-            </Button>
-            {canManageLeadOps && batch.status === "PREVIEWED" && needsReviewRows.length > 0 ? (
+            {invalidExportCount > 0 ? (
+              <Button asChild size="sm" variant="outline">
+                <a href={`${batchUrl}/export?kind=invalid`}>Download Invalid Rows ({invalidExportCount})</a>
+              </Button>
+            ) : null}
+            {duplicates > 0 ? (
+              <Button asChild size="sm" variant="outline">
+                <a href={`${batchUrl}/export?kind=duplicates`}>Download Duplicate Rows ({duplicates})</a>
+              </Button>
+            ) : null}
+            {canManageLeadOps && batch.status === "PREVIEWED" && needsReview > 0 ? (
               <form data-issm-confirm="save" action={discardAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" variant="outline" disabled={discardPending}>
                   {discardPending
                     ? "Updating…"
-                    : `Import without optional fields (${needsReviewRows.length})`}
+                    : `Import without optional fields (${needsReview})`}
                 </Button>
               </form>
             ) : null}
-            {canManageLeadOps && batch.status === "PREVIEWED" ? (
+            {canManageLeadOps && batch.status === "PREVIEWED" && !onlyExisting ? (
               <form data-issm-confirm="save" action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending || !canConfirm}>
@@ -525,11 +469,6 @@ export function AdmissionsLeadImportBatchDetail({
           </div>
         }
       >
-        {exportError ? (
-          <p className="mb-2 text-sm text-red-700" role="alert">
-            {exportError}
-          </p>
-        ) : null}
         {confirmResult && !confirmResult.ok ? (
           <p className="mb-2 text-sm text-red-700" role="alert">
             {confirmResult.message}
@@ -573,17 +512,14 @@ export function AdmissionsLeadImportBatchDetail({
                     : "Advancing import…"
               }
               value={
-                batch.valid_rows > 0
-                  ? Math.min(
-                      100,
-                      Math.round((batch.processed_rows / Math.max(1, batch.valid_rows)) * 100),
-                    )
+                processableCount > 0
+                  ? Math.round((processed / processableCount) * 100)
                   : undefined
               }
               detail={
-                batch.valid_rows > 0
-                  ? `${batch.processed_rows} of ${batch.valid_rows} valid rows processed${
-                      batch.failed_rows > 0 ? ` · ${batch.failed_rows} failed` : ""
+                processableCount > 0
+                  ? `${processed} of ${processableCount} valid rows processed${
+                      failed > 0 ? ` · ${failed} failed` : ""
                     }. Auto-advances every few seconds; use Continue import to push the next chunk.`
                   : "Preparing realtime progress from the import batch…"
               }
@@ -593,7 +529,7 @@ export function AdmissionsLeadImportBatchDetail({
         ) : null}
         {batch.status === "PARTIAL" ? (
           <p className="text-sm text-[var(--issm-muted)]">
-            Import finished with {batch.accepted_rows} leads created and {batch.failed_rows} rows failed. Failed
+            Import finished with {accepted} leads created and {failed} rows failed. Failed
             rows are listed below and can be downloaded.
           </p>
         ) : null}
@@ -610,8 +546,33 @@ export function AdmissionsLeadImportBatchDetail({
 
       <AdmissionsSectionCard
         title="Row-level results"
-        description={`${validRows.length} ready · ${duplicateRows.length} existing · ${needsReviewRows.length} need review · ${invalidRows.length} invalid`}
+        description={`${readyCount} ready · ${duplicates} duplicate · ${needsReview} need review · ${invalid} invalid · ${failed} failed`}
       >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span aria-live="polite">Page {totalPages === 0 ? 0 : page} of {totalPages} · {counts.total} total records</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">
+              Rows per page
+              <select
+                className={admissionsControlClassName}
+                value={pageSize}
+                onChange={(event) => router.push(`${batchUrl}?page=1&pageSize=${event.target.value}`, { scroll: false })}
+              >
+                {ADMISSION_LEAD_IMPORT_PAGE_SIZES.map((size) => <option key={size}>{size}</option>)}
+              </select>
+            </label>
+            {page > 1 ? (
+              <Button asChild size="sm" variant="outline">
+                <Link scroll={false} prefetch={false} href={`${batchUrl}?page=${page - 1}&pageSize=${pageSize}`}>Previous</Link>
+              </Button>
+            ) : <Button type="button" size="sm" variant="outline" disabled>Previous</Button>}
+            {page < totalPages ? (
+              <Button asChild size="sm" variant="outline">
+                <Link scroll={false} prefetch={false} href={`${batchUrl}?page=${page + 1}&pageSize=${pageSize}`}>Next</Link>
+              </Button>
+            ) : <Button type="button" size="sm" variant="outline" disabled>Next</Button>}
+          </div>
+        </div>
         {rows.length === 0 ? (
           <AdmissionsEmptyState title="No rows found for this batch" />
         ) : (
@@ -628,54 +589,49 @@ export function AdmissionsLeadImportBatchDetail({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-b border-[var(--issm-line)]">
-                  <td className="px-2 py-3 font-mono text-xs">{row.row_number}</td>
-                  <td className="px-2 py-3">{rowLabel(row)}</td>
-                  <td className="px-2 py-3 text-xs">{counsellorLabel(row, staffNamesById)}</td>
-                  <td className="px-2 py-3">
-                    <AdmissionsStatusBadge
-                      label={displayRowStatus(row.status)}
-                      tone={toneForRowStatus(row.status)}
-                    />
-                  </td>
-                  <td className="px-2 py-3 text-xs text-[var(--issm-muted)]">
-                    {row.status === "INVALID" || row.status === "NEEDS_REVIEW" || row.status === "SKIPPED"
-                      ? row.validation_reason ?? "—"
-                      : row.status === "DUPLICATE"
-                        ? row.match_reason ?? "—"
-                        : "—"}
-                  </td>
-                  <td className="px-2 py-3">
-                    {row.status === "DUPLICATE" && row.existing_lead_id ? (
-                      <Link
-                        className="text-[var(--issm-blue)] underline"
-                        href={`/admissions/leads/${row.existing_lead_id}`}
-                      >
-                        Open Existing Lead
-                      </Link>
-                    ) : row.created_lead_id ? (
-                      <Link
-                        className="text-[var(--issm-blue)] underline"
-                        href={`/admissions/leads/${row.created_lead_id}`}
-                      >
-                        View created lead
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td className="px-2 py-3">
-                    {row.assigned_to_user_id
-                      ? staffNamesById[row.assigned_to_user_id] ?? shortId(row.assigned_to_user_id)
-                      : "Unassigned"}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((row) => {
+                const status = row.status === "SKIPPED" && row.created_lead_id ? "DUPLICATE" : row.status;
+                const existingLeadId = status === "DUPLICATE" ? row.existing_lead_id ?? row.created_lead_id : null;
+                return (
+                  <tr key={row.id} className="border-b border-[var(--issm-line)]">
+                    <td className="px-2 py-3 font-mono text-xs">{row.row_number}</td>
+                    <td className="px-2 py-3">{rowLabel(row)}</td>
+                    <td className="px-2 py-3 text-xs">{counsellorLabel(row, staffNamesById)}</td>
+                    <td className="px-2 py-3">
+                      <AdmissionsStatusBadge label={displayRowStatus(status)} tone={toneForRowStatus(status)} />
+                    </td>
+                    <td className="px-2 py-3 text-xs text-[var(--issm-muted)]">
+                      {(row.status === "DUPLICATE" ? row.match_reason : row.validation_reason) ?? "—"}
+                    </td>
+                    <td className="px-2 py-3">
+                      {existingLeadId || row.created_lead_id ? (
+                        <Link
+                          className="text-[var(--issm-blue)] underline"
+                          href={`/admissions/leads/${existingLeadId ?? row.created_lead_id}`}
+                        >
+                          {existingLeadId ? "Open Existing Lead" : "View created lead"}
+                        </Link>
+                      ) : "—"}
+                    </td>
+                    <td className="px-2 py-3">
+                      {row.assigned_to_user_id
+                        ? staffNamesById[row.assigned_to_user_id] ?? shortId(row.assigned_to_user_id)
+                        : "Unassigned"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </AdmissionsDataTable>
         )}
       </AdmissionsSectionCard>
+      {canDeleteHistory && deleting ? (
+        <LeadImportDeleteDialog
+          batchIds={[batch.id]}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => router.replace(BASE)}
+        />
+      ) : null}
     </div>
   );
 }

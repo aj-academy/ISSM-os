@@ -4,7 +4,7 @@ import { AdmissionsLeadImportBatchDetail } from "@/components/admissions/lead-im
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
-import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { canDeleteAdmissionsImportHistory, guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listEligibleCounsellors } from "@/server/services/admissions/lead-assignment";
 import { getLeadImportBatch } from "@/server/services/admissions/lead-import";
 
@@ -12,11 +12,13 @@ export const dynamic = "force-dynamic";
 
 export default async function AdmissionsLeadImportBatchDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ batchId: string }>;
+  searchParams: Promise<{ page?: string | string[]; pageSize?: string | string[] }>;
 }) {
   const ctx = await guardAdmissionsStaffRoute();
-  const { batchId } = await params;
+  const [{ batchId }, paging] = await Promise.all([params, searchParams]);
   if (!isPublicSupabaseConfigured()) notFound();
 
   let detail: Awaited<ReturnType<typeof getLeadImportBatch>> | null = null;
@@ -24,7 +26,7 @@ export default async function AdmissionsLeadImportBatchDetailPage({
 
   try {
     const [detailResult, staff] = await Promise.all([
-      getLeadImportBatch(batchId),
+      getLeadImportBatch(batchId, paging),
       listEligibleCounsellors(),
     ]);
     detail = detailResult;
@@ -51,10 +53,10 @@ export default async function AdmissionsLeadImportBatchDetailPage({
 
 
       <AdmissionsLeadImportBatchDetail
-        batch={detail.batch}
-        rows={detail.rows}
+        detail={detail}
         staffNamesById={Object.fromEntries(staffById)}
         canManageLeadOps={ctx.canManageLeadOps}
+        canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
         roleLabel={roleLabel}
       />
     

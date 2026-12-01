@@ -41,6 +41,7 @@ export async function resumeStaleImportBatch(batchId: string): Promise<Admission
     .select("*")
     .eq("id", batchId)
     .eq("institution_id", institutionId)
+    .is("archived_at", null)
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
@@ -69,6 +70,7 @@ export async function resumeStaleImportBatch(batchId: string): Promise<Admission
     .eq("institution_id", institutionId)
     .eq("status", "FAILED")
     .eq("failure_message", "STALE_IMPORTING")
+    .is("archived_at", null)
     .select("id");
   if (resetError) throw new AppError("INTERNAL_ERROR");
   if (!reset || reset.length === 0) {

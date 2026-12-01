@@ -133,7 +133,7 @@ describe("admissions bulk lead import service", () => {
   it("wraps preview/confirm/export in safe server actions with FormData", () => {
     expect(actions).toContain("previewLeadImportAction");
     expect(actions).toContain("confirmLeadImportAction");
-    expect(actions).toContain("exportLeadImportRejectedCsvAction");
+    expect(actions).toContain("deleteLeadImportBatchesAction");
     expect(actions).toContain("toSafeClientError");
     expect(actions).toContain("revalidatePath");
   });
