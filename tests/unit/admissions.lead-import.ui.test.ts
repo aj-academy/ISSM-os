@@ -52,8 +52,8 @@ describe("admissions lead import UI contracts", () => {
   it("shows the row-level preview summary, confirm import, and rejected export", () => {
     expect(detail).toContain("confirmLeadImportAction");
     expect(detail).toContain("discardLeadImportOptionalFieldsAction");
-    expect(detail).toContain("exportLeadImportRejectedCsvAction");
-    expect(detail).toContain("exportLeadImportDuplicateCsvAction");
+    expect(detail).toContain("/export?kind=invalid");
+    expect(detail).toContain("/export?kind=duplicates");
     expect(detail).toContain("Download Invalid Rows");
     expect(detail).toContain("Download Duplicate Rows");
     expect(detail).toContain("NEEDS_REVIEW");
@@ -62,6 +62,17 @@ describe("admissions lead import UI contracts", () => {
     expect(detail).toContain("Counsellor");
     expect(detail).toContain("canManageLeadOps");
     expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
+  });
+
+  it("shows server pagination, duplicate-only copy, and permission-gated delete controls", () => {
+    expect(detailPage).toContain("getLeadImportBatch(batchId, paging)");
+    expect(detail).toContain("ADMISSION_LEAD_IMPORT_PAGE_SIZES");
+    expect(detail).toContain("total records");
+    expect(detail).toContain("All rows match existing leads. No new leads to import.");
+    expect(listPage).toContain("canDeleteAdmissionsImportHistory(ctx)");
+    expect(detailPage).toContain("canDeleteAdmissionsImportHistory(ctx)");
+    expect(detail).toContain('canDeleteHistory && batch.status !== "IMPORTING"');
+    expect(workspace).toContain("Delete Selected");
   });
 
   it("adds the Imports link to the Operations nav group for admins", () => {
