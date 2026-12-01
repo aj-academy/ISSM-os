@@ -248,7 +248,8 @@ describe("GET /auth/callback (P0-A invitation, recovery & PKCE compatibility)", 
       const response = await GET(
         makeRequest(`/auth/callback?token_hash=good-hash&type=invite&next=${encodeURIComponent(badNext)}`),
       );
-      expect(response.headers.get("location")).toBe("https://issm.test/");
+      // Malicious next collapses; invite/recovery still land on the password form, never an open redirect.
+      expect(response.headers.get("location")).toBe("https://issm.test/reset-password");
     }
   });
 
