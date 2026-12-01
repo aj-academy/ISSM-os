@@ -23,12 +23,20 @@ import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-r
 import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 import { logger } from "@/lib/logger/logger";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  createServiceRoleClient,
+  isServiceRoleConfigured,
+} from "@/server/db/service-role-client";
+import {
+  isScopeColumnMissing,
+  isScopeTableMissing,
+  loadActorScopeContext,
+} from "@/server/identity/service-scope";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 
 const PAGE_SIZE = 500;
 const OPEN_LEAD_STATUSES = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"] as const;
-const LEAD_COUNT_RETRY_MS = 200;
 
 type PostgrestErrorLike = {
   code?: string | null;
@@ -52,10 +60,6 @@ function describePostgrestError(
     details: typeof error.details === "string" ? error.details : null,
     hint: typeof error.hint === "string" ? error.hint : null,
   };
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export type DashboardPeriodActivity = {
@@ -287,8 +291,44 @@ async function countLeadsInRangeOnce(
   toIso: string,
   counsellorLeadOwnerId: string | null | undefined,
   countMode: "exact" | "estimated" | "planned",
+  options?: { useServiceRole?: boolean; actorUserId?: string | null },
 ): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
-  const supabase = await createAuthenticatedServerClient();
+  const useServiceRole = Boolean(options?.useServiceRole) && isServiceRoleConfigured();
+  const supabase = useServiceRole
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+
+  let scopeIds: string[] | null = null;
+  if (useServiceRole && options?.actorUserId) {
+    const scopeCtx = await loadActorScopeContext(options.actorUserId, supabase);
+    if (scopeCtx.scopesAvailable) {
+      if (scopeCtx.actorKind === "TEST") {
+        if (scopeCtx.actorScopeIds.length === 0) {
+          return { count: 0, error: null };
+        }
+        scopeIds = scopeCtx.actorScopeIds;
+      } else {
+        const { data: realScopes, error: realScopeError } = await supabase
+          .from("data_scopes")
+          .select("id")
+          .eq("institution_id", institutionId)
+          .eq("kind", "REAL");
+        if (realScopeError) {
+          if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
+            logger.warn("Dashboard lead count REAL scope lookup skipped", {
+              code: realScopeError.code,
+            });
+          }
+        } else {
+          const realIds = (realScopes ?? [])
+            .map((row) => row.id as string)
+            .filter((id) => Boolean(id));
+          if (realIds.length > 0) scopeIds = realIds;
+        }
+      }
+    }
+  }
+
   let query = supabase
     .from("admission_leads")
     .select("id", { count: countMode, head: true })
@@ -298,6 +338,9 @@ async function countLeadsInRangeOnce(
     .lte("created_at", toIso);
   if (counsellorLeadOwnerId) {
     query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+  }
+  if (scopeIds && scopeIds.length > 0) {
+    query = query.in("scope_id", scopeIds);
   }
   const { count, error } = await query;
   return { count: count ?? null, error: error ?? null };
@@ -325,6 +368,7 @@ async function countLeadsInRange(
   fromIso: string,
   toIso: string,
   counsellorLeadOwnerId?: string | null,
+  actorUserId?: string | null,
 ): Promise<number | null> {
   try {
     const rpcResult = await countLeadsInRangeViaRpc(
@@ -337,9 +381,28 @@ async function countLeadsInRange(
       return rpcResult.count ?? 0;
     }
 
-    // RPC missing / unavailable: one delayed exact head-count retry only.
-    // Do not fall back to planned/estimated — those inflate period KPIs under RLS.
-    await sleep(LEAD_COUNT_RETRY_MS);
+    // Prefer service-role indexed exact over authenticated RLS exact — RLS head counts
+    // on 5k+ leads were the Command Center "Loading pipeline KPIs…" stall.
+    if (isServiceRoleConfigured()) {
+      const serviceRetry = await countLeadsInRangeOnce(
+        institutionId,
+        fromIso,
+        toIso,
+        counsellorLeadOwnerId,
+        "exact",
+        { useServiceRole: true, actorUserId: actorUserId ?? counsellorLeadOwnerId ?? null },
+      );
+      if (!serviceRetry.error) {
+        return serviceRetry.count ?? 0;
+      }
+      logger.warn("Dashboard lead count failed", {
+        ...describePostgrestError(serviceRetry.error ?? {}, "Failed to count leads in range"),
+        fromIso,
+        toIso,
+      });
+      return null;
+    }
+
     const exactRetry = await countLeadsInRangeOnce(
       institutionId,
       fromIso,
@@ -368,13 +431,18 @@ async function countLeadsInRange(
   }
 }
 
+async function dashboardCountClient() {
+  if (isServiceRoleConfigured()) return createServiceRoleClient();
+  return createAuthenticatedServerClient();
+}
+
 async function countConfirmationsInRange(
   institutionId: string,
   fromIso: string,
   toIso: string,
 ): Promise<number | null> {
   try {
-    const supabase = await createAuthenticatedServerClient();
+    const supabase = await dashboardCountClient();
     const { count, error } = await supabase
       .from("admission_confirmations")
       .select("id", { count: "exact", head: true })
@@ -400,7 +468,7 @@ async function countApplicationsInRange(
   toIso: string,
 ): Promise<number | null> {
   try {
-    const supabase = await createAuthenticatedServerClient();
+    const supabase = await dashboardCountClient();
     const { count, error } = await supabase
       .from("admission_applications")
       .select("id", { count: "exact", head: true })
@@ -665,6 +733,8 @@ type IntelligenceInput = {
   customTo?: string | null;
   scope?: AdmissionsPopulationScope | null;
   counsellorLeadOwnerId?: string | null;
+  /** Authenticated actor — used for TEST/REAL scope filters on service-role counts. */
+  actorUserId?: string | null;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
@@ -707,7 +777,7 @@ export async function loadDashboardPrimaryIntelligence(
 ): Promise<DashboardIntelligence> {
   // Previous-period deltas + communication health load on the secondary path so
   // Executive KPIs and today's queues paint with fewer head-count queries.
-  const { range, todayStart } = resolveIntelligenceWindows(input);
+  const { range } = resolveIntelligenceWindows(input);
 
   // Always resolve a bounded window — ALL / missing bounds fall back to Last 30 Days
   // so Executive overview never stays stuck on "Unable to load this period".
@@ -726,31 +796,21 @@ export async function loadDashboardPrimaryIntelligence(
   const dateRangeLabel =
     range.fromIso && range.toIso ? range.label : "Last 30 Days";
 
-  // Date-range lead count first — do not race it with loadLeadRisk's admission_leads
-  // head counts (that contention produced empty PostgREST errors in production logs).
-  const newLeadsRaw = await countLeadsInRange(
-    input.institutionId,
-    fromIso,
-    toIso,
-    input.counsellorLeadOwnerId,
-  );
-  const [leadRiskBase, communicationHealth, submittedRaw, confirmedRaw] = await Promise.all([
-    loadLeadRisk({
-      institutionId: input.institutionId,
-      todayStart,
-      confirmationPending: input.confirmationPending ?? 0,
-      counsellorLeadOwnerId: input.counsellorLeadOwnerId,
-    }).catch((error: unknown) => {
-      logger.error("Dashboard lead risk load failed", {
-        code: error instanceof Error ? error.name : "UNKNOWN",
-      });
-      return [] as LeadRiskItem[];
-    }),
+  // Period counts only on the primary path — leadRisk duplicates Wave queue counts and
+  // stays on secondary. All three period counts run in parallel (lead count prefers RPC).
+  const [newLeadsRaw, submittedRaw, confirmedRaw, communicationHealth] = await Promise.all([
+    countLeadsInRange(
+      input.institutionId,
+      fromIso,
+      toIso,
+      input.counsellorLeadOwnerId,
+      input.actorUserId,
+    ),
+    countApplicationsInRange(input.institutionId, fromIso, toIso),
+    countConfirmationsInRange(input.institutionId, fromIso, toIso),
     input.includeCommunicationHealth
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
-    countApplicationsInRange(input.institutionId, fromIso, toIso),
-    countConfirmationsInRange(input.institutionId, fromIso, toIso),
   ]);
 
   // Head-count failures become 0 so the overview still paints; logs already fired.
@@ -785,7 +845,7 @@ export async function loadDashboardPrimaryIntelligence(
       sampledApplicationCount: 0,
       eligibleApplicationCount: null,
     },
-    leadRisk: leadRiskBase,
+    leadRisk: [],
     communicationHealth,
   };
 }
@@ -837,6 +897,7 @@ export async function loadDashboardSecondaryIntelligence(
           prevRange.fromIso,
           prevRange.toIso,
           input.counsellorLeadOwnerId,
+          input.actorUserId,
         )
       : null;
 

@@ -1122,10 +1122,13 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   todayStart: string;
   todayEnd: string;
   leadIds: string[] | null;
+  /** Dashboard only needs ALL / UNASSIGNED / NEEDS_FOLLOW_UP / OVERDUE. */
+  profile?: "full" | "dashboard";
 }) {
   const supabase = createServiceRoleClient();
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const userId = input.ctx.session.user.id;
+  const profile = input.profile ?? "full";
   const empty = {
     ALL: 0,
     MY: 0,
@@ -1182,30 +1185,51 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   };
 
   const startedAt = Date.now();
-  const wave1 = await Promise.all([
-    base(),
-    base().eq("assigned_to_user_id", userId),
-    input.counsellorScoped
-      ? Promise.resolve({ count: 0, error: null })
-      : base().is("assigned_to_user_id", null).in("status", openStatuses),
-    input.counsellorScoped
-      ? Promise.resolve({ count: 0, error: null })
-      : base().not("assigned_to_user_id", "is", null),
-  ]);
-  const wave2 = await Promise.all([
-    base().eq("status", "QUALIFIED"),
-    base()
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .gte("next_follow_up_at", input.todayStart)
-      .lte("next_follow_up_at", input.todayEnd),
-    base()
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .lt("next_follow_up_at", input.todayStart),
-    base().eq("status", "CONVERTED"),
-  ]);
-  const results = [...wave1, ...wave2] as Array<{
+  const zero = Promise.resolve({ count: 0, error: null });
+  // One parallel wave. Dashboard profile skips desk-only buckets (MY/ASSIGNED/QUALIFIED/CONVERTED).
+  const results = (await Promise.all(
+    profile === "dashboard"
+      ? [
+          base(),
+          zero,
+          input.counsellorScoped
+            ? zero
+            : base().is("assigned_to_user_id", null).in("status", openStatuses),
+          zero,
+          zero,
+          base()
+            .in("status", openStatuses)
+            .not("next_follow_up_at", "is", null)
+            .gte("next_follow_up_at", input.todayStart)
+            .lte("next_follow_up_at", input.todayEnd),
+          base()
+            .in("status", openStatuses)
+            .not("next_follow_up_at", "is", null)
+            .lt("next_follow_up_at", input.todayStart),
+          zero,
+        ]
+      : [
+          base(),
+          base().eq("assigned_to_user_id", userId),
+          input.counsellorScoped
+            ? zero
+            : base().is("assigned_to_user_id", null).in("status", openStatuses),
+          input.counsellorScoped
+            ? zero
+            : base().not("assigned_to_user_id", "is", null),
+          base().eq("status", "QUALIFIED"),
+          base()
+            .in("status", openStatuses)
+            .not("next_follow_up_at", "is", null)
+            .gte("next_follow_up_at", input.todayStart)
+            .lte("next_follow_up_at", input.todayEnd),
+          base()
+            .in("status", openStatuses)
+            .not("next_follow_up_at", "is", null)
+            .lt("next_follow_up_at", input.todayStart),
+          base().eq("status", "CONVERTED"),
+        ],
+  )) as Array<{
     count?: number | null;
     error?: { code?: string; message?: string } | null;
   }>;
@@ -1231,8 +1255,8 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   }
 
   const ms = Date.now() - startedAt;
-  if (ms >= 2_000) {
-    logger.warn("Admissions lead queue indexed head count slow", { ms });
+  if (ms >= 1_000) {
+    logger.warn("Admissions lead queue indexed head count slow", { ms, profile });
   }
 
   const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
@@ -1250,6 +1274,15 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   };
 }
 
+export type CountLeadQueuesOptions = {
+  /** Reuse an already-authorized admissions context (skips a second auth round-trip). */
+  ctx?: AdmissionsAccessContext;
+  todayStart?: string;
+  todayEnd?: string;
+  /** Command Center only needs ALL / UNASSIGNED / follow-up buckets. */
+  profile?: "full" | "dashboard";
+};
+
 /** Compact queue totals for Lead Command Desk summary cards. */
 export async function countLeadQueues(
   drillDown?: {
@@ -1259,19 +1292,25 @@ export async function countLeadQueues(
     suppressProgramme?: boolean;
     suppressCreated?: boolean;
   } | null,
+  options?: CountLeadQueuesOptions,
 ) {
   // Head-only id counts (no joined list select). Avoids 7× listLeads under load (57014).
   requireConfigured();
-  const ctx = await requireAdmissionsUser();
+  const ctx = options?.ctx ?? (await requireAdmissionsUser());
   assertNotVendorCrmReader(ctx.admissionsRole);
   const institutionId = ctx.session.user.institution_id;
-  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
-  const { resolveInstitutionDateRange } = await import("@/lib/admissions/institution-date-range");
-  const timeZone = await getInstitutionTimezone(institutionId);
-  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
-  const todayStart = todayRange.fromIso!;
-  const todayEnd = todayRange.toIso!;
+  let todayStart = options?.todayStart;
+  let todayEnd = options?.todayEnd;
+  if (!todayStart || !todayEnd) {
+    const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+    const { resolveInstitutionDateRange } = await import("@/lib/admissions/institution-date-range");
+    const timeZone = await getInstitutionTimezone(institutionId);
+    const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
+    todayStart = todayRange.fromIso!;
+    todayEnd = todayRange.toIso!;
+  }
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+  const profile = options?.profile ?? "full";
 
   if (drillDown && drillDown.leadIds.length === 0) {
     return {
@@ -1287,9 +1326,10 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
+  const leadIds = drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null;
 
-  // Fast path (same idea as listLeads): indexed exact head counts under service role.
-  // Lean row `.length` buckets were wrong at 5k — PostgREST max_rows caps ~1000.
+  // Service-role indexed heads beat the SECURITY INVOKER queue RPC under load
+  // (RPC re-evaluates RLS per row and has hit 57014 on busy QA desks).
   if (isServiceRoleConfigured()) {
     return countLeadQueuesByIndexedHeadCounts({
       ctx,
@@ -1297,7 +1337,8 @@ export async function countLeadQueues(
       counsellorScoped,
       todayStart,
       todayEnd,
-      leadIds: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+      leadIds,
+      profile,
     });
   }
 
@@ -1312,7 +1353,7 @@ export async function countLeadQueues(
         p_user_id: ctx.session.user.id,
         p_today_start: todayStart,
         p_today_end: todayEnd,
-        p_lead_ids: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+        p_lead_ids: leadIds,
         p_counsellor_scoped: counsellorScoped,
       },
     );
@@ -2296,6 +2337,30 @@ type ArchiveAdmissionLeadRpcResult = {
   deletionReason?: string | null;
 };
 
+const LEAD_ARCHIVE_AUDIT_SELECT =
+  "id, lead_number, status, source, assigned_to_user_id, programme_id, admission_program_offering_id, next_follow_up_at, converted_applicant_id, converted_application_id" as const;
+const LEAD_ARCHIVE_PRELOAD_CHUNK = 100;
+const LEAD_ARCHIVE_CONCURRENCY = 6;
+
+async function mapPool<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await run(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 /**
  * Soft-delete (archive) leads via canonical SECURITY DEFINER RPC.
  * Direct PostgREST updates to deleted_at / deleted_by / deletion_reason are blocked.
@@ -2311,25 +2376,69 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
   const deletionReason = formatLeadArchiveReason(data.reason, data.reasonNotes);
 
   const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
+  type LeadArchiveRow = {
+    id: string;
+    lead_number: string | null;
+    status: string;
+    source: string | null;
+    assigned_to_user_id: string | null;
+    programme_id: string | null;
+    admission_program_offering_id: string | null;
+    next_follow_up_at: string | null;
+    converted_applicant_id: string | null;
+    converted_application_id: string | null;
+  };
 
-  for (const leadId of data.leadIds) {
-    const { data: before, error: beforeError } = await supabase
+  // One (chunked) ownership preload instead of per-lead select("*").
+  const beforeById = new Map<string, LeadArchiveRow>();
+  const preloadFailedIds = new Set<string>();
+  for (let offset = 0; offset < data.leadIds.length; offset += LEAD_ARCHIVE_PRELOAD_CHUNK) {
+    const chunk = data.leadIds.slice(offset, offset + LEAD_ARCHIVE_PRELOAD_CHUNK);
+    const { data: rows, error: preloadError } = await supabase
       .from("admission_leads")
-      .select("*")
-      .eq("id", leadId)
+      .select(LEAD_ARCHIVE_AUDIT_SELECT)
       .eq("institution_id", institutionId)
-      .maybeSingle();
-    if (beforeError) {
-      result.skipped.push({ leadId, reason: "Unable to load lead." });
+      .is("deleted_at", null)
+      .in("id", chunk);
+    if (preloadError) {
+      logger.error("Lead archive preload failed", {
+        code: preloadError.code ?? "UNKNOWN",
+        message: preloadError.message,
+      });
+      for (const leadId of chunk) preloadFailedIds.add(leadId);
       continue;
     }
+    for (const row of rows ?? []) {
+      beforeById.set(String(row.id), {
+        id: String(row.id),
+        lead_number: (row.lead_number as string | null) ?? null,
+        status: String(row.status),
+        source: (row.source as string | null) ?? null,
+        assigned_to_user_id: (row.assigned_to_user_id as string | null) ?? null,
+        programme_id: (row.programme_id as string | null) ?? null,
+        admission_program_offering_id:
+          (row.admission_program_offering_id as string | null) ?? null,
+        next_follow_up_at: (row.next_follow_up_at as string | null) ?? null,
+        converted_applicant_id: (row.converted_applicant_id as string | null) ?? null,
+        converted_application_id: (row.converted_application_id as string | null) ?? null,
+      });
+    }
+  }
+
+  type ArchiveOutcome =
+    | { kind: "deleted" }
+    | { kind: "skipped"; leadId: string; reason: string };
+
+  const outcomes = await mapPool(data.leadIds, LEAD_ARCHIVE_CONCURRENCY, async (leadId) => {
+    if (preloadFailedIds.has(leadId)) {
+      return { kind: "skipped", leadId, reason: "Unable to load lead." } satisfies ArchiveOutcome;
+    }
+    const before = beforeById.get(leadId);
     if (!before) {
-      result.skipped.push({ leadId, reason: "Lead not found." });
-      continue;
+      return { kind: "skipped", leadId, reason: "Lead not found." } satisfies ArchiveOutcome;
     }
-    if (!canAccessAssignedLead(ctx, (before.assigned_to_user_id as string | null) ?? null)) {
-      result.skipped.push({ leadId, reason: "Lead not found." });
-      continue;
+    if (!canAccessAssignedLead(ctx, before.assigned_to_user_id)) {
+      return { kind: "skipped", leadId, reason: "Lead not found." } satisfies ArchiveOutcome;
     }
 
     const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
@@ -2341,27 +2450,26 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
         code: rpcError.code,
         message: rpcError.message,
       });
-      result.skipped.push({ leadId, reason: "Unable to archive lead." });
-      continue;
+      return { kind: "skipped", leadId, reason: "Unable to archive lead." } satisfies ArchiveOutcome;
     }
 
     const payload = (rpcData ?? {}) as ArchiveAdmissionLeadRpcResult;
     const code = typeof payload.code === "string" ? payload.code : "ARCHIVE_FAILED";
     if (code !== "ARCHIVED") {
-      result.skipped.push({
+      return {
+        kind: "skipped",
         leadId,
         reason:
           typeof payload.message === "string" && payload.message
             ? payload.message
             : "Unable to archive lead.",
-      });
-      continue;
+      } satisfies ArchiveOutcome;
     }
 
     const deletedAt =
       typeof payload.deletedAt === "string" ? payload.deletedAt : new Date().toISOString();
     const nextStatus =
-      typeof payload.status === "string" ? payload.status : (before.status as string);
+      typeof payload.status === "string" ? payload.status : before.status;
 
     await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(before as AdmissionLead), {
       deleted_at: deletedAt,
@@ -2370,7 +2478,16 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
       deletion_reason: deletionReason,
       via: "archive_admission_lead",
     });
-    result.deleted += 1;
+    return { kind: "deleted" } satisfies ArchiveOutcome;
+  });
+
+  for (const outcome of outcomes) {
+    if (!outcome) continue;
+    if (outcome.kind === "deleted") {
+      result.deleted += 1;
+    } else {
+      result.skipped.push({ leadId: outcome.leadId, reason: outcome.reason });
+    }
   }
 
   return result;

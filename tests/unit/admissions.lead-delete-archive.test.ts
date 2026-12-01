@@ -63,6 +63,13 @@ describe("admissions lead delete archive", () => {
     expect(service).toContain("listDeletedLeadsForSuperAdmin");
     expect(service).toContain("requireGlobalSuperAdmin");
     expect(service).toContain('via: "archive_admission_lead"');
+    // Bulk archive: batch preload + limited concurrency (not per-lead select("*")).
+    expect(service).toContain("LEAD_ARCHIVE_CONCURRENCY");
+    expect(service).toContain("LEAD_ARCHIVE_PRELOAD_CHUNK");
+    expect(service).toContain("LEAD_ARCHIVE_AUDIT_SELECT");
+    expect(service).not.toMatch(
+      /for \(const leadId of data\.leadIds\) \{[\s\S]*?\.select\("\*"\)/,
+    );
   });
 
   it("guards archive fields from direct authenticated mutation", () => {
@@ -131,8 +138,10 @@ describe("admissions lead delete archive", () => {
   it("wires Command Desk Archive UI and Super Admin trash page", () => {
     expect(workspace).toContain("bulkDeleteLeadsAction");
     expect(workspace).toContain("handleBulkDelete");
+    expect(workspace).toContain("refreshDeskAfterArchive");
     expect(workspace).toContain("Archive");
     expect(moreMenu).toContain("deleteLeadAction");
+    expect(moreMenu).toContain("onArchived");
     expect(moreMenu).toContain("Archive this lead?");
     expect(moreMenu).toContain("Archive");
     expect(gsaNav).toContain("/super-admin/data-protection/trash");

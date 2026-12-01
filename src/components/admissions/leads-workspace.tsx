@@ -1143,7 +1143,7 @@ function AdmissionsLeadsWorkspaceView({
     })();
   }
 
-  function toggleLead(leadId: string) {
+  const toggleLead = useCallback((leadId: string) => {
     const lead = liveLeads.find((row) => row.id === leadId);
     setSelectedLeadIds((prev) => {
       const next = new Set(prev);
@@ -1159,13 +1159,13 @@ function AdmissionsLeadsWorkspaceView({
       }
       return next;
     });
-  }
+  }, [liveLeads]);
 
   /**
    * Select the first N non-converted leads for the active filters/date range.
    * Fetches beyond the current page (chunks of 200) so "500" is not capped at page size 50.
    */
-  async function selectByCount(count: number) {
+  const selectByCount = useCallback(async (count: number) => {
     const safe = Math.max(0, Math.floor(count));
     if (safe <= 0) {
       setSelectedLeadIds(new Set());
@@ -1177,36 +1177,77 @@ function AdmissionsLeadsWorkspaceView({
     const meta = new Map<string, { assignedToUserId: string | null }>();
     const chunkSize = 200;
     let page = 1;
+    const maxParallel = 3;
 
     while (ids.length < safe) {
-      const result = await fetchLeadDeskPageClient(
-        buildDeskListInput(appliedFilters, page, chunkSize, {
-          skipAttribution: true,
-          skipCount: true,
-        }),
+      const remainingChunks = Math.ceil((safe - ids.length) / chunkSize);
+      const batchSize = Math.min(maxParallel, remainingChunks, Math.max(1, 201 - page));
+      const fetches = Array.from({ length: batchSize }, (_, index) =>
+        fetchLeadDeskPageClient(
+          buildDeskListInput(appliedFilters, page + index, chunkSize, {
+            skipAttribution: true,
+            skipCount: true,
+          }),
+        ),
       );
-      if (!result.ok || result.rows.length === 0) break;
+      const results = await Promise.all(fetches);
+      let hitEnd = false;
 
-      for (const row of result.rows) {
-        if (row.status === "CONVERTED") continue;
-        ids.push(row.id);
-        meta.set(row.id, { assignedToUserId: row.assigned_to_user_id });
+      for (const result of results) {
+        if (!result.ok || result.rows.length === 0) {
+          hitEnd = true;
+          break;
+        }
+        for (const row of result.rows) {
+          if (row.status === "CONVERTED") continue;
+          ids.push(row.id);
+          meta.set(row.id, { assignedToUserId: row.assigned_to_user_id });
+          if (ids.length >= safe) break;
+        }
         if (ids.length >= safe) break;
+        if (result.rows.length < chunkSize) {
+          hitEnd = true;
+          break;
+        }
       }
 
-      if (result.rows.length < chunkSize) break;
-      page += 1;
+      if (hitEnd || ids.length >= safe) break;
+      page += batchSize;
       if (page > 200) break;
     }
 
     setSelectedLeadIds(new Set(ids.slice(0, safe)));
     setSelectedLeadMeta(meta);
-  }
+  }, [appliedFilters]);
 
-  function clearLeadSelection() {
+  const clearLeadSelection = useCallback(() => {
     setSelectedLeadIds(new Set());
     setSelectedLeadMeta(new Map());
-  }
+  }, []);
+
+  const refreshDeskAfterArchive = useCallback(async () => {
+    clearLeadSelection();
+    await loadDeskPage(appliedFilters, livePage, livePageSize, {
+      clearCache: true,
+      showPending: true,
+    });
+    try {
+      const meta = await fetchLeadDeskBootstrapClient(
+        buildDeskListInput(appliedFilters, livePage, livePageSize, {
+          skipAttribution: true,
+          skipCount: false,
+        }),
+      );
+      if (meta.ok && meta.queueCounts) {
+        queueSync?.publish({
+          counts: meta.queueCounts,
+          unavailable: meta.queueCountsUnavailable,
+        });
+      }
+    } catch {
+      // Queue refresh is best-effort; rows already reloaded.
+    }
+  }, [appliedFilters, clearLeadSelection, livePage, livePageSize, queueSync]);
 
   async function handleBulkDelete() {
     const ids = Array.from(selectedLeadIds);
@@ -1231,8 +1272,7 @@ function AdmissionsLeadsWorkspaceView({
         setBulkDeleteError(result.message);
         return;
       }
-      setSelectedLeadIds(new Set());
-      router.refresh();
+      await refreshDeskAfterArchive();
     });
   }
 
@@ -1942,6 +1982,7 @@ function AdmissionsLeadsWorkspaceView({
                       }
                     : undefined
                 }
+                onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
             </div>
@@ -2120,6 +2161,7 @@ function AdmissionsLeadsWorkspaceView({
                         status={lead.status}
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
+                        onArchived={refreshDeskAfterArchive}
                       />
                     </div>
                   </article>
