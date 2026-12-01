@@ -71,7 +71,11 @@
 20261201053000_admissions_lead_deletion_remove_archive_defaults.sql
 20261201060000_admissions_lead_bulk_archive_perf.sql
 20261201061500_admissions_lead_bulk_archive_setbased.sql
-# Unassigned visibility Admin-only + set-based bulk CRM import (Prod only after explicit approval):
+# PR #381 emergency performance RC — dashboard period lead-count RPC (preserve on #388 integrate):
+20261201043000_dashboard_lead_count_in_range_rpc.sql
+# Unassigned visibility Admin-only + set-based bulk CRM import (Prod only after explicit approval).
+# 20261201120000 CREATE OR REPLACE overlays count_admission_leads_created_in_range so Managers
+# cannot count unassigned leads after the #381 dashboard RPC is applied.
 20261201120000_admissions_unassigned_visibility_admin_only.sql
 20261201121000_admissions_bulk_lead_import_setbased.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
