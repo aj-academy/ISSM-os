@@ -443,7 +443,7 @@ describe("command center access boundaries", () => {
     expect(leads).toContain("assertNotVendorCrmReader");
     expect(leads).toContain("requireAdmissionsUser");
     expect(leads).toContain("createAuthenticatedServerClient");
-    expect(leads).toContain("createServiceRoleClient");
+    expect(leads).toContain("loadServiceLeadReadAccess");
     expect(leads).toContain("isCounsellorLeadScoped");
     expect(selector).toContain("ctx.session.user.institution_id");
     expect(selector).toContain("convertedApplicationIds");

@@ -41,7 +41,6 @@ import {
 import {
   isScopeColumnMissing,
   isScopeTableMissing,
-  loadActorScopeContext,
   resolveActorWriteScopeId,
 } from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
@@ -53,6 +52,10 @@ import {
   isCounsellorLeadScoped,
   resolveCounsellorListOwnerFilter,
 } from "@/server/services/admissions/lead-access";
+import {
+  applyLeadReadAccess,
+  loadServiceLeadReadAccess,
+} from "@/server/services/admissions/lead-read-access";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   ACTIVE_WORKLOAD_STATUSES,
@@ -78,28 +81,6 @@ function requireConfigured() {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
 }
-
-/** Request-memoized — listLeads / queue counts share one scope lookup per actor. */
-const loadCachedActorScopeContext = cache(async (userId: string) =>
-  loadActorScopeContext(userId, createServiceRoleClient()),
-);
-
-/** Request-memoized REAL scope ids for service-role list filtering. */
-const loadCachedRealScopeIds = cache(async (institutionId: string) => {
-  const supabase = createServiceRoleClient();
-  const { data, error } = await supabase
-    .from("data_scopes")
-    .select("id")
-    .eq("institution_id", institutionId)
-    .eq("kind", "REAL");
-  if (error) {
-    if (!isScopeTableMissing(error) && !isScopeColumnMissing(error)) {
-      logger.warn("Lead desk REAL scope lookup skipped", { code: error.code });
-    }
-    return null as string[] | null;
-  }
-  return (data ?? []).map((row) => row.id as string).filter((id) => Boolean(id));
-});
 
 function parseOrThrow<T>(
   schema: {
@@ -683,11 +664,11 @@ export async function listLeads(
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
+  const actorUserId = ctx.session.user.id;
+  if (!actorUserId) throw new AppError("UNAUTHENTICATED");
   if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  const useServiceList = false;
-  const supabase = await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
 
@@ -736,19 +717,19 @@ export async function listLeads(
     orderColumn === "created_at" &&
     !orderAscending;
 
-  // Overlap timezone + scope lookups before the page select (was sequential).
-  const [timeZone, scopeCtx, realScopeIds] = await Promise.all([
+  const [timeZone, access] = await Promise.all([
     needsInstitutionTz ? getInstitutionTimezone(institutionId) : Promise.resolve(null),
-    useServiceList
-      ? loadCachedActorScopeContext(ctx.session.user.id)
-      : Promise.resolve(null),
-    useServiceList ? loadCachedRealScopeIds(institutionId) : Promise.resolve(null),
+    isServiceRoleConfigured() ? loadServiceLeadReadAccess(institutionId, actorUserId) : null,
   ]);
+  if (access?.empty) {
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
+  }
+  const supabase = access?.supabase ?? await createAuthenticatedServerClient();
 
   // Exact matching total with the page window (service-role only). RLS COUNT is too
   // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
   // skipCount: page-size / Next flips reuse a known exact total (faster dropdown changes).
-  const wantExactCount = useServiceList && !query.skipCount;
+  const wantExactCount = Boolean(access) && !query.skipCount;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
@@ -777,26 +758,7 @@ export async function listLeads(
     request = fn(request);
   };
 
-  if (useServiceList && scopeCtx?.scopesAvailable) {
-    if (scopeCtx.actorKind === "TEST") {
-      if (scopeCtx.actorScopeIds.length === 0) {
-        return {
-          rows: [],
-          total: 0,
-          page: query.page,
-          pageSize: query.pageSize,
-          totalExact: true,
-        };
-      }
-      applyBoth((q) => q.in("scope_id", scopeCtx.actorScopeIds));
-    } else if (realScopeIds === null) {
-      // Lookup failed / tables missing — leave unfiltered (legacy allow).
-    } else if (realScopeIds.length > 0) {
-      applyBoth((q) => q.or(`scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`));
-    } else {
-      applyBoth((q) => q.is("scope_id", null));
-    }
-  }
+  if (access) applyBoth((q) => applyLeadReadAccess(q, access));
 
   if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
     applyBoth((q) => q.in("id", drillDownLeadIds));
@@ -1045,14 +1007,16 @@ export async function listLeads(
   }
 
   const hydrateStartedAt = Date.now();
+  // Related labels and attribution still follow their own table policies.
+  const hydrationClient = access?.authenticated ?? supabase;
   const mapped = await hydrateLeadDeskPageRows(
-    supabase,
+    hydrationClient,
     institutionId,
     (data ?? []) as Record<string, unknown>[],
   );
   const rows = query.skipAttribution
     ? mapped.map((row) => ({ ...row }))
-    : await enrichLeadContributionAttribution(supabase, institutionId, mapped);
+    : await enrichLeadContributionAttribution(hydrationClient, institutionId, mapped);
   const hydrateMs = Date.now() - hydrateStartedAt;
 
   const mightHaveMore = rows.length >= query.pageSize;
@@ -1156,10 +1120,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   leadIds: string[] | null;
   /** Dashboard only needs ALL / UNASSIGNED / NEEDS_FOLLOW_UP / OVERDUE. */
   profile?: "full" | "dashboard";
-  /** Authenticated RLS client for non–service-role fallback; defaults to service role. */
-  supabase?: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 }) {
-  const supabase = input.supabase ?? createServiceRoleClient();
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const userId = input.ctx.session.user.id;
   const profile = input.profile ?? "full";
@@ -1179,34 +1140,12 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     return empty;
   }
 
-  const scopeCtx = await loadActorScopeContext(userId, supabase);
-  let scopeIds: string[] | null = null;
-  if (scopeCtx.scopesAvailable) {
-    if (scopeCtx.actorKind === "TEST") {
-      if (scopeCtx.actorScopeIds.length === 0) return empty;
-      scopeIds = scopeCtx.actorScopeIds;
-    } else {
-      const { data: realScopes, error: realScopeError } = await supabase
-        .from("data_scopes")
-        .select("id")
-        .eq("institution_id", input.institutionId)
-        .eq("kind", "REAL");
-      if (realScopeError) {
-        if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
-          logger.warn("Lead queue REAL scope lookup skipped", { code: realScopeError.code });
-        }
-      } else {
-        const realIds = (realScopes ?? [])
-          .map((row) => row.id as string)
-          .filter((id) => Boolean(id));
-        if (realIds.length > 0) scopeIds = realIds;
-      }
-    }
-  }
+  const access = await loadServiceLeadReadAccess(input.institutionId, userId);
+  if (access.empty) return empty;
+  const counsellorScoped = input.counsellorScoped || access.assignedToUserId !== null;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
-  const base = (): any => {
-    let q = supabase
+  const base = () => {
+    let q = access.supabase
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", input.institutionId)
@@ -1214,13 +1153,10 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     if (input.leadIds !== null && input.leadIds.length > 0) {
       q = q.in("id", input.leadIds);
     }
-    if (input.counsellorScoped) {
+    if (input.counsellorScoped && !access.assignedToUserId) {
       q = q.eq("assigned_to_user_id", userId);
     }
-    if (scopeIds && scopeIds.length > 0) {
-      q = q.in("scope_id", scopeIds);
-    }
-    return q;
+    return applyLeadReadAccess(q, access);
   };
 
   const startedAt = Date.now();
@@ -1231,7 +1167,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
       ? [
           base(),
           zero,
-          input.counsellorScoped
+          counsellorScoped
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
           zero,
@@ -1250,10 +1186,10 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
       : [
           base(),
           base().eq("assigned_to_user_id", userId),
-          input.counsellorScoped
+          counsellorScoped
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
-          input.counsellorScoped
+          counsellorScoped
             ? zero
             : base().not("assigned_to_user_id", "is", null),
           base().eq("status", "QUALIFIED"),
@@ -1340,6 +1276,7 @@ export async function countLeadQueues(
   requireConfigured();
   const ctx = options?.ctx ?? (await requireAdmissionsUser());
   assertNotVendorCrmReader(ctx.admissionsRole);
+  if (!ctx.session.user.id) throw new AppError("UNAUTHENTICATED");
   const institutionId = ctx.session.user.institution_id;
   let todayStart = options?.todayStart;
   let todayEnd = options?.todayEnd;

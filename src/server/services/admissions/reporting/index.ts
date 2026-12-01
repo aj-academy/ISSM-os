@@ -35,6 +35,7 @@ import {
   getBusinessJourneyDashboardAnalytics,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
+import { isCounsellorLeadScoped } from "@/server/services/admissions/lead-access";
 import {
   loadDashboardPrimaryIntelligence,
   loadDashboardSecondaryIntelligence,
@@ -2424,7 +2425,9 @@ async function resolveDashboardContext(
     todayEnd: todayRange.toIso!,
     scope: scope ?? null,
     /** Counsellors are forced to their own lead portfolio for dashboard lead KPIs. */
-    counsellorLeadOwnerId: ctx.canViewTeamReports ? null : ctx.session.user.id,
+    counsellorLeadOwnerId: ctx.canViewTeamReports && !isCounsellorLeadScoped(ctx)
+      ? null
+      : ctx.session.user.id,
   };
 }
 
