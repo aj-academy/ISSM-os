@@ -2320,6 +2320,7 @@ function chunkIds<T>(items: T[], size: number): T[][] {
  * Soft-delete (archive) leads via canonical SECURITY DEFINER RPCs.
  * Single lead: archive_admission_lead.
  * Bulk: archive_admission_leads_bulk in bounded chunks (no per-lead SELECT + RPC fan-out).
+ * LEAD_DELETED audit is written atomically inside the archive RPC(s).
  */
 export async function deleteLeads(input: unknown, clientInstitutionId: string): Promise<DeleteLeadsResult> {
   requireConfigured();
