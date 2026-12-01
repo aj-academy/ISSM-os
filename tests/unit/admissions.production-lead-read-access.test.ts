@@ -159,7 +159,7 @@ describe("Production lead read authorization", () => {
     const counts = await countLeadQueues(null, queueOptions);
     expect(counts.ALL).toBe(ids.length);
     expect(counts.QUALIFIED).toBe(ids.length);
-    expect(counts.UNASSIGNED).toBe(ids.some((id) => id === "unassigned") ? 1 : 0);
+    expect(counts.UNASSIGNED).toBe(0);
   });
 
   it("hydrates related identities through their authenticated policies", async () => {
