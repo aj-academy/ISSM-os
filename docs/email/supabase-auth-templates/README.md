@@ -67,10 +67,15 @@ Use one branded activation subject for Auth invites:
 - Invite: `Activate Your ISSM Account`
 - Recovery: keep the existing reset-password subject
 
-Do **not** copy QA localhost:3099 TokenHash-only template branches into Production.
-Production templates must use `{{ .ConfirmationURL }}` (preserves PKCE + approved HTTPS
-redirects from `inviteUserByEmail` / `redirectTo`). Apply Production Auth templates only
-after an application deployment that accepts both PKCE `code` and `token_hash` callbacks.
+Do **not** copy QA localhost:3099 templates into Production.
+
+- **Production invite** (`production/invite.html`): keep `{{ .ConfirmationURL }}` unless a
+  verified invite defect requires TokenHash.
+- **Production recovery** (`production/recovery.html`): use TokenHash →
+  `{{ .SiteURL }}/auth/recover?token_hash={{ .TokenHash }}&type=recovery&redirect_to={{ .RedirectTo }}`
+  then user confirms via POST `/auth/recover/confirm` (`verifyOtp` type=recovery). This is
+  cross-browser safe (no PKCE verifier) and resists email-scanner GET prefetch.
+  Apply only after `/auth/recover` is deployed.
 
 ## QA localhost recovery (`qa/recovery.html`)
 
