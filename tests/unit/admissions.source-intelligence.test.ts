@@ -107,8 +107,23 @@ describe("source intelligence dimensions", () => {
     expect(card).toContain("Closing Source");
     expect(card).toContain("Source history");
     expect(card).toContain("View Details");
-    expect(inbox).toContain("Duplicate / Existing Lead Submissions");
+    expect(inbox).not.toContain("Duplicate / Existing Lead Submissions");
+    expect(inbox).not.toContain(
+      "Vendor, import and integration submissions that matched an existing canonical lead.",
+    );
+    expect(inbox).toContain("IssmDataTable");
+    expect(inbox).toContain("LeadDeskDateRangeBar");
+    expect(inbox).toContain("duplicate-inbox-queue-badges");
+    expect(inbox).toContain("/api/admissions/duplicates/inbox-page");
+    expect(inbox).toContain("/api/admissions/duplicates/queue-counts");
+    expect(inbox).toContain("All types");
+    expect(inbox).toContain("Open Existing Lead");
+    expect(inbox).toContain("Mark Reviewed");
+    expect(inbox).toContain("bg-[var(--issm-brand)]");
     expect(page).toContain("listDuplicateInbox");
+    expect(page).toContain("bootstrapQueueCounts");
+    expect(page).not.toContain("countDuplicateInboxQueues");
+    expect(page).toContain("pageSize");
     expect(chunks).toContain("processPreviewDuplicateRows");
     expect(engine).toContain("attributeIntakeSource");
     expect(leads).toContain("VENDOR_USER");

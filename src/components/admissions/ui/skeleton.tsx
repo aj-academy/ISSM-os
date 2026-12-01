@@ -3,7 +3,7 @@ import { AdmissionsLoadingState } from "@/components/admissions/ui/empty-state";
 import { cn } from "@/lib/utils";
 
 function Circular({ label, className }: { label: string; className?: string }) {
-  return <AdmissionsLoadingState label={label} className={cn("min-h-[28rem]", className)} />;
+  return <AdmissionsLoadingState label={label} className={className} />;
 }
 
 /** @deprecated Use AdmissionsLoadingState. Renders the Lead Desk circular loader. */
@@ -37,8 +37,13 @@ export function AdmissionsPageSkeleton({
   className?: string;
   label?: string;
 }) {
-  const text = label.endsWith("…") || label.endsWith("...") ? label.replace(/\.\.\.$/, "…") : `${label}…`;
-  return <AdmissionsLoadingState label={text} className={cn("min-h-[28rem]", className)} />;
+  return (
+    <AdmissionsLoadingState
+      label={label.endsWith("…") || label.endsWith("...") ? label : `${label}…`}
+      fullScreen
+      className={className}
+    />
+  );
 }
 
 export function AdmissionsSkeletonList({ className }: { rows?: number; className?: string }) {
@@ -54,5 +59,5 @@ export function AdmissionsSkeletonFrame({
   label?: string;
 }) {
   const text = label.endsWith("…") ? label : `${label}…`;
-  return <AdmissionsLoadingState label={text} className={cn("min-h-[28rem]", className)} />;
+  return <AdmissionsLoadingState label={text} className={className} />;
 }

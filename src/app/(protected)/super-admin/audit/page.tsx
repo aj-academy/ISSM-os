@@ -89,7 +89,7 @@ export default async function GlobalSuperAdminAuditPage({
       title="Audit Trail"
       sidebarCurrent="audit"
     >
-      <Suspense fallback={<IssmLoader variant="section" label="Loading audit…" className="min-h-[28rem]" />}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading audit…" />}>
         <SuperAdminAuditWorkspace initial={initial} loadError={loadError} />
       </Suspense>
     </GlobalSuperAdminPageShell>

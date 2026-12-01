@@ -120,7 +120,7 @@ export function AcademicSchedulingPageView({
 
       {configured && step === "timetable" ? (
         <div className="space-y-3">
-          <Suspense fallback={<IssmLoader variant="section" label="Loading Timetable…" className="min-h-[28rem]" />}>
+          <Suspense fallback={<IssmLoader variant="section" label="Loading Timetable…" />}>
             <TimetableManagerWorkspace
               key={`${context.programmeId}:${context.academicYearId}:${context.sectionId}:${weekStart}`}
               basePath={basePath}

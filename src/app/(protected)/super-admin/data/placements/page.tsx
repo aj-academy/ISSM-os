@@ -209,7 +209,7 @@ export default async function GlobalSuperAdminPlacementsDataPage({
       <div className="mb-4">
         <DataWorkspaceNav />
       </div>
-      <Suspense fallback={<IssmLoader variant="section" label="Loading Placements…" className="min-h-[28rem]" />}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading Placements…" />}>
         <PlatformDataWorkspace
           tabs={tabs}
           columns={columns}

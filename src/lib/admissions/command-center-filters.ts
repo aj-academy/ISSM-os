@@ -54,8 +54,8 @@ export type CommandCenterFilters = {
   to: string | null;
 };
 
-/** Unfiltered dashboard window. Matches getAdmissionsCommandCenterMetrics. */
-export const COMMAND_CENTER_DEFAULT_DATE_PRESET: AdmissionDateRangePreset = "LAST_30_DAYS";
+/** Default Command Center window — last 7 days (custom from/to overrides). */
+export const COMMAND_CENTER_DEFAULT_DATE_PRESET: AdmissionDateRangePreset = "LAST_7_DAYS";
 
 export const EMPTY_COMMAND_CENTER_FILTERS: CommandCenterFilters = {
   cycleIds: [],

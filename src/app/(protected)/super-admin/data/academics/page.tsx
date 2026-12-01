@@ -359,7 +359,7 @@ export default async function GlobalSuperAdminAcademicsDataPage({
       <div className="mb-4">
         <DataWorkspaceNav />
       </div>
-      <Suspense fallback={<IssmLoader variant="section" label="Loading Academic Setup…" className="min-h-[28rem]" />}>
+      <Suspense fallback={<IssmLoader variant="section" label="Loading Academic Setup…" />}>
         <PlatformDataWorkspace
           tabs={tabs}
           columns={columns}

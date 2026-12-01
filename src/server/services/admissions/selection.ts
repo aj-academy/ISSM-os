@@ -25,6 +25,10 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import {
+  hydrateSelectedApplications,
+  loadSelectedDecisionStubs,
+} from "@/server/services/admissions/selected-students-list";
 import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
 import { getApplicationInterviewReadiness } from "@/server/services/admissions/interviews";
 import type {
@@ -334,23 +338,30 @@ export async function getApplicationSelectionPanel(
   };
 }
 
-const SELECTED_STUDENTS_LIST_SELECT = `
-  id, application_id, decision, decided_at, updated_at, created_at,
+const SELECTED_APPLICATION_HYDRATE_SELECT = `
+  id, application_number, status, awarding_university_id, admission_program_offering_id,
+  applicant_id, updated_at, created_at,
+  admission_applicants!admission_applications_applicant_id_fkey!inner (
+    first_name, middle_name, last_name, email, mobile
+  ),
+  admission_awarding_universities (
+    code, name
+  ),
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+    id, programme_id, admission_intake_id,
+    programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
+    admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
+      id, code, name
+    )
+  )
+`;
+
+const SELECTED_DECISION_SCAN_SELECT = `
+  id, application_id, decided_at, updated_at, created_at,
   admission_applications!admission_selection_decisions_application_id_fkey!inner (
-    id, application_number, status, awarding_university_id, admission_program_offering_id,
-    applicant_id, updated_at, created_at,
-    admission_applicants!admission_applications_applicant_id_fkey!inner (
-      first_name, middle_name, last_name, email, mobile
-    ),
-    admission_awarding_universities (
-      code, name
-    ),
+    id,
     admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
-      id, programme_id, admission_intake_id,
-      programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
-      admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
-        id, code, name
-      )
+      programme_id, admission_intake_id
     )
   )
 `;
@@ -544,72 +555,63 @@ export async function listSelectedStudents(
     }
   }
 
-  async function loadSelectedDecisionRows(
-    applicationIdFilter: string[] | null,
-  ): Promise<Record<string, unknown>[]> {
-    const idChunks =
-      applicationIdFilter == null
-        ? [null]
-        : chunkIds(applicationIdFilter, SELECTED_SEARCH_IN_CHUNK);
-    const rows: Record<string, unknown>[] = [];
-
-    for (const idChunk of idChunks) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-      let request: any = supabase
-        .from("admission_selection_decisions")
-        .select(SELECTED_STUDENTS_LIST_SELECT)
-        .eq("institution_id", institutionId)
-        .eq("decision", "SELECTED")
-        .order("decided_at", { ascending: false });
-
-      if (idChunk) {
-        request = request.in("application_id", idChunk);
+  function applySelectedDecisionFilters(applicationIdChunk: string[] | null) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+    return (request: any) => {
+      let next = request;
+      if (applicationIdChunk) {
+        next = next.in("application_id", applicationIdChunk);
       }
       if (query.programmeId) {
-        request = request.eq(
+        next = next.eq(
           "admission_applications.admission_program_offerings.programme_id",
           query.programmeId,
         );
       }
       if (query.intakeId) {
-        request = request.eq(
+        next = next.eq(
           "admission_applications.admission_program_offerings.admission_intake_id",
           query.intakeId,
         );
       }
       if (query.awardingUniversityId === SELECTED_UNIVERSITY_UNSET) {
-        request = request.is("admission_applications.awarding_university_id", null);
+        next = next.is("admission_applications.awarding_university_id", null);
       } else if (query.awardingUniversityId) {
-        request = request.eq(
+        next = next.eq(
           "admission_applications.awarding_university_id",
           query.awardingUniversityId,
         );
       }
-
-      const { data, error } = await request;
-      if (error) {
-        logger.error("Selected students list load failed", {
-          code: error.code ?? "UNKNOWN",
-        });
-        throw new AppError("INTERNAL_ERROR");
-      }
-      for (const row of data ?? []) {
-        rows.push(row as Record<string, unknown>);
-      }
-    }
-
-    return rows;
+      return next;
+    };
   }
 
-  const decisionRows = await loadSelectedDecisionRows(searchApplicationIds);
-  // One operational row per application (guard against unexpected duplicate decision rows).
+  const decisionStubRows = searchApplicationIds
+    ? (
+        await Promise.all(
+          chunkIds(searchApplicationIds, SELECTED_SEARCH_IN_CHUNK).map((idChunk) =>
+            loadSelectedDecisionStubs(
+              supabase,
+              institutionId,
+              applySelectedDecisionFilters(idChunk),
+              null,
+              SELECTED_DECISION_SCAN_SELECT,
+            ),
+          ),
+        )
+      ).flat()
+    : await loadSelectedDecisionStubs(
+        supabase,
+        institutionId,
+        applySelectedDecisionFilters(null),
+        null,
+        SELECTED_DECISION_SCAN_SELECT,
+      );
+
   const byApplication = new Map<string, Record<string, unknown>>();
-  for (const row of decisionRows) {
-    const application = oneJoin(
-      row.admission_applications as Record<string, unknown> | Record<string, unknown>[] | null,
-    );
-    if (!application) continue;
-    const applicationId = String(application.id);
+  for (const row of decisionStubRows) {
+    const applicationId = String(row.application_id ?? "");
+    if (!applicationId) continue;
     const existing = byApplication.get(applicationId);
     if (!existing) {
       byApplication.set(applicationId, row);
@@ -625,9 +627,7 @@ export async function listSelectedStudents(
   }
 
   const uniqueDecisions = [...byApplication.values()];
-  const applicationIds = [...byApplication.keys()];
-
-  if (applicationIds.length === 0) {
+  if (uniqueDecisions.length === 0) {
     return {
       rows: [],
       total: 0,
@@ -637,132 +637,132 @@ export async function listSelectedStudents(
     };
   }
 
-  const [offersResult, confirmationsResult, handoversResult, leadsResult] = await Promise.all([
-    supabase
-      .from("admission_offers")
-      .select("id, application_id, offer_number, status, valid_until, version, created_at")
-      .eq("institution_id", institutionId)
-      .in("application_id", applicationIds),
-    supabase
-      .from("admission_confirmations")
-      .select("id, application_id, status, confirmed_at, cancelled_at")
-      .eq("institution_id", institutionId)
-      .in("application_id", applicationIds),
-    supabase
-      .from("admission_student_handovers")
-      .select("id, application_id, status, completed_at, updated_at")
-      .eq("institution_id", institutionId)
-      .in("application_id", applicationIds),
-    supabase
-      .from("admission_leads")
-      .select(
-        "converted_application_id, assigned_to_user_id, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
-      )
-      .eq("institution_id", institutionId)
-      .in("converted_application_id", applicationIds),
-  ]);
-
-  if (offersResult.error) {
-    logger.error("Selected students offers batch failed", {
-      code: offersResult.error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  if (confirmationsResult.error) {
-    logger.error("Selected students confirmations batch failed", {
-      code: confirmationsResult.error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  if (handoversResult.error) {
-    logger.error("Selected students handovers batch failed", {
-      code: handoversResult.error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  if (leadsResult.error) {
-    logger.error("Selected students leads batch failed", {
-      code: leadsResult.error.code ?? "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-
-  const offersByApp = new Map<
-    string,
-    Array<{
-      id: string;
-      offer_number: string;
-      status: AdmissionOfferStatus;
-      valid_until: string | null;
-    }>
-  >();
-  for (const row of offersResult.data ?? []) {
-    const applicationId = String(row.application_id);
-    const list = offersByApp.get(applicationId) ?? [];
-    const status = row.status as AdmissionOfferStatus;
-    const mapped = {
-      id: String(row.id),
-      offer_number: String(row.offer_number ?? ""),
-      status,
-      valid_until: (row.valid_until as string | null) ?? null,
-    };
-    // List path: logical expiry in-memory only (matches listOffers / listApplicationOffers).
-    const effectiveStatus = isAdmissionOfferLogicallyExpired(mapped)
-      ? ("EXPIRED" as AdmissionOfferStatus)
-      : mapped.status;
-    list.push({ ...mapped, status: effectiveStatus });
-    offersByApp.set(applicationId, list);
-  }
-
-  const confirmationByApp = new Map<string, AdmissionConfirmationStatus | null>();
-  for (const row of confirmationsResult.data ?? []) {
-    const applicationId = String(row.application_id);
-    const status = row.status as AdmissionConfirmationStatus;
-    const existing = confirmationByApp.get(applicationId);
-    // Prefer active CONFIRMED over CANCELLED history.
-    if (existing === "CONFIRMED") continue;
-    if (status === "CONFIRMED" || !existing) {
-      confirmationByApp.set(applicationId, status);
-    }
-  }
-
-  const handoverByApp = new Map<string, string | null>();
-  for (const row of handoversResult.data ?? []) {
-    const applicationId = String(row.application_id);
-    const status = String(row.status ?? "");
-    const existing = handoverByApp.get(applicationId);
-    if (existing === "COMPLETED") continue;
-    if (status === "COMPLETED" || !existing) {
-      handoverByApp.set(applicationId, status);
-    }
-  }
-
-  const counsellorByApp = new Map<string, { id: string | null; name: string | null }>();
-  for (const row of leadsResult.data ?? []) {
-    const appId = row.converted_application_id as string | null;
-    if (!appId) continue;
-    const user = oneJoin(
-      row.users as { full_name: string } | { full_name: string }[] | null,
-    );
-    counsellorByApp.set(appId, {
-      id: (row.assigned_to_user_id as string | null) ?? null,
-      name: user?.full_name ?? null,
-    });
-  }
-
   const classified: AdmissionSelectedStudentListItem[] = [];
   const counts = { ...emptyCounts };
 
-  for (const decisionRow of uniqueDecisions) {
-    const application = oneJoin(
-      decisionRow.admission_applications as
-        | Record<string, unknown>
-        | Record<string, unknown>[]
-        | null,
+  for (const idChunk of chunkIds(
+    uniqueDecisions.map((row) => String(row.application_id)),
+    SELECTED_SEARCH_IN_CHUNK,
+  )) {
+    const decisionsInChunk = uniqueDecisions.filter((row) =>
+      idChunk.includes(String(row.application_id)),
     );
-    if (!application) continue;
 
-    const applicationId = String(application.id);
+    const [applications, offersResult, confirmationsResult, handoversResult, leadsResult] =
+      await Promise.all([
+        hydrateSelectedApplications(
+          supabase,
+          institutionId,
+          SELECTED_APPLICATION_HYDRATE_SELECT,
+          idChunk,
+        ),
+        supabase
+          .from("admission_offers")
+          .select("id, application_id, offer_number, status, valid_until, version, created_at")
+          .eq("institution_id", institutionId)
+          .in("application_id", idChunk),
+        supabase
+          .from("admission_confirmations")
+          .select("id, application_id, status, confirmed_at, cancelled_at")
+          .eq("institution_id", institutionId)
+          .in("application_id", idChunk),
+        supabase
+          .from("admission_student_handovers")
+          .select("id, application_id, status, completed_at, updated_at")
+          .eq("institution_id", institutionId)
+          .in("application_id", idChunk),
+        supabase
+          .from("admission_leads")
+          .select(
+            "converted_application_id, assigned_to_user_id, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+          )
+          .eq("institution_id", institutionId)
+          .in("converted_application_id", idChunk),
+      ]);
+
+    if (
+      offersResult.error ||
+      confirmationsResult.error ||
+      handoversResult.error ||
+      leadsResult.error
+    ) {
+      logger.error("Selected students batch satellite failed", {
+        code:
+          (
+            offersResult.error ??
+            confirmationsResult.error ??
+            handoversResult.error ??
+            leadsResult.error
+          )?.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+
+    const offersByApp = new Map<
+      string,
+      Array<{
+        id: string;
+        offer_number: string;
+        status: AdmissionOfferStatus;
+        valid_until: string | null;
+      }>
+    >();
+    for (const row of offersResult.data ?? []) {
+      const applicationId = String(row.application_id);
+      const list = offersByApp.get(applicationId) ?? [];
+      const status = row.status as AdmissionOfferStatus;
+      const mapped = {
+        id: String(row.id),
+        offer_number: String(row.offer_number ?? ""),
+        status,
+        valid_until: (row.valid_until as string | null) ?? null,
+      };
+      const effectiveStatus = isAdmissionOfferLogicallyExpired(mapped)
+        ? ("EXPIRED" as AdmissionOfferStatus)
+        : mapped.status;
+      list.push({ ...mapped, status: effectiveStatus });
+      offersByApp.set(applicationId, list);
+    }
+
+    const confirmationByApp = new Map<string, AdmissionConfirmationStatus | null>();
+    for (const row of confirmationsResult.data ?? []) {
+      const applicationId = String(row.application_id);
+      const status = row.status as AdmissionConfirmationStatus;
+      const existing = confirmationByApp.get(applicationId);
+      if (existing === "CONFIRMED") continue;
+      if (status === "CONFIRMED" || !existing) {
+        confirmationByApp.set(applicationId, status);
+      }
+    }
+
+    const handoverByApp = new Map<string, string | null>();
+    for (const row of handoversResult.data ?? []) {
+      const applicationId = String(row.application_id);
+      const status = String(row.status ?? "");
+      const existing = handoverByApp.get(applicationId);
+      if (existing === "COMPLETED") continue;
+      if (status === "COMPLETED" || !existing) {
+        handoverByApp.set(applicationId, status);
+      }
+    }
+
+    const counsellorByApp = new Map<string, { id: string | null; name: string | null }>();
+    for (const row of leadsResult.data ?? []) {
+      const appId = row.converted_application_id as string | null;
+      if (!appId) continue;
+      const user = oneJoin(
+        row.users as { full_name: string } | { full_name: string }[] | null,
+      );
+      counsellorByApp.set(appId, {
+        id: (row.assigned_to_user_id as string | null) ?? null,
+        name: user?.full_name ?? null,
+      });
+    }
+
+    for (const decisionRow of decisionsInChunk) {
+      const applicationId = String(decisionRow.application_id);
+      const application = applications.get(applicationId);
+      if (!application) continue;
     const applicationStatus = String(application.status) as AdmissionApplicationStatus;
     const confirmationStatus = confirmationByApp.get(applicationId) ?? null;
     const handoverStatus = handoverByApp.get(applicationId) ?? null;
@@ -882,6 +882,7 @@ export async function listSelectedStudents(
       counts[offerResolution.bucket] += 1;
     }
     classified.push(item);
+    }
   }
 
   const filtered = classified.filter((row) => {

@@ -33,6 +33,10 @@ export function AdmissionsDatePicker({
   disabled = false,
   "aria-label": ariaLabel = "Date",
   className,
+  /** Inclusive calendar year floor (default: current − 40). Use ~90 for date of birth. */
+  minYear,
+  /** Inclusive calendar year ceiling (default: current + 5). */
+  maxYear,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -40,6 +44,8 @@ export function AdmissionsDatePicker({
   disabled?: boolean;
   "aria-label"?: string;
   className?: string;
+  minYear?: number;
+  maxYear?: number;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -55,11 +61,13 @@ export function AdmissionsDatePicker({
 
   const yearBounds = useMemo(() => {
     const nowYear = new Date().getFullYear();
+    const startYear = minYear ?? nowYear - 40;
+    const endYear = maxYear ?? nowYear + 5;
     return {
-      startMonth: new Date(nowYear - 40, 0, 1),
-      endMonth: new Date(nowYear + 5, 11, 31),
+      startMonth: new Date(Math.min(startYear, endYear), 0, 1),
+      endMonth: new Date(Math.max(startYear, endYear), 11, 31),
     };
-  }, []);
+  }, [maxYear, minYear]);
 
   useEffect(() => {
     if (!open) return;

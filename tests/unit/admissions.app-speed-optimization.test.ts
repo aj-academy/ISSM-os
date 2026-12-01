@@ -10,23 +10,29 @@ function read(relPath: string) {
 
 describe("App Speed Optimizations: Dashboard and Applications", () => {
   describe("Route 1: Dashboard (/admissions/dashboard)", () => {
-    it("consolidates exact-count queries via queue counts RPC or coordinated batching to eliminate connection contention", () => {
+    it("groups exact-count queries into coordinated waves, consolidates queue counts via RPC, and isolates period lead counts", () => {
       const reportingSource = read("src/server/services/admissions/reporting/index.ts");
-      const hasRpcOptimization = reportingSource.includes("get_admission_lead_queue_counts");
-      const hasWaveOptimization = reportingSource.includes("// Wave 1: Core executive & pipeline KPIs");
-      expect(hasRpcOptimization || hasWaveOptimization).toBe(true);
+      expect(reportingSource).toContain("get_admission_lead_queue_counts");
+      expect(reportingSource).toContain("// Wave 1: Core executive & pipeline KPIs");
+      expect(reportingSource).toContain("// Wave 2: Operational queue & activity counts");
+      // Wave 1 must not race period intelligence lead counts (empty PostgREST errors).
+      expect(reportingSource).toMatch(
+        /const intelligenceBase = await loadDashboardPrimaryIntelligence\(/,
+      );
       expect(reportingSource).toMatch(/Promise\.all\(/);
     });
 
-    it("uses request-memoized reference data helpers for dashboard filter chrome", () => {
+    it("keeps filter option masters off the dashboard critical path", () => {
       const dashboardPage = read("src/app/(protected)/admissions/dashboard/page.tsx");
-      expect(dashboardPage).toContain("getInstitutionAdmissionCycles");
-      expect(dashboardPage).toContain("getInstitutionProgrammes");
-      expect(dashboardPage).toContain("getInstitutionStaffMemberships");
-      expect(dashboardPage).toContain("getInstitutionLeadSources");
-      // Verifies unmemoized raw supabase calls were replaced
-      expect(dashboardPage).not.toContain('supabase.from("admission_cycles")');
-      expect(dashboardPage).not.toContain('supabase.from("admission_lead_sources")');
+      const commandCenter = read("src/components/admissions/command-center.tsx");
+      const header = read("src/components/admissions/command-center/dashboard-header.tsx");
+      expect(dashboardPage).not.toContain("CommandCenterFiltersPanel");
+      expect(dashboardPage).not.toContain("getInstitutionAdmissionCycles");
+      expect(commandCenter).not.toContain("CommandCenterFiltersPanel");
+      expect(commandCenter).not.toContain("AdmissionsBackButton");
+      expect(commandCenter).toContain('className="sr-only"');
+      expect(header).toContain("CommandCenterFiltersPanel");
+      expect(header).toContain("date");
     });
 
     it("defers secondary analytics from competing with primary metrics", () => {
@@ -36,6 +42,34 @@ describe("App Speed Optimizations: Dashboard and Applications", () => {
       // Confirms eager secondary promise creation before primary metrics await was removed
       expect(metricsPanel).not.toMatch(
         /const secondaryPromise = streamSecondary[\s\S]*?await getCommandCenterPrimaryMetrics/,
+      );
+    });
+
+    it("keeps communication health and previous-period counts off the primary critical path", () => {
+      const reporting = read("src/server/services/admissions/reporting/index.ts");
+      const intelligence = read("src/server/services/admissions/dashboard-intelligence.ts");
+      expect(reporting).toContain("includeCommunicationHealth: false");
+      expect(intelligence).toContain("loadCommunicationHealth(input.institutionId)");
+      // Secondary loads communication health; primary only when explicitly opted in.
+      const primaryFn = intelligence.slice(
+        intelligence.indexOf("export async function loadDashboardPrimaryIntelligence"),
+        intelligence.indexOf("export async function loadDashboardSecondaryIntelligence"),
+      );
+      expect(primaryFn).toContain("includeCommunicationHealth");
+      expect(primaryFn).not.toContain("previousCivilWindow");
+      const secondaryFn = intelligence.slice(
+        intelligence.indexOf("export async function loadDashboardSecondaryIntelligence"),
+        intelligence.indexOf("export async function loadDashboardIntelligence"),
+      );
+      expect(secondaryFn).toContain("loadCommunicationHealth");
+      expect(secondaryFn).toContain("previousPeriodCounts");
+    });
+
+    it("streams ShellPageChrome before filter chrome and metrics resolve", () => {
+      const dashboardPage = read("src/app/(protected)/admissions/dashboard/page.tsx");
+      expect(dashboardPage).toContain("DashboardStream");
+      expect(dashboardPage).toMatch(
+        /<ShellPageChrome\s*\/>[\s\S]*?<Suspense[\s\S]*DashboardStream/,
       );
     });
   });

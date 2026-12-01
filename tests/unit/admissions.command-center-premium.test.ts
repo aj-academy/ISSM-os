@@ -22,6 +22,8 @@ describe("admissions Command Center premium redesign", () => {
   it("surfaces Needs Attention before advanced analytics and exposes View queue", () => {
     expect(commandCenter).toContain("needs-attention-card");
     expect(commandCenter).toContain("View queue");
+    expect(commandCenter).toContain("AdmissionsKpiGrid");
+    expect(commandCenter).toContain("AdmissionsStatCard");
     const needsIdx = commandCenter.indexOf("Needs attention");
     const advancedIdx = commandCenter.indexOf("Advanced analytics");
     expect(needsIdx).toBeGreaterThan(0);
@@ -36,7 +38,7 @@ describe("admissions Command Center premium redesign", () => {
 
   it("preserves funnel visibility helper and filter wiring", () => {
     expect(commandCenter).toContain("visibleCommandCenterFunnelStages");
-    expect(commandCenter).toContain("CommandCenterFiltersPanel");
+    expect(commandCenter).not.toContain("CommandCenterFiltersPanel");
     expect(commandCenter).toContain("withCommandCenterFilters");
     expect(commandCenter).toContain("Admissions funnel");
   });

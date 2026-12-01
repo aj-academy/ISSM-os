@@ -11,10 +11,10 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Filter, Inbox, Plus, Search } from "lucide-react";
-import { DataTablePagination, TableHeaderFilter } from "@/components/data-table";
+import { ChevronDown, Filter, Inbox, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { searchApplicantsAction } from "@/server/actions/admissions-applications";
 import {
   createManualApplicationIntakeAction,
@@ -35,7 +35,7 @@ import {
   type SeatCapacityHealth,
 } from "@/lib/admissions/business-journey";
 import {
-  AdmissionsDataTable,
+  AdmissionsBackButton,
   AdmissionsDrawer,
   AdmissionsEmptyState,
   AdmissionsErrorState,
@@ -48,7 +48,10 @@ import {
   admissionsControlClassName,
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
+import { AdmissionsDatePicker } from "@/components/admissions/ui/date-picker";
 import { formatAdmissionDate } from "@/lib/admissions/display-datetime";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { ISSM_DATA_TABLE_PAGE_SIZES } from "@/lib/datatable/initialize-datatable";
 import {
   ADMISSION_APPLICATION_STATUS_LABELS,
   ADMISSION_APPLICATION_STATUSES,
@@ -138,6 +141,8 @@ const INTAKE_LINKS = [
   { href: "/admissions/integrations", label: "Integrations", hint: "Website and channel intake" },
 ] as const;
 
+const APPLICATIONS_PAGE_SIZES = ISSM_DATA_TABLE_PAGE_SIZES;
+
 function StatusBadge({ status }: { status: AdmissionApplicationStatus }) {
   return (
     <AdmissionsStatusBadge
@@ -203,8 +208,8 @@ export function AdmissionsApplicationsWorkspace({
   canManageApplications,
   configured,
   loadError,
-  roleLabel,
-  scopeLabel,
+  roleLabel: _roleLabel,
+  scopeLabel: _scopeLabel,
   analytics,
   analyticsScope,
   deferAnalytics = false,
@@ -244,7 +249,6 @@ export function AdmissionsApplicationsWorkspace({
 }) {
   const router = useRouter();
   const [isFilterPending, startFilterTransition] = useTransition();
-  const [pendingRoundStatus, setPendingRoundStatus] = useState<string | null>(null);
   const [mode, setMode] = useState<"list" | "new">(
     initialMode === "new" && canManageApplications ? "new" : "list",
   );
@@ -474,10 +478,8 @@ export function AdmissionsApplicationsWorkspace({
     liveProgrammes.length,
   ]);
 
-  function navigateWithFilters(href: string, optimistic?: { roundStatus?: string }) {
-    if (optimistic?.roundStatus != null) {
-      setPendingRoundStatus(optimistic.roundStatus);
-    }
+  function navigateWithFilters(href: string, _optimistic?: { roundStatus?: string }) {
+    void _optimistic;
     startFilterTransition(() => {
       router.push(href);
     });
@@ -611,7 +613,9 @@ export function AdmissionsApplicationsWorkspace({
   );
   useActionResultToast(createAppResult);
 
-  function hrefFor(next: Partial<WorkspaceFilters> & { page?: number; mode?: "list" | "new" }) {
+  function hrefFor(
+    next: Partial<WorkspaceFilters> & { page?: number; pageSize?: number; mode?: "list" | "new" },
+  ) {
     const params = new URLSearchParams();
     const merged = { ...filters, ...next };
     if (merged.search) params.set("search", merged.search);
@@ -636,10 +640,74 @@ export function AdmissionsApplicationsWorkspace({
     if (next.mode === "new" || (mode === "new" && next.mode !== "list")) {
       params.set("mode", "new");
     }
+    const nextPageSize = next.pageSize ?? pageSize;
+    if (nextPageSize && nextPageSize !== 25) params.set("pageSize", String(nextPageSize));
     if (next.page && next.page > 1) params.set("page", String(next.page));
     const qs = params.toString();
     return qs ? `${BASE}?${qs}` : BASE;
   }
+
+  const applicationColumns = useMemo<IssmDataTableColumn<AdmissionApplicationListItem>[]>(
+    () => [
+      {
+        key: "applicant",
+        label: "Applicant",
+        getValue: (row) =>
+          admissionApplicantDisplayName({
+            first_name: row.applicant_first_name,
+            middle_name: row.applicant_middle_name,
+            last_name: row.applicant_last_name,
+          }),
+      },
+      {
+        key: "application_number",
+        label: "App ID",
+        getValue: (row) => row.application_number,
+      },
+      {
+        key: "programme",
+        label: "Programme",
+        getValue: (row) => `${row.programme_code} — ${row.programme_name}`,
+        className: "hidden md:table-cell",
+      },
+      {
+        key: "university",
+        label: "Awarding University",
+        getValue: (row) => row.awarding_university_name ?? "",
+        className: "hidden lg:table-cell",
+      },
+      {
+        key: "round",
+        label: "Current Round",
+        getValue: (row) => row.business_round_label ?? "",
+      },
+      {
+        key: "round_status",
+        label: "Round Status",
+        getValue: (row) => row.business_round_status ?? "",
+        className: "hidden sm:table-cell",
+      },
+      {
+        key: "next_action",
+        label: "Next Action",
+        getValue: (row) => row.business_next_action ?? "",
+        className: "hidden lg:table-cell",
+      },
+      {
+        key: "updated",
+        label: "Last Activity",
+        getValue: (row) => row.updated_at ?? row.submitted_at ?? row.created_at ?? "",
+        className: "hidden lg:table-cell",
+      },
+      {
+        key: "actions",
+        label: "Actions",
+        sortable: false,
+        getValue: () => "",
+      },
+    ],
+    [],
+  );
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<WorkspaceFilters> }> = [];
@@ -734,56 +802,27 @@ export function AdmissionsApplicationsWorkspace({
   });
 
   const filterBadgeCount = activeFilterChips.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const creating = mode === "new";
   const overview = liveAnalytics?.overview;
   const seatHealth = liveAnalytics?.seatHealth;
   const funnel = liveAnalytics?.funnel ?? [];
   const processQueue = liveAnalytics?.processQueue ?? [];
-  const roundStatusValue =
-    pendingRoundStatus != null && pendingRoundStatus !== filters.roundStatus
-      ? pendingRoundStatus
-      : filters.roundStatus;
 
   return (
     <div className="max-w-full min-w-0 space-y-3 overflow-x-hidden">
       <AdmissionsPageHeader
-        title="Applications"
-        description={scopeLabel}
-        size="compact"
-        meta={
-          <span className="text-[11px] text-[var(--issm-muted)]">{roleLabel}</span>
+        className="relative mb-3 border-b-0 pb-0 [&>div:last-child]:ml-auto"
+        actions={
+          <AdmissionsBackButton
+            label="Back To previous page"
+            fallbackHref="/admissions/dashboard"
+            compactOnMobile={false}
+            className="border-0 bg-transparent text-[var(--issm-ink)] shadow-none hover:bg-transparent [&_svg]:text-[#c93656]"
+          />
         }
       />
 
-      <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
-        <form
-          className="relative w-full"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            navigateWithFilters(
-              hrefFor({
-                search: String(formData.get("search") ?? ""),
-                page: 1,
-                mode: "list",
-              }),
-            );
-            setMode("list");
-          }}
-        >
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--issm-muted)]"
-            aria-hidden
-          />
-          <Input
-            id="header-search"
-            name="search"
-            defaultValue={filters.search}
-            placeholder="Search name, mobile, or application ID…"
-            className="h-9 w-full pl-8 text-[12px]"
-          />
-        </form>
+      <div className="rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
         <div
           className={`grid gap-2 ${
             canManageApplications ? "grid-cols-3" : "grid-cols-2"
@@ -845,7 +884,7 @@ export function AdmissionsApplicationsWorkspace({
             <Button
               type="button"
               size="sm"
-              className="h-9 w-full justify-center px-2"
+              className="h-9 w-full justify-center rounded-[2px] bg-[var(--issm-brand)] px-2 text-white hover:bg-[var(--issm-brand-dark)]"
               aria-label="New application"
               onClick={() => {
                 setSelectedApplicant(null);
@@ -1148,15 +1187,19 @@ export function AdmissionsApplicationsWorkspace({
                 />
               </AdmissionsField>
               <AdmissionsField id="new-dateOfBirth" label="Date of birth">
-                <Input
-                  id="new-dateOfBirth"
-                  name="dateOfBirth"
-                  type="date"
-                  value={identity.dateOfBirth}
-                  onChange={(event) =>
-                    setIdentity((current) => ({ ...current, dateOfBirth: event.target.value }))
-                  }
-                />
+                <input type="hidden" name="dateOfBirth" value={identity.dateOfBirth} />
+                <div className="h-10 overflow-visible rounded-[2px] border border-[var(--issm-line)] bg-white">
+                  <AdmissionsDatePicker
+                    value={identity.dateOfBirth}
+                    onChange={(next) =>
+                      setIdentity((current) => ({ ...current, dateOfBirth: next }))
+                    }
+                    placeholder="Select date of birth"
+                    aria-label="Date of birth"
+                    minYear={new Date().getFullYear() - 90}
+                    maxYear={new Date().getFullYear() - 10}
+                  />
+                </div>
               </AdmissionsField>
             </div>
             {identityMatches.length > 0 ? (
@@ -1271,13 +1314,16 @@ export function AdmissionsApplicationsWorkspace({
           ) : null}
 
           <AdmissionsSectionCard
-            title="Applications"
             description={isFilterPending ? "Updating results…" : undefined}
+            className="border-[var(--issm-line)]"
           >
-            {displayedApplications.length === 0 ? (
+            {displayedApplications.length === 0 &&
+            !filters.search.trim() &&
+            !isFilterPending &&
+            filterBadgeCount === 0 ? (
               <AdmissionsEmptyState
-                title="No applications match these filters"
-                description="Adjust filters or create a new application to get started."
+                title="No applications yet"
+                description="Create a new application or adjust intake to get started."
                 action={
                   canManageApplications ? (
                     <Button type="button" size="sm" onClick={() => setMode("new")}>
@@ -1287,197 +1333,108 @@ export function AdmissionsApplicationsWorkspace({
                 }
               />
             ) : (
-              <AdmissionsDataTable
-                stickyHeader
-                cards={displayedApplications.map((row) => {
+              <IssmDataTable
+                tableId="admissions-applications"
+                mode="server"
+                columnSort={false}
+                preserveDataOnLoading
+                rows={displayedApplications}
+                columns={applicationColumns}
+                getRowKey={(row) => row.id}
+                defaultPageSize={25}
+                pageSizeOptions={APPLICATIONS_PAGE_SIZES}
+                serverTotal={total}
+                serverPage={page}
+                serverPageSize={pageSize}
+                serverSearch={filters.search}
+                loading={isFilterPending}
+                hasActiveSearch={Boolean(filters.search.trim()) || filterBadgeCount > 0}
+                searchPlaceholder="Search name, mobile, or application ID…"
+                emptyMessage="No applications match these filters."
+                noMatchMessage="No applications matched your search or filters."
+                onServerQueryChange={(query) => {
+                  navigateWithFilters(
+                    hrefFor({
+                      search: query.search,
+                      page: query.page,
+                      pageSize: query.pageSize,
+                      mode: "list",
+                    }),
+                  );
+                  setMode("list");
+                }}
+                renderRow={(row) => {
                   const stage = {
                     currentStage: row.business_round_label ?? "—",
                     roundStatus: row.business_round_status ?? "—",
                     nextAction: row.business_next_action ?? "Open application journey",
                   };
                   const action = contextualRowAction(row);
-                  const name = admissionApplicantDisplayName({
-                    first_name: row.applicant_first_name,
-                    middle_name: row.applicant_middle_name,
-                    last_name: row.applicant_last_name,
-                  });
                   return (
-                    <li
-                      key={row.id}
-                      className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
-                            {name}
-                          </p>
-                          <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
-                            {row.application_number}
-                          </p>
+                    <>
+                      <td>
+                        <Link
+                          href={`/admissions/applicants/${row.applicant_id}`}
+                          className="block max-w-[10rem] truncate text-[12px] font-semibold text-[var(--issm-ink)] no-underline hover:underline"
+                        >
+                          {admissionApplicantDisplayName({
+                            first_name: row.applicant_first_name,
+                            middle_name: row.applicant_middle_name,
+                            last_name: row.applicant_last_name,
+                          })}
+                        </Link>
+                        <div className="mt-0.5">
+                          <StatusBadge status={row.status} />
                         </div>
-                        <StatusBadge status={row.status} />
-                      </div>
-
-                      <div className="mt-3 space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/70 p-2.5">
-                        <div className="min-w-0">
-                          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                            Programme
-                          </p>
-                          <p className="m-0 mt-0.5 truncate text-[12px] font-medium text-[var(--issm-ink)]">
-                            {row.programme_code} — {row.programme_name}
-                          </p>
+                      </td>
+                      <td className="font-mono text-[11px]">{row.application_number}</td>
+                      <td className="hidden max-w-[9rem] truncate text-[11px] md:table-cell">
+                        {row.programme_code} — {row.programme_name}
+                      </td>
+                      <td className="hidden max-w-[8rem] truncate text-[11px] lg:table-cell">
+                        {row.awarding_university_name || "—"}
+                      </td>
+                      <td className="text-[11px]">
+                        <RoundStageChip label={stage.currentStage} />
+                        <div className="mt-1 text-[10px] font-normal text-[var(--issm-muted)] sm:hidden">
+                          {stage.roundStatus}
                         </div>
-                        <div className="min-w-0">
-                          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                            Round
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            <RoundStageChip label={stage.currentStage} />
-                            {stage.roundStatus !== "—" ? (
-                              <span className="inline-flex rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-2 py-1 text-[10px] font-semibold text-[var(--issm-muted)]">
-                                {stage.roundStatus}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div className="min-w-0 rounded-md border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/50 px-2.5 py-2">
-                          <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                            Next action
-                          </p>
-                          <p className="m-0 mt-0.5 text-[12px] font-semibold text-[var(--issm-navy)]">
-                            {stage.nextAction}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Button asChild size="sm" className="h-11 min-w-[5.5rem]">
-                          <Link href={`${BASE}/${row.id}`}>Open</Link>
-                        </Button>
-                        {action ? (
+                      </td>
+                      <td className="hidden text-[11px] sm:table-cell">{stage.roundStatus}</td>
+                      <td className="hidden max-w-[10rem] lg:table-cell">
+                        <span className="inline-flex rounded-[2px] border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/45 px-2 py-1 text-[11px] font-medium text-[var(--issm-navy)]">
+                          {stage.nextAction}
+                        </span>
+                      </td>
+                      <td className="hidden whitespace-nowrap text-[11px] lg:table-cell">
+                        {formatDate(row.updated_at ?? row.submitted_at ?? row.created_at, timeZone)}
+                      </td>
+                      <td>
+                        <div className="flex flex-nowrap items-center gap-1.5">
                           <Button
                             asChild
                             size="sm"
-                            variant="outline"
-                            className="h-11 border-[var(--issm-brand)]/30 bg-[var(--issm-brand-soft)]/40"
+                            className="h-8 rounded-[2px] bg-[var(--issm-brand)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--issm-brand-dark)]"
                           >
-                            <Link href={action.href}>{action.label}</Link>
+                            <Link href={`${BASE}/${row.id}`}>Open</Link>
                           </Button>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              >
-                <thead>
-                  <tr>
-                    <th>Applicant</th>
-                    <th>App ID</th>
-                    <th className="hidden md:table-cell">Programme</th>
-                    <th className="hidden lg:table-cell">Awarding University</th>
-                    <th className="hidden xl:table-cell">Owner</th>
-                    <th>Current Round</th>
-                    <th className="hidden sm:table-cell">
-                      <TableHeaderFilter
-                        label="Round Status"
-                        value={roundStatusValue}
-                        options={BUSINESS_ROUND_STATUS_FILTERS.map((status) => ({
-                          value: status,
-                          label: status,
-                        }))}
-                        onChange={(value) => {
-                          navigateWithFilters(hrefFor({ roundStatus: value, page: 1 }), {
-                            roundStatus: value,
-                          });
-                        }}
-                      />
-                    </th>
-                    <th className="hidden lg:table-cell">Next Action</th>
-                    <th className="hidden lg:table-cell">Last Activity</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayedApplications.map((row) => {
-                    const stage = {
-                      currentStage: row.business_round_label ?? "—",
-                      roundStatus: row.business_round_status ?? "—",
-                      nextAction: row.business_next_action ?? "Open application journey",
-                    };
-                    const action = contextualRowAction(row);
-                    return (
-                      <tr key={row.id}>
-                        <td>
-                          <Link
-                            href={`/admissions/applicants/${row.applicant_id}`}
-                            className="block max-w-[10rem] truncate font-semibold text-[var(--issm-ink)] no-underline hover:underline"
-                          >
-                            {admissionApplicantDisplayName({
-                              first_name: row.applicant_first_name,
-                              middle_name: row.applicant_middle_name,
-                              last_name: row.applicant_last_name,
-                            })}
-                          </Link>
-                          <div className="mt-0.5 md:hidden">
-                            <StatusBadge status={row.status} />
-                          </div>
-                        </td>
-                        <td className="font-mono text-[11px]">{row.application_number}</td>
-                        <td className="hidden max-w-[9rem] truncate text-[11px] md:table-cell">
-                          {row.programme_code} — {row.programme_name}
-                        </td>
-                        <td className="hidden max-w-[8rem] truncate text-[11px] lg:table-cell">
-                          {row.awarding_university_name || "—"}
-                        </td>
-                        <td className="hidden text-[11px] text-[var(--issm-muted)] xl:table-cell">
-                          —
-                        </td>
-                        <td className="text-[11px]">
-                          <RoundStageChip label={stage.currentStage} />
-                          <div className="mt-1 text-[10px] font-normal text-[var(--issm-muted)] sm:hidden">
-                            {stage.roundStatus}
-                          </div>
-                        </td>
-                        <td className="hidden text-[11px] sm:table-cell">{stage.roundStatus}</td>
-                        <td className="hidden max-w-[10rem] lg:table-cell">
-                          <span className="inline-flex rounded-md border border-[var(--issm-brand)]/15 bg-[var(--issm-brand-soft)]/45 px-2 py-1 text-[11px] font-medium text-[var(--issm-navy)]">
-                            {stage.nextAction}
-                          </span>
-                        </td>
-                        <td className="hidden whitespace-nowrap text-[11px] lg:table-cell">
-                          {formatDate(row.updated_at ?? row.submitted_at ?? row.created_at, timeZone)}
-                        </td>
-                        <td>
-                          <div className="flex flex-nowrap items-center gap-1">
-                            <Button asChild size="sm">
-                              <Link href={`${BASE}/${row.id}`}>Open</Link>
+                          {action ? (
+                            <Button
+                              asChild
+                              size="sm"
+                              variant="outline"
+                              className="h-8 rounded-[2px] border-[var(--issm-navy)] px-3 text-[11px] font-semibold text-[var(--issm-navy)] hover:border-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)] hover:text-[var(--issm-brand-dark)]"
+                            >
+                              <Link href={action.href}>{action.label}</Link>
                             </Button>
-                            {action ? (
-                              <Button
-                                asChild
-                                size="sm"
-                                variant="outline"
-                                className="border-[var(--issm-brand)]/30 bg-[var(--issm-brand-soft)]/40"
-                              >
-                                <Link href={action.href}>{action.label}</Link>
-                              </Button>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </AdmissionsDataTable>
+                          ) : null}
+                        </div>
+                      </td>
+                    </>
+                  );
+                }}
+              />
             )}
-            <DataTablePagination
-              className="mt-3"
-              page={page}
-              totalPages={totalPages}
-              total={total}
-              getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-              alwaysShow
-            />
           </AdmissionsSectionCard>
         </>
       ) : null}
