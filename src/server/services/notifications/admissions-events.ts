@@ -193,14 +193,14 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         );
         const createdBy =
           typeof lead.created_by === "string" && lead.created_by ? String(lead.created_by) : null;
+        const formOrCampaign = String(lead.external_form_or_campaign ?? "").toUpperCase();
         const recipients = await resolveAdmissionsAdminRecipientIds(instId, {
           service,
-          // Avoid redundant self-notification when an admin creates the lead.
-          excludeUserIds: createdBy ? [createdBy] : [],
+          // The creating admin may be the only designated inbox recipient.
+          excludeUserIds: createdBy && formOrCampaign !== "STAFF_MANUAL" ? [createdBy] : [],
         });
         if (recipients.length === 0) return null;
 
-        const formOrCampaign = String(lead.external_form_or_campaign ?? "").toUpperCase();
         const sourceUpper = String(lead.source ?? "").toUpperCase();
         const knownExternalProviders = new Set([
           "WEBSITE",

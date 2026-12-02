@@ -240,7 +240,7 @@ describe("P1 — counsellors cannot reassign leads (server first)", () => {
     const rpc = vi.fn();
     h.client = createMemorySupabase({
       tables: {},
-      rpc: { admissions_intake_resolve_and_create_lead: rpc },
+      rpc: { admissions_create_staff_manual_lead: rpc },
     });
     h.ctx = ctxFor(COUNSELLOR, false);
     const { createLead } = await leads();

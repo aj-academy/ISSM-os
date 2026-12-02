@@ -749,9 +749,10 @@ export async function insertAutomationJobIdempotent(input: {
   applicationId?: string | null;
   delaySeconds?: number;
   triggerSource?: AdmissionCommunicationTriggerSource;
+  idempotencyKey?: string;
 }): Promise<"created" | "duplicate"> {
   const service = createServiceRoleClient();
-  const idempotencyKey = communicationJobIdempotencyKey({
+  const idempotencyKey = input.idempotencyKey ?? communicationJobIdempotencyKey({
     domainEventId: input.domainEventId,
     ruleId: input.ruleId,
     channel: input.channel,

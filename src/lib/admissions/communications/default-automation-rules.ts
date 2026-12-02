@@ -1,8 +1,8 @@
 /**
  * Default event → EMAIL automation rules (pure data).
  *
- * Canonical applicant-facing submission trigger is APPLICATION_SUBMITTED
- * (not APPLICATION_CREATED) to avoid duplicate welcome messages.
+ * CRM conversions acknowledge APPLICATION_CREATED. Other submission workflows
+ * use APPLICATION_SUBMITTED.
  *
  * Risky applicant-facing policies (selection scores, fee negotiation,
  * internal eligibility notes) are intentionally omitted.
@@ -22,23 +22,28 @@ export type AdmissionDefaultAutomationRule = {
   eventType: AdmissionDomainEventType;
   templateCode: AdmissionDefaultTemplateCode;
   recipientType: AdmissionDefaultAutomationRecipientType;
+  conditions?: Record<string, unknown>;
   delaySeconds?: number;
 };
 
+export const LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY =
+  "APPLICATION_CREATED:EMAIL:APPLICANT:LEAD_CONVERSION";
+
 export const ADMISSION_DEFAULT_AUTOMATION_RULES: readonly AdmissionDefaultAutomationRule[] = [
-  {
-    key: "LEAD_CREATED:EMAIL:LEAD",
-    name: "New enquiry — acknowledgement email",
-    eventType: "LEAD_CREATED",
-    templateCode: "ENQUIRY_ACKNOWLEDGEMENT",
-    recipientType: "LEAD",
-  },
   {
     key: "LEAD_ASSIGNED:EMAIL:ASSIGNED_COUNSELLOR",
     name: "Lead assigned — counsellor email",
     eventType: "LEAD_ASSIGNED",
     templateCode: "LEAD_ASSIGNED_COUNSELLOR",
     recipientType: "ASSIGNED_COUNSELLOR",
+  },
+  {
+    key: LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY,
+    name: "Lead converted to application — applicant email",
+    eventType: "APPLICATION_CREATED",
+    templateCode: "APPLICATION_RECEIVED",
+    recipientType: "APPLICANT",
+    conditions: { converted_from_lead: true },
   },
   {
     key: "APPLICATION_SUBMITTED:EMAIL:APPLICANT",

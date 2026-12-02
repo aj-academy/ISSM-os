@@ -39,8 +39,6 @@ import {
   isServiceRoleConfigured,
 } from "@/server/db/service-role-client";
 import {
-  isScopeColumnMissing,
-  isScopeTableMissing,
   resolveActorWriteScopeId,
 } from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
@@ -1774,120 +1772,19 @@ function isMissingDbRoutine(error: { code?: string | null; message?: string | nu
   );
 }
 
-function isScopePermissionDenied(error: { code?: string | null; message?: string | null } | null | undefined) {
-  if (!error) return false;
-  const message = String(error.message ?? "").toLowerCase();
-  return message.includes("permission denied") && message.includes("data_scope");
-}
-
-/**
- * Resolve the authenticated actor's default operational scope for staff manual create.
- * Never accepts a client-supplied scope id.
- *
- * Primary path matches PR #366: authenticated `current_app_user_default_scope_id`
- * (SECURITY DEFINER; works even when service_role lacks SELECT on data_scopes).
- * Falls back to resolveActorWriteScopeId when the RPC is unavailable.
- */
+/** Use the authenticated writer's default scope before entering service-role intake. */
 async function resolveStaffManualLeadScope(
   supabase: AuthClient,
   service: ServiceClient,
   institutionId: string,
   actorUserId: string,
-): Promise<{ scopeId: string | null; actorClass: string; scopesAvailable: boolean }> {
-  const [{ data: actorClassRaw, error: classError }, { data: actorScopeRaw, error: scopeError }] =
-    await Promise.all([
-      supabase.rpc("current_app_user_data_class"),
-      supabase.rpc("current_app_user_default_scope_id"),
-    ]);
-
-  const actorClass = String(actorClassRaw ?? "UNKNOWN")
-    .trim()
-    .toUpperCase();
-
-  if (classError && !isMissingDbRoutine(classError)) {
-    throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data class.");
-  }
-  if (scopeError && !isMissingDbRoutine(scopeError)) {
+): Promise<string | null> {
+  const { data, error } = await supabase.rpc("current_app_user_default_scope_id");
+  if (error && !isMissingDbRoutine(error)) {
     throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
   }
-
-  const scopesAvailable = !(isMissingDbRoutine(classError) || isMissingDbRoutine(scopeError));
-  let scopeId =
-    typeof actorScopeRaw === "string" && actorScopeRaw.trim().length > 0
-      ? actorScopeRaw.trim()
-      : null;
-
-  // Fallback when Migration 8 RPCs are missing or return empty.
-  if (!scopeId) {
-    try {
-      scopeId = await resolveActorWriteScopeId(actorUserId, institutionId, service);
-    } catch (error) {
-      if (!scopesAvailable) {
-        return { scopeId: null, actorClass, scopesAvailable: false };
-      }
-      logger.error("resolveActorWriteScopeId failed during staff lead create", {
-        code: error instanceof AppError ? error.code : "UNKNOWN",
-      });
-      throw new AppError("INTERNAL_ERROR", "Unable to resolve your operational data scope.");
-    }
-  }
-
-  // TEST-without-scope is enforced on the CREATED path only so duplicate
-  // resolution can still return EXISTING_LEAD without requiring a write scope.
-
-  if (scopeId) {
-    const { data: scopeRow, error: scopeLookupError } = await service
-      .from("data_scopes")
-      .select("id, institution_id")
-      .eq("id", scopeId)
-      .maybeSingle();
-    if (scopeLookupError) {
-      // QA service_role often lacks SELECT on data_scopes. The authenticated
-      // default-scope RPC is already institution-bounded — keep the stamp.
-      if (
-        isScopePermissionDenied(scopeLookupError) ||
-        isScopeTableMissing(scopeLookupError) ||
-        isScopeColumnMissing(scopeLookupError)
-      ) {
-        return { scopeId, actorClass, scopesAvailable };
-      }
-      throw new AppError("INTERNAL_ERROR", "Unable to verify operational scope.");
-    }
-    if (!scopeRow) {
-      throw new AppError("FORBIDDEN", "Operational scope was not found.");
-    }
-    if (String((scopeRow as { institution_id?: string }).institution_id) !== institutionId) {
-      throw new AppError("FORBIDDEN", "Operational scope does not belong to this institution.");
-    }
-  }
-
-  return { scopeId, actorClass, scopesAvailable };
-}
-
-/** Soft-archive an orphan staff-created lead after scope/visibility verification fails. */
-async function compensateFailedStaffLeadCreate(
-  service: ServiceClient,
-  institutionId: string,
-  leadId: string,
-  actorUserId: string,
-) {
-  const { error } = await service
-    .from("admission_leads")
-    .update({
-      deleted_at: new Date().toISOString(),
-      deleted_by: actorUserId,
-      deletion_reason: "SYSTEM: staff create scope/visibility verification failed",
-      updated_by: actorUserId,
-    })
-    .eq("id", leadId)
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null);
-  if (error) {
-    logger.error("Failed to compensate invisible staff-created lead", {
-      leadId,
-      code: error.code,
-    });
-  }
+  if (typeof data === "string" && data) return data;
+  return resolveActorWriteScopeId(actorUserId, institutionId, service);
 }
 
 /**
@@ -1928,30 +1825,30 @@ export async function createLead(
   }
 
   const service = createServiceRoleClient();
-  // Resolve actor scope before intake so TEST accounts without a scope fail closed
-  // without leaving an invisible orphan lead.
-  const actorScope = await resolveStaffManualLeadScope(
+  const scopeId = await resolveStaffManualLeadScope(
     supabase,
     service,
     institutionId,
     ctx.session.user.id,
   );
 
-  const { data: resolved, error } = await service.rpc("admissions_intake_resolve_and_create_lead", {
+  const { data: resolved, error } = await service.rpc("admissions_create_staff_manual_lead", {
     p_institution_id: institutionId,
+    p_actor_user_id: ctx.session.user.id,
+    p_scope_id: scopeId,
+    p_expected_counsellor: ctx.admissionsRole === "COUNSELLOR",
+    p_explicit_owner_id: data.assignedToUserId ?? null,
     p_first_name: data.firstName,
     p_middle_name: data.middleName,
     p_last_name: data.lastName,
     p_email: data.email,
     p_mobile: data.mobile,
+    p_alternate_mobile: data.alternateMobile ?? null,
     p_programme_id: data.programmeId,
     p_admission_program_offering_id: data.admissionProgramOfferingId,
     p_source: data.source,
     p_enquiry_summary: data.enquirySummary,
-    p_external_provider: null,
-    p_external_lead_id: null,
-    p_external_form_or_campaign: "STAFF_MANUAL",
-    p_intake_received_at: new Date().toISOString(),
+    p_next_follow_up_at: data.nextFollowUpAt ? new Date(data.nextFollowUpAt).toISOString() : null,
   });
   if (error) mapRpcError(error);
 
@@ -2065,73 +1962,6 @@ export async function createLead(
 
   const leadId = payload.lead.id;
 
-  if (actorScope.scopesAvailable && actorScope.actorClass === "TEST" && !actorScope.scopeId) {
-    await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
-    throw new AppError(
-      "FORBIDDEN",
-      "Your TEST account has no operational scope, so new leads cannot be created safely. Contact a Global Super Admin.",
-    );
-  }
-
-  const patch: Record<string, unknown> = {
-    updated_by: ctx.session.user.id,
-    created_by: ctx.session.user.id,
-  };
-  if (data.alternateMobile) patch.alternate_mobile = data.alternateMobile;
-  if (data.assignedToUserId) patch.assigned_to_user_id = data.assignedToUserId;
-  if (data.nextFollowUpAt) patch.next_follow_up_at = new Date(data.nextFollowUpAt).toISOString();
-
-  // Intake RPC runs as service_role, so operational_row_assign_and_guard_scope
-  // leaves scope_id NULL. TEST staff cannot read unclassified rows under the
-  // restrictive scope guard — stamp the actor's default scope before reload.
-  // (Same approach as PR #366; never accept a client-supplied privileged scope.)
-  if (actorScope.scopeId) {
-    patch.scope_id = actorScope.scopeId;
-  }
-
-  // Patch via service role after writer authz + owner eligibility checks above.
-  // Authenticated updates can race with embed/RLS edge cases; the lead must
-  // retain optional assignment / follow-up / visibility data the user submitted.
-  const { data: patched, error: patchError } = await service
-    .from("admission_leads")
-    .update(patch)
-    .eq("id", leadId)
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .select("id, scope_id")
-    .maybeSingle();
-  if (patchError || !patched) {
-    logger.error("Manual lead post-create patch failed after create", { leadId });
-    if (
-      data.assignedToUserId ||
-      data.nextFollowUpAt ||
-      data.alternateMobile ||
-      typeof patch.scope_id === "string"
-    ) {
-      await compensateFailedStaffLeadCreate(
-        service,
-        institutionId,
-        leadId,
-        ctx.session.user.id,
-      );
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Lead was created but assignment, follow-up, or visibility details could not be saved. Retry create or contact support.",
-      );
-    }
-  }
-
-  if (
-    typeof patch.scope_id === "string" &&
-    String((patched as { scope_id?: string | null } | null)?.scope_id ?? "") !== patch.scope_id
-  ) {
-    await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
-    throw new AppError(
-      "INTERNAL_ERROR",
-      "Lead was created but operational scope could not be verified. Retry create or contact support.",
-    );
-  }
-
   if (catalogueSourceId) {
     try {
       const { recordLeadSourceAttribution } = await import(
@@ -2154,64 +1984,13 @@ export async function createLead(
     via: "STAFF_MANUAL_RESOLVE",
   });
 
-  const lead = await loadLeadById(supabase, institutionId, leadId);
-  if (!lead) {
-    // Counsellor-created unassigned leads are intentionally RLS-hidden from the
-    // creator until assigned. Confirm service-side scope stamp, then return the
-    // intake payload only when that case applies.
-    const { data: serviceRow, error: serviceReadError } = await service
-      .from("admission_leads")
-      .select("id, scope_id, assigned_to_user_id")
-      .eq("id", leadId)
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .maybeSingle();
-    if (serviceReadError || !serviceRow) {
-      await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Lead was created but is not visible in Lead Management. Retry create or contact support.",
-      );
-    }
-    const stampedScope = (serviceRow as { scope_id?: string | null }).scope_id ?? null;
-    if (actorScope.actorClass === "TEST" && actorScope.scopesAvailable && !stampedScope) {
-      await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Lead was created but is not visible in Lead Management. Retry create or contact support.",
-      );
-    }
-    const assignedTo = (serviceRow as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null;
-    const counsellorUnassignedOk =
-      isCounsellorLeadScoped(ctx) &&
-      !assignedTo &&
-      (actorScope.actorClass !== "TEST" || Boolean(stampedScope) || !actorScope.scopesAvailable);
-    if (!counsellorUnassignedOk) {
-      await compensateFailedStaffLeadCreate(service, institutionId, leadId, ctx.session.user.id);
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Lead was created but is not visible in Lead Management. Retry create or contact support.",
-      );
-    }
-    void import("@/server/services/notifications/admissions-events").then(
-      ({ flushNotificationsForAggregateBestEffort }) =>
-        flushNotificationsForAggregateBestEffort(institutionId, leadId),
-    );
-    return {
-      outcome: "CREATED",
-      lead: payload.lead as AdmissionLead,
-      existingLeadId: null,
-      emailMatchLeadId: null,
-      reason: null,
-    };
-  }
   void import("@/server/services/notifications/admissions-events").then(
     ({ flushNotificationsForAggregateBestEffort }) =>
       flushNotificationsForAggregateBestEffort(institutionId, leadId),
   );
   return {
     outcome: "CREATED",
-    lead,
+    lead: payload.lead,
     existingLeadId: null,
     emailMatchLeadId: null,
     reason: null,

@@ -394,6 +394,37 @@ describe("Lead operational notifications (P0 unified)", () => {
     expect(String(owner?.bodyText)).toContain("70 existing");
   });
 
+  it("notifies the Admissions Admin inbox when the creating admin is the only recipient", async () => {
+    const dispatch = vi.fn(async () => ({
+      skipped: false, createdNotificationCount: 1, queuedPushCount: 0, realtimeSentCount: 0,
+    }));
+    vi.doMock("@/server/services/notifications/service", () => ({ dispatchNotificationEvent: dispatch }));
+    const { dispatchNotificationsForAdmissionDomainEvent } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+    await dispatchNotificationsForAdmissionDomainEvent({
+      institution_id: INST_ID,
+      event_type: "LEAD_CREATED",
+      aggregate_id: LEAD_ID,
+      payload: { lead_id: LEAD_ID },
+    } as never, {
+      service: mockService({
+        lead: {
+          id: LEAD_ID,
+          source: "WALK_IN",
+          created_by: ADMIN_ID,
+          external_form_or_campaign: "STAFF_MANUAL",
+        },
+      }) as never,
+    });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      eventType: "NEW_LEAD_RECEIVED",
+      recipientUserIds: [ADMIN_ID],
+      dedupeKey: `lead:${LEAD_ID}`,
+    }), expect.anything());
+  });
+
   it("skips NEW_LEAD_RECEIVED for MANUAL_IMPORT domain events (batch summary owns bulk)", async () => {
     const dispatches: Array<Record<string, unknown>> = [];
     vi.doMock("@/server/services/notifications/service", () => ({
