@@ -14,6 +14,7 @@ BEGIN
   END IF;
   CASE relation
     WHEN 'institution_email_drafts' THEN RETURN row_data->>'module_code' = 'ADMISSIONS';
+    WHEN 'notification_events' THEN RETURN left(row_data->>'source_entity_type', 10) = 'ADMISSION_';
     WHEN 'notifications' THEN
       RETURN left(row_data->>'category', 11) = 'ADMISSIONS_' OR EXISTS (
         SELECT FROM public.notification_events e
@@ -52,7 +53,7 @@ SELECT c.oid::regclass
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
   AND (c.relname ~ '^admissions?_' OR c.relname IN
-    ('notifications', 'push_deliveries', 'institution_email_drafts'))
+    ('notifications', 'notification_events', 'push_deliveries', 'institution_email_drafts'))
   AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
     AND a.attname = 'institution_id' AND a.attnum > 0 AND NOT a.attisdropped);
 
