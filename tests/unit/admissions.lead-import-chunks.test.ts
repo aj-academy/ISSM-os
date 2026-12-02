@@ -119,12 +119,12 @@ describe("chunked lead import on the receipt-first intake", () => {
     const { processLeadImportChunk, processImportingBatches } = await load();
 
     const first = await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A });
-    expect(first).toMatchObject({ status: "IMPORTING", processedInChunk: 100, remaining: 150 });
-    expect(batch()).toMatchObject({ status: "IMPORTING", processed_rows: 100, accepted_rows: 100, lease_token: null });
+    expect(first).toMatchObject({ status: "IMPORTING", processedInChunk: 150, remaining: 100 });
+    expect(batch()).toMatchObject({ status: "IMPORTING", processed_rows: 150, accepted_rows: 150, lease_token: null });
 
-    // Worker drains multiple chunks per tick under the time budget (remaining 150 → done).
+    // Worker drains remaining chunks under the time budget (remaining 100 → done).
     const drained = await processImportingBatches();
-    expect(drained).toBeGreaterThanOrEqual(2);
+    expect(drained).toBeGreaterThanOrEqual(1);
     expect(batch()).toMatchObject({ status: "COMPLETED", accepted_rows: 250, processed_rows: 250, failed_rows: 0 });
     expect(rows().every((r) => r.status === "ACCEPTED")).toBe(true);
     expect(events()).toHaveLength(250);

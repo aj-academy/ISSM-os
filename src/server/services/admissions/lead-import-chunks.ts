@@ -14,13 +14,13 @@ import type {
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
-export const LEAD_IMPORT_CHUNK_SIZE = 100;
+export const LEAD_IMPORT_CHUNK_SIZE = 150;
 export const LEAD_IMPORT_LEASE_SECONDS = 300;
 /**
  * Soft wall-clock budget for advancing IMPORTING batches inside the worker.
  * Multiple chunks run per tick so a 5-minute cron does not leave large files stranded.
  */
-export const LEAD_IMPORT_WORKER_TIME_BUDGET_MS = 20_000;
+export const LEAD_IMPORT_WORKER_TIME_BUDGET_MS = 25_000;
 const HEARTBEAT_EVERY_ROWS = 20;
 
 export type LeadImportChunkResult = {
@@ -458,64 +458,90 @@ export async function processLeadImportChunk(input: {
   const batch = await acquireLease(service, input.batchId, input.institutionId, token);
   if (!batch) return null;
 
-  const limit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 500);
-  // Preserve attribution for preview-flagged duplicates before processing VALID creates.
-  await processPreviewDuplicateRows(service, batch, limit);
-
-  const { data: rows, error } = await service
-    .from("admission_lead_import_rows")
-    .select("id, row_number, normalized_payload")
-    .eq("batch_id", batch.id)
-    .eq("institution_id", batch.institution_id)
-    .eq("status", "VALID")
-    .order("row_number", { ascending: true })
-    .limit(limit);
-  if (error) {
-    logger.error("Lead import chunk rows fetch failed", { code: error.code });
+  const releaseLease = async () => {
     await service
       .from("admission_lead_import_batches")
       .update({ lease_token: null, lease_expires_at: null })
       .eq("id", batch.id)
       .eq("lease_token", token);
-    throw new AppError("INTERNAL_ERROR");
-  }
+  };
 
-  // Rows stay sequential: create path serializes on admissions_next_lead_number
-  // and concurrent PostgREST writers add complexity without a bulk RPC.
-  let processed = 0;
-  for (const row of rows ?? []) {
-    await processRow(service, batch, row);
-    processed += 1;
-    if (processed % HEARTBEAT_EVERY_ROWS === 0) await heartbeat(service, batch.id, token);
-  }
+  try {
+    const limit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 500);
+    // Preserve attribution for preview-flagged duplicates before processing VALID creates.
+    await processPreviewDuplicateRows(service, batch, limit);
 
-  const remaining = await countRows(service, batch, "VALID");
-  if (remaining === 0) {
-    const finalBatch = await finalizeBatch(service, batch, token);
-    return {
-      batchId: batch.id,
-      status: finalBatch?.status ?? "IMPORTING",
-      processedInChunk: processed,
-      remaining: 0,
-    };
-  }
+    const { data: rows, error } = await service
+      .from("admission_lead_import_rows")
+      .select("id, row_number, normalized_payload")
+      .eq("batch_id", batch.id)
+      .eq("institution_id", batch.institution_id)
+      .eq("status", "VALID")
+      .order("row_number", { ascending: true })
+      .limit(limit);
+    if (error) {
+      logger.error("Lead import chunk rows fetch failed", {
+        code: error.code,
+        message: error.message,
+      });
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Import rows could not be loaded. Please retry Continue import.",
+      );
+    }
 
-  const handled = await countRows(service, batch, ["ACCEPTED", "SKIPPED"]);
-  const accepted = await countRows(service, batch, "ACCEPTED");
-  const failed = await countRows(service, batch, "SKIPPED", "WITHOUT_LEAD");
-  await service
-    .from("admission_lead_import_batches")
-    .update({
-      accepted_rows: accepted,
-      processed_rows: handled,
-      failed_rows: Math.min(failed, handled),
-      last_heartbeat_at: new Date().toISOString(),
-      lease_token: null,
-      lease_expires_at: null,
-    })
-    .eq("id", batch.id)
-    .eq("lease_token", token);
-  return { batchId: batch.id, status: "IMPORTING", processedInChunk: processed, remaining };
+    // Rows stay sequential: create path serializes on admissions_next_lead_number
+    // and concurrent PostgREST writers add complexity without a bulk RPC.
+    let processed = 0;
+    for (const row of rows ?? []) {
+      await processRow(service, batch, row);
+      processed += 1;
+      if (processed % HEARTBEAT_EVERY_ROWS === 0) await heartbeat(service, batch.id, token);
+    }
+
+    const remaining = await countRows(service, batch, "VALID");
+    if (remaining === 0) {
+      // Drain every remaining preview-DUPLICATE attribution before finalize.
+      // Otherwise a small VALID set can complete the batch while hundreds of
+      // DUPLICATE rows never reach Duplicate Inbox / source attribution.
+      for (;;) {
+        const drained = await processPreviewDuplicateRows(
+          service,
+          batch,
+          LEAD_IMPORT_CHUNK_SIZE,
+        );
+        if (drained === 0) break;
+        await heartbeat(service, batch.id, token);
+      }
+      const finalBatch = await finalizeBatch(service, batch, token);
+      return {
+        batchId: batch.id,
+        status: finalBatch?.status ?? "IMPORTING",
+        processedInChunk: processed,
+        remaining: 0,
+      };
+    }
+
+    const handled = await countRows(service, batch, ["ACCEPTED", "SKIPPED"]);
+    const accepted = await countRows(service, batch, "ACCEPTED");
+    const failed = await countRows(service, batch, "SKIPPED", "WITHOUT_LEAD");
+    await service
+      .from("admission_lead_import_batches")
+      .update({
+        accepted_rows: accepted,
+        processed_rows: handled,
+        failed_rows: Math.min(failed, handled),
+        last_heartbeat_at: new Date().toISOString(),
+        lease_token: null,
+        lease_expires_at: null,
+      })
+      .eq("id", batch.id)
+      .eq("lease_token", token);
+    return { batchId: batch.id, status: "IMPORTING", processedInChunk: processed, remaining };
+  } catch (error) {
+    await releaseLease().catch(() => undefined);
+    throw error;
+  }
 }
 
 /** Worker entry: advances IMPORTING batches whose lease is free. */

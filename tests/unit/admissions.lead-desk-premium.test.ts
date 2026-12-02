@@ -119,6 +119,9 @@ describe("admissions premium Lead Desk", () => {
     expect(deskTable).toContain("This date range has only");
     expect(workspace).toContain("chunkSize = 200");
     expect(workspace).toContain("selectByCount");
+    expect(workspace).toContain("lead-desk-mobile-select");
+    expect(workspace).toContain("applyMobileSelectCount");
+    expect(workspace).toContain("These leads will be archived");
     expect(deskTable).toContain("preserveDataOnLoading");
     expect(deskTable).toContain("noMatchMessage");
     expect(deskTable).toContain("pageSizeOptions={LEAD_DESK_PAGE_SIZES}");

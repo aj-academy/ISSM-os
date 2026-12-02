@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, PanelRightOpen } from "lucide-react";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import { useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import {
@@ -360,9 +361,14 @@ function AdmissionsLeadsWorkspaceView({
 
   const router = useRouter();
   const { confirm } = useIssmConfirm();
+  const toast = useAcademicToast();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState(filters.search); // kept for filter chip sync / legacy mobile
+  const [mobileSelectOpen, setMobileSelectOpen] = useState(false);
+  const [mobileSelectDraft, setMobileSelectDraft] = useState("");
+  const [mobileSelectError, setMobileSelectError] = useState<string | null>(null);
+  const [mobileSelectPending, setMobileSelectPending] = useState(false);
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
@@ -1255,9 +1261,9 @@ function AdmissionsLeadsWorkspaceView({
     const confirmed = await confirm({
       action: "BULK_DELETE",
       title: `Archive ${ids.length} selected lead${ids.length === 1 ? "" : "s"}?`,
-      message: "Are you sure you want to delete these selected records?",
+      message: "These leads will be archived and hidden from the active desk.",
       consequence:
-        "They will be removed from active Admissions views. A Super Admin can restore them later.",
+        "They leave active Admissions views. A Super Admin can restore them later.",
       confirmLabel: "Archive",
     });
     if (!confirmed) return;
@@ -1270,10 +1276,50 @@ function AdmissionsLeadsWorkspaceView({
       const result = await bulkDeleteLeadsAction(formData);
       if (!result.ok) {
         setBulkDeleteError(result.message);
+        toast.error(result.message);
         return;
       }
       await refreshDeskAfterArchive();
+      toast.success(
+        ids.length === 1
+          ? "1 lead archived."
+          : `${ids.length} leads archived.`,
+      );
     });
+  }
+
+  async function applyMobileSelectCount() {
+    const raw = mobileSelectDraft.trim();
+    if (!raw) {
+      setMobileSelectError("Enter how many leads to select.");
+      return;
+    }
+    if (!/^\d+$/.test(raw)) {
+      setMobileSelectError("Enter a whole number only.");
+      return;
+    }
+    const count = Number(raw);
+    if (count < 1) {
+      setMobileSelectError("Enter at least 1.");
+      return;
+    }
+    if (count > deskListTotal) {
+      setMobileSelectError(
+        `Current filters have ${deskListTotal.toLocaleString()} lead${deskListTotal === 1 ? "" : "s"}.`,
+      );
+      return;
+    }
+    setMobileSelectPending(true);
+    setMobileSelectError(null);
+    try {
+      await selectByCount(count);
+      setMobileSelectOpen(false);
+      setMobileSelectDraft("");
+    } catch {
+      setMobileSelectError("Could not select leads. Try again.");
+    } finally {
+      setMobileSelectPending(false);
+    }
   }
 
   const quickQueues = useMemo(() => {
@@ -1987,33 +2033,141 @@ function AdmissionsLeadsWorkspaceView({
               />
             </div>
 
-            {/* Mobile / tablet: page size + search (DataTable is desktop-only) */}
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 min-[1025px]:hidden">
-              <select
-                aria-label="Rows per page"
-                className="h-9 min-w-[5.5rem] rounded-[2px] border border-[var(--issm-line)] bg-white px-2 text-sm"
-                value={livePageSize}
-                disabled={isBusy}
-                onChange={(event) => {
-                  void goToDeskPage(1, Number(event.target.value));
-                }}
-              >
-                {LEAD_DESK_PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="search"
-                value={searchDraft}
-                placeholder="Search name, mobile, lead ID…"
-                autoComplete="off"
-                aria-label="Search leads"
-                disabled={isBusy}
-                className="h-9 min-w-[12rem] flex-1 rounded-[2px] border border-[var(--issm-line)] bg-white px-2 text-sm"
-                onChange={(event) => setSearchDraft(event.target.value)}
-              />
+            {/* Mobile / tablet: page size + search + select-by-count (DataTable is desktop-only) */}
+            <div className="mb-3 space-y-2 min-[1025px]:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <select
+                  aria-label="Rows per page"
+                  className="h-9 min-w-[5.5rem] rounded-[2px] border border-[var(--issm-line)] bg-white px-2 text-sm"
+                  value={livePageSize}
+                  disabled={isBusy}
+                  onChange={(event) => {
+                    void goToDeskPage(1, Number(event.target.value));
+                  }}
+                >
+                  {LEAD_DESK_PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="search"
+                  value={searchDraft}
+                  placeholder="Search name, mobile, lead ID…"
+                  autoComplete="off"
+                  aria-label="Search leads"
+                  disabled={isBusy}
+                  className="h-9 min-w-[12rem] flex-1 rounded-[2px] border border-[var(--issm-line)] bg-white px-2 text-sm"
+                  onChange={(event) => setSearchDraft(event.target.value)}
+                />
+                {canSelectLeads ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={mobileSelectOpen ? "outline" : "default"}
+                    className="h-9 shrink-0 rounded-[2px] px-3 text-[12px] font-semibold"
+                    disabled={isBusy || mobileSelectPending}
+                    aria-expanded={mobileSelectOpen}
+                    aria-controls="lead-desk-mobile-select-panel"
+                    data-testid="lead-desk-mobile-select"
+                    onClick={() => {
+                      if (mobileSelectOpen) {
+                        setMobileSelectOpen(false);
+                        return;
+                      }
+                      setMobileSelectDraft(
+                        selectedLeadIds.size > 0 ? String(selectedLeadIds.size) : "",
+                      );
+                      setMobileSelectError(null);
+                      setMobileSelectOpen(true);
+                    }}
+                  >
+                    Select
+                  </Button>
+                ) : null}
+              </div>
+              {canSelectLeads && mobileSelectOpen ? (
+                <div
+                  id="lead-desk-mobile-select-panel"
+                  role="dialog"
+                  aria-label="Select leads by count"
+                  className="rounded-[2px] border border-[var(--issm-line)] bg-white p-3 shadow-sm"
+                  data-testid="lead-desk-mobile-select-panel"
+                >
+                  <label
+                    htmlFor="lead-desk-mobile-select-count"
+                    className="block text-[11px] font-semibold text-[var(--issm-ink)]"
+                  >
+                    How many leads to select?
+                  </label>
+                  <input
+                    id="lead-desk-mobile-select-count"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={mobileSelectDraft}
+                    placeholder={`1–${deskListTotal || liveLeads.length}`}
+                    aria-invalid={Boolean(mobileSelectError)}
+                    disabled={mobileSelectPending}
+                    className="mt-1.5 h-9 w-full rounded-[2px] border border-[var(--issm-line)] px-2 text-[13px] outline-none focus:border-[var(--issm-brand)]"
+                    data-testid="lead-desk-mobile-select-count"
+                    onChange={(event) => {
+                      setMobileSelectDraft(event.target.value.replace(/[^\d]/g, ""));
+                      setMobileSelectError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void applyMobileSelectCount();
+                      }
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        setMobileSelectOpen(false);
+                      }
+                    }}
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--issm-muted)]">
+                    Current filters have {deskListTotal.toLocaleString()} lead
+                    {deskListTotal === 1 ? "" : "s"}.
+                  </p>
+                  {mobileSelectError ? (
+                    <p
+                      className="mt-1 text-[11px] font-semibold text-[var(--issm-danger)]"
+                      role="alert"
+                    >
+                      {mobileSelectError}
+                    </p>
+                  ) : null}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 rounded-[2px]"
+                      loading={mobileSelectPending}
+                      loadingLabel="Selecting…"
+                      onClick={() => void applyMobileSelectCount()}
+                    >
+                      Apply
+                    </Button>
+                    {selectedLeadIds.size > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 rounded-[2px]"
+                        disabled={mobileSelectPending}
+                        onClick={() => {
+                          clearLeadSelection();
+                          setMobileSelectOpen(false);
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             {/* Mobile / tablet cards — dedicated CRM cards, not a compressed table */}

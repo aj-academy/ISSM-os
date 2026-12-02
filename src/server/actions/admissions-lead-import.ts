@@ -139,7 +139,10 @@ export async function confirmLeadImportAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import confirm action failed");
+      logger.error("Admissions lead import confirm action failed", {
+        batchId,
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
@@ -177,7 +180,10 @@ export async function continueLeadImportAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import continue action failed");
+      logger.error("Admissions lead import continue action failed", {
+        batchId,
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
