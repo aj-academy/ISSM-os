@@ -117,7 +117,12 @@ export async function previewLeadImportAction(
 
 function importProgressMessage(batch: AdmissionLeadImportBatch) {
   if (batch.status === "IMPORTING") {
-    return `Import in progress: ${batch.processed_rows} of ${batch.valid_rows} valid row(s) processed so far.`;
+    const done = Number(batch.processed_rows ?? 0);
+    const total = Number(batch.valid_rows ?? 0);
+    if (done <= 0) {
+      return "Import started. Processing the first rows — this page will update as leads are created.";
+    }
+    return `Import in progress: ${done} of ${total} valid row(s) processed so far.`;
   }
   if (batch.status === "PARTIAL") {
     return `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s); ${batch.failed_rows} row(s) failed.`;

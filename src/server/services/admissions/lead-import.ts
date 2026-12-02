@@ -896,14 +896,15 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
       message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
     });
     const recovered = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
-    if (
-      recovered?.status === "IMPORTING" ||
-      recovered?.status === "COMPLETED" ||
-      recovered?.status === "PARTIAL"
-    ) {
-      return recovered;
-    }
-    throw error instanceof AppError ? error : new AppError("INTERNAL_ERROR");
+    const moved =
+      recovered &&
+      (recovered.status !== "IMPORTING" ||
+        Number(recovered.processed_rows ?? 0) > Number(current.processed_rows ?? 0));
+    if (moved && recovered) return recovered;
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Import did not advance. Please retry Continue import.",
+    );
   }
   return reloadImportBatch(supabase, data.batchId, institutionId);
 }
