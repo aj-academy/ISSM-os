@@ -3061,6 +3061,8 @@ export type AdmissionLeadIntakePayload = {
   formOrCampaign?: string | null;
   /** Optional vendor batch membership — suppresses individual vendor emails. */
   batchId?: string | null;
+  /** Excel import provenance, separate from the vendor integration-batch FK. */
+  importBatchId?: string | null;
   /** When set, intake receipt is attributed to this admission_vendors row (Vendor Portal). */
   vendorId?: string | null;
   source: string;

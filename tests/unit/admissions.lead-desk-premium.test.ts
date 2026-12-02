@@ -119,6 +119,12 @@ describe("admissions premium Lead Desk", () => {
     expect(deskTable).toContain("This date range has only");
     expect(workspace).toContain("chunkSize = 200");
     expect(workspace).toContain("selectByCount");
+    expect(workspace).toContain("lead-desk-mobile-select");
+    expect(workspace).toContain("applyMobileSelectCount");
+    expect(workspace).toContain("LeadDeleteDialog");
+    const deleteDialog = read("src/components/admissions/lead-delete-dialog.tsx");
+    expect(deleteDialog).toContain("will be removed from");
+    expect(deleteDialog).toContain("recoverable deletion");
     expect(deskTable).toContain("preserveDataOnLoading");
     expect(deskTable).toContain("noMatchMessage");
     expect(deskTable).toContain("pageSizeOptions={LEAD_DESK_PAGE_SIZES}");

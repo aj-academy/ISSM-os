@@ -6,17 +6,21 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import type { AdmissionLeadImportBatch, AdmissionLeadImportBatchStatus } from "@/types/admissions";
+import type {
+  AdmissionLeadImportBatch,
+  AdmissionLeadImportBatchStatus,
+  AdmissionLeadImportRowNormalizedPayload,
+} from "@/types/admissions";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
 export const LEAD_IMPORT_CHUNK_SIZE = 2000;
-export const LEAD_IMPORT_LEASE_SECONDS = 300;
+export const LEAD_IMPORT_LEASE_SECONDS = 90;
 /**
  * Soft wall-clock budget for advancing IMPORTING batches inside the worker.
  * Multiple chunks run per tick so a 5-minute cron does not leave large files stranded.
  */
-export const LEAD_IMPORT_WORKER_TIME_BUDGET_MS = 20_000;
+export const LEAD_IMPORT_WORKER_TIME_BUDGET_MS = 25_000;
 
 export type LeadImportChunkResult = {
   batchId: string;
@@ -38,7 +42,7 @@ function leaseExpiry(now: Date) {
 
 async function acquireLease(service: ServiceClient, batchId: string, institutionId: string, token: string) {
   const now = new Date();
-  const { data } = await service
+  const { data, error } = await service
     .from("admission_lead_import_batches")
     .update({
       lease_token: token,
@@ -48,8 +52,11 @@ async function acquireLease(service: ServiceClient, batchId: string, institution
     .eq("id", batchId)
     .eq("institution_id", institutionId)
     .eq("status", "IMPORTING")
-    .or(`lease_expires_at.is.null,lease_expires_at.lt.${now.toISOString()}`)
+    .or(
+      `lease_expires_at.is.null,lease_expires_at.lt.${now.toISOString()}`,
+    )
     .select("*");
+  if (error) throw new AppError("INTERNAL_ERROR", "Import lease could not be acquired.");
   return ((data ?? [])[0] as AdmissionLeadImportBatch | undefined) ?? null;
 }
 
@@ -216,6 +223,151 @@ type BulkImportChunkRpcResult = {
   remaining: number;
 };
 
+async function markRow(
+  service: ServiceClient,
+  institutionId: string,
+  rowId: string,
+  patch: Record<string, unknown>,
+) {
+  const { data, error } = await service
+    .from("admission_lead_import_rows")
+    .update(patch)
+    .eq("id", rowId)
+    .eq("institution_id", institutionId)
+    .eq("status", "VALID")
+    .select("id");
+  if (error) throw new AppError("INTERNAL_ERROR", "Import row progress could not be saved.");
+  return (data ?? []).length > 0;
+}
+
+/** Row-by-row intake used when the set-based chunk RPC is missing or returns no progress. */
+async function processRow(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+  row: { id: string; row_number: number; normalized_payload: unknown },
+) {
+  const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
+  const institutionId = batch.institution_id;
+  try {
+    const firstName = normalized.firstName?.trim() ?? "";
+    const lastName = (normalized.lastName?.trim() || "-") as string;
+    const mobile = normalized.mobile?.trim() ?? "";
+    const source = (normalized.source?.trim() || "MANUAL_IMPORT") as string;
+    if (!firstName || !mobile) {
+      throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
+    }
+    const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
+    const mappingMeta = (batch as { column_mapping?: Record<string, unknown> }).column_mapping;
+    const importAssignment =
+      mappingMeta && typeof mappingMeta === "object" && mappingMeta.__importAssignment
+        ? (mappingMeta.__importAssignment as {
+            assignmentStrategy?: string;
+            fixedAssigneeUserId?: string | null;
+          })
+        : null;
+    const strategy =
+      batch.assignment_strategy ?? importAssignment?.assignmentStrategy ?? "UNASSIGNED";
+    const fixedAssignee =
+      batch.fixed_assignee_user_id ?? importAssignment?.fixedAssigneeUserId ?? null;
+    const preferredAssigneeId =
+      strategy === "FIXED_STAFF"
+        ? fixedAssignee
+        : strategy === "COUNSELLOR_COLUMN"
+          ? normalized.counsellorUserId ?? null
+          : null;
+    const intake = await processAdmissionLeadIntake({
+      institutionId,
+      provider: "MANUAL_IMPORT",
+      idempotencyKey: `import:${batch.id}:${row.row_number}`,
+      externalLeadId: `import:${batch.id}:${row.row_number}`,
+      formOrCampaign: batch.source_filename,
+      importBatchId: batch.id,
+      source,
+      firstName,
+      middleName: normalized.middleName ?? null,
+      lastName,
+      mobile,
+      email: normalized.email ?? null,
+      programmeId: normalized.programmeId ?? null,
+      admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
+      enquirySummary: normalized.enquirySummary ?? null,
+      preferredAssigneeId,
+      forceUnassigned: strategy === "UNASSIGNED",
+      receivedAt: new Date().toISOString(),
+    });
+
+    if (intake.result === "DUPLICATE") {
+      await markRow(service, institutionId, row.id, {
+        status: "SKIPPED",
+        validation_reason: intake.reason ?? "DUPLICATE",
+        created_lead_id: intake.existingLeadId,
+      });
+      return;
+    }
+    if (intake.retryEligible || intake.result === "PROCESSING" || intake.result === "RECEIVED" ||
+        (intake.result === "CREATED" && !intake.leadId)) {
+      throw new AppError("INTERNAL_ERROR", "Import row is pending. Retry Continue import.");
+    }
+    if (intake.result !== "CREATED" || !intake.leadId) {
+      const reason = intake.reason ?? intake.result;
+      await markRow(service, institutionId, row.id, {
+        status: "SKIPPED",
+        validation_reason: reason,
+      });
+      return;
+    }
+    if (batch.uploaded_by) {
+      await service
+        .from("admission_leads")
+        .update({ created_by: batch.uploaded_by })
+        .eq("id", intake.leadId)
+        .eq("institution_id", institutionId)
+        .is("created_by", null)
+        .is("deleted_at", null);
+    }
+    await markRow(service, institutionId, row.id, {
+      status: "ACCEPTED",
+      created_lead_id: intake.leadId,
+      assigned_to_user_id: intake.assignedToUserId,
+    });
+  } catch (error) {
+    // Temporary receipt, database and transport failures must leave the row VALID.
+    if (!(error instanceof AppError && error.code === "VALIDATION_ERROR")) throw error;
+    await markRow(service, institutionId, row.id, {
+      status: "SKIPPED",
+      validation_reason: error.safeMessage.slice(0, 500),
+    });
+  }
+}
+
+async function processValidRowsFallback(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+  limit: number,
+) {
+  const safeLimit = Math.min(Math.max(limit, 1), 200);
+  const { data: rows, error } = await service
+    .from("admission_lead_import_rows")
+    .select("id, row_number, normalized_payload")
+    .eq("batch_id", batch.id)
+    .eq("institution_id", batch.institution_id)
+    .eq("status", "VALID")
+    .order("row_number", { ascending: true })
+    .limit(safeLimit);
+  if (error) {
+    throw new AppError("INTERNAL_ERROR", "Import rows could not be loaded. Please retry Continue import.");
+  }
+  let processed = 0;
+  const deadline = Date.now() + LEAD_IMPORT_WORKER_TIME_BUDGET_MS;
+  for (const row of rows ?? []) {
+    if (processed > 0 && Date.now() >= deadline) break;
+    await processRow(service, batch, row);
+    processed += 1;
+  }
+  const remaining = await countRows(service, batch, "VALID");
+  return { processed, remaining };
+}
+
 async function countRows(
   service: ServiceClient,
   batch: AdmissionLeadImportBatch,
@@ -230,8 +382,9 @@ async function countRows(
   query = Array.isArray(status) ? query.in("status", status) : query.eq("status", status);
   if (leadFilter === "WITH_LEAD") query = query.not("created_lead_id", "is", null);
   if (leadFilter === "WITHOUT_LEAD") query = query.is("created_lead_id", null);
-  const { count } = await query;
-  return count ?? 0;
+  const { count, error } = await query;
+  if (error || count === null) throw new AppError("INTERNAL_ERROR", "Import counts could not be loaded.");
+  return count;
 }
 
 async function finalizeBatch(service: ServiceClient, batch: AdmissionLeadImportBatch, token: string) {
@@ -309,64 +462,109 @@ export async function processLeadImportChunk(input: {
   if (!batch) return null;
 
   const limit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 5000);
-  // Preserve attribution for preview-flagged duplicates before processing VALID creates.
-  await processPreviewDuplicateRows(service, batch, limit);
-
-  const { data: rpcData, error: rpcError } = await service.rpc(
-    "admissions_bulk_import_process_valid_chunk",
-    {
-      p_batch_id: batch.id,
-      p_institution_id: batch.institution_id,
-      p_limit: limit,
-    },
-  );
-
-  if (rpcError) {
-    logger.error("Lead import chunk RPC failed", {
-      code: rpcError.code,
-      batchId: batch.id,
-      message: rpcError.message?.slice(0, 200),
-    });
+  let leaseHeld = true;
+  const releaseLease = async () => {
+    if (!leaseHeld) return;
+    leaseHeld = false;
     await service
       .from("admission_lead_import_batches")
       .update({ lease_token: null, lease_expires_at: null })
       .eq("id", batch.id)
       .eq("lease_token", token);
-    throw new AppError("INTERNAL_ERROR");
+  };
+
+  try {
+    // Duplicate attribution must not block creating the ready rows.
+    await processPreviewDuplicateRows(service, batch, Math.min(limit, 200)).catch((error) => {
+      logger.error("Lead import duplicate attribution skipped", {
+        batchId: batch.id,
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
+    });
+
+    const { data: rpcData, error: rpcError } = await service.rpc(
+      "admissions_bulk_import_process_valid_chunk",
+      {
+        p_batch_id: batch.id,
+        p_institution_id: batch.institution_id,
+        p_limit: limit,
+      },
+    );
+
+    let processed = 0;
+    let remaining = 0;
+    const chunk = (rpcData ?? {}) as Partial<BulkImportChunkRpcResult>;
+    const rpcProcessed = Number(chunk.processed);
+    const rpcUsable = !rpcError && Number.isFinite(rpcProcessed);
+    if (!rpcUsable) {
+      if (rpcError && !["42883", "PGRST202"].includes(rpcError.code)) {
+        logger.error("Lead import chunk RPC failed", { code: rpcError.code, batchId: batch.id });
+        throw new AppError("INTERNAL_ERROR", "Import processing is temporarily unavailable. Retry Continue import.");
+      }
+      logger.error("Lead import chunk RPC failed; using row fallback", {
+        code: rpcError?.code ?? "EMPTY",
+        batchId: batch.id,
+        message: rpcError?.message?.slice(0, 200) ?? "no processed count",
+      });
+      const fallback = await processValidRowsFallback(service, batch, limit);
+      processed = fallback.processed;
+      remaining = fallback.remaining;
+    } else {
+      processed = rpcProcessed;
+      remaining = Number.isFinite(Number(chunk.remaining))
+        ? Number(chunk.remaining)
+        : await countRows(service, batch, "VALID");
+      // A no-op RPC (missing migration / empty payload) must not freeze the bar at 0%.
+      if (processed === 0 && remaining > 0) {
+        const fallback = await processValidRowsFallback(service, batch, limit);
+        processed = fallback.processed;
+        remaining = fallback.remaining;
+      }
+    }
+
+    await heartbeat(service, batch.id, token);
+
+    if (remaining === 0) {
+      // Drain every remaining preview-DUPLICATE attribution before finalize.
+      for (;;) {
+        const drained = await processPreviewDuplicateRows(
+          service,
+          batch,
+          LEAD_IMPORT_CHUNK_SIZE,
+        ).catch(() => 0);
+        if (drained === 0) break;
+        await heartbeat(service, batch.id, token);
+      }
+      const finalBatch = await finalizeBatch(service, batch, token);
+      leaseHeld = false;
+      return {
+        batchId: batch.id,
+        status: finalBatch?.status ?? "IMPORTING",
+        processedInChunk: processed,
+        remaining: 0,
+      };
+    }
+
+    const handled = await countRows(service, batch, ["ACCEPTED", "SKIPPED"]);
+    const accepted = await countRows(service, batch, "ACCEPTED");
+    const failed = await countRows(service, batch, "SKIPPED", "WITHOUT_LEAD");
+    await service
+      .from("admission_lead_import_batches")
+      .update({
+        accepted_rows: accepted,
+        processed_rows: handled,
+        failed_rows: Math.min(failed, handled),
+        last_heartbeat_at: new Date().toISOString(),
+        lease_token: null,
+        lease_expires_at: null,
+      })
+      .eq("id", batch.id)
+      .eq("lease_token", token);
+    leaseHeld = false;
+    return { batchId: batch.id, status: "IMPORTING" as const, processedInChunk: processed, remaining };
+  } finally {
+    await releaseLease().catch(() => undefined);
   }
-
-  const chunk = (rpcData ?? {}) as BulkImportChunkRpcResult;
-  const processed = Number(chunk.processed ?? 0);
-  const remaining = Number(chunk.remaining ?? (await countRows(service, batch, "VALID")));
-
-  await heartbeat(service, batch.id, token);
-
-  if (remaining === 0) {
-    const finalBatch = await finalizeBatch(service, batch, token);
-    return {
-      batchId: batch.id,
-      status: finalBatch?.status ?? "IMPORTING",
-      processedInChunk: processed,
-      remaining: 0,
-    };
-  }
-
-  const handled = await countRows(service, batch, ["ACCEPTED", "SKIPPED"]);
-  const accepted = await countRows(service, batch, "ACCEPTED");
-  const failed = await countRows(service, batch, "SKIPPED", "WITHOUT_LEAD");
-  await service
-    .from("admission_lead_import_batches")
-    .update({
-      accepted_rows: accepted,
-      processed_rows: handled,
-      failed_rows: Math.min(failed, handled),
-      last_heartbeat_at: new Date().toISOString(),
-      lease_token: null,
-      lease_expires_at: null,
-    })
-    .eq("id", batch.id)
-    .eq("lease_token", token);
-  return { batchId: batch.id, status: "IMPORTING", processedInChunk: processed, remaining };
 }
 
 /** Worker entry: advances IMPORTING batches whose lease is free. */

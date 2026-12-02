@@ -174,12 +174,14 @@ export function AdmissionsLeadImportBatchDetail({
   const [continueResult, continueAction, continuePending] = useActionState(
     async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
       const result = await continueLeadImportAction(formData);
+      // Always refresh — continue is idempotent (completed batches return ok).
       router.refresh();
       return result;
     },
     null,
   );
-  useActionResultToast(continueResult);
+  // Only toast failures; progress is shown on the page (avoid noisy success toasts).
+  useActionResultToast(continueResult?.ok === false ? continueResult : null);
 
   // Auto-advance IMPORTING batches so large files do not wait on manual Continue
   // or a missing/slow cron tick. Lease + row status keep concurrent calls safe.
@@ -194,17 +196,15 @@ export function AdmissionsLeadImportBatchDetail({
         const formData = new FormData();
         formData.set("batchId", batch.id);
         const result = await continueLeadImportAction(formData);
-        if (!cancelled) router.refresh();
-        if (!cancelled && result.ok === false) {
-          // Leave toast to the manual Continue path; keep polling for transient lease misses.
-        }
+        // Multi-chunk continue already drains ~20s; refresh only on success to cut RSC thrash.
+        if (!cancelled && result.ok) router.refresh();
       } finally {
         autoAdvanceBusy.current = false;
       }
     };
     const id = window.setInterval(() => {
       void tick();
-    }, 4_000);
+    }, 8_000);
     void tick();
     return () => {
       cancelled = true;
@@ -222,11 +222,24 @@ export function AdmissionsLeadImportBatchDetail({
   );
   useActionResultToast(resumeResult);
 
-  const { ready: readyCount, duplicates, needsReview, invalid, failed, accepted, processed, assigned: assignedCreatedCount } = counts;
+  const {
+    ready: readyCount,
+    duplicates,
+    needsReview,
+    invalid,
+    failed,
+    accepted,
+    processed,
+    assigned: assignedCreatedCount,
+  } = counts;
   const processableCount = readyCount + processed;
   const invalidExportCount = invalid + failed;
   const onlyExisting = counts.total > 0 && counts.matchedExisting === counts.total;
-  const canConfirm = batch.status === "PREVIEWED" && readyCount > 0 && needsReview === 0;
+  // Duplicate-only files still confirm so Duplicate Inbox attribution can run.
+  const canConfirm =
+    batch.status === "PREVIEWED" &&
+    needsReview === 0 &&
+    (readyCount > 0 || duplicates > 0);
   const mappingMeta =
     batch.column_mapping && typeof batch.column_mapping === "object"
       ? (batch.column_mapping.__importAssignment as
@@ -235,7 +248,7 @@ export function AdmissionsLeadImportBatchDetail({
       : undefined;
   const strategy = (batch.assignment_strategy ??
     mappingMeta?.assignmentStrategy ??
-    "UNASSIGNED") as AdmissionLeadImportAssignmentStrategy;
+    "COUNSELLOR_COLUMN") as AdmissionLeadImportAssignmentStrategy;
   const fixedAssigneeId = batch.fixed_assignee_user_id ?? mappingMeta?.fixedAssigneeUserId ?? null;
   const assignmentLabel =
     strategy === "FIXED_STAFF"
@@ -403,16 +416,23 @@ export function AdmissionsLeadImportBatchDetail({
       ) : null}
 
       <AdmissionsSectionCard
-        title={onlyExisting ? "Batch downloads" : batch.status === "PREVIEWED" ? "Confirm import" : "Import progress"}
-        description={
-          onlyExisting ? (batch.status === "PREVIEWED" ? undefined : "All rows match existing leads. No new leads to import.")
+        title={
+          onlyExisting && readyCount === 0 && batch.status === "PREVIEWED"
+            ? "Record duplicates"
             : batch.status === "PREVIEWED"
+              ? "Confirm import"
+              : "Import progress"
+        }
+        description={
+          batch.status === "PREVIEWED"
             ? canConfirm
-              ? `Import ${readyCount} ready leads. Assignment: ${assignmentLabel}. Duplicates (${duplicates}) and invalid rows are excluded.`
+              ? readyCount > 0
+                ? `Import ${readyCount} ready leads. Assignment: ${assignmentLabel}. Existing (${duplicates}) stay linked; invalid rows are excluded.`
+                : `Record ${duplicates} existing duplicate lead(s) into Duplicate Inbox. No new leads will be created.`
               : needsReview > 0
                 ? "Resolve optional warnings first, or import without optional fields."
                 : "Resolve Issues to Continue"
-            : "Only READY rows are imported. Existing and invalid rows are skipped and can be exported below."
+            : "Only READY rows create leads. Existing duplicates are attributed; invalid rows are skipped and can be exported below."
         }
         actions={
           <div className="flex flex-wrap gap-2">
@@ -436,22 +456,29 @@ export function AdmissionsLeadImportBatchDetail({
                 </Button>
               </form>
             ) : null}
-            {canManageLeadOps && batch.status === "PREVIEWED" && !onlyExisting ? (
+            {canManageLeadOps && batch.status === "PREVIEWED" ? (
               <form data-issm-confirm="save" action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending || !canConfirm}>
                   {confirmPending
                     ? "Importing…"
                     : canConfirm
-                      ? `Import ${readyCount} Leads`
+                      ? readyCount > 0
+                        ? `Import ${readyCount} Leads`
+                        : `Record ${duplicates} Duplicates`
                       : "Resolve Issues to Continue"}
                 </Button>
               </form>
             ) : null}
             {canManageLeadOps && batch.status === "IMPORTING" ? (
-              <form data-issm-confirm="save" action={continueAction}>
+              <form action={continueAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={continuePending} loading={continuePending} loadingLabel="Importing…">
+                <Button
+                  type="submit"
+                  disabled={continuePending}
+                  loading={continuePending}
+                  loadingLabel="Importing…"
+                >
                   Continue import
                 </Button>
               </form>

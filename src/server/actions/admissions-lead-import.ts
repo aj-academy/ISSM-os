@@ -117,13 +117,21 @@ export async function previewLeadImportAction(
 
 function importProgressMessage(batch: AdmissionLeadImportBatch) {
   if (batch.status === "IMPORTING") {
-    return `Import in progress: ${batch.processed_rows} of ${batch.valid_rows} valid row(s) processed so far.`;
+    const done = Number(batch.processed_rows ?? 0);
+    const total = Number(batch.valid_rows ?? 0);
+    if (done <= 0) {
+      return "Import started. Processing the first rows — this page will update as leads are created.";
+    }
+    return `Import in progress: ${done} of ${total} valid row(s) processed so far.`;
   }
   if (batch.status === "PARTIAL") {
     return `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s); ${batch.failed_rows} row(s) failed.`;
   }
   if (batch.status === "FAILED") {
     return "Import failed for every row. Review the row-level results.";
+  }
+  if (batch.status === "COMPLETED") {
+    return `Import complete: ${batch.accepted_rows} lead(s) created.`;
   }
   return `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s).`;
 }
@@ -139,7 +147,10 @@ export async function confirmLeadImportAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import confirm action failed");
+      logger.error("Admissions lead import confirm action failed", {
+        batchId,
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
@@ -177,7 +188,10 @@ export async function continueLeadImportAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import continue action failed");
+      logger.error("Admissions lead import continue action failed", {
+        batchId,
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+      });
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }

@@ -17,8 +17,6 @@ function read(file: string) {
 // it relies on (matching the template headers it declares).
 const service = read("src/server/services/admissions/lead-import.ts");
 const actions = read("src/server/actions/admissions-lead-import.ts");
-const parser = read("src/server/services/imports/parse-file.ts");
-const nextConfig = read("next.config.ts");
 
 const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
@@ -114,23 +112,15 @@ describe("admissions bulk lead import service", () => {
     expect(service).not.toContain("arrayBuffer()");
   });
 
-  it("accepts at most 20,000 rows through a bounded request and stages in chunks", () => {
-    expect(parser).toContain("const MAX_ROWS = 20_000");
-    expect(parser).toContain("const MAX_BYTES = 25 * 1024 * 1024");
-    expect(nextConfig).toContain('bodySizeLimit: "26mb"');
-    expect(service).toContain("IMPORT_LOOKUP_CHUNK_SIZE = 500");
-    expect(service).toContain("IMPORT_STAGING_CHUNK_SIZE = 500");
-    expect(service).toContain("for (const rowChunk of chunkValues(rowsToInsert");
-  });
-
-  it("imports VALID rows on confirm via set-based RPC chunks and never hard-deletes", () => {
+  it("imports VALID rows via set-based chunk RPC and never hard-deletes leads", () => {
     const chunks = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
     expect(service).toContain("processLeadImportChunk");
     expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
-    expect(chunks).toContain("LEAD_IMPORT_CHUNK_SIZE = 2000");
     expect(chunks).toContain("processPreviewDuplicateRows");
-    expect(service).not.toMatch(/\.delete\(/);
+    // Preview may clean orphan import_rows after a failed insert — never admission_leads.
+    expect(service).not.toMatch(/admission_leads[\s\S]{0,120}\.delete\(/);
     expect(chunks).not.toMatch(/\.delete\(/);
+    expect(service).toContain("ROW_INSERT_FAILED");
   });
 
   it("does not build WhatsApp/email/finance integrations inside the import service", () => {

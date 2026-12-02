@@ -1,13 +1,21 @@
 import { AppError } from "@/lib/errors/app-error";
 import {
+  IMPORT_FILE_ALLOWED_EXT,
+  IMPORT_FILE_MAX_BYTES,
+  IMPORT_FILE_MAX_ROWS,
+  importFileMaxMbLabel,
+} from "@/lib/imports/import-file-limits";
+import {
   applyImportColumnMapping,
   suggestImportColumnMapping,
   type ImportColumnMapping,
 } from "@/lib/admissions/import-column-mapping";
 
-const MAX_BYTES = 25 * 1024 * 1024;
-const MAX_ROWS = 20_000;
-const ALLOWED_EXT = [".csv", ".xlsx", ".xls"];
+export { IMPORT_FILE_MAX_BYTES, IMPORT_FILE_MAX_ROWS } from "@/lib/imports/import-file-limits";
+
+const MAX_BYTES = IMPORT_FILE_MAX_BYTES;
+const MAX_ROWS = IMPORT_FILE_MAX_ROWS;
+const ALLOWED_EXT = IMPORT_FILE_ALLOWED_EXT;
 
 function splitCsvMatrix(text: string): string[][] {
   const rows: string[][] = [];
@@ -82,7 +90,10 @@ async function readWorkbookRows(file: File): Promise<{
   truncated: boolean;
 }> {
   if (file.size > MAX_BYTES) {
-    throw new AppError("VALIDATION_ERROR", "Import files must be 25 MB or smaller.");
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Import files must be ${importFileMaxMbLabel()} or smaller.`,
+    );
   }
   const name = file.name.toLowerCase();
   if (!ALLOWED_EXT.some((ext) => name.endsWith(ext))) {
@@ -119,13 +130,11 @@ async function readWorkbookRows(file: File): Promise<{
   return matrixToRows(matrix);
 }
 
-export const IMPORT_FILE_MAX_ROWS = MAX_ROWS;
-
 function assertWithinRowLimit(totalRows: number, truncated: boolean, reject: boolean) {
   if (reject && truncated) {
     throw new AppError(
       "VALIDATION_ERROR",
-      `This file has ${totalRows} data rows. Import at most ${MAX_ROWS} rows per file — split the file and import each part.`,
+      `This file has ${totalRows} data rows. Import at most ${MAX_ROWS.toLocaleString()} rows per file — split the file and import each part.`,
     );
   }
 }

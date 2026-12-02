@@ -43,13 +43,14 @@ describe("P0 intake ignores archived leads", () => {
     expect(leads).toContain("mobile_canonical.eq.");
     expect(leads).toContain('.is("deleted_at", null)');
     const importer = read("src/server/services/admissions/lead-import.ts");
-    const mobileLookup = importer.slice(
-      importer.indexOf('.select("id, mobile_canonical")'),
-      importer.indexOf('.select("id, email_normalized")'),
+    expect(importer).toContain('loadExistingLeadsByField');
+    expect(importer).toContain('field: "mobile_canonical" | "email_normalized"');
+    const lookup = importer.slice(
+      importer.indexOf("async function loadExistingLeadsByField"),
+      importer.indexOf("export async function inspectLeadImportFile"),
     );
-    expect(mobileLookup).toContain('.is("deleted_at", null)');
-    const emailLookup = importer.slice(importer.indexOf('.select("id, email_normalized")'));
-    expect(emailLookup).toContain('.is("deleted_at", null)');
+    expect(lookup).toContain('.is("deleted_at", null)');
+    expect(lookup).toContain(".in(field, keyChunk)");
   });
 
   it("create success navigates to lead detail so filters cannot hide it", () => {

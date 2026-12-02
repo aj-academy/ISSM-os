@@ -1,8 +1,8 @@
 "use client";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
-import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { useAcademicToast } from "@/components/academic/academic-toast";
 
-import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileSpreadsheet, Upload } from "lucide-react";
@@ -20,11 +20,12 @@ import {
   AdmissionsStatusBadge,
   admissionsControlClassName,
 } from "@/components/admissions/ui";
+import { inspectLeadImportFileLocally } from "@/lib/admissions/lead-import-local-inspect";
 import {
-  inspectLeadImportFileAction,
-  previewLeadImportAction,
-  type AdmissionsLeadImportActionResult,
-} from "@/server/actions/admissions-lead-import";
+  IMPORT_FILE_MAX_ROWS,
+  importFileMaxMbLabel,
+} from "@/lib/imports/import-file-limits";
+import { uploadWithProgress } from "@/lib/uploads/xhr-form-upload";
 import {
   ADMISSION_IMPORT_TARGET_FIELD_LABELS,
   ADMISSION_IMPORT_TARGET_FIELDS,
@@ -119,6 +120,7 @@ export function AdmissionsLeadImportsWorkspace({
       : { code: source.code, name: source.name },
   );
   const router = useRouter();
+  const toast = useAcademicToast();
   const [selected, setSelected] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<string[]>([]);
   const eligibleIds = canDeleteHistory
@@ -131,34 +133,20 @@ export function AdmissionsLeadImportsWorkspace({
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
   const [mapping, setMapping] = useState<ImportColumnMapping>({});
+  const [localRowCount, setLocalRowCount] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [inspectPending, startInspect] = useTransition();
+  const [previewPending, setPreviewPending] = useState(false);
+  const [previewPhase, setPreviewPhase] = useState<"idle" | "uploading" | "validating">("idle");
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   // Explicit strategies: UNASSIGNED | FIXED_STAFF | COUNSELLOR_COLUMN
   const [assignmentStrategy, setAssignmentStrategy] =
     useState<AdmissionLeadImportAssignmentStrategy>("UNASSIGNED");
   const [fixedAssigneeUserId, setFixedAssigneeUserId] = useState("");
   const [staffSearch, setStaffSearch] = useState("");
-
-  const [previewResult, previewAction, previewPending] = useActionState(
-    async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
-      if (file) formData.set("file", file);
-      formData.set("columnMappingJson", JSON.stringify(mapping));
-      const result = await previewLeadImportAction(formData);
-      if (result.ok && result.batchId) {
-        formRef.current?.reset();
-        setFile(null);
-        setHeaders([]);
-        setMapping({});
-        setStep(1);
-        router.push(`${BASE}/${result.batchId}`);
-      }
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(previewResult);
+  const [fixedSource, setFixedSource] = useState("");
 
   const usedTargets = useMemo(() => {
     return new Set(
@@ -188,21 +176,77 @@ export function AdmissionsLeadImportsWorkspace({
     if (!next) return;
     setFile(next);
     setInspectError(null);
-    const formData = new FormData();
-    formData.set("file", next);
+    setPreviewError(null);
+    setLocalRowCount(0);
+    // Local header inspect — no network round-trip; preview uploads once with progress.
     startInspect(async () => {
-      const result = await inspectLeadImportFileAction(formData);
-      if (!result.ok) {
-        setInspectError(result.message);
+      try {
+        const result = await inspectLeadImportFileLocally(next);
+        if (result.headers.length === 0) {
+          setInspectError("No column headers found in this file.");
+          setHeaders([]);
+          setMapping({});
+          setStep(1);
+          return;
+        }
+        setHeaders(result.headers);
+        setMapping(result.suggestedMapping);
+        setLocalRowCount(result.totalRows);
+        setStep(2);
+      } catch (error) {
+        setInspectError(error instanceof Error ? error.message : "Could not read this file.");
         setHeaders([]);
         setMapping({});
+        setLocalRowCount(0);
         setStep(1);
+      }
+    });
+  }
+
+  async function submitPreview(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file || headers.length === 0 || previewPending || !assignmentReady) return;
+    setPreviewError(null);
+    setPreviewPending(true);
+    setPreviewPhase("uploading");
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      formData.set("columnMappingJson", JSON.stringify(mapping));
+      formData.set("assignmentStrategy", assignmentStrategy);
+      formData.set(
+        "fixedAssigneeUserId",
+        assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : "",
+      );
+      if (fixedSource) formData.set("fixedSource", fixedSource);
+
+      const response = await uploadWithProgress("/api/admissions/imports/preview", formData);
+      setPreviewPhase("validating");
+      const result = (await response.json()) as {
+        ok: boolean;
+        message: string;
+        batchId?: string;
+      };
+      if (!result.ok || !result.batchId) {
+        setPreviewError(result.message || "Preview failed. Please retry.");
+        toast.error(result.message || "Preview failed. Please retry.");
         return;
       }
-      setHeaders(result.headers);
-      setMapping(result.suggestedMapping);
-      setStep(2);
-    });
+      toast.success(result.message);
+      formRef.current?.reset();
+      setFile(null);
+      setHeaders([]);
+      setMapping({});
+      setLocalRowCount(0);
+      setStep(1);
+      router.push(`${BASE}/${result.batchId}`);
+    } catch {
+      setPreviewError("Upload failed. Check your connection and try again.");
+      toast.error("Upload failed. Check your connection and try again.");
+    } finally {
+      setPreviewPending(false);
+      setPreviewPhase("idle");
+    }
   }
 
   return (
@@ -316,7 +360,8 @@ export function AdmissionsLeadImportsWorkspace({
                 Drag & drop CSV / XLS / XLSX here
               </p>
               <p className="m-0 mt-1 text-[13px] text-[var(--issm-muted)]">
-                Or choose a file. Headers are inspected automatically.
+                Or choose a file. Headers are inspected on this device — up to{" "}
+                {IMPORT_FILE_MAX_ROWS.toLocaleString()} rows / {importFileMaxMbLabel()} per file.
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <Button
@@ -349,7 +394,7 @@ export function AdmissionsLeadImportsWorkspace({
               {inspectPending ? (
                 <AdmissionsProgressLoader
                   label="Reading headers…"
-                  detail="Scanning your upload for column names."
+                  detail="Scanning columns locally — file is not uploaded yet."
                   className="mt-4 py-4"
                 />
               ) : null}
@@ -462,7 +507,9 @@ export function AdmissionsLeadImportsWorkspace({
             <form
               data-issm-confirm="save"
               ref={formRef}
-              action={previewAction}
+              onSubmit={(event) => {
+                void submitPreview(event);
+              }}
               className="space-y-4"
             >
               <div className="rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-bg)] px-4 py-3">
@@ -471,20 +518,18 @@ export function AdmissionsLeadImportsWorkspace({
                   <span className="text-[var(--issm-muted)]">
                     {" "}
                     · {headers.length} columns · {mappedCount} mapped
+                    {localRowCount > 0
+                      ? ` · ${localRowCount.toLocaleString()} data row${localRowCount === 1 ? "" : "s"}`
+                      : ""}
                   </span>
                 </p>
                 <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-                  Preview validates the full batch, skips duplicates by default, and opens Confirm /
-                  Result on the next screen. Duplicates are not overwritten.
+                  One upload with live transfer progress, then server validation. Duplicates are
+                  matched and kept — never overwritten. Limit{" "}
+                  {IMPORT_FILE_MAX_ROWS.toLocaleString()} rows / {importFileMaxMbLabel()}.
                 </p>
               </div>
 
-              <input type="hidden" name="assignmentStrategy" value={assignmentStrategy} />
-              <input
-                type="hidden"
-                name="fixedAssigneeUserId"
-                value={assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : ""}
-              />
               <div className="grid gap-4 lg:grid-cols-2">
                 <AdmissionsField
                   id="fixedSource"
@@ -495,7 +540,8 @@ export function AdmissionsLeadImportsWorkspace({
                     id="fixedSource"
                     name="fixedSource"
                     className={admissionsControlClassName}
-                    defaultValue=""
+                    value={fixedSource}
+                    onChange={(event) => setFixedSource(event.target.value)}
                   >
                     <option value="">Use source column from file</option>
                     {sourceOptions.map((source) => (
@@ -608,25 +654,32 @@ export function AdmissionsLeadImportsWorkspace({
                     previewPending || !file || headers.length === 0 || !assignmentReady
                   }
                   loading={previewPending}
-                  loadingLabel="Validating…"
+                  loadingLabel={
+                    previewPhase === "uploading" ? "Uploading…" : "Validating…"
+                  }
                 >
                   Validate & Preview Import
                 </Button>
               </div>
               {previewPending ? (
                 <AdmissionsProgressLoader
-                  label="Validating import…"
-                  detail="Checking mandatory Name + Mobile and optional field mappings."
+                  label={
+                    previewPhase === "uploading"
+                      ? "Uploading file…"
+                      : "Validating import…"
+                  }
+                  detail={
+                    previewPhase === "uploading"
+                      ? "Transfer progress appears in the upload dock. Do not close this tab."
+                      : "Checking Name + Mobile, duplicates, and optional mappings on the server."
+                  }
                   className="py-4"
                 />
               ) : null}
-              {previewResult && !previewResult.ok ? (
+              {previewError ? (
                 <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">
-                  {previewResult.message}
+                  {previewError}
                 </p>
-              ) : null}
-              {previewResult?.ok ? (
-                <p className="m-0 text-sm text-[var(--issm-green)]">{previewResult.message}</p>
               ) : null}
             </form>
           ) : null}
