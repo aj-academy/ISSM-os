@@ -67,6 +67,14 @@ export function ExecutiveKpiCard({
   );
 }
 
+export function DashboardDataState({ unavailable = false }: { unavailable?: boolean }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
+      {unavailable ? "Data unavailable" : "No data available"}
+    </div>
+  );
+}
+
 export function GrowthTrendChart({
   points,
   granularity,
@@ -79,11 +87,7 @@ export function GrowthTrendChart({
   complete?: boolean;
 }) {
   if (points.length === 0 || points.every((p) => p.newLeads + p.submittedApplications + p.confirmedAdmissions === 0)) {
-    return (
-      <div className="rounded-2xl border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)]/40 px-4 py-10 text-center text-[13px] text-[var(--issm-muted)]">
-        No growth activity in {dateRangeLabel}.
-      </div>
-    );
+    return <DashboardDataState unavailable={!complete} />;
   }
 
   const visible =
@@ -131,6 +135,9 @@ export function StageAgingChart({
   sampledApplicationCount: number;
   eligibleApplicationCount: number | null;
 }) {
+  if (eligibleApplicationCount === null && rows.length === 0 && !truncated) {
+    return <DashboardDataState unavailable />;
+  }
   const active = rows.filter((row) => row.pending > 0);
   if (active.length === 0) {
     return (
@@ -141,9 +148,7 @@ export function StageAgingChart({
             {eligibleApplicationCount ?? "an unknown number of"} eligible applications; totals may be incomplete.
           </p>
         ) : null}
-        <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-          No applicants currently waiting in process-queue stages.
-        </div>
+        <DashboardDataState />
       </div>
     );
   }
@@ -288,11 +293,7 @@ export function SourceConversionChart({
   hrefForSource: (source: string) => string;
 }) {
   if (rows.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-        No primary-source leads in {dateRangeLabel}.
-      </div>
-    );
+    return <DashboardDataState />;
   }
 
   const parsed = rows.map((row) => ({
@@ -359,19 +360,13 @@ export function SourceConversionChart({
 
 export function ProgrammeComparisonChart({
   rows,
-  dateRangeLabel,
   hrefForProgramme,
 }: {
   rows: Array<Record<string, unknown>>;
-  dateRangeLabel: string;
   hrefForProgramme: (programmeId: string, programme: string) => string;
 }) {
   if (rows.length === 0) {
-    return (
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-        No programme-linked leads in {dateRangeLabel}.
-      </div>
-    );
+    return <DashboardDataState />;
   }
   const parsed = rows.map((row) => ({
     id: typeof row.programmeId === "string" ? row.programmeId : "",

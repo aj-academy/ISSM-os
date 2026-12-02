@@ -37,6 +37,7 @@ import {
 import { ExecutiveKPICard } from "@/components/admissions/command-center/executive-kpi-card";
 import {
   CommunicationHealthCard,
+  DashboardDataState,
   GrowthTrendChart,
   LeadRiskMonitor,
   ProgrammeComparisonChart,
@@ -109,7 +110,7 @@ export function AdmissionsFunnel({
   if (stages.length === 0 || stages.every((stage) => stage.count === 0)) {
     return (
       <AdmissionsEmptyState
-        title="No funnel data yet"
+        title="No data available"
         description="Funnel stages appear when applications exist for this institution."
         className="py-8"
       />
@@ -247,17 +248,11 @@ export function ProcessQueueRow({ item }: { item: QueueItem }) {
 
 export function TeamPerformance({
   performance,
-  queues,
-  kpis,
   memberHref,
 }: {
   performance: AdmissionsCommandCenterMetrics["performance"];
-  queues: AdmissionsCommandCenterMetrics["queues"];
-  kpis: AdmissionsCommandCenterMetrics["kpis"];
   memberHref: (userId: string | null) => string;
 }) {
-  void queues;
-  void kpis;
   const counsellors = performance.topCounsellors;
   const maxAssigned = Math.max(
     ...counsellors.map((row) => Number(row.assignedLeads ?? 0)),
@@ -267,7 +262,7 @@ export function TeamPerformance({
   if (counsellors.length === 0) {
     return (
       <AdmissionsEmptyState
-        title="No counsellor activity in this window"
+        title="No data available"
         description={`No assigned leads found for ${performance.dateRangeLabel}.`}
         className="py-8"
       />
@@ -706,9 +701,9 @@ export function AdmissionsCommandCenter({
   void overallRatio;
 
   // Live dashboard: empty data is valid; never substitute sample metrics.
-  const periodLeads = Number(period?.newLeads ?? kpis.newLeads ?? 0);
-  const periodApps = Number(period?.submittedApplications ?? kpis.applications ?? 0);
-  const periodConfirmed = Number(period?.confirmedAdmissions ?? kpis.confirmedAdmissions ?? 0);
+  const periodLeads = period?.newLeads ?? null;
+  const periodApps = period?.submittedApplications ?? null;
+  const periodConfirmed = period?.confirmedAdmissions ?? null;
   const overdueCount = Number(queues.overdueFollowUps ?? 0);
   const needsAttentionCount = primaryAttention.reduce(
     (sum, item) => sum + (typeof item.value === "number" ? item.value : 0), 0,
@@ -758,7 +753,7 @@ export function AdmissionsCommandCenter({
             tone="navy"
             delta={period?.previous.newLeads}
             sparkline={sparkSeries("newLeads")}
-            hint={`${periodLeads} in range`}
+            hint={periodLeads === null ? "Period data unavailable" : `${periodLeads} in range`}
             data-testid="executive-kpi"
           />
           <ExecutiveKPICard
@@ -769,7 +764,7 @@ export function AdmissionsCommandCenter({
             tone="blue"
             delta={period?.previous.submittedApplications}
             sparkline={sparkSeries("submittedApplications")}
-            hint={period?.dateRangeLabel}
+            hint={periodApps === null ? "Period data unavailable" : period?.dateRangeLabel}
           />
           <ExecutiveKPICard
             label="Confirmed Admissions"
@@ -779,7 +774,7 @@ export function AdmissionsCommandCenter({
             tone="green"
             delta={period?.previous.confirmedAdmissions}
             sparkline={sparkSeries("confirmedAdmissions")}
-            hint={formatPct(conversionPct)}
+            hint={periodConfirmed === null ? "Period data unavailable" : formatPct(conversionPct)}
           />
           <ExecutiveKPICard
             label="Overdue Follow-ups"
@@ -825,7 +820,7 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Pipeline Overview">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] sm:items-center">
               <div className="flex justify-center">
-                <DonutChart
+                {periodLeads === null ? <DashboardDataState unavailable /> : <DonutChart
                   variant="donut"
                   size={208}
                   thickness={28}
@@ -855,7 +850,7 @@ export function AdmissionsCommandCenter({
                       color: "var(--issm-navy)",
                     },
                   ]}
-                />
+                />}
               </div>
               <ul className="m-0 grid min-w-0 gap-2 p-0">
                 {[
@@ -898,14 +893,14 @@ export function AdmissionsCommandCenter({
                     Math.max(0, displayApps) +
                     Math.max(0, displayConfirmed) +
                     Math.max(0, displayUnassigned) +
-                    Math.max(0, periodLeads);
+                    Math.max(0, periodLeads ?? 0);
                   const inChart =
                     row.label === "Applications" ||
                     row.label === "Confirmed" ||
                     row.label === "Unassigned leads" ||
                     row.label === "New leads";
                   const percent =
-                    inChart && chartTotal > 0
+                    inChart && periodLeads !== null && chartTotal > 0
                       ? Math.round((Math.max(0, Number(row.value ?? 0)) / chartTotal) * 100)
                       : null;
                   return (
@@ -928,7 +923,7 @@ export function AdmissionsCommandCenter({
                           </span>
                         ) : null}
                         <span className="shrink-0 text-[13px] font-bold tabular-nums text-[var(--issm-navy)]">
-                          {row.value ?? 0}
+                          {row.value ?? "Unavailable"}
                         </span>
                       </Link>
                     </li>
@@ -941,20 +936,14 @@ export function AdmissionsCommandCenter({
           {!deferSecondaryCharts ? (
             <>
               <AnalyticsCard title="Admissions Growth Trend">
-                {displayGrowthPoints.length ? (
-                  <GrowthTrendChart
-                    points={displayGrowthPoints}
-                    granularity={intelligence?.growthTrend?.granularity ?? "day"}
-                    dateRangeLabel={
-                      intelligence?.growthTrend?.dateRangeLabel ?? performance.dateRangeLabel
-                    }
-                    complete={intelligence?.growthTrend?.complete !== false}
-                  />
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-4 py-10 text-center text-[13px] text-[var(--issm-muted)]">
-                    No growth activity in this range.
-                  </div>
-                )}
+                <GrowthTrendChart
+                  points={displayGrowthPoints}
+                  granularity={intelligence?.growthTrend?.granularity ?? "day"}
+                  dateRangeLabel={
+                    intelligence?.growthTrend?.dateRangeLabel ?? performance.dateRangeLabel
+                  }
+                  complete={!intelligenceUnavailable && intelligence?.growthTrend?.complete === true}
+                />
               </AnalyticsCard>
 
               <AnalyticsCard title="Admissions Funnel">
@@ -1025,8 +1014,6 @@ export function AdmissionsCommandCenter({
           >
             <TeamPerformance
               performance={displayCounsellors}
-              queues={queues}
-              kpis={kpis}
               memberHref={(userId) =>
                 linkTo(
                   userId
@@ -1039,7 +1026,6 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Programme Performance" className="min-w-0 md:col-span-2 xl:col-span-1">
             <ProgrammeComparisonChart
               rows={displayProgrammes}
-              dateRangeLabel={performance.dateRangeLabel}
               hrefForProgramme={(programmeId, programme) =>
                 linkTo(
                   programmeId
@@ -1118,7 +1104,7 @@ export function AdmissionsCommandCenter({
           </AnalyticsCard>
 
           <AnalyticsCard title="Application Age">
-            {displayAging.length ? (
+            {!intelligenceUnavailable && intelligence?.stageAging ? (
               <StageAgingChart
                 rows={displayAging}
                 note={
@@ -1133,9 +1119,7 @@ export function AdmissionsCommandCenter({
                 }
               />
             ) : (
-              <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-3 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-                No aging backlog
-              </div>
+              <DashboardDataState unavailable />
             )}
           </AnalyticsCard>
 
@@ -1153,10 +1137,7 @@ export function AdmissionsCommandCenter({
                 }
               />
             ) : (
-              <div className="rounded-2xl border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-3 py-8 text-center">
-                <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Automation idle</p>
-                <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">No email job health yet</p>
-              </div>
+              <DashboardDataState unavailable />
             )}
           </AnalyticsCard>
         </div>

@@ -1007,12 +1007,13 @@ async function getFilteredCommandCenterMetrics(
   const completedFollowUpsByLead = new Map<string, number>();
   for (let offset = 0; offset < leadIds.length; offset += 100) {
     const chunk = leadIds.slice(offset, offset + 100);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("admission_lead_followups")
       .select("lead_id")
       .eq("institution_id", institutionId)
       .eq("status", "COMPLETED")
       .in("lead_id", chunk);
+    if (error) throw new AppError("INTERNAL_ERROR", "Team performance could not be loaded.");
     for (const row of data ?? []) {
       const leadId = String(row.lead_id);
       completedFollowUpsByLead.set(leadId, (completedFollowUpsByLead.get(leadId) ?? 0) + 1);
