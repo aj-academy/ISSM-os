@@ -17,6 +17,9 @@ describe("admissions lead import assignment strategy", () => {
   const migration = read(
     "supabase/migrations/20261003120001_admissions_import_assignment_strategy.sql",
   );
+  const setBasedMigration = read(
+    "supabase/migrations/20261201121000_admissions_bulk_lead_import_setbased.sql",
+  );
   const access = read("src/lib/admissions/access.ts");
 
   it("persists assignment strategy columns for import batches", () => {
@@ -63,9 +66,8 @@ describe("admissions lead import assignment strategy", () => {
     expect(service).toContain("fixed_assignee_user_id");
     expect(service).toContain("assertAssigneeEligible");
     expect(service).toContain("validateCounsellorColumn");
-    expect(chunks).toContain('strategy === "FIXED_STAFF"');
-    expect(chunks).toContain('strategy === "COUNSELLOR_COLUMN"');
-    expect(chunks).toContain('forceUnassigned: strategy === "UNASSIGNED"');
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(setBasedMigration).toContain("set default 'UNASSIGNED'");
     expect(engine).toContain("forceUnassigned");
     expect(action).toContain("assignmentStrategy");
     expect(action).toContain("fixedAssigneeUserId");

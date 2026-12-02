@@ -1225,7 +1225,7 @@ export const admissionLeadImportPreviewMetaSchema = z
     assignmentStrategy: z
       .enum(["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"])
       .optional()
-      .default("COUNSELLOR_COLUMN"),
+      .default("UNASSIGNED"),
     fixedAssigneeUserId: optionalUuid,
   })
   .strict()

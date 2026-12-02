@@ -54,6 +54,16 @@ const FRIENDLY_TEMPLATE_HEADERS = [
 ] as const;
 
 const OPEN_LEAD_STATUSES_EXCLUDED = ["CLOSED", "NOT_INTERESTED"] as const;
+const IMPORT_LOOKUP_CHUNK_SIZE = 500;
+const IMPORT_STAGING_CHUNK_SIZE = 500;
+
+function chunkValues<T>(values: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    chunks.push(values.slice(index, index + size));
+  }
+  return chunks;
+}
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -220,10 +230,16 @@ export async function previewLeadImport(
   const institutionId = ctx.session.user.institution_id;
   const meta = admissionLeadImportPreviewMetaSchema.parse({
     fixedSource: options.fixedSource ?? null,
-    assignmentStrategy: options.assignmentStrategy ?? "COUNSELLOR_COLUMN",
+    assignmentStrategy: options.assignmentStrategy ?? "UNASSIGNED",
     fixedAssigneeUserId: options.fixedAssigneeUserId ?? "",
   });
   const assignmentStrategy = meta.assignmentStrategy;
+  if (assignmentStrategy !== "UNASSIGNED" && !ctx.canAssignLeads) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Super Admin or Admissions Admin can assign counsellors during import. Use Unassigned.",
+    );
+  }
   const fixedAssigneeUserId =
     assignmentStrategy === "FIXED_STAFF" ? (meta.fixedAssigneeUserId ?? null) : null;
 
@@ -285,13 +301,13 @@ export async function previewLeadImport(
   const existingLeadsByMobile = new Map<string, { id: string }>();
   const existingLeadsByEmail = new Map<string, { id: string }>();
   // Indexed normalized lookups — no table-wide open-lead scan, no arbitrary row limit.
-  if (validMobiles.size > 0) {
+  for (const mobileChunk of chunkValues([...validMobiles], IMPORT_LOOKUP_CHUNK_SIZE)) {
     const { data, error } = await supabase
       .from("admission_leads")
       .select("id, mobile_canonical")
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
-      .in("mobile_canonical", [...validMobiles])
+      .in("mobile_canonical", mobileChunk)
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) {
       logger.error("Lead import mobile duplicate lookup failed", {
@@ -307,13 +323,13 @@ export async function previewLeadImport(
       }
     }
   }
-  if (validEmails.size > 0) {
+  for (const emailChunk of chunkValues([...validEmails], IMPORT_LOOKUP_CHUNK_SIZE)) {
     const { data, error } = await supabase
       .from("admission_leads")
       .select("id, email_normalized")
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
-      .in("email_normalized", [...validEmails])
+      .in("email_normalized", emailChunk)
       .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
     if (error) {
       logger.error("Lead import email duplicate lookup failed", {
@@ -477,15 +493,21 @@ export async function previewLeadImport(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const { error: rowsError } = await supabase.from("admission_lead_import_rows").insert(
-    rowsToInsert.map((row) => ({ ...row, batch_id: batch.id })),
-  );
-  if (rowsError) {
-    logger.error("Lead import rows create failed", {
-      code: rowsError.code,
-      message: rowsError.message,
-    });
-    throw new AppError("INTERNAL_ERROR");
+  // Keep each PostgREST payload bounded. A 20,000-row file is staged in
+  // deterministic row-number order without one oversized JSON request.
+  for (const rowChunk of chunkValues(rowsToInsert, IMPORT_STAGING_CHUNK_SIZE)) {
+    const { error: rowsError } = await supabase.from("admission_lead_import_rows").insert(
+      rowChunk.map((row) => ({ ...row, batch_id: batch.id })),
+    );
+    if (rowsError) {
+      logger.error("Lead import rows create failed", {
+        code: rowsError.code,
+        message: rowsError.message,
+        batchId: batch.id,
+        firstRowNumber: rowChunk[0]?.row_number ?? null,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
   }
 
   await audit(ctx.session, "LEAD_IMPORT_PREVIEWED", batch.id, {

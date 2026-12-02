@@ -85,6 +85,7 @@ export default async function AdmissionsLeadImportsPage() {
         staffOptions={staffOptions}
         sources={sources}
         canManageLeadOps={ctx.canManageLeadOps}
+        canAssignLeads={ctx.canAssignLeads}
         canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
         configured={configured}
         loadError={loadError}

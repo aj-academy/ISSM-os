@@ -69,7 +69,12 @@ function dataScope(id: string, kind: "REAL" | "TEST", member: string, institutio
   };
 }
 
-let context: { session: { user: { id: string; institution_id: string } }; canManageLeadOps: boolean; admissionsRole: string };
+let context: {
+  session: { user: { id: string; institution_id: string } };
+  canManageLeadOps: boolean;
+  canViewUnassignedLeads: boolean;
+  admissionsRole: string;
+};
 let authenticated: ReturnType<typeof createMemorySupabase> & {
   auth: { getClaims: ReturnType<typeof vi.fn> };
 };
@@ -80,6 +85,7 @@ beforeEach(() => {
   context = {
     session: { user: { id: ACTOR, institution_id: INST } },
     canManageLeadOps: true,
+    canViewUnassignedLeads: false,
     admissionsRole: "ADMISSIONS_MANAGER",
   };
   policy = {
@@ -140,8 +146,8 @@ beforeEach(() => {
 
 describe("Production lead read authorization", () => {
   it.each([
-    ["REAL", ["legacy", "real-member", "other-owner", "unassigned"]],
-    ["UNKNOWN", ["legacy", "real-member", "real-nonmember", "other-owner", "unassigned"]],
+    ["REAL", ["legacy", "real-member", "other-owner"]],
+    ["UNKNOWN", ["legacy", "real-member", "real-nonmember", "other-owner"]],
     ["TEST", ["test-member"]],
   ] as const)("scopes desk rows, exact totals and queue counts for %s actors", async (kind, ids) => {
     policy.current_app_user_data_class = kind;
@@ -153,7 +159,7 @@ describe("Production lead read authorization", () => {
     const counts = await countLeadQueues(null, queueOptions);
     expect(counts.ALL).toBe(ids.length);
     expect(counts.QUALIFIED).toBe(ids.length);
-    expect(counts.UNASSIGNED).toBe(ids.some((id) => id === "unassigned") ? 1 : 0);
+    expect(counts.UNASSIGNED).toBe(0);
   });
 
   it("hydrates related identities through their authenticated policies", async () => {

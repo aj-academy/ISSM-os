@@ -76,11 +76,11 @@ export async function previewLeadImportAction(
       typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
         ? (fixedSourceRaw as AdmissionLeadSource)
         : null;
-    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "COUNSELLOR_COLUMN");
+    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "UNASSIGNED");
     const assignmentStrategy = (
       ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
         ? assignmentStrategyRaw
-        : "COUNSELLOR_COLUMN"
+        : "UNASSIGNED"
     ) as AdmissionLeadImportAssignmentStrategy;
     const fixedAssigneeUserId = String(formData.get("fixedAssigneeUserId") ?? "").trim() || null;
     const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();

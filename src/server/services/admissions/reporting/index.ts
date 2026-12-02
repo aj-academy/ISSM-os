@@ -1245,7 +1245,16 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
   if (filters.source) query = query.eq("source", filters.source);
   if (filters.leadStatus) query = query.eq("status", filters.leadStatus);
   if (filters.assignedState === "ASSIGNED") query = query.not("assigned_to_user_id", "is", null);
-  if (filters.assignedState === "UNASSIGNED") query = query.is("assigned_to_user_id", null);
+  if (filters.assignedState === "UNASSIGNED") {
+    if (!ctx.canViewUnassignedLeads) {
+      // Managers/counsellors must not export or enumerate unassigned leads.
+      query = query.eq("id", "00000000-0000-0000-0000-000000000000");
+    } else {
+      query = query.is("assigned_to_user_id", null);
+    }
+  } else if (!ctx.canViewUnassignedLeads && !scopedCounsellorId) {
+    query = query.not("assigned_to_user_id", "is", null);
+  }
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
@@ -2571,6 +2580,7 @@ export async function getDashboardPrimaryAnalytics(
       scope: resolvedScope,
       counsellorLeadOwnerId,
       actorUserId: ctx.session.user.id,
+      canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
       includeCommunicationHealth: false,
       confirmationPending: 0,
     }).catch((error: unknown) => {
@@ -2719,6 +2729,7 @@ export async function getDashboardSecondaryAnalytics(
     scope: resolvedScope,
     counsellorLeadOwnerId,
     actorUserId: ctx.session.user.id,
+    canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
   }).catch((error: unknown) => {
     logger.warn("Admissions dashboard secondary intelligence load failed", {
       code: error instanceof Error ? error.name : "UNKNOWN",

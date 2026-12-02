@@ -19,13 +19,17 @@ describe("lead attribution list + filters wiring", () => {
     expect(leads).toContain("importPreset");
   });
 
-  it("import chunks stamp created_by from batch uploader only when null", () => {
+  it("set-based import stamps created_by from batch uploader in SQL (not per-row PostgREST)", () => {
     const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
-    expect(chunks).toContain("created_by: batch.uploaded_by");
-    expect(chunks).toContain('.is("created_by", null)');
-    expect(chunks).toContain("batchId: batch.id");
-    expect(chunks).toContain('provider: "MANUAL_IMPORT"');
+    const bulkSql = read(
+      "supabase/migrations/20261201121000_admissions_bulk_lead_import_setbased.sql",
+    );
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
     expect(chunks).toContain("uploadedByUserId: batch.uploaded_by ?? batch.confirmed_by ?? null");
+    expect(bulkSql).toContain("v_uploaded_by := v_batch.uploaded_by");
+    expect(bulkSql).toMatch(/insert into public\.admission_leads[\s\S]*created_by[\s\S]*v_uploaded_by/);
+    expect(bulkSql).toContain("external_provider");
+    expect(bulkSql).toContain("MANUAL_IMPORT");
   });
 
   it("leads workspace surfaces Added by and Source / Vendor", () => {

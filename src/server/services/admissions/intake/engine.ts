@@ -636,11 +636,15 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       if (payload.forceUnassigned) {
         return { mode: "MANUAL", assignedToUserId: null as string | null };
       }
+      const preferredAssigneeId = payload.preferredAssigneeId?.trim() || null;
+      if (!preferredAssigneeId) {
+        return { mode: "MANUAL", assignedToUserId: null as string | null };
+      }
       const decision = await deps.assignment.resolveAssignee({
         institutionId: receipt.institution_id,
         programmeId: lead.programme_id,
         offeringId: lead.admission_program_offering_id,
-        preferredAssigneeId: payload.preferredAssigneeId ?? null,
+        preferredAssigneeId,
       });
       if (!decision.assigneeUserId) {
         return { mode: decision.mode, assignedToUserId: null as string | null };

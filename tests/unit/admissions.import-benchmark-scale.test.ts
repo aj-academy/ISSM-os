@@ -4,12 +4,10 @@ import { createMemorySupabase, type MemoryDb } from "../helpers/memory-supabase"
 vi.mock("server-only", () => ({}));
 
 const INST_A = "aaaaaaaa-0000-4000-8000-000000000001";
-const COUNSELLOR = "user-counsellor";
 
 const h = vi.hoisted(() => ({
   client: null as unknown as ReturnType<typeof import("../helpers/memory-supabase").createMemorySupabase>,
-  receipts: new Map<string, { leadId: string }>(),
-  intakeCalls: 0,
+  rpcCalls: 0,
   audit: vi.fn(),
 }));
 
@@ -19,22 +17,6 @@ vi.mock("@/lib/env/public", async (orig) => ({
   isPublicSupabaseConfigured: () => true,
 }));
 vi.mock("@/server/audit/write-audit", () => ({ writeAuditLog: h.audit }));
-vi.mock("@/server/services/admissions/lead-intake", () => ({
-  processAdmissionLeadIntake: vi.fn(async (input: { idempotencyKey: string }) => {
-    h.intakeCalls += 1;
-    const rowNumber = Number(input.idempotencyKey.split(":").pop());
-    const prior = h.receipts.get(input.idempotencyKey);
-    const leadId = prior?.leadId ?? `lead-${rowNumber}`;
-    h.receipts.set(input.idempotencyKey, { leadId });
-    return {
-      result: "CREATED",
-      leadId,
-      assignedToUserId: COUNSELLOR,
-      assignmentMode: "ROUND_ROBIN",
-      replayed: Boolean(prior),
-    };
-  }),
-}));
 
 function seed(batchId: string, validRows: number): MemoryDb {
   return {
@@ -72,24 +54,49 @@ function seed(batchId: string, validRows: number): MemoryDb {
       })),
       admission_lead_assignment_events: [],
     },
+    rpc: {
+      admissions_bulk_import_process_valid_chunk: (args) => {
+        h.rpcCalls += 1;
+        const limit = Math.min(Math.max(Number(args.p_limit ?? 2000), 1), 5000);
+        const rows = (h.client.db.tables.admission_lead_import_rows ?? []).filter(
+          (r) =>
+            r.batch_id === args.p_batch_id &&
+            r.institution_id === args.p_institution_id &&
+            r.status === "VALID",
+        );
+        rows.sort((a, b) => Number(a.row_number) - Number(b.row_number));
+        const chunk = rows.slice(0, limit);
+        for (const row of chunk) {
+          row.status = "ACCEPTED";
+          row.created_lead_id = `lead-${row.row_number}`;
+        }
+        const remaining = rows.length - chunk.length;
+        return {
+          processed: chunk.length,
+          accepted: chunk.length,
+          duplicates: 0,
+          failed: 0,
+          remaining,
+        };
+      },
+    },
   };
 }
 
 describe("Lead Import Scalability Benchmarks (100, 500, 1000, 2000 records)", () => {
   beforeEach(() => {
-    h.receipts.clear();
-    h.intakeCalls = 0;
+    h.rpcCalls = 0;
     h.audit.mockReset().mockResolvedValue(undefined);
   });
 
   const benchmarkScales = [100, 500, 1000, 2000];
 
   for (const rowCount of benchmarkScales) {
-    it(`imports ${rowCount} records through chunked processing`, async () => {
+    it(`imports ${rowCount} records through set-based chunk RPC`, async () => {
       const batchId = `batch-${rowCount}`;
       h.client = createMemorySupabase(seed(batchId, rowCount));
 
-      const { processLeadImportChunk } = await import(
+      const { processLeadImportChunk, LEAD_IMPORT_CHUNK_SIZE } = await import(
         "@/server/services/admissions/lead-import-chunks"
       );
 
@@ -126,6 +133,7 @@ describe("Lead Import Scalability Benchmarks (100, 500, 1000, 2000 records)", ()
       expect(finalBatch.processed_rows).toBe(rowCount);
       expect(finalBatch.failed_rows).toBe(0);
       expect(allRows.every((r) => r.status === "ACCEPTED")).toBe(true);
+      expect(h.rpcCalls).toBe(Math.ceil(rowCount / LEAD_IMPORT_CHUNK_SIZE));
 
       console.log(
         JSON.stringify({
@@ -133,10 +141,10 @@ describe("Lead Import Scalability Benchmarks (100, 500, 1000, 2000 records)", ()
           durationMs: Math.round(durationMs * 10) / 10,
           chunksProcessed,
           totalProcessedRows,
-          intakeCalls: h.intakeCalls,
+          rpcCalls: h.rpcCalls,
           heapDeltaMb,
           avgPerRecordMs: Math.round((durationMs / rowCount) * 100) / 100,
-        })
+        }),
       );
     });
   }

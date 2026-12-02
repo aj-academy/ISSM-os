@@ -58,10 +58,6 @@ import {
   type CommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
 import { formatPeriodDelta } from "@/lib/admissions/dashboard-intelligence";
-import {
-  DASHBOARD_SHOWCASE,
-  shouldUseDashboardShowcase,
-} from "@/lib/admissions/dashboard-showcase";
 import { cn } from "@/lib/utils";
 
 type AttentionItem = {
@@ -697,7 +693,6 @@ export function AdmissionsCommandCenter({
         ];
 
   const attentionEmpty = primaryAttention.every((item) => item.value === 0);
-  const processEmpty = processQueues.every((item) => item.value === 0);
   const overallRatio = pct(kpis.confirmedAdmissions, kpis.totalLeads);
 
   const needsAttentionTitle = isCounsellor
@@ -710,122 +705,29 @@ export function AdmissionsCommandCenter({
   void primaryKpis;
   void overallRatio;
 
-  const liveLeads = Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
-  const liveApps = Number(businessOverview?.applications ?? kpis.applications ?? 0);
-  const liveConfirmed = Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
-  const fullyEmpty = shouldUseDashboardShowcase({
-    totalLeads: liveLeads,
-    applications: liveApps,
-    confirmed: liveConfirmed,
-  });
-  const demo = DASHBOARD_SHOWCASE;
-  const useShowcase = fullyEmpty;
-  const fillCharts =
-    fullyEmpty ||
-    (performance.topSources.length === 0 &&
-      performance.topProgrammes.length === 0 &&
-      performance.topCounsellors.length === 0);
-  const periodLeads = useShowcase
-    ? demo.newLeads
-    : Number(period?.newLeads ?? kpis.newLeads ?? 0);
-  const periodApps = useShowcase
-    ? demo.applications
-    : Number(period?.submittedApplications ?? kpis.applications ?? 0);
-  const periodConfirmed = useShowcase
-    ? demo.confirmed
-    : Number(period?.confirmedAdmissions ?? kpis.confirmedAdmissions ?? 0);
-  const overdueCount = useShowcase ? demo.overdueFollowUps : Number(queues.overdueFollowUps ?? 0);
-  const needsAttentionCount = useShowcase
-    ? demo.needsAttention
-    : primaryAttention.reduce(
-        (sum, item) => sum + (typeof item.value === "number" ? item.value : 0),
-        0,
-      );
-  const displayLeads = useShowcase
-    ? demo.totalLeads
-    : Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
-  const displayApps = useShowcase
-    ? demo.applications
-    : Number(businessOverview?.applications ?? kpis.applications ?? 0);
-  const displayConfirmed = useShowcase
-    ? demo.confirmed
-    : Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
-  const displayUnassigned = useShowcase
-    ? demo.unassignedLeads
-    : Number(queues.unassignedLeads ?? 0);
-  const displayFunnel =
-    useShowcase || businessFunnel.every((stage) => stage.count === 0)
-      ? demo.funnel.map((stage) => ({ ...stage, href: linkTo(stage.href) }))
-      : businessFunnel;
-  const displaySources =
-    useShowcase || performance.topSources.length === 0 ? demo.sources : performance.topSources;
-  const displayProgrammes =
-    useShowcase || performance.topProgrammes.length === 0
-      ? demo.programmes
-      : performance.topProgrammes;
-  const displayCounsellors =
-    useShowcase || performance.topCounsellors.length === 0
-      ? { ...performance, topCounsellors: demo.counsellors, dateRangeLabel: demo.periodLabel }
-      : performance;
-  const displayProcessQueues =
-    useShowcase || processEmpty
-      ? demo.processQueue.map((item) => ({
-          label: item.label,
-          value: item.value,
-          href: linkTo(item.href),
-          hint: "Current workload",
-          urgent: item.value > 0 && (item.key === "HANDOVER" || item.key === "ROUND_5_CONFIRMATION"),
-          icon:
-            item.key === "PRE_SCREENING" ? (
-              <FileWarning className="h-4 w-4" />
-            ) : item.key === "ROUND_1_MET" ? (
-              <ClipboardList className="h-4 w-4" />
-            ) : item.key === "ROUND_3_COUNSELLING" ? (
-              <MessageSquare className="h-4 w-4" />
-            ) : item.key === "ROUND_4_FEES" ? (
-              <CircleDollarSign className="h-4 w-4" />
-            ) : item.key === "ROUND_5_CONFIRMATION" ? (
-              <BadgeCheck className="h-4 w-4" />
-            ) : (
-              <Handshake className="h-4 w-4" />
-            ),
-        }))
-      : processQueues;
-  const liveLeadRisk =
-    !intelligenceUnavailable && intelligence?.leadRisk?.length ? intelligence.leadRisk : [];
-  const displayLeadRisk =
-    useShowcase || liveLeadRisk.length === 0 || liveLeadRisk.every((item) => item.count === 0)
-      ? demo.leadRisk
-      : liveLeadRisk;
-  const liveAging =
-    !intelligenceUnavailable && intelligence?.stageAging?.rows?.length
-      ? intelligence.stageAging.rows
-      : [];
-  const displayAging =
-    useShowcase || liveAging.length === 0 || liveAging.every((row) => row.pending === 0)
-      ? demo.aging
-      : liveAging;
-  const liveGrowth = intelligence?.growthTrend?.points ?? [];
-  const displayGrowthPoints =
-    useShowcase ||
-    liveGrowth.length === 0 ||
-    liveGrowth.every(
-      (point) => point.newLeads + point.submittedApplications + point.confirmedAdmissions === 0,
-    )
-      ? demo.growth
-      : liveGrowth;
+  // Live dashboard: empty data is valid; never substitute sample metrics.
+  const periodLeads = Number(period?.newLeads ?? kpis.newLeads ?? 0);
+  const periodApps = Number(period?.submittedApplications ?? kpis.applications ?? 0);
+  const periodConfirmed = Number(period?.confirmedAdmissions ?? kpis.confirmedAdmissions ?? 0);
+  const overdueCount = Number(queues.overdueFollowUps ?? 0);
+  const needsAttentionCount = primaryAttention.reduce(
+    (sum, item) => sum + (typeof item.value === "number" ? item.value : 0), 0,
+  );
+  const displayLeads = Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
+  const displayApps = Number(businessOverview?.applications ?? kpis.applications ?? 0);
+  const displayConfirmed = Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
+  const displayUnassigned = Number(queues.unassignedLeads ?? 0);
+  const displayFunnel = businessFunnel;
+  const displaySources = performance.topSources;
+  const displayProgrammes = performance.topProgrammes;
+  const displayCounsellors = performance;
+  const displayProcessQueues = processQueues;
+  const displayLeadRisk = !intelligenceUnavailable ? intelligence?.leadRisk ?? [] : [];
+  const displayAging = !intelligenceUnavailable ? intelligence?.stageAging?.rows ?? [] : [];
+  const displayGrowthPoints = intelligence?.growthTrend?.points ?? [];
   const sparkSeries = (key: "newLeads" | "submittedApplications" | "confirmedAdmissions") =>
     displayGrowthPoints.map((point) => point[key]);
-  const conversionPct =
-    businessOverview?.conversionPercent ??
-    pct(displayConfirmed, displayApps) ??
-    (useShowcase ? demo.conversionPercent : null);
-  const showingSample =
-    useShowcase ||
-    fillCharts ||
-    displaySources === demo.sources ||
-    displayAging === demo.aging ||
-    displayLeadRisk === demo.leadRisk;
+  const conversionPct = businessOverview?.conversionPercent ?? pct(displayConfirmed, displayApps);
   const conversionCenter = formatPct(conversionPct);
 
   return (
@@ -836,14 +738,7 @@ export function AdmissionsCommandCenter({
         primaryCta={{ href: linkTo(primaryCta.href), label: primaryCta.label }}
       />
 
-      {showingSample ? (
-        <div className="rounded-xl border border-[rgba(37,99,235,0.2)] bg-[rgba(37,99,235,0.06)] px-3 py-2 text-[12px] font-medium text-[var(--issm-navy)]">
-          Sample preview on empty sections — live KPIs stay real; empty charts use mild showcase values.
-        </div>
-      ) : null}
-
       {filtersActive &&
-      !useShowcase &&
       kpis.totalLeads === 0 &&
       (businessOverview?.applications ?? kpis.applications) === 0 ? (
         <AdmissionsEmptyState
@@ -861,7 +756,7 @@ export function AdmissionsCommandCenter({
             href={linkTo(isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads")}
             icon={<Users className="h-4 w-4" />}
             tone="navy"
-            delta={useShowcase ? null : period?.previous.newLeads}
+            delta={period?.previous.newLeads}
             sparkline={sparkSeries("newLeads")}
             hint={`${periodLeads} in range`}
             data-testid="executive-kpi"
@@ -872,9 +767,9 @@ export function AdmissionsCommandCenter({
             href={linkTo(applicationsHrefForBusinessRound("ALL"))}
             icon={<Briefcase className="h-4 w-4" />}
             tone="blue"
-            delta={useShowcase ? null : period?.previous.submittedApplications}
+            delta={period?.previous.submittedApplications}
             sparkline={sparkSeries("submittedApplications")}
-            hint={useShowcase ? demo.periodLabel : period?.dateRangeLabel}
+            hint={period?.dateRangeLabel}
           />
           <ExecutiveKPICard
             label="Confirmed Admissions"
@@ -882,7 +777,7 @@ export function AdmissionsCommandCenter({
             href={linkTo("/admissions/confirmed?status=CONFIRMED")}
             icon={<BadgeCheck className="h-4 w-4" />}
             tone="green"
-            delta={useShowcase ? null : period?.previous.confirmedAdmissions}
+            delta={period?.previous.confirmedAdmissions}
             sparkline={sparkSeries("confirmedAdmissions")}
             hint={formatPct(conversionPct)}
           />
@@ -991,9 +886,7 @@ export function AdmissionsCommandCenter({
                   {
                     label: "Duplicate contacts",
                     value:
-                      useShowcase || showingSample
-                        ? demo.duplicateContacts
-                        : Number(
+                      Number(
                             intelligence?.leadRisk?.find((item) => /duplicate/i.test(item.label))
                               ?.count ?? 0,
                           ),
@@ -1051,13 +944,11 @@ export function AdmissionsCommandCenter({
                 {displayGrowthPoints.length ? (
                   <GrowthTrendChart
                     points={displayGrowthPoints}
-                    granularity={useShowcase ? "day" : intelligence?.growthTrend?.granularity ?? "day"}
+                    granularity={intelligence?.growthTrend?.granularity ?? "day"}
                     dateRangeLabel={
-                      useShowcase
-                        ? demo.periodLabel
-                        : intelligence?.growthTrend?.dateRangeLabel ?? performance.dateRangeLabel
+                      intelligence?.growthTrend?.dateRangeLabel ?? performance.dateRangeLabel
                     }
-                    complete={useShowcase || intelligence?.growthTrend?.complete !== false}
+                    complete={intelligence?.growthTrend?.complete !== false}
                   />
                 ) : (
                   <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-4 py-10 text-center text-[13px] text-[var(--issm-muted)]">
@@ -1117,7 +1008,7 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Lead Source Performance" className="min-w-0">
             <SourceConversionChart
               rows={displaySources}
-              dateRangeLabel={useShowcase ? demo.periodLabel : performance.dateRangeLabel}
+              dateRangeLabel={performance.dateRangeLabel}
               hrefForSource={(source) =>
                 linkTo(`/admissions/leads?source=${encodeURIComponent(source)}`)
               }
@@ -1148,7 +1039,7 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Programme Performance" className="min-w-0 md:col-span-2 xl:col-span-1">
             <ProgrammeComparisonChart
               rows={displayProgrammes}
-              dateRangeLabel={useShowcase ? demo.periodLabel : performance.dateRangeLabel}
+              dateRangeLabel={performance.dateRangeLabel}
               hrefForProgramme={(programmeId, programme) =>
                 linkTo(
                   programmeId
@@ -1168,15 +1059,13 @@ export function AdmissionsCommandCenter({
               {[
                 {
                   label: "Active",
-                  value: useShowcase
-                    ? demo.activeInJourney
-                    : businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
+                  value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
                   tone: "navy" as const,
                   tint: "from-[#18265b]/10 to-[#18265b]/0",
                 },
                 {
                   label: "Ready",
-                  value: useShowcase ? demo.readyToConfirm : businessOverview?.readyToConfirm ?? 0,
+                  value: businessOverview?.readyToConfirm ?? 0,
                   tone: "warning" as const,
                   tint: "from-[#c27803]/10 to-[#c27803]/0",
                 },
@@ -1233,16 +1122,14 @@ export function AdmissionsCommandCenter({
               <StageAgingChart
                 rows={displayAging}
                 note={
-                  useShowcase
-                    ? "Sample aging mix by stage"
-                    : intelligence?.stageAging?.note ?? "Application age by stage"
+                  intelligence?.stageAging?.note ?? "Application age by stage"
                 }
-                truncated={useShowcase ? false : Boolean(intelligence?.stageAging?.truncated)}
+                truncated={Boolean(intelligence?.stageAging?.truncated)}
                 sampledApplicationCount={
-                  useShowcase ? displayAging.reduce((sum, row) => sum + row.pending, 0) : intelligence?.stageAging?.sampledApplicationCount ?? 0
+                  intelligence?.stageAging?.sampledApplicationCount ?? 0
                 }
                 eligibleApplicationCount={
-                  useShowcase ? null : intelligence?.stageAging?.eligibleApplicationCount ?? null
+                  intelligence?.stageAging?.eligibleApplicationCount ?? null
                 }
               />
             ) : (
@@ -1253,22 +1140,16 @@ export function AdmissionsCommandCenter({
           </AnalyticsCard>
 
           <AnalyticsCard title="Automation">
-            {useShowcase || intelligence?.communicationHealth?.available ? (
+            {intelligence?.communicationHealth?.available ? (
               <CommunicationHealthCard
                 pending={
-                  useShowcase
-                    ? demo.communication.pending
-                    : intelligence?.communicationHealth?.emailJobsPending ?? 0
+                  intelligence?.communicationHealth?.emailJobsPending ?? 0
                 }
                 failed={
-                  useShowcase
-                    ? demo.communication.failed
-                    : intelligence?.communicationHealth?.emailJobsFailedRecent ?? 0
+                  intelligence?.communicationHealth?.emailJobsFailedRecent ?? 0
                 }
                 href={
-                  useShowcase
-                    ? demo.communication.href
-                    : intelligence?.communicationHealth?.href ?? "/admissions/settings"
+                  intelligence?.communicationHealth?.href ?? "/admissions/settings"
                 }
               />
             ) : (

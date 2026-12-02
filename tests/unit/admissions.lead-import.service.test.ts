@@ -17,6 +17,8 @@ function read(file: string) {
 // it relies on (matching the template headers it declares).
 const service = read("src/server/services/admissions/lead-import.ts");
 const actions = read("src/server/actions/admissions-lead-import.ts");
+const parser = read("src/server/services/imports/parse-file.ts");
+const nextConfig = read("next.config.ts");
 
 const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
@@ -112,13 +114,21 @@ describe("admissions bulk lead import service", () => {
     expect(service).not.toContain("arrayBuffer()");
   });
 
-  it("imports only VALID rows on confirm via common intake engine, continues past per-row failures, and never hard-deletes", () => {
+  it("accepts at most 20,000 rows through a bounded request and stages in chunks", () => {
+    expect(parser).toContain("const MAX_ROWS = 20_000");
+    expect(parser).toContain("const MAX_BYTES = 25 * 1024 * 1024");
+    expect(nextConfig).toContain('bodySizeLimit: "26mb"');
+    expect(service).toContain("IMPORT_LOOKUP_CHUNK_SIZE = 500");
+    expect(service).toContain("IMPORT_STAGING_CHUNK_SIZE = 500");
+    expect(service).toContain("for (const rowChunk of chunkValues(rowsToInsert");
+  });
+
+  it("imports VALID rows on confirm via set-based RPC chunks and never hard-deletes", () => {
     const chunks = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
     expect(service).toContain("processLeadImportChunk");
-    expect(chunks).toContain('.eq("status", "VALID")');
-    expect(chunks).toContain('status: "SKIPPED"');
-    expect(chunks).toContain("processAdmissionLeadIntake");
-    expect(chunks).toContain('provider: "MANUAL_IMPORT"');
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(chunks).toContain("LEAD_IMPORT_CHUNK_SIZE = 2000");
+    expect(chunks).toContain("processPreviewDuplicateRows");
     expect(service).not.toMatch(/\.delete\(/);
     expect(chunks).not.toMatch(/\.delete\(/);
   });

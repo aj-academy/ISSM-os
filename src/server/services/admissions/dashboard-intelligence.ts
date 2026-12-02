@@ -298,6 +298,7 @@ async function countLeadsInRange(
   toIso: string,
   counsellorLeadOwnerId?: string | null,
   actorUserId?: string | null,
+  canViewUnassignedLeads?: boolean,
 ): Promise<number | null> {
   try {
     const { supabase: authenticated } = await requireLeadReadSession(actorUserId);
@@ -330,6 +331,8 @@ async function countLeadsInRange(
       .lte("created_at", toIso);
     if (counsellorLeadOwnerId) {
       query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+    } else if (canViewUnassignedLeads === false) {
+      query = query.not("assigned_to_user_id", "is", null);
     }
     if (access) query = applyLeadReadAccess(query, access);
     const { count, error } = await query;
@@ -666,6 +669,8 @@ type IntelligenceInput = {
   counsellorLeadOwnerId?: string | null;
   /** Verify identity against the authenticated session before reading lead metrics. */
   actorUserId?: string | null;
+  /** When false, service-role lead period counts exclude unassigned (Admin-only visibility). */
+  canViewUnassignedLeads?: boolean;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
@@ -738,6 +743,7 @@ export async function loadDashboardPrimaryIntelligence(
       toIso,
       input.counsellorLeadOwnerId,
       input.actorUserId,
+      input.canViewUnassignedLeads,
     ),
     countApplicationsInRange(input.institutionId, fromIso, toIso),
     countConfirmationsInRange(input.institutionId, fromIso, toIso),
@@ -837,6 +843,7 @@ export async function loadDashboardSecondaryIntelligence(
           prevRange.toIso,
           input.counsellorLeadOwnerId,
           input.actorUserId,
+          input.canViewUnassignedLeads,
         )
       : null;
 
