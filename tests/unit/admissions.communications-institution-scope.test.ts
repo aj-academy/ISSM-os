@@ -289,7 +289,6 @@ describe("P0 — automation engine resolves recipients only inside the event ins
     Object.assign(tables.admission_communication_templates![0]!, {
       subject: template.subject,
       body_text: template.bodyText,
-      body_html: template.bodyHtml ?? null,
     });
     tables.admission_applications![0]!.admission_program_offering_id = "offering-a";
     tables.admission_program_offerings!.push({
