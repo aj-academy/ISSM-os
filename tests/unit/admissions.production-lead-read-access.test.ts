@@ -97,7 +97,8 @@ beforeEach(() => {
   authenticated = Object.assign(createMemorySupabase({
     tables: {
       admission_communication_jobs: [
-        { id: "visible-job", institution_id: INST, channel: "EMAIL", status: "PENDING" },
+        { id: "visible-job", institution_id: INST, module_code: "ADMISSIONS", channel: "EMAIL", status: "PENDING" },
+        { id: "academic-job", institution_id: INST, module_code: "ACADEMICS", channel: "EMAIL", status: "PENDING" },
       ],
     },
     rpc: {
@@ -219,7 +220,7 @@ describe("Production lead read authorization", () => {
       await expect(desk()).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
       await expect(countLeadQueues(null, queueOptions)).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
       await expect(loadDashboardSecondaryIntelligence(dashboardInput)).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
-      expect((await loadDashboardPrimaryIntelligence(dashboardInput)).periodActivity.newLeads).toBe(0);
+      expect((await loadDashboardPrimaryIntelligence(dashboardInput)).periodActivity.newLeads).toBeNull();
       expect(service.from).not.toHaveBeenCalledWith("admission_leads");
     },
   );
@@ -254,7 +255,7 @@ describe("Production lead read authorization", () => {
 
   it.each([undefined, OTHER])("denies a missing or spoofed Dashboard actor (%s)", async (actorUserId) => {
     const input = { ...dashboardInput, actorUserId, counsellorLeadOwnerId: ACTOR };
-    expect((await loadDashboardPrimaryIntelligence(input)).periodActivity.newLeads).toBe(0);
+    expect((await loadDashboardPrimaryIntelligence(input)).periodActivity.newLeads).toBeNull();
     await expect(loadDashboardSecondaryIntelligence(input)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
     expect(authenticated.rpc).not.toHaveBeenCalled();
     expect(service.from).not.toHaveBeenCalledWith("admission_leads");
@@ -264,8 +265,38 @@ describe("Production lead read authorization", () => {
     vi.mocked(authenticated.rpc).mockResolvedValueOnce({
       data: null, error: { code: "42501", message: "Forbidden" },
     });
-    expect((await loadDashboardPrimaryIntelligence(dashboardInput)).periodActivity.newLeads).toBe(0);
+    expect((await loadDashboardPrimaryIntelligence(dashboardInput)).periodActivity.newLeads).toBeNull();
     expect(service.from).not.toHaveBeenCalledWith("admission_leads");
+  });
+
+  it("uses the selected date and excludes unassigned leads from manager growth", async () => {
+    const sumNewLeads = async (canViewUnassignedLeads: boolean) => {
+      const { growthTrend } = await loadDashboardSecondaryIntelligence({
+        ...dashboardInput,
+        canViewUnassignedLeads,
+      });
+      expect(growthTrend.complete).toBe(true);
+      return growthTrend.points.reduce((total, point) => total + point.newLeads, 0);
+    };
+    expect(await sumNewLeads(true)).toBe(4);
+    expect(await sumNewLeads(false)).toBe(3);
+  });
+
+  it("marks growth unavailable when a trend source fails", async () => {
+    const failure = {
+      select: () => failure,
+      eq: () => failure,
+      gte: () => failure,
+      lte: () => failure,
+      then: (resolve: (result: unknown) => unknown) =>
+        Promise.resolve({ data: null, count: null, error: { code: "57014" } }).then(resolve),
+    };
+    const { from } = createMemorySupabase(authenticated.db);
+    vi.mocked(authenticated.from).mockImplementation((table) =>
+      table === "admission_confirmations" ? failure as never : from(table));
+    const result = await loadDashboardSecondaryIntelligence(dashboardInput);
+    expect(result.growthTrend).toMatchObject({ complete: false, points: [] });
+    expect(result.communicationHealth?.emailJobsPending).toBe(1);
   });
 
   it("uses scoped exact counts on Dashboard RPC timeout and authenticated communication health", async () => {

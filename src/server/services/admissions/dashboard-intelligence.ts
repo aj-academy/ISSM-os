@@ -149,7 +149,8 @@ async function loadLeadCreatedAts(
   toIso: string,
   counsellorLeadOwnerId?: string | null,
   actorUserId?: string | null,
-): Promise<string[]> {
+  canViewUnassignedLeads?: boolean,
+): Promise<string[] | null> {
   const access = isServiceRoleConfigured()
     ? await loadServiceLeadReadAccess(institutionId, actorUserId)
     : null;
@@ -173,6 +174,8 @@ async function loadLeadCreatedAts(
           .range(from, to);
         if (counsellorLeadOwnerId) {
           pageQuery = pageQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
+        } else if (canViewUnassignedLeads === false) {
+          pageQuery = pageQuery.not("assigned_to_user_id", "is", null);
         }
         if (access) pageQuery = applyLeadReadAccess(pageQuery, access);
         const { data, error } = await pageQuery;
@@ -187,7 +190,7 @@ async function loadLeadCreatedAts(
       logger.warn("Dashboard lead trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      return [];
+      return null;
     }
     throw error;
   }
@@ -197,7 +200,7 @@ async function loadApplicationEventAts(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<string[]> {
+): Promise<string[] | null> {
   try {
     const supabase = await createAuthenticatedServerClient();
     const { count, error: countError } = await supabase
@@ -208,7 +211,7 @@ async function loadApplicationEventAts(
       .lte("submitted_at", toIso);
     if (countError) {
       logger.warn("Dashboard application trend count failed", { code: countError.code });
-      return [];
+      return null;
     }
     const rows = await collectBoundedPages(
       async (from, to) => {
@@ -236,12 +239,12 @@ async function loadApplicationEventAts(
       logger.warn("Dashboard application trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      return [];
+      return null;
     }
     logger.warn("Dashboard application trend unexpected error", {
       code: error instanceof Error ? error.name : "UNKNOWN",
     });
-    return [];
+    return null;
   }
 }
 
@@ -249,7 +252,7 @@ async function loadConfirmationAts(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const supabase = await createAuthenticatedServerClient();
   const { count, error: countError } = await supabase
     .from("admission_confirmations")
@@ -260,7 +263,7 @@ async function loadConfirmationAts(
     .lte("confirmed_at", toIso);
   if (countError) {
     logger.warn("Dashboard confirmation trend count failed", { code: countError.code });
-    return [];
+    return null;
   }
   try {
     const rows = await collectBoundedPages(
@@ -286,7 +289,7 @@ async function loadConfirmationAts(
       logger.warn("Dashboard confirmation trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      return [];
+      return null;
     }
     throw error;
   }
@@ -640,21 +643,25 @@ async function loadCommunicationHealth(
         .from("admission_communication_jobs")
         .select("id", { count: "exact", head: true })
         .eq("institution_id", institutionId)
+        .eq("module_code", "ADMISSIONS")
         .eq("channel", "EMAIL")
         .eq("status", "PENDING"),
       supabase
         .from("admission_communication_jobs")
         .select("id", { count: "exact", head: true })
         .eq("institution_id", institutionId)
+        .eq("module_code", "ADMISSIONS")
         .eq("channel", "EMAIL")
         .eq("status", "FAILED")
         .gte("created_at", since),
     ]);
-  if (pendingError || failedError) return null;
+  if (pendingError || failedError || typeof pending !== "number" || typeof failed !== "number") {
+    return null;
+  }
   return {
     available: true,
-    emailJobsPending: pending ?? 0,
-    emailJobsFailedRecent: failed ?? 0,
+    emailJobsPending: pending,
+    emailJobsFailedRecent: failed,
     href: "/admissions/automation/operations",
   };
 }
@@ -736,7 +743,7 @@ export async function loadDashboardPrimaryIntelligence(
 
   // Period counts only on the primary path — leadRisk duplicates Wave queue counts and
   // stays on secondary. All three period counts run in parallel (lead count prefers RPC).
-  const [newLeadsRaw, submittedRaw, confirmedRaw, communicationHealth] = await Promise.all([
+  const [newLeads, submittedApplications, confirmedAdmissions, communicationHealth] = await Promise.all([
     countLeadsInRange(
       input.institutionId,
       fromIso,
@@ -751,11 +758,6 @@ export async function loadDashboardPrimaryIntelligence(
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
   ]);
-
-  // Head-count failures become 0 so the overview still paints; logs already fired.
-  const newLeads = newLeadsRaw ?? 0;
-  const submittedApplications = submittedRaw ?? 0;
-  const confirmedAdmissions = confirmedRaw ?? 0;
 
   return {
     status: "ok",
@@ -819,6 +821,7 @@ export async function loadDashboardSecondaryIntelligence(
             range.toIso,
             input.counsellorLeadOwnerId,
             input.actorUserId,
+            input.canViewUnassignedLeads,
           ),
           loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
           loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
@@ -862,9 +865,10 @@ export async function loadDashboardSecondaryIntelligence(
     confirmedAdmissions: prevConfs,
   };
 
-  if (!periodBundle || !fromCivil || !toCivil) {
+  if (!periodBundle || !fromCivil || !toCivil ||
+      periodBundle.leadAts === null || periodBundle.appAts === null || periodBundle.confAts === null) {
     return {
-      growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: true },
+      growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: periodBundle === null },
       stageAging,
       leadRisk,
       communicationHealth,
