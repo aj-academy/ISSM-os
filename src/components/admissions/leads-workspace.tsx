@@ -441,6 +441,7 @@ function AdmissionsLeadsWorkspaceView({
 
   const router = useRouter();
   const { confirm } = useIssmConfirm();
+  const { report } = useGuardedMutation();
   const toast = useAcademicToast();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -1264,37 +1265,9 @@ function AdmissionsLeadsWorkspaceView({
     }
   }, [appliedFilters, clearLeadSelection, livePage, livePageSize, queueSync]);
 
-  async function handleBulkDelete() {
-    const ids = Array.from(selectedLeadIds);
-    if (ids.length === 0) return;
-    const confirmed = await confirm({
-      action: "BULK_DELETE",
-      title: `Archive ${ids.length} selected lead${ids.length === 1 ? "" : "s"}?`,
-      message: "These leads will be archived and hidden from the active desk.",
-      consequence:
-        "They leave active Admissions views. A Super Admin can restore them later.",
-      confirmLabel: "Archive",
-    });
-    if (!confirmed) return;
-    setBulkDeleteError(null);
-    startBulkDelete(async () => {
-      const formData = new FormData();
-      formData.set("institutionId", institutionId);
-      formData.set("leadIds", ids.join(","));
-      formData.set("reason", "NO_LONGER_REQUIRED");
-      const result = await bulkDeleteLeadsAction(formData);
-      if (!result.ok) {
-        setBulkDeleteError(result.message);
-        toast.error(result.message);
-        return;
-      }
-      await refreshDeskAfterArchive();
-      toast.success(
-        ids.length === 1
-          ? "1 lead archived."
-          : `${ids.length} leads archived.`,
-      );
-    });
+  function handleBulkDeleteOpen() {
+    if (selectedLeadIds.size === 0) return;
+    setBulkDeleteOpen(true);
   }
 
   async function applyMobileSelectCount() {
@@ -2457,9 +2430,10 @@ function AdmissionsLeadsWorkspaceView({
         leadLabel={`${selectedLeadIds.size} selected lead${selectedLeadIds.size === 1 ? "" : "s"}`}
         onSuccess={(message) => {
           setSelectedLeadIds(new Set());
+          setSelectedLeadMeta(new Map());
           setBulkDeleteOpen(false);
           report({ ok: true, message });
-          router.refresh();
+          void refreshDeskAfterArchive();
         }}
       />
     </div>

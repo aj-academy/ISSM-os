@@ -63,18 +63,24 @@ describe("admissions lead import UI contracts", () => {
     expect(detail).toContain("confirmLeadImportAction");
     expect(detail).toContain("discardLeadImportOptionalFieldsAction");
     expect(detail).toContain("continueLeadImportAction");
-    expect(detail).toContain("exportLeadImportRejectedCsvAction");
-    expect(detail).toContain("exportLeadImportDuplicateCsvAction");
     expect(detail).toContain("Download Invalid Rows");
     expect(detail).toContain("Download Duplicate Rows");
+    expect(detail).toContain("/export?kind=invalid");
+    expect(detail).toContain("/export?kind=duplicates");
     expect(detail).toContain("NEEDS_REVIEW");
     expect(detail).toContain("Resolve Issues to Continue");
     expect(detail).toContain("Import without optional fields");
-    expect(detail).toContain("Record ${duplicateRows.length} Duplicates");
-    expect(detail).toContain("duplicateRows.length > 0");
+    expect(detail).toContain("Record ${duplicates} Duplicates");
+    expect(detail).toContain("duplicates > 0");
     expect(detail).toContain("Counsellor");
     expect(detail).toContain("canManageLeadOps");
     expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
+  });
+
+  it("loads batch detail through the paged import RPC", () => {
+    const service = read("src/server/services/admissions/lead-import.ts");
+    expect(service).toContain("get_admission_lead_import_page");
+    expect(service).toContain("delete_admission_lead_import_batches");
   });
 
   it("drains preview duplicates before finalize and continues under a multi-chunk budget", () => {

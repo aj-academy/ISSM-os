@@ -114,13 +114,11 @@ describe("admissions bulk lead import service", () => {
     expect(service).not.toContain("arrayBuffer()");
   });
 
-  it("imports only VALID rows on confirm via common intake engine, continues past per-row failures, and never hard-deletes leads", () => {
+  it("imports VALID rows via set-based chunk RPC and never hard-deletes leads", () => {
     const chunks = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
     expect(service).toContain("processLeadImportChunk");
-    expect(chunks).toContain('.eq("status", "VALID")');
-    expect(chunks).toContain('status: "SKIPPED"');
-    expect(chunks).toContain("processAdmissionLeadIntake");
-    expect(chunks).toContain('provider: "MANUAL_IMPORT"');
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(chunks).toContain("processPreviewDuplicateRows");
     // Preview may clean orphan import_rows after a failed insert — never admission_leads.
     expect(service).not.toMatch(/admission_leads[\s\S]{0,120}\.delete\(/);
     expect(chunks).not.toMatch(/\.delete\(/);

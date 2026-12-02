@@ -121,6 +121,13 @@ export function AdmissionsLeadImportsWorkspace({
   );
   const router = useRouter();
   const toast = useAcademicToast();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState<string[]>([]);
+  const eligibleIds = canDeleteHistory
+    ? batches.filter((batch) => batch.status !== "IMPORTING").map((batch) => batch.id)
+    : [];
+  const selectedIds = eligibleIds.filter((id) => selected.includes(id));
+  const allSelected = eligibleIds.length > 0 && selectedIds.length === eligibleIds.length;
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);

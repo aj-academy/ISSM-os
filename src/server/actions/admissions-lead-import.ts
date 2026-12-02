@@ -125,6 +125,9 @@ function importProgressMessage(batch: AdmissionLeadImportBatch) {
   if (batch.status === "FAILED") {
     return "Import failed for every row. Review the row-level results.";
   }
+  if (batch.status === "COMPLETED") {
+    return `Import complete: ${batch.accepted_rows} lead(s) created.`;
+  }
   return `Imported ${batch.accepted_rows} of ${batch.valid_rows} valid lead(s).`;
 }
 

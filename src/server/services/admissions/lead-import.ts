@@ -1,7 +1,7 @@
 import "server-only";
 
 import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
-import { toCsv } from "@/lib/imports/csv";
+import { escapeCsvCell, toCsv } from "@/lib/imports/csv";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
@@ -784,8 +784,18 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
   if (batch.status !== "PREVIEWED") {
     throw new AppError("CONFLICT", "This import batch has already been processed.");
   }
-  if (!batch.valid_rows || batch.needs_review_rows > 0) {
-    throw new AppError("CONFLICT", "This batch has no ready rows or has unresolved optional fields.");
+  const needsReview = Number(batch.needs_review_rows ?? 0);
+  const readyRows = Number(batch.valid_rows ?? 0);
+  const duplicateRows = Number(batch.duplicate_rows ?? 0);
+  if (needsReview > 0) {
+    throw new AppError(
+      "CONFLICT",
+      "Resolve optional fields first, or import without optional fields.",
+    );
+  }
+  // Duplicate-only batches still confirm so preview-DUPLICATE attribution can run.
+  if (readyRows <= 0 && duplicateRows <= 0) {
+    throw new AppError("CONFLICT", "This batch has no ready or duplicate rows to process.");
   }
 
   const nowIso = new Date().toISOString();
@@ -858,8 +868,9 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
   const supabase = await createAuthenticatedServerClient();
   const current = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
   if (!current) throw new AppError("NOT_FOUND", "Import batch was not found.");
+  // Idempotent: clicking Continue after completion must not show a red conflict toast.
   if (current.status !== "IMPORTING") {
-    throw new AppError("CONFLICT", "Only an import in progress can be continued.");
+    return current;
   }
   const { processLeadImportChunk } = await import("@/server/services/admissions/lead-import-chunks");
   // Drain several chunks per Continue so bulk files finish without endless refreshes.
@@ -869,7 +880,7 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
     let progressed = false;
     while (Date.now() < deadline) {
       const result = await processLeadImportChunk({ batchId: data.batchId, institutionId });
-      // Null = another caller holds the lease (auto-advance / worker).
+      // Null = another caller holds the lease (auto-advance / worker). Soft-success.
       if (!result) {
         if (!progressed) {
           return reloadImportBatch(supabase, data.batchId, institutionId);
@@ -884,9 +895,13 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
       batchId: data.batchId,
       message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
     });
-    const current = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
-    if (current?.status === "IMPORTING" || current?.status === "COMPLETED" || current?.status === "PARTIAL") {
-      return current;
+    const recovered = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
+    if (
+      recovered?.status === "IMPORTING" ||
+      recovered?.status === "COMPLETED" ||
+      recovered?.status === "PARTIAL"
+    ) {
+      return recovered;
     }
     throw error instanceof AppError ? error : new AppError("INTERNAL_ERROR");
   }
@@ -916,73 +931,58 @@ export async function getLeadImportBatch(
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const input = parseOrThrow(admissionLeadImportConfirmSchema, { batchId });
-  const requestedPage = typeof options.page === "string" && /^\d+$/.test(options.page)
-    ? Math.min(Number(options.page), 2_147_483_647)
-    : 1;
-  const pageSize = ADMISSION_LEAD_IMPORT_PAGE_SIZES.find((size) => String(size) === options.pageSize) ?? 50;
+  const requestedPage =
+    typeof options.page === "string" && /^\d+$/.test(options.page)
+      ? Math.min(Number(options.page), 2_147_483_647)
+      : 1;
+  const pageSize =
+    ADMISSION_LEAD_IMPORT_PAGE_SIZES.find((size) => String(size) === options.pageSize) ?? 50;
   const supabase = await createAuthenticatedServerClient();
-  const { data: batch, error: batchError } = await supabase
-    .from("admission_lead_import_batches")
-    .select("*")
-    .eq("id", batchId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
-  if (batchError) throw new AppError("INTERNAL_ERROR");
-  if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
-
-  // PostgREST silently caps ~1000 rows — page through so bulk imports stay complete.
-  const expectedTotal = Number((batch as AdmissionLeadImportBatch).total_rows ?? 0);
-  const pageSize = 500;
-  const maxPages =
-    expectedTotal > 0
-      ? Math.max(12, Math.ceil(expectedTotal / pageSize) + 2)
-      : 12;
-  let rows: AdmissionLeadImportRow[] = [];
-  try {
-    rows = await collectBoundedPages<AdmissionLeadImportRow>(
-      async (from, to) => {
-        const { data, error } = await supabase
-          .from("admission_lead_import_rows")
-          .select("*")
-          .eq("batch_id", batchId)
-          .eq("institution_id", ctx.session.user.institution_id)
-          .order("row_number", { ascending: true })
-          .range(from, to);
-        return {
-          rows: (data ?? []) as AdmissionLeadImportRow[],
-          error: error
-            ? {
-                code: error.code,
-                message: error.message,
-                details: error.details,
-                hint: error.hint,
-              }
-            : null,
-        };
-      },
-      {
-        pageSize,
-        maxPages,
-        expectedTotal: expectedTotal > 0 ? expectedTotal : null,
-      },
-    );
-  } catch (error) {
-    if (error instanceof BoundedPageFetchError) {
-      logger.error("Lead import batch rows page fetch failed", {
-        batchId,
-        message: error.message,
-        code: error.causeError?.code ?? "UNKNOWN",
-        expectedTotal,
-      });
-      throw new AppError("INTERNAL_ERROR", "Import rows could not be loaded completely. Please retry.");
-    }
-    throw error;
+  const { data, error } = await supabase.rpc("get_admission_lead_import_page", {
+    p_batch_id: input.batchId,
+    p_institution_id: ctx.session.user.institution_id,
+    p_page: Math.max(1, requestedPage),
+    p_page_size: pageSize,
+  });
+  if (error) {
+    logger.error("Lead import page RPC failed", {
+      batchId: input.batchId,
+      code: error.code,
+      message: error.message,
+    });
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
+  if (!data) throw new AppError("NOT_FOUND", "Import batch was not found.");
+  return data as AdmissionLeadImportPage;
+}
 
-  return {
-    batch: batch as AdmissionLeadImportBatch,
-    rows,
-  };
+export async function deleteLeadImportBatches(input: unknown): Promise<number> {
+  requireConfigured();
+  await requireAdmissionsImportHistoryAdmin();
+  const { batchIds, reason, confirmed } = parseOrThrow(admissionLeadImportDeleteSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("delete_admission_lead_import_batches", {
+    p_batch_ids: [...new Set(batchIds)],
+    p_reason: reason,
+    p_confirmed: confirmed,
+  });
+  if (error?.code === "42501") throw new AppError("FORBIDDEN");
+  if (error?.code === "P0002") {
+    throw new AppError("NOT_FOUND", "An import batch was not found. Refresh the import history.");
+  }
+  if (error?.code === "55000") {
+    throw new AppError("CONFLICT", "Imports in progress cannot be deleted.");
+  }
+  if (error?.code === "22023") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select batches, confirm deletion, and provide a reason.",
+    );
+  }
+  if (error || typeof data !== "number") {
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+  }
+  return data;
 }
 
 export async function exportLeadImportRejectedCsv(batchId: string) {

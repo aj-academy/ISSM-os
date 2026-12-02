@@ -150,13 +150,13 @@ describe("chunked lead import on the set-based RPC", () => {
     const { processLeadImportChunk, processImportingBatches } = await load();
 
     const first = await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A });
-    expect(first).toMatchObject({ status: "IMPORTING", processedInChunk: 150, remaining: 100 });
-    expect(batch()).toMatchObject({ status: "IMPORTING", processed_rows: 150, accepted_rows: 150, lease_token: null });
+    expect(first).toMatchObject({ status: "IMPORTING", processedInChunk: 2000, remaining: 500 });
+    expect(batch()).toMatchObject({ status: "IMPORTING", processed_rows: 2000, accepted_rows: 2000, lease_token: null });
 
-    // Worker drains remaining chunks under the time budget (remaining 100 → done).
+    // Worker drains remaining chunks under the time budget (remaining 500 → done).
     const drained = await processImportingBatches();
     expect(drained).toBeGreaterThanOrEqual(1);
-    expect(batch()).toMatchObject({ status: "COMPLETED", accepted_rows: 250, processed_rows: 250, failed_rows: 0 });
+    expect(batch()).toMatchObject({ status: "COMPLETED", accepted_rows: 2500, processed_rows: 2500, failed_rows: 0 });
     expect(rows().every((r) => r.status === "ACCEPTED")).toBe(true);
     expect(events()).toHaveLength(2500);
     expect(h.rpcCalls).toBeGreaterThanOrEqual(2);
