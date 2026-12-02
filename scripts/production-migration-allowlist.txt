@@ -85,4 +85,6 @@
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql
 # P0 Admissions import history and paginated batch results.
 20261201150000_admissions_lead_import_history.sql
+# Verified Admissions staff invitation.
+20261202140948_verified_admissions_staff_invite.sql
 

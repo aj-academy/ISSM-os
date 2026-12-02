@@ -210,7 +210,11 @@ export async function getAdmissionsStaffStatusCounts(): Promise<AdmissionsStaffS
   };
 }
 
-export async function assignAdmissionsStaffRole(input: unknown, requestedInstitutionId?: string) {
+export async function assignAdmissionsStaffRole(
+  input: unknown,
+  requestedInstitutionId?: string,
+  verification?: { campusId: string; email: string },
+) {
   const ctx = await requireManager();
   resolveInstitutionId(ctx.session.user.institution_id, requestedInstitutionId);
   const parsed = admissionsRoleAssignSchema.safeParse(input);
@@ -220,10 +224,26 @@ export async function assignAdmissionsStaffRole(input: unknown, requestedInstitu
     });
   }
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("assign_admissions_staff_membership", {
+  const args = {
     p_user_id: parsed.data.userId,
     p_role_code: parsed.data.roleCode,
-  });
+  };
+  const { data, error } = verification
+    ? await supabase.rpc("assign_verified_admissions_staff_membership", {
+        ...args,
+        p_campus_id: verification.campusId,
+        p_verified_email: verification.email,
+      })
+    : await supabase.rpc("assign_admissions_staff_membership", args);
+  if (error?.message === "ADMISSIONS_IDENTITY_VERIFICATION_FORBIDDEN") {
+    throw new AppError("FORBIDDEN", "Identity verification requires a verified Global Super Admin.");
+  }
+  if (error?.message === "ADMISSIONS_IDENTITY_VERIFICATION_INELIGIBLE") {
+    throw new AppError("FORBIDDEN", "This account cannot be verified as institutional staff.");
+  }
+  if (error?.message === "ADMISSIONS_VERIFIED_INVITE_CAMPUS_CONFLICT") {
+    throw new AppError("FORBIDDEN", "You cannot assign a user to another campus.");
+  }
   if (error) mapMembershipError(error);
   return data;
 }

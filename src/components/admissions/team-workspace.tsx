@@ -126,6 +126,7 @@ export function AdmissionsTeamWorkspace({
   reassignmentTargets,
   statusCounts,
   configured,
+  canVerifyIdentity,
   loadError,
 }: {
   rows: AdmissionsStaffMembershipListItem[];
@@ -138,6 +139,7 @@ export function AdmissionsTeamWorkspace({
   reassignmentTargets: AdmissionLeadEligibleCounsellor[];
   statusCounts: AdmissionsStaffStatusCounts | null;
   configured: boolean;
+  canVerifyIdentity: boolean;
   loadError?: string;
 }) {
   const router = useRouter();
@@ -614,6 +616,7 @@ export function AdmissionsTeamWorkspace({
       <AddStaffInviteModal
         open={addOpen}
         sessionKey={inviteSessionKey}
+        canVerifyIdentity={canVerifyIdentity}
         onClose={closeAddStaff}
         onSuccess={() => {
           closeAddStaff();
@@ -711,28 +714,38 @@ function StatusBadge({ status }: { status: AdmissionsMembershipStatus }) {
 function AddStaffInviteModal({
   open,
   sessionKey,
+  canVerifyIdentity,
   onClose,
   onSuccess,
 }: {
   open: boolean;
   sessionKey: number;
+  canVerifyIdentity: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   if (!open) return null;
   return (
-    <AddStaffInviteSession key={sessionKey} onClose={onClose} onSuccess={onSuccess} />
+    <AddStaffInviteSession
+      key={sessionKey}
+      canVerifyIdentity={canVerifyIdentity}
+      onClose={onClose}
+      onSuccess={onSuccess}
+    />
   );
 }
 
 function AddStaffInviteSession({
+  canVerifyIdentity,
   onClose,
   onSuccess,
 }: {
+  canVerifyIdentity: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   const [email, setEmail] = useState("");
+  const [verifiedIdentity, setVerifiedIdentity] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const [clientError, setClientError] = useState<string | null>(null);
   const [inviteResult, inviteAction, invitePending] = useActionState(
@@ -845,6 +858,7 @@ function AddStaffInviteSession({
             disabled={invitePending}
             onChange={(event) => {
               setEmail(event.target.value);
+              setVerifiedIdentity(false);
               setClientError(null);
             }}
           />
@@ -876,6 +890,19 @@ function AddStaffInviteSession({
             ))}
           </select>
         </AdmissionsField>
+        {canVerifyIdentity ? (
+          <label className="flex items-start gap-2 text-xs text-[var(--issm-muted)]">
+            <input
+              type="checkbox"
+              name="verifiedIdentity"
+              value="yes"
+              checked={verifiedIdentity}
+              disabled={invitePending}
+              onChange={(event) => setVerifiedIdentity(event.target.checked)}
+            />
+            I verified that this email belongs to a current institutional staff member.
+          </label>
+        ) : null}
         <p className="m-0 text-[12px] leading-snug text-[var(--issm-muted)]">
           Staff members can access features based on their assigned role and permissions.
         </p>

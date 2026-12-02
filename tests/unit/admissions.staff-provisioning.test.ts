@@ -93,6 +93,21 @@ describe("admissions staff provisioning", () => {
     expect(memberships).toContain("assign_admissions_staff_membership");
   });
 
+  it("accepts only explicit identity attestation and keeps the ordinary invite valid", () => {
+    const payload = {
+      fullName: "Admissions Counsellor",
+      email: "staff@college.example",
+      roleCode: "COUNSELLOR",
+    };
+    expect(admissionsStaffInviteSchema.parse(payload).verifiedIdentity).toBeUndefined();
+    expect(admissionsStaffInviteSchema.parse({ ...payload, verifiedIdentity: "yes" }).verifiedIdentity)
+      .toBe("yes");
+    expect(admissionsStaffInviteSchema.safeParse({ ...payload, verifiedIdentity: "no" }).success)
+      .toBe(false);
+    expect(admissionsStaffInviteSchema.safeParse({ ...payload, verifiedIdentity: true }).success)
+      .toBe(false);
+  });
+
   it("exposes Add Staff invite UI without password fields or global delete wording", () => {
     expect(workspace).toContain("+ Add Staff");
     expect(workspace).toContain("Send Invitation");
