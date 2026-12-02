@@ -1,6 +1,7 @@
 import "server-only";
 
 import { logger } from "@/lib/logger/logger";
+import { LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY } from "@/lib/admissions/communications/default-automation-rules";
 import {
   automationConditionsMatch,
   isValidCommunicationEmail,
@@ -37,6 +38,10 @@ function ruleMatchesEvent(rule: AdmissionAutomationRule, event: AdmissionDomainE
     if (typeof reminderRuleId === "string" && reminderRuleId !== rule.id) return false;
   }
   return automationConditionsMatch(rule.conditions ?? {}, event);
+}
+
+function isStudentEmail(rule: AdmissionAutomationRule): boolean {
+  return rule.channel === "EMAIL" && ["LEAD", "APPLICANT"].includes(rule.recipient_type);
 }
 
 async function resolveRecipient(input: {
@@ -174,9 +179,38 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
     throw new Error(`AUTOMATION_RULES_LOAD_FAILED:${error.code ?? "UNKNOWN"}`);
   }
 
-  const matched = ((rules ?? []) as AdmissionAutomationRule[]).filter((rule) =>
+  let matched = ((rules ?? []) as AdmissionAutomationRule[]).filter((rule) =>
     ruleMatchesEvent(rule, event),
   );
+  const conversionAcknowledgement =
+    event.event_type === "APPLICATION_CREATED" && event.payload?.converted_from_lead === true;
+
+  if (event.event_type === "LEAD_CREATED") {
+    matched = matched.filter((rule) => !isStudentEmail(rule));
+  } else if (event.event_type === "APPLICATION_CREATED") {
+    matched = matched.filter((rule) => {
+      const isConversionRule =
+        rule.conditions?.default_rule_key === LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY;
+      return conversionAcknowledgement && isStudentEmail(rule)
+        ? isConversionRule && rule.recipient_type === "APPLICANT"
+        : !isConversionRule;
+    });
+  } else if (
+    (event.event_type === "APPLICATION_STARTED" || event.event_type === "APPLICATION_SUBMITTED") &&
+    event.aggregate_type === "ADMISSION_APPLICATION" &&
+    matched.some(isStudentEmail)
+  ) {
+    const { data: created, error: creationError } = await service
+      .from("admission_domain_events")
+      .select("payload")
+      .eq("institution_id", event.institution_id)
+      .eq("event_key", `APPLICATION_CREATED:${event.aggregate_id}`)
+      .maybeSingle();
+    if (creationError) throw new Error("APPLICATION_CREATION_EVENT_LOAD_FAILED");
+    if (created?.payload?.converted_from_lead === true) {
+      matched = matched.filter((rule) => !isStudentEmail(rule));
+    }
+  }
 
   let jobsCreated = 0;
   let jobsDuplicate = 0;
@@ -200,6 +234,10 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       conditions: rule.conditions ?? {},
     });
     if (!recipient) {
+      jobsSkipped += 1;
+      continue;
+    }
+    if (conversionAcknowledgement && isStudentEmail(rule) && !recipient.applicationId) {
       jobsSkipped += 1;
       continue;
     }
@@ -250,6 +288,9 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       applicationId: recipient.applicationId,
       delaySeconds,
       triggerSource: event.event_type === "REMINDER_DUE" ? "REMINDER" : "AUTOMATION",
+      ...(conversionAcknowledgement && isStudentEmail(rule) && recipient.applicationId
+        ? { idempotencyKey: `application-conversion-acknowledgement:${recipient.applicationId}` }
+        : {}),
     });
     if (result === "created") jobsCreated += 1;
     else jobsDuplicate += 1;

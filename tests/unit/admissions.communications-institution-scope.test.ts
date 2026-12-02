@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY } from "@/lib/admissions/communications/default-automation-rules";
+import { ADMISSION_DEFAULT_TEMPLATES } from "@/lib/admissions/communications/default-templates";
 import { createMemorySupabase, type MemoryDb } from "../helpers/memory-supabase";
 
 vi.mock("server-only", () => ({}));
@@ -257,7 +259,7 @@ function event(overrides: Record<string, unknown>) {
   return {
     id: "evt-a-1",
     institution_id: INST_A,
-    event_type: "LEAD_CREATED",
+    event_type: "LEAD_QUALIFIED",
     aggregate_type: "ADMISSION_LEAD",
     aggregate_id: LEAD_A,
     payload: { lead_id: LEAD_A },
@@ -269,7 +271,7 @@ function rule(overrides: Record<string, unknown>) {
   return {
     id: `rule-${Math.random().toString(16).slice(2)}`,
     institution_id: INST_A,
-    event_type: "LEAD_CREATED",
+    event_type: "LEAD_QUALIFIED",
     channel: "EMAIL",
     recipient_type: "LEAD",
     template_id: TPL_A,
@@ -281,6 +283,49 @@ function rule(overrides: Record<string, unknown>) {
 }
 
 describe("P0 — automation engine resolves recipients only inside the event institution", () => {
+  it("delivers one conversion acknowledgement with application data through the worker", async () => {
+    const template = ADMISSION_DEFAULT_TEMPLATES.find((item) => item.code === "APPLICATION_RECEIVED")!;
+    const tables = h.client.db.tables;
+    Object.assign(tables.admission_communication_templates![0]!, {
+      subject: template.subject,
+      body_text: template.bodyText,
+    });
+    tables.admission_applications![0]!.admission_program_offering_id = "offering-a";
+    tables.admission_program_offerings!.push({
+      id: "offering-a", institution_id: INST_A, programme_id: "programme-a", admission_intake_id: "intake-a",
+    });
+    tables.admission_intakes!.push({
+      id: "intake-a", institution_id: INST_A, name: "A Intake", admission_cycle_id: "cycle-a",
+    });
+    tables.admission_cycles!.push({ id: "cycle-a", institution_id: INST_A, name: "A Cycle" });
+    tables.programmes = [{ id: "programme-a", institution_id: INST_A, name: "Management" }];
+    tables.admission_automation_rules!.push(rule({
+      event_type: "APPLICATION_CREATED",
+      recipient_type: "APPLICANT",
+      conditions: { default_rule_key: LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY, converted_from_lead: true },
+    }));
+    const conversion = event({
+      event_type: "APPLICATION_CREATED",
+      aggregate_type: "ADMISSION_APPLICATION",
+      aggregate_id: APP_A,
+      payload: { lead_id: LEAD_A, application_id: APP_A, converted_from_lead: true },
+    });
+    const { processDomainEvent } = await import("@/server/services/admissions/communications/automation-engine");
+    expect((await processDomainEvent(conversion)).jobsCreated).toBe(1);
+    expect((await processDomainEvent(conversion)).jobsDuplicate).toBe(1);
+    const summary = await runWorkerWith(job(tables.admission_communication_jobs![0]!));
+    expect(summary.sent).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: "asha@a.test",
+      vars: expect.objectContaining({
+        applicant_name: "Asha Rao",
+        application_number: "APP-A-1",
+        programme_name: "Management",
+        cycle_name: "A Cycle",
+      }),
+    }));
+  });
+
   it("A event + A lead: creates one job keyed to the A lead", async () => {
     h.client.db.tables.admission_automation_rules!.push(rule({}));
     const { processDomainEvent } = await import("@/server/services/admissions/communications/automation-engine");

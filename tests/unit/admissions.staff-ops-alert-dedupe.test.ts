@@ -300,14 +300,10 @@ describe("terminal communication failure alert deduplication & flood protection"
     expect(h.sentEmails).toHaveLength(0);
   });
 
-  it("7. Normal enquiry acknowledgement still works", () => {
-    const rule = ADMISSION_DEFAULT_AUTOMATION_RULES.find(
+  it("7. Enquiry acknowledgement is no longer installed automatically", () => {
+    expect(ADMISSION_DEFAULT_AUTOMATION_RULES.some(
       (r) => r.key === "LEAD_CREATED:EMAIL:LEAD",
-    );
-    expect(rule).toBeDefined();
-    expect(rule!.templateCode).toBe("ENQUIRY_ACKNOWLEDGEMENT");
-    expect(rule!.recipientType).toBe("LEAD");
-    expect(rule!.eventType).toBe("LEAD_CREATED");
+    )).toBe(false);
   });
 
   it("8. Normal counsellor assignment notification still works", () => {

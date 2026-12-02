@@ -108,13 +108,11 @@ describe("module composer authorization helpers", () => {
 });
 
 describe("automation integrity", () => {
-  it("keeps a single LEAD_CREATED enquiry-ack rule and stable job idempotency", () => {
+  it("omits automatic enquiry acknowledgement and keeps stable job idempotency", () => {
     const leadCreated = ADMISSION_DEFAULT_AUTOMATION_RULES.filter(
       (rule) => rule.eventType === "LEAD_CREATED",
     );
-    expect(leadCreated).toHaveLength(1);
-    expect(leadCreated[0]?.recipientType).toBe("LEAD");
-    expect(leadCreated[0]?.templateCode).toBe("ENQUIRY_ACKNOWLEDGEMENT");
+    expect(leadCreated).toHaveLength(0);
     const key = communicationJobIdempotencyKey({
       domainEventId: "evt-1",
       ruleId: "rule-1",

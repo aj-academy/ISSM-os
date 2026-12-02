@@ -89,7 +89,7 @@ export async function ensureDefaultAdmissionsAutomationRules(
       eventType: rule.eventType,
       channel: "EMAIL",
       recipientType: rule.recipientType,
-      conditions: { default_rule_key: rule.key },
+      conditions: { ...rule.conditions, default_rule_key: rule.key },
     });
     if (!normalized.ok) {
       skipped.push(rule.key);

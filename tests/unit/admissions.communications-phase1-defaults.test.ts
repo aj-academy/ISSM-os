@@ -92,7 +92,7 @@ describe("phase-1 default communications catalog", () => {
     const keys = ADMISSION_DEFAULT_AUTOMATION_RULES.map((r) => r.key);
     expect(keys).toEqual(
       expect.arrayContaining([
-        "LEAD_CREATED:EMAIL:LEAD",
+        "APPLICATION_CREATED:EMAIL:APPLICANT:LEAD_CONVERSION",
         "LEAD_ASSIGNED:EMAIL:ASSIGNED_COUNSELLOR",
         "APPLICATION_SUBMITTED:EMAIL:APPLICANT",
         "APPLICATION_DOCUMENTS_REQUIRED:EMAIL:APPLICANT",
@@ -106,10 +106,9 @@ describe("phase-1 default communications catalog", () => {
       ]),
     );
     expect(keys.join(" ")).not.toMatch(/SELECTION_|ASSESSMENT_PASSED|ASSESSMENT_FAILED/);
-    // Canonical submit trigger — not APPLICATION_CREATED (avoids duplicate welcome).
-    expect(ADMISSION_DEFAULT_AUTOMATION_RULES.some((r) => r.eventType === "APPLICATION_CREATED")).toBe(
-      false,
-    );
+    expect(ADMISSION_DEFAULT_AUTOMATION_RULES.filter((r) => r.eventType === "APPLICATION_CREATED"))
+      .toEqual([expect.objectContaining({ conditions: { converted_from_lead: true } })]);
+    expect(keys).not.toContain("LEAD_CREATED:EMAIL:LEAD");
     expect(missingDefaultAutomationRules(new Set(keys))).toEqual([]);
   });
 
