@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { isSyntheticIdentityEmail, normalizeIdentityEmail } from "@/lib/identity/data-class";
 import { logger } from "@/lib/logger/logger";
 import {
   admissionsStaffHistorySchema,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAdmissionsSuperAdmin } from "@/server/authz/admissions";
+import type { SessionUser } from "@/server/authz/require-user";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { isUserDataClassVisibleToActor, loadActorScopeContext } from "@/server/identity/service-scope";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -30,7 +32,7 @@ import {
   ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionsStaffHistoryItem,
 } from "@/types/admissions";
-import type { RoleCode } from "@/types/roles";
+import { isGlobalSuperAdminRole, type RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -76,6 +78,13 @@ function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, r
   return `Invite sent. ${roleLabel} membership is active once the user sets their password from the invite email.`;
 }
 
+export async function canVerifyAdmissionsStaffIdentity(session: SessionUser) {
+  if (!isGlobalSuperAdminRole(session.roles)) return false;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("current_app_user_data_class");
+  return !error && data === "REAL";
+}
+
 /**
  * Invite or link an Admissions staff identity, then assign membership.
  * Does not assign FACULTY/STUDENT or ACADEMICS. Does not set passwords.
@@ -103,7 +112,15 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     });
   }
 
-  const { fullName, email, phone, roleCode, existingUserId } = parsed.data;
+  const { fullName, email, phone, roleCode, existingUserId, verifiedIdentity } = parsed.data;
+  if (verifiedIdentity) {
+    if (!(await canVerifyAdmissionsStaffIdentity(ctx.session))) {
+      throw new AppError("FORBIDDEN", "Identity verification requires a verified Global Super Admin.");
+    }
+    if (isSyntheticIdentityEmail(email)) {
+      throw new AppError("VALIDATION_ERROR", "Use the verified staff member's institutional email.");
+    }
+  }
 
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -125,23 +142,24 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     inviteRedirectModule: "ADMISSIONS",
   });
 
-  await syncAppUserStatus({
-    userId: identity.id,
-    institutionId,
-    status: "ACTIVE",
-    fullName,
-    phone: phone ?? null,
-  });
-
   // Cross-institution guard: public.users must belong to actor institution.
   const service = createServiceRoleClient();
   const { data: appUser, error: appUserError } = await service
     .from("users")
-    .select("id, institution_id, status, email")
+    .select("id, institution_id, email")
     .eq("id", identity.id)
     .maybeSingle();
   if (appUserError || !appUser) {
     throw new AppError("INTERNAL_ERROR", "The application user record was not created.");
+  }
+  if (appUser.institution_id !== institutionId) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This email belongs to a user in another institution and cannot be invited here.",
+    );
+  }
+  if (verifiedIdentity && normalizeIdentityEmail(appUser.email) !== email) {
+    throw new AppError("FORBIDDEN", "The verified email does not match this account.");
   }
   const actorScopeCtx = await loadActorScopeContext(ctx.session.user.id, service);
   if (!(await isUserDataClassVisibleToActor(actorScopeCtx, appUser.id, service, ctx.session.user.id))) {
@@ -150,25 +168,14 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
       "This email belongs to a protected account outside your data scope and cannot be modified here.",
     );
   }
-  if (appUser.institution_id !== institutionId) {
-    throw new AppError(
-      "FORBIDDEN",
-      "This email belongs to a user in another institution and cannot be invited here.",
-    );
-  }
-  if (appUser.status !== "ACTIVE") {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "This user account is not active. Reactivate the account before assigning Admissions access.",
-    );
-  }
 
-  const { data: existingMembership } = await service
+  const { data: existingMembership, error: membershipError } = await service
     .from("admissions_staff_memberships")
     .select("id, role_code, status")
     .eq("institution_id", institutionId)
     .eq("user_id", identity.id)
     .maybeSingle();
+  if (membershipError) throw new AppError("INTERNAL_ERROR");
 
   if (existingMembership) {
     throw new AppError(
@@ -177,8 +184,22 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     );
   }
 
-  await grantInheritedCampusAccess(identity.id, "ADMISSIONS");
-  await assignAdmissionsStaffRole({ userId: identity.id, roleCode }, institutionId);
+  await syncAppUserStatus({
+    userId: identity.id,
+    institutionId,
+    status: "ACTIVE",
+    fullName,
+    phone: phone ?? null,
+  });
+
+  if (!verifiedIdentity) {
+    await grantInheritedCampusAccess(identity.id, "ADMISSIONS");
+  }
+  await assignAdmissionsStaffRole(
+    { userId: identity.id, roleCode },
+    institutionId,
+    verifiedIdentity ? { campusId: actorCampusId, email } : undefined,
+  );
 
   await writeAuditLog({
     institutionId,

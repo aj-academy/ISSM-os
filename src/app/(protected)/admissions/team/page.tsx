@@ -9,6 +9,7 @@ import {
   listAdmissionsStaffMemberships,
 } from "@/server/services/admissions/memberships";
 import { listAdmissionsStaffReassignmentTargets } from "@/server/services/admissions/staff-removal";
+import { canVerifyAdmissionsStaffIdentity } from "@/server/services/admissions/staff-invite";
 import { searchAdmissionsEligibleUsers } from "@/server/services/admissions/users";
 import type {
   AdmissionLeadEligibleCounsellor,
@@ -24,7 +25,7 @@ export default async function AdmissionsTeamPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await guardAdmissionsSuperAdminRoute();
+  const ctx = await guardAdmissionsSuperAdminRoute();
   const params = await searchParams;
   const query = admissionsListQuerySchema.parse({
     page: params.page,
@@ -38,21 +39,24 @@ export default async function AdmissionsTeamPage({
   let eligibleUsers: AdmissionsEligibleUser[] = [];
   let reassignmentTargets: AdmissionLeadEligibleCounsellor[] = [];
   let statusCounts: AdmissionsStaffStatusCounts | null = null;
+  let canVerifyIdentity = false;
   let loadError: string | undefined;
 
   if (configured) {
     try {
-      const [list, eligible, counts, targets] = await Promise.all([
+      const [list, eligible, counts, targets, canVerify] = await Promise.all([
         listAdmissionsStaffMemberships(query),
         searchAdmissionsEligibleUsers({ page: 1, pageSize: 100, search: "" }),
         getAdmissionsStaffStatusCounts(),
         listAdmissionsStaffReassignmentTargets(),
+        canVerifyAdmissionsStaffIdentity(ctx.session),
       ]);
       rows = list.items;
       total = list.total;
       eligibleUsers = eligible.items;
       statusCounts = counts;
       reassignmentTargets = targets;
+      canVerifyIdentity = canVerify;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Admissions team could not be loaded.";
     }
@@ -72,6 +76,7 @@ export default async function AdmissionsTeamPage({
         reassignmentTargets={reassignmentTargets}
         statusCounts={statusCounts}
         configured={configured}
+        canVerifyIdentity={canVerifyIdentity}
         loadError={loadError}
       />
     </>

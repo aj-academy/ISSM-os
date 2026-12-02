@@ -186,6 +186,7 @@ export const admissionsStaffInviteSchema = z
         "Enter a valid mobile number.",
       ),
     roleCode: z.enum(ADMISSIONS_PROVISIONABLE_STAFF_ROLES),
+    verifiedIdentity: z.literal("yes").optional(),
     /** Orphan recovery — resume from a previously provisioned Auth user id. */
     existingUserId: z.string().uuid().optional().nullable(),
   })
