@@ -1,6 +1,15 @@
 /**
  * Signed password-recovery / invite-activation state tokens.
  * Pure helpers — signing secrets stay server-side; never import from client components.
+ *
+ * Replay protection architecture:
+ * - Cross-instance durable protection relies on Supabase Auth DB:
+ *   1) `verifyOtp` / `exchangeCodeForSession` atomically consumes the one-time token in DB.
+ *   2) `signOut({ scope: "global" })` deletes `auth.sessions` rows in DB so `getUser()`
+ *      immediately rejects the captured `access_token` across all serverless instances.
+ * - `claimedNonces` below is process-local only: it prevents concurrent in-flight duplicate
+ *   submissions and immediate same-instance replays, and does NOT claim global cross-instance
+ *   state across separate serverless workers.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -27,48 +36,63 @@ type AmrEntry = {
   timestamp?: unknown;
 };
 
-const MAX_CONSUMED_NONCES = 5000;
-const consumedNonces = new Map<string, number>();
+const MAX_CLAIMED_NONCES = 5000;
+const claimedNonces = new Map<string, number>();
 
 function normalizeSecret(secret: string): string {
   return String(secret ?? "").trim();
 }
 
-function pruneConsumedNonces(now: number) {
-  if (consumedNonces.size === 0) return;
-  for (const [nonce, exp] of consumedNonces.entries()) {
+function pruneClaimedNonces(now: number) {
+  if (claimedNonces.size === 0) return;
+  for (const [nonce, exp] of claimedNonces.entries()) {
     if (exp <= now) {
-      consumedNonces.delete(nonce);
+      claimedNonces.delete(nonce);
     }
   }
-  while (consumedNonces.size > MAX_CONSUMED_NONCES) {
-    const oldestKey = consumedNonces.keys().next().value;
+  while (claimedNonces.size > MAX_CLAIMED_NONCES) {
+    const oldestKey = claimedNonces.keys().next().value;
     if (oldestKey === undefined) break;
-    consumedNonces.delete(oldestKey);
+    claimedNonces.delete(oldestKey);
   }
 }
 
-export function markRecoveryNonceConsumed(
+/**
+ * Atomically claim a recovery nonce in the current Node process before calling `updateUser`.
+ * Returns false if another in-flight or completed submission on this instance already claimed it.
+ */
+export function tryClaimRecoveryNonceLocally(
   nonce: string,
   exp: number,
   now = Date.now(),
-): void {
+): boolean {
   const clean = String(nonce ?? "").trim();
-  if (!clean) return;
-  pruneConsumedNonces(now);
-  consumedNonces.set(clean, Math.max(exp, now + 60_000));
+  if (!clean) return false;
+  pruneClaimedNonces(now);
+  const existing = claimedNonces.get(clean);
+  if (typeof existing === "number" && existing > now) {
+    return false;
+  }
+  claimedNonces.set(clean, Math.max(exp, now + 60_000));
+  return true;
 }
 
-export function isRecoveryNonceConsumed(nonce: string, now = Date.now()): boolean {
+export function releaseLocalRecoveryNonceClaim(nonce: string): void {
+  const clean = String(nonce ?? "").trim();
+  if (!clean) return;
+  claimedNonces.delete(clean);
+}
+
+export function isRecoveryNonceClaimedLocally(nonce: string, now = Date.now()): boolean {
   const clean = String(nonce ?? "").trim();
   if (!clean) return true;
-  pruneConsumedNonces(now);
-  const exp = consumedNonces.get(clean);
+  pruneClaimedNonces(now);
+  const exp = claimedNonces.get(clean);
   return typeof exp === "number" && exp > now;
 }
 
 export function clearConsumedRecoveryNoncesForTests(): void {
-  consumedNonces.clear();
+  claimedNonces.clear();
 }
 
 export function generateRecoveryNonce(): string {
@@ -78,7 +102,7 @@ export function generateRecoveryNonce(): string {
 export function signRecoveryStateToken(
   input: {
     userId: string;
-    sessionId?: string | null;
+    sessionId: string;
     flow: RecoveryFlowKind;
     nonce?: string;
     now?: number;
@@ -90,13 +114,21 @@ export function signRecoveryStateToken(
   if (!key) throw new Error("recovery-state signing secret missing");
 
   const userId = String(input.userId ?? "").trim();
-  const sessionId = String(input.sessionId ?? "").trim() || "none";
+  const sessionId = String(input.sessionId ?? "").trim();
   const flow: RecoveryFlowKind = input.flow === "invite" ? "invite" : "recovery";
   const nonce = String(input.nonce ?? "").trim() || generateRecoveryNonce();
   const iat = Math.trunc(input.now ?? Date.now());
   const ttlMs = Math.trunc(input.ttlMs ?? RECOVERY_STATE_TTL_MS);
 
-  if (!userId || !Number.isFinite(iat) || iat <= 0 || !Number.isFinite(ttlMs) || ttlMs <= 0) {
+  if (
+    !userId ||
+    !sessionId ||
+    sessionId === "none" ||
+    !Number.isFinite(iat) ||
+    iat <= 0 ||
+    !Number.isFinite(ttlMs) ||
+    ttlMs <= 0
+  ) {
     throw new Error("invalid recovery-state token payload");
   }
 
@@ -147,7 +179,7 @@ export function verifyRecoveryStateToken(
     const iat = typeof parsed.iat === "number" ? parsed.iat : NaN;
     const exp = typeof parsed.exp === "number" ? parsed.exp : NaN;
 
-    if (!userId || !sessionId || !nonce) return null;
+    if (!userId || !sessionId || sessionId === "none" || !nonce) return null;
     if (flow !== "recovery" && flow !== "invite") return null;
     if (!Number.isFinite(iat) || !Number.isFinite(exp) || iat <= 0 || exp <= iat) return null;
     // Reject expired or future-dated tokens (allow 60s clock skew).
@@ -160,8 +192,8 @@ export function verifyRecoveryStateToken(
 }
 
 /**
- * Decode verified JWT claims for recovery/invite validation.
- * Only call on access tokens obtained from an authenticated Supabase client.
+ * Decode JWT metadata after Supabase has server-verified the session via `auth.getUser()`.
+ * Never use this as standalone authentication without `auth.getUser()` + HMAC cookie verification.
  */
 export function readRecoverySessionMetadata(accessToken: string | null | undefined): {
   userId: string | null;
@@ -206,13 +238,25 @@ export function readRecoverySessionMetadata(accessToken: string | null | undefin
 
 /**
  * True when JWT `amr` proves a recovery/OTP/invite session without a normal password login.
- * Normal `signInWithPassword` sessions carry `amr: ["password"]` and return false here.
+ * Supabase GoTrue `verifyOtp` (recovery & invite) emits `amr: ["otp"]`; PKCE recovery may emit `recovery`.
  */
-export function isRecoveryOnlyAccessToken(accessToken: string | null | undefined): boolean {
+export function isVerifiedRecoveryOrInviteAmr(accessToken: string | null | undefined): boolean {
   const { amrMethods } = readRecoverySessionMetadata(accessToken);
   if (amrMethods.length === 0) return false;
   if (amrMethods.includes("password")) return false;
-  return amrMethods.includes("recovery");
+  return (
+    amrMethods.includes("recovery") ||
+    amrMethods.includes("invite") ||
+    amrMethods.includes("otp")
+  );
+}
+
+/**
+ * True when JWT `amr` indicates a recovery/invite OTP session without a normal password login.
+ * Prevents recovery/invite sessions from accessing protected application routes directly.
+ */
+export function isRecoveryOnlyAccessToken(accessToken: string | null | undefined): boolean {
+  return isVerifiedRecoveryOrInviteAmr(accessToken);
 }
 
 /**

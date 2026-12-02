@@ -9,15 +9,17 @@ import { cookies } from "next/headers";
 import type { NextResponse } from "next/server";
 import {
   isPasswordLoginOnlyAccessToken,
-  isRecoveryNonceConsumed,
+  isRecoveryNonceClaimedLocally,
   isRecoveryOnlyAccessToken,
-  markRecoveryNonceConsumed,
+  isVerifiedRecoveryOrInviteAmr,
   readRecoverySessionMetadata,
   RECOVERY_DONE_COOKIE,
   RECOVERY_DONE_TTL_SECONDS,
   RECOVERY_STATE_COOKIE,
   RECOVERY_STATE_TTL_MS,
+  releaseLocalRecoveryNonceClaim,
   signRecoveryStateToken,
+  tryClaimRecoveryNonceLocally,
   verifyRecoveryStateToken,
   type RecoveryFlowKind,
   type RecoveryStatePayload,
@@ -49,7 +51,8 @@ export type ActiveRecoveryVerification =
   | {
       ok: true;
       userId: string;
-      sessionId: string | null;
+      sessionId: string;
+      accessToken: string;
       payload: RecoveryStatePayload;
     }
   | {
@@ -58,10 +61,14 @@ export type ActiveRecoveryVerification =
         | "UNAUTHENTICATED"
         | "MISSING_RECOVERY_STATE"
         | "INVALID_RECOVERY_STATE"
+        | "MISSING_ACCESS_TOKEN"
+        | "MISSING_SESSION_ID"
         | "SESSION_MISMATCH"
         | "PASSWORD_LOGIN_SESSION"
+        | "UNEXPECTED_AMR"
         | "REPLAYED"
-        | "ACCOUNT_DISABLED";
+        | "ACCOUNT_DISABLED"
+        | "ACCOUNT_STATUS_UNAVAILABLE";
     };
 
 function signingSecret(): string {
@@ -102,11 +109,25 @@ export function issueRecoveryStateOnResponse(
     throw new Error("recovery-state signing secret missing");
   }
 
+  if (!input.accessToken) {
+    throw new Error("recovery-state access token missing");
+  }
+
   const meta = readRecoverySessionMetadata(input.accessToken);
+  if (meta.userId && meta.userId !== input.userId) {
+    throw new Error("recovery-state user mismatch");
+  }
+  if (!meta.sessionId || meta.sessionId === "none") {
+    throw new Error("recovery-state session_id missing");
+  }
+  if (!isVerifiedRecoveryOrInviteAmr(input.accessToken)) {
+    throw new Error("recovery-state amr invalid");
+  }
+
   const token = signRecoveryStateToken(
     {
       userId: input.userId,
-      sessionId: meta.sessionId ?? "none",
+      sessionId: meta.sessionId,
       flow: input.flow,
     },
     secret,
@@ -148,14 +169,20 @@ export async function hasRecoveryResetDoneCookie(): Promise<boolean> {
   return store.get(RECOVERY_DONE_COOKIE)?.value === "1";
 }
 
-export function consumeRecoveryNonce(payload: RecoveryStatePayload): void {
-  markRecoveryNonceConsumed(payload.nonce, payload.exp);
+export function claimRecoveryNonceLocally(payload: RecoveryStatePayload): boolean {
+  return tryClaimRecoveryNonceLocally(payload.nonce, payload.exp);
+}
+
+export function releaseRecoveryNonceClaim(payload: RecoveryStatePayload): void {
+  releaseLocalRecoveryNonceClaim(payload.nonce);
 }
 
 /**
- * Verifies that the caller holds BOTH a valid Supabase user session AND a
- * matching, unexpired, unconsumed server-signed recovery-state cookie bound to
- * that exact user + session (and not a normal password login session).
+ * Verifies fail-closed that the caller holds BOTH:
+ * 1) A server-verified Supabase user (`auth.getUser()`) and live session (`access_token`)
+ *    carrying a verified recovery/invite/otp `amr` claim and a real `session_id`; AND
+ * 2) A matching, unexpired, locally-unclaimed HMAC-signed `issm_pwd_recovery` cookie bound
+ *    to that exact `userId` and `sessionId`, plus an active account status check.
  */
 export async function verifyActiveRecoverySession(
   supabase: RecoveryAuthClient,
@@ -185,7 +212,7 @@ export async function verifyActiveRecoverySession(
     return { ok: false, reason: "INVALID_RECOVERY_STATE" };
   }
 
-  if (isRecoveryNonceConsumed(payload.nonce)) {
+  if (isRecoveryNonceClaimedLocally(payload.nonce)) {
     return { ok: false, reason: "REPLAYED" };
   }
 
@@ -193,55 +220,75 @@ export async function verifyActiveRecoverySession(
     return { ok: false, reason: "SESSION_MISMATCH" };
   }
 
-  let sessionId: string | null = null;
-  let accessToken: string | null = null;
-  if (typeof supabase.auth.getSession === "function") {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    accessToken = session?.access_token ?? null;
+  if (typeof supabase.auth.getSession !== "function") {
+    return { ok: false, reason: "MISSING_ACCESS_TOKEN" };
   }
 
-  if (accessToken) {
-    if (isPasswordLoginOnlyAccessToken(accessToken)) {
-      return { ok: false, reason: "PASSWORD_LOGIN_SESSION" };
-    }
-    const meta = readRecoverySessionMetadata(accessToken);
-    if (meta.userId && meta.userId !== user.id) {
-      return { ok: false, reason: "SESSION_MISMATCH" };
-    }
-    sessionId = meta.sessionId;
-    if (sessionId && payload.sessionId !== "none" && payload.sessionId !== sessionId) {
-      return { ok: false, reason: "SESSION_MISMATCH" };
-    }
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const accessToken = session?.access_token ?? null;
+  if (!accessToken) {
+    return { ok: false, reason: "MISSING_ACCESS_TOKEN" };
+  }
+  if (session?.user?.id && session.user.id !== user.id) {
+    return { ok: false, reason: "SESSION_MISMATCH" };
   }
 
-  // Enforce inactive / suspended account restrictions if DB reader is available.
-  if (typeof supabase.from === "function") {
-    const { data: appUser, error: userError } = await supabase
-      .from("users")
-      .select("status")
-      .eq("id", user.id)
-      .maybeSingle();
+  if (isPasswordLoginOnlyAccessToken(accessToken)) {
+    return { ok: false, reason: "PASSWORD_LOGIN_SESSION" };
+  }
+  if (!isVerifiedRecoveryOrInviteAmr(accessToken)) {
+    return { ok: false, reason: "UNEXPECTED_AMR" };
+  }
 
-    if (!userError) {
-      if (appUser) {
-        if (String(appUser.status ?? "").toUpperCase() !== "ACTIVE") {
-          return { ok: false, reason: "ACCOUNT_DISABLED" };
-        }
-      } else if (typeof supabase.rpc === "function") {
-        const { data: institutionId } = await supabase.rpc("current_app_user_institution_id");
-        if (institutionId) {
-          return { ok: false, reason: "ACCOUNT_DISABLED" };
-        }
-      }
+  const meta = readRecoverySessionMetadata(accessToken);
+  if (meta.userId && meta.userId !== user.id) {
+    return { ok: false, reason: "SESSION_MISMATCH" };
+  }
+  if (!meta.sessionId || meta.sessionId === "none") {
+    return { ok: false, reason: "MISSING_SESSION_ID" };
+  }
+  if (payload.sessionId !== meta.sessionId) {
+    return { ok: false, reason: "SESSION_MISMATCH" };
+  }
+
+  // Enforce inactive / suspended account restrictions fail-closed.
+  if (typeof supabase.from !== "function") {
+    return { ok: false, reason: "ACCOUNT_STATUS_UNAVAILABLE" };
+  }
+
+  const { data: appUser, error: userError } = await supabase
+    .from("users")
+    .select("status")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (userError) {
+    return { ok: false, reason: "ACCOUNT_STATUS_UNAVAILABLE" };
+  }
+
+  if (appUser) {
+    if (String(appUser.status ?? "").toUpperCase() !== "ACTIVE") {
+      return { ok: false, reason: "ACCOUNT_DISABLED" };
+    }
+  } else if (typeof supabase.rpc === "function") {
+    const { data: institutionId, error: rpcError } = await supabase.rpc(
+      "current_app_user_institution_id",
+    );
+    if (rpcError) {
+      return { ok: false, reason: "ACCOUNT_STATUS_UNAVAILABLE" };
+    }
+    if (institutionId) {
+      return { ok: false, reason: "ACCOUNT_DISABLED" };
     }
   }
 
   return {
     ok: true,
     userId: user.id,
-    sessionId,
+    sessionId: meta.sessionId,
+    accessToken,
     payload,
   };
 }
@@ -290,7 +337,7 @@ export async function isActiveSessionRecoveryOnly(
     const payload = verifyRecoveryStateToken(rawToken, secret);
     if (!payload) return false;
     if (payload.userId !== authUserId) return false;
-    if (jwtSessionId && payload.sessionId !== "none" && payload.sessionId !== jwtSessionId) {
+    if (!jwtSessionId || payload.sessionId !== jwtSessionId) {
       return false;
     }
     return true;

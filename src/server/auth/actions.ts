@@ -25,10 +25,11 @@ import {
   touchSessionPolicyActivity,
 } from "@/server/auth/session-policy-cookies";
 import {
+  claimRecoveryNonceLocally,
   clearRecoveryCookies,
   clearRecoveryResetDoneCookie,
-  consumeRecoveryNonce,
   markRecoveryResetDoneCookie,
+  releaseRecoveryNonceClaim,
   verifyActiveRecoverySession,
 } from "@/server/auth/recovery-state-cookies";
 import {
@@ -613,6 +614,12 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
   const verification = await verifyActiveRecoverySession(supabase);
   if (!verification.ok) {
     logger.warn("Password reset rejected", { reason: verification.reason });
+    if (verification.reason === "ACCOUNT_STATUS_UNAVAILABLE") {
+      return {
+        ok: false,
+        message: "Unable to verify your account status right now. Please try again.",
+      };
+    }
     if (verification.reason === "ACCOUNT_DISABLED") {
       await clearRecoveryCookies();
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
@@ -631,11 +638,24 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
     };
   }
 
+  // Claim nonce in-process before calling updateUser to block concurrent duplicate submissions.
+  if (!claimRecoveryNonceLocally(verification.payload)) {
+    logger.warn("Password reset rejected concurrent duplicate submission", {
+      reason: "CONCURRENT_OR_REPLAYED",
+    });
+    return {
+      ok: false,
+      message:
+        "This reset link is invalid or has expired. Please request a new link.",
+    };
+  }
+
   const { error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });
 
   if (error) {
+    releaseRecoveryNonceClaim(verification.payload);
     const code = String(error.code ?? "").toLowerCase();
     const msg = String(error.message ?? "").toLowerCase();
     if (code === "same_password" || /same.?password|different from the old/.test(`${code} ${msg}`)) {
@@ -657,17 +677,43 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
     return { ok: false, message: safe.message };
   }
 
-  consumeRecoveryNonce(verification.payload);
   await clearRecoveryCookies();
   await clearSessionPolicyCookies();
-  try {
-    const { error: signOutError } = await supabase.auth.signOut({ scope: "global" });
-    if (signOutError) {
-      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+
+  let globallyRevoked = false;
+  for (let attempt = 0; attempt < 2 && !globallyRevoked; attempt += 1) {
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "global" });
+      if (!signOutError) {
+        globallyRevoked = true;
+      }
+    } catch {
+      // Retry once below.
     }
-  } catch {
+  }
+  if (!globallyRevoked) {
+    try {
+      const { isServiceRoleConfigured } = await import("@/lib/env/server");
+      if (isServiceRoleConfigured()) {
+        const { createServiceRoleClient } = await import("@/server/db/service-role-client");
+        const admin = createServiceRoleClient();
+        const { error: adminSignOutError } = await admin.auth.admin.signOut(
+          verification.accessToken,
+          "global",
+        );
+        globallyRevoked = !adminSignOutError;
+      }
+    } catch {
+      // Fall through to local cookie clearing below.
+    }
+  }
+  if (!globallyRevoked) {
+    logger.warn("Global session revocation after password reset fell back to local signOut", {
+      reason: "GLOBAL_SIGNOUT_FALLBACK",
+    });
     await supabase.auth.signOut({ scope: "local" }).catch(() => {});
   }
+
   await markRecoveryResetDoneCookie();
 
   return {

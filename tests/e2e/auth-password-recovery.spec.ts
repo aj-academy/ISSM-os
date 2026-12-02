@@ -219,6 +219,10 @@ test.describe("Live QA cross-browser password recovery end-to-end", () => {
       await page.goto("/reset-password?module=ACADEMICS", { waitUntil: "domcontentloaded" });
       await expect(page.getByLabel("New password")).toBeVisible();
 
+      // Capture recovery cookies before completion to verify cross-context/session revocation replay fails
+      const capturedCookies = await recoveryCtx.cookies();
+      expect(capturedCookies.some((c) => c.name === "issm_pwd_recovery")).toBe(true);
+
       // Test password mismatch validation
       await page.getByLabel("New password").fill(newPassword);
       await page.getByLabel("Confirm password").fill(`${newPassword}-mismatch`);
@@ -232,6 +236,18 @@ test.describe("Live QA cross-browser password recovery end-to-end", () => {
         /Your password has been reset successfully\. Please sign in with your new password\./i,
         { timeout: 30_000 },
       );
+
+      // Replay captured cookies in a separate browser context (simulates cross-instance replay after global signOut)
+      const replayCtx = await browser.newContext({ baseURL });
+      try {
+        await replayCtx.addCookies(capturedCookies);
+        const replayPage = await replayCtx.newPage();
+        await replayPage.goto("/reset-password?module=ACADEMICS", { waitUntil: "domcontentloaded" });
+        await expect(replayPage.getByRole("heading", { name: /Reset link unavailable/i })).toBeVisible();
+        await expect(replayPage.locator("input[name='password']")).toHaveCount(0);
+      } finally {
+        await replayCtx.close();
+      }
 
       // Already-used token cannot be confirmed again
       await page.goto(recoveryUrl, { waitUntil: "domcontentloaded" });

@@ -129,10 +129,10 @@ export async function POST(request: NextRequest) {
     verifiedUserId = verifiedUserId ?? sessionResult?.data?.session?.user?.id ?? null;
   }
 
-  if (!verifiedUserId) {
+  if (!verifiedUserId || !accessToken) {
     cookiesToSet.length = 0;
-    logger.warn("Recovery verifyOtp succeeded without verified user identity", {
-      reason: "MISSING_VERIFIED_USER",
+    logger.warn("Recovery verifyOtp succeeded without verified session", {
+      reason: !verifiedUserId ? "MISSING_VERIFIED_USER" : "MISSING_ACCESS_TOKEN",
     });
     const failureResponse = NextResponse.redirect(
       new URL(recoveryFailurePath(next), requestOrigin),

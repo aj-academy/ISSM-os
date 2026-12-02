@@ -10,6 +10,7 @@ const {
   updateUser,
   signOut,
   resetPasswordForEmail,
+  adminSignOut,
   cookieMap,
   usersSelectStatus,
   rpcCurrentInstitution,
@@ -21,6 +22,7 @@ const {
   updateUser: vi.fn(),
   signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
+  adminSignOut: vi.fn(),
   cookieMap: new Map<string, { value: string; options?: Record<string, unknown> }>(),
   usersSelectStatus: vi.fn(),
   rpcCurrentInstitution: vi.fn(),
@@ -120,6 +122,20 @@ vi.mock("@/server/db/authenticated-client", () => ({
   }),
 }));
 
+vi.mock("@/server/db/service-role-client", () => ({
+  createServiceRoleClient: () => ({
+    auth: {
+      admin: {
+        signOut: adminSignOut,
+      },
+    },
+  }),
+}));
+
+vi.mock("@/lib/env/server", () => ({
+  isServiceRoleConfigured: () => true,
+}));
+
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -132,6 +148,7 @@ import {
   clearConsumedRecoveryNoncesForTests,
   isPasswordLoginOnlyAccessToken,
   isRecoveryOnlyAccessToken,
+  isVerifiedRecoveryOrInviteAmr,
   RECOVERY_DONE_COOKIE,
   RECOVERY_STATE_COOKIE,
   signRecoveryStateToken,
@@ -170,6 +187,7 @@ describe("POST /auth/recover/confirm HTTP 303 & recovery security", () => {
     usersSelectStatus.mockResolvedValue({ data: { status: "ACTIVE" }, error: null });
     rpcCurrentInstitution.mockResolvedValue({ data: null, error: null });
     signOut.mockResolvedValue({ error: null });
+    adminSignOut.mockResolvedValue({ error: null });
     updateUser.mockResolvedValue({ data: { user: { id: "user-rec-1" } }, error: null });
   });
 
@@ -308,6 +326,7 @@ describe("Recovery state token & resetPasswordAction security", () => {
     usersSelectStatus.mockResolvedValue({ data: { status: "ACTIVE" }, error: null });
     rpcCurrentInstitution.mockResolvedValue({ data: null, error: null });
     signOut.mockResolvedValue({ error: null });
+    adminSignOut.mockResolvedValue({ error: null });
     updateUser.mockResolvedValue({ data: { user: { id: "user-rec-1" } }, error: null });
   });
 
@@ -315,24 +334,44 @@ describe("Recovery state token & resetPasswordAction security", () => {
     vi.unstubAllEnvs();
   });
 
-  it("detects password-only vs recovery-only JWT amr claims", () => {
+  it("detects password-only vs recovery/otp/invite JWT amr claims", () => {
     const recoveryJwt = makeJwt({
       sub: "u1",
       session_id: "s1",
       amr: [{ method: "recovery", timestamp: 1 }],
+    });
+    const otpJwt = makeJwt({
+      sub: "u1",
+      session_id: "s1b",
+      amr: [{ method: "otp", timestamp: 1 }],
+    });
+    const inviteJwt = makeJwt({
+      sub: "u1",
+      session_id: "s1c",
+      amr: [{ method: "invite", timestamp: 1 }],
     });
     const passwordJwt = makeJwt({
       sub: "u1",
       session_id: "s2",
       amr: [{ method: "password", timestamp: 1 }],
     });
+    const ssoJwt = makeJwt({
+      sub: "u1",
+      session_id: "s3",
+      amr: [{ method: "sso", timestamp: 1 }],
+    });
     expect(isRecoveryOnlyAccessToken(recoveryJwt)).toBe(true);
+    expect(isRecoveryOnlyAccessToken(otpJwt)).toBe(true);
+    expect(isRecoveryOnlyAccessToken(inviteJwt)).toBe(true);
+    expect(isVerifiedRecoveryOrInviteAmr(otpJwt)).toBe(true);
     expect(isPasswordLoginOnlyAccessToken(recoveryJwt)).toBe(false);
     expect(isRecoveryOnlyAccessToken(passwordJwt)).toBe(false);
     expect(isPasswordLoginOnlyAccessToken(passwordJwt)).toBe(true);
+    expect(isVerifiedRecoveryOrInviteAmr(ssoJwt)).toBe(false);
+    expect(isVerifiedRecoveryOrInviteAmr(makeJwt({ sub: "u1", session_id: "s4" }))).toBe(false);
   });
 
-  it("rejects tampered or expired recovery tokens", () => {
+  it("rejects tampered, expired, or fallback 'none' sessionId recovery tokens", () => {
     const valid = signRecoveryStateToken(
       { userId: "u1", sessionId: "s1", flow: "recovery", now: 1_000_000 },
       TEST_SIGNING_SECRET,
@@ -342,6 +381,157 @@ describe("Recovery state token & resetPasswordAction security", () => {
     expect(verifyRecoveryStateToken(valid, TEST_SIGNING_SECRET, 2_000_000)).toBeNull();
     // Tampered
     expect(verifyRecoveryStateToken(`${valid}x`, TEST_SIGNING_SECRET, 1_001_000)).toBeNull();
+    // Refuses to sign fallback "none" or empty sessionId
+    expect(() =>
+      signRecoveryStateToken(
+        { userId: "u1", sessionId: "none", flow: "recovery" },
+        TEST_SIGNING_SECRET,
+      ),
+    ).toThrow(/invalid recovery-state token payload/);
+    expect(() =>
+      signRecoveryStateToken(
+        { userId: "u1", sessionId: "", flow: "recovery" },
+        TEST_SIGNING_SECRET,
+      ),
+    ).toThrow(/invalid recovery-state token payload/);
+  });
+
+  it("fails closed on missing access token, missing session_id, missing/unexpected amr, or DB lookup error", async () => {
+    const fd = new FormData();
+    fd.set("password", "NewValidPass123!");
+    fd.set("confirmPassword", "NewValidPass123!");
+
+    const token = signRecoveryStateToken(
+      { userId: "user-rec-1", sessionId: "sess-rec-1", flow: "recovery" },
+      TEST_SIGNING_SECRET,
+    );
+
+    // 1. Missing access token
+    cookieMap.set(RECOVERY_STATE_COOKIE, { value: token });
+    getUser.mockResolvedValue({ data: { user: { id: "user-rec-1" } }, error: null });
+    getSession.mockResolvedValue({ data: { session: null } });
+    const missingTokenRes = await resetPasswordAction(fd);
+    expect(missingTokenRes.ok).toBe(false);
+    expect(updateUser).not.toHaveBeenCalled();
+
+    // 2. Missing JWT session_id
+    cookieMap.set(RECOVERY_STATE_COOKIE, { value: token });
+    getSession.mockResolvedValue({
+      data: {
+        session: {
+          access_token: makeJwt({ sub: "user-rec-1", amr: [{ method: "otp" }] }),
+          user: { id: "user-rec-1" },
+        },
+      },
+    });
+    const missingSessIdRes = await resetPasswordAction(fd);
+    expect(missingSessIdRes.ok).toBe(false);
+    expect(updateUser).not.toHaveBeenCalled();
+
+    // 3. Unexpected AMR (missing amr and sso)
+    for (const amr of [undefined, [], [{ method: "sso" }]]) {
+      cookieMap.set(RECOVERY_STATE_COOKIE, { value: token });
+      getSession.mockResolvedValue({
+        data: {
+          session: {
+            access_token: makeJwt({ sub: "user-rec-1", session_id: "sess-rec-1", ...(amr !== undefined ? { amr } : {}) }),
+            user: { id: "user-rec-1" },
+          },
+        },
+      });
+      const badAmrRes = await resetPasswordAction(fd);
+      expect(badAmrRes.ok).toBe(false);
+      expect(updateUser).not.toHaveBeenCalled();
+    }
+
+    // 4. Account status DB lookup error fails closed without destroying recovery cookie
+    cookieMap.set(RECOVERY_STATE_COOKIE, { value: token });
+    getSession.mockResolvedValue({
+      data: {
+        session: {
+          access_token: makeJwt({ sub: "user-rec-1", session_id: "sess-rec-1", amr: [{ method: "otp" }] }),
+          user: { id: "user-rec-1" },
+        },
+      },
+    });
+    usersSelectStatus.mockResolvedValueOnce({ data: null, error: { code: "57014", message: "timeout" } });
+    const dbErrRes = await resetPasswordAction(fd);
+    expect(dbErrRes.ok).toBe(false);
+    expect(dbErrRes.message).toContain("Unable to verify your account status");
+    expect(cookieMap.has(RECOVERY_STATE_COOKIE)).toBe(true);
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
+  it("blocks concurrent duplicate resetPasswordAction submissions and supports cross-instance revocation", async () => {
+    const recoveryToken = signRecoveryStateToken(
+      { userId: "user-rec-conc", sessionId: "sess-conc-1", flow: "recovery" },
+      TEST_SIGNING_SECRET,
+    );
+    cookieMap.set(RECOVERY_STATE_COOKIE, { value: recoveryToken });
+    getUser.mockResolvedValue({ data: { user: { id: "user-rec-conc" } }, error: null });
+    getSession.mockResolvedValue({
+      data: {
+        session: {
+          access_token: makeJwt({ sub: "user-rec-conc", session_id: "sess-conc-1", amr: [{ method: "otp" }] }),
+          user: { id: "user-rec-conc" },
+        },
+      },
+    });
+
+    let resolveUpdate!: (v: { data: { user: { id: string } }; error: null }) => void;
+    updateUser.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpdate = resolve;
+        }),
+    );
+
+    const fd = new FormData();
+    fd.set("password", "ConcurrentPass!2026");
+    fd.set("confirmPassword", "ConcurrentPass!2026");
+
+    const p1 = resetPasswordAction(fd);
+    // Allow p1 to reach updateUser and hold the in-flight nonce claim.
+    await new Promise((r) => setTimeout(r, 10));
+    const p2 = resetPasswordAction(fd);
+    const secondRes = await p2;
+    expect(secondRes.ok).toBe(false);
+    expect(updateUser).toHaveBeenCalledTimes(1);
+
+    resolveUpdate({ data: { user: { id: "user-rec-conc" } }, error: null });
+    const firstRes = await p1;
+    expect(firstRes.ok).toBe(true);
+    expect(signOut).toHaveBeenCalledWith({ scope: "global" });
+
+    // Cross-instance replay: clear in-memory Map (new serverless worker), re-present captured cookie,
+    // and verify Supabase getUser() rejects the revoked session.
+    clearConsumedRecoveryNoncesForTests();
+    cookieMap.set(RECOVERY_STATE_COOKIE, { value: recoveryToken });
+    getUser.mockResolvedValueOnce({ data: { user: null }, error: { message: "Auth session missing!" } });
+    const crossInstanceReplay = await resetPasswordAction(fd);
+    expect(crossInstanceReplay.ok).toBe(false);
+    expect(updateUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to admin.signOut global if client global signOut fails transiently", async () => {
+    const recoveryToken = signRecoveryStateToken(
+      { userId: "user-rec-fb", sessionId: "sess-fb-1", flow: "recovery" },
+      TEST_SIGNING_SECRET,
+    );
+    cookieMap.set(RECOVERY_STATE_COOKIE, { value: recoveryToken });
+    getUser.mockResolvedValue({ data: { user: { id: "user-rec-fb" } }, error: null });
+    const jwt = makeJwt({ sub: "user-rec-fb", session_id: "sess-fb-1", amr: [{ method: "otp" }] });
+    getSession.mockResolvedValue({
+      data: { session: { access_token: jwt, user: { id: "user-rec-fb" } } },
+    });
+    signOut.mockResolvedValue({ error: { message: "transient" } });
+
+    const fd = new FormData();
+    fd.set("password", "FallbackSignOut!2026");
+    fd.set("confirmPassword", "FallbackSignOut!2026");
+    const res = await resetPasswordAction(fd);
+    expect(res.ok).toBe(true);
+    expect(adminSignOut).toHaveBeenCalledWith(jwt, "global");
   });
 
   it("rejects direct resetPasswordAction without recovery state or with an unrelated normal password session", async () => {
@@ -498,20 +688,22 @@ describe("Recovery state token & resetPasswordAction security", () => {
     expect(cookieMap.has(RECOVERY_STATE_COOKIE)).toBe(true);
   });
 
-  it("blocks recovery-only sessions from entering protected routes via requireAuthenticatedUser", async () => {
-    getUser.mockResolvedValue({ data: { user: { id: "user-rec-only" } }, error: null });
-    getSession.mockResolvedValue({
-      data: {
-        session: {
-          access_token: makeJwt({ sub: "user-rec-only", session_id: "sess-rec", amr: [{ method: "recovery" }] }),
-          user: { id: "user-rec-only" },
+  it("blocks recovery-only and otp-only sessions from entering protected routes via requireAuthenticatedUser", async () => {
+    for (const method of ["recovery", "otp"]) {
+      getUser.mockResolvedValue({ data: { user: { id: "user-rec-only" } }, error: null });
+      getSession.mockResolvedValue({
+        data: {
+          session: {
+            access_token: makeJwt({ sub: "user-rec-only", session_id: "sess-rec", amr: [{ method }] }),
+            user: { id: "user-rec-only" },
+          },
         },
-      },
-    });
+      });
 
-    await expect(requireAuthenticatedUser()).rejects.toThrow(
-      /Complete your password reset and sign in to continue/,
-    );
+      await expect(requireAuthenticatedUser()).rejects.toThrow(
+        /Complete your password reset and sign in to continue/,
+      );
+    }
   });
 });
 
