@@ -45,6 +45,7 @@ import {
   canVerifyAdmissionsDocuments,
   canViewAdmissionsReports,
   canViewAdmissionsTeamReports,
+  canViewUnassignedAdmissionsLeads,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
 import { requireModule } from "@/server/authz/modules";
@@ -85,6 +86,8 @@ export type AdmissionsAccessContext = {
   /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
   canAssignLeads: boolean;
   canReassignLeads: boolean;
+  /** Unassigned lead visibility — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
+  canViewUnassignedLeads: boolean;
   canAccessDeletionRequests: boolean;
   /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */
   canManageLeadSources: boolean;
@@ -145,6 +148,7 @@ export {
   canVerifyAdmissionsDocuments,
   canViewAdmissionsReports,
   canViewAdmissionsTeamReports,
+  canViewUnassignedAdmissionsLeads,
 } from "@/lib/admissions/access";
 
 function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsAccessContext {
@@ -172,6 +176,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageLeadOps: true,
     canAssignLeads: true,
     canReassignLeads: true,
+    canViewUnassignedLeads: true,
     canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: true,
     canManageCrmOperations: true,
@@ -263,6 +268,15 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
   const canAssign = forceCounsellorLeadScope
     ? false
     : canAssignOrReassignAdmissionsLeads(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
+
+  const canViewUnassigned = forceCounsellorLeadScope
+    ? false
+    : canViewUnassignedAdmissionsLeads(
         session.roles,
         true,
         session.moduleRoles,
@@ -361,6 +375,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     canManageLeadOps,
     canAssignLeads: canAssign,
     canReassignLeads: canAssign,
+    canViewUnassignedLeads: canViewUnassigned,
     canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,
@@ -504,6 +519,18 @@ export async function requireAdmissionsLeadOpsManager(
   return ctx;
 }
 
+export function canDeleteAdmissionsImportHistory(ctx: AdmissionsAccessContext) {
+  return ctx.canManageLeadOps && (ctx.canManageTeam || ctx.admissionsRole === "ADMISSIONS_ADMIN");
+}
+
+export async function requireAdmissionsImportHistoryAdmin() {
+  const ctx = await requireAdmissionsUser();
+  if (!canDeleteAdmissionsImportHistory(ctx)) {
+    throw new AppError("FORBIDDEN", "Only a Global Super Admin or Admissions Admin can delete import history.");
+  }
+  return ctx;
+}
+
 export function assertLeadAssignmentActorMatchesSession(
   ctx: AdmissionsAccessContext,
   expectedActorUserId?: string | null,
@@ -607,6 +634,30 @@ export async function guardAdmissionsTeamRoute() {
 export async function guardAdmissionsReportsRoute() {
   try {
     return await requireAdmissionsReportsViewer();
+  } catch (error) {
+    return settleRouteAuthFailure(error, "ADMISSIONS");
+  }
+}
+
+export async function requireAdmissionsDeletedLeadsMonitor(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  if (
+    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" ||
+    ctx.admissionsRole === "SUPER_ADMIN" ||
+    ctx.admissionsRole === "MODULE_ADMIN" ||
+    ctx.admissionsRole === "ADMISSIONS_ADMIN"
+  ) {
+    return ctx;
+  }
+  throw new AppError(
+    "FORBIDDEN",
+    "Deleted Leads monitoring is available to Admissions Admin and Super Admin only.",
+  );
+}
+
+export async function guardAdmissionsDeletedLeadsMonitorRoute() {
+  try {
+    return await requireAdmissionsDeletedLeadsMonitor();
   } catch (error) {
     return settleRouteAuthFailure(error, "ADMISSIONS");
   }

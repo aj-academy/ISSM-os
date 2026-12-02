@@ -2,7 +2,7 @@
  * Minimal in-memory PostgREST-style client for unit tests of service-role
  * code paths. Supports the query-builder subset used by Admissions services:
  * select / insert / update, eq / neq / in / is / not(is) / lt / lte / gt / gte,
- * simple `or()` of `col.is.null` / `col.lt.value` / `col.eq.value`, order,
+ * simple `or()` filters (including `col.in.(...)`), order,
  * limit, maybeSingle / single, head counts, and optional unique constraints.
  */
 type Row = Record<string, unknown>;
@@ -28,13 +28,14 @@ function compare(a: unknown, b: unknown) {
 }
 
 function parseOr(expr: string): Filter {
-  const parts = expr.split(",").map((part) => {
+  const parts = expr.split(/,(?![^()]*\))/).map((part) => {
     const [col, op, ...rest] = part.split(".");
     const value = rest.join(".");
     return (row: Row) => {
       const v = row[col!];
       if (op === "is" && value === "null") return v === null || v === undefined;
       if (op === "eq") return String(v) === value;
+      if (op === "in") return value.slice(1, -1).split(",").includes(String(v));
       if (op === "lt") return v !== null && v !== undefined && compare(v, value) < 0;
       if (op === "gt") return v !== null && v !== undefined && compare(v, value) > 0;
       throw new Error(`memory-supabase: unsupported or() op ${op}`);
@@ -95,7 +96,12 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     return this;
   }
   not(col: string, op: string, value: unknown) {
-    if (op !== "is") throw new Error("memory-supabase: only not(col, 'is', null) supported");
+    if (op === "in" && typeof value === "string") {
+      const excluded = value.slice(1, -1).split(",").map((item) => item.replace(/^"|"$/g, ""));
+      this.filters.push((row) => row[col] != null && !excluded.includes(String(row[col])));
+      return this;
+    }
+    if (op !== "is") throw new Error(`memory-supabase: unsupported not() op ${op}`);
     this.filters.push((row) => (row[col] ?? null) !== value);
     return this;
   }

@@ -111,6 +111,18 @@ const studentManagementPreview =
 const notificationsV1Preview =
   vercelEnv === "preview" && ref === "feature/issm-notifications-v1";
 
+/**
+ * Temporary: Emergency Performance Release Candidate QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const emergencyPerformanceRcPreview =
+  vercelEnv === "preview" && ref === "release/emergency-performance-rc";
+
+/** Temporary: lead deletion access/audit/notify QA Preview only — do not broaden. */
+const leadDeletionAccessAuditNotifyPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-lead-deletion-access-audit-notify";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -127,7 +139,9 @@ process.exit(
     duplicateDetectionQaPreview ||
     leadDeskPerfPreview ||
     studentManagementPreview ||
-    notificationsV1Preview
+    notificationsV1Preview ||
+    emergencyPerformanceRcPreview ||
+    leadDeletionAccessAuditNotifyPreview
     ? 1
     : 0,
 );

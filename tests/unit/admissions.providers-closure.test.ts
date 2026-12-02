@@ -8,7 +8,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdmissionLeadIntakePayload, AdmissionLeadIntakeResult } from "@/types/admissions";
 import {
-  COUNSELLOR,
   INST,
   INTEGRATION,
   OTHER_INST,
@@ -64,6 +63,22 @@ vi.mock("@/server/services/admissions/lead-intake", () => ({
 vi.mock("@/server/services/admissions/rate-limit", () => ({
   consumeAdmissionApiRateLimit: async () => state.rateAllowed,
   websiteLeadRateBucketKey: (institutionId: string, ip: string | null) => `${institutionId}:${ip ?? "none"}`,
+}));
+
+vi.mock("@/server/services/admissions/lead-sources", () => ({
+  resolveSourceByCodeOrId: async (opts: { institutionId: string; sourceCode?: string | null; sourceId?: string | null }) => ({
+    id: opts.sourceId ?? `src-${opts.sourceCode ?? "test"}`,
+    institution_id: opts.institutionId,
+    code: opts.sourceCode ?? "WEBSITE",
+    name: opts.sourceCode ?? "Website",
+    category: "ORGANIC",
+    is_active: true,
+  }),
+  recordLeadSourceAttribution: async () => ({ attributionId: "attr-closure-test-1" }),
+}));
+
+vi.mock("@/server/services/admissions/lead-duplicate-inbox", () => ({
+  recordDuplicateSubmission: async () => ({ id: "dup-closure-test-1" }),
 }));
 
 const APP_SECRET = "meta-app-secret-for-unit-tests";
@@ -140,7 +155,7 @@ describe("Meta Lead Ads (real processor, injected Graph)", () => {
     return [...state.h.receipts.values()].find((r) => r.external_lead_id === leadgenId)!;
   }
 
-  it("valid webhook + Graph success creates and assigns one lead with a META source", async () => {
+  it("valid webhook + Graph success creates one unassigned META lead (Admin-only initial visibility)", async () => {
     const { processMetaLeadAdsWebhook } = await import("@/server/services/admissions/providers/meta-lead-ads");
     vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: async () => GRAPH_LEAD }));
     const outcome = await processMetaLeadAdsWebhook({ institutionId: INST, ...metaWebhook("LG-100") });
@@ -151,8 +166,9 @@ describe("Meta Lead Ads (real processor, injected Graph)", () => {
       source: "META_LEAD_ADS",
       mobile: "9876543210",
       external_form_or_campaign: "CAMP-55",
+      assigned_to_user_id: null,
     });
-    expect(state.h.assignments).toHaveLength(1);
+    expect(state.h.assignments).toHaveLength(0);
     const receipt = [...state.h.receipts.values()][0]!;
     expect(receipt.receipt_ref).toMatchObject({
       leadgen_id: "LG-100",
@@ -223,7 +239,8 @@ describe("Meta Lead Ads (real processor, injected Graph)", () => {
       );
       expect(retried.result).toBe("CREATED");
       expect(state.h.leads).toHaveLength(1);
-      expect(state.h.assignments).toHaveLength(1);
+      expect(state.h.leads[0]?.assigned_to_user_id ?? null).toBeNull();
+      expect(state.h.assignments).toHaveLength(0);
     });
   }
 
@@ -272,10 +289,10 @@ describe("Meta Lead Ads (real processor, injected Graph)", () => {
     vi.unstubAllGlobals();
     expect(state.h.receipts.size).toBe(1);
     expect(state.h.leads).toHaveLength(1);
-    expect(state.h.assignments).toHaveLength(1);
+    expect(state.h.assignments).toHaveLength(0);
   });
 
-  it("crash after lead creation: stale reclaim resumes the same lead, one assignment", async () => {
+  it("crash after lead creation: stale reclaim resumes the same unassigned lead", async () => {
     const { processMetaLeadReceipt } = await import("@/server/services/admissions/providers/meta-lead-ads");
     const receipt = await webhookThenReceipt();
     state.h.faults.finalizeFailures = 2;
@@ -291,9 +308,9 @@ describe("Meta Lead Ads (real processor, injected Graph)", () => {
       { institutionId: INST, eventId: receipt.id, manual: false },
       { fetchImpl: graphResponse(200, GRAPH_LEAD) },
     );
-    expect(recovered).toMatchObject({ result: "CREATED", leadId: "lead-1", assignedToUserId: COUNSELLOR });
+    expect(recovered).toMatchObject({ result: "CREATED", leadId: "lead-1", assignedToUserId: null });
     expect(state.h.leads).toHaveLength(1);
-    expect(state.h.assignments).toHaveLength(1);
+    expect(state.h.assignments).toHaveLength(0);
   });
 
   it("a webhook addressed to another institution never uses this institution's configuration", async () => {
@@ -391,7 +408,7 @@ describe("Google Ads lead forms (real processor, realistic payloads)", () => {
     expect(again).toMatchObject({ result: { result: "DUPLICATE", replayed: true } });
     expect(state.h.leads).toHaveLength(1);
     expect(state.h.leads[0]!.source).toBe("META_LEAD_ADS");
-    expect(state.h.assignments).toHaveLength(1);
+    expect(state.h.assignments).toHaveLength(0);
   });
 
   it("is_test deliveries become TEST_EVENT receipts and never create leads", async () => {
@@ -560,10 +577,10 @@ describe("Excel / CSV import confirm", () => {
       "\n",
     );
     expect(source).toMatch(
-      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.select\("id"\)/,
+      /\.update\(\{\s*status: "IMPORTING",[\s\S]*?\}\)\s*\.eq\("id", batch\.id\)\s*\.eq\("institution_id", institutionId\)\s*\.eq\("status", "PREVIEWED"\)\s*\.is\("archived_at", null\)\s*\.select\("id"\)/,
     );
-    expect(chunks).toContain('idempotencyKey: `import:${batch.id}:${row.row_number}`');
-    expect(chunks).toContain("processAdmissionLeadIntake");
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(chunks).toContain("LEAD_IMPORT_CHUNK_SIZE = 2000");
     expect(source.match(/rejectOverLimit: true/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -589,7 +606,7 @@ describe("Excel / CSV import confirm", () => {
       })(),
     ]);
     expect(state.h.leads).toHaveLength(2);
-    expect(state.h.assignments).toHaveLength(2);
+    expect(state.h.assignments).toHaveLength(0);
     expect(state.h.receipts.size).toBe(3);
   });
 });
@@ -672,7 +689,7 @@ describe("Google Sheets cursor (rows 1–10, row 6 fails)", () => {
     const replayAll = await sync(1, (payload) => state.h.engine.process(payload));
     expect(replayAll.created).toBe(10); // replays of CREATED receipts
     expect(state.h.leads).toHaveLength(10);
-    expect(state.h.assignments).toHaveLength(10);
+    expect(state.h.assignments).toHaveLength(0);
     expect(state.h.receipts.size).toBe(10);
   }, 180_000);
 

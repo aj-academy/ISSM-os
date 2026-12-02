@@ -60,6 +60,8 @@ import {
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
 import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   LeadAssignDialog,
@@ -75,10 +77,7 @@ import {
   leadDeskCursorFromRows,
   type LeadDeskPageCursor,
 } from "@/lib/admissions/lead-desk-page-client";
-import {
-  bulkDeleteLeadsAction,
-  logLeadChannelInitiationAction,
-} from "@/server/actions/admissions-leads";
+import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
@@ -183,6 +182,111 @@ function LeadListActionIcon({
   );
 }
 
+type LeadDeskWorkspaceFilters = {
+  search: string;
+  sort: string | null;
+  status: string;
+  source: string;
+  closingSource: string;
+  assignedToUserId: string;
+  programmeId: string;
+  followUpDue: string;
+  queue: string;
+  journey: string;
+  campaign: string;
+  createdPreset: string;
+  createdFrom: string;
+  createdTo: string;
+  activityPreset: string;
+  activityFrom: string;
+  activityTo: string;
+  followUpPreset: string;
+  followUpFrom: string;
+  followUpTo: string;
+  createdByUserId: string;
+  vendor: string;
+  creationMethod: string;
+  importPreset: string;
+  importFrom: string;
+  importTo: string;
+};
+
+function deskFiltersCacheKey(next: LeadDeskWorkspaceFilters) {
+  return JSON.stringify({
+    search: next.search,
+    status: next.status,
+    source: next.source,
+    closingSource: next.closingSource,
+    assignedToUserId: next.assignedToUserId,
+    programmeId: next.programmeId,
+    followUpDue: next.followUpDue,
+    queue: next.queue,
+    journey: next.journey,
+    campaign: next.campaign,
+    createdPreset: next.createdPreset,
+    createdFrom: next.createdFrom,
+    createdTo: next.createdTo,
+    activityPreset: next.activityPreset,
+    activityFrom: next.activityFrom,
+    activityTo: next.activityTo,
+    followUpPreset: next.followUpPreset,
+    followUpFrom: next.followUpFrom,
+    followUpTo: next.followUpTo,
+    createdByUserId: next.createdByUserId,
+    vendor: next.vendor,
+    creationMethod: next.creationMethod,
+    importPreset: next.importPreset,
+    importFrom: next.importFrom,
+    importTo: next.importTo,
+  });
+}
+
+function buildDeskListInput(
+  nextFilters: LeadDeskWorkspaceFilters,
+  nextPage: number,
+  nextPageSize: number,
+  options?: {
+    cursor?: LeadDeskPageCursor | null;
+    skipAttribution?: boolean;
+    skipCount?: boolean;
+  },
+) {
+  return {
+    page: nextPage,
+    pageSize: nextPageSize,
+    search: nextFilters.search,
+    status: nextFilters.status,
+    source: nextFilters.source,
+    closingSource: nextFilters.closingSource,
+    assignedToUserId: nextFilters.assignedToUserId,
+    programmeId: nextFilters.programmeId,
+    followUpDue: nextFilters.followUpDue,
+    queue: nextFilters.queue,
+    journey: nextFilters.journey,
+    campaign: nextFilters.campaign,
+    createdPreset: nextFilters.createdPreset,
+    createdFrom: nextFilters.createdFrom,
+    createdTo: nextFilters.createdTo,
+    activityPreset: nextFilters.activityPreset,
+    activityFrom: nextFilters.activityFrom,
+    activityTo: nextFilters.activityTo,
+    followUpPreset: nextFilters.followUpPreset,
+    followUpFrom: nextFilters.followUpFrom,
+    followUpTo: nextFilters.followUpTo,
+    createdByUserId: nextFilters.createdByUserId,
+    vendor: nextFilters.vendor,
+    creationMethod: nextFilters.creationMethod,
+    importPreset: nextFilters.importPreset,
+    importFrom: nextFilters.importFrom,
+    importTo: nextFilters.importTo,
+    ...(options?.cursor
+      ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
+      : {}),
+    ...(options?.skipAttribution ? { skipAttribution: true } : {}),
+    ...(options?.skipCount ? { skipCount: true } : {}),
+  };
+}
+
 export function AdmissionsLeadsWorkspace(
   props: ComponentProps<typeof AdmissionsLeadsWorkspaceView>,
 ) {
@@ -225,6 +329,7 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeads,
   canManageLeadOps = false,
   canAssignLeads = false,
+  canViewUnassignedLeads = false,
   activeSources: activeSourcesProp = [],
   sourceExtrasByLeadId = {},
   configured,
@@ -249,34 +354,7 @@ function AdmissionsLeadsWorkspaceView({
   listTotalExact?: boolean;
   page: number;
   pageSize: number;
-  filters: {
-    search: string;
-    sort: string | null;
-    status: string;
-    source: string;
-    closingSource: string;
-    assignedToUserId: string;
-    programmeId: string;
-    followUpDue: string;
-    queue: string;
-    journey: string;
-    campaign: string;
-    createdPreset: string;
-    createdFrom: string;
-    createdTo: string;
-    activityPreset: string;
-    activityFrom: string;
-    activityTo: string;
-    followUpPreset: string;
-    followUpFrom: string;
-    followUpTo: string;
-    createdByUserId: string;
-    vendor: string;
-    creationMethod: string;
-    importPreset: string;
-    importFrom: string;
-    importTo: string;
-  };
+  filters: LeadDeskWorkspaceFilters;
   queueCounts?: LeadQueueCounts;
   /** True when KPI queries failed — show unavailable, never fake zeros. */
   queueCountsUnavailable?: boolean;
@@ -324,6 +402,8 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeadOps?: boolean;
   /** Assign / reassign ownership — Admin + GSA only (not Manager). */
   canAssignLeads?: boolean;
+  /** Unassigned queue visibility — Admin + GSA only (not Manager). */
+  canViewUnassignedLeads?: boolean;
   configured: boolean;
   loadError?: string;
   /** Non-fatal filter/option failures — does not hide a successful lead list. */
@@ -402,36 +482,6 @@ function AdmissionsLeadsWorkspaceView({
   >(new Map());
   const pageFetchGenRef = useRef(0);
   const pageAbortRef = useRef<AbortController | null>(null);
-
-  function deskFiltersCacheKey(next: typeof filters) {
-    return JSON.stringify({
-      search: next.search,
-      status: next.status,
-      source: next.source,
-      closingSource: next.closingSource,
-      assignedToUserId: next.assignedToUserId,
-      programmeId: next.programmeId,
-      followUpDue: next.followUpDue,
-      queue: next.queue,
-      journey: next.journey,
-      campaign: next.campaign,
-      createdPreset: next.createdPreset,
-      createdFrom: next.createdFrom,
-      createdTo: next.createdTo,
-      activityPreset: next.activityPreset,
-      activityFrom: next.activityFrom,
-      activityTo: next.activityTo,
-      followUpPreset: next.followUpPreset,
-      followUpFrom: next.followUpFrom,
-      followUpTo: next.followUpTo,
-      createdByUserId: next.createdByUserId,
-      vendor: next.vendor,
-      creationMethod: next.creationMethod,
-      importPreset: next.importPreset,
-      importFrom: next.importFrom,
-      importTo: next.importTo,
-    });
-  }
 
   const propsFilterKey = useMemo(() => deskFiltersCacheKey(filters), [filters]);
   const filterCacheKey = useMemo(
@@ -518,8 +568,7 @@ function AdmissionsLeadsWorkspaceView({
     Map<string, { assignedToUserId: string | null }>
   >(() => new Map());
   const [dupPending, startDup] = useTransition();
-  const [bulkDeletePending, startBulkDelete] = useTransition();
-  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
   const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
@@ -670,61 +719,18 @@ function AdmissionsLeadsWorkspaceView({
     window.history.replaceState(window.history.state, "", href);
   }
 
-  function buildDeskListInput(
-    nextFilters: typeof filters,
-    nextPage: number,
-    nextPageSize: number,
-    options?: {
-      cursor?: LeadDeskPageCursor | null;
-      skipAttribution?: boolean;
-      skipCount?: boolean;
+  const resolveForwardCursor = useCallback(
+    (
+      nextFilters: typeof filters,
+      nextPage: number,
+      nextPageSize: number,
+    ): LeadDeskPageCursor | null => {
+      if (nextPage <= 1) return null;
+      const prevKey = `${deskFiltersCacheKey(nextFilters)}|${nextPage - 1}|${nextPageSize}`;
+      return pageCacheRef.current.get(prevKey)?.nextCursor ?? null;
     },
-  ) {
-    return {
-      page: nextPage,
-      pageSize: nextPageSize,
-      search: nextFilters.search,
-      status: nextFilters.status,
-      source: nextFilters.source,
-      closingSource: nextFilters.closingSource,
-      assignedToUserId: nextFilters.assignedToUserId,
-      programmeId: nextFilters.programmeId,
-      followUpDue: nextFilters.followUpDue,
-      queue: nextFilters.queue,
-      journey: nextFilters.journey,
-      campaign: nextFilters.campaign,
-      createdPreset: nextFilters.createdPreset,
-      createdFrom: nextFilters.createdFrom,
-      createdTo: nextFilters.createdTo,
-      activityPreset: nextFilters.activityPreset,
-      activityFrom: nextFilters.activityFrom,
-      activityTo: nextFilters.activityTo,
-      followUpPreset: nextFilters.followUpPreset,
-      followUpFrom: nextFilters.followUpFrom,
-      followUpTo: nextFilters.followUpTo,
-      createdByUserId: nextFilters.createdByUserId,
-      vendor: nextFilters.vendor,
-      creationMethod: nextFilters.creationMethod,
-      importPreset: nextFilters.importPreset,
-      importFrom: nextFilters.importFrom,
-      importTo: nextFilters.importTo,
-      ...(options?.cursor
-        ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
-        : {}),
-      ...(options?.skipAttribution ? { skipAttribution: true } : {}),
-      ...(options?.skipCount ? { skipCount: true } : {}),
-    };
-  }
-
-  function resolveForwardCursor(
-    nextFilters: typeof filters,
-    nextPage: number,
-    nextPageSize: number,
-  ): LeadDeskPageCursor | null {
-    if (nextPage <= 1) return null;
-    const prevKey = `${deskFiltersCacheKey(nextFilters)}|${nextPage - 1}|${nextPageSize}`;
-    return pageCacheRef.current.get(prevKey)?.nextCursor ?? null;
-  }
+    [],
+  );
 
   const prefetchDeskPage = useCallback(
     async (
@@ -755,7 +761,7 @@ function AdmissionsLeadsWorkspaceView({
         // Prefetch is best-effort.
       }
     },
-    [],
+    [resolveForwardCursor],
   );
 
   async function loadDeskPage(
@@ -1172,7 +1178,10 @@ function AdmissionsLeadsWorkspaceView({
    * Fetches beyond the current page (chunks of 200) so "500" is not capped at page size 50.
    */
   const selectByCount = useCallback(async (count: number) => {
-    const safe = Math.max(0, Math.floor(count));
+    const { ADMISSION_LEAD_DELETE_MAX_SELECTION } = await import(
+      "@/lib/admissions/lead-deletion-limits"
+    );
+    const safe = Math.max(0, Math.min(Math.floor(count), ADMISSION_LEAD_DELETE_MAX_SELECTION));
     if (safe <= 0) {
       setSelectedLeadIds(new Set());
       setSelectedLeadMeta(new Map());
@@ -1327,8 +1336,10 @@ function AdmissionsLeadsWorkspaceView({
     const entries: Array<{ key: string; label: string }> = [
       { key: "ALL", label: allLabel },
     ];
-    if (canManageLeadOps) {
+    if (canViewUnassignedLeads) {
       entries.push({ key: "UNASSIGNED", label: "Unassigned Leads" });
+    }
+    if (canManageLeadOps) {
       entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
     }
     entries.push({ key: "MY", label: "My Leads" });
@@ -1336,7 +1347,7 @@ function AdmissionsLeadsWorkspaceView({
       entries.push({ key: "HISTORY", label: "Assignment History" });
     }
     return entries;
-  }, [canManageLeadOps]);
+  }, [canManageLeadOps, canViewUnassignedLeads]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -1695,11 +1706,6 @@ function AdmissionsLeadsWorkspaceView({
             <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
               {selectedLeadIds.size} lead{selectedLeadIds.size === 1 ? "" : "s"} selected
             </p>
-            {bulkDeleteError ? (
-              <p className="m-0 mt-1 text-[11px] text-red-700" role="alert">
-                {bulkDeleteError}
-              </p>
-            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {canAssignLeads ? (
@@ -1802,11 +1808,10 @@ function AdmissionsLeadsWorkspaceView({
                 size="sm"
                 variant="outline"
                 className="border-red-300 text-red-700 hover:bg-red-50"
-                disabled={bulkDeletePending}
-                onClick={handleBulkDelete}
-                aria-label="Archive selected leads"
-               loading={bulkDeletePending} loadingLabel="Archiving…">
-                Archive
+                onClick={handleBulkDeleteOpen}
+                aria-label="Delete selected leads"
+              >
+                Delete
               </Button>
             ) : null}
             <Button
@@ -2443,6 +2448,20 @@ function AdmissionsLeadsWorkspaceView({
           institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
+      <LeadDeleteDialog
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        institutionId={institutionId}
+        mode="bulk"
+        leadIds={Array.from(selectedLeadIds)}
+        leadLabel={`${selectedLeadIds.size} selected lead${selectedLeadIds.size === 1 ? "" : "s"}`}
+        onSuccess={(message) => {
+          setSelectedLeadIds(new Set());
+          setBulkDeleteOpen(false);
+          report({ ok: true, message });
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

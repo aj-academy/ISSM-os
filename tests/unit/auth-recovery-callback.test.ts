@@ -41,8 +41,10 @@ describe("Auth recovery callback fail-closed", () => {
   });
 
   it("rejects open-redirect style next values before recovery routing", () => {
-    expect(callback).toContain('value.startsWith("//")');
-    expect(callback).toContain("safeRedirectPath");
+    const helpers = read("src/lib/auth/recovery-callback.ts");
+    expect(helpers).toContain('value.startsWith("//")');
+    expect(helpers).toContain("safeAuthRedirectPath");
+    expect(callback).toContain("resolveRecoveryNext");
     // Protocol-relative and absolute next values must collapse to "/" then generic forgot path.
     expect(recoveryFailurePath("//evil.example/phish")).toBe(
       "/forgot-password?error=recovery_link_invalid",
@@ -62,6 +64,17 @@ describe("Auth recovery callback fail-closed", () => {
     expect(callback).not.toMatch(/logger\.(info|warn|error|debug)\([^)]*code/);
     expect(callback).not.toMatch(/console\.(log|info|warn|error)/);
     expect(authActions).not.toMatch(/redirectTo.*logger/);
+  });
+
+  it("ships Production recovery TokenHash → /auth/recover (not ConfirmationURL)", () => {
+    const prodRecovery = read("docs/email/supabase-auth-templates/production/recovery.html");
+    expect(prodRecovery).toContain("{{ .TokenHash }}");
+    expect(prodRecovery).toContain("{{ .SiteURL }}/auth/recover?");
+    expect(prodRecovery).toContain("type=recovery");
+    expect(prodRecovery).toContain("redirect_to={{ .RedirectTo }}");
+    expect(prodRecovery).not.toContain("{{ .ConfirmationURL }}");
+    expect(prodRecovery).not.toMatch(/localhost|127\.0\.0\.1|wfjfqrhrvfxhtehipnwv/i);
+    expect(prodRecovery).toContain("https://one.issm.in/email/issm-logo.png");
   });
 });
 

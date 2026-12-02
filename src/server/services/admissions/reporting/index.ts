@@ -35,6 +35,7 @@ import {
   getBusinessJourneyDashboardAnalytics,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
+import { isCounsellorLeadScoped } from "@/server/services/admissions/lead-access";
 import {
   loadDashboardPrimaryIntelligence,
   loadDashboardSecondaryIntelligence,
@@ -650,7 +651,10 @@ export async function getCounsellorPerformanceReport(
   let selectedAppIds = new Set<string>();
   let confirmedAppIds = new Set<string>();
   if (applicationIds.length > 0) {
-    const [{ data: selections }, { data: confirmations }] = await Promise.all([
+    const [
+      { data: selections, error: selectionError },
+      { data: confirmations, error: confirmationError },
+    ] = await Promise.all([
       supabase
         .from("admission_selection_decisions")
         .select("application_id")
@@ -664,6 +668,7 @@ export async function getCounsellorPerformanceReport(
         .eq("status", "CONFIRMED")
         .in("application_id", applicationIds),
     ]);
+    if (selectionError || confirmationError) throw new AppError("INTERNAL_ERROR");
     selectedAppIds = new Set((selections ?? []).map((r) => r.application_id as string));
     confirmedAppIds = new Set((confirmations ?? []).map((r) => r.application_id as string));
   }
@@ -885,7 +890,10 @@ export async function getSourcePerformanceReport(
   const confirmedAppIds = new Set<string>();
   for (let i = 0; i < allAppIds.length; i += 500) {
     const chunk = allAppIds.slice(i, i + 500);
-    const [{ data: selections }, { data: confirmations }] = await Promise.all([
+    const [
+      { data: selections, error: selectionError },
+      { data: confirmations, error: confirmationError },
+    ] = await Promise.all([
       supabase
         .from("admission_selection_decisions")
         .select("application_id")
@@ -899,6 +907,7 @@ export async function getSourcePerformanceReport(
         .eq("status", "CONFIRMED")
         .in("application_id", chunk),
     ]);
+    if (selectionError || confirmationError) throw new AppError("INTERNAL_ERROR");
     for (const r of selections ?? []) selectedAppIds.add(r.application_id as string);
     for (const r of confirmations ?? []) confirmedAppIds.add(r.application_id as string);
   }
@@ -1110,11 +1119,11 @@ export async function getProgrammePerformanceReport(
 
   if (allAppIds.length > 0) {
     const [
-      { data: eligible },
-      { data: interviewed },
-      { data: selected },
-      { data: offers },
-      { data: confirmed },
+      { data: eligible, error: eligibilityError },
+      { data: interviewed, error: interviewError },
+      { data: selected, error: selectionError },
+      { data: offers, error: offerError },
+      { data: confirmed, error: confirmationError },
     ] = await Promise.all([
       supabase
         .from("admission_eligibility_reviews")
@@ -1147,6 +1156,9 @@ export async function getProgrammePerformanceReport(
         .eq("status", "CONFIRMED")
         .in("application_id", allAppIds),
     ]);
+    if (eligibilityError || interviewError || selectionError || offerError || confirmationError) {
+      throw new AppError("INTERNAL_ERROR");
+    }
     eligibleIds = new Set((eligible ?? []).map((r) => r.application_id as string));
     interviewedIds = new Set((interviewed ?? []).map((r) => r.application_id as string));
     selectedIds = new Set((selected ?? []).map((r) => r.application_id as string));
@@ -1244,7 +1256,16 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
   if (filters.source) query = query.eq("source", filters.source);
   if (filters.leadStatus) query = query.eq("status", filters.leadStatus);
   if (filters.assignedState === "ASSIGNED") query = query.not("assigned_to_user_id", "is", null);
-  if (filters.assignedState === "UNASSIGNED") query = query.is("assigned_to_user_id", null);
+  if (filters.assignedState === "UNASSIGNED") {
+    if (!ctx.canViewUnassignedLeads) {
+      // Managers/counsellors must not export or enumerate unassigned leads.
+      query = query.eq("id", "00000000-0000-0000-0000-000000000000");
+    } else {
+      query = query.is("assigned_to_user_id", null);
+    }
+  } else if (!ctx.canViewUnassignedLeads && !scopedCounsellorId) {
+    query = query.not("assigned_to_user_id", "is", null);
+  }
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
@@ -2424,7 +2445,9 @@ async function resolveDashboardContext(
     todayEnd: todayRange.toIso!,
     scope: scope ?? null,
     /** Counsellors are forced to their own lead portfolio for dashboard lead KPIs. */
-    counsellorLeadOwnerId: ctx.canViewTeamReports ? null : ctx.session.user.id,
+    counsellorLeadOwnerId: ctx.canViewTeamReports && !isCounsellorLeadScoped(ctx)
+      ? null
+      : ctx.session.user.id,
   };
 }
 
@@ -2486,16 +2509,16 @@ export async function getDashboardPrimaryAnalytics(
   // Avoids Wave1 → await intelligence → Wave2 serial barrier (~3× wall-clock).
   const [
     leadQueues,
-    { count: journeyApplications },
-    { count: confirmedAdmissions },
-    { count: offersIssued },
-    { count: selected },
-    { count: pendingEligibility },
-    { count: upcomingInterviews },
-    { count: pendingDocuments },
-    { count: openTasks },
-    { count: tasksDueToday },
-    { count: callbacksDue },
+    applicationsResult,
+    confirmationsResult,
+    offersResult,
+    selectionResult,
+    eligibilityResult,
+    interviewsResult,
+    documentsResult,
+    tasksResult,
+    dueTasksResult,
+    callbacksResult,
     intelligenceBase,
   ] = await Promise.all([
     countLeadQueues(null, {
@@ -2503,20 +2526,6 @@ export async function getDashboardPrimaryAnalytics(
       todayStart,
       todayEnd,
       profile: "dashboard",
-    }).catch((error: unknown) => {
-      logger.warn("Dashboard lead queue counts failed", {
-        code: error instanceof Error ? error.name : "UNKNOWN",
-      });
-      return {
-        ALL: 0,
-        MY: 0,
-        UNASSIGNED: 0,
-        ASSIGNED: 0,
-        NEEDS_FOLLOW_UP: 0,
-        OVERDUE: 0,
-        QUALIFIED: 0,
-        CONVERTED: 0,
-      };
     }),
     supabase
       .from("admission_applications")
@@ -2568,6 +2577,7 @@ export async function getDashboardPrimaryAnalytics(
       scope: resolvedScope,
       counsellorLeadOwnerId,
       actorUserId: ctx.session.user.id,
+      canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
       includeCommunicationHealth: false,
       confirmationPending: 0,
     }).catch((error: unknown) => {
@@ -2577,6 +2587,19 @@ export async function getDashboardPrimaryAnalytics(
       return null;
     }),
   ]);
+
+  const [
+    journeyApplications, confirmedAdmissions, offersIssued, selected, pendingEligibility,
+    upcomingInterviews, pendingDocuments, openTasks, tasksDueToday, callbacksDue,
+  ] = [
+    applicationsResult, confirmationsResult, offersResult, selectionResult, eligibilityResult,
+    interviewsResult, documentsResult, tasksResult, dueTasksResult, callbacksResult,
+  ].map(({ count, error }) => {
+    if (error || typeof count !== "number") {
+      throw new AppError("INTERNAL_ERROR", "Command Center metrics could not be loaded.");
+    }
+    return count;
+  });
 
   const primaryMs = Date.now() - primaryStartedAt;
   if (primaryMs >= 1_000) {
@@ -2598,31 +2621,9 @@ export async function getDashboardPrimaryAnalytics(
         ...intelligenceBase,
         status: "ok" as const,
         unavailableReason: null,
-        periodActivity: {
-          ...intelligenceBase.periodActivity,
-          newLeads: intelligenceBase.periodActivity.newLeads ?? newLeads,
-          submittedApplications:
-            intelligenceBase.periodActivity.submittedApplications ?? applicationsCount,
-          confirmedAdmissions:
-            intelligenceBase.periodActivity.confirmedAdmissions ?? confirmedCount,
-        },
         leadRisk: intelligenceBase.leadRisk.filter((item) => item.key !== "pending_confirmation"),
       }
-    : {
-        ...unavailableDashboardIntelligence(performanceDateRange.label, ""),
-        status: "ok" as const,
-        unavailableReason: null,
-        periodActivity: {
-          dateRangeLabel: performanceDateRange.label,
-          newLeads,
-          submittedApplications: applicationsCount,
-          confirmedAdmissions: confirmedCount,
-          previous: unavailableDashboardIntelligence(performanceDateRange.label, "")
-            .periodActivity.previous,
-        },
-        leadRisk: [],
-        communicationHealth: null,
-      };
+    : unavailableDashboardIntelligence(performanceDateRange.label, "Period metrics unavailable.");
 
   const businessJourney = emptyDeferredBusinessJourney({
     totalLeads,
@@ -2716,6 +2717,7 @@ export async function getDashboardSecondaryAnalytics(
     scope: resolvedScope,
     counsellorLeadOwnerId,
     actorUserId: ctx.session.user.id,
+    canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
   }).catch((error: unknown) => {
     logger.warn("Admissions dashboard secondary intelligence load failed", {
       code: error instanceof Error ? error.name : "UNKNOWN",
@@ -2775,7 +2777,7 @@ export async function getDashboardAnalytics(
       ...secondary.businessJourney,
       overview: {
         ...secondary.businessJourney.overview,
-        totalLeads: secondary.businessJourney.overview.totalLeads || primary.kpis.totalLeads,
+        totalLeads: primary.kpis.totalLeads,
       },
     },
     performance: secondary.performance,
@@ -2784,8 +2786,7 @@ export async function getDashboardAnalytics(
       growthTrend: secondary.growthTrend,
       stageAging: secondary.stageAging,
       leadRisk: secondary.leadRisk.length > 0 ? secondary.leadRisk : primary.intelligence.leadRisk,
-      communicationHealth:
-        secondary.communicationHealth ?? primary.intelligence.communicationHealth,
+      communicationHealth: secondary.communicationHealth,
     },
   };
 }

@@ -37,6 +37,7 @@ import {
 import { ExecutiveKPICard } from "@/components/admissions/command-center/executive-kpi-card";
 import {
   CommunicationHealthCard,
+  DashboardDataState,
   GrowthTrendChart,
   LeadRiskMonitor,
   ProgrammeComparisonChart,
@@ -58,10 +59,6 @@ import {
   type CommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
 import { formatPeriodDelta } from "@/lib/admissions/dashboard-intelligence";
-import {
-  DASHBOARD_SHOWCASE,
-  shouldUseDashboardShowcase,
-} from "@/lib/admissions/dashboard-showcase";
 import { cn } from "@/lib/utils";
 
 type AttentionItem = {
@@ -113,7 +110,7 @@ export function AdmissionsFunnel({
   if (stages.length === 0 || stages.every((stage) => stage.count === 0)) {
     return (
       <AdmissionsEmptyState
-        title="No funnel data yet"
+        title="No data available"
         description="Funnel stages appear when applications exist for this institution."
         className="py-8"
       />
@@ -249,107 +246,13 @@ export function ProcessQueueRow({ item }: { item: QueueItem }) {
   );
 }
 
-function BusinessObjectives({
-  kpis,
-  canManageSetup,
-}: {
-  kpis: AdmissionsCommandCenterMetrics["kpis"];
-  queues: AdmissionsCommandCenterMetrics["queues"];
-  canManageSetup: boolean;
-}) {
-  const health = [
-    {
-      label: "Apps ÷ active leads",
-      value: pct(kpis.applications, kpis.totalLeads),
-      hint: `${kpis.applications}/${kpis.totalLeads} · stock ratio, not a closed cohort (may exceed 100%)`,
-    },
-    {
-      label: "Confirmed ÷ issued offers",
-      value: pct(kpis.confirmedAdmissions, kpis.offersIssued),
-      hint: `${kpis.confirmedAdmissions}/${kpis.offersIssued || "—"} · N/A when no offers`,
-    },
-    {
-      label: "Confirmed ÷ active leads",
-      value: pct(kpis.confirmedAdmissions, kpis.totalLeads),
-      hint: `${kpis.confirmedAdmissions}/${kpis.totalLeads} · inventory ratio`,
-    },
-  ].filter((row) => row.value !== null);
-
-  return (
-    <div className="grid gap-3 lg:grid-cols-12">
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3 lg:col-span-5">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-navy)]">
-            <Target className="h-4 w-4" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="m-0 text-[12px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Admissions target
-            </p>
-            <p className="m-0 mt-1 text-[14px] font-semibold text-[var(--issm-ink)]">
-              No target configured
-            </p>
-            <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-              No enrollment target table exists yet. Seat capacity remains the operational capacity signal.
-              Confirmed now:{" "}
-              <span className="font-semibold text-[var(--issm-ink)]">{kpis.confirmedAdmissions}</span>
-            </p>
-            {canManageSetup ? (
-              <div className="mt-2">
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/settings">Open settings</Link>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 lg:col-span-7">
-        <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Business health</p>
-        <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-          Stock inventory ratios from current pipeline counts — not period cohort conversion.
-        </p>
-        {health.length === 0 ? (
-          <p className="m-0 mt-3 text-[12px] text-[var(--issm-muted)]">
-            Ratios appear once leads enter the pipeline.
-          </p>
-        ) : (
-          <ul className="m-0 mt-3 grid gap-2 p-0 sm:grid-cols-3">
-            {health.map((row) => (
-              <li key={row.label} className="list-none rounded-lg border border-[var(--issm-line)] px-3 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[var(--issm-ink)]">{row.label}</span>
-                  <span className="text-[13px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {formatPct(row.value)}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <ProgressBar value={Math.min(100, row.value ?? 0)} tone="navy" />
-                </div>
-                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{row.hint}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function TeamPerformance({
   performance,
-  queues,
-  kpis,
   memberHref,
 }: {
   performance: AdmissionsCommandCenterMetrics["performance"];
-  queues: AdmissionsCommandCenterMetrics["queues"];
-  kpis: AdmissionsCommandCenterMetrics["kpis"];
   memberHref: (userId: string | null) => string;
 }) {
-  void queues;
-  void kpis;
   const counsellors = performance.topCounsellors;
   const maxAssigned = Math.max(
     ...counsellors.map((row) => Number(row.assignedLeads ?? 0)),
@@ -359,7 +262,7 @@ export function TeamPerformance({
   if (counsellors.length === 0) {
     return (
       <AdmissionsEmptyState
-        title="No counsellor activity in this window"
+        title="No data available"
         description={`No assigned leads found for ${performance.dateRangeLabel}.`}
         className="py-8"
       />
@@ -440,7 +343,7 @@ export function AdmissionsCommandCenter({
   institutionShortName,
   canManageTeam,
   canManageLeads = false,
-  canManageSetup = false,
+  canManageSetup: _canManageSetup = false,
   configured,
   loadError,
   scopeLabel,
@@ -526,6 +429,7 @@ export function AdmissionsCommandCenter({
   const showPipelineOverview = !isReviewer && !isPanel;
   void institutionName;
   void institutionShortName;
+  void _canManageSetup;
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
@@ -784,7 +688,6 @@ export function AdmissionsCommandCenter({
         ];
 
   const attentionEmpty = primaryAttention.every((item) => item.value === 0);
-  const processEmpty = processQueues.every((item) => item.value === 0);
   const overallRatio = pct(kpis.confirmedAdmissions, kpis.totalLeads);
 
   const needsAttentionTitle = isCounsellor
@@ -797,122 +700,29 @@ export function AdmissionsCommandCenter({
   void primaryKpis;
   void overallRatio;
 
-  const liveLeads = Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
-  const liveApps = Number(businessOverview?.applications ?? kpis.applications ?? 0);
-  const liveConfirmed = Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
-  const fullyEmpty = shouldUseDashboardShowcase({
-    totalLeads: liveLeads,
-    applications: liveApps,
-    confirmed: liveConfirmed,
-  });
-  const demo = DASHBOARD_SHOWCASE;
-  const useShowcase = fullyEmpty;
-  const fillCharts =
-    fullyEmpty ||
-    (performance.topSources.length === 0 &&
-      performance.topProgrammes.length === 0 &&
-      performance.topCounsellors.length === 0);
-  const periodLeads = useShowcase
-    ? demo.newLeads
-    : Number(period?.newLeads ?? kpis.newLeads ?? 0);
-  const periodApps = useShowcase
-    ? demo.applications
-    : Number(period?.submittedApplications ?? kpis.applications ?? 0);
-  const periodConfirmed = useShowcase
-    ? demo.confirmed
-    : Number(period?.confirmedAdmissions ?? kpis.confirmedAdmissions ?? 0);
-  const overdueCount = useShowcase ? demo.overdueFollowUps : Number(queues.overdueFollowUps ?? 0);
-  const needsAttentionCount = useShowcase
-    ? demo.needsAttention
-    : primaryAttention.reduce(
-        (sum, item) => sum + (typeof item.value === "number" ? item.value : 0),
-        0,
-      );
-  const displayLeads = useShowcase
-    ? demo.totalLeads
-    : Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
-  const displayApps = useShowcase
-    ? demo.applications
-    : Number(businessOverview?.applications ?? kpis.applications ?? 0);
-  const displayConfirmed = useShowcase
-    ? demo.confirmed
-    : Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
-  const displayUnassigned = useShowcase
-    ? demo.unassignedLeads
-    : Number(queues.unassignedLeads ?? 0);
-  const displayFunnel =
-    useShowcase || businessFunnel.every((stage) => stage.count === 0)
-      ? demo.funnel.map((stage) => ({ ...stage, href: linkTo(stage.href) }))
-      : businessFunnel;
-  const displaySources =
-    useShowcase || performance.topSources.length === 0 ? demo.sources : performance.topSources;
-  const displayProgrammes =
-    useShowcase || performance.topProgrammes.length === 0
-      ? demo.programmes
-      : performance.topProgrammes;
-  const displayCounsellors =
-    useShowcase || performance.topCounsellors.length === 0
-      ? { ...performance, topCounsellors: demo.counsellors, dateRangeLabel: demo.periodLabel }
-      : performance;
-  const displayProcessQueues =
-    useShowcase || processEmpty
-      ? demo.processQueue.map((item) => ({
-          label: item.label,
-          value: item.value,
-          href: linkTo(item.href),
-          hint: "Current workload",
-          urgent: item.value > 0 && (item.key === "HANDOVER" || item.key === "ROUND_5_CONFIRMATION"),
-          icon:
-            item.key === "PRE_SCREENING" ? (
-              <FileWarning className="h-4 w-4" />
-            ) : item.key === "ROUND_1_MET" ? (
-              <ClipboardList className="h-4 w-4" />
-            ) : item.key === "ROUND_3_COUNSELLING" ? (
-              <MessageSquare className="h-4 w-4" />
-            ) : item.key === "ROUND_4_FEES" ? (
-              <CircleDollarSign className="h-4 w-4" />
-            ) : item.key === "ROUND_5_CONFIRMATION" ? (
-              <BadgeCheck className="h-4 w-4" />
-            ) : (
-              <Handshake className="h-4 w-4" />
-            ),
-        }))
-      : processQueues;
-  const liveLeadRisk =
-    !intelligenceUnavailable && intelligence?.leadRisk?.length ? intelligence.leadRisk : [];
-  const displayLeadRisk =
-    useShowcase || liveLeadRisk.length === 0 || liveLeadRisk.every((item) => item.count === 0)
-      ? demo.leadRisk
-      : liveLeadRisk;
-  const liveAging =
-    !intelligenceUnavailable && intelligence?.stageAging?.rows?.length
-      ? intelligence.stageAging.rows
-      : [];
-  const displayAging =
-    useShowcase || liveAging.length === 0 || liveAging.every((row) => row.pending === 0)
-      ? demo.aging
-      : liveAging;
-  const liveGrowth = intelligence?.growthTrend?.points ?? [];
-  const displayGrowthPoints =
-    useShowcase ||
-    liveGrowth.length === 0 ||
-    liveGrowth.every(
-      (point) => point.newLeads + point.submittedApplications + point.confirmedAdmissions === 0,
-    )
-      ? demo.growth
-      : liveGrowth;
+  // Live dashboard: empty data is valid; never substitute sample metrics.
+  const periodLeads = period?.newLeads ?? null;
+  const periodApps = period?.submittedApplications ?? null;
+  const periodConfirmed = period?.confirmedAdmissions ?? null;
+  const overdueCount = Number(queues.overdueFollowUps ?? 0);
+  const needsAttentionCount = primaryAttention.reduce(
+    (sum, item) => sum + (typeof item.value === "number" ? item.value : 0), 0,
+  );
+  const displayLeads = Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
+  const displayApps = Number(businessOverview?.applications ?? kpis.applications ?? 0);
+  const displayConfirmed = Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
+  const displayUnassigned = Number(queues.unassignedLeads ?? 0);
+  const displayFunnel = businessFunnel;
+  const displaySources = performance.topSources;
+  const displayProgrammes = performance.topProgrammes;
+  const displayCounsellors = performance;
+  const displayProcessQueues = processQueues;
+  const displayLeadRisk = !intelligenceUnavailable ? intelligence?.leadRisk ?? [] : [];
+  const displayAging = !intelligenceUnavailable ? intelligence?.stageAging?.rows ?? [] : [];
+  const displayGrowthPoints = intelligence?.growthTrend?.points ?? [];
   const sparkSeries = (key: "newLeads" | "submittedApplications" | "confirmedAdmissions") =>
     displayGrowthPoints.map((point) => point[key]);
-  const conversionPct =
-    businessOverview?.conversionPercent ??
-    pct(displayConfirmed, displayApps) ??
-    (useShowcase ? demo.conversionPercent : null);
-  const showingSample =
-    useShowcase ||
-    fillCharts ||
-    displaySources === demo.sources ||
-    displayAging === demo.aging ||
-    displayLeadRisk === demo.leadRisk;
+  const conversionPct = businessOverview?.conversionPercent ?? pct(displayConfirmed, displayApps);
   const conversionCenter = formatPct(conversionPct);
 
   return (
@@ -923,14 +733,7 @@ export function AdmissionsCommandCenter({
         primaryCta={{ href: linkTo(primaryCta.href), label: primaryCta.label }}
       />
 
-      {showingSample ? (
-        <div className="rounded-xl border border-[rgba(37,99,235,0.2)] bg-[rgba(37,99,235,0.06)] px-3 py-2 text-[12px] font-medium text-[var(--issm-navy)]">
-          Sample preview on empty sections — live KPIs stay real; empty charts use mild showcase values.
-        </div>
-      ) : null}
-
       {filtersActive &&
-      !useShowcase &&
       kpis.totalLeads === 0 &&
       (businessOverview?.applications ?? kpis.applications) === 0 ? (
         <AdmissionsEmptyState
@@ -948,9 +751,9 @@ export function AdmissionsCommandCenter({
             href={linkTo(isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads")}
             icon={<Users className="h-4 w-4" />}
             tone="navy"
-            delta={useShowcase ? null : period?.previous.newLeads}
+            delta={period?.previous.newLeads}
             sparkline={sparkSeries("newLeads")}
-            hint={`${periodLeads} in range`}
+            hint={periodLeads === null ? "Period data unavailable" : `${periodLeads} in range`}
             data-testid="executive-kpi"
           />
           <ExecutiveKPICard
@@ -959,9 +762,9 @@ export function AdmissionsCommandCenter({
             href={linkTo(applicationsHrefForBusinessRound("ALL"))}
             icon={<Briefcase className="h-4 w-4" />}
             tone="blue"
-            delta={useShowcase ? null : period?.previous.submittedApplications}
+            delta={period?.previous.submittedApplications}
             sparkline={sparkSeries("submittedApplications")}
-            hint={useShowcase ? demo.periodLabel : period?.dateRangeLabel}
+            hint={periodApps === null ? "Period data unavailable" : period?.dateRangeLabel}
           />
           <ExecutiveKPICard
             label="Confirmed Admissions"
@@ -969,9 +772,9 @@ export function AdmissionsCommandCenter({
             href={linkTo("/admissions/confirmed?status=CONFIRMED")}
             icon={<BadgeCheck className="h-4 w-4" />}
             tone="green"
-            delta={useShowcase ? null : period?.previous.confirmedAdmissions}
+            delta={period?.previous.confirmedAdmissions}
             sparkline={sparkSeries("confirmedAdmissions")}
-            hint={formatPct(conversionPct)}
+            hint={periodConfirmed === null ? "Period data unavailable" : formatPct(conversionPct)}
           />
           <ExecutiveKPICard
             label="Overdue Follow-ups"
@@ -1017,7 +820,7 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Pipeline Overview">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] sm:items-center">
               <div className="flex justify-center">
-                <DonutChart
+                {periodLeads === null ? <DashboardDataState unavailable /> : <DonutChart
                   variant="donut"
                   size={208}
                   thickness={28}
@@ -1047,7 +850,7 @@ export function AdmissionsCommandCenter({
                       color: "var(--issm-navy)",
                     },
                   ]}
-                />
+                />}
               </div>
               <ul className="m-0 grid min-w-0 gap-2 p-0">
                 {[
@@ -1078,9 +881,7 @@ export function AdmissionsCommandCenter({
                   {
                     label: "Duplicate contacts",
                     value:
-                      useShowcase || showingSample
-                        ? demo.duplicateContacts
-                        : Number(
+                      Number(
                             intelligence?.leadRisk?.find((item) => /duplicate/i.test(item.label))
                               ?.count ?? 0,
                           ),
@@ -1092,14 +893,14 @@ export function AdmissionsCommandCenter({
                     Math.max(0, displayApps) +
                     Math.max(0, displayConfirmed) +
                     Math.max(0, displayUnassigned) +
-                    Math.max(0, periodLeads);
+                    Math.max(0, periodLeads ?? 0);
                   const inChart =
                     row.label === "Applications" ||
                     row.label === "Confirmed" ||
                     row.label === "Unassigned leads" ||
                     row.label === "New leads";
                   const percent =
-                    inChart && chartTotal > 0
+                    inChart && periodLeads !== null && chartTotal > 0
                       ? Math.round((Math.max(0, Number(row.value ?? 0)) / chartTotal) * 100)
                       : null;
                   return (
@@ -1122,7 +923,7 @@ export function AdmissionsCommandCenter({
                           </span>
                         ) : null}
                         <span className="shrink-0 text-[13px] font-bold tabular-nums text-[var(--issm-navy)]">
-                          {row.value ?? 0}
+                          {row.value ?? "Unavailable"}
                         </span>
                       </Link>
                     </li>
@@ -1135,22 +936,14 @@ export function AdmissionsCommandCenter({
           {!deferSecondaryCharts ? (
             <>
               <AnalyticsCard title="Admissions Growth Trend">
-                {displayGrowthPoints.length ? (
-                  <GrowthTrendChart
-                    points={displayGrowthPoints}
-                    granularity={useShowcase ? "day" : intelligence?.growthTrend?.granularity ?? "day"}
-                    dateRangeLabel={
-                      useShowcase
-                        ? demo.periodLabel
-                        : intelligence?.growthTrend?.dateRangeLabel ?? performance.dateRangeLabel
-                    }
-                    complete={useShowcase || intelligence?.growthTrend?.complete !== false}
-                  />
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-4 py-10 text-center text-[13px] text-[var(--issm-muted)]">
-                    No growth activity in this range.
-                  </div>
-                )}
+                <GrowthTrendChart
+                  points={displayGrowthPoints}
+                  granularity={intelligence?.growthTrend?.granularity ?? "day"}
+                  dateRangeLabel={
+                    intelligence?.growthTrend?.dateRangeLabel ?? performance.dateRangeLabel
+                  }
+                  complete={!intelligenceUnavailable && intelligence?.growthTrend?.complete === true}
+                />
               </AnalyticsCard>
 
               <AnalyticsCard title="Admissions Funnel">
@@ -1204,7 +997,7 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Lead Source Performance" className="min-w-0">
             <SourceConversionChart
               rows={displaySources}
-              dateRangeLabel={useShowcase ? demo.periodLabel : performance.dateRangeLabel}
+              dateRangeLabel={performance.dateRangeLabel}
               hrefForSource={(source) =>
                 linkTo(`/admissions/leads?source=${encodeURIComponent(source)}`)
               }
@@ -1221,8 +1014,6 @@ export function AdmissionsCommandCenter({
           >
             <TeamPerformance
               performance={displayCounsellors}
-              queues={queues}
-              kpis={kpis}
               memberHref={(userId) =>
                 linkTo(
                   userId
@@ -1235,7 +1026,6 @@ export function AdmissionsCommandCenter({
           <AnalyticsCard title="Programme Performance" className="min-w-0 md:col-span-2 xl:col-span-1">
             <ProgrammeComparisonChart
               rows={displayProgrammes}
-              dateRangeLabel={useShowcase ? demo.periodLabel : performance.dateRangeLabel}
               hrefForProgramme={(programmeId, programme) =>
                 linkTo(
                   programmeId
@@ -1255,15 +1045,13 @@ export function AdmissionsCommandCenter({
               {[
                 {
                   label: "Active",
-                  value: useShowcase
-                    ? demo.activeInJourney
-                    : businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
+                  value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
                   tone: "navy" as const,
                   tint: "from-[#18265b]/10 to-[#18265b]/0",
                 },
                 {
                   label: "Ready",
-                  value: useShowcase ? demo.readyToConfirm : businessOverview?.readyToConfirm ?? 0,
+                  value: businessOverview?.readyToConfirm ?? 0,
                   tone: "warning" as const,
                   tint: "from-[#c27803]/10 to-[#c27803]/0",
                 },
@@ -1316,53 +1104,40 @@ export function AdmissionsCommandCenter({
           </AnalyticsCard>
 
           <AnalyticsCard title="Application Age">
-            {displayAging.length ? (
+            {!intelligenceUnavailable && intelligence?.stageAging ? (
               <StageAgingChart
                 rows={displayAging}
                 note={
-                  useShowcase
-                    ? "Sample aging mix by stage"
-                    : intelligence?.stageAging?.note ?? "Application age by stage"
+                  intelligence?.stageAging?.note ?? "Application age by stage"
                 }
-                truncated={useShowcase ? false : Boolean(intelligence?.stageAging?.truncated)}
+                truncated={Boolean(intelligence?.stageAging?.truncated)}
                 sampledApplicationCount={
-                  useShowcase ? displayAging.reduce((sum, row) => sum + row.pending, 0) : intelligence?.stageAging?.sampledApplicationCount ?? 0
+                  intelligence?.stageAging?.sampledApplicationCount ?? 0
                 }
                 eligibleApplicationCount={
-                  useShowcase ? null : intelligence?.stageAging?.eligibleApplicationCount ?? null
+                  intelligence?.stageAging?.eligibleApplicationCount ?? null
                 }
               />
             ) : (
-              <div className="rounded-2xl border border-dashed border-[var(--issm-line)] px-3 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-                No aging backlog
-              </div>
+              <DashboardDataState unavailable />
             )}
           </AnalyticsCard>
 
           <AnalyticsCard title="Automation">
-            {useShowcase || intelligence?.communicationHealth?.available ? (
+            {intelligence?.communicationHealth?.available ? (
               <CommunicationHealthCard
                 pending={
-                  useShowcase
-                    ? demo.communication.pending
-                    : intelligence?.communicationHealth?.emailJobsPending ?? 0
+                  intelligence?.communicationHealth?.emailJobsPending ?? 0
                 }
                 failed={
-                  useShowcase
-                    ? demo.communication.failed
-                    : intelligence?.communicationHealth?.emailJobsFailedRecent ?? 0
+                  intelligence?.communicationHealth?.emailJobsFailedRecent ?? 0
                 }
                 href={
-                  useShowcase
-                    ? demo.communication.href
-                    : intelligence?.communicationHealth?.href ?? "/admissions/settings"
+                  intelligence?.communicationHealth?.href ?? "/admissions/settings"
                 }
               />
             ) : (
-              <div className="rounded-2xl border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)]/60 px-3 py-8 text-center">
-                <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Automation idle</p>
-                <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">No email job health yet</p>
-              </div>
+              <DashboardDataState unavailable />
             )}
           </AnalyticsCard>
         </div>

@@ -17,6 +17,8 @@ function read(file: string) {
 // it relies on (matching the template headers it declares).
 const service = read("src/server/services/admissions/lead-import.ts");
 const actions = read("src/server/actions/admissions-lead-import.ts");
+const parser = read("src/server/services/imports/parse-file.ts");
+const nextConfig = read("next.config.ts");
 
 const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
@@ -135,7 +137,7 @@ describe("admissions bulk lead import service", () => {
   it("wraps preview/confirm/export in safe server actions with FormData", () => {
     expect(actions).toContain("previewLeadImportAction");
     expect(actions).toContain("confirmLeadImportAction");
-    expect(actions).toContain("exportLeadImportRejectedCsvAction");
+    expect(actions).toContain("deleteLeadImportBatchesAction");
     expect(actions).toContain("toSafeClientError");
     expect(actions).toContain("revalidatePath");
   });

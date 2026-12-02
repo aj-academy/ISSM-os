@@ -95,7 +95,7 @@ export function AdmissionsErrorState({
 }
 
 /**
- * Common Admissions loading fallback — centered red spinner (no card chrome).
+ * Common Admissions loading fallback — shared IssmLoader ring / brand double-arc spinner (no card chrome).
  * Use across desks, route loading.tsx, Suspense fallbacks, and drawer shells.
  */
 export function AdmissionsLoadingState({
@@ -109,22 +109,15 @@ export function AdmissionsLoadingState({
   fullScreen?: boolean;
 }) {
   return (
-    <div
+    <IssmLoader
+      variant="section"
+      label={label}
       className={cn(
-        "flex w-full flex-col items-center justify-center gap-3 px-4 text-center",
         fullScreen
           ? "min-h-[calc(100dvh-9.5rem)] py-16 sm:min-h-[calc(100dvh-8rem)]"
-          : "py-10",
+          : undefined,
         className,
       )}
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <span className="issm-adm-spinner" aria-hidden />
-      <p className="m-0 text-[length:var(--issm-adm-body)] font-medium text-[var(--issm-ink)]">
-        {label}
-      </p>
-    </div>
+    />
   );
 }

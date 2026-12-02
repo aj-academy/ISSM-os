@@ -4,12 +4,12 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
+import { requireAdmissionsImportHistoryAdmin } from "@/server/authz/admissions";
 import {
   confirmLeadImport,
   continueLeadImport,
+  deleteLeadImportBatches,
   discardLeadImportOptionalFields,
-  exportLeadImportDuplicateCsv,
-  exportLeadImportRejectedCsv,
   inspectLeadImportFile,
   previewLeadImport,
 } from "@/server/services/admissions/lead-import";
@@ -76,11 +76,11 @@ export async function previewLeadImportAction(
       typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
         ? (fixedSourceRaw as AdmissionLeadSource)
         : null;
-    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "COUNSELLOR_COLUMN");
+    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "UNASSIGNED");
     const assignmentStrategy = (
       ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
         ? assignmentStrategyRaw
-        : "COUNSELLOR_COLUMN"
+        : "UNASSIGNED"
     ) as AdmissionLeadImportAssignmentStrategy;
     const fixedAssigneeUserId = String(formData.get("fixedAssigneeUserId") ?? "").trim() || null;
     const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();
@@ -189,40 +189,24 @@ export async function continueLeadImportAction(
   }
 }
 
-export async function exportLeadImportRejectedCsvAction(
+export async function deleteLeadImportBatchesAction(
   formData: FormData,
-): Promise<
-  | { ok: true; csv: string; filename: string }
-  | { ok: false; message: string }
-> {
-  const batchId = String(formData.get("batchId") ?? "");
+): Promise<AdmissionsLeadImportActionResult> {
   try {
-    const csv = await exportLeadImportRejectedCsv(batchId);
-    return { ok: true, csv, filename: `lead-import-invalid-${batchId.slice(0, 8)}.csv` };
+    await requireAdmissionsImportHistoryAdmin();
+    const count = await deleteLeadImportBatches({
+      batchIds: formData.getAll("batchIds"),
+      reason: formData.get("reason"),
+      confirmed: formData.get("confirmed") === "yes",
+    });
+    revalidateImportPaths();
+    revalidatePath(`${IMPORTS_PATH}/[batchId]`, "page");
+    return { ok: true, message: count === 1 ? "Import batch deleted." : `${count} import batches deleted.` };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import export action failed");
+      logger.error("Admissions import history deletion failed");
     }
-    return { ok: false, message: safe.message };
-  }
-}
-
-export async function exportLeadImportDuplicateCsvAction(
-  formData: FormData,
-): Promise<
-  | { ok: true; csv: string; filename: string }
-  | { ok: false; message: string }
-> {
-  const batchId = String(formData.get("batchId") ?? "");
-  try {
-    const csv = await exportLeadImportDuplicateCsv(batchId);
-    return { ok: true, csv, filename: `lead-import-duplicates-${batchId.slice(0, 8)}.csv` };
-  } catch (error) {
-    const safe = toSafeClientError(error);
-    if (safe.code === "INTERNAL_ERROR") {
-      logger.error("Admissions lead import duplicate export failed");
-    }
-    return { ok: false, message: safe.message };
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }

@@ -65,7 +65,23 @@
 20261130120000_admissions_shiksha_lead_source_seed.sql
 # P0 Unified lead operational notifications — extend notification_events key check:
 20261130180000_admissions_lead_operational_notification_events.sql
+# Lead deletion history, RPC audit, LEAD_DELETED notifications, Admissions Admin monitor:
+20261201040000_admissions_lead_deletion_history_notify.sql
+20261201044500_admissions_lead_deletion_p0_hardening.sql
+20261201053000_admissions_lead_deletion_remove_archive_defaults.sql
+20261201060000_admissions_lead_bulk_archive_perf.sql
+20261201061500_admissions_lead_bulk_archive_setbased.sql
+# PR #381 emergency performance RC — dashboard period lead-count RPC (merged via main):
+20261201043000_dashboard_lead_count_in_range_rpc.sql
+# Unassigned visibility Admin-only + set-based bulk CRM import (Prod only after explicit approval).
+# 20261201120000 CREATE OR REPLACE overlays count_admission_leads_created_in_range so Managers
+# cannot count unassigned leads after the #381 dashboard RPC is applied.
+20261201120000_admissions_unassigned_visibility_admin_only.sql
+20261201121000_admissions_bulk_lead_import_setbased.sql
+20261201122000_admissions_bulk_lead_import_p0_hardening.sql
 # PR #378 student invite leases + service_role faculty/offering least-privilege grants:
 20261126170000_student_auth_invite_leases.sql
 20261130184500_service_role_faculty_profiles_and_offerings_grants.sql
+# P0 Admissions import history and paginated batch results.
+20261201150000_admissions_lead_import_history.sql
 

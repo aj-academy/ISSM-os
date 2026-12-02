@@ -1,0 +1,23 @@
+{
+  "gate": "admissions-reset-disposable-rehearsal",
+  "postgres": "17.6",
+  "resetExecuteDefaultFalse": true,
+  "before": {
+    "rows": 1,
+    "batches": 1,
+    "leads": 1
+  },
+  "after": {
+    "rows": 0,
+    "batches": 0,
+    "leads": 0,
+    "retained_audit": 1,
+    "foreign_leads": 1,
+    "foreign_batches": 1
+  },
+  "rollbackRestoredTargetLeads": 1,
+  "childBeforeParent": true,
+  "auditRetained": true,
+  "crossInstitutionPreserved": true,
+  "pass": true
+}

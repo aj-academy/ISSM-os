@@ -89,6 +89,7 @@ function ctxFor(
     canManageLeadOps,
     canAssignLeads,
     canReassignLeads: canAssignLeads,
+    canViewUnassignedLeads: canAssignLeads,
   };
 }
 

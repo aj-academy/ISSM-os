@@ -6,6 +6,7 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileSpreadsheet, Upload } from "lucide-react";
+import { LeadImportDeleteDialog } from "@/components/admissions/lead-import-delete-dialog";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsBackButton,
@@ -95,6 +96,8 @@ export function AdmissionsLeadImportsWorkspace({
   staffOptions = [],
   sources,
   canManageLeadOps,
+  canAssignLeads = false,
+  canDeleteHistory,
   configured,
   loadError,
   roleLabel,
@@ -104,6 +107,9 @@ export function AdmissionsLeadImportsWorkspace({
   staffOptions?: Array<{ id: string; full_name: string; email: string }>;
   sources: readonly AdmissionLeadSource[] | readonly AdmissionLeadSourceOption[];
   canManageLeadOps: boolean;
+  /** FIXED_STAFF / COUNSELLOR_COLUMN — Admin / GSA only. */
+  canAssignLeads?: boolean;
+  canDeleteHistory: boolean;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
@@ -545,7 +551,10 @@ export function AdmissionsLeadImportsWorkspace({
                 >
                   <fieldset className="m-0 space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
                     <legend className="sr-only">Assignment strategy</legend>
-                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES.map((strategy) => (
+                    {(canAssignLeads
+                      ? ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES
+                      : (["UNASSIGNED"] as const)
+                    ).map((strategy) => (
                       <label
                         key={strategy}
                         className={cn(
@@ -675,7 +684,19 @@ export function AdmissionsLeadImportsWorkspace({
         />
       )}
 
-      <AdmissionsSectionCard title="Import history" description="Recent bulk intake batches">
+      <AdmissionsSectionCard
+        title="Import history"
+        description="Recent bulk intake batches"
+        actions={eligibleIds.length > 0 ? (
+          <Button
+            type="button" size="sm" variant="destructive"
+            disabled={selectedIds.length === 0}
+            onClick={() => setDeleting(selectedIds)}
+          >
+            Delete Selected{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+          </Button>
+        ) : undefined}
+      >
         {batches.length === 0 ? (
           <AdmissionsEmptyState
             title="No import batches yet"
@@ -685,6 +706,15 @@ export function AdmissionsLeadImportsWorkspace({
           <AdmissionsDataTable>
             <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>
+                {canDeleteHistory ? (
+                  <th className="px-2 py-2">
+                    <input
+                      type="checkbox" aria-label="Select all eligible import batches"
+                      disabled={eligibleIds.length === 0} checked={allSelected}
+                      onChange={() => setSelected(allSelected ? [] : eligibleIds)}
+                    />
+                  </th>
+                ) : null}
                 <th className="px-2 py-2 font-semibold">File</th>
                 <th className="px-2 py-2 font-semibold">Uploaded</th>
                 <th className="px-2 py-2 font-semibold">By</th>
@@ -699,6 +729,20 @@ export function AdmissionsLeadImportsWorkspace({
             <tbody>
               {batches.map((batch) => (
                 <tr key={batch.id} className="border-b border-[var(--issm-line)]">
+                  {canDeleteHistory ? (
+                    <td className="px-2 py-3">
+                      {eligibleIds.includes(batch.id) ? (
+                        <input
+                          type="checkbox" aria-label={`Select ${batch.source_filename}`}
+                          checked={selectedIds.includes(batch.id)}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelected((ids) => checked ? [...ids, batch.id] : ids.filter((id) => id !== batch.id));
+                          }}
+                        />
+                      ) : null}
+                    </td>
+                  ) : null}
                   <td className="px-2 py-3 font-medium text-[var(--issm-ink)]">
                     {batch.source_filename}
                   </td>
@@ -723,9 +767,20 @@ export function AdmissionsLeadImportsWorkspace({
                     />
                   </td>
                   <td className="px-2 py-3">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`${BASE}/${batch.id}`}>Open</Link>
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`${BASE}/${batch.id}`}>Open</Link>
+                      </Button>
+                      {eligibleIds.includes(batch.id) ? (
+                        <Button
+                          type="button" size="sm" variant="destructive"
+                          aria-label={`Delete ${batch.source_filename}`}
+                          onClick={() => setDeleting([batch.id])}
+                        >
+                          Delete
+                        </Button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -733,6 +788,17 @@ export function AdmissionsLeadImportsWorkspace({
           </AdmissionsDataTable>
         )}
       </AdmissionsSectionCard>
+      {canDeleteHistory && deleting.length > 0 ? (
+        <LeadImportDeleteDialog
+          batchIds={deleting}
+          onClose={() => setDeleting([])}
+          onDeleted={() => {
+            setSelected((ids) => ids.filter((id) => !deleting.includes(id)));
+            setDeleting([]);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

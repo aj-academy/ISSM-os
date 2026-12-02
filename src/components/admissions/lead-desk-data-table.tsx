@@ -24,6 +24,10 @@ import {
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
+  ADMISSION_LEAD_DELETE_MAX_SELECTION,
+  admissionLeadDeleteSelectionLimitMessage,
+} from "@/lib/admissions/lead-deletion-limits";
+import {
   LEAD_DESK_DEFAULT_PAGE_SIZE,
   LEAD_DESK_PAGE_SIZES,
   encodeLeadDeskSortParam,
@@ -223,6 +227,10 @@ export function LeadDeskDataTable({
     const count = Number(raw);
     if (count < 1) {
       setSelectCountError("Enter at least 1.");
+      return;
+    }
+    if (count > ADMISSION_LEAD_DELETE_MAX_SELECTION) {
+      setSelectCountError(admissionLeadDeleteSelectionLimitMessage());
       return;
     }
     if (count > rangeTotal) {

@@ -57,6 +57,7 @@ describe("cross-tab active auth identity sync", () => {
       session: { user: { id: COUNSELLOR_ID, institution_id: "inst-1" }, roles: [], moduleRoles: [] },
       canManageLeadOps: false,
       canAssignLeads: false,
+      canViewUnassignedLeads: false,
     } as unknown as Ctx;
 
     expect(() => assertLeadAssignmentActorMatchesSession(counsellorCtx, ADMIN_ID)).toThrow(AppError);
@@ -72,6 +73,7 @@ describe("cross-tab active auth identity sync", () => {
       session: { user: { id: OTHER_ADMIN_ID, institution_id: "inst-1" }, roles: [], moduleRoles: [] },
       canManageLeadOps: true,
       canAssignLeads: true,
+      canViewUnassignedLeads: true,
     } as unknown as Ctx;
 
     try {

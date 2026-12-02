@@ -58,14 +58,14 @@ describe("Meta failure injection: receipt survives, retry creates exactly once",
       const created = await h.engine.runClaimed(reclaimed!, payload());
       expect(created.result).toBe("CREATED");
       expect(h.leads).toHaveLength(1);
-      expect(h.assignments).toHaveLength(1);
+      expect(h.assignments).toHaveLength(0);
 
       // Provider redelivery after success replays; no second lead or assignment.
       const replay = await h.engine.process(payload());
       expect(replay.result).toBe("CREATED");
       expect(replay.replayed).toBe(true);
       expect(h.leads).toHaveLength(1);
-      expect(h.assignments).toHaveLength(1);
+      expect(h.assignments).toHaveLength(0);
     });
   }
 
@@ -126,7 +126,7 @@ describe("Meta failure injection: receipt survives, retry creates exactly once",
     expect(manual?.attempt_number).toBe(6);
     const created = await h.engine.runClaimed(manual!, payload());
     expect(created.result).toBe("CREATED");
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
   });
 });
 
@@ -139,7 +139,7 @@ describe("engine idempotency and concurrency", () => {
       h.engine.process(payload()),
     ]);
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
     expect(results.filter((r) => r.result === "CREATED" && !r.replayed)).toHaveLength(1);
     expect(h.receipts.size).toBe(1);
   });
@@ -161,7 +161,7 @@ describe("engine idempotency and concurrency", () => {
     expect(google.result).toBe("DUPLICATE");
     expect(google.existingLeadId).toBe(meta.leadId);
     expect(h.leads[0]!.source).toBe("META_LEAD_ADS");
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
     expect(h.timeline.some((t) => t.eventType === "INTEGRATION_DUPLICATE")).toBe(true);
   });
 
@@ -177,7 +177,7 @@ describe("engine idempotency and concurrency", () => {
     expect(ambiguous.result).toBe("AMBIGUOUS_DUPLICATE");
     expect(ambiguous.needsReview).toBe(true);
     expect(isRetryEligibleOutcome("AMBIGUOUS_DUPLICATE", null)).toBe(false);
-    expect(h.assignments).toHaveLength(2);
+    expect(h.assignments).toHaveLength(0);
   });
 
   it("crash after lead creation completes the creation on retry without reassigning", async () => {
@@ -187,13 +187,13 @@ describe("engine idempotency and concurrency", () => {
     expect(first.result).toBe("FAILED");
     expect(first.retryEligible).toBe(true);
     expect(h.leads).toHaveLength(1);
-    expect(h.assignments).toHaveLength(1);
+    expect(h.assignments).toHaveLength(0);
 
     const retried = await h.engine.process(payload());
     expect(retried.result).toBe("CREATED");
     expect(retried.leadId).toBe(h.leads[0]!.id);
-    expect(retried.assignedToUserId).toBe(COUNSELLOR);
-    expect(h.assignments).toHaveLength(1);
+    expect(retried.assignedToUserId ?? null).toBeNull();
+    expect(h.assignments).toHaveLength(0);
   });
 
   it("abandoned PROCESSING receipts become reclaimable only after the stale window", async () => {
@@ -332,14 +332,14 @@ describe("Excel/CSV â†’ common intake â†’ CRM lead (end to end with fa
     expect(first.map((r) => r.result)).toEqual(["CREATED", "CREATED", "DUPLICATE"]);
     expect(h.leads.map((l) => l.source)).toEqual(["META_LEAD_ADS", "WALK_IN"]);
     expect(h.leads.map((l) => l.mobile)).toEqual(["9876543210", "9123456789"]);
-    expect(h.assignments).toHaveLength(2);
+    expect(h.assignments).toHaveLength(0);
     expect(h.timeline.filter((t) => t.eventType === "LEAD_IMPORTED")).toHaveLength(2);
 
     for (const [index, row] of rows.entries()) {
       await h.engine.process(importPayload("batch-1", index + 2, row));
     }
     expect(h.leads).toHaveLength(2);
-    expect(h.assignments).toHaveLength(2);
+    expect(h.assignments).toHaveLength(0);
   });
 
   it("parses CSV with BOM, quoted commas and a blank header column without shifting data", async () => {
@@ -414,7 +414,11 @@ describe("assignment privilege failures do not unwind a created lead", () => {
     });
 
     const result = await engine.process(
-      payload({ provider: "WEBSITE_API", idempotencyKey: "website:ISSM-WEB-QA-assign-fail" }),
+      payload({
+        provider: "WEBSITE_API",
+        idempotencyKey: "website:ISSM-WEB-QA-assign-fail",
+        preferredAssigneeId: COUNSELLOR,
+      }),
     );
     expect(result.result).toBe("CREATED");
     expect(createdLeadId).toBe("lead-assign-fail-1");
@@ -424,13 +428,18 @@ describe("assignment privilege failures do not unwind a created lead", () => {
     expect(base.warnings.some((w) => /assignment failed/i.test(w))).toBe(true);
   });
 
-  it("records LEAD_CREATED_FROM_INTEGRATION and LEAD_ASSIGNED when assignment succeeds", async () => {
+  it("records LEAD_CREATED_FROM_INTEGRATION and LEAD_ASSIGNED when preferred assignee succeeds", async () => {
     const h = createHarness();
     const result = await h.engine.process(
-      payload({ provider: "WEBSITE_API", idempotencyKey: "website:assign-timeline-ok" }),
+      payload({
+        provider: "WEBSITE_API",
+        idempotencyKey: "website:assign-timeline-ok",
+        preferredAssigneeId: COUNSELLOR,
+      }),
     );
     expect(result.result).toBe("CREATED");
     expect(result.assignedToUserId).toBeTruthy();
+    expect(h.assignments).toHaveLength(1);
     expect(h.timeline.map((t) => t.eventType)).toEqual([
       "LEAD_CREATED_FROM_INTEGRATION",
       "LEAD_ASSIGNED",

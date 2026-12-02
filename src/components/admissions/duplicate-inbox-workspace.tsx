@@ -148,13 +148,16 @@ export function DuplicateInboxWorkspace({
   const activeQueue = resolveActiveQueue(liveFilters);
   const busy = isPending || listPending;
 
-  useEffect(() => {
+  const propsSyncKey = `${page}|${pageSize}|${total}|${rows.length}|${rows[0]?.id ?? ""}|${rows[rows.length - 1]?.id ?? ""}|${JSON.stringify(filters)}`;
+  const [syncedPropsKey, setSyncedPropsKey] = useState(propsSyncKey);
+  if (propsSyncKey !== syncedPropsKey) {
+    setSyncedPropsKey(propsSyncKey);
     setLiveRows(rows);
     setLiveTotal(total);
     setLivePage(page);
     setLivePageSize(pageSize);
     setLiveFilters(filters);
-  }, [rows, total, page, pageSize, filters]);
+  }
 
   useEffect(() => {
     if (!bootstrapQueueCounts || !configured || loadError) return;

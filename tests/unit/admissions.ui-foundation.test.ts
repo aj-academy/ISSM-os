@@ -239,13 +239,11 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(skeleton).toContain("AdmissionsSkeletonTable");
     expect(skeleton).toContain("AdmissionsLoadingState");
     expect(loading).toContain("AdmissionsLoadingState");
-    expect(loading).toContain("fullScreen");
     expect(loading).not.toContain("AdmissionsPageSkeleton");
     expect(loading).not.toContain("Loading Admissions…");
     expect(index).toContain("AdmissionsProgressLoader");
-    expect(dashboardLoading).toContain("AdmissionsProgressLoader");
-    expect(dashboardLoading).toContain("fullScreen");
-    expect(dashboardLoading).not.toContain("AdmissionsLoadingState");
+    expect(dashboardLoading).toContain("AdmissionsLoadingState");
+    expect(dashboardLoading).not.toContain("AdmissionsProgressLoader");
     expect(dashboardLoading).not.toContain("issm-adm-spinner");
     expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");
@@ -258,8 +256,9 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
       "issm-adm-progress",
     );
+    expect(read("src/components/admissions/ui/empty-state.tsx")).toContain("IssmLoader");
     expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
-      "issm-adm-spinner",
+      'variant="section"',
     );
     expect(read("src/components/admissions/ui/empty-state.tsx")).toContain(
       "fullScreen",
@@ -397,8 +396,6 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("AdmissionsKpiGrid");
     expect(commandCenter).toContain("Retry");
     expect(commandCenter).not.toContain("from \"@/components/ui/card\"");
-    // No invented admissions targets — empty state until config exists.
-    expect(commandCenter).toContain("No target configured");
     expect(commandCenter).toContain("programmeId");
     expect(commandCenter).toContain("linkTo(primaryCta.href)");
   });

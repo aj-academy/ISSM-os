@@ -6,11 +6,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
-import type {
-  AdmissionLeadImportBatch,
-  AdmissionLeadImportBatchStatus,
-  AdmissionLeadImportRowNormalizedPayload,
-} from "@/types/admissions";
+import type { AdmissionLeadImportBatch, AdmissionLeadImportBatchStatus } from "@/types/admissions";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
@@ -65,22 +61,6 @@ async function heartbeat(service: ServiceClient, batchId: string, token: string)
     .update({ last_heartbeat_at: now.toISOString(), lease_expires_at: leaseExpiry(now) })
     .eq("id", batchId)
     .eq("lease_token", token);
-}
-
-async function markRow(
-  service: ServiceClient,
-  institutionId: string,
-  rowId: string,
-  patch: Record<string, unknown>,
-) {
-  const { data } = await service
-    .from("admission_lead_import_rows")
-    .update(patch)
-    .eq("id", rowId)
-    .eq("institution_id", institutionId)
-    .eq("status", "VALID")
-    .select("id");
-  return (data ?? []).length > 0;
 }
 
 /**
@@ -229,142 +209,13 @@ async function processPreviewDuplicateRows(
   return handled;
 }
 
-async function processRow(
-  service: ServiceClient,
-  batch: AdmissionLeadImportBatch,
-  row: { id: string; row_number: number; normalized_payload: unknown },
-) {
-  const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
-  const institutionId = batch.institution_id;
-  try {
-    // College import: Name + Mobile mandatory; last name may be the single-name sentinel "-".
-    const firstName = normalized.firstName?.trim() ?? "";
-    const lastName = (normalized.lastName?.trim() || "-") as string;
-    const mobile = normalized.mobile?.trim() ?? "";
-    const source = (normalized.source?.trim() || "MANUAL_IMPORT") as string;
-    if (!firstName || !mobile) {
-      throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
-    }
-    // Same common intake engine + deterministic idempotency key as before, so
-    // replaying a row after a crash returns the stored receipt (no new lead).
-    const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
-    const mappingMeta = (batch as { column_mapping?: Record<string, unknown> }).column_mapping;
-    const importAssignment =
-      mappingMeta && typeof mappingMeta === "object" && mappingMeta.__importAssignment
-        ? (mappingMeta.__importAssignment as {
-            assignmentStrategy?: string;
-            fixedAssigneeUserId?: string | null;
-          })
-        : null;
-    const strategy =
-      batch.assignment_strategy ??
-      importAssignment?.assignmentStrategy ??
-      "COUNSELLOR_COLUMN";
-    const fixedAssignee =
-      batch.fixed_assignee_user_id ?? importAssignment?.fixedAssigneeUserId ?? null;
-    const preferredAssigneeId =
-      strategy === "FIXED_STAFF"
-        ? fixedAssignee
-        : strategy === "COUNSELLOR_COLUMN"
-          ? normalized.counsellorUserId ?? null
-          : null;
-    // Attribution + duplicate-inbox writes happen inside the intake engine when
-    // batchId is set — do not re-run recordLeadSourceAttribution here (was a
-    // per-row double round-trip on every accepted/duplicate import).
-    const intake = await processAdmissionLeadIntake({
-      institutionId,
-      provider: "MANUAL_IMPORT",
-      idempotencyKey: `import:${batch.id}:${row.row_number}`,
-      externalLeadId: `import:${batch.id}:${row.row_number}`,
-      formOrCampaign: batch.source_filename,
-      batchId: batch.id,
-      source,
-      firstName,
-      middleName: normalized.middleName ?? null,
-      lastName,
-      mobile,
-      email: normalized.email ?? null,
-      programmeId: normalized.programmeId ?? null,
-      admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
-      enquirySummary: normalized.enquirySummary ?? null,
-      preferredAssigneeId,
-      forceUnassigned: strategy === "UNASSIGNED",
-      receivedAt: new Date().toISOString(),
-    });
-
-    if (intake.result === "DUPLICATE") {
-      await markRow(service, institutionId, row.id, {
-        status: "SKIPPED",
-        validation_reason: intake.reason ?? "DUPLICATE",
-        created_lead_id: intake.existingLeadId,
-      });
-      return;
-    }
-    if (intake.result !== "CREATED" || !intake.leadId) {
-      const reason = intake.reason ?? intake.result;
-      await markRow(service, institutionId, row.id, {
-        status: "SKIPPED",
-        validation_reason:
-          intake.retryEligible && intake.intakeEventId
-            ? `${reason} — queued for retry in the Intake Monitor.`
-            : reason,
-      });
-      return;
-    }
-
-    // Stamp original uploader on newly created import leads only.
-    // Never overwrite existing created_by (duplicates / historical attribution).
-    if (batch.uploaded_by) {
-      await service
-        .from("admission_leads")
-        .update({ created_by: batch.uploaded_by })
-        .eq("id", intake.leadId)
-        .eq("institution_id", institutionId)
-        .is("created_by", null)
-        .is("deleted_at", null);
-    }
-
-    const accepted = await markRow(service, institutionId, row.id, {
-      status: "ACCEPTED",
-      created_lead_id: intake.leadId,
-      assigned_to_user_id: intake.assignedToUserId,
-    });
-    const { data: priorEvent } = accepted
-      ? await service
-          .from("admission_lead_assignment_events")
-          .select("id")
-          .eq("institution_id", institutionId)
-          .eq("lead_id", intake.leadId)
-          .eq("import_batch_id", batch.id)
-          .eq("event_type", "LEAD_IMPORTED")
-          .limit(1)
-      : { data: [] };
-    if (accepted && (priorEvent ?? []).length === 0) {
-      await service.from("admission_lead_assignment_events").insert({
-        institution_id: institutionId,
-        lead_id: intake.leadId,
-        event_type: "LEAD_IMPORTED",
-        previous_owner_user_id: null,
-        new_owner_user_id: intake.assignedToUserId,
-        assignment_mode: intake.assignmentMode,
-        reason: `Imported from batch ${batch.source_filename}.`,
-        import_batch_id: batch.id,
-        performed_by: batch.confirmed_by,
-      });
-    }
-  } catch (error) {
-    const message =
-      error instanceof AppError
-        ? error.safeMessage
-        : error instanceof Error
-          ? error.message
-          : "Import failed for this row.";
-    await markRow(service, institutionId, row.id, {
-      status: "SKIPPED",
-      validation_reason: message.slice(0, 500),
-    });
-  }
-}
+type BulkImportChunkRpcResult = {
+  processed: number;
+  accepted: number;
+  duplicates: number;
+  failed: number;
+  remaining: number;
+};
 
 async function countRows(
   service: ServiceClient,

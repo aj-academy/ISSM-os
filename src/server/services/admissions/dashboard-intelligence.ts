@@ -28,10 +28,10 @@ import {
   isServiceRoleConfigured,
 } from "@/server/db/service-role-client";
 import {
-  isScopeColumnMissing,
-  isScopeTableMissing,
-  loadActorScopeContext,
-} from "@/server/identity/service-scope";
+  applyLeadReadAccess,
+  loadServiceLeadReadAccess,
+  requireLeadReadSession,
+} from "@/server/services/admissions/lead-read-access";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 
@@ -148,8 +148,15 @@ async function loadLeadCreatedAts(
   fromIso: string,
   toIso: string,
   counsellorLeadOwnerId?: string | null,
-): Promise<string[]> {
-  const supabase = await createAuthenticatedServerClient();
+  actorUserId?: string | null,
+  canViewUnassignedLeads?: boolean,
+): Promise<string[] | null> {
+  const access = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, actorUserId)
+    : null;
+  if (access?.empty) return [];
+  const supabase = access?.supabase ?? (await requireLeadReadSession(actorUserId)).supabase;
+
   // Page until exhausted — do not seed expectedTotal from planned/estimated counts
   // (those inflated bounds were triggering BOUNDED_PAGE_FETCH_FAILED under RLS).
   try {
@@ -167,7 +174,10 @@ async function loadLeadCreatedAts(
           .range(from, to);
         if (counsellorLeadOwnerId) {
           pageQuery = pageQuery.eq("assigned_to_user_id", counsellorLeadOwnerId);
+        } else if (canViewUnassignedLeads === false) {
+          pageQuery = pageQuery.not("assigned_to_user_id", "is", null);
         }
+        if (access) pageQuery = applyLeadReadAccess(pageQuery, access);
         const { data, error } = await pageQuery;
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return { rows: (data ?? []) as Array<{ id: string; created_at: string }> };
@@ -180,7 +190,7 @@ async function loadLeadCreatedAts(
       logger.warn("Dashboard lead trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      return [];
+      return null;
     }
     throw error;
   }
@@ -190,7 +200,7 @@ async function loadApplicationEventAts(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<string[]> {
+): Promise<string[] | null> {
   try {
     const supabase = await createAuthenticatedServerClient();
     const { count, error: countError } = await supabase
@@ -201,7 +211,7 @@ async function loadApplicationEventAts(
       .lte("submitted_at", toIso);
     if (countError) {
       logger.warn("Dashboard application trend count failed", { code: countError.code });
-      return [];
+      return null;
     }
     const rows = await collectBoundedPages(
       async (from, to) => {
@@ -229,12 +239,12 @@ async function loadApplicationEventAts(
       logger.warn("Dashboard application trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      return [];
+      return null;
     }
     logger.warn("Dashboard application trend unexpected error", {
       code: error instanceof Error ? error.name : "UNKNOWN",
     });
-    return [];
+    return null;
   }
 }
 
@@ -242,7 +252,7 @@ async function loadConfirmationAts(
   institutionId: string,
   fromIso: string,
   toIso: string,
-): Promise<string[]> {
+): Promise<string[] | null> {
   const supabase = await createAuthenticatedServerClient();
   const { count, error: countError } = await supabase
     .from("admission_confirmations")
@@ -253,7 +263,7 @@ async function loadConfirmationAts(
     .lte("confirmed_at", toIso);
   if (countError) {
     logger.warn("Dashboard confirmation trend count failed", { code: countError.code });
-    return [];
+    return null;
   }
   try {
     const rows = await collectBoundedPages(
@@ -279,88 +289,10 @@ async function loadConfirmationAts(
       logger.warn("Dashboard confirmation trend fetch failed", {
         code: error.causeError?.code ?? error.code,
       });
-      return [];
+      return null;
     }
     throw error;
   }
-}
-
-async function countLeadsInRangeOnce(
-  institutionId: string,
-  fromIso: string,
-  toIso: string,
-  counsellorLeadOwnerId: string | null | undefined,
-  countMode: "exact" | "estimated" | "planned",
-  options?: { useServiceRole?: boolean; actorUserId?: string | null },
-): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
-  const useServiceRole = Boolean(options?.useServiceRole) && isServiceRoleConfigured();
-  const supabase = useServiceRole
-    ? createServiceRoleClient()
-    : await createAuthenticatedServerClient();
-
-  let scopeIds: string[] | null = null;
-  if (useServiceRole && options?.actorUserId) {
-    const scopeCtx = await loadActorScopeContext(options.actorUserId, supabase);
-    if (scopeCtx.scopesAvailable) {
-      if (scopeCtx.actorKind === "TEST") {
-        if (scopeCtx.actorScopeIds.length === 0) {
-          return { count: 0, error: null };
-        }
-        scopeIds = scopeCtx.actorScopeIds;
-      } else {
-        const { data: realScopes, error: realScopeError } = await supabase
-          .from("data_scopes")
-          .select("id")
-          .eq("institution_id", institutionId)
-          .eq("kind", "REAL");
-        if (realScopeError) {
-          if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
-            logger.warn("Dashboard lead count REAL scope lookup skipped", {
-              code: realScopeError.code,
-            });
-          }
-        } else {
-          const realIds = (realScopes ?? [])
-            .map((row) => row.id as string)
-            .filter((id) => Boolean(id));
-          if (realIds.length > 0) scopeIds = realIds;
-        }
-      }
-    }
-  }
-
-  let query = supabase
-    .from("admission_leads")
-    .select("id", { count: countMode, head: true })
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .gte("created_at", fromIso)
-    .lte("created_at", toIso);
-  if (counsellorLeadOwnerId) {
-    query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
-  }
-  if (scopeIds && scopeIds.length > 0) {
-    query = query.in("scope_id", scopeIds);
-  }
-  const { count, error } = await query;
-  return { count: count ?? null, error: error ?? null };
-}
-
-async function countLeadsInRangeViaRpc(
-  institutionId: string,
-  fromIso: string,
-  toIso: string,
-  counsellorLeadOwnerId?: string | null,
-): Promise<{ count: number | null; error: PostgrestErrorLike | null }> {
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("count_admission_leads_created_in_range", {
-    p_institution_id: institutionId,
-    p_from: fromIso,
-    p_to: toIso,
-    p_assigned_to_user_id: counsellorLeadOwnerId ?? null,
-  });
-  if (error) return { count: null, error };
-  return { count: typeof data === "number" ? data : Number(data) || 0, error: null };
 }
 
 async function countLeadsInRange(
@@ -369,55 +301,47 @@ async function countLeadsInRange(
   toIso: string,
   counsellorLeadOwnerId?: string | null,
   actorUserId?: string | null,
+  canViewUnassignedLeads?: boolean,
 ): Promise<number | null> {
   try {
-    const rpcResult = await countLeadsInRangeViaRpc(
-      institutionId,
-      fromIso,
-      toIso,
-      counsellorLeadOwnerId,
-    );
+    const { supabase: authenticated } = await requireLeadReadSession(actorUserId);
+    const rpcResult = await authenticated.rpc("count_admission_leads_created_in_range", {
+      p_institution_id: institutionId,
+      p_from: fromIso,
+      p_to: toIso,
+      p_assigned_to_user_id: counsellorLeadOwnerId ?? null,
+    });
     if (!rpcResult.error) {
-      return rpcResult.count ?? 0;
+      return typeof rpcResult.data === "number" ? rpcResult.data : Number(rpcResult.data) || 0;
     }
 
-    // Prefer service-role indexed exact over authenticated RLS exact — RLS head counts
-    // on 5k+ leads were the Command Center "Loading pipeline KPIs…" stall.
-    if (isServiceRoleConfigured()) {
-      const serviceRetry = await countLeadsInRangeOnce(
-        institutionId,
-        fromIso,
-        toIso,
-        counsellorLeadOwnerId,
-        "exact",
-        { useServiceRole: true, actorUserId: actorUserId ?? counsellorLeadOwnerId ?? null },
-      );
-      if (!serviceRetry.error) {
-        return serviceRetry.count ?? 0;
-      }
-      logger.warn("Dashboard lead count failed", {
-        ...describePostgrestError(serviceRetry.error ?? {}, "Failed to count leads in range"),
-        fromIso,
-        toIso,
-      });
+    // Retry a missing routine or a timed-out count. Authorization errors are final.
+    if (!["42883", "PGRST202", "57014"].includes(rpcResult.error.code)) {
+      logger.warn("Dashboard lead count RPC failed", { code: rpcResult.error.code });
       return null;
     }
 
-    const exactRetry = await countLeadsInRangeOnce(
-      institutionId,
-      fromIso,
-      toIso,
-      counsellorLeadOwnerId,
-      "exact",
-    );
-    if (!exactRetry.error) {
-      return exactRetry.count ?? 0;
+    const access = isServiceRoleConfigured()
+      ? await loadServiceLeadReadAccess(institutionId, actorUserId)
+      : null;
+    if (access?.empty) return 0;
+    let query = (access?.supabase ?? authenticated)
+      .from("admission_leads")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .gte("created_at", fromIso)
+      .lte("created_at", toIso);
+    if (counsellorLeadOwnerId) {
+      query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+    } else if (canViewUnassignedLeads === false) {
+      query = query.not("assigned_to_user_id", "is", null);
     }
-    const lastError = exactRetry.error;
-    // Soft-fail with warn (not error) so Next.js dev overlay does not treat this as a
-    // blocking Console Error — period overview already synthesizes zeros.
+    if (access) query = applyLeadReadAccess(query, access);
+    const { count, error } = await query;
+    if (!error) return count ?? 0;
     logger.warn("Dashboard lead count failed", {
-      ...describePostgrestError(lastError ?? {}, "Failed to count leads in range"),
+      ...describePostgrestError(error, "Failed to count leads in range"),
       fromIso,
       toIso,
     });
@@ -615,28 +539,39 @@ async function loadLeadRisk(input: {
   todayStart: string;
   confirmationPending: number;
   counsellorLeadOwnerId?: string | null;
+  unassigned?: number;
+  overdueFollowUps?: number;
 }): Promise<LeadRiskItem[]> {
   const supabase = await createAuthenticatedServerClient();
   const threeDaysAgo = new Date(Date.parse(input.todayStart) - 3 * 86_400_000).toISOString();
 
-  const unassignedQuery = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", input.institutionId)
-    .is("deleted_at", null)
-    .in("status", [...OPEN_LEAD_STATUSES])
-    .is("assigned_to_user_id", null);
+  const unassignedQuery =
+    input.unassigned !== undefined
+      ? Promise.resolve({ count: input.unassigned })
+      : supabase
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", input.institutionId)
+          .is("deleted_at", null)
+          .in("status", [...OPEN_LEAD_STATUSES])
+          .is("assigned_to_user_id", null);
 
-  let overdueQuery = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", input.institutionId)
-    .is("deleted_at", null)
-    .in("status", [...OPEN_LEAD_STATUSES])
-    .lt("next_follow_up_at", input.todayStart);
-  if (input.counsellorLeadOwnerId) {
-    overdueQuery = overdueQuery.eq("assigned_to_user_id", input.counsellorLeadOwnerId);
-  }
+  const overdueQuery: Promise<{ count: number | null }> =
+    input.overdueFollowUps !== undefined
+      ? Promise.resolve({ count: input.overdueFollowUps })
+      : (async () => {
+          let q = supabase
+            .from("admission_leads")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", input.institutionId)
+            .is("deleted_at", null)
+            .in("status", [...OPEN_LEAD_STATUSES])
+            .lt("next_follow_up_at", input.todayStart);
+          if (input.counsellorLeadOwnerId) {
+            q = q.eq("assigned_to_user_id", input.counsellorLeadOwnerId);
+          }
+          return q;
+        })();
 
   let awaitingQuery = supabase
     .from("admission_leads")
@@ -654,7 +589,9 @@ async function loadLeadRisk(input: {
     { count: overdueFollowUps },
     { count: awaitingFirstContact },
   ] = await Promise.all([
-    input.counsellorLeadOwnerId ? Promise.resolve({ count: 0 }) : unassignedQuery,
+    input.counsellorLeadOwnerId && input.unassigned === undefined
+      ? Promise.resolve({ count: 0 })
+      : unassignedQuery,
     overdueQuery,
     awaitingQuery,
   ]);
@@ -706,21 +643,25 @@ async function loadCommunicationHealth(
         .from("admission_communication_jobs")
         .select("id", { count: "exact", head: true })
         .eq("institution_id", institutionId)
+        .eq("module_code", "ADMISSIONS")
         .eq("channel", "EMAIL")
         .eq("status", "PENDING"),
       supabase
         .from("admission_communication_jobs")
         .select("id", { count: "exact", head: true })
         .eq("institution_id", institutionId)
+        .eq("module_code", "ADMISSIONS")
         .eq("channel", "EMAIL")
         .eq("status", "FAILED")
         .gte("created_at", since),
     ]);
-  if (pendingError || failedError) return null;
+  if (pendingError || failedError || typeof pending !== "number" || typeof failed !== "number") {
+    return null;
+  }
   return {
     available: true,
-    emailJobsPending: pending ?? 0,
-    emailJobsFailedRecent: failed ?? 0,
+    emailJobsPending: pending,
+    emailJobsFailedRecent: failed,
     href: "/admissions/automation/operations",
   };
 }
@@ -733,11 +674,15 @@ type IntelligenceInput = {
   customTo?: string | null;
   scope?: AdmissionsPopulationScope | null;
   counsellorLeadOwnerId?: string | null;
-  /** Authenticated actor — used for TEST/REAL scope filters on service-role counts. */
+  /** Verify identity against the authenticated session before reading lead metrics. */
   actorUserId?: string | null;
+  /** When false, service-role lead period counts exclude unassigned (Admin-only visibility). */
+  canViewUnassignedLeads?: boolean;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
+  unassigned?: number;
+  overdueFollowUps?: number;
 };
 
 function resolveIntelligenceWindows(input: IntelligenceInput) {
@@ -798,13 +743,14 @@ export async function loadDashboardPrimaryIntelligence(
 
   // Period counts only on the primary path — leadRisk duplicates Wave queue counts and
   // stays on secondary. All three period counts run in parallel (lead count prefers RPC).
-  const [newLeadsRaw, submittedRaw, confirmedRaw, communicationHealth] = await Promise.all([
+  const [newLeads, submittedApplications, confirmedAdmissions, communicationHealth] = await Promise.all([
     countLeadsInRange(
       input.institutionId,
       fromIso,
       toIso,
       input.counsellorLeadOwnerId,
       input.actorUserId,
+      input.canViewUnassignedLeads,
     ),
     countApplicationsInRange(input.institutionId, fromIso, toIso),
     countConfirmationsInRange(input.institutionId, fromIso, toIso),
@@ -812,11 +758,6 @@ export async function loadDashboardPrimaryIntelligence(
       ? loadCommunicationHealth(input.institutionId).catch(() => null)
       : Promise.resolve(null),
   ]);
-
-  // Head-count failures become 0 so the overview still paints; logs already fired.
-  const newLeads = newLeadsRaw ?? 0;
-  const submittedApplications = submittedRaw ?? 0;
-  const confirmedAdmissions = confirmedRaw ?? 0;
 
   return {
     status: "ok",
@@ -874,7 +815,14 @@ export async function loadDashboardSecondaryIntelligence(
     }),
     range.fromIso && range.toIso && fromCivil && toCivil
       ? Promise.all([
-          loadLeadCreatedAts(input.institutionId, range.fromIso, range.toIso, input.counsellorLeadOwnerId),
+          loadLeadCreatedAts(
+            input.institutionId,
+            range.fromIso,
+            range.toIso,
+            input.counsellorLeadOwnerId,
+            input.actorUserId,
+            input.canViewUnassignedLeads,
+          ),
           loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
           loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
         ]).then(([leadAts, appAts, confAts]) => ({ leadAts, appAts, confAts }))
@@ -898,6 +846,7 @@ export async function loadDashboardSecondaryIntelligence(
           prevRange.toIso,
           input.counsellorLeadOwnerId,
           input.actorUserId,
+          input.canViewUnassignedLeads,
         )
       : null;
 
@@ -916,9 +865,10 @@ export async function loadDashboardSecondaryIntelligence(
     confirmedAdmissions: prevConfs,
   };
 
-  if (!periodBundle || !fromCivil || !toCivil) {
+  if (!periodBundle || !fromCivil || !toCivil ||
+      periodBundle.leadAts === null || periodBundle.appAts === null || periodBundle.confAts === null) {
     return {
-      growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: true },
+      growthTrend: { ...emptyGrowthTrend(), dateRangeLabel: range.label, complete: periodBundle === null },
       stageAging,
       leadRisk,
       communicationHealth,

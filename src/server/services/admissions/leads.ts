@@ -9,7 +9,10 @@ import { logger } from "@/lib/logger/logger";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
-  ADMISSION_LEAD_ARCHIVE_REASON_LABELS,
+  ADMISSION_LEAD_DELETE_RPC_CHUNK,
+  ADMISSION_LEAD_DELETE_SYNC_MAX,
+} from "@/lib/admissions/lead-deletion-limits";
+import {
   admissionLeadAssignSchema,
   admissionLeadBulkDeleteSchema,
   admissionLeadConvertSchema,
@@ -21,7 +24,6 @@ import {
   admissionsLeadsListQuerySchema,
   admissionsListOffset,
   zodFieldErrors,
-  type AdmissionLeadArchiveReason,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
@@ -39,7 +41,6 @@ import {
 import {
   isScopeColumnMissing,
   isScopeTableMissing,
-  loadActorScopeContext,
   resolveActorWriteScopeId,
 } from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
@@ -51,6 +52,10 @@ import {
   isCounsellorLeadScoped,
   resolveCounsellorListOwnerFilter,
 } from "@/server/services/admissions/lead-access";
+import {
+  applyLeadReadAccess,
+  loadServiceLeadReadAccess,
+} from "@/server/services/admissions/lead-read-access";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   ACTIVE_WORKLOAD_STATUSES,
@@ -76,28 +81,6 @@ function requireConfigured() {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
 }
-
-/** Request-memoized — listLeads / queue counts share one scope lookup per actor. */
-const loadCachedActorScopeContext = cache(async (userId: string) =>
-  loadActorScopeContext(userId, createServiceRoleClient()),
-);
-
-/** Request-memoized REAL scope ids for service-role list filtering. */
-const loadCachedRealScopeIds = cache(async (institutionId: string) => {
-  const supabase = createServiceRoleClient();
-  const { data, error } = await supabase
-    .from("data_scopes")
-    .select("id")
-    .eq("institution_id", institutionId)
-    .eq("kind", "REAL");
-  if (error) {
-    if (!isScopeTableMissing(error) && !isScopeColumnMissing(error)) {
-      logger.warn("Lead desk REAL scope lookup skipped", { code: error.code });
-    }
-    return null as string[] | null;
-  }
-  return (data ?? []).map((row) => row.id as string).filter((id) => Boolean(id));
-});
 
 function parseOrThrow<T>(
   schema: {
@@ -563,10 +546,10 @@ async function hydrateLeadDeskPageRows(
 const LEAD_CLOSING_SELECT =
   "closing_source_id, closing_source_set_by, closing_source_set_at, closing_source_note";
 
-export async function listAssignableLeadStaff(options?: {
+export const listAssignableLeadStaff = cache(async (options?: {
   /** When false, skip scanning admission_leads for workload badges (list filters). Default true. */
   includeWorkloadCounts?: boolean;
-}) {
+}) => {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
@@ -651,7 +634,7 @@ export async function listAssignableLeadStaff(options?: {
     return a.id.localeCompare(b.id);
   });
   return unique;
-}
+});
 
 function assertNotVendorCrmReader(role: string | null | undefined) {
   // Vendors must not browse the Lead CRM / probe existing lead details.
@@ -681,19 +664,33 @@ export async function listLeads(
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
   const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
-  if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
+  const actorUserId = ctx.session.user.id;
+  if (!actorUserId) throw new AppError("UNAUTHENTICATED");
+  if (
+    (isCounsellorLeadScoped(ctx) || !ctx.canViewUnassignedLeads) &&
+    query.queue === "UNASSIGNED"
+  ) {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
-  // Authz runs above. Prefer service-role page reads: authenticated PostgREST+RLS on
-  // admission_leads was 3–6s/page on QA (5k DEMO_PERF), while the same window is ~300ms
-  // with service role. Scope + counsellor filters are applied explicitly in this query.
-  const useServiceList = isServiceRoleConfigured();
-  const supabase = useServiceList
-    ? createServiceRoleClient()
-    : await createAuthenticatedServerClient();
   const from = admissionsListOffset(query);
   const institutionId = ctx.session.user.institution_id;
-  if (drillDown && drillDown.leadIds.length === 0) {
+
+  // Strict null-safety and control-flow narrowing for drill-down filters
+  const hasDrillDown = drillDown !== undefined && drillDown !== null;
+  const drillDownLeadIds: string[] | null = (() => {
+    if (!hasDrillDown) return null;
+    if (!Array.isArray(drillDown.leadIds)) return [];
+    return Array.from(
+      new Set(
+        drillDown.leadIds.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        ),
+      ),
+    );
+  })();
+
+  // Never use an empty or failed drill-down result to return unrestricted leads.
+  if (hasDrillDown && (drillDownLeadIds === null || drillDownLeadIds.length === 0)) {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
   }
 
@@ -723,19 +720,19 @@ export async function listLeads(
     orderColumn === "created_at" &&
     !orderAscending;
 
-  // Overlap timezone + scope lookups before the page select (was sequential).
-  const [timeZone, scopeCtx, realScopeIds] = await Promise.all([
+  const [timeZone, access] = await Promise.all([
     needsInstitutionTz ? getInstitutionTimezone(institutionId) : Promise.resolve(null),
-    useServiceList
-      ? loadCachedActorScopeContext(ctx.session.user.id)
-      : Promise.resolve(null),
-    useServiceList ? loadCachedRealScopeIds(institutionId) : Promise.resolve(null),
+    isServiceRoleConfigured() ? loadServiceLeadReadAccess(institutionId, actorUserId) : null,
   ]);
+  if (access?.empty) {
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
+  }
+  const supabase = access?.supabase ?? await createAuthenticatedServerClient();
 
   // Exact matching total with the page window (service-role only). RLS COUNT is too
   // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
   // skipCount: page-size / Next flips reuse a known exact total (faster dropdown changes).
-  const wantExactCount = useServiceList && !query.skipCount;
+  const wantExactCount = Boolean(access) && !query.skipCount;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
@@ -764,30 +761,10 @@ export async function listLeads(
     request = fn(request);
   };
 
-  if (useServiceList && scopeCtx?.scopesAvailable) {
-    if (scopeCtx.actorKind === "TEST") {
-      if (scopeCtx.actorScopeIds.length === 0) {
-        return {
-          rows: [],
-          total: 0,
-          page: query.page,
-          pageSize: query.pageSize,
-          totalExact: true,
-        };
-      }
-      applyBoth((q) => q.in("scope_id", scopeCtx.actorScopeIds));
-    } else if (realScopeIds === null) {
-      // Lookup failed / tables missing — leave unfiltered (legacy allow).
-    } else if (realScopeIds.length > 0) {
-      applyBoth((q) => q.or(`scope_id.is.null,scope_id.in.(${realScopeIds.join(",")})`));
-    } else {
-      applyBoth((q) => q.is("scope_id", null));
-    }
-  }
+  if (access) applyBoth((q) => applyLeadReadAccess(q, access));
 
-  if (drillDown && drillDown.leadIds.length > 0) {
-    const ids = [...new Set(drillDown.leadIds)];
-    applyBoth((q) => q.in("id", ids));
+  if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
+    applyBoth((q) => q.in("id", drillDownLeadIds));
   }
 
   const ownerScope = resolveCounsellorListOwnerFilter(
@@ -809,6 +786,9 @@ export async function listLeads(
     applyBoth((q) => q.eq("assigned_to_user_id", ownerScope.forcedOwnerId));
   } else if (query.assignedToUserId) {
     applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
+  } else if (ownerScope.rejectUnassignedQueue) {
+    // Managers (and other non–unassigned viewers) never see unassigned rows in ALL.
+    applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   }
 
   const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
@@ -1002,11 +982,23 @@ export async function listLeads(
 
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    const filters = postgrestIlikeOr(
-      ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"],
-      term,
-    );
-    if (filters) applyBoth((q) => q.or(filters));
+    const trimmed = term.trim();
+    // Maintain 100% search parity across all 6 GIN-trigram indexed columns.
+    // If the input matches a valid phone digit pattern (7-15 digits), also include
+    // the stored generated canonical mobile column to leverage its B-tree index
+    // (admission_leads_open_mobile_canonical_idx) for instant sub-millisecond seeks.
+    const searchColumns = ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"];
+    const ilikeFilters = postgrestIlikeOr(searchColumns, term);
+    
+    // Check for E.164 / numeric phone match to augment with B-tree canonical seek
+    const phoneDigits = trimmed.replace(/\D/g, "");
+    if (phoneDigits.length >= 7 && phoneDigits.length <= 15 && ilikeFilters) {
+      // Clean canonical representation (last 10 digits for India or full digits)
+      const canonical = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : phoneDigits;
+      applyBoth((q) => q.or(`mobile_canonical.eq."${canonical}",${ilikeFilters}`));
+    } else if (ilikeFilters) {
+      applyBoth((q) => q.or(ilikeFilters));
+    }
   }
 
   // Service-role select includes exact count; RLS path keeps has-more heuristic only.
@@ -1021,23 +1013,33 @@ export async function listLeads(
   }
 
   const hydrateStartedAt = Date.now();
+  // Related labels and attribution still follow their own table policies.
+  const hydrationClient = access?.authenticated ?? supabase;
   const mapped = await hydrateLeadDeskPageRows(
-    supabase,
+    hydrationClient,
     institutionId,
     (data ?? []) as Record<string, unknown>[],
   );
   const rows = query.skipAttribution
     ? mapped.map((row) => ({ ...row }))
-    : await enrichLeadContributionAttribution(supabase, institutionId, mapped);
+    : await enrichLeadContributionAttribution(hydrationClient, institutionId, mapped);
   const hydrateMs = Date.now() - hydrateStartedAt;
 
   const mightHaveMore = rows.length >= query.pageSize;
   // Keyset windows report has-more relative to the requested page number (UI still page-based).
   const totalBase = useKeyset ? Math.max(0, (query.page - 1) * query.pageSize) : from;
-  const exactTotal =
+  let exactTotal =
     wantExactCount && typeof count === "number" && Number.isFinite(count) && count >= 0
       ? count
       : null;
+
+  // Resilient count resolution: If on page 1 and returned rows are fewer than pageSize,
+  // the total is known deterministically (0 <= rows < pageSize) without depending on a
+  // full table count scan or failing if count times out under concurrent load.
+  if (exactTotal == null && from === 0 && !useKeyset && rows.length < query.pageSize) {
+    exactTotal = rows.length;
+  }
+
   const total =
     exactTotal != null
       ? exactTotal
@@ -1055,7 +1057,7 @@ export async function listLeads(
       queue: query.queue,
       page: query.page,
     });
-  } else if (pageMs + hydrateMs >= 2_000) {
+  } else if (pageMs + hydrateMs >= 2_000 || countMs >= 2_000) {
     logger.warn("Admissions lead list slow", {
       pageMs,
       hydrateMs,
@@ -1125,7 +1127,6 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   /** Dashboard only needs ALL / UNASSIGNED / NEEDS_FOLLOW_UP / OVERDUE. */
   profile?: "full" | "dashboard";
 }) {
-  const supabase = createServiceRoleClient();
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const userId = input.ctx.session.user.id;
   const profile = input.profile ?? "full";
@@ -1140,59 +1141,45 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     CONVERTED: 0,
   };
 
-  const scopeCtx = await loadActorScopeContext(userId, supabase);
-  let scopeIds: string[] | null = null;
-  if (scopeCtx.scopesAvailable) {
-    if (scopeCtx.actorKind === "TEST") {
-      if (scopeCtx.actorScopeIds.length === 0) return empty;
-      scopeIds = scopeCtx.actorScopeIds;
-    } else {
-      const { data: realScopes, error: realScopeError } = await supabase
-        .from("data_scopes")
-        .select("id")
-        .eq("institution_id", input.institutionId)
-        .eq("kind", "REAL");
-      if (realScopeError) {
-        if (!isScopeTableMissing(realScopeError) && !isScopeColumnMissing(realScopeError)) {
-          logger.warn("Lead queue REAL scope lookup skipped", { code: realScopeError.code });
-        }
-      } else {
-        const realIds = (realScopes ?? [])
-          .map((row) => row.id as string)
-          .filter((id) => Boolean(id));
-        if (realIds.length > 0) scopeIds = realIds;
-      }
-    }
+  // Never use an empty or failed drill-down result to return unrestricted leads.
+  if (input.leadIds !== null && input.leadIds.length === 0) {
+    return empty;
   }
 
+  const access = await loadServiceLeadReadAccess(input.institutionId, userId);
+  if (access.empty) return empty;
+  const counsellorScoped = input.counsellorScoped || access.assignedToUserId !== null;
+
+  const canViewUnassigned = Boolean(input.ctx.canViewUnassignedLeads);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
-    let q = supabase
+    let q = access.supabase
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", input.institutionId)
       .is("deleted_at", null);
-    if (input.leadIds && input.leadIds.length > 0) {
+    if (input.leadIds !== null && input.leadIds.length > 0) {
       q = q.in("id", input.leadIds);
     }
-    if (input.counsellorScoped) {
+    if (input.counsellorScoped && !access.assignedToUserId) {
       q = q.eq("assigned_to_user_id", userId);
+    } else if (!canViewUnassigned) {
+      // Managers and other non-admin viewers: supervisory assigned portfolio only.
+      q = q.not("assigned_to_user_id", "is", null);
     }
-    if (scopeIds && scopeIds.length > 0) {
-      q = q.in("scope_id", scopeIds);
-    }
-    return q;
+    return applyLeadReadAccess(q, access);
   };
 
   const startedAt = Date.now();
   const zero = Promise.resolve({ count: 0, error: null });
+  const hideUnassigned = input.counsellorScoped || !canViewUnassigned;
   // One parallel wave. Dashboard profile skips desk-only buckets (MY/ASSIGNED/QUALIFIED/CONVERTED).
   const results = (await Promise.all(
     profile === "dashboard"
       ? [
           base(),
           zero,
-          input.counsellorScoped
+          hideUnassigned
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
           zero,
@@ -1211,10 +1198,10 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
       : [
           base(),
           base().eq("assigned_to_user_id", userId),
-          input.counsellorScoped
+          hideUnassigned
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
-          input.counsellorScoped
+          counsellorScoped
             ? zero
             : base().not("assigned_to_user_id", "is", null),
           base().eq("status", "QUALIFIED"),
@@ -1251,6 +1238,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
         "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
+    // Never coerce a failed count query into a genuine zero.
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
@@ -1263,6 +1251,8 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     results.map((result) => result.count ?? 0);
 
   return {
+    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
+    // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
@@ -1298,6 +1288,7 @@ export async function countLeadQueues(
   requireConfigured();
   const ctx = options?.ctx ?? (await requireAdmissionsUser());
   assertNotVendorCrmReader(ctx.admissionsRole);
+  if (!ctx.session.user.id) throw new AppError("UNAUTHENTICATED");
   const institutionId = ctx.session.user.institution_id;
   let todayStart = options?.todayStart;
   let todayEnd = options?.todayEnd;
@@ -1309,10 +1300,24 @@ export async function countLeadQueues(
     todayStart = todayRange.fromIso!;
     todayEnd = todayRange.toIso!;
   }
-  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const profile = options?.profile ?? "full";
 
-  if (drillDown && drillDown.leadIds.length === 0) {
+  // Strict null-safety and control-flow narrowing for drill-down filters
+  const hasDrillDown = drillDown !== undefined && drillDown !== null;
+  const drillDownLeadIds: string[] | null = (() => {
+    if (!hasDrillDown) return null;
+    if (!Array.isArray(drillDown.leadIds)) return [];
+    return Array.from(
+      new Set(
+        drillDown.leadIds.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        ),
+      ),
+    );
+  })();
+
+  // Never use an empty or failed drill-down result to return unrestricted leads.
+  if (hasDrillDown && (drillDownLeadIds === null || drillDownLeadIds.length === 0)) {
     return {
       ALL: 0,
       MY: 0,
@@ -1326,7 +1331,6 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
-  const leadIds = drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null;
 
   // Service-role indexed heads beat the SECURITY INVOKER queue RPC under load
   // (RPC re-evaluates RLS per row and has hit 57014 on busy QA desks).
@@ -1337,7 +1341,7 @@ export async function countLeadQueues(
       counsellorScoped,
       todayStart,
       todayEnd,
-      leadIds,
+      leadIds: drillDownLeadIds,
       profile,
     });
   }
@@ -1353,7 +1357,7 @@ export async function countLeadQueues(
         p_user_id: ctx.session.user.id,
         p_today_start: todayStart,
         p_today_end: todayEnd,
-        p_lead_ids: leadIds,
+        p_lead_ids: drillDownLeadIds,
         p_counsellor_scoped: counsellorScoped,
       },
     );
@@ -1387,7 +1391,10 @@ export async function countLeadQueues(
       return {
         ALL: Number(counts.ALL ?? 0),
         MY: Number(counts.MY ?? 0),
-        UNASSIGNED: counsellorScoped ? 0 : Number(counts.UNASSIGNED ?? 0),
+        UNASSIGNED:
+          counsellorScoped || !ctx.canViewUnassignedLeads
+            ? 0
+            : Number(counts.UNASSIGNED ?? 0),
         ASSIGNED: counsellorScoped ? 0 : Number(counts.ASSIGNED ?? 0),
         NEEDS_FOLLOW_UP: Number(counts.NEEDS_FOLLOW_UP ?? 0),
         OVERDUE: Number(counts.OVERDUE ?? 0),
@@ -1397,6 +1404,8 @@ export async function countLeadQueues(
     }
   }
 
+  // Fallback: exact head counts via authenticated client under RLS
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
     let q = supabase
@@ -1404,8 +1413,8 @@ export async function countLeadQueues(
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null);
-    if (drillDown && drillDown.leadIds.length > 0) {
-      q = q.in("id", [...new Set(drillDown.leadIds)]);
+    if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
+      q = q.in("id", drillDownLeadIds);
     }
     if (counsellorScoped) {
       q = q.eq("assigned_to_user_id", ctx.session.user.id);
@@ -1460,9 +1469,8 @@ export async function countLeadQueues(
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
-  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] = results.map(
-    (result) => result.count ?? 0,
-  );
+  const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
+    results.map((result) => result.count ?? 0);
 
   return {
     // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
@@ -2315,18 +2323,12 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
 export type DeleteLeadsResult = {
   deleted: number;
   skipped: Array<{ leadId: string; reason: string }>;
+  bulkOperationId?: string;
+  /** Present when work continues via durable job / worker. */
+  jobId?: string;
+  status?: "COMPLETED" | "RUNNING";
+  requested?: number;
 };
-
-function formatLeadArchiveReason(
-  reason: AdmissionLeadArchiveReason | undefined,
-  reasonNotes: string | undefined,
-): string | null {
-  if (!reason) return null;
-  const label = ADMISSION_LEAD_ARCHIVE_REASON_LABELS[reason];
-  const notes = reasonNotes?.trim();
-  if (reason === "OTHER") return notes ? `Other: ${notes}` : "Other";
-  return notes ? `${label}: ${notes}` : label;
-}
 
 type ArchiveAdmissionLeadRpcResult = {
   code?: string;
@@ -2335,36 +2337,37 @@ type ArchiveAdmissionLeadRpcResult = {
   status?: string;
   deletedAt?: string;
   deletionReason?: string | null;
+  leadNumber?: string;
+  scopeId?: string | null;
+  deletionEventId?: string;
+  bulkOperationId?: string | null;
+  deletedByRole?: string | null;
+  notifyIntentId?: string | null;
 };
 
-const LEAD_ARCHIVE_AUDIT_SELECT =
-  "id, lead_number, status, source, assigned_to_user_id, programme_id, admission_program_offering_id, next_follow_up_at, converted_applicant_id, converted_application_id" as const;
-const LEAD_ARCHIVE_PRELOAD_CHUNK = 100;
-const LEAD_ARCHIVE_CONCURRENCY = 6;
+type ArchiveAdmissionLeadsBulkRpcResult = {
+  code?: string;
+  message?: string;
+  deleted?: number;
+  requested?: number;
+  bulkOperationId?: string;
+  deletionEventIds?: string[];
+  skipped?: Array<{ leadId?: string; code?: string; message?: string }>;
+};
 
-async function mapPool<T, R>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<R>,
-): Promise<R[]> {
-  if (items.length === 0) return [];
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      results[index] = await run(items[index]!);
-    }
-  });
-  await Promise.all(workers);
-  return results;
+function chunkIds<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
 }
 
 /**
- * Soft-delete (archive) leads via canonical SECURITY DEFINER RPC.
- * Direct PostgREST updates to deleted_at / deleted_by / deletion_reason are blocked.
- * Converted / already-archived / out-of-scope leads are skipped.
+ * Soft-delete (archive) leads via canonical SECURITY DEFINER RPCs.
+ * Single lead: archive_admission_lead.
+ * Bulk: archive_admission_leads_bulk in bounded chunks (no per-lead SELECT + RPC fan-out).
+ * LEAD_DELETED audit is written atomically inside the archive RPC(s).
  */
 export async function deleteLeads(input: unknown, clientInstitutionId: string): Promise<DeleteLeadsResult> {
   requireConfigured();
@@ -2373,121 +2376,129 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
   const data = parseOrThrow(admissionLeadBulkDeleteSchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const deletionReason = formatLeadArchiveReason(data.reason, data.reasonNotes);
+  const reasonNotes = data.reasonNotes?.trim() || null;
+  const leadIds = data.leadIds;
+  const finalizeNotify = data.finalizeNotify !== false;
+  const isBulk = leadIds.length > 1 || Boolean(data.bulkOperationId);
+  const bulkOperationId = isBulk
+    ? (data.bulkOperationId ?? crypto.randomUUID())
+    : undefined;
 
-  const result: DeleteLeadsResult = { deleted: 0, skipped: [] };
-  type LeadArchiveRow = {
-    id: string;
-    lead_number: string | null;
-    status: string;
-    source: string | null;
-    assigned_to_user_id: string | null;
-    programme_id: string | null;
-    admission_program_offering_id: string | null;
-    next_follow_up_at: string | null;
-    converted_applicant_id: string | null;
-    converted_application_id: string | null;
-  };
-
-  // One (chunked) ownership preload instead of per-lead select("*").
-  const beforeById = new Map<string, LeadArchiveRow>();
-  const preloadFailedIds = new Set<string>();
-  for (let offset = 0; offset < data.leadIds.length; offset += LEAD_ARCHIVE_PRELOAD_CHUNK) {
-    const chunk = data.leadIds.slice(offset, offset + LEAD_ARCHIVE_PRELOAD_CHUNK);
-    const { data: rows, error: preloadError } = await supabase
-      .from("admission_leads")
-      .select(LEAD_ARCHIVE_AUDIT_SELECT)
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .in("id", chunk);
-    if (preloadError) {
-      logger.error("Lead archive preload failed", {
-        code: preloadError.code ?? "UNKNOWN",
-        message: preloadError.message,
-      });
-      for (const leadId of chunk) preloadFailedIds.add(leadId);
-      continue;
-    }
-    for (const row of rows ?? []) {
-      beforeById.set(String(row.id), {
-        id: String(row.id),
-        lead_number: (row.lead_number as string | null) ?? null,
-        status: String(row.status),
-        source: (row.source as string | null) ?? null,
-        assigned_to_user_id: (row.assigned_to_user_id as string | null) ?? null,
-        programme_id: (row.programme_id as string | null) ?? null,
-        admission_program_offering_id:
-          (row.admission_program_offering_id as string | null) ?? null,
-        next_follow_up_at: (row.next_follow_up_at as string | null) ?? null,
-        converted_applicant_id: (row.converted_applicant_id as string | null) ?? null,
-        converted_application_id: (row.converted_application_id as string | null) ?? null,
-      });
-    }
+  if (leadIds.length > ADMISSION_LEAD_DELETE_SYNC_MAX) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Delete at most ${ADMISSION_LEAD_DELETE_SYNC_MAX} leads per request. Reduce the selection and try again.`,
+    );
   }
 
-  type ArchiveOutcome =
-    | { kind: "deleted" }
-    | { kind: "skipped"; leadId: string; reason: string };
+  const result: DeleteLeadsResult = {
+    deleted: 0,
+    skipped: [],
+    requested: leadIds.length,
+    status: "COMPLETED",
+  };
+  const deletionEventIds: string[] = [];
 
-  const outcomes = await mapPool(data.leadIds, LEAD_ARCHIVE_CONCURRENCY, async (leadId) => {
-    if (preloadFailedIds.has(leadId)) {
-      return { kind: "skipped", leadId, reason: "Unable to load lead." } satisfies ArchiveOutcome;
-    }
-    const before = beforeById.get(leadId);
-    if (!before) {
-      return { kind: "skipped", leadId, reason: "Lead not found." } satisfies ArchiveOutcome;
-    }
-    if (!canAccessAssignedLead(ctx, before.assigned_to_user_id)) {
-      return { kind: "skipped", leadId, reason: "Lead not found." } satisfies ArchiveOutcome;
-    }
-
+  if (!isBulk) {
+    const leadId = leadIds[0]!;
     const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_lead", {
       p_lead_id: leadId,
-      p_deletion_reason: deletionReason,
+      p_reason_code: data.reason,
+      p_reason_notes: reasonNotes,
+      p_bulk_operation_id: null,
     });
     if (rpcError) {
       logger.error("Lead archive RPC failed", {
         code: rpcError.code,
         message: rpcError.message,
       });
-      return { kind: "skipped", leadId, reason: "Unable to archive lead." } satisfies ArchiveOutcome;
+      result.skipped.push({ leadId, reason: "Unable to archive lead." });
+      return result;
     }
-
     const payload = (rpcData ?? {}) as ArchiveAdmissionLeadRpcResult;
     const code = typeof payload.code === "string" ? payload.code : "ARCHIVE_FAILED";
     if (code !== "ARCHIVED") {
-      return {
-        kind: "skipped",
+      result.skipped.push({
         leadId,
         reason:
           typeof payload.message === "string" && payload.message
             ? payload.message
             : "Unable to archive lead.",
-      } satisfies ArchiveOutcome;
+      });
+      return result;
     }
-
-    const deletedAt =
-      typeof payload.deletedAt === "string" ? payload.deletedAt : new Date().toISOString();
-    const nextStatus =
-      typeof payload.status === "string" ? payload.status : before.status;
-
-    await audit(ctx.session, "LEAD_DELETED", leadId, admissionLeadAuditSnapshot(before as AdmissionLead), {
-      deleted_at: deletedAt,
-      status: nextStatus,
-      archived: true,
-      deletion_reason: deletionReason,
-      via: "archive_admission_lead",
-    });
-    return { kind: "deleted" } satisfies ArchiveOutcome;
-  });
-
-  for (const outcome of outcomes) {
-    if (!outcome) continue;
-    if (outcome.kind === "deleted") {
-      result.deleted += 1;
-    } else {
-      result.skipped.push({ leadId: outcome.leadId, reason: outcome.reason });
+    if (typeof payload.deletionEventId === "string" && payload.deletionEventId) {
+      deletionEventIds.push(payload.deletionEventId);
     }
+    result.deleted = 1;
+  } else {
+    result.bulkOperationId = bulkOperationId;
+    for (const chunk of chunkIds(leadIds, ADMISSION_LEAD_DELETE_RPC_CHUNK)) {
+      const { data: rpcData, error: rpcError } = await supabase.rpc("archive_admission_leads_bulk", {
+        p_lead_ids: chunk,
+        p_reason_code: data.reason,
+        p_reason_notes: reasonNotes,
+        p_bulk_operation_id: bulkOperationId,
+      });
+      if (rpcError) {
+        logger.error("Lead bulk archive RPC failed", {
+          code: rpcError.code,
+          message: rpcError.message,
+          chunkSize: chunk.length,
+        });
+        for (const leadId of chunk) {
+          result.skipped.push({ leadId, reason: "Unable to archive lead." });
+        }
+        continue;
+      }
+      const payload = (rpcData ?? {}) as ArchiveAdmissionLeadsBulkRpcResult;
+      if (payload.code && payload.code !== "OK") {
+        for (const leadId of chunk) {
+          result.skipped.push({
+            leadId,
+            reason:
+              typeof payload.message === "string" && payload.message
+                ? payload.message
+                : "Unable to archive lead.",
+          });
+        }
+        continue;
+      }
+      result.deleted += Number(payload.deleted ?? 0);
+      for (const row of payload.skipped ?? []) {
+        if (!row?.leadId) continue;
+        result.skipped.push({
+          leadId: String(row.leadId),
+          reason:
+            typeof row.message === "string" && row.message
+              ? row.message
+              : "Unable to archive lead.",
+        });
+      }
+      for (const eventId of payload.deletionEventIds ?? []) {
+        if (typeof eventId === "string" && eventId) deletionEventIds.push(eventId);
+      }
+    }
+  }
+
+  // Fan out durable notify intents without blocking acknowledgement on push delivery.
+  // Final bulk chunk may delete 0 locally but earlier chunks still created a BULK intent.
+  if (
+    finalizeNotify &&
+    (result.deleted > 0 || (Boolean(bulkOperationId) && Boolean(data.bulkOperationId)))
+  ) {
+    void import("@/server/services/notifications/lead-operational-notifications")
+      .then(({ processLeadDeletionNotifyIntents }) =>
+        processLeadDeletionNotifyIntents({
+          institutionId,
+          bulkOperationId: bulkOperationId ?? null,
+          deletionEventIds:
+            !isBulk && deletionEventIds.length > 0 ? deletionEventIds : undefined,
+        }),
+      )
+      .catch(() => {
+        // Intent rows remain PENDING for worker/retry.
+      });
   }
 
   return result;
@@ -2842,6 +2853,7 @@ export async function getLeadStatusCounts() {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const counsellorScoped = isCounsellorLeadScoped(ctx);
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const { resolveInstitutionDateRange } = await import(
     "@/lib/admissions/institution-date-range"
@@ -2850,7 +2862,45 @@ export async function getLeadStatusCounts() {
   const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
   const todayStart = todayRange.fromIso!;
   const todayEnd = todayRange.toIso!;
-  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+
+  // Single-pass RPC optimization: Consolidate queue counts into 1 query instead of 5 separate count scans
+  try {
+    const { data: rpcCounts, error: rpcError } = await supabase.rpc(
+      "get_admission_lead_queue_counts",
+      {
+        p_institution_id: institutionId,
+        p_user_id: counsellorScoped ? ctx.session.user.id : null,
+        p_today_start: todayStart,
+        p_today_end: todayEnd,
+        p_lead_ids: null,
+        p_counsellor_scoped: counsellorScoped,
+      },
+    );
+    if (!rpcError && rpcCounts && typeof rpcCounts === "object") {
+      const counts = rpcCounts as Record<string, number>;
+      let newCount = Number(counts.NEW ?? 0);
+      if (counts.NEW === undefined) {
+        const { count: freshNew } = await supabase
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .eq("status", "NEW");
+        newCount = freshNew ?? 0;
+      }
+      return {
+        newLeads: newCount,
+        followUpsToday: Number(counts.NEEDS_FOLLOW_UP ?? 0),
+        overdue: Number(counts.OVERDUE ?? 0),
+        qualified: Number(counts.QUALIFIED ?? 0),
+        converted: Number(counts.CONVERTED ?? 0),
+      };
+    }
+  } catch {
+    // Resilient fallback to individual count queries below
+  }
+
+  const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
 
   const [
     { count: newLeads },
@@ -2870,7 +2920,7 @@ export async function getLeadStatusCounts() {
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
-      .in("status", openStatuses)
+      .in("status", openLeadStatuses)
       .gte("next_follow_up_at", todayStart)
       .lte("next_follow_up_at", todayEnd),
     supabase
@@ -2878,7 +2928,7 @@ export async function getLeadStatusCounts() {
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .is("deleted_at", null)
-      .in("status", openStatuses)
+      .in("status", openLeadStatuses)
       .lt("next_follow_up_at", todayStart),
     supabase
       .from("admission_leads")

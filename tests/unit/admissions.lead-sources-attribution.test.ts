@@ -137,12 +137,18 @@ describe("admissions lead source resolution for vendors", () => {
 });
 
 describe("admissions import duplicate source preservation", () => {
-  it("preserves import attribution via intake engine (single path, no chunk double-write)", () => {
+  it("preserves import attribution via set-based RPC (no chunk double-write helper)", () => {
     const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
+    const bulkSql = read(
+      "supabase/migrations/20261201121000_admissions_bulk_lead_import_setbased.sql",
+    );
     const engine = read("src/server/services/admissions/intake/engine.ts");
-    expect(chunks).toContain('intake.result === "DUPLICATE"');
-    expect(chunks).toContain("batchId: batch.id");
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(chunks).toContain("processPreviewDuplicateRows");
     expect(chunks).not.toContain("attributeImportSource");
+    expect(bulkSql).toContain("admission_lead_source_attributions");
+    expect(bulkSql).toContain("DUPLICATE");
+    expect(bulkSql).toContain("origin");
     expect(engine).toContain("importBatchId");
     expect(engine).toContain('origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION"');
     expect(engine).toContain("isDuplicate: true");

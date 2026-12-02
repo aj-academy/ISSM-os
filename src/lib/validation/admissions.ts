@@ -17,6 +17,10 @@ import {
   LEAD_DESK_PAGE_SIZES,
   parseLeadDeskSortParam,
 } from "@/lib/admissions/lead-desk-table";
+import {
+  ADMISSION_LEAD_DELETE_MAX_SELECTION,
+  admissionLeadDeleteSelectionLimitMessage,
+} from "@/lib/admissions/lead-deletion-limits";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
@@ -1123,24 +1127,54 @@ export const ADMISSION_LEAD_ARCHIVE_REASONS = [
 export type AdmissionLeadArchiveReason = (typeof ADMISSION_LEAD_ARCHIVE_REASONS)[number];
 
 export const ADMISSION_LEAD_ARCHIVE_REASON_LABELS: Record<AdmissionLeadArchiveReason, string> = {
-  DUPLICATE: "Duplicate",
-  CREATED_BY_MISTAKE: "Created by mistake",
-  INVALID_RECORD: "Invalid record",
+  DUPLICATE: "Duplicate lead",
+  CREATED_BY_MISTAKE: "Incorrect entry",
+  INVALID_RECORD: "Invalid contact details",
   NO_LONGER_REQUIRED: "No longer required",
-  TEST_DATA: "Test data",
+  TEST_DATA: "Test entry",
   OTHER: "Other",
 };
 
+const admissionLeadBulkDeleteIdListSchema = z
+  .union([z.array(z.string().uuid()), z.string()])
+  .transform((value) => {
+    const list = Array.isArray(value)
+      ? value
+      : String(value)
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+    // Deduplicate while preserving first-seen order.
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const id of list) {
+      if (!z.string().uuid().safeParse(id).success) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      unique.push(id);
+    }
+    return unique;
+  })
+  .refine((value) => value.length > 0, "Select at least one lead.")
+  .refine(
+    (value) => value.length <= ADMISSION_LEAD_DELETE_MAX_SELECTION,
+    admissionLeadDeleteSelectionLimitMessage(),
+  );
+
 export const admissionLeadBulkDeleteSchema = z
   .object({
-    leadIds: admissionLeadIdListSchema,
-    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS).optional(),
+    leadIds: admissionLeadBulkDeleteIdListSchema,
+    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS),
     reasonNotes: z
       .string()
       .trim()
       .max(500, "Keep the archive note under 500 characters.")
       .optional()
       .or(z.literal("")),
+    /** Stable id across client-side chunked bulk deletes. */
+    bulkOperationId: z.string().uuid().optional(),
+    /** When false, skip notify fan-out (intermediate chunks). Default true. */
+    finalizeNotify: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -1191,7 +1225,7 @@ export const admissionLeadImportPreviewMetaSchema = z
     assignmentStrategy: z
       .enum(["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"])
       .optional()
-      .default("COUNSELLOR_COLUMN"),
+      .default("UNASSIGNED"),
     fixedAssigneeUserId: optionalUuid,
   })
   .strict()
@@ -1211,6 +1245,12 @@ export const admissionLeadImportPreviewMetaSchema = z
       });
     }
   });
+
+export const admissionLeadImportDeleteSchema = z.object({
+  batchIds: z.array(z.string().uuid()).min(1).max(50),
+  reason: z.string().trim().min(1, "Enter a deletion reason.").max(500),
+  confirmed: z.literal(true),
+}).strict();
 
 export const admissionLeadImportConfirmSchema = z
   .object({

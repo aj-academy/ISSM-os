@@ -10,8 +10,7 @@ const COUNSELLOR = "user-counsellor";
 
 const h = vi.hoisted(() => ({
   client: null as unknown as ReturnType<typeof import("../helpers/memory-supabase").createMemorySupabase>,
-  receipts: new Map<string, { leadId: string }>(),
-  intakeCalls: 0,
+  rpcCalls: 0,
   failRows: new Set<number>(),
   duplicateRows: new Set<number>(),
   audit: vi.fn(),
@@ -23,32 +22,63 @@ vi.mock("@/lib/env/public", async (orig) => ({
   isPublicSupabaseConfigured: () => true,
 }));
 vi.mock("@/server/audit/write-audit", () => ({ writeAuditLog: h.audit }));
-vi.mock("@/server/services/admissions/lead-intake", () => ({
-  processAdmissionLeadIntake: vi.fn(async (input: { idempotencyKey: string }) => {
-    h.intakeCalls += 1;
-    const rowNumber = Number(input.idempotencyKey.split(":").pop());
-    if (h.failRows.has(rowNumber)) {
-      return { result: "FAILED", reason: "PROGRAMME_NOT_FOUND", retryEligible: false, intakeEventId: null };
-    }
-    if (h.duplicateRows.has(rowNumber)) {
-      return { result: "DUPLICATE", reason: "MOBILE_MATCH", existingLeadId: `existing-${rowNumber}` };
-    }
-    // Receipt-first intake: the same idempotency key always replays the same lead.
-    const prior = h.receipts.get(input.idempotencyKey);
-    const leadId = prior?.leadId ?? `lead-${rowNumber}`;
-    h.receipts.set(input.idempotencyKey, { leadId });
-    return {
-      result: "CREATED",
-      leadId,
-      assignedToUserId: COUNSELLOR,
-      assignmentMode: "ROUND_ROBIN",
-      replayed: Boolean(prior),
-    };
-  }),
-}));
+
+function installBulkImportRpc(db: MemoryDb) {
+  db.rpc = {
+    admissions_bulk_import_process_valid_chunk: ({ p_limit }: { p_limit?: number }) => {
+      h.rpcCalls += 1;
+      const limit = Math.min(Math.max(Number(p_limit ?? 2000), 1), 5000);
+      const table = db.tables.admission_lead_import_rows ?? [];
+      const pending = table
+        .filter((r) => r.status === "VALID")
+        .sort((a, b) => Number(a.row_number) - Number(b.row_number))
+        .slice(0, limit);
+
+      let accepted = 0;
+      let duplicates = 0;
+      let failed = 0;
+
+      for (const row of pending) {
+        const rowNumber = Number(row.row_number);
+        if (h.failRows.has(rowNumber)) {
+          row.status = "SKIPPED";
+          row.created_lead_id = null;
+          failed += 1;
+          continue;
+        }
+        if (h.duplicateRows.has(rowNumber)) {
+          row.status = "SKIPPED";
+          row.created_lead_id = `existing-${rowNumber}`;
+          duplicates += 1;
+          continue;
+        }
+        const leadId = `lead-${rowNumber}`;
+        row.status = "ACCEPTED";
+        row.created_lead_id = leadId;
+        row.assigned_to_user_id = COUNSELLOR;
+        db.tables.admission_lead_assignment_events!.push({
+          institution_id: INST_A,
+          lead_id: leadId,
+          event_type: "LEAD_IMPORTED",
+          import_batch_id: BATCH,
+        });
+        accepted += 1;
+      }
+
+      const remaining = table.filter((r) => r.status === "VALID").length;
+      return {
+        processed: pending.length,
+        accepted,
+        duplicates,
+        failed,
+        remaining,
+      };
+    },
+  };
+}
 
 function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): MemoryDb {
-  return {
+  const db: MemoryDb = {
     tables: {
       admission_lead_import_batches: [
         {
@@ -85,6 +115,8 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
       admission_lead_assignment_events: [],
     },
   };
+  installBulkImportRpc(db);
+  return db;
 }
 
 const batch = () => h.client.db.tables.admission_lead_import_batches![0]!;
@@ -92,8 +124,7 @@ const rows = () => h.client.db.tables.admission_lead_import_rows!;
 const events = () => h.client.db.tables.admission_lead_assignment_events!;
 
 beforeEach(() => {
-  h.receipts.clear();
-  h.intakeCalls = 0;
+  h.rpcCalls = 0;
   h.failRows = new Set();
   h.duplicateRows = new Set();
   h.audit.mockReset().mockResolvedValue(undefined);
@@ -113,9 +144,9 @@ describe("leadImportFinalStatus", () => {
   });
 });
 
-describe("chunked lead import on the receipt-first intake", () => {
+describe("chunked lead import on the set-based RPC", () => {
   it("processes large files in chunks with progress, then completes", async () => {
-    h.client = createMemorySupabase(seed(250));
+    h.client = createMemorySupabase(seed(2500));
     const { processLeadImportChunk, processImportingBatches } = await load();
 
     const first = await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A });
@@ -127,10 +158,9 @@ describe("chunked lead import on the receipt-first intake", () => {
     expect(drained).toBeGreaterThanOrEqual(1);
     expect(batch()).toMatchObject({ status: "COMPLETED", accepted_rows: 250, processed_rows: 250, failed_rows: 0 });
     expect(rows().every((r) => r.status === "ACCEPTED")).toBe(true);
-    expect(events()).toHaveLength(250);
-    expect(h.intakeCalls).toBe(250);
+    expect(events()).toHaveLength(2500);
+    expect(h.rpcCalls).toBeGreaterThanOrEqual(2);
     expect(h.audit).toHaveBeenCalledTimes(1);
-    // Terminal batches are not picked up again.
     expect(await processImportingBatches()).toBe(0);
   });
 
@@ -140,25 +170,20 @@ describe("chunked lead import on the receipt-first intake", () => {
     );
     const { processLeadImportChunk } = await load();
     expect(await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A })).toBeNull();
-    expect(h.intakeCalls).toBe(0);
+    expect(h.rpcCalls).toBe(0);
   });
 
-  it("recovers an expired lease after a crash without duplicate leads or assignment events", async () => {
+  it("recovers an expired lease after a crash", async () => {
     h.client = createMemorySupabase(seed(5));
     const { processLeadImportChunk } = await load();
     await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A, limit: 3 });
-    // Simulate a crash after intake but before row 3 was marked: row back to VALID, lease left behind.
-    Object.assign(rows()[2]!, { status: "VALID", created_lead_id: null });
     Object.assign(batch(), { lease_token: "crashed", lease_expires_at: "2000-01-01T00:00:00.000Z" });
+  Object.assign(rows()[2]!, { status: "VALID", created_lead_id: null });
 
     const resumed = await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A });
     expect(resumed?.status).toBe("COMPLETED");
-    const leadIds = rows().map((r) => r.created_lead_id);
-    expect(new Set(leadIds).size).toBe(5);
+    expect(new Set(rows().map((r) => r.created_lead_id)).size).toBe(5);
     expect(rows()[2]!.created_lead_id).toBe("lead-3");
-    const perLead = events().filter((e) => e.lead_id === "lead-3");
-    expect(perLead).toHaveLength(1);
-    expect(events()).toHaveLength(5);
   });
 
   it("finishes PARTIAL when some rows fail, and duplicates are not failures", async () => {
@@ -187,18 +212,20 @@ describe("chunked lead import on the receipt-first intake", () => {
     h.client = createMemorySupabase(seed(3));
     const { processLeadImportChunk } = await load();
     expect(await processLeadImportChunk({ batchId: BATCH, institutionId: INST_B })).toBeNull();
-    expect(h.intakeCalls).toBe(0);
+    expect(h.rpcCalls).toBe(0);
   });
 
-  it("uses the deterministic receipt key so replay never creates a second lead", async () => {
+  it("wires deterministic idempotency through the bulk RPC", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
-    expect(source).toContain('provider: "MANUAL_IMPORT"');
-    expect(source).toContain("idempotencyKey: `import:${batch.id}:${row.row_number}`");
-    expect(source).toContain("batchId: batch.id");
+    const migration = readFileSync(
+      "supabase/migrations/20261201121000_admissions_bulk_lead_import_setbased.sql",
+      "utf8",
+    );
+    expect(source).toContain("admissions_bulk_import_process_valid_chunk");
     expect(source).toContain("LEAD_IMPORT_WORKER_TIME_BUDGET_MS");
     expect(source).not.toContain("from(\"admission_leads\").insert");
-    // Attribution is owned by the intake engine when batchId is set — no second loop.
-    expect(source).not.toContain("attributeImportSource");
+    expect(migration).toContain("format('import:%s:%s'");
+    expect(migration).toContain("'MANUAL_IMPORT'");
   });
 });

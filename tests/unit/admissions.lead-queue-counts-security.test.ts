@@ -40,13 +40,16 @@ vi.mock("@/server/authz/admissions", () => ({
 }));
 
 function ctxFor(userId: string, canManageLeadOps: boolean, admissionsRole: string) {
+  const canViewUnassignedLeads =
+    canManageLeadOps && admissionsRole === "ADMISSIONS_ADMIN";
   return {
     session: {
       user: { id: userId, institution_id: INST_A },
       roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"],
     },
     canManageLeadOps,
-    canAssignLeads: canManageLeadOps,
+    canAssignLeads: canViewUnassignedLeads,
+    canViewUnassignedLeads,
     admissionsRole,
   };
 }

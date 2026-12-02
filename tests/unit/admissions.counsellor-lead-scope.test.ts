@@ -67,19 +67,30 @@ vi.mock("@/server/authz/admissions", () => ({
   },
 }));
 
-function ctxFor(userId: string, canManageLeadOps: boolean) {
+function ctxFor(
+  userId: string,
+  canManageLeadOps: boolean,
+  options: { canViewUnassignedLeads?: boolean; admissionsRole?: string } = {},
+) {
+  const canViewUnassignedLeads =
+    options.canViewUnassignedLeads ?? false;
+  const admissionsRole =
+    options.admissionsRole ??
+    (canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR");
   return {
     session: {
       user: { id: userId, institution_id: INST },
       roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"],
     },
     canManageLeadOps,
-    canAssignLeads: canManageLeadOps,
-    admissionsRole: canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR",
+    canAssignLeads: canViewUnassignedLeads,
+    canViewUnassignedLeads,
+    admissionsRole,
   } as {
     session: { user: { id: string; institution_id: string }; roles: string[] };
     canManageLeadOps: boolean;
     canAssignLeads: boolean;
+    canViewUnassignedLeads: boolean;
     admissionsRole: string;
   };
 }
@@ -128,7 +139,7 @@ beforeEach(() => {
 });
 
 describe("counsellor lead access helpers", () => {
-  it("allows lead-ops managers any assignment and counsellors only their own", async () => {
+  it("allows lead-ops managers assigned portfolios; unassigned only for Admissions Admin", async () => {
     const {
       canAccessAssignedLead,
       assertCanAccessAssignedLead,
@@ -139,18 +150,26 @@ describe("counsellor lead access helpers", () => {
     type ScopeCtx = Parameters<typeof canAccessAssignedLead>[0];
     const counsellor = ctxFor(COUNSELLOR_A, false) as unknown as ScopeCtx;
     const manager = ctxFor(MANAGER, true) as unknown as ScopeCtx;
+    const admin = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_ADMIN",
+    }) as unknown as ScopeCtx;
 
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_A)).toBe(true);
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_B)).toBe(false);
     expect(canAccessAssignedLead(counsellor, null)).toBe(false);
     expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(true);
-    expect(canAccessAssignedLead(manager, null)).toBe(true);
+    expect(canAccessAssignedLead(manager, null)).toBe(false);
+    expect(canAccessAssignedLead(admin, null)).toBe(true);
 
     expect(() => assertCanAccessAssignedLead(counsellor, COUNSELLOR_B)).toThrowError(AppError);
     expect(isCounsellorLeadScoped(counsellor)).toBe(true);
     expect(isCounsellorLeadScoped(manager)).toBe(false);
     expect(resolveCounsellorListOwnerFilter(counsellor).forcedOwnerId).toBe(COUNSELLOR_A);
+    expect(resolveCounsellorListOwnerFilter(counsellor).rejectUnassignedQueue).toBe(true);
     expect(resolveCounsellorListOwnerFilter(manager).forcedOwnerId).toBeNull();
+    expect(resolveCounsellorListOwnerFilter(manager).rejectUnassignedQueue).toBe(true);
+    expect(resolveCounsellorListOwnerFilter(admin).rejectUnassignedQueue).toBe(false);
   });
 });
 
