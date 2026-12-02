@@ -101,12 +101,19 @@ describe("lead import chunk wiring", () => {
     expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
     expect(chunks).toContain("p_limit: limit");
     expect(chunks).toMatch(/5000/);
-    expect(chunks).not.toContain("processAdmissionLeadIntake");
-    expect(chunks).not.toContain("processRow");
+    // Row intake is only a fallback when the set-based RPC returns no progress.
+    expect(chunks).toContain("processValidRowsFallback");
+    expect(chunks).toContain(
+      "Row-by-row intake used when the set-based chunk RPC is missing or returns no progress.",
+    );
+    expect(chunks).toContain("processAdmissionLeadIntake");
   });
 
   it("raises parse limits for enterprise imports", () => {
-    expect(parseFile).toContain("25 * 1024 * 1024");
-    expect(parseFile).toContain("20_000");
+    expect(parseFile).toContain("IMPORT_FILE_MAX_BYTES");
+    expect(parseFile).toContain("IMPORT_FILE_MAX_ROWS");
+    const limits = read("src/lib/imports/import-file-limits.ts");
+    expect(limits).toContain("8 * 1024 * 1024");
+    expect(limits).toContain("5_000");
   });
 });

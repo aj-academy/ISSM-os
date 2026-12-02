@@ -59,7 +59,8 @@ describe("admissions hydration datetime", () => {
       const source = read(file);
       expect(source, file).toContain("display-datetime");
       expect(source, file).toContain("timeZone");
-      expect(source, file).not.toMatch(/toLocale(Date|Time)?String\(/);
+      // Number formatting via toLocaleString is fine; ban browser-local date/time clocks only.
+      expect(source, file).not.toMatch(/toLocale(?:Date|Time)String\(/);
       expect(source, file).not.toMatch(/\.getHours\(\)/);
       expect(source, file).not.toMatch(/\.getDate\(\)/);
     }

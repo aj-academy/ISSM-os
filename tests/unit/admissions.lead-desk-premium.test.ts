@@ -121,7 +121,10 @@ describe("admissions premium Lead Desk", () => {
     expect(workspace).toContain("selectByCount");
     expect(workspace).toContain("lead-desk-mobile-select");
     expect(workspace).toContain("applyMobileSelectCount");
-    expect(workspace).toContain("These leads will be archived");
+    expect(workspace).toContain("LeadDeleteDialog");
+    const deleteDialog = read("src/components/admissions/lead-delete-dialog.tsx");
+    expect(deleteDialog).toContain("will be removed from");
+    expect(deleteDialog).toContain("recoverable deletion");
     expect(deskTable).toContain("preserveDataOnLoading");
     expect(deskTable).toContain("noMatchMessage");
     expect(deskTable).toContain("pageSizeOptions={LEAD_DESK_PAGE_SIZES}");
