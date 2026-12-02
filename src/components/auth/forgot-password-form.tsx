@@ -12,9 +12,24 @@ import { MODULE_LOGIN } from "@/lib/modules/paths";
 
 const initialState: ActionResult | null = null;
 
+function resolveForgotModule(raw: string | null) {
+  const normalized = String(raw ?? "").trim().toUpperCase();
+  if (normalized === "GLOBAL") {
+    return { moduleValue: "GLOBAL", backHref: "/super-admin/login" };
+  }
+  if (normalized === "SMART") {
+    return { moduleValue: "SMART", backHref: "/login" };
+  }
+  const parsed = parseOsModule(normalized);
+  if (parsed) {
+    return { moduleValue: parsed, backHref: MODULE_LOGIN[parsed] };
+  }
+  return { moduleValue: "ACADEMICS", backHref: MODULE_LOGIN.ACADEMICS };
+}
+
 export function ForgotPasswordForm() {
   const searchParams = useSearchParams();
-  const moduleCode = parseOsModule(searchParams.get("module")) ?? "ACADEMICS";
+  const { moduleValue, backHref } = resolveForgotModule(searchParams.get("module"));
   const recoveryError = searchParams.get("error") === "recovery_link_invalid";
   const [state, formAction, pending] = useActionState(
     async (_prev: ActionResult | null, formData: FormData) =>
@@ -24,10 +39,10 @@ export function ForgotPasswordForm() {
 
   return (
     <form action={formAction} className="space-y-4">
-      <input type="hidden" name="module" value={moduleCode} />
+      <input type="hidden" name="module" value={moduleValue} />
       {recoveryError ? (
         <p className="text-sm text-destructive" role="alert">
-          This reset link is invalid or has expired. Request a new password reset below.
+          This password reset link is invalid or has expired. Please request a new link.
         </p>
       ) : null}
       <div className="space-y-2">
@@ -37,7 +52,7 @@ export function ForgotPasswordForm() {
       {state ? (
         <p
           className={state.ok ? "text-sm text-foreground" : "text-sm text-destructive"}
-          role="status"
+          role={state.ok ? "status" : "alert"}
         >
           {state.message}
         </p>
@@ -46,7 +61,7 @@ export function ForgotPasswordForm() {
         Send reset link
       </Button>
       <p className="text-center text-sm text-muted-foreground">
-        <Link href={MODULE_LOGIN[moduleCode]} className="underline-offset-4 hover:underline">
+        <Link href={backHref} className="underline-offset-4 hover:underline">
           Back to sign in
         </Link>
       </p>

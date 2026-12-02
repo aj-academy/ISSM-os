@@ -17,6 +17,10 @@ import {
   resolveAuthSessionIdentity,
   stampSessionPolicyStart,
 } from "@/server/auth/session-policy-cookies";
+import {
+  clearRecoveryCookies,
+  clearRecoveryResetDoneCookie,
+} from "@/server/auth/recovery-state-cookies";
 import { isVendorAppPath, safeReturnPath } from "@/lib/modules/paths";
 import type { ActionResult } from "@/server/auth/actions";
 
@@ -79,6 +83,8 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
       };
     }
     await stampSessionPolicyStart(identity);
+    await clearRecoveryCookies();
+    await clearRecoveryResetDoneCookie();
     const session = await requireAuthenticatedUser();
     if (session.user.status !== "ACTIVE") {
       await supabase.auth.signOut({ scope: "local" });
@@ -173,12 +179,36 @@ export async function vendorForgotPasswordAction(formData: FormData): Promise<Ac
   const redirectTo = `${redirectOrigin}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo });
   if (error) {
-    logger.warn("Vendor forgot password failed", { code: error.code ?? null });
+    const code = String(error.code ?? "").toLowerCase();
+    const msg = String(error.message ?? "").toLowerCase();
+    const status = error.status ?? null;
+    const isRateLimit = status === 429 || code === "over_email_send_rate_limit" || /rate.?limit/.test(`${code} ${msg}`);
+    const isSmtpOrProviderOutage =
+      !isRateLimit &&
+      ((status !== null && status >= 500) ||
+        /smtp|error sending|unable to send|unexpected_failure|timeout|fetch failed/.test(`${code} ${msg}`));
+
+    logger.warn("Vendor forgot password failed", {
+      reason: isRateLimit
+        ? "VENDOR_RECOVERY_RATE_LIMITED"
+        : isSmtpOrProviderOutage
+          ? "VENDOR_RECOVERY_EMAIL_DELIVERY_FAILED"
+          : "VENDOR_RECOVERY_REQUEST_FAILED",
+      status,
+    });
+
+    if (isSmtpOrProviderOutage) {
+      return {
+        ok: false,
+        message:
+          "Password reset emails are temporarily unavailable. Please try again shortly.",
+      };
+    }
   }
   // Always generic — do not reveal whether the email exists.
   return {
     ok: true,
-    message: "If an account exists for that email, password reset instructions have been sent.",
+    message: "If an account exists for this email address, a password reset link will be sent.",
   };
 }
 

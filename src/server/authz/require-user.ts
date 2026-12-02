@@ -120,6 +120,16 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     throw new AppError("UNAUTHENTICATED");
   }
 
+  const { isActiveSessionRecoveryOnly } = await import(
+    "@/server/auth/recovery-state-cookies"
+  );
+  if (await isActiveSessionRecoveryOnly(supabase, authUser.id)) {
+    throw new AppError(
+      "UNAUTHENTICATED",
+      "Complete your password reset and sign in to continue.",
+    );
+  }
+
   const [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, userResult] =
     await Promise.all([
       supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", authUser.id),

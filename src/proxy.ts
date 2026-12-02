@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { RECOVERY_STATE_COOKIE } from "@/lib/auth/recovery-state";
 import {
   isProtectedModulePath,
   loginPathForNext,
@@ -25,6 +26,13 @@ export async function proxy(request: NextRequest) {
       ? "camera=(self), microphone=(), geolocation=(), payment=()"
       : "camera=(), microphone=(), geolocation=(), payment=()",
   );
+
+  if (isProtectedModulePath(pathname) && request.cookies.get(RECOVERY_STATE_COOKIE)?.value) {
+    const resetUrl = request.nextUrl.clone();
+    resetUrl.pathname = "/reset-password";
+    resetUrl.search = "";
+    return redirectWithSessionCookies(resetUrl, cookiesToSet);
+  }
 
   const missingSession = !user && authProbe !== "unreachable";
   if (isProtectedModulePath(pathname) && missingSession) {
