@@ -33,10 +33,7 @@ export function LoginForm({ module }: { module: LoginModule }) {
 
   const next = safeReturnPath(searchParams.get("next"));
 
-  const forgotHref =
-    module === "GLOBAL" || module === "SMART"
-      ? "/forgot-password?module=ACADEMICS"
-      : `/forgot-password?module=${module}`;
+  const forgotHref = `/forgot-password?module=${module}`;
 
   // Global Super Admin stays email-only; other roles may use short usernames.
   const emailOnly = module === "GLOBAL";

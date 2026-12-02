@@ -1,3 +1,47 @@
+import { parseOsModule } from "@/lib/modules/catalog";
+import { MODULE_LOGIN } from "@/lib/modules/paths";
+
+export function resolveSafeRequestOrigin(request: {
+  headers: Headers;
+  nextUrl: { origin: string; hostname: string; protocol: string };
+}): string {
+  const rawHost =
+    request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+  const host = rawHost.split(",")[0]?.trim() ?? "";
+  if (!host || /[\s/\\@?#]/.test(host)) {
+    return request.nextUrl.origin;
+  }
+
+  const rawProto = request.headers.get("x-forwarded-proto") || "";
+  const protoFirst = rawProto.split(",")[0]?.trim().toLowerCase();
+  const proto =
+    protoFirst === "http" || protoFirst === "https"
+      ? protoFirst
+      : request.nextUrl.protocol.replace(/:$/, "") || "https";
+
+  try {
+    const candidate = new URL(`${proto}://${host}`);
+    const hostname = candidate.hostname.toLowerCase();
+    const requestHostname = request.nextUrl.hostname.toLowerCase();
+    const isLocalLoopback =
+      (hostname === "localhost" || hostname === "127.0.0.1") &&
+      (requestHostname === "localhost" || requestHostname === "127.0.0.1");
+    const isAllowedDeployed =
+      hostname === requestHostname ||
+      hostname === "one.issm.in" ||
+      hostname === "issm-os.vercel.app" ||
+      hostname.endsWith(".vercel.app");
+
+    if (isLocalLoopback || isAllowedDeployed) {
+      return candidate.origin;
+    }
+  } catch {
+    // Fall through to request.nextUrl.origin.
+  }
+
+  return request.nextUrl.origin;
+}
+
 /**
  * Recovery / invite callback helpers.
  * When Auth verification fails, never dump the user on /reset-password without a
@@ -6,6 +50,48 @@
  */
 
 const DEFAULT_RESET_NEXT = "/reset-password";
+
+export function resolveResetModuleNavigation(rawModule: string | null | undefined): {
+  moduleParam: string;
+  signInHref: string;
+  forgotHref: string;
+} {
+  const normalized = String(rawModule ?? "").trim().toUpperCase();
+  if (normalized === "VENDOR") {
+    return {
+      moduleParam: "VENDOR",
+      signInHref: "/vendor/login",
+      forgotHref: "/vendor/forgot-password",
+    };
+  }
+  if (normalized === "GLOBAL") {
+    return {
+      moduleParam: "GLOBAL",
+      signInHref: "/super-admin/login",
+      forgotHref: "/forgot-password?module=GLOBAL",
+    };
+  }
+  if (normalized === "SMART") {
+    return {
+      moduleParam: "SMART",
+      signInHref: "/login",
+      forgotHref: "/forgot-password?module=SMART",
+    };
+  }
+  const osModule = parseOsModule(normalized);
+  if (osModule) {
+    return {
+      moduleParam: osModule,
+      signInHref: MODULE_LOGIN[osModule],
+      forgotHref: `/forgot-password?module=${encodeURIComponent(osModule)}`,
+    };
+  }
+  return {
+    moduleParam: "",
+    signInHref: "/login",
+    forgotHref: "/forgot-password",
+  };
+}
 
 export function recoveryFailurePath(next: string): string {
   try {

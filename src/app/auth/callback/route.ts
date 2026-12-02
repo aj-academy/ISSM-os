@@ -6,15 +6,31 @@ import {
   parseAllowedOtpType,
   recoveryFailurePath,
   resolveRecoveryNext,
+  resolveSafeRequestOrigin,
 } from "@/lib/auth/recovery-callback";
+import { resolveAppUrl } from "@/lib/env/app-url";
 import { getPublicEnv, isPublicSupabaseConfigured } from "@/lib/env/public";
 import { assertPublicSupabaseDeploymentIsolationFromEnv } from "@/lib/env/supabase-deployment-isolation";
+import {
+  clearRecoveryStateOnResponse,
+  issueRecoveryStateOnResponse,
+} from "@/server/auth/recovery-state-cookies";
 
 type SessionCookie = {
   name: string;
   value: string;
   options?: CookieOptions;
 };
+
+function allowedCallbackOrigins(requestOrigin: string): string[] {
+  const origins = [requestOrigin, "https://one.issm.in", "https://issm-os.vercel.app"];
+  try {
+    origins.push(resolveAppUrl());
+  } catch {
+    // Ignore when Preview URL is unavailable.
+  }
+  return [...new Set(origins)];
+}
 
 /**
  * Auth code exchange and token-hash verification must write session cookies onto
@@ -34,18 +50,17 @@ export async function GET(request: NextRequest) {
   const code = url.searchParams.get("code")?.trim() || null;
   const rawTokenHash = url.searchParams.get("token_hash");
   const otpType = parseAllowedOtpType(url.searchParams.get("type"));
+  const requestOrigin = resolveSafeRequestOrigin(request);
   const next = resolveRecoveryNext({
     nextParam: url.searchParams.get("next"),
     redirectToParam: url.searchParams.get("redirect_to"),
-    allowedOrigins: [
-      request.nextUrl.origin,
-      "https://one.issm.in",
-      "https://issm-os.vercel.app",
-    ],
+    allowedOrigins: allowedCallbackOrigins(requestOrigin),
     otpType,
   });
   const cookiesToSet: SessionCookie[] = [];
   let exchangeSucceeded = false;
+  let verifiedUserId: string | null = null;
+  let accessToken: string | null = null;
 
   const mixedAuthFlow = hasCode && (hasTokenHash || hasOtpType);
 
@@ -76,19 +91,37 @@ export async function GET(request: NextRequest) {
         },
       );
 
-      const { error } = canExchangeCode
+      const result = canExchangeCode
         ? await supabase.auth.exchangeCodeForSession(code!)
         : await supabase.auth.verifyOtp({
             token_hash: rawTokenHash!.trim(),
             type: otpType!,
           });
 
-      if (error) {
+      if (result.error) {
         // Do not propagate partial/invalid session cookies after a failed exchange/verification.
         cookiesToSet.length = 0;
         exchangeSucceeded = false;
       } else {
         exchangeSucceeded = true;
+        const resultData = (result as {
+          data?: {
+            user?: { id?: string } | null;
+            session?: { access_token?: string; user?: { id?: string } | null } | null;
+          } | null;
+        }).data;
+        verifiedUserId = resultData?.user?.id ?? resultData?.session?.user?.id ?? null;
+        accessToken = resultData?.session?.access_token ?? null;
+
+        if (!verifiedUserId && typeof supabase.auth.getUser === "function") {
+          const userResult = await supabase.auth.getUser().catch(() => null);
+          verifiedUserId = userResult?.data?.user?.id ?? null;
+        }
+        if (!accessToken && typeof supabase.auth.getSession === "function") {
+          const sessionResult = await supabase.auth.getSession().catch(() => null);
+          accessToken = sessionResult?.data?.session?.access_token ?? null;
+          verifiedUserId = verifiedUserId ?? sessionResult?.data?.session?.user?.id ?? null;
+        }
       }
     }
   }
@@ -102,14 +135,35 @@ export async function GET(request: NextRequest) {
     !hasAuthAttempt && (otpType === "recovery" || otpType === "invite");
 
   if (exchangeFailed || missingCodeForReset || recoveryWithoutDestination) {
-    const failureUrl = new URL(recoveryFailurePath(next), request.nextUrl.origin);
-    return NextResponse.redirect(failureUrl);
+    const failureUrl = new URL(recoveryFailurePath(next), requestOrigin);
+    const failureResponse = NextResponse.redirect(failureUrl);
+    clearRecoveryStateOnResponse(failureResponse);
+    return failureResponse;
   }
 
-  const redirectUrl = new URL(next, request.nextUrl.origin);
+  const redirectUrl = new URL(next, requestOrigin);
   const response = NextResponse.redirect(redirectUrl);
   for (const { name, value, options } of cookiesToSet) {
     response.cookies.set(name, value, options);
   }
+
+  if (exchangeSucceeded && (resetDestination || otpType === "recovery" || otpType === "invite")) {
+    const flow = otpType === "invite" ? "invite" : "recovery";
+    if (verifiedUserId) {
+      try {
+        issueRecoveryStateOnResponse(response, {
+          userId: verifiedUserId,
+          accessToken,
+          flow,
+        });
+      } catch {
+        const failureUrl = new URL(recoveryFailurePath(next), requestOrigin);
+        const failureResponse = NextResponse.redirect(failureUrl);
+        clearRecoveryStateOnResponse(failureResponse);
+        return failureResponse;
+      }
+    }
+  }
+
   return response;
 }

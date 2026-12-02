@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { headers } from "next/headers";
+import { RecoverConfirmForm } from "@/components/auth/recover-confirm-form";
 import { BrandMark } from "@/components/layout/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +10,9 @@ import {
   recoveryFailurePath,
   resolveRecoveryNext,
 } from "@/lib/auth/recovery-callback";
+import { resolveAppUrl } from "@/lib/env/app-url";
+
+export const dynamic = "force-dynamic";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -19,11 +23,22 @@ function first(value: string | string[] | undefined): string | null {
 
 async function requestOrigins(): Promise<string[]> {
   const h = await headers();
-  const host = h.get("x-forwarded-host") || h.get("host");
-  const proto = h.get("x-forwarded-proto") || "https";
+  const rawHost = h.get("x-forwarded-host") || h.get("host");
+  const rawProto = h.get("x-forwarded-proto") || "https";
+  const host = rawHost ? rawHost.split(",")[0]?.trim() : "";
+  const proto = rawProto.split(",")[0]?.trim() === "http" ? "http" : "https";
   const origins = ["https://one.issm.in", "https://issm-os.vercel.app"];
   if (host) {
-    origins.unshift(`${proto}://${host}`);
+    try {
+      origins.unshift(new URL(`${proto}://${host}`).origin);
+    } catch {
+      // Ignore malformed forwarded host header.
+    }
+  }
+  try {
+    origins.push(resolveAppUrl());
+  } catch {
+    // Ignore when Preview URL is unavailable.
   }
   return [...new Set(origins)];
 }
@@ -56,7 +71,7 @@ export default async function AuthRecoverPage({
             <BrandMark />
             <CardTitle className="pt-4">Reset link unavailable</CardTitle>
             <CardDescription>
-              This password reset link is invalid or incomplete. Request a new email to continue.
+              This password reset link is invalid or has expired. Please request a new link.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -81,17 +96,12 @@ export default async function AuthRecoverPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form action="/auth/recover/confirm" method="post" className="space-y-4">
-            <input type="hidden" name="token_hash" value={tokenHash!} />
-            <input type="hidden" name="type" value={otpType!} />
-            {nextParam ? <input type="hidden" name="next" value={nextParam} /> : null}
-            {redirectToParam ? (
-              <input type="hidden" name="redirect_to" value={redirectToParam} />
-            ) : null}
-            <Button type="submit" className="w-full">
-              Continue to reset password
-            </Button>
-          </form>
+          <RecoverConfirmForm
+            tokenHash={tokenHash!}
+            otpType={otpType!}
+            nextParam={nextParam}
+            redirectToParam={redirectToParam}
+          />
           <p className="mt-4 text-center text-sm text-muted-foreground">
             <Link href={recoveryFailurePath(next)} className="underline-offset-4 hover:underline">
               Request a new reset link
