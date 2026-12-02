@@ -344,6 +344,7 @@ export function buildSafeRetryPayload(payload: AdmissionLeadIntakePayload): Reco
     forceUnassigned: payload.forceUnassigned === true,
     externalLeadId: payload.externalLeadId ?? null,
     integrationId: payload.integrationId ?? null,
+    importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.importBatchId ?? null : null,
     provider: payload.provider,
     receivedAt: payload.receivedAt ?? null,
     metadata: payload.metadata ?? null,
@@ -360,6 +361,7 @@ export function payloadFromSafeRetry(
     institutionId: receipt.institution_id,
     provider: receipt.provider as AdmissionLeadIntakePayload["provider"],
     integrationId: receipt.integration_id,
+    importBatchId: receipt.provider === "MANUAL_IMPORT" ? text(stored.importBatchId) : null,
     idempotencyKey: receipt.idempotency_key,
     externalLeadId: text(stored.externalLeadId) ?? receipt.external_lead_id,
     formOrCampaign: text(stored.formOrCampaign) ?? receipt.form_or_campaign,
@@ -783,7 +785,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
       intakeEventId: receipt.id,
       formOrCampaign: payload.formOrCampaign ?? null,
-      importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.batchId ?? null : null,
+      importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.importBatchId ?? null : null,
       isDuplicate: false,
       vendorLabel:
         typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
@@ -944,7 +946,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
             origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
             intakeEventId: finalized.id,
             formOrCampaign: payload.formOrCampaign ?? null,
-            importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.batchId ?? null : null,
+            importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.importBatchId ?? null : null,
             incoming: {
               firstName: validated.firstName,
               lastName: validated.lastName,
@@ -1037,7 +1039,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
         isTest: payload.isTest === true,
         safeRetryPayload: payload.isTest ? {} : buildSafeRetryPayload(payload),
         vendorId: payload.vendorId ?? null,
-        batchId: payload.batchId ?? null,
+        batchId: payload.provider === "MANUAL_IMPORT" ? null : payload.batchId ?? null,
       }));
     } catch (error) {
       deps.effects.warn("Intake receipt could not be persisted", {

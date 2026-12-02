@@ -2,7 +2,7 @@
  * Behavioural tests for the receipt-first intake engine using in-memory fakes
  * (see tests/helpers/intake-harness.ts for the SQL-mirroring fake store).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   describeIntakeReceiptDisposition,
   classifyProviderNetworkFailure,
@@ -131,6 +131,26 @@ describe("Meta failure injection: receipt survives, retry creates exactly once",
 });
 
 describe("engine idempotency and concurrency", () => {
+  it("keeps Excel batch provenance outside the integration receipt foreign key", async () => {
+    const h = createHarness();
+    const receiptInsert = vi.spyOn(h.store, "insertReceiptIfAbsent");
+    const importBatchId = "00000000-0000-4000-8000-000000000055";
+    const input = payload({ provider: "MANUAL_IMPORT", source: "MANUAL_IMPORT", importBatchId });
+    h.faults.resolveFailures = 1;
+    const interrupted = await h.engine.process(input);
+    expect(interrupted.retryEligible).toBe(true);
+    expect(receiptInsert).toHaveBeenCalledWith(expect.objectContaining({
+      batchId: null,
+      safeRetryPayload: expect.objectContaining({ importBatchId }),
+    }));
+    const retry = payloadFromSafeRetry(h.receipts.get(interrupted.intakeEventId!)!);
+    expect(retry?.importBatchId).toBe(importBatchId);
+    expect((await h.engine.process(retry!)).result).toBe("CREATED");
+    await h.engine.process(input);
+    expect(h.leads).toHaveLength(1);
+    expect(h.receipts.size).toBe(1);
+  });
+
   it("concurrent deliveries of the same event create and assign exactly once", async () => {
     const h = createHarness();
     const results = await Promise.all([
