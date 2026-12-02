@@ -16,7 +16,7 @@ describe("institution-wide lead duplicate detection (cross-counsellor)", () => {
 
   it("create path uses institution-wide SECURITY DEFINER resolver", () => {
     const manualCreate = read(
-      "supabase/migrations/20261202045504_admissions_manual_lead_ownership_and_conversion_event.sql",
+      "supabase/migrations/20261202135537_admissions_manual_lead_ownership_and_conversion_event.sql",
     );
     expect(leads).toContain('rpc("admissions_create_staff_manual_lead"');
     expect(manualCreate).toContain("public.admissions_intake_resolve_and_create_lead(");

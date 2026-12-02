@@ -77,11 +77,14 @@ describe("P0 intake ignores archived leads", () => {
     expect(restore).toContain("grant execute on function public.restore_admission_deleted_lead");
   });
 
-  it("post-create optional field patch uses authorized service client", () => {
-    expect(leads).toContain("Manual lead post-create patch failed after create");
-    expect(leads).toContain(".is(\"deleted_at\", null)");
-    expect(leads).toContain(
-      "assignment, follow-up, or visibility details could not be saved",
+  it("commits optional manual fields with the new lead through the authorized service RPC", () => {
+    const staffIntake = read(
+      "supabase/migrations/20261202135537_admissions_manual_lead_ownership_and_conversion_event.sql",
     );
+    expect(leads).toContain('service.rpc("admissions_create_staff_manual_lead"');
+    expect(staffIntake).toContain("public.admissions_intake_resolve_and_create_lead(");
+    expect(staffIntake).toContain("alternate_mobile = p_alternate_mobile");
+    expect(staffIntake).toContain("next_follow_up_at = p_next_follow_up_at");
+    expect(staffIntake).toContain("to service_role;");
   });
 });

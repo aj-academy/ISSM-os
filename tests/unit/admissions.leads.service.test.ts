@@ -12,7 +12,7 @@ const authz = read("src/server/authz/admissions.ts");
 const access = read("src/lib/admissions/access.ts");
 const types = read("src/types/admissions.ts");
 const manualCreate = read(
-  "supabase/migrations/20261202045504_admissions_manual_lead_ownership_and_conversion_event.sql",
+  "supabase/migrations/20261202135537_admissions_manual_lead_ownership_and_conversion_event.sql",
 );
 
 describe("admissions leads service contracts", () => {
