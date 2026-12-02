@@ -42,10 +42,7 @@ function leaseExpiry(now: Date) {
 
 async function acquireLease(service: ServiceClient, batchId: string, institutionId: string, token: string) {
   const now = new Date();
-  // A crashed Continue can leave a long lease with a stale heartbeat. Steal it
-  // so the next click actually processes rows instead of sitting at 0%.
-  const staleHeartbeat = new Date(now.getTime() - 15_000).toISOString();
-  const { data } = await service
+  const { data, error } = await service
     .from("admission_lead_import_batches")
     .update({
       lease_token: token,
@@ -56,9 +53,10 @@ async function acquireLease(service: ServiceClient, batchId: string, institution
     .eq("institution_id", institutionId)
     .eq("status", "IMPORTING")
     .or(
-      `lease_expires_at.is.null,lease_expires_at.lt.${now.toISOString()},last_heartbeat_at.lt.${staleHeartbeat}`,
+      `lease_expires_at.is.null,lease_expires_at.lt.${now.toISOString()}`,
     )
     .select("*");
+  if (error) throw new AppError("INTERNAL_ERROR", "Import lease could not be acquired.");
   return ((data ?? [])[0] as AdmissionLeadImportBatch | undefined) ?? null;
 }
 
@@ -231,13 +229,14 @@ async function markRow(
   rowId: string,
   patch: Record<string, unknown>,
 ) {
-  const { data } = await service
+  const { data, error } = await service
     .from("admission_lead_import_rows")
     .update(patch)
     .eq("id", rowId)
     .eq("institution_id", institutionId)
     .eq("status", "VALID")
     .select("id");
+  if (error) throw new AppError("INTERNAL_ERROR", "Import row progress could not be saved.");
   return (data ?? []).length > 0;
 }
 
@@ -282,7 +281,7 @@ async function processRow(
       idempotencyKey: `import:${batch.id}:${row.row_number}`,
       externalLeadId: `import:${batch.id}:${row.row_number}`,
       formOrCampaign: batch.source_filename,
-      batchId: batch.id,
+      importBatchId: batch.id,
       source,
       firstName,
       middleName: normalized.middleName ?? null,
@@ -304,6 +303,10 @@ async function processRow(
         created_lead_id: intake.existingLeadId,
       });
       return;
+    }
+    if (intake.retryEligible || intake.result === "PROCESSING" || intake.result === "RECEIVED" ||
+        (intake.result === "CREATED" && !intake.leadId)) {
+      throw new AppError("INTERNAL_ERROR", "Import row is pending. Retry Continue import.");
     }
     if (intake.result !== "CREATED" || !intake.leadId) {
       const reason = intake.reason ?? intake.result;
@@ -328,15 +331,11 @@ async function processRow(
       assigned_to_user_id: intake.assignedToUserId,
     });
   } catch (error) {
-    const message =
-      error instanceof AppError
-        ? error.safeMessage
-        : error instanceof Error
-          ? error.message
-          : "Import failed for this row.";
+    // Temporary receipt, database and transport failures must leave the row VALID.
+    if (!(error instanceof AppError && error.code === "VALIDATION_ERROR")) throw error;
     await markRow(service, institutionId, row.id, {
       status: "SKIPPED",
-      validation_reason: message.slice(0, 500),
+      validation_reason: error.safeMessage.slice(0, 500),
     });
   }
 }
@@ -359,7 +358,9 @@ async function processValidRowsFallback(
     throw new AppError("INTERNAL_ERROR", "Import rows could not be loaded. Please retry Continue import.");
   }
   let processed = 0;
+  const deadline = Date.now() + LEAD_IMPORT_WORKER_TIME_BUDGET_MS;
   for (const row of rows ?? []) {
+    if (processed > 0 && Date.now() >= deadline) break;
     await processRow(service, batch, row);
     processed += 1;
   }
@@ -381,8 +382,9 @@ async function countRows(
   query = Array.isArray(status) ? query.in("status", status) : query.eq("status", status);
   if (leadFilter === "WITH_LEAD") query = query.not("created_lead_id", "is", null);
   if (leadFilter === "WITHOUT_LEAD") query = query.is("created_lead_id", null);
-  const { count } = await query;
-  return count ?? 0;
+  const { count, error } = await query;
+  if (error || count === null) throw new AppError("INTERNAL_ERROR", "Import counts could not be loaded.");
+  return count;
 }
 
 async function finalizeBatch(service: ServiceClient, batch: AdmissionLeadImportBatch, token: string) {
@@ -495,6 +497,10 @@ export async function processLeadImportChunk(input: {
     const rpcProcessed = Number(chunk.processed);
     const rpcUsable = !rpcError && Number.isFinite(rpcProcessed);
     if (!rpcUsable) {
+      if (rpcError && !["42883", "PGRST202"].includes(rpcError.code)) {
+        logger.error("Lead import chunk RPC failed", { code: rpcError.code, batchId: batch.id });
+        throw new AppError("INTERNAL_ERROR", "Import processing is temporarily unavailable. Retry Continue import.");
+      }
       logger.error("Lead import chunk RPC failed; using row fallback", {
         code: rpcError?.code ?? "EMPTY",
         batchId: batch.id,

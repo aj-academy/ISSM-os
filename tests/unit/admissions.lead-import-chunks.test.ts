@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   failRows: new Set<number>(),
   duplicateRows: new Set<number>(),
   audit: vi.fn(),
+  intake: vi.fn(),
 }));
 
 vi.mock("@/server/db/service-role-client", () => ({ createServiceRoleClient: () => h.client }));
@@ -22,6 +23,9 @@ vi.mock("@/lib/env/public", async (orig) => ({
   isPublicSupabaseConfigured: () => true,
 }));
 vi.mock("@/server/audit/write-audit", () => ({ writeAuditLog: h.audit }));
+vi.mock("@/server/services/admissions/lead-intake", () => ({
+  processAdmissionLeadIntake: h.intake,
+}));
 
 function installBulkImportRpc(db: MemoryDb) {
   db.rpc = {
@@ -145,6 +149,42 @@ describe("leadImportFinalStatus", () => {
 });
 
 describe("chunked lead import on the set-based RPC", () => {
+  it("keeps rows retryable during systemic RPC failures", async () => {
+    h.client = createMemorySupabase(seed(1));
+    vi.spyOn(h.client, "rpc").mockResolvedValueOnce({
+      data: null,
+      error: { code: "57014", message: "statement timeout" },
+    } as never);
+    const { processLeadImportChunk } = await load();
+    await expect(processLeadImportChunk({ batchId: BATCH, institutionId: INST_A })).rejects.toThrow();
+    expect(batch()).toMatchObject({ status: "IMPORTING", lease_token: null });
+    expect(h.client.db.tables.admission_lead_import_rows![0].status).toBe("VALID");
+    expect((await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A }))?.status)
+      .toBe("COMPLETED");
+  });
+
+  it("retains Excel provenance on fallback and resumes retryable receipt failures", async () => {
+    h.client = createMemorySupabase(seed(1));
+    vi.spyOn(h.client, "rpc").mockResolvedValue({
+      data: null,
+      error: { code: "PGRST202", message: "routine not found" },
+    } as never);
+    h.intake.mockReset()
+      .mockResolvedValueOnce({ result: "FAILED", reason: "RECEIPT_PERSIST_FAILED", retryEligible: true })
+      .mockResolvedValueOnce({ result: "CREATED", leadId: "lead-1", assignedToUserId: null });
+    const { processLeadImportChunk } = await load();
+    await expect(processLeadImportChunk({ batchId: BATCH, institutionId: INST_A })).rejects.toThrow();
+    expect(h.intake.mock.calls[0][0]).toMatchObject({
+      importBatchId: BATCH,
+      idempotencyKey: "import:batch-a:1",
+    });
+    expect(h.intake.mock.calls[0][0]).not.toHaveProperty("batchId");
+    expect(h.client.db.tables.admission_lead_import_rows![0].status).toBe("VALID");
+    expect((await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A }))?.status)
+      .toBe("COMPLETED");
+    expect(h.intake.mock.calls[1][0].idempotencyKey).toBe("import:batch-a:1");
+  });
+
   it("processes large files in chunks with progress, then completes", async () => {
     h.client = createMemorySupabase(seed(2500));
     const { processLeadImportChunk, processImportingBatches } = await load();
