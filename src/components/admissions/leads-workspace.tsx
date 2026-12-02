@@ -12,8 +12,6 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Download, PanelRightOpen } from "lucide-react";
-import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
-import { useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import {
@@ -440,9 +438,7 @@ function AdmissionsLeadsWorkspaceView({
   const secondaryError = deferred?.catalogues?.secondaryError ?? secondaryErrorProp;
 
   const router = useRouter();
-  const { confirm } = useIssmConfirm();
   const { report } = useGuardedMutation();
-  const toast = useAcademicToast();
   const [createOpen, setCreateOpen] = useState(initialMode === "create");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState(filters.search); // kept for filter chip sync / legacy mobile
@@ -1263,6 +1259,8 @@ function AdmissionsLeadsWorkspaceView({
     } catch {
       // Queue refresh is best-effort; rows already reloaded.
     }
+    // loadDeskPage reads latest render scope; listing it would churn this callback every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appliedFilters, clearLeadSelection, livePage, livePageSize, queueSync]);
 
   function handleBulkDeleteOpen() {

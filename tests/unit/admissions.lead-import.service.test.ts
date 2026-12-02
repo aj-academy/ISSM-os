@@ -17,8 +17,6 @@ function read(file: string) {
 // it relies on (matching the template headers it declares).
 const service = read("src/server/services/admissions/lead-import.ts");
 const actions = read("src/server/actions/admissions-lead-import.ts");
-const parser = read("src/server/services/imports/parse-file.ts");
-const nextConfig = read("next.config.ts");
 
 const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
