@@ -22,9 +22,16 @@ import {
 } from "@/components/admissions/ui";
 import { inspectLeadImportFileLocally } from "@/lib/admissions/lead-import-local-inspect";
 import {
-  IMPORT_FILE_MAX_ROWS,
-  importFileMaxMbLabel,
+  ADMISSIONS_IMPORT_DIRECT_UPLOAD_MAX_BYTES,
+  ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+  admissionsImportFileMaxMbLabel,
 } from "@/lib/imports/import-file-limits";
+import {
+  beginUploadTask,
+  finishUploadTask,
+  updateUploadTask,
+  uploadPercent,
+} from "@/lib/uploads/upload-progress";
 import { uploadWithProgress } from "@/lib/uploads/xhr-form-upload";
 import {
   ADMISSION_IMPORT_TARGET_FIELD_LABELS,
@@ -88,6 +95,45 @@ function batchStatusLabel(status: AdmissionLeadImportBatch["status"]) {
     default:
       return status;
   }
+}
+
+function uploadFileToSignedUrl(
+  signedUrl: string,
+  file: File,
+  taskId: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", signedUrl, true);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (event) => {
+      const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+      const percent = uploadPercent(event.loaded, total);
+      updateUploadTask(taskId, {
+        loaded: event.loaded,
+        total,
+        percent,
+        phase: percent != null && percent >= 100 ? "processing" : "uploading",
+      });
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        updateUploadTask(taskId, {
+          loaded: file.size,
+          total: file.size,
+          percent: 100,
+          phase: "processing",
+          canCancel: false,
+        });
+        resolve();
+      } else {
+        reject(new Error(`Storage upload failed (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Network error during file upload."));
+    xhr.onabort = () => reject(new Error("Upload cancelled."));
+    xhr.send(file);
+  });
 }
 
 export function AdmissionsLeadImportsWorkspace({
@@ -209,29 +255,78 @@ export function AdmissionsLeadImportsWorkspace({
     setPreviewError(null);
     setPreviewPending(true);
     setPreviewPhase("uploading");
+    let stagingTaskId: string | null = null;
     try {
-      const formData = new FormData();
-      formData.set("file", file);
-      formData.set("columnMappingJson", JSON.stringify(mapping));
-      formData.set("assignmentStrategy", assignmentStrategy);
-      formData.set(
-        "fixedAssigneeUserId",
-        assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : "",
-      );
-      if (fixedSource) formData.set("fixedSource", fixedSource);
+      let response: Response;
+      if (file.size > ADMISSIONS_IMPORT_DIRECT_UPLOAD_MAX_BYTES) {
+        stagingTaskId = beginUploadTask([{ name: file.name, size: file.size }], null);
+        const initResponse = await fetch("/api/admissions/imports/upload-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: file.name,
+            fileSize: file.size,
+            contentType: file.type || null,
+          }),
+        });
+        const initData = (await initResponse.json()) as {
+          ok: boolean;
+          message?: string;
+          signedUrl?: string;
+          storagePath?: string;
+        };
+        if (!initResponse.ok || !initData.ok || !initData.signedUrl || !initData.storagePath) {
+          const msg = initData.message || "Could not initialize large-file upload.";
+          finishUploadTask(stagingTaskId, "failed", msg);
+          setPreviewError(msg);
+          toast.error(msg);
+          return;
+        }
 
-      const response = await uploadWithProgress("/api/admissions/imports/preview", formData);
-      setPreviewPhase("validating");
+        await uploadFileToSignedUrl(initData.signedUrl, file, stagingTaskId);
+        setPreviewPhase("validating");
+
+        response = await fetch("/api/admissions/imports/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storagePath: initData.storagePath,
+            fileName: file.name,
+            contentType: file.type || null,
+            columnMapping: mapping,
+            assignmentStrategy,
+            fixedAssigneeUserId: assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : "",
+            fixedSource: fixedSource || null,
+          }),
+        });
+      } else {
+        const formData = new FormData();
+        formData.set("file", file);
+        formData.set("columnMappingJson", JSON.stringify(mapping));
+        formData.set("assignmentStrategy", assignmentStrategy);
+        formData.set(
+          "fixedAssigneeUserId",
+          assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : "",
+        );
+        if (fixedSource) formData.set("fixedSource", fixedSource);
+
+        response = await uploadWithProgress("/api/admissions/imports/preview", formData);
+        setPreviewPhase("validating");
+      }
+
       const result = (await response.json()) as {
         ok: boolean;
         message: string;
         batchId?: string;
       };
       if (!result.ok || !result.batchId) {
-        setPreviewError(result.message || "Preview failed. Please retry.");
-        toast.error(result.message || "Preview failed. Please retry.");
+        const msg = result.message || "Preview failed. Please retry.";
+        if (stagingTaskId) finishUploadTask(stagingTaskId, "failed", msg);
+        setPreviewError(msg);
+        toast.error(msg);
         return;
       }
+      if (stagingTaskId) finishUploadTask(stagingTaskId, "completed");
       toast.success(result.message);
       formRef.current?.reset();
       setFile(null);
@@ -241,8 +336,10 @@ export function AdmissionsLeadImportsWorkspace({
       setStep(1);
       router.push(`${BASE}/${result.batchId}`);
     } catch {
-      setPreviewError("Upload failed. Check your connection and try again.");
-      toast.error("Upload failed. Check your connection and try again.");
+      const msg = "Upload failed. Check your connection and try again.";
+      if (stagingTaskId) finishUploadTask(stagingTaskId, "failed", msg);
+      setPreviewError(msg);
+      toast.error(msg);
     } finally {
       setPreviewPending(false);
       setPreviewPhase("idle");
@@ -361,7 +458,8 @@ export function AdmissionsLeadImportsWorkspace({
               </p>
               <p className="m-0 mt-1 text-[13px] text-[var(--issm-muted)]">
                 Or choose a file. Headers are inspected on this device — up to{" "}
-                {IMPORT_FILE_MAX_ROWS.toLocaleString()} rows / {importFileMaxMbLabel()} per file.
+                {ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows /{" "}
+                {admissionsImportFileMaxMbLabel()} per file.
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <Button
@@ -526,7 +624,8 @@ export function AdmissionsLeadImportsWorkspace({
                 <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
                   One upload with live transfer progress, then server validation. Duplicates are
                   matched and kept — never overwritten. Limit{" "}
-                  {IMPORT_FILE_MAX_ROWS.toLocaleString()} rows / {importFileMaxMbLabel()}.
+                  {ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows /{" "}
+                  {admissionsImportFileMaxMbLabel()}.
                 </p>
               </div>
 

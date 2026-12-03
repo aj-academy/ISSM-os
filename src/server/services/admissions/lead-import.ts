@@ -1,7 +1,15 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
 import { escapeCsvCell, toCsv } from "@/lib/imports/csv";
+import {
+  ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+  ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+  ADMISSIONS_IMPORT_STAGING_BUCKET,
+  IMPORT_FILE_ALLOWED_EXT,
+  admissionsImportFileMaxMbLabel,
+} from "@/lib/imports/import-file-limits";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
@@ -311,7 +319,7 @@ async function loadExistingLeadsByField(
               : null,
           };
         },
-        { pageSize: LOOKUP_PAGE_SIZE, maxPages: 20 },
+        { pageSize: LOOKUP_PAGE_SIZE, maxPages: 40 },
       );
       for (const lead of matches) {
         const key = (lead[field] as string | null) ?? "";
@@ -335,7 +343,142 @@ async function loadExistingLeadsByField(
 export async function inspectLeadImportFile(file: File) {
   requireConfigured();
   await requireAdmissionsLeadOpsManager();
-  return inspectImportFile(file, { rejectOverLimit: true });
+  return inspectImportFile(file, {
+    rejectOverLimit: true,
+    maxBytes: ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+    maxRows: ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+  });
+}
+
+function sanitizeStagingFileName(fileName: string) {
+  const base = fileName.split(/[\\/]/).pop()?.trim() || "leads.csv";
+  const safe = base.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120);
+  return safe || "leads.csv";
+}
+
+function resolveImportMimeType(fileName: string, contentType?: string | null) {
+  const lower = fileName.toLowerCase();
+  if (contentType && contentType.trim().length > 0) return contentType.trim();
+  if (lower.endsWith(".xlsx")) {
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+  if (lower.endsWith(".xls")) {
+    return "application/vnd.ms-excel";
+  }
+  return "text/csv";
+}
+
+export async function createLeadImportStagingUploadUrl(input: {
+  fileName: string;
+  fileSize: number;
+  contentType?: string | null;
+}) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const fileName = input.fileName.trim();
+  const lower = fileName.toLowerCase();
+  if (!fileName || !IMPORT_FILE_ALLOWED_EXT.some((ext) => lower.endsWith(ext))) {
+    throw new AppError("VALIDATION_ERROR", "Upload a CSV, XLS, or XLSX file.");
+  }
+  if (!Number.isFinite(input.fileSize) || input.fileSize <= 0) {
+    throw new AppError("VALIDATION_ERROR", "Choose a CSV, XLS, or XLSX file to upload.");
+  }
+  if (input.fileSize > ADMISSIONS_IMPORT_FILE_MAX_BYTES) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Import files must be ${admissionsImportFileMaxMbLabel()} or smaller.`,
+    );
+  }
+
+  const institutionId = ctx.session.user.institution_id;
+  const userId = ctx.session.user.id;
+  const safeName = sanitizeStagingFileName(fileName);
+  const storagePath = `${institutionId}/${userId}/${randomUUID()}-${safeName}`;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.storage
+    .from(ADMISSIONS_IMPORT_STAGING_BUCKET)
+    .createSignedUploadUrl(storagePath);
+
+  if (error || !data?.signedUrl) {
+    logger.error("Lead import staging signed upload URL failed", {
+      message: error?.message ?? "missing_signed_url",
+    });
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Could not initialize large-file upload. Please try again.",
+    );
+  }
+
+  return {
+    signedUrl: data.signedUrl,
+    token: data.token,
+    storagePath: data.path,
+    bucket: ADMISSIONS_IMPORT_STAGING_BUCKET,
+  };
+}
+
+export async function previewLeadImportFromStorage(input: {
+  storagePath: string;
+  fileName: string;
+  contentType?: string | null;
+  fixedSource?: string | null;
+  columnMapping?: ImportColumnMapping | null;
+  assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
+  fixedAssigneeUserId?: string | null;
+}): Promise<AdmissionLeadImportPreviewSummary> {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const institutionId = ctx.session.user.institution_id;
+  const userId = ctx.session.user.id;
+  const expectedPrefix = `${institutionId}/${userId}/`;
+  const storagePath = input.storagePath.trim();
+  if (
+    !storagePath.startsWith(expectedPrefix) ||
+    storagePath.includes("..") ||
+    storagePath.length <= expectedPrefix.length
+  ) {
+    throw new AppError("FORBIDDEN", "Invalid staged import file path.");
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  try {
+    const { data: blob, error } = await supabase.storage
+      .from(ADMISSIONS_IMPORT_STAGING_BUCKET)
+      .download(storagePath);
+    if (error || !blob) {
+      logger.error("Lead import staging download failed", {
+        message: error?.message ?? "missing_blob",
+      });
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Uploaded file could not be read from staging. Please re-upload and try again.",
+      );
+    }
+    if (blob.size === 0) {
+      throw new AppError("VALIDATION_ERROR", "Choose a CSV, XLS, or XLSX file to upload.");
+    }
+    if (blob.size > ADMISSIONS_IMPORT_FILE_MAX_BYTES) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        `Import files must be ${admissionsImportFileMaxMbLabel()} or smaller.`,
+      );
+    }
+
+    const fileName = sanitizeStagingFileName(input.fileName);
+    const mimeType = resolveImportMimeType(fileName, input.contentType ?? blob.type);
+    const file = new File([blob], fileName, { type: mimeType });
+    return await previewLeadImport(file, {
+      fixedSource: input.fixedSource,
+      columnMapping: input.columnMapping,
+      assignmentStrategy: input.assignmentStrategy,
+      fixedAssigneeUserId: input.fixedAssigneeUserId,
+    });
+  } finally {
+    await supabase.storage
+      .from(ADMISSIONS_IMPORT_STAGING_BUCKET)
+      .remove([storagePath])
+      .catch(() => undefined);
+  }
 }
 
 export async function previewLeadImport(
@@ -377,6 +520,8 @@ export async function previewLeadImport(
   const rows = await parseImportFile(file, {
     columnMapping: options.columnMapping,
     rejectOverLimit: true,
+    maxBytes: ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+    maxRows: ADMISSIONS_IMPORT_FILE_MAX_ROWS,
   });
   if (rows.length === 0) {
     throw new AppError("VALIDATION_ERROR", "The file has no data rows.");
@@ -573,42 +718,60 @@ export async function previewLeadImport(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  // Chunk inserts — a single PostgREST insert of thousands of rows times out / truncates.
-  const ROW_INSERT_CHUNK = 250;
+  // Chunk inserts with bounded concurrency so 20,000-row previews stage quickly without tripping PostgREST timeouts.
+  const ROW_INSERT_CHUNK = 500;
+  const ROW_INSERT_CONCURRENCY = 4;
   const rowsWithBatch = rowsToInsert.map((row) => ({ ...row, batch_id: batch.id }));
-  for (let offset = 0; offset < rowsWithBatch.length; offset += ROW_INSERT_CHUNK) {
-    const slice = rowsWithBatch.slice(offset, offset + ROW_INSERT_CHUNK);
-    const { error: rowsError } = await supabase.from("admission_lead_import_rows").insert(slice);
-    if (rowsError) {
-      logger.error("Lead import rows create failed", {
-        code: rowsError.code,
-        message: rowsError.message,
-        offset,
-        attempted: slice.length,
-      });
-      // Remove the half-written preview so the user can retry cleanly.
-      await supabase
-        .from("admission_lead_import_rows")
-        .delete()
-        .eq("batch_id", batch.id)
-        .eq("institution_id", institutionId);
-      await supabase
-        .from("admission_lead_import_batches")
-        .update({
-          status: "FAILED",
-          failure_message: "ROW_INSERT_FAILED",
-          total_rows: totalRows,
-          valid_rows: 0,
-          duplicate_rows: 0,
-          invalid_rows: 0,
-        })
-        .eq("id", batch.id)
-        .eq("institution_id", institutionId);
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Import rows could not be saved. Split the file and retry.",
-      );
-    }
+  const rowSlices = chunkValues(rowsWithBatch, ROW_INSERT_CHUNK);
+  let rowsError: { code?: string; message?: string; offset: number; attempted: number } | null = null;
+
+  for (let wave = 0; wave < rowSlices.length && !rowsError; wave += ROW_INSERT_CONCURRENCY) {
+    const batchSlices = rowSlices.slice(wave, wave + ROW_INSERT_CONCURRENCY);
+    const results = await Promise.all(
+      batchSlices.map(async (slice, idx) => {
+        const { error } = await supabase.from("admission_lead_import_rows").insert(slice);
+        return error
+          ? {
+              code: error.code,
+              message: error.message,
+              offset: (wave + idx) * ROW_INSERT_CHUNK,
+              attempted: slice.length,
+            }
+          : null;
+      }),
+    );
+    rowsError = results.find((item) => item !== null) ?? null;
+  }
+
+  if (rowsError) {
+    logger.error("Lead import rows create failed", {
+      code: rowsError.code,
+      message: rowsError.message,
+      offset: rowsError.offset,
+      attempted: rowsError.attempted,
+    });
+    // Remove the half-written preview so the user can retry cleanly.
+    await supabase
+      .from("admission_lead_import_rows")
+      .delete()
+      .eq("batch_id", batch.id)
+      .eq("institution_id", institutionId);
+    await supabase
+      .from("admission_lead_import_batches")
+      .update({
+        status: "FAILED",
+        failure_message: "ROW_INSERT_FAILED",
+        total_rows: totalRows,
+        valid_rows: 0,
+        duplicate_rows: 0,
+        invalid_rows: 0,
+      })
+      .eq("id", batch.id)
+      .eq("institution_id", institutionId);
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Import rows could not be saved. Split the file and retry.",
+    );
   }
 
   await audit(ctx.session, "LEAD_IMPORT_PREVIEWED", batch.id, {
@@ -692,7 +855,7 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
             : null,
         };
       },
-      { pageSize: LOOKUP_PAGE_SIZE, maxPages: 20 },
+      { pageSize: LOOKUP_PAGE_SIZE, maxPages: 40 },
     );
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {

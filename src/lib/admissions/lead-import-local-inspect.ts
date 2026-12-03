@@ -4,10 +4,10 @@
  */
 
 import {
+  ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+  ADMISSIONS_IMPORT_FILE_MAX_ROWS,
   IMPORT_FILE_ALLOWED_EXT,
-  IMPORT_FILE_MAX_BYTES,
-  IMPORT_FILE_MAX_ROWS,
-  importFileMaxMbLabel,
+  admissionsImportFileMaxMbLabel,
 } from "@/lib/imports/import-file-limits";
 import {
   suggestImportColumnMapping,
@@ -68,9 +68,9 @@ function matrixToInspect(matrix: Array<Array<string | number | null | undefined>
   const dataRows = matrix
     .slice(1)
     .filter((cells) => cells.some((cell) => String(cell ?? "").trim().length > 0));
-  if (dataRows.length > IMPORT_FILE_MAX_ROWS) {
+  if (dataRows.length > ADMISSIONS_IMPORT_FILE_MAX_ROWS) {
     throw new Error(
-      `This file has ${dataRows.length} data rows. Import at most ${IMPORT_FILE_MAX_ROWS.toLocaleString()} rows per file — split the file and import each part.`,
+      `This file has ${dataRows.length} data rows. Import at most ${ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows per file — split the file and import each part.`,
     );
   }
   const sampleRows = dataRows.slice(0, 3).map((cells) => {
@@ -94,8 +94,8 @@ export async function inspectLeadImportFileLocally(
   if (!file || file.size === 0) {
     throw new Error("Choose a CSV, XLS, or XLSX file to upload.");
   }
-  if (file.size > IMPORT_FILE_MAX_BYTES) {
-    throw new Error(`Import files must be ${importFileMaxMbLabel()} or smaller.`);
+  if (file.size > ADMISSIONS_IMPORT_FILE_MAX_BYTES) {
+    throw new Error(`Import files must be ${admissionsImportFileMaxMbLabel()} or smaller.`);
   }
   const name = file.name.toLowerCase();
   if (!IMPORT_FILE_ALLOWED_EXT.some((ext) => name.endsWith(ext))) {

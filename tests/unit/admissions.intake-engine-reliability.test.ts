@@ -378,6 +378,37 @@ describe("Excel/CSV â†’ common intake â†’ CRM lead (end to end with fa
     await expect(parseImportFile(file, { rejectOverLimit: true })).rejects.toThrow(/at most/);
   });
 
+  it("accepts 5,000 and 20,000 rows under Admissions limits and rejects 20,001 rows without truncation", async () => {
+    const { parseImportFile } = await import("@/server/services/imports/parse-file");
+    const {
+      ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+      ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+    } = await import("@/lib/imports/import-file-limits");
+
+    const buildCsv = (count: number) => {
+      const lines = new Array<string>(count + 1);
+      lines[0] = "Name,Phone";
+      for (let i = 1; i <= count; i += 1) {
+        lines[i] = `Lead ${i},9${String(i).padStart(9, "0")}`;
+      }
+      return new File([lines.join("\n")], `leads-${count}.csv`, { type: "text/csv" });
+    };
+
+    const opts = {
+      rejectOverLimit: true,
+      maxBytes: ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+      maxRows: ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+    };
+
+    const rows5k = await parseImportFile(buildCsv(5_000), opts);
+    expect(rows5k).toHaveLength(5_000);
+
+    const rows20k = await parseImportFile(buildCsv(20_000), opts);
+    expect(rows20k).toHaveLength(20_000);
+
+    await expect(parseImportFile(buildCsv(20_001), opts)).rejects.toThrow(/20,000 rows per file/);
+  });
+
   it("rejects unsupported file extensions", async () => {
     const { parseImportFile } = await import("@/server/services/imports/parse-file");
     await expect(parseImportFile(new File(["x"], "leads.txt", { type: "text/plain" }))).rejects.toThrow();
