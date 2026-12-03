@@ -425,6 +425,157 @@ describe("Lead operational notifications (P0 unified)", () => {
     }), expect.anything());
   });
 
+  it("never selects non-existent is_test column on LEAD_CREATED and avoids false scope_id fallback", async () => {
+    const dispatch = vi.fn(async () => ({
+      skipped: false, createdNotificationCount: 1, queuedPushCount: 0, realtimeSentCount: 1,
+    }));
+    vi.doMock("@/server/services/notifications/service", () => ({ dispatchNotificationEvent: dispatch }));
+    const selectColsHistory: string[] = [];
+    const scopeId = "f5bac39f-9cba-4572-b013-f2a72c270669";
+    const service = mockService({});
+    const origFrom = service.from;
+    const wrappedService = {
+      ...service,
+      from: (table: string) => {
+        if (table === "admission_leads") {
+          return {
+            select: (cols: string) => {
+              selectColsHistory.push(cols);
+              return {
+                eq: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => {
+                      if (cols.includes("is_test")) {
+                        return {
+                          data: null,
+                          error: { code: "42703", message: "column admission_leads.is_test does not exist" },
+                        };
+                      }
+                      return {
+                        data: {
+                          id: LEAD_ID,
+                          lead_number: "ISSM-LEAD-2026-001313",
+                          source: "OTHER",
+                          external_provider: null,
+                          external_form_or_campaign: "STAFF_MANUAL",
+                          created_by: ADMIN_ID,
+                          first_name: "trail",
+                          last_name: "test",
+                          assigned_to_user_id: ADMIN_ID,
+                          scope_id: scopeId,
+                          deleted_at: null,
+                        },
+                        error: null,
+                      };
+                    },
+                  }),
+                }),
+              };
+            },
+          };
+        }
+        return origFrom(table);
+      },
+    };
+
+    const { dispatchNotificationsForAdmissionDomainEvent } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+    const res = await dispatchNotificationsForAdmissionDomainEvent({
+      id: "84c2a733-1e53-4c99-85ad-82b56163b7e2",
+      institution_id: INST_ID,
+      event_type: "LEAD_CREATED",
+      event_key: `LEAD_CREATED:${LEAD_ID}`,
+      aggregate_type: "ADMISSION_LEAD",
+      aggregate_id: LEAD_ID,
+      payload: { lead_id: LEAD_ID },
+      occurred_at: "2026-12-03T09:38:13.303946+00:00",
+      scope_id: null,
+    } as never, { service: wrappedService as never });
+
+    expect(selectColsHistory).toHaveLength(1);
+    expect(selectColsHistory[0]).not.toContain("is_test");
+    expect(selectColsHistory[0]).toContain("scope_id");
+    expect(res).toMatchObject({ createdNotificationCount: 1 });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      eventType: "NEW_LEAD_RECEIVED",
+      scopeId,
+      recipientUserIds: [ADMIN_ID],
+      title: "New Lead Added",
+    }), expect.anything());
+  });
+
+  it("suppresses LEAD_ASSIGNED on self-claim within 120s while dispatching to a distinct assignee", async () => {
+    const dispatch = vi.fn(async () => ({
+      skipped: false, createdNotificationCount: 1, queuedPushCount: 0, realtimeSentCount: 1,
+    }));
+    vi.doMock("@/server/services/notifications/service", () => ({ dispatchNotificationEvent: dispatch }));
+    const scopeId = "f5bac39f-9cba-4572-b013-f2a72c270669";
+    const { dispatchNotificationsForAdmissionDomainEvent } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+
+    const selfClaimRes = await dispatchNotificationsForAdmissionDomainEvent({
+      id: "3addb93c-2f7d-480e-836d-1c93c1863329",
+      institution_id: INST_ID,
+      event_type: "LEAD_ASSIGNED",
+      event_key: `LEAD_ASSIGNED:${LEAD_ID}:${ADMIN_ID}:252678`,
+      aggregate_type: "ADMISSION_LEAD",
+      aggregate_id: LEAD_ID,
+      payload: { lead_id: LEAD_ID, new_owner_user_id: ADMIN_ID, previous_owner_user_id: null },
+      occurred_at: "2026-12-03T09:39:27.293552+00:00",
+      scope_id: scopeId,
+    } as never, {
+      service: mockService({
+        lead: {
+          id: LEAD_ID,
+          lead_number: "ISSM-LEAD-2026-001313",
+          assigned_to_user_id: ADMIN_ID,
+          created_by: ADMIN_ID,
+          created_at: "2026-12-03T09:38:13.303946+00:00",
+          external_provider: null,
+          scope_id: scopeId,
+          deleted_at: null,
+        },
+      }) as never,
+    });
+    expect(selfClaimRes).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+
+    const assignedOtherRes = await dispatchNotificationsForAdmissionDomainEvent({
+      id: "44444444-2f7d-480e-836d-1c93c1863329",
+      institution_id: INST_ID,
+      event_type: "LEAD_ASSIGNED",
+      event_key: `LEAD_ASSIGNED:${LEAD_ID}:${OWNER_B}:252679`,
+      aggregate_type: "ADMISSION_LEAD",
+      aggregate_id: LEAD_ID,
+      payload: { lead_id: LEAD_ID, new_owner_user_id: OWNER_B, previous_owner_user_id: null },
+      occurred_at: "2026-12-03T09:38:23.000Z",
+      scope_id: scopeId,
+    } as never, {
+      service: mockService({
+        lead: {
+          id: LEAD_ID,
+          lead_number: "ISSM-LEAD-2026-001313",
+          assigned_to_user_id: OWNER_B,
+          created_by: ADMIN_ID,
+          created_at: "2026-12-03T09:38:13.000Z",
+          external_provider: null,
+          scope_id: scopeId,
+          deleted_at: null,
+        },
+      }) as never,
+    });
+    expect(assignedOtherRes).toMatchObject({ createdNotificationCount: 1 });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      eventType: "LEAD_ASSIGNED",
+      recipientUserIds: [OWNER_B],
+      scopeId,
+    }), expect.anything());
+  });
+
   it("skips NEW_LEAD_RECEIVED for MANUAL_IMPORT domain events (batch summary owns bulk)", async () => {
     const dispatches: Array<Record<string, unknown>> = [];
     vi.doMock("@/server/services/notifications/service", () => ({

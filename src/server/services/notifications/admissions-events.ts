@@ -99,7 +99,11 @@ type DbErrorLike = { code?: string | null; message?: string | null } | null | un
 function isScopeColMissing(error: DbErrorLike): boolean {
   if (!error) return false;
   const msg = String(error.message ?? "").toLowerCase();
-  return error.code === "42703" || error.code === "PGRST204" || msg.includes("scope_id");
+  if (!msg) return error.code === "42703" || error.code === "PGRST204";
+  return (
+    msg.includes("scope_id") &&
+    (error.code === "42703" || error.code === "PGRST204" || msg.includes("does not exist"))
+  );
 }
 
 async function selectWithOptionalScopeCol<T>(
@@ -107,7 +111,13 @@ async function selectWithOptionalScopeCol<T>(
   cols: string,
 ): Promise<{ data: T | null; error: DbErrorLike }> {
   const scoped = await run(`${cols}, scope_id`);
-  if (!isScopeColMissing(scoped.error)) return scoped;
+  if (!scoped.error) return scoped;
+  if (!isScopeColMissing(scoped.error)) {
+    logger.warn("Notifications entity lookup failed", {
+      code: scoped.error.code ?? "UNKNOWN",
+    });
+    return scoped;
+  }
   return run(cols);
 }
 
@@ -178,7 +188,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .eq("id", leadId)
               .eq("institution_id", instId)
               .maybeSingle(),
-          "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, is_test, deleted_at",
+          "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
         );
         if (!lead || lead.deleted_at) return null;
 
