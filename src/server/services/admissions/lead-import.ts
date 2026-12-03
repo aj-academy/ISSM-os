@@ -1041,8 +1041,13 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
   const deadline = Date.now() + CONTINUE_BUDGET_MS;
   try {
     let progressed = false;
+    let chunkLimit: number | undefined;
     while (Date.now() < deadline) {
-      const result = await processLeadImportChunk({ batchId: data.batchId, institutionId });
+      const result = await processLeadImportChunk({
+        batchId: data.batchId,
+        institutionId,
+        limit: chunkLimit,
+      });
       // Null = another caller holds the lease (auto-advance / worker). Soft-success.
       if (!result) {
         if (!progressed) {
@@ -1051,6 +1056,9 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
         break;
       }
       progressed = true;
+      if (result.effectiveLimit) {
+        chunkLimit = result.effectiveLimit;
+      }
       if (result.remaining === 0 || result.status !== "IMPORTING") break;
     }
   } catch (error) {

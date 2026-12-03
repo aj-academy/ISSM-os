@@ -15,6 +15,7 @@ import type {
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
 export const LEAD_IMPORT_CHUNK_SIZE = 2000;
+export const LEAD_IMPORT_ADAPTIVE_CHUNK_SIZES = [2000, 1000, 500, 250] as const;
 export const LEAD_IMPORT_LEASE_SECONDS = 90;
 /**
  * Soft wall-clock budget for advancing IMPORTING batches inside the worker.
@@ -27,7 +28,24 @@ export type LeadImportChunkResult = {
   status: AdmissionLeadImportBatchStatus;
   processedInChunk: number;
   remaining: number;
+  effectiveLimit?: number;
 };
+
+function buildAdaptiveLimitLadder(initialLimit: number): number[] {
+  const ladder = [initialLimit];
+  for (const step of LEAD_IMPORT_ADAPTIVE_CHUNK_SIZES) {
+    if (step < initialLimit) ladder.push(step);
+  }
+  return ladder;
+}
+
+function isRetryableTimeoutError(error: { code?: string; message?: string } | null | undefined) {
+  if (!error) return false;
+  if (error.code === "57014" || error.code === "55P03" || error.code === "40P01") return true;
+  return /statement timeout|canceling statement|lock timeout|deadlock detected/i.test(
+    error.message ?? "",
+  );
+}
 
 /** Final batch outcome from row outcomes (duplicates count as handled, not failed). */
 export function leadImportFinalStatus(counts: { accepted: number; duplicates: number; failed: number }) {
@@ -461,7 +479,9 @@ export async function processLeadImportChunk(input: {
   const batch = await acquireLease(service, input.batchId, input.institutionId, token);
   if (!batch) return null;
 
-  const limit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 5000);
+  const requestedLimit = Math.min(Math.max(input.limit ?? LEAD_IMPORT_CHUNK_SIZE, 1), 5000);
+  const limitLadder = buildAdaptiveLimitLadder(requestedLimit);
+  let limit = limitLadder[0]!;
   let leaseHeld = true;
   const releaseLease = async () => {
     if (!leaseHeld) return;
@@ -482,14 +502,31 @@ export async function processLeadImportChunk(input: {
       });
     });
 
-    const { data: rpcData, error: rpcError } = await service.rpc(
-      "admissions_bulk_import_process_valid_chunk",
-      {
+    let rpcData: unknown = null;
+    let rpcError: { code?: string; message?: string } | null = null;
+    for (let attempt = 0; attempt < limitLadder.length; attempt += 1) {
+      limit = limitLadder[attempt]!;
+      const res = await service.rpc("admissions_bulk_import_process_valid_chunk", {
         p_batch_id: batch.id,
         p_institution_id: batch.institution_id,
         p_limit: limit,
-      },
-    );
+      });
+      rpcData = res.data;
+      rpcError = res.error;
+      if (!rpcError) break;
+      if (isRetryableTimeoutError(rpcError) && attempt + 1 < limitLadder.length) {
+        const nextLimit = limitLadder[attempt + 1]!;
+        logger.warn("Lead import chunk RPC timed out; stepping down chunk size", {
+          code: rpcError.code,
+          batchId: batch.id,
+          previousLimit: limit,
+          nextLimit,
+        });
+        await heartbeat(service, batch.id, token).catch(() => undefined);
+        continue;
+      }
+      break;
+    }
 
     let processed = 0;
     let remaining = 0;
@@ -497,8 +534,8 @@ export async function processLeadImportChunk(input: {
     const rpcProcessed = Number(chunk.processed);
     const rpcUsable = !rpcError && Number.isFinite(rpcProcessed);
     if (!rpcUsable) {
-      if (rpcError && !["42883", "PGRST202"].includes(rpcError.code)) {
-        logger.error("Lead import chunk RPC failed", { code: rpcError.code, batchId: batch.id });
+      if (rpcError && !["42883", "PGRST202"].includes(rpcError.code ?? "")) {
+        logger.error("Lead import chunk RPC failed", { code: rpcError.code, batchId: batch.id, limit });
         throw new AppError("INTERNAL_ERROR", "Import processing is temporarily unavailable. Retry Continue import.");
       }
       logger.error("Lead import chunk RPC failed; using row fallback", {
@@ -542,6 +579,7 @@ export async function processLeadImportChunk(input: {
         status: finalBatch?.status ?? "IMPORTING",
         processedInChunk: processed,
         remaining: 0,
+        effectiveLimit: limit,
       };
     }
 
@@ -561,7 +599,13 @@ export async function processLeadImportChunk(input: {
       .eq("id", batch.id)
       .eq("lease_token", token);
     leaseHeld = false;
-    return { batchId: batch.id, status: "IMPORTING" as const, processedInChunk: processed, remaining };
+    return {
+      batchId: batch.id,
+      status: "IMPORTING" as const,
+      processedInChunk: processed,
+      remaining,
+      effectiveLimit: limit,
+    };
   } finally {
     await releaseLease().catch(() => undefined);
   }
@@ -591,13 +635,18 @@ export async function processImportingBatches(
     try {
       // Drain multiple chunks per batch while the soft budget remains so a
       // 5-minute cron tick does not leave thousands of rows waiting on the next fire.
+      let chunkLimit = LEAD_IMPORT_CHUNK_SIZE;
       while (Date.now() < deadline) {
         const result = await processLeadImportChunk({
           batchId: batch.id,
           institutionId: batch.institution_id,
+          limit: chunkLimit,
         });
         if (!result) break;
         chunks += 1;
+        if (result.effectiveLimit && result.effectiveLimit < chunkLimit) {
+          chunkLimit = result.effectiveLimit;
+        }
         if (result.remaining === 0 || result.status !== "IMPORTING") break;
       }
     } catch (error) {

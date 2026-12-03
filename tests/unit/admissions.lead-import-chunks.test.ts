@@ -149,18 +149,53 @@ describe("leadImportFinalStatus", () => {
 });
 
 describe("chunked lead import on the set-based RPC", () => {
-  it("keeps rows retryable during systemic RPC failures", async () => {
+  it("keeps rows retryable during systemic RPC failures across all adaptive rungs", async () => {
     h.client = createMemorySupabase(seed(1));
-    vi.spyOn(h.client, "rpc").mockResolvedValueOnce({
+    const rpcSpy = vi.spyOn(h.client, "rpc").mockResolvedValue({
       data: null,
       error: { code: "57014", message: "statement timeout" },
     } as never);
     const { processLeadImportChunk } = await load();
     await expect(processLeadImportChunk({ batchId: BATCH, institutionId: INST_A })).rejects.toThrow();
+    // Stepped down 2000 -> 1000 -> 500 -> 250 before giving up and releasing the lease.
+    expect(rpcSpy.mock.calls.map((c) => (c[1] as { p_limit: number }).p_limit)).toEqual([
+      2000, 1000, 500, 250,
+    ]);
     expect(batch()).toMatchObject({ status: "IMPORTING", lease_token: null });
     expect(h.client.db.tables.admission_lead_import_rows![0].status).toBe("VALID");
+    rpcSpy.mockRestore();
     expect((await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A }))?.status)
       .toBe("COMPLETED");
+  });
+
+  it("adaptively steps down chunk size 2000 -> 1000 -> 500 -> 250 on 57014 timeout and succeeds without duplicates", async () => {
+    h.client = createMemorySupabase(seed(600));
+    const origRpc = h.client.rpc.bind(h.client);
+    const attemptedLimits: number[] = [];
+    vi.spyOn(h.client, "rpc").mockImplementation(async (name, params) => {
+      const limit = Number((params as { p_limit?: number } | undefined)?.p_limit ?? 2000);
+      attemptedLimits.push(limit);
+      if (limit > 500) {
+        return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } } as never;
+      }
+      return origRpc(name, params);
+    });
+    const { processLeadImportChunk } = await load();
+    const first = await processLeadImportChunk({ batchId: BATCH, institutionId: INST_A });
+    expect(attemptedLimits).toEqual([2000, 1000, 500]);
+    expect(first).toMatchObject({
+      status: "IMPORTING",
+      processedInChunk: 500,
+      remaining: 100,
+      effectiveLimit: 500,
+    });
+    const second = await processLeadImportChunk({
+      batchId: BATCH,
+      institutionId: INST_A,
+      limit: first!.effectiveLimit,
+    });
+    expect(second).toMatchObject({ status: "COMPLETED", processedInChunk: 100, remaining: 0 });
+    expect(new Set(rows().map((r) => r.created_lead_id)).size).toBe(600);
   });
 
   it("retains Excel provenance on fallback and resumes retryable receipt failures", async () => {

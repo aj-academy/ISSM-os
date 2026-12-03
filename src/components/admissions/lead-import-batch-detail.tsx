@@ -183,34 +183,79 @@ export function AdmissionsLeadImportBatchDetail({
   // Only toast failures; progress is shown on the page (avoid noisy success toasts).
   useActionResultToast(continueResult?.ok === false ? continueResult : null);
 
-  // Auto-advance IMPORTING batches so large files do not wait on manual Continue
-  // or a missing/slow cron tick. Lease + row status keep concurrent calls safe.
+  // Auto-advance IMPORTING batches with serialized scheduling and backoff so active
+  // imports do not flood the server with overlapping continue/refresh requests.
   const autoAdvanceBusy = useRef(false);
+  const continuePendingRef = useRef(continuePending);
+  useEffect(() => {
+    continuePendingRef.current = continuePending;
+  }, [continuePending]);
+
   useEffect(() => {
     if (!canManageLeadOps || batch.status !== "IMPORTING") return;
     let cancelled = false;
+    let timerId: number | null = null;
+    let consecutiveFailures = 0;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        void tick();
+      }, delayMs);
+    };
+
     const tick = async () => {
-      if (cancelled || autoAdvanceBusy.current || continuePending) return;
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        scheduleNext(10_000);
+        return;
+      }
+      if (autoAdvanceBusy.current || continuePendingRef.current) {
+        scheduleNext(4_000);
+        return;
+      }
       autoAdvanceBusy.current = true;
+      let ok = false;
       try {
         const formData = new FormData();
         formData.set("batchId", batch.id);
         const result = await continueLeadImportAction(formData);
-        // Multi-chunk continue already drains ~20s; refresh only on success to cut RSC thrash.
-        if (!cancelled && result.ok) router.refresh();
+        ok = result.ok;
+        if (!cancelled && ok) {
+          consecutiveFailures = 0;
+          router.refresh();
+        } else {
+          consecutiveFailures += 1;
+        }
+      } catch {
+        consecutiveFailures += 1;
       } finally {
         autoAdvanceBusy.current = false;
+        if (!cancelled) {
+          const backoffMs = ok
+            ? 4_000
+            : Math.min(30_000, 8_000 * Math.pow(2, Math.max(0, consecutiveFailures - 1)));
+          scheduleNext(backoffMs);
+        }
       }
     };
-    const id = window.setInterval(() => {
-      void tick();
-    }, 8_000);
-    void tick();
+
+    const handleVisibility = () => {
+      if (!cancelled && document.visibilityState === "visible" && !autoAdvanceBusy.current) {
+        scheduleNext(1_500);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    scheduleNext(1_500);
+
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      if (timerId !== null) window.clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [batch.id, batch.status, canManageLeadOps, continuePending, router]);
+  }, [batch.id, batch.status, canManageLeadOps, router]);
 
   const [resumeResult, resumeAction, resumePending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
