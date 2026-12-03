@@ -28,10 +28,10 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   const configured = isPublicSupabaseConfigured();
   // Prefer a single context load; requireAdmissionsUser is request-memoized so a
   // guard fallback stays cheap if institution chrome fails.
-  const context = configured
-    ? await getAdmissionsDashboardContext().catch(() => null)
-    : null;
+  const notificationsEnabledPromise = isNotificationsEnabledForCurrentUser();
+  const context = configured ? await getAdmissionsDashboardContext().catch(() => null) : null;
   const fallback = context ? null : await guardAdmissionsStaffRoute();
+  const notificationsEnabled = await notificationsEnabledPromise;
   const ctx = context ?? fallback!;
   const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback!);
   const userName = ctx.session.user.full_name;
@@ -39,12 +39,9 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   const institutionShortName = context?.institutionShortName;
 
   const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
-  const [modules, notificationsEnabled] = await Promise.all([
-    listAuthorizedModules(ctx.session.user.id).catch(
-      () => [] as Awaited<ReturnType<typeof listAuthorizedModules>>,
-    ),
-    isNotificationsEnabledForCurrentUser(),
-  ]);
+  const modules = await listAuthorizedModules(ctx.session.user.id).catch(
+    () => [] as Awaited<ReturnType<typeof listAuthorizedModules>>,
+  );
   const webPushEnabled = notificationsEnabled && isWebPushEnabled();
   const vapidPublicKey = webPushEnabled ? getServerEnv().VAPID_PUBLIC_KEY.trim() || null : null;
 

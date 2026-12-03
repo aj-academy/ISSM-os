@@ -6,7 +6,7 @@ import {
   classifySessionProbeError,
   isTransientSessionFailure,
 } from "@/lib/auth/session-validation";
-import { AppError } from "@/lib/errors/app-error";
+import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, isOsModule } from "@/lib/modules/catalog";
 import { assertActiveStatus, assertHasRole } from "@/server/authz/policies";
@@ -98,7 +98,7 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   const {
     data: { user: authUser },
     error,
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser().catch((error: unknown) => ({ data: { user: null }, error }));
 
   if (error) {
     const status = classifySessionProbeError(error);
@@ -111,9 +111,10 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
       throw new AppError(
         "INTERNAL_ERROR",
         "Authentication service temporarily unavailable. Please retry.",
+        { cause: error },
       );
     }
-    throw new AppError("UNAUTHENTICATED");
+    throw new AppError("UNAUTHENTICATED", undefined, { cause: error });
   }
 
   if (!authUser) {
@@ -130,63 +131,104 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     );
   }
 
-  const [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, userResult] =
-    await Promise.all([
+  const isExpiredJwtError = (err: { code?: string | null; message?: string | null } | null | undefined) =>
+    Boolean(err && (err.code === "PGRST303" || /jwt expired/i.test(err.message ?? "")));
+
+  const loadIdentityRecords = async () => {
+    const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
+    return Promise.all([
       supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", authUser.id),
       supabase
         .from("user_module_roles")
         .select("status, modules!inner(code, status), roles!inner(code)")
         .eq("user_id", authUser.id),
-      (async () => {
-        const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
-        return withBoundedRetry(
-          async () => {
-            const { data, error: userError } = await supabase
-              .from("users")
-              .select(
-                "id, institution_id, email, full_name, phone, status, disabled_at, last_login_at, created_at, updated_at",
-              )
-              .eq("id", authUser.id)
-              .maybeSingle();
-            if (userError) {
-              const code = userError.code ?? "";
-              const message = userError.message ?? "";
-              if (
-                code === "57014" ||
-                /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
-              ) {
-                throw Object.assign(new Error(message || code || "user_load_transient"), { code });
-              }
-              logger.error("Failed to load application user", {
-                userId: authUser.id,
-                code,
-              });
-              throw new AppError("INTERNAL_ERROR");
+      withBoundedRetry(
+        async () => {
+          const { data, error: userError } = await supabase
+            .from("users")
+            .select(
+              "id, institution_id, email, full_name, phone, status, disabled_at, last_login_at, created_at, updated_at",
+            )
+            .eq("id", authUser.id)
+            .maybeSingle();
+          if (userError) {
+            const code = userError.code ?? "";
+            const message = userError.message ?? "";
+            if (isExpiredJwtError(userError)) {
+              throw new AppError("UNAUTHENTICATED", undefined, { cause: userError });
             }
-            return data as Record<string, unknown> | null;
-          },
-          { attempts: 3, baseDelayMs: 200 },
-        );
-      })(),
+            if (
+              code === "57014" ||
+              /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
+            ) {
+              throw Object.assign(new Error(message || code || "user_load_transient"), { code });
+            }
+            logger.error("Failed to load application user", {
+              userId: authUser.id,
+              code,
+            });
+            throw new AppError("INTERNAL_ERROR", undefined, { cause: userError });
+          }
+          return data as Record<string, unknown> | null;
+        },
+        { attempts: 3, baseDelayMs: 200 },
+      ).catch((error: unknown) => {
+        if (error instanceof AppError) throw error;
+        const code = error && typeof error === "object" && "code" in error ? error.code : "UNKNOWN";
+        logger.error("Failed to load application user", { code });
+        throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+      }),
     ]);
+  };
 
-  let appUser: Record<string, unknown> | null = null;
-  try {
-    appUser = userResult;
-  } catch (error) {
-    if (error instanceof AppError) throw error;
-    logger.error("Failed to load application user", {
-      userId: authUser.id,
-      code:
-        error && typeof error === "object" && "code" in error
-          ? String((error as { code?: unknown }).code ?? "UNKNOWN")
-          : "UNKNOWN",
+  let [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, appUser] =
+    await loadIdentityRecords().catch(async (error: unknown) => {
+      if (!isAppError(error) || error.code !== "UNAUTHENTICATED") throw error;
+      // PGRST303 ("JWT expired") on DB lookup after getUser(): refresh session once.
+      const { data: refreshed, error: refreshError } = await supabase.auth
+        .refreshSession()
+        .catch((err: unknown) => ({ data: { session: null }, error: err }));
+      if (refreshError) {
+        const status = classifySessionProbeError(refreshError);
+        if (isTransientSessionFailure(status)) {
+          throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", {
+            cause: refreshError,
+          });
+        }
+        throw new AppError("UNAUTHENTICATED", undefined, { cause: refreshError });
+      }
+      if (!refreshed?.session) {
+        throw error;
+      }
+      return loadIdentityRecords();
     });
-    throw new AppError("INTERNAL_ERROR");
+
+  if (isExpiredJwtError(roleError) || isExpiredJwtError(moduleRoleError)) {
+    const { data: refreshed, error: refreshError } = await supabase.auth
+      .refreshSession()
+      .catch((err: unknown) => ({ data: { session: null }, error: err }));
+    if (refreshError) {
+      const status = classifySessionProbeError(refreshError);
+      if (isTransientSessionFailure(status)) {
+        throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", {
+          cause: refreshError,
+        });
+      }
+      throw new AppError("UNAUTHENTICATED", undefined, { cause: refreshError });
+    }
+    if (!refreshed?.session) {
+      throw new AppError("UNAUTHENTICATED", undefined, { cause: roleError ?? moduleRoleError });
+    }
+    [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, appUser] =
+      await loadIdentityRecords();
   }
 
   if (!appUser) {
-    const { data: institutionId } = await supabase.rpc("current_app_user_institution_id");
+    const { data: institutionId, error: institutionError } = await supabase.rpc("current_app_user_institution_id");
+    if (institutionError) {
+      logger.error("Failed to verify application account status", { code: institutionError.code });
+      throw new AppError("INTERNAL_ERROR", undefined, { cause: institutionError });
+    }
     if (institutionId) {
       throw new AppError(
         "FORBIDDEN",
@@ -197,19 +239,28 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   }
 
   if (roleError) {
+    if (isExpiredJwtError(roleError)) {
+      throw new AppError("UNAUTHENTICATED", undefined, { cause: roleError });
+    }
     logger.error("Failed to load user roles", {
       userId: authUser.id,
       code: roleError.code,
     });
-    throw new AppError("INTERNAL_ERROR");
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: roleError });
   }
 
   if (moduleRoleError) {
-    // Table may not exist until Phase 8F migration is applied; fail closed to empty.
+    if (isExpiredJwtError(moduleRoleError)) {
+      throw new AppError("UNAUTHENTICATED", undefined, { cause: moduleRoleError });
+    }
     logger.warn("Failed to load user module roles", {
-      userId: authUser.id,
       code: moduleRoleError.code,
     });
+    // Older deployments can legitimately lack this table. Other errors make
+    // the user's grant set indeterminate and must be surfaced as a load failure.
+    if (moduleRoleError.code !== "42P01" && moduleRoleError.code !== "PGRST205") {
+      throw new AppError("INTERNAL_ERROR", undefined, { cause: moduleRoleError });
+    }
   }
 
   const moduleRoles = extractModuleRoles(

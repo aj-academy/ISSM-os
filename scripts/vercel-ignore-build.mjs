@@ -123,6 +123,11 @@ const leadDeletionAccessAuditNotifyPreview =
   vercelEnv === "preview" &&
   ref === "feature/admissions-lead-deletion-access-audit-notify";
 
+// Allow the stabilization branch to use its dedicated QA Preview environment.
+const platformReliabilityPreview =
+  vercelEnv === "preview" &&
+  ref === "fix/p0-platform-reliability-concurrency-performance";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -141,7 +146,8 @@ process.exit(
     studentManagementPreview ||
     notificationsV1Preview ||
     emergencyPerformanceRcPreview ||
-    leadDeletionAccessAuditNotifyPreview
+    leadDeletionAccessAuditNotifyPreview ||
+    platformReliabilityPreview
     ? 1
     : 0,
 );

@@ -912,10 +912,13 @@ function AdmissionsLeadsWorkspaceView({
   }, [searchDraft, appliedFilters.search, livePageSize]);
 
   useEffect(() => {
+    if (!shellBootstrapDoneRef.current) return;
+    if (liveLeads.length < livePageSize) return;
+    if (liveListTotalExact && livePage * livePageSize >= liveListTotal) return;
     void prefetchDeskPage(appliedFilters, livePage + 1, livePageSize);
     // filterCacheKey is stable for equal filter values (avoids object-identity loops).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- appliedFilters read from latest render
-  }, [filterCacheKey, livePage, livePageSize, prefetchDeskPage]);
+  }, [filterCacheKey, livePage, livePageSize, liveLeads.length, liveListTotal, liveListTotalExact, prefetchDeskPage]);
 
   /**
    * Progressive client bootstrap:
@@ -952,8 +955,8 @@ function AdmissionsLeadsWorkspaceView({
             nextCursor: leadDeskCursorFromRows(warmPage2.rows),
           },
         );
-      } else {
-        // Fire page 2 as soon as page 1 is on screen (do not block meta).
+      } else if (leads.length >= startSize) {
+        // Fire page 2 as soon as page 1 is full and on screen (do not block meta).
         void (async () => {
           try {
             const page2 = await fetchLeadDeskPageClient(
@@ -983,14 +986,7 @@ function AdmissionsLeadsWorkspaceView({
             skipAttribution: true,
             skipCount: true,
           });
-          const page2Input = buildDeskListInput(filters, startPage + 1, startSize, {
-            skipAttribution: true,
-            skipCount: true,
-          });
-
           const page1Promise = fetchLeadDeskPageClient(page1Input, abort.signal);
-          const page2Promise = fetchLeadDeskPageClient(page2Input, abort.signal);
-
           const page1 = await page1Promise;
           if (abort.signal.aborted) return;
           if (page1.ok) {
@@ -1009,6 +1005,16 @@ function AdmissionsLeadsWorkspaceView({
           }
           if (!abort.signal.aborted) setIsListPending(false);
 
+          // Fire page 2 as soon as page 1 is on screen when another page can exist.
+          if (!page1.ok || page1.rows.length < startSize) return;
+          const page2Promise = fetchLeadDeskPageClient(
+            buildDeskListInput(filters, startPage + 1, startSize, {
+              cursor: page1.nextCursor ?? leadDeskCursorFromRows(page1.rows),
+              skipAttribution: true,
+              skipCount: true,
+            }),
+            abort.signal,
+          );
           const page2 = await page2Promise;
           if (abort.signal.aborted || !page2.ok) return;
           pageCacheRef.current.set(`${filterKey}|${page2.page}|${page2.pageSize}`, {

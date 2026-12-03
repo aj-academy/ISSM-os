@@ -650,6 +650,10 @@ export async function listLeads(
     suppressProgramme?: boolean;
     suppressCreated?: boolean;
   } | null,
+  options?: {
+    /** Count-only mode for `desk-bootstrap` skipList: avoids fetching/hydrating rows. */
+    countOnly?: boolean;
+  },
 ): Promise<{
   rows: AdmissionLeadListItem[];
   total: number;
@@ -727,32 +731,44 @@ export async function listLeads(
   }
   const supabase = access?.supabase ?? await createAuthenticatedServerClient();
 
+  const countOnly = options?.countOnly === true;
   // Exact matching total with the page window (service-role only). RLS COUNT is too
   // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
   // skipCount: page-size / Next flips reuse a known exact total (faster dropdown changes).
-  const wantExactCount = Boolean(access) && !query.skipCount;
+  const wantExactCount = Boolean(access) && (!query.skipCount || countOnly);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
-    .select(LEAD_DESK_PAGE_SELECT, wantExactCount ? { count: "exact" } : undefined)
+    .select(
+      countOnly ? "id" : LEAD_DESK_PAGE_SELECT,
+      countOnly
+        ? { count: "exact", head: true }
+        : wantExactCount
+          ? { count: "exact" }
+          : undefined,
+    )
     .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .order(orderColumn, { ascending: orderAscending, nullsFirst: orderAscending })
-    // Stable secondary key — required for keyset + deterministic pages at 20k+.
-    .order("id", { ascending: orderAscending });
+    .is("deleted_at", null);
 
-  if (useKeyset) {
-    const afterCreatedAt = query.afterCreatedAt as string;
-    const afterId = query.afterId as string;
-    // (created_at, id) < (cursor) in DESC order ≡ created_at < cursor OR (eq AND id < cursor)
-    // Quote timestamptz literals so PostgREST accepts ISO values with `:`.
+  if (!countOnly) {
     request = request
-      .or(
-        `created_at.lt."${afterCreatedAt}",and(created_at.eq."${afterCreatedAt}",id.lt.${afterId})`,
-      )
-      .range(0, query.pageSize - 1);
-  } else {
-    request = request.range(from, from + query.pageSize - 1);
+      .order(orderColumn, { ascending: orderAscending, nullsFirst: orderAscending })
+      // Stable secondary key — required for keyset + deterministic pages at 20k+.
+      .order("id", { ascending: orderAscending });
+
+    if (useKeyset) {
+      const afterCreatedAt = query.afterCreatedAt as string;
+      const afterId = query.afterId as string;
+      // (created_at, id) < (cursor) in DESC order ≡ created_at < cursor OR (eq AND id < cursor)
+      // Quote timestamptz literals so PostgREST accepts ISO values with `:`.
+      request = request
+        .or(
+          `created_at.lt."${afterCreatedAt}",and(created_at.eq."${afterCreatedAt}",id.lt.${afterId})`,
+        )
+        .range(0, query.pageSize - 1);
+    } else {
+      request = request.range(from, from + query.pageSize - 1);
+    }
   }
 
   const applyBoth = (fn: (q: typeof request) => typeof request) => {
@@ -1008,6 +1024,18 @@ export async function listLeads(
   const { data, error, count, ms: pageMs } = pageResult;
   if (error) {
     throwLeadListReadError(error, "page", pageMs);
+  }
+
+  if (countOnly) {
+    const exactTotal =
+      typeof count === "number" && Number.isFinite(count) && count >= 0 ? count : 0;
+    return {
+      rows: [],
+      total: exactTotal,
+      page: query.page,
+      pageSize: query.pageSize,
+      totalExact: typeof count === "number" && Number.isFinite(count) && count >= 0,
+    };
   }
 
   const hydrateStartedAt = Date.now();
@@ -1494,53 +1522,50 @@ export async function getLead(leadId: string) {
     throw new AppError("VALIDATION_ERROR", "Select a valid lead.");
   }
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const institutionId = ctx.session.user.institution_id;
+  const readLead = (columns: string) => supabase
     .from("admission_leads")
-    .select(LEAD_LIST_SELECT)
+    .select<string, Record<string, unknown>>(columns)
     .eq("id", leadId)
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
     .is("deleted_at", null)
     .maybeSingle();
-  if (error) throw new AppError("INTERNAL_ERROR");
+  let result = await readLead(`${LEAD_LIST_SELECT}, ${LEAD_CLOSING_SELECT}`);
+  // Support schemas that predate closing-source attribution.
+  if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+    result = await readLead(LEAD_LIST_SELECT);
+  }
+  const { data, error } = result;
+  if (error) {
+    logger.error("Lead detail read failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Lead details could not be loaded. Please retry.");
+  }
   if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
+  const leadRow = data;
   assertCanAccessAssignedLead(
     ctx,
-    (data as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+    (leadRow.assigned_to_user_id as string | null) ?? null,
   );
-  const mapped = mapLeadRow(data as Record<string, unknown>);
-  const [enriched] = await enrichLeadContributionAttribution(
-    supabase,
-    ctx.session.user.institution_id,
-    [mapped],
-  );
-  // Closing-source columns exist after 20261003210000; ignore if not migrated yet.
-  const { data: closing, error: closingError } = await supabase
-    .from("admission_leads")
-    .select(LEAD_CLOSING_SELECT)
-    .eq("id", leadId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
-  const withClosing = !closingError && closing
-    ? {
-        ...enriched,
-        closing_source_id: (closing.closing_source_id as string | null) ?? null,
-        closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
-        closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
-        closing_source_note: (closing.closing_source_note as string | null) ?? null,
-      }
-    : enriched;
-
-  if (!withClosing.converted_application_id) return withClosing;
-  const { data: linkedApp } = await supabase
-    .from("admission_applications")
-    .select("status")
-    .eq("id", withClosing.converted_application_id)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
+  const mapped = mapLeadRow(leadRow);
+  const [[enriched], linkedApp] = await Promise.all([
+    enrichLeadContributionAttribution(supabase, institutionId, [mapped]),
+    mapped.converted_application_id
+      ? supabase.from("admission_applications").select("status")
+          .eq("id", mapped.converted_application_id)
+          .eq("institution_id", institutionId)
+          .maybeSingle()
+      : null,
+  ]);
   return {
-    ...withClosing,
-    linked_application_status:
-      (linkedApp?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,
+    ...enriched,
+    closing_source_id: (leadRow.closing_source_id as string | null) ?? null,
+    closing_source_set_by: (leadRow.closing_source_set_by as string | null) ?? null,
+    closing_source_set_at: (leadRow.closing_source_set_at as string | null) ?? null,
+    closing_source_note: (leadRow.closing_source_note as string | null) ?? null,
+    ...(mapped.converted_application_id && {
+      linked_application_status:
+        (linkedApp?.data?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,
+    }),
   };
 }
 

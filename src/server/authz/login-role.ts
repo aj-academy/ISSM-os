@@ -4,6 +4,7 @@ import { cache } from "react";
 import type { OsModule } from "@/lib/modules/catalog";
 import type { LoginRoleCode } from "@/lib/auth/login-roles";
 import { isLoginRoleForModule } from "@/lib/auth/login-roles";
+import { AppError } from "@/lib/errors/app-error";
 import type { SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { hasModuleAdminFor, isGlobalSuperAdminRole } from "@/types/roles";
@@ -35,11 +36,13 @@ export const listActiveAdmissionsStaffRolesForUser = cache(
       .eq("user_id", userId)
       .eq("status", "ACTIVE");
 
-    if (error || !data) return [];
+    if (error) {
+      throw new AppError("INTERNAL_ERROR", "Admissions access could not be checked. Please retry.", { cause: error });
+    }
 
     const allowed = new Set<string>(ADMISSIONS_STAFF_ROLES);
     const roles: AdmissionsStaffRole[] = [];
-    for (const row of data) {
+    for (const row of data ?? []) {
       const code = String(row.role_code ?? "");
       if (allowed.has(code)) {
         roles.push(code as AdmissionsStaffRole);

@@ -184,7 +184,7 @@ describe("authoritative session controller consolidation", () => {
     const probe = read("src/lib/auth/proxy-auth-probe.ts");
     expect(middleware).toContain("resolveAuthProbe");
     expect(middleware).toContain('authProbe === "unreachable"');
-    expect(middleware).toContain("cookiesToSet: []");
+    expect(middleware).toContain('authProbe === "unreachable" && !rotated');
     expect(middleware).toContain("catch (thrown)");
     expect(probe).toContain("isTransientSessionFailure");
     expect(proxy).toContain("authProbe !== \"unreachable\"");

@@ -73,8 +73,42 @@ export default async function AdmissionsLeadDetailPage({
   let whatsAppProviderConfigured = false;
 
   try {
-    lead = await getLead(leadId);
+    const leadPromise = getLead(leadId);
+    const duplicatesPromise = leadPromise.then((resolvedLead) =>
+      searchLeadDuplicates({
+        mobile: resolvedLead.mobile,
+        email: resolvedLead.email,
+      }),
+    );
+    const commHistoryPromise = ctx.studentCommunication.canViewStudentCommunicationHistory
+      ? import("@/server/services/admissions/communications/student-record-email")
+          .then(({ listStudentRecordCommunicationHistory }) =>
+            listStudentRecordCommunicationHistory({ leadId, limit: 20 }),
+          )
+          .catch(() => [] as AdmissionCommunicationJob[])
+      : Promise.resolve([] as AdmissionCommunicationJob[]);
+    const whatsappTemplatesPromise = ctx.canManageLeadOps
+      ? import("@/server/services/admissions/communications/templates")
+          .then(({ listCommunicationTemplates }) =>
+            listCommunicationTemplates({ channel: "WHATSAPP", activeOnly: true }),
+          )
+          .then((templates) => templates.filter((t) => Boolean(t.whatsapp_template_name)))
+          .catch(() => [] as typeof whatsappTemplates)
+      : Promise.resolve([] as typeof whatsappTemplates);
+    const whatsappConsentPromise = ctx.canManageLeadOps
+      ? import("@/server/services/admissions/communications/whatsapp-consent")
+          .then(({ getWhatsAppConsentForLead }) => getWhatsAppConsentForLead(leadId))
+          .then((consent) => consent?.status ?? null)
+          .catch(() => null)
+      : Promise.resolve(null);
+    const whatsappInboxPromise = ctx.canManageLeadOps
+      ? import("@/server/services/admissions/communications/whatsapp-inbox")
+          .then(({ getWhatsAppLeadInboxSummary }) => getWhatsAppLeadInboxSummary(leadId))
+          .catch(() => null)
+      : Promise.resolve(null);
+
     const [
+      resolvedLead,
       followupRows,
       staff,
       offerings,
@@ -89,29 +123,36 @@ export default async function AdmissionsLeadDetailPage({
       catalogueSources,
       zone,
       whatsAppCapability,
+      commHistoryRows,
+      waTemplates,
+      waConsent,
+      waInbox,
     ] = await Promise.all([
-        listLeadFollowups(leadId),
-        listAssignableLeadStaff(),
-        listOpenOfferingsForApplications(),
-        listActiveOfferingUniversityOptions(),
-        searchLeadDuplicates({
-          mobile: lead.mobile,
-          email: lead.email,
-        }),
-        listAssignmentEvents(leadId),
-        listCallsForLead({ leadId }),
-        listTasksForLead(leadId),
-        listCrmEvents(leadId),
-        listIntakeReceiptsForLead(leadId),
-        listLeadSourceAttributions(leadId).catch(() => []),
-        listLeadSources({ activeOnly: false }).catch(() => []),
-        getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
-        getWhatsAppComposerCapability().catch(() => ({
-          channelEnabled: false,
-          secretsConfigured: false,
-          providerConfigured: false,
-        })),
-      ]);
+      leadPromise,
+      listLeadFollowups(leadId),
+      listAssignableLeadStaff(),
+      listOpenOfferingsForApplications(),
+      listActiveOfferingUniversityOptions(),
+      duplicatesPromise,
+      listAssignmentEvents(leadId),
+      listCallsForLead({ leadId }),
+      listTasksForLead(leadId),
+      listCrmEvents(leadId),
+      listIntakeReceiptsForLead(leadId),
+      listLeadSourceAttributions(leadId).catch(() => []),
+      listLeadSources({ activeOnly: false }).catch(() => []),
+      getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
+      getWhatsAppComposerCapability().catch(() => ({
+        channelEnabled: false,
+        secretsConfigured: false,
+        providerConfigured: false,
+      })),
+      commHistoryPromise,
+      whatsappTemplatesPromise,
+      whatsappConsentPromise,
+      whatsappInboxPromise,
+    ]);
+    lead = resolvedLead;
     followups = followupRows;
     staffOptions = staff;
     openOfferings = offerings;
@@ -126,45 +167,10 @@ export default async function AdmissionsLeadDetailPage({
     activeSources = catalogueSources;
     timeZone = zone;
     whatsAppProviderConfigured = whatsAppCapability.providerConfigured;
-    if (ctx.studentCommunication.canViewStudentCommunicationHistory) {
-      try {
-        const { listStudentRecordCommunicationHistory } = await import(
-          "@/server/services/admissions/communications/student-record-email"
-        );
-        communicationJobs = await listStudentRecordCommunicationHistory({ leadId, limit: 20 });
-      } catch {
-        communicationJobs = [];
-      }
-    }
-    if (ctx.canManageLeadOps) {
-      try {
-        const { listCommunicationTemplates } = await import(
-          "@/server/services/admissions/communications/templates"
-        );
-        const { getWhatsAppConsentForLead } = await import(
-          "@/server/services/admissions/communications/whatsapp-consent"
-        );
-        const [templates, consent] = await Promise.all([
-          listCommunicationTemplates({ channel: "WHATSAPP", activeOnly: true }),
-          getWhatsAppConsentForLead(leadId),
-        ]);
-        whatsappTemplates = templates.filter((t) => Boolean(t.whatsapp_template_name));
-        whatsappConsentStatus = consent?.status ?? null;
-      } catch {
-        whatsappTemplates = [];
-        whatsappConsentStatus = null;
-      }
-    }
-    if (ctx.canManageLeadOps) {
-      try {
-        const { getWhatsAppLeadInboxSummary } = await import(
-          "@/server/services/admissions/communications/whatsapp-inbox"
-        );
-        whatsappInboxSummary = await getWhatsAppLeadInboxSummary(leadId);
-      } catch {
-        whatsappInboxSummary = null;
-      }
-    }
+    communicationJobs = commHistoryRows;
+    whatsappTemplates = waTemplates;
+    whatsappConsentStatus = waConsent;
+    whatsappInboxSummary = waInbox;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
