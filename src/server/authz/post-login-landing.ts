@@ -47,16 +47,25 @@ export async function resolveUserLandingDestinations(session: SessionUser): Prom
 export async function resolvePostLoginLanding(
   input: ResolvePostLoginLandingInput,
 ): Promise<PostLoginLandingDecision> {
-  const { isGlobalSuperAdmin: isGsa, authorizedModules, destinations } =
-    await resolveUserLandingDestinations(input.session);
   const nextPath = safeReturnPath(String(input.nextRaw || "")) || null;
+  const entryModule = input.entryModule ?? "SMART";
+  if (isGlobalSuperAdminRole(input.session.roles)) {
+    return decidePostLoginLanding({
+      isGlobalSuperAdmin: true,
+      authorizedModules: [...OS_MODULES],
+      destinations: [],
+      nextPath,
+      entryModule,
+    });
+  }
+  const { authorizedModules, destinations } = await resolveUserLandingDestinations(input.session);
 
   return decidePostLoginLanding({
-    isGlobalSuperAdmin: isGsa,
+    isGlobalSuperAdmin: false,
     authorizedModules,
     destinations,
     nextPath,
-    entryModule: input.entryModule ?? "SMART",
+    entryModule,
   });
 }
 

@@ -174,21 +174,27 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
   // CONNECTED = successful contact → move NEW → CONTACTED.
   // NO_ANSWER / BUSY / ATTEMPTED must not auto-close or mark not-interested.
   if (successfulContact && lead.status === "NEW") {
-    const { error: statusError } = await supabase
+    const { data: contactedLead, error: statusError } = await supabase
       .from("admission_leads")
       .update({ status: "CONTACTED", updated_by: ctx.session.user.id })
       .eq("id", data.leadId)
-      .eq("institution_id", ctx.session.user.institution_id);
+      .eq("institution_id", ctx.session.user.institution_id)
+      .eq("status", "NEW")
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
     if (statusError) mapWriteError(statusError, "Unable to update lead after connected call.");
-    await recordCrmEvent(supabase, {
-      institutionId: ctx.session.user.institution_id,
-      leadId: data.leadId,
-      eventType: "STATUS_CHANGED",
-      performedBy: ctx.session.user.id,
-      fromValue: "NEW",
-      toValue: "CONTACTED",
-      remarks: "Auto-advanced after connected call.",
-    });
+    if (contactedLead) {
+      await recordCrmEvent(supabase, {
+        institutionId: ctx.session.user.institution_id,
+        leadId: data.leadId,
+        eventType: "STATUS_CHANGED",
+        performedBy: ctx.session.user.id,
+        fromValue: "NEW",
+        toValue: "CONTACTED",
+        remarks: "Auto-advanced after connected call.",
+      });
+    }
   }
 
   await audit(ctx.session, "LEAD_CALL_LOGGED", row!.id, {

@@ -98,7 +98,7 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   const {
     data: { user: authUser },
     error,
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser().catch((error: unknown) => ({ data: { user: null }, error }));
 
   if (error) {
     const status = classifySessionProbeError(error);
@@ -111,9 +111,10 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
       throw new AppError(
         "INTERNAL_ERROR",
         "Authentication service temporarily unavailable. Please retry.",
+        { cause: error },
       );
     }
-    throw new AppError("UNAUTHENTICATED");
+    throw new AppError("UNAUTHENTICATED", undefined, { cause: error });
   }
 
   if (!authUser) {
@@ -130,7 +131,7 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     );
   }
 
-  const [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, userResult] =
+  const [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, appUser] =
     await Promise.all([
       supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", authUser.id),
       supabase
@@ -166,27 +167,21 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
             return data as Record<string, unknown> | null;
           },
           { attempts: 3, baseDelayMs: 200 },
-        );
+        ).catch((error: unknown) => {
+          if (error instanceof AppError) throw error;
+          const code = error && typeof error === "object" && "code" in error ? error.code : "UNKNOWN";
+          logger.error("Failed to load application user", { code });
+          throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+        });
       })(),
     ]);
 
-  let appUser: Record<string, unknown> | null = null;
-  try {
-    appUser = userResult;
-  } catch (error) {
-    if (error instanceof AppError) throw error;
-    logger.error("Failed to load application user", {
-      userId: authUser.id,
-      code:
-        error && typeof error === "object" && "code" in error
-          ? String((error as { code?: unknown }).code ?? "UNKNOWN")
-          : "UNKNOWN",
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-
   if (!appUser) {
-    const { data: institutionId } = await supabase.rpc("current_app_user_institution_id");
+    const { data: institutionId, error: institutionError } = await supabase.rpc("current_app_user_institution_id");
+    if (institutionError) {
+      logger.error("Failed to verify application account status", { code: institutionError.code });
+      throw new AppError("INTERNAL_ERROR", undefined, { cause: institutionError });
+    }
     if (institutionId) {
       throw new AppError(
         "FORBIDDEN",
@@ -205,11 +200,14 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   }
 
   if (moduleRoleError) {
-    // Table may not exist until Phase 8F migration is applied; fail closed to empty.
     logger.warn("Failed to load user module roles", {
-      userId: authUser.id,
       code: moduleRoleError.code,
     });
+    // Older deployments can legitimately lack this table. Other errors make
+    // the user's grant set indeterminate and must be surfaced as a load failure.
+    if (moduleRoleError.code !== "42P01" && moduleRoleError.code !== "PGRST205") {
+      throw new AppError("INTERNAL_ERROR", undefined, { cause: moduleRoleError });
+    }
   }
 
   const moduleRoles = extractModuleRoles(

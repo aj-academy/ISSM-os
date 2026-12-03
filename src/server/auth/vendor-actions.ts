@@ -8,7 +8,7 @@ import { logger } from "@/lib/logger/logger";
 import { forgotPasswordSchema, loginSchema } from "@/lib/validation/auth";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
-import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
+import { AUTH_SERVICE_UNAVAILABLE, signInWithResolvedPassword } from "@/server/auth/password-sign-in";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { loadVendorPortalAccessState } from "@/server/authz/vendor-portal";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -51,25 +51,11 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     return { ok: false, message: "Enter a valid email or username and password." };
   }
 
-  const email = await resolveLoginEmail(parsed.data.email);
-  if (!email) {
-    return safeAuthFailure();
-  }
-
-  const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password: parsed.data.password,
-  });
-
-  if (error) {
-    logger.warn("Vendor login failed", {
-      reason: error.name,
-      status: error.status ?? null,
-      code: error.code ?? null,
-    });
-    return safeAuthFailure();
-  }
+  const result = await signInWithResolvedPassword(parsed.data.email, parsed.data.password);
+  if (result.kind === "invalid") return safeAuthFailure();
+  if (result.kind === "unavailable") return { ok: false, message: AUTH_SERVICE_UNAVAILABLE };
+  const { supabase } = result;
+  let sessionPrepared = false;
 
   try {
     // Stamp before authz so a leftover absolute cookie cannot fail a fresh login.
@@ -85,6 +71,7 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     await stampSessionPolicyStart(identity);
     await clearRecoveryCookies();
     await clearRecoveryResetDoneCookie();
+    sessionPrepared = true;
     const session = await requireAuthenticatedUser();
     if (session.user.status !== "ACTIVE") {
       await supabase.auth.signOut({ scope: "local" });
@@ -137,8 +124,12 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut({ scope: "local" });
-    await clearSessionPolicyCookies();
+    if (!sessionPrepared || (error instanceof AppError && (error.code === "FORBIDDEN" || error.code === "UNAUTHENTICATED"))) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+    } else {
+      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    }
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }

@@ -12,7 +12,7 @@ import {
   resetPasswordSchema,
 } from "@/lib/validation/auth";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
-import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
+import { AUTH_SERVICE_UNAVAILABLE, signInWithResolvedPassword } from "@/server/auth/password-sign-in";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
@@ -118,27 +118,11 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     return safeAuthFailure();
   }
 
-  // Username → email happens only on the server. Failures share the generic message
-  // so callers cannot distinguish unknown usernames from bad passwords.
-  const email = await resolveLoginEmail(parsed.data.email);
-  if (!email) {
-    return safeAuthFailure();
-  }
-
-  const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password: parsed.data.password,
-  });
-
-  if (error) {
-    logger.warn("Login failed", {
-      reason: error.name,
-      status: error.status ?? null,
-      code: error.code ?? null,
-    });
-    return safeAuthFailure();
-  }
+  const result = await signInWithResolvedPassword(parsed.data.email, parsed.data.password);
+  if (result.kind === "invalid") return safeAuthFailure();
+  if (result.kind === "unavailable") return { ok: false, message: AUTH_SERVICE_UNAVAILABLE };
+  const { supabase } = result;
+  let sessionPrepared = false;
 
   try {
     // Stamp before requireAuthenticatedUser so leftover absolute cookies from a
@@ -152,6 +136,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     await stampSessionPolicyStart(identity);
     await clearRecoveryCookies();
     await clearRecoveryResetDoneCookie();
+    sessionPrepared = true;
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
@@ -175,8 +160,12 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut({ scope: "local" });
-    await clearSessionPolicyCookies();
+    if (!sessionPrepared || (isAppError(error) && (error.code === "FORBIDDEN" || error.code === "UNAUTHENTICATED"))) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+    } else {
+      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    }
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }
@@ -283,8 +272,13 @@ function reauthSnapshot(
 
 function classifyCaughtSessionError(error: unknown): SessionValidationStatus {
   if (isAppError(error)) {
-    if (error.code === "UNAUTHENTICATED") return "unauthenticated";
-    if (error.code === "INTERNAL_ERROR" || error.code === "RATE_LIMITED") return "transient";
+    if (error.code === "UNAUTHENTICATED") {
+      return classifySessionProbeError(error.cause) === "revoked" ? "revoked" : "unauthenticated";
+    }
+    if (error.code === "INTERNAL_ERROR" || error.code === "RATE_LIMITED") {
+      const causeStatus = classifySessionProbeError(error.cause);
+      return causeStatus === "timeout" || causeStatus === "network" ? causeStatus : "transient";
+    }
     return "indeterminate";
   }
   return classifySessionProbeError(error);
@@ -378,43 +372,8 @@ export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySna
   }
 
   try {
+    const session = await requireAuthenticatedUser();
     const supabase = await createAuthenticatedServerClient();
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError) {
-      const status = classifySessionProbeError(authError);
-      if (requiresSessionReauth(status)) {
-        return reauthSnapshot(status === "revoked" ? "revoked" : "unauthenticated");
-      }
-      return unreachableSnapshot(
-        status === "timeout" || status === "network" || status === "transient"
-          ? status
-          : "indeterminate",
-      );
-    }
-
-    if (!authUser) {
-      return reauthSnapshot("unauthenticated");
-    }
-
-    // Load roles via the canonical helper only after a verified auth user exists.
-    let session;
-    try {
-      session = await requireAuthenticatedUser();
-    } catch (error) {
-      const status = classifyCaughtSessionError(error);
-      if (requiresSessionReauth(status)) {
-        return reauthSnapshot(status === "revoked" ? "revoked" : "unauthenticated");
-      }
-      return unreachableSnapshot(
-        status === "timeout" || status === "network" || status === "transient"
-          ? status
-          : "indeterminate",
-      );
-    }
 
     const identity = await resolveAuthSessionIdentity(supabase);
     if (!identity) {

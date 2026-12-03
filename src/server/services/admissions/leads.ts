@@ -1494,53 +1494,50 @@ export async function getLead(leadId: string) {
     throw new AppError("VALIDATION_ERROR", "Select a valid lead.");
   }
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const institutionId = ctx.session.user.institution_id;
+  const readLead = (columns: string) => supabase
     .from("admission_leads")
-    .select(LEAD_LIST_SELECT)
+    .select<string, Record<string, unknown>>(columns)
     .eq("id", leadId)
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
     .is("deleted_at", null)
     .maybeSingle();
-  if (error) throw new AppError("INTERNAL_ERROR");
+  let result = await readLead(`${LEAD_LIST_SELECT}, ${LEAD_CLOSING_SELECT}`);
+  // Support schemas that predate closing-source attribution.
+  if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+    result = await readLead(LEAD_LIST_SELECT);
+  }
+  const { data, error } = result;
+  if (error) {
+    logger.error("Lead detail read failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Lead details could not be loaded. Please retry.");
+  }
   if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
+  const leadRow = data;
   assertCanAccessAssignedLead(
     ctx,
-    (data as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+    (leadRow.assigned_to_user_id as string | null) ?? null,
   );
-  const mapped = mapLeadRow(data as Record<string, unknown>);
-  const [enriched] = await enrichLeadContributionAttribution(
-    supabase,
-    ctx.session.user.institution_id,
-    [mapped],
-  );
-  // Closing-source columns exist after 20261003210000; ignore if not migrated yet.
-  const { data: closing, error: closingError } = await supabase
-    .from("admission_leads")
-    .select(LEAD_CLOSING_SELECT)
-    .eq("id", leadId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
-  const withClosing = !closingError && closing
-    ? {
-        ...enriched,
-        closing_source_id: (closing.closing_source_id as string | null) ?? null,
-        closing_source_set_by: (closing.closing_source_set_by as string | null) ?? null,
-        closing_source_set_at: (closing.closing_source_set_at as string | null) ?? null,
-        closing_source_note: (closing.closing_source_note as string | null) ?? null,
-      }
-    : enriched;
-
-  if (!withClosing.converted_application_id) return withClosing;
-  const { data: linkedApp } = await supabase
-    .from("admission_applications")
-    .select("status")
-    .eq("id", withClosing.converted_application_id)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
+  const mapped = mapLeadRow(leadRow);
+  const [[enriched], linkedApp] = await Promise.all([
+    enrichLeadContributionAttribution(supabase, institutionId, [mapped]),
+    mapped.converted_application_id
+      ? supabase.from("admission_applications").select("status")
+          .eq("id", mapped.converted_application_id)
+          .eq("institution_id", institutionId)
+          .maybeSingle()
+      : null,
+  ]);
   return {
-    ...withClosing,
-    linked_application_status:
-      (linkedApp?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,
+    ...enriched,
+    closing_source_id: (leadRow.closing_source_id as string | null) ?? null,
+    closing_source_set_by: (leadRow.closing_source_set_by as string | null) ?? null,
+    closing_source_set_at: (leadRow.closing_source_set_at as string | null) ?? null,
+    closing_source_note: (leadRow.closing_source_note as string | null) ?? null,
+    ...(mapped.converted_application_id && {
+      linked_application_status:
+        (linkedApp?.data?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,
+    }),
   };
 }
 
