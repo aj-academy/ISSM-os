@@ -109,11 +109,29 @@ describe("lead import chunk wiring", () => {
     expect(chunks).toContain("processAdmissionLeadIntake");
   });
 
-  it("raises parse limits for enterprise imports", () => {
+  it("raises parse limits for enterprise imports while preserving default module limits", () => {
     expect(parseFile).toContain("IMPORT_FILE_MAX_BYTES");
     expect(parseFile).toContain("IMPORT_FILE_MAX_ROWS");
     const limits = read("src/lib/imports/import-file-limits.ts");
     expect(limits).toContain("8 * 1024 * 1024");
     expect(limits).toContain("5_000");
+    expect(limits).toContain("ADMISSIONS_IMPORT_FILE_MAX_BYTES = 25 * 1024 * 1024");
+    expect(limits).toContain("ADMISSIONS_IMPORT_FILE_MAX_ROWS = 20_000");
+    expect(limits).toContain("ADMISSIONS_IMPORT_STAGING_BUCKET");
+  });
+
+  it("optimizes get_admission_lead_import_page with explicit scope checks and provisions staging bucket", () => {
+    const hotfixMigration = read(
+      "supabase/migrations/20261203190000_admissions_bulk_import_page_rpc_and_staging_bucket.sql",
+    );
+    expect(hotfixMigration).toContain("create or replace function public.get_admission_lead_import_page");
+    expect(hotfixMigration).toContain("security definer");
+    expect(hotfixMigration).toContain("public.current_app_user_is_active()");
+    expect(hotfixMigration).toContain("public.is_admissions_lead_ops_manager()");
+    expect(hotfixMigration).toContain("public.operational_scope_visible(b.scope_id)");
+    expect(hotfixMigration).toContain("v_allowed_scopes");
+    expect(hotfixMigration).toContain("grant execute on function public.get_admission_lead_import_page");
+    expect(hotfixMigration).toContain("'admissions-lead-import-staging'");
+    expect(hotfixMigration).toContain("26214400");
   });
 });

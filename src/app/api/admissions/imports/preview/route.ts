@@ -3,7 +3,10 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
-import { previewLeadImport } from "@/server/services/admissions/lead-import";
+import {
+  previewLeadImport,
+  previewLeadImportFromStorage,
+} from "@/server/services/admissions/lead-import";
 import type {
   AdmissionLeadImportAssignmentStrategy,
   AdmissionLeadSource,
@@ -18,44 +21,99 @@ const IMPORTS_PATH = "/admissions/imports";
 const LEADS_PATH = "/admissions/leads";
 
 /**
- * Bulk lead-import preview via FormData + fetch so the root XHR transport
- * records real upload progress (see AGENTS.md / upload-progress).
+ * Bulk lead-import preview supporting both:
+ * - FormData + fetch (files <= 3.5 MB) with real XHR upload progress, and
+ * - JSON `{ storagePath, fileName }` after direct signed-URL upload to private
+ *   Supabase Storage (files up to 25 MB / 20,000 rows, bypassing serverless body limits).
  */
 export async function POST(request: Request) {
   try {
-    const formData = await request.formData();
-    const file = formData.get("file");
-    if (!(file instanceof File) || file.size === 0) {
-      return NextResponse.json(
-        { ok: false as const, message: "Choose a CSV, XLS, or XLSX file to upload." },
-        { status: 400, headers: NO_STORE_HEADERS },
-      );
-    }
+    const contentType = request.headers.get("content-type") ?? "";
+    let summary;
 
-    const fixedSourceRaw = formData.get("fixedSource");
-    const fixedSource =
-      typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
-        ? (fixedSourceRaw as AdmissionLeadSource)
-        : null;
-    const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "COUNSELLOR_COLUMN");
-    const assignmentStrategy = (
-      ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
-        ? assignmentStrategyRaw
-        : "COUNSELLOR_COLUMN"
-    ) as AdmissionLeadImportAssignmentStrategy;
-    const fixedAssigneeUserId = String(formData.get("fixedAssigneeUserId") ?? "").trim() || null;
-    const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();
-    let columnMapping: ImportColumnMapping | null = null;
-    if (mappingRaw) {
-      columnMapping = JSON.parse(mappingRaw) as ImportColumnMapping;
-    }
+    if (contentType.includes("application/json")) {
+      const body = (await request.json().catch(() => null)) as {
+        storagePath?: unknown;
+        fileName?: unknown;
+        contentType?: unknown;
+        fixedSource?: unknown;
+        assignmentStrategy?: unknown;
+        fixedAssigneeUserId?: unknown;
+        columnMapping?: ImportColumnMapping | null;
+      } | null;
 
-    const summary = await previewLeadImport(file, {
-      fixedSource,
-      columnMapping,
-      assignmentStrategy,
-      fixedAssigneeUserId,
-    });
+      if (
+        !body ||
+        typeof body.storagePath !== "string" ||
+        body.storagePath.trim().length === 0 ||
+        typeof body.fileName !== "string" ||
+        body.fileName.trim().length === 0
+      ) {
+        return NextResponse.json(
+          { ok: false as const, message: "Choose a CSV, XLS, or XLSX file to upload." },
+          { status: 400, headers: NO_STORE_HEADERS },
+        );
+      }
+
+      const fixedSource =
+        typeof body.fixedSource === "string" && body.fixedSource.length > 0
+          ? (body.fixedSource as AdmissionLeadSource)
+          : null;
+      const assignmentStrategyRaw = String(body.assignmentStrategy ?? "COUNSELLOR_COLUMN");
+      const assignmentStrategy = (
+        ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
+          ? assignmentStrategyRaw
+          : "COUNSELLOR_COLUMN"
+      ) as AdmissionLeadImportAssignmentStrategy;
+      const fixedAssigneeUserId =
+        typeof body.fixedAssigneeUserId === "string" && body.fixedAssigneeUserId.trim().length > 0
+          ? body.fixedAssigneeUserId.trim()
+          : null;
+
+      summary = await previewLeadImportFromStorage({
+        storagePath: body.storagePath,
+        fileName: body.fileName,
+        contentType: typeof body.contentType === "string" ? body.contentType : null,
+        fixedSource,
+        columnMapping: body.columnMapping ?? null,
+        assignmentStrategy,
+        fixedAssigneeUserId,
+      });
+    } else {
+      const formData = await request.formData();
+      const file = formData.get("file");
+      if (!(file instanceof File) || file.size === 0) {
+        return NextResponse.json(
+          { ok: false as const, message: "Choose a CSV, XLS, or XLSX file to upload." },
+          { status: 400, headers: NO_STORE_HEADERS },
+        );
+      }
+
+      const fixedSourceRaw = formData.get("fixedSource");
+      const fixedSource =
+        typeof fixedSourceRaw === "string" && fixedSourceRaw.length > 0
+          ? (fixedSourceRaw as AdmissionLeadSource)
+          : null;
+      const assignmentStrategyRaw = String(formData.get("assignmentStrategy") ?? "COUNSELLOR_COLUMN");
+      const assignmentStrategy = (
+        ["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"].includes(assignmentStrategyRaw)
+          ? assignmentStrategyRaw
+          : "COUNSELLOR_COLUMN"
+      ) as AdmissionLeadImportAssignmentStrategy;
+      const fixedAssigneeUserId = String(formData.get("fixedAssigneeUserId") ?? "").trim() || null;
+      const mappingRaw = String(formData.get("columnMappingJson") ?? "").trim();
+      let columnMapping: ImportColumnMapping | null = null;
+      if (mappingRaw) {
+        columnMapping = JSON.parse(mappingRaw) as ImportColumnMapping;
+      }
+
+      summary = await previewLeadImport(file, {
+        fixedSource,
+        columnMapping,
+        assignmentStrategy,
+        fixedAssigneeUserId,
+      });
+    }
 
     revalidatePath(IMPORTS_PATH);
     revalidatePath(LEADS_PATH);
