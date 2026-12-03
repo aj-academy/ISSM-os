@@ -34,7 +34,9 @@ describe("Global interaction affordances", () => {
   it("timetable empty slots and blocks expose pointer when interactive", () => {
     const src = read("src/components/timetable/week-calendar-grid.tsx");
     expect(src).toContain("cursor-pointer");
-    expect(src).toContain('role={onEmptySlot ? "button"');
+    expect(src).toContain("cursor-not-allowed");
+    expect(src).toContain('data-timetable-slot="empty"');
+    expect(src).toContain('<button');
   });
 
   it("Admissions select/textarea cursors are semantic", () => {
