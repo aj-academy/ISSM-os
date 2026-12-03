@@ -166,16 +166,18 @@ export async function resolveOwnStudentWeek(weekStartOrDate: string) {
 
 export async function resolveManagerWeek(
   weekStartOrDate: string,
-  options?: { sectionId?: string },
+  options?: { sectionId?: string; facultyAssignmentIds?: string[] },
 ) {
   const { requireTimetableManager } = await import("@/server/authz/timetable-access");
   await requireTimetableManager();
-  // One Section at a time — do not load institution-wide week into the editable calendar.
-  if (!options?.sectionId) {
+  const hasAssignments = Boolean(options?.facultyAssignmentIds?.length);
+  // Scope to a selected Section or explicit authorized assignment set — never load institution-wide.
+  if (!options?.sectionId && !hasAssignments) {
     return { occurrences: [], truncated: false };
   }
   return resolveWeekWindow(weekStartOrDate, {
-    sectionId: options.sectionId,
+    sectionId: options?.sectionId,
+    facultyAssignmentIds: options?.facultyAssignmentIds,
     statuses: ["DRAFT", "PUBLISHED"],
   });
 }

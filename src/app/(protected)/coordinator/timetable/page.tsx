@@ -28,18 +28,22 @@ export default async function CoordinatorTimetablePage({
           basePath="/academics/coordinator/timetable"
           items={data.items}
           assignments={data.assignments}
+          staffOptions={data.staffOptions}
           week={data.week}
           weekStart={data.weekStart}
+          selectedDate={data.selectedDate}
           initialProgrammeId={data.programmeId}
           initialAcademicYearId={data.academicYearId}
           initialSectionId={data.sectionId}
+          initialStaffId={data.staffId}
           initialView={data.view}
+          staffHistory={data.staffHistory}
           programmes={masters?.programmes ?? []}
           academicYears={masters?.academicYears ?? []}
           semesters={masters?.semesters ?? []}
           sections={masters?.sections ?? []}
           specializations={masters?.specializations ?? []}
-          description="Choose Programme, Academic Year, and Section, then click an empty calendar cell to assign Subject and Faculty."
+          description="Choose Programme, Academic Year, Section, or Staff within your scope to view schedules and class history."
           lockClassContext={false}
         />
       ) : null}

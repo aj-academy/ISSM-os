@@ -1,5 +1,5 @@
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
-import { mondayOfCivilWeek } from "@/lib/timetable/day-of-week";
+import { isCivilDate, mondayOfCivilWeek } from "@/lib/timetable/day-of-week";
 import type { TimetableListQuery, TimetableScheduleType, TimetableStatus } from "@/types/timetable";
 
 function toPositiveInt(value: unknown, fallback: number) {
@@ -29,7 +29,7 @@ export function parseTimetableQuery(input: Record<string, string | string[] | un
     semesterId: first(input.semesterId),
     sectionId: first(input.sectionId),
     subjectId: first(input.subjectId),
-    facultyProfileId: first(input.facultyProfileId),
+    facultyProfileId: first(input.staffId) ?? first(input.facultyProfileId),
     status,
     scheduleType,
     date: first(input.date),
@@ -37,9 +37,13 @@ export function parseTimetableQuery(input: Record<string, string | string[] | un
 }
 
 export function parseWeekStart(input: Record<string, string | string[] | undefined>, fallbackDate?: string) {
-  const raw = typeof input.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.week)
-    ? input.week
-    : fallbackDate;
+  const dateRaw = first(input.date);
+  const weekRaw = first(input.week);
+  const raw = isCivilDate(dateRaw)
+    ? dateRaw
+    : isCivilDate(weekRaw)
+      ? weekRaw
+      : fallbackDate;
   if (!raw) {
     return null;
   }
@@ -50,15 +54,20 @@ export function parseTimetableContext(input: Record<string, string | string[] | 
   programmeId: string;
   academicYearId: string;
   sectionId: string;
-  view: "day" | "week" | "month";
+  staffId: string;
+  date: string;
+  view: "week" | "calendar";
 } {
   const viewRaw = first(input.view);
-  const view: "day" | "week" | "month" =
-    viewRaw === "day" || viewRaw === "week" || viewRaw === "month" ? viewRaw : "week";
+  const view: "week" | "calendar" =
+    viewRaw === "calendar" || viewRaw === "month" ? "calendar" : "week";
+  const dateRaw = first(input.date);
   return {
     programmeId: first(input.programmeId) ?? "",
     academicYearId: first(input.academicYearId) ?? "",
     sectionId: first(input.sectionId) ?? "",
+    staffId: first(input.staffId) ?? first(input.facultyProfileId) ?? "",
+    date: isCivilDate(dateRaw) ? dateRaw : "",
     view,
   };
 }

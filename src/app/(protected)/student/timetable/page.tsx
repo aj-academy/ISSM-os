@@ -3,29 +3,33 @@ import { MyTimetableCalendar } from "@/components/timetable/my-timetable-calenda
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import {
+  DEFAULT_INSTITUTION_TIMEZONE,
+  isCivilDate,
+  todayCivilDate,
+} from "@/lib/timetable/day-of-week";
 import { parseWeekStart } from "@/lib/timetable-query";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { resolveOwnStudentWeek } from "@/server/services/timetable/resolve";
+import { institutionCivilToday } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
-
-function defaultWeekStart() {
-  const base = new Date();
-  const day = base.getDay();
-  const mondayOffset = day === 0 ? -6 : 1 - day;
-  base.setDate(base.getDate() + mondayOffset);
-  return base.toISOString().slice(0, 10);
-}
 
 export default async function StudentTimetablePage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await guardRoleRoute(["STUDENT"]);
+  const session = await guardRoleRoute(["STUDENT"]);
   const params = await searchParams;
-  const weekStart = parseWeekStart(params) ?? defaultWeekStart();
   const configured = isPublicSupabaseConfigured();
+  const civilToday = configured
+    ? ((await institutionCivilToday(session.user.institution_id)) ??
+      todayCivilDate(DEFAULT_INSTITUTION_TIMEZONE))
+    : todayCivilDate(DEFAULT_INSTITUTION_TIMEZONE);
+  const weekStart = parseWeekStart(params, civilToday) ?? parseWeekStart({}, civilToday)!;
+  const selectedDate =
+    typeof params.date === "string" && isCivilDate(params.date) ? params.date : "";
   let loadError: string | undefined;
   let week: Awaited<ReturnType<typeof resolveOwnStudentWeek>> = [];
 
@@ -49,6 +53,7 @@ export default async function StudentTimetablePage({
           <MyTimetableCalendar
             week={week}
             weekStart={weekStart}
+            selectedDate={selectedDate}
             basePath="/student/timetable"
             showFaculty={true}
           />

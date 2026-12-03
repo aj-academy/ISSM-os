@@ -4,19 +4,31 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { SCHEDULING_READ_PAGE_CAP, shouldContinueBoundedRead } from "@/lib/academic-scheduling";
 import { MAX_PAGE_SIZE } from "@/lib/pagination";
+import type { StaffTimetableOption } from "@/lib/timetable/staff-history";
 import { requireTimetableManager } from "@/server/authz/timetable-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listFacultyMappingOptions } from "@/server/services/academic-mapping/faculty-selector";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
+import { hasAnyRole, isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
 
 export async function listTimetableAssignmentOptions(scope?: { sectionId?: string }) {
   if (!isPublicSupabaseConfigured()) {
-    return { masters: await listAcademicSelectOptions(), assignments: [], truncated: false };
+    return {
+      masters: await listAcademicSelectOptions(),
+      assignments: [],
+      allAssignments: [],
+      staffOptions: [] as StaffTimetableOption[],
+      truncated: false,
+    };
   }
-  await requireTimetableManager();
+  const session = await requireTimetableManager();
   const supabase = await createAuthenticatedServerClient();
-  const faculty = await listFacultyMappingOptions();
-  const data: Array<{
+  const [faculty, masters] = await Promise.all([
+    listFacultyMappingOptions(),
+    listAcademicSelectOptions(),
+  ]);
+
+  const rawRows: Array<{
     id: string;
     faculty_profile_id: string;
     subject_id: string;
@@ -29,48 +41,139 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
   let truncated = false;
   for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
     const from = (page - 1) * MAX_PAGE_SIZE;
-    let request = supabase
+    const { data: pageRows, error } = await supabase
       .from("faculty_assignments")
       .select("id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)")
       .eq("status", "ACTIVE")
-      .order("id", { ascending: true });
-    if (scope?.sectionId) request = request.eq("section_id", scope.sectionId);
-    const { data: pageRows, error } = await request.range(from, from + MAX_PAGE_SIZE - 1);
+      .order("id", { ascending: true })
+      .range(from, from + MAX_PAGE_SIZE - 1);
     if (error) {
       throw new AppError("INTERNAL_ERROR");
     }
-    data.push(...((pageRows ?? []) as typeof data));
+    rawRows.push(...((pageRows ?? []) as typeof rawRows));
     const decision = shouldContinueBoundedRead({
       page,
       pageCap: SCHEDULING_READ_PAGE_CAP,
       pageCount: pageRows?.length ?? 0,
       pageSize: MAX_PAGE_SIZE,
-      loaded: data.length,
+      loaded: rawRows.length,
       total: null,
     });
     truncated = decision.truncated;
     if (!decision.continue) break;
   }
-  const facultyNames = new Map(faculty.map((row) => [row.facultyProfileId, `${row.employeeId} — ${row.fullName}`]));
-  return {
-    masters: await listAcademicSelectOptions(),
-    truncated,
-    assignments: data.map((row) => {
-      const subject = row.subjects as { name?: string; code?: string } | null;
-      const subjectName = `${subject?.code ?? ""} ${subject?.name ?? "Subject"}`.trim();
-      const facultyName = facultyNames.get(row.faculty_profile_id) ?? "Faculty";
-      return {
-        id: row.id,
-        facultyProfileId: row.faculty_profile_id,
-        subjectId: row.subject_id,
-        subjectName,
-        facultyName,
-        programmeId: row.programme_id,
-        batchId: row.batch_id,
-        semesterId: row.semester_id,
-        sectionId: row.section_id,
-        label: `${facultyName} · ${subjectName}`,
+
+  let sectionRows = scope?.sectionId
+    ? rawRows.filter((row) => row.section_id === scope.sectionId)
+    : rawRows;
+  if (truncated && scope?.sectionId) {
+    const { data: targeted, error: targetedError } = await supabase
+      .from("faculty_assignments")
+      .select("id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)")
+      .eq("status", "ACTIVE")
+      .eq("section_id", scope.sectionId)
+      .order("id", { ascending: true })
+      .limit(MAX_PAGE_SIZE);
+    if (targetedError) throw new AppError("INTERNAL_ERROR");
+    sectionRows = (targeted ?? []) as typeof rawRows;
+  }
+
+  const facultyNames = new Map(
+    faculty.map((row) => [row.facultyProfileId, `${row.employeeId} — ${row.fullName}`]),
+  );
+  const batchYearMap = new Map(
+    masters.batches.map((b) => [b.id, b.academicYearId]),
+  );
+  const sectionYearMap = new Map(
+    masters.sections.map((s) => [s.id, s.academicYearId]),
+  );
+
+  const mapAssignment = (row: (typeof rawRows)[number]) => {
+    const subject = row.subjects as { name?: string; code?: string } | null;
+    const subjectName = `${subject?.code ?? ""} ${subject?.name ?? "Subject"}`.trim();
+    const facultyName = facultyNames.get(row.faculty_profile_id) ?? "Faculty";
+    return {
+      id: row.id,
+      facultyProfileId: row.faculty_profile_id,
+      subjectId: row.subject_id,
+      subjectName,
+      facultyName,
+      programmeId: row.programme_id,
+      batchId: row.batch_id,
+      semesterId: row.semester_id,
+      sectionId: row.section_id,
+      academicYearId:
+        sectionYearMap.get(row.section_id) ?? batchYearMap.get(row.batch_id) ?? null,
+      label: `${facultyName} · ${subjectName}`,
+    };
+  };
+
+  const allAssignments = rawRows.map(mapAssignment);
+  const assignments = scope?.sectionId ? sectionRows.map(mapAssignment) : allAssignments;
+
+  const staffMap = new Map<
+    string,
+    {
+      id: string;
+      label: string;
+      programmeIds: Set<string>;
+      academicYearIds: Set<string>;
+      sectionIds: Set<string>;
+    }
+  >();
+
+  for (const row of allAssignments) {
+    let entry = staffMap.get(row.facultyProfileId);
+    if (!entry) {
+      entry = {
+        id: row.facultyProfileId,
+        label: row.facultyName,
+        programmeIds: new Set(),
+        academicYearIds: new Set(),
+        sectionIds: new Set(),
       };
-    }),
+      staffMap.set(row.facultyProfileId, entry);
+    }
+    if (row.programmeId) entry.programmeIds.add(row.programmeId);
+    if (row.academicYearId) entry.academicYearIds.add(row.academicYearId);
+    if (row.sectionId) entry.sectionIds.add(row.sectionId);
+  }
+
+  // Admins (non-coordinator-only) may also inspect campus faculty without current assignments;
+  // Coordinators strictly see only faculty within their RLS-scoped assignments.
+  const isAdmin =
+    isGlobalSuperAdminRole(session.roles) ||
+    isModuleAdminRole(session.roles) ||
+    hasAnyRole(session.roles, ["SUPER_ADMIN"]);
+  if (isAdmin) {
+    for (const f of faculty) {
+      if (!staffMap.has(f.facultyProfileId)) {
+        staffMap.set(f.facultyProfileId, {
+          id: f.facultyProfileId,
+          label: `${f.employeeId} — ${f.fullName}`,
+          programmeIds: new Set(),
+          academicYearIds: new Set(),
+          sectionIds: new Set(),
+        });
+      }
+    }
+  }
+
+  const staffOptions: StaffTimetableOption[] = [...staffMap.values()]
+    .map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      programmeIds: [...entry.programmeIds],
+      academicYearIds: [...entry.academicYearIds],
+      sectionIds: [...entry.sectionIds],
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+  return {
+    masters,
+    truncated,
+    assignments,
+    allAssignments,
+    staffOptions,
   };
 }

@@ -2,7 +2,8 @@
 import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useMemo } from "react";
-import { isoWeekdayFromCivilDate } from "@/lib/timetable/day-of-week";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
+import { addCivilDays, isoWeekdayFromCivilDate } from "@/lib/timetable/day-of-week";
 import {
   DEFAULT_DAY_END_MINUTES,
   DEFAULT_DAY_START_MINUTES,
@@ -85,11 +86,8 @@ export function WeekCalendarGrid({
   const datesByWeekday = useMemo(() => {
     const map = new Map<IsoWeekday, string>();
     if (!weekStart) return map;
-    const base = new Date(`${weekStart}T00:00:00`);
     for (const day of DEFAULT_DAYS) {
-      const date = new Date(base);
-      date.setDate(base.getDate() + (day - 1));
-      map.set(day, date.toISOString().slice(0, 10));
+      map.set(day, addCivilDays(weekStart, day - 1));
     }
     return map;
   }, [weekStart]);
@@ -113,7 +111,7 @@ export function WeekCalendarGrid({
             {ISO_WEEKDAY_LABELS[day]}
             {datesByWeekday.get(day) ? (
               <span className="mt-0.5 block text-[11px] font-normal text-[var(--issm-muted)]">
-                {datesByWeekday.get(day)}
+                {formatDisplayDate(datesByWeekday.get(day))}
               </span>
             ) : null}
           </div>
