@@ -28,18 +28,22 @@ export default async function AcademicsAdminTimetablePage({
           basePath="/academics/admin/timetable"
           items={data.items}
           assignments={data.assignments}
+          staffOptions={data.staffOptions}
           week={data.week}
           weekStart={data.weekStart}
+          selectedDate={data.selectedDate}
           initialProgrammeId={data.programmeId}
           initialAcademicYearId={data.academicYearId}
           initialSectionId={data.sectionId}
+          initialStaffId={data.staffId}
           initialView={data.view}
+          staffHistory={data.staffHistory}
           programmes={masters?.programmes ?? []}
           academicYears={masters?.academicYears ?? []}
           semesters={masters?.semesters ?? []}
           sections={masters?.sections ?? []}
           specializations={masters?.specializations ?? []}
-          description="Select Programme, Academic Year, and Section. Click an empty calendar cell to choose Subject and Faculty, then Assign Timetable."
+          description="Select Programme, Academic Year, Section, or Staff. Click an empty calendar cell in a selected section to assign Subject and Faculty."
           lockClassContext={false}
         />
       ) : null}

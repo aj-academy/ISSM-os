@@ -133,6 +133,14 @@ describe("application table UX standard", () => {
         expect(src, file).toContain("serverPage");
         continue;
       }
+      if (file.endsWith("assessment-views.tsx")) {
+        expect(src, file).toContain("AcademicAssessmentCenterWorkspace");
+        expect(
+          read("src/components/academic-assessments/academic-assessment-center-workspace.tsx"),
+          file,
+        ).toContain("IssmDataTable");
+        continue;
+      }
       expect(src, file).toContain("DataTablePagination");
     }
   });

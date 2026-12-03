@@ -19,6 +19,7 @@ import {
   type IdlePhase,
 } from "@/lib/auth/inactivity-policy";
 import { isSessionPolicyEnabled } from "@/lib/auth/session-policy";
+import { isLocalSignOutInProgress } from "@/lib/auth/active-identity-sync";
 import {
   decideSessionGuardAction,
   isGenuineUserActivityEvent,
@@ -101,7 +102,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     };
 
     const forceReauth = (reason: AuthReasonCode = "session_expired") => {
-      if (stopped || forcingReauth.current) return;
+      if (stopped || forcingReauth.current || isLocalSignOutInProgress()) return;
       forcingReauth.current = true;
       clearRetryTimer();
       void logoutAction({ scope: "local" })
@@ -126,7 +127,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     };
 
     const refresh = async () => {
-      if (stopped || forcingReauth.current) return;
+      if (stopped || forcingReauth.current || isLocalSignOutInProgress()) return;
       let next: SessionPolicySnapshot;
       try {
         next = await getSessionPolicySnapshotAction();
@@ -326,6 +327,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
   }
 
   function signInAgain() {
+    if (isLocalSignOutInProgress()) return;
     void logoutAction({ scope: "local" })
       .catch(() => undefined)
       .finally(() => {

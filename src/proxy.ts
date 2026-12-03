@@ -47,6 +47,10 @@ export async function proxy(request: NextRequest) {
     return redirectWithSessionCookies(loginUrl, cookiesToSet);
   }
 
+  if (isProtectedModulePath(pathname) && !response.headers.has("Cache-Control")) {
+    response.headers.set("Cache-Control", "private, no-store, no-cache, must-revalidate");
+  }
+
   return response;
 }
 

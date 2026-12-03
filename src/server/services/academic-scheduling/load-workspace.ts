@@ -16,6 +16,7 @@ import {
 import { parseMappingQuery } from "@/lib/mapping-query";
 import { MAX_PAGE_SIZE } from "@/lib/pagination";
 import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
+import { DEFAULT_INSTITUTION_TIMEZONE, todayCivilDate } from "@/lib/timetable/day-of-week";
 import { parseTimetableContext, parseTimetableQuery, parseWeekStart } from "@/lib/timetable-query";
 import { isAcademicAdminSession } from "@/server/authz/academic-access";
 import { requireActiveUser } from "@/server/authz/require-user";
@@ -39,9 +40,8 @@ export async function loadAcademicSchedulingWorkspace(
   const step = resolveSchedulingStep(requestedStep, context);
   const canManageClassTeacher = isAcademicAdminSession(session);
   const options = await listAcademicSelectOptions();
-  const weekStart =
-    parseWeekStart(searchParams, new Date().toISOString().slice(0, 10)) ??
-    new Date().toISOString().slice(0, 10);
+  const civilToday = todayCivilDate(DEFAULT_INSTITUTION_TIMEZONE);
+  const weekStart = parseWeekStart(searchParams, civilToday) ?? parseWeekStart({}, civilToday)!;
 
   let loadError: string | undefined;
   let assignmentItems: TeachingAssignmentRow[] = [];

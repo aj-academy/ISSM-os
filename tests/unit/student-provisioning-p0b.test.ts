@@ -918,3 +918,34 @@ describe("P0-B student provisioning, timeout transport & post-claim Auth reconci
     expect(inviteUserByEmail).not.toHaveBeenCalled();
   });
 });
+
+
+describe("student creation identity guard", () => {
+  it("rejects a discovered existing account before dispatch or role assignment", async () => {
+    seedAppUser({ id: USER_ID, email: EMAIL, institution_id: INSTITUTION });
+    const validateExistingIdentity = vi.fn(async () => { throw new AppError("FORBIDDEN"); });
+    await expect(provisionAuthUser({
+      email: EMAIL, fullName: "Protected Account", institutionId: INSTITUTION,
+      role: "STUDENT", actorUserId: ACTOR_ID, validateExistingIdentity,
+    })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(validateExistingIdentity).toHaveBeenCalledWith(USER_ID);
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(roleUpserts).toHaveLength(0);
+    expect(moduleUpserts).toHaveLength(0);
+  });
+});
+
+
+it("rejects a new Auth trigger row in another institution before assigning access", async () => {
+  inviteUserByEmail.mockImplementation(async () => {
+    seedAppUser({ id: USER_ID, email: EMAIL, institution_id: OTHER_INSTITUTION });
+    return { data: { user: { id: USER_ID } }, error: null };
+  });
+  await expect(provisionAuthUser({
+    email: EMAIL, fullName: "Wrong Institution", institutionId: INSTITUTION,
+    role: "STUDENT", actorUserId: ACTOR_ID, validateExistingIdentity: async () => {},
+  })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(roleUpserts).toHaveLength(0);
+  expect(moduleUpserts).toHaveLength(0);
+});

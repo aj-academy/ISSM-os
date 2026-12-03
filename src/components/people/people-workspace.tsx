@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
@@ -538,35 +538,42 @@ function PeopleFormDialog({
   const createAction = kind === "students" ? createStudentAction : createFacultyAction;
   const updateAction = kind === "students" ? updateStudentAction : updateFacultyAction;
   const action = mode === "edit" ? updateAction : createAction;
+  const inFlightRef = useRef(false);
   const [result, formAction, pending] = useActionState(
-    async (_prev: PeopleActionResult | null, formData: FormData) => {
-      const next = await action(formData);
-      if (next.ok) {
-        toast.success(
-          kind === "students"
-            ? mode === "edit"
-              ? "Student updated successfully."
-              : "Student added successfully."
-            : mode === "edit"
-              ? "Faculty updated successfully."
-              : "Faculty added successfully.",
-        );
-        onSuccess({
-          id: next.id,
-          name: String(formData.get("fullName") ?? ""),
-          registerNumber: String(formData.get("registerNumber") ?? ""),
-        });
-      } else {
-        toast.error(
-          academicFeedbackMessage(
-            next.message,
+    async (prev: PeopleActionResult | null, formData: FormData) => {
+      if (inFlightRef.current) return prev;
+      inFlightRef.current = true;
+      try {
+        const next = await action(formData);
+        if (next.ok) {
+          toast.success(
             kind === "students"
-              ? "Unable to save student. Please try again."
-              : "Unable to save faculty. Please try again.",
-          ),
-        );
+              ? mode === "edit"
+                ? "Student updated successfully."
+                : "Student added successfully."
+              : mode === "edit"
+                ? "Faculty updated successfully."
+                : "Faculty added successfully.",
+          );
+          onSuccess({
+            id: next.id,
+            name: String(formData.get("fullName") ?? ""),
+            registerNumber: String(formData.get("registerNumber") ?? ""),
+          });
+        } else {
+          toast.error(
+            academicFeedbackMessage(
+              next.message,
+              kind === "students"
+                ? "Unable to save student. Please try again."
+                : "Unable to save faculty. Please try again.",
+            ),
+          );
+        }
+        return next;
+      } finally {
+        inFlightRef.current = false;
       }
-      return next;
     },
     null,
   );
@@ -590,6 +597,7 @@ function PeopleFormDialog({
             form="people-form"
             size="compact"
             pending={pending}
+            loadingLabel={mode === "edit" ? "Saving..." : "Creating..."}
             recordLabel={
               editing
                 ? String(editing.full_name ?? "")

@@ -2,10 +2,17 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AcademicsStaffInviteWizard, type StaffInviteSelectOptions } from "@/components/academic/academics-staff-invite-wizard";
+import {
+  AcademicsStaffInviteWizard,
+  type StaffInviteSelectOptions,
+} from "@/components/academic/academics-staff-invite-wizard";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { useAcademicToast } from "@/components/academic/academic-toast";
+import {
+  AdmissionsStatusBadge,
+  type AdmissionsStatusTone,
+} from "@/components/admissions/ui/status-badge";
 import {
   DataTablePagination,
   DataTableSearch,
@@ -13,9 +20,42 @@ import {
 } from "@/components/data-table";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
+import {
+  ACADEMICS_ACCOUNT_STATUS_LABELS,
+  ACADEMICS_INVITATION_LIFECYCLE_LABELS,
+  ACADEMICS_INVITATION_LIFECYCLE_STATUSES,
+  type AcademicsInvitationLifecycleStatus,
+} from "@/lib/academic/staff-invitation-status";
 import { ACADEMICS_STAFF_ROLE_LABELS } from "@/lib/academic/staff-invite-roles";
-import { setAcademicsStaffStatusAction } from "@/server/actions/academic-mapping";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+import {
+  resendAcademicsStaffInvitationAction,
+  setAcademicsStaffStatusAction,
+} from "@/server/actions/academic-mapping";
 import type { AcademicsTeamMember } from "@/types/academics-staff";
+
+function accountBadgeTone(
+  accountStatus: AcademicsTeamMember["accountStatus"],
+): AdmissionsStatusTone {
+  if (accountStatus === "ACTIVE") return "success";
+  return "danger";
+}
+
+function lifecycleTextTone(status: AcademicsInvitationLifecycleStatus): string {
+  switch (status) {
+    case "INVITATION_ACCEPTED":
+    case "EXISTING_ACCOUNT_GRANTED":
+      return "text-emerald-700";
+    case "INVITATION_PENDING":
+      return "text-amber-700";
+    case "INVITATION_EXPIRED":
+    case "INVITATION_FAILED":
+    case "INVITATION_REVOKED":
+      return "text-destructive";
+    default:
+      return "text-muted-foreground";
+  }
+}
 
 export function AcademicsTeamWorkspace({
   members,
@@ -36,12 +76,13 @@ export function AcademicsTeamWorkspace({
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [viewMember, setViewMember] = useState<AcademicsTeamMember | null>(null);
   const [statusTarget, setStatusTarget] = useState<AcademicsTeamMember | null>(null);
+  const [resendTarget, setResendTarget] = useState<AcademicsTeamMember | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return members.filter((row) => {
       if (roleFilter !== "ALL" && row.role !== roleFilter) return false;
-      if (statusFilter !== "ALL" && row.invitationStatus !== statusFilter) return false;
+      if (statusFilter !== "ALL" && row.invitationLifecycleStatus !== statusFilter) return false;
       if (!q) return true;
       return (
         row.fullName.toLowerCase().includes(q) || row.email.toLowerCase().includes(q)
@@ -58,7 +99,7 @@ export function AcademicsTeamWorkspace({
   }, [filtered, pageSize, safePage]);
 
   function toggleStatus() {
-    if (!statusTarget) return;
+    if (!statusTarget || pending) return;
     const next = statusTarget.accountStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE";
     startTransition(async () => {
       const result = await setAcademicsStaffStatusAction({
@@ -74,6 +115,27 @@ export function AcademicsTeamWorkspace({
       router.refresh();
     });
   }
+
+  function confirmResendInvitation() {
+    if (!resendTarget || pending) return;
+    startTransition(async () => {
+      const result = await resendAcademicsStaffInvitationAction({
+        userId: resendTarget.userId,
+      });
+      setResendTarget(null);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      router.refresh();
+    });
+  }
+
+  const statusFilterOptions = ACADEMICS_INVITATION_LIFECYCLE_STATUSES.map((value) => ({
+    value,
+    label: ACADEMICS_INVITATION_LIFECYCLE_LABELS[value],
+  }));
 
   return (
     <div className="space-y-4">
@@ -120,63 +182,80 @@ export function AcademicsTeamWorkspace({
           ) : null}
 
           {pageRows.length > 0 ? (
-          <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-[var(--issm-line)] bg-white text-[12px] text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Name</th>
-                  <th className="px-3 py-2 font-semibold">Email</th>
-                  <th className="px-3 py-2 font-semibold">
-                    <TableHeaderFilter
-                      label="Role"
-                      value={roleFilter}
-                      options={[
-                        { value: "FACULTY_COORDINATOR", label: ACADEMICS_STAFF_ROLE_LABELS.FACULTY_COORDINATOR },
-                        { value: "FACULTY", label: "Faculty" },
-                      ]}
-                      onChange={(value) => {
-                        setRoleFilter(value);
-                        setPage(1);
-                      }}
-                    />
-                  </th>
-                  <th className="px-3 py-2 font-semibold">Programme</th>
-                  <th className="px-3 py-2 font-semibold">Semester</th>
-                  <th className="px-3 py-2 font-semibold">Section</th>
-                  <th className="px-3 py-2 font-semibold">
-                    <TableHeaderFilter
-                      label="Status"
-                      value={statusFilter}
-                      options={[
-                        { value: "Pending Invitation", label: "Pending Invitation" },
-                        { value: "Active", label: "Active" },
-                        { value: "Inactive", label: "Inactive" },
-                      ]}
-                      onChange={(value) => {
-                        setStatusFilter(value);
-                        setPage(1);
-                      }}
-                    />
-                  </th>
-                  <th className="px-3 py-2 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+            <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-[var(--issm-line)] bg-white text-[12px] text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Name</th>
+                    <th className="px-3 py-2 font-semibold">Email</th>
+                    <th className="px-3 py-2 font-semibold">
+                      <TableHeaderFilter
+                        label="Role"
+                        value={roleFilter}
+                        options={[
+                          {
+                            value: "FACULTY_COORDINATOR",
+                            label: ACADEMICS_STAFF_ROLE_LABELS.FACULTY_COORDINATOR,
+                          },
+                          { value: "FACULTY", label: "Faculty" },
+                        ]}
+                        onChange={(value) => {
+                          setRoleFilter(value);
+                          setPage(1);
+                        }}
+                      />
+                    </th>
+                    <th className="px-3 py-2 font-semibold">Programme</th>
+                    <th className="px-3 py-2 font-semibold">Semester</th>
+                    <th className="px-3 py-2 font-semibold">Section</th>
+                    <th className="px-3 py-2 font-semibold">
+                      <TableHeaderFilter
+                        label="Status"
+                        value={statusFilter}
+                        options={statusFilterOptions}
+                        onChange={(value) => {
+                          setStatusFilter(value);
+                          setPage(1);
+                        }}
+                      />
+                    </th>
+                    <th className="px-3 py-2 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
                   {pageRows.map((row) => {
                     const primary = row.scopes[0];
+                    const accountLabel =
+                      ACADEMICS_ACCOUNT_STATUS_LABELS[row.accountStatus] ?? "Active";
                     return (
-                      <tr key={`${row.userId}:${row.role}`} className="border-b border-[var(--issm-line)]/70">
+                      <tr
+                        key={`${row.userId}:${row.role}`}
+                        className="border-b border-[var(--issm-line)]/70"
+                      >
                         <td className="px-3 py-2 font-medium">{row.fullName}</td>
                         <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
                         <td className="px-3 py-2">{ACADEMICS_STAFF_ROLE_LABELS[row.role]}</td>
                         <td className="px-3 py-2">
                           {row.scopes.length > 1
                             ? `${row.scopes.length} assigned scopes`
-                            : primary?.programmeLabel ?? (row.role === "FACULTY" ? "Teaching Assignments" : "—")}
+                            : (primary?.programmeLabel ??
+                              (row.role === "FACULTY" ? "Teaching Assignments" : "—"))}
                         </td>
                         <td className="px-3 py-2">{primary?.semesterLabel ?? "—"}</td>
                         <td className="px-3 py-2">{primary?.sectionLabel ?? "—"}</td>
-                        <td className="px-3 py-2">{row.invitationStatus}</td>
+                        <td className="px-3 py-2">
+                          <div className="space-y-0.5">
+                            <AdmissionsStatusBadge
+                              label={accountLabel}
+                              tone={accountBadgeTone(row.accountStatus)}
+                            />
+                            <p
+                              className={`text-[12px] leading-tight ${lifecycleTextTone(row.invitationLifecycleStatus)}`}
+                            >
+                              {row.invitationLifecycleLabel}
+                            </p>
+                          </div>
+                        </td>
                         <td className="px-3 py-2">
                           <div className="flex flex-wrap gap-1">
                             <Button
@@ -187,6 +266,17 @@ export function AcademicsTeamWorkspace({
                             >
                               View
                             </Button>
+                            {row.canResendInvitation ? (
+                              <Button
+                                type="button"
+                                size="row"
+                                variant="outline"
+                                disabled={pending}
+                                onClick={() => setResendTarget(row)}
+                              >
+                                Resend Invite
+                              </Button>
+                            ) : null}
                             <Button
                               type="button"
                               size="row"
@@ -201,9 +291,9 @@ export function AcademicsTeamWorkspace({
                       </tr>
                     );
                   })}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
           ) : null}
 
           {!loadError && filtered.length > 0 ? (
@@ -238,9 +328,28 @@ export function AcademicsTeamWorkspace({
             <p>
               <span className="text-muted-foreground">Email:</span> {viewMember.email}
             </p>
-            <p>
-              <span className="text-muted-foreground">Status:</span> {viewMember.invitationStatus}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-muted-foreground">Account status:</span>
+              <AdmissionsStatusBadge
+                label={ACADEMICS_ACCOUNT_STATUS_LABELS[viewMember.accountStatus] ?? "Active"}
+                tone={accountBadgeTone(viewMember.accountStatus)}
+              />
+              <span className={lifecycleTextTone(viewMember.invitationLifecycleStatus)}>
+                · {viewMember.invitationLifecycleLabel}
+              </span>
+            </div>
+            {viewMember.invitedAt ? (
+              <p>
+                <span className="text-muted-foreground">Latest invitation sent:</span>{" "}
+                {formatDisplayDateTime(viewMember.invitedAt)}
+              </p>
+            ) : null}
+            {viewMember.acceptedAt ? (
+              <p>
+                <span className="text-muted-foreground">Accepted / signed in:</span>{" "}
+                {formatDisplayDateTime(viewMember.acceptedAt)}
+              </p>
+            ) : null}
             {viewMember.role === "FACULTY" ? (
               <p className="text-muted-foreground">
                 Class and subject access is managed in Teaching Assignments.
@@ -284,6 +393,17 @@ export function AcademicsTeamWorkspace({
           pending={pending}
           onClose={() => setStatusTarget(null)}
           onConfirm={toggleStatus}
+        />
+      ) : null}
+
+      {resendTarget ? (
+        <AcademicConfirmDialog
+          title="Resend staff invitation"
+          message={`Send a new password-setup invitation email to ${resendTarget.fullName} (${resendTarget.email})?`}
+          confirmLabel="Resend Invite"
+          pending={pending}
+          onClose={() => setResendTarget(null)}
+          onConfirm={confirmResendInvitation}
         />
       ) : null}
     </div>

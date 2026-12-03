@@ -2,6 +2,17 @@ export const ACTIVE_AUTH_USER_STORAGE_KEY = "issm:active-auth-user-id";
 export const ACTIVE_AUTH_BROADCAST_CHANNEL = "issm-auth-identity";
 export const SIGNED_OUT_SENTINEL = "__SIGNED_OUT__";
 
+let localSignOutInProgress = false;
+
+/** Marks an active manual sign-out so concurrent tab/session guards do not race with reload or module-login redirects. */
+export function markLocalSignOutInProgress(active = true): void {
+  localSignOutInProgress = active;
+}
+
+export function isLocalSignOutInProgress(): boolean {
+  return localSignOutInProgress;
+}
+
 export type ActiveAuthIdentityMessage = {
   userId: string | null;
 };

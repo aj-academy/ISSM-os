@@ -156,6 +156,35 @@ async function reuseActivatedOrResendInvite(input: {
   };
 }
 
+/**
+ * Re-sends a Supabase Auth invitation email for an unactivated staff account.
+ * Fails closed on delivery errors without creating or modifying passwords.
+ */
+export async function sendStaffActivationInviteEmail(input: {
+  userId: string;
+  email: string;
+  fullName: string;
+  inviteRedirectModule?: OsModule;
+}): Promise<void> {
+  if (!isServiceRoleConfigured()) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Staff invitation resend requires a configured Supabase service role.",
+    );
+  }
+  const resend = await sendAuthInviteEmail({
+    email: input.email,
+    fullName: input.fullName,
+    inviteRedirectModule: input.inviteRedirectModule ?? "ACADEMICS",
+  });
+  if (resend.error) {
+    throwInviteDeliveryOrProvisionFailure(resend.error, {
+      orphanAuthUserId: input.userId,
+      phase: "staff_invite_resend",
+    });
+  }
+}
+
 function throwInviteDeliveryOrProvisionFailure(
   error: AuthInviteAdminError,
   context: {
@@ -718,11 +747,14 @@ async function reconcileExistingStudentAuthUser(input: {
    * never auto-resend invite/recovery email on retry.
    */
   reuseInvitedWithoutResend?: boolean;
+  /** Revalidate caller-specific identity boundaries before reusing an existing account. */
+  validateExistingIdentity?: (userId: string) => Promise<void>;
 }): Promise<ProvisionedAuthIdentity> {
   await waitForAppUser(input.authUserId, {
     failureCode: "AUTH_USER_SYNC_PENDING",
   });
   await assertAppUserInInstitution(input.authUserId, input.institutionId);
+  await input.validateExistingIdentity?.(input.authUserId);
 
   const preCheck = await inspectStudentAuthState(input.authUserId, input.email);
   if (preCheck.kind === "unknown") {
@@ -810,6 +842,8 @@ export async function ensureAuthAppUser(input: {
    * Used by Academics Enrol & Activate after a prior invite succeeded.
    */
   reuseInvitedWithoutResend?: boolean;
+  /** Revalidate caller-specific identity boundaries before reusing an existing account. */
+  validateExistingIdentity?: (userId: string) => Promise<void>;
 }): Promise<ProvisionedAuthIdentity> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -833,6 +867,7 @@ export async function ensureAuthAppUser(input: {
         inviteRedirectModule: input.inviteRedirectModule,
         inviteRedirectTo: input.inviteRedirectTo,
         reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+        validateExistingIdentity: input.validateExistingIdentity,
       });
     }
     await waitForAppUser(input.existingUserId, {
@@ -858,6 +893,7 @@ export async function ensureAuthAppUser(input: {
         inviteRedirectModule: input.inviteRedirectModule,
         inviteRedirectTo: input.inviteRedirectTo,
         reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+        validateExistingIdentity: input.validateExistingIdentity,
       });
     }
     return {
@@ -888,6 +924,7 @@ export async function ensureAuthAppUser(input: {
         inviteRedirectModule: input.inviteRedirectModule,
         inviteRedirectTo: input.inviteRedirectTo,
         reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+        validateExistingIdentity: input.validateExistingIdentity,
       });
     }
 
@@ -919,6 +956,7 @@ export async function ensureAuthAppUser(input: {
           inviteRedirectModule: input.inviteRedirectModule,
           inviteRedirectTo: input.inviteRedirectTo,
           reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+          validateExistingIdentity: input.validateExistingIdentity,
         });
       }
       const racedAuthId = await findAuthUserIdByEmail(email);
@@ -931,6 +969,7 @@ export async function ensureAuthAppUser(input: {
           inviteRedirectModule: input.inviteRedirectModule,
           inviteRedirectTo: input.inviteRedirectTo,
           reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+          validateExistingIdentity: input.validateExistingIdentity,
         });
       }
       throw new AppError(
@@ -970,6 +1009,7 @@ export async function ensureAuthAppUser(input: {
           failureCode: "AUTH_USER_SYNC_PENDING",
         });
         await assertAppUserInInstitution(postClaimAuthId, input.institutionId);
+        await input.validateExistingIdentity?.(postClaimAuthId);
       } catch (preError) {
         const preserveAmbiguity =
           initialClaim.reclaimedFrom === "AMBIGUOUS" &&
@@ -1081,6 +1121,7 @@ export async function ensureAuthAppUser(input: {
           inviteRedirectModule: input.inviteRedirectModule,
           inviteRedirectTo: input.inviteRedirectTo,
           reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+          validateExistingIdentity: input.validateExistingIdentity,
         });
       }
       return reuseActivatedOrResendInvite({
@@ -1161,6 +1202,8 @@ export async function provisionAuthUser(input: {
    * academic persistence without automatically resending the invitation.
    */
   reuseInvitedWithoutResend?: boolean;
+  /** Revalidate caller-specific identity boundaries before reusing an existing account. */
+  validateExistingIdentity?: (userId: string) => Promise<void>;
 }): Promise<ProvisionedAuthIdentity> {
   const identity = await ensureAuthAppUser({
     email: input.email,
@@ -1170,7 +1213,13 @@ export async function provisionAuthUser(input: {
     inviteRedirectModule: input.inviteRedirectModule,
     verifyExistingActivation: input.role === "STUDENT",
     reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
+    validateExistingIdentity: input.validateExistingIdentity,
   });
+  // Student creation must also verify the app row made by the Auth trigger.
+  // Some installations still default new Auth users to the first institution.
+  if (input.validateExistingIdentity) {
+    await assertAppUserInInstitution(identity.id, input.institutionId);
+  }
   await assignRole(identity.id, input.role, input.actorUserId);
   await grantAcademicsModule(identity.id, input.institutionId, input.actorUserId);
   if (input.role === "STUDENT") {
