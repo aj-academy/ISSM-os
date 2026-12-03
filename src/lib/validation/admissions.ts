@@ -738,6 +738,16 @@ export const admissionLeadFollowupInputSchema = z
     outcome: optionalTrimmed(500),
     occurredAt: optionalDateTime,
     nextFollowUpAt: optionalDateTime,
+    clientRequestId: optionalTrimmed(128),
+  })
+  .strict();
+
+export const admissionLeadNoteSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    note: requiredTrimmed(2000, "Note"),
+    isInternalNote: z.boolean().optional().default(true),
+    clientRequestId: optionalTrimmed(128),
   })
   .strict();
 
@@ -2267,6 +2277,7 @@ export const admissionLeadScheduledFollowupInputSchema = z
       (value) => Number.isFinite(Date.parse(value)),
       "Enter a valid due date and time.",
     ),
+    clientRequestId: optionalTrimmed(128),
   })
   .strict();
 
@@ -2311,6 +2322,7 @@ export const admissionLeadCallLogSchema = z
       .transform((value) => value === true || value === "true" || value === "on"),
     followupDueAt: optionalDateTime,
     followupSummary: optionalTrimmed(1000),
+    clientRequestId: optionalTrimmed(128),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -2336,6 +2348,7 @@ export const admissionCrmTaskInputSchema = z
     description: optionalTrimmed(2000),
     assignedToUserId: z.string().uuid("Select a valid assignee.").optional(),
     dueAt: optionalDateTime,
+    clientRequestId: optionalTrimmed(128),
   })
   .strict();
 

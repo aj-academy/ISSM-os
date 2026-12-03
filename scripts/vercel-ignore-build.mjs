@@ -123,6 +123,14 @@ const leadDeletionAccessAuditNotifyPreview =
   vercelEnv === "preview" &&
   ref === "feature/admissions-lead-deletion-access-audit-notify";
 
+/**
+ * Temporary: P0 CRM activity persistence & performance QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const crmActivityPersistenceP0Preview =
+  vercelEnv === "preview" &&
+  ref === "fix/crm-activity-persistence-performance-p0";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -141,7 +149,8 @@ process.exit(
     studentManagementPreview ||
     notificationsV1Preview ||
     emergencyPerformanceRcPreview ||
-    leadDeletionAccessAuditNotifyPreview
+    leadDeletionAccessAuditNotifyPreview ||
+    crmActivityPersistenceP0Preview
     ? 1
     : 0,
 );

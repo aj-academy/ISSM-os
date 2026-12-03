@@ -19,8 +19,28 @@ import {
   updateCrmTask,
 } from "@/server/services/admissions/crm-tasks";
 
+import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
+import type {
+  AdmissionCrmTask,
+  AdmissionLeadCall,
+  AdmissionLeadFollowupRecord,
+  AdmissionLeadStatus,
+} from "@/types/admissions";
+
+export type AdmissionsCrmDelta = {
+  call?: AdmissionLeadCall;
+  followup?: AdmissionLeadFollowupRecord | null;
+  createdFollowup?: AdmissionLeadFollowupRecord | null;
+  createdOpenFollowup?: AdmissionLeadFollowupRecord | null;
+  task?: AdmissionCrmTask;
+  crmEvents?: AdmissionLeadCrmEvent[];
+  leadStatus?: AdmissionLeadStatus;
+  nextFollowUpAt?: string | null;
+  idempotentReplay?: boolean;
+};
+
 export type AdmissionsCrmActionResult =
-  | { ok: true; message: string; id?: string }
+  | { ok: true; message: string; id?: string; delta?: AdmissionsCrmDelta }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 const WORK_PATH = "/admissions/work";
@@ -28,30 +48,96 @@ const LEADS_PATH = "/admissions/leads";
 const DASHBOARD_PATH = "/admissions/dashboard";
 
 function formObject(formData: FormData) {
-  return admissionsFormPayload(formData, { dropEmpty: ["assignedToUserId"] });
+  return admissionsFormPayload(formData, {
+    omit: ["clientManaged"],
+    dropEmpty: ["assignedToUserId"],
+  });
 }
 
 /** Id-based follow-up / task operations: leadId is only used for revalidation. */
 function idFormObject(formData: FormData) {
-  return admissionsFormPayload(formData, { omit: ["leadId"], dropEmpty: ["assignedToUserId"] });
+  return admissionsFormPayload(formData, {
+    omit: ["leadId", "clientManaged", "clientRequestId"],
+    dropEmpty: ["assignedToUserId"],
+  });
+}
+
+function extractCrmDelta(result: unknown): AdmissionsCrmDelta | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const r = result as Record<string, unknown>;
+  const crmEvents = Array.isArray(r.crmEvents)
+    ? (r.crmEvents as AdmissionLeadCrmEvent[])
+    : undefined;
+  const nextFollowUpAt =
+    "nextFollowUpAt" in r ? ((r.nextFollowUpAt as string | null) ?? null) : undefined;
+  const leadStatus =
+    typeof r.leadStatus === "string" ? (r.leadStatus as AdmissionLeadStatus) : undefined;
+  const idempotentReplay =
+    typeof r.idempotentReplay === "boolean" ? r.idempotentReplay : undefined;
+
+  if ("outcome" in r && "called_at" in r) {
+    const {
+      createdFollowupId: _cid,
+      createdFollowup,
+      crmEvents: _ce,
+      leadStatus: _ls,
+      nextFollowUpAt: _nfa,
+      idempotentReplay: _ir,
+      ...callRest
+    } = r;
+    return {
+      call: callRest as unknown as AdmissionLeadCall,
+      createdFollowup: (createdFollowup as AdmissionLeadFollowupRecord | null | undefined) ?? null,
+      crmEvents,
+      leadStatus,
+      nextFollowUpAt,
+      idempotentReplay,
+    };
+  }
+  if ("follow_up_type" in r && "summary" in r) {
+    const { crmEvents: _ce, nextFollowUpAt: _nfa, idempotentReplay: _ir, ...fuRest } = r;
+    return {
+      followup: fuRest as unknown as AdmissionLeadFollowupRecord,
+      crmEvents,
+      nextFollowUpAt,
+      idempotentReplay,
+    };
+  }
+  if ("title" in r && "assigned_to_user_id" in r) {
+    const { crmEvents: _ce, idempotentReplay: _ir, ...taskRest } = r;
+    return {
+      task: taskRest as unknown as AdmissionCrmTask,
+      crmEvents,
+      idempotentReplay,
+    };
+  }
+  return undefined;
 }
 
 async function run(
   label: string,
   work: () => Promise<{ id?: string } | unknown>,
-  extraPaths: string[] = [],
+  options?: {
+    leadPath?: string | null;
+    clientManaged?: boolean;
+    revalidateDashboard?: boolean;
+  },
 ): Promise<AdmissionsCrmActionResult> {
   try {
     const result = await work();
     revalidatePath(WORK_PATH);
     revalidatePath(LEADS_PATH);
-    revalidatePath(DASHBOARD_PATH);
-    for (const path of extraPaths) revalidatePath(path);
+    if (options?.revalidateDashboard !== false) {
+      revalidatePath(DASHBOARD_PATH);
+    }
+    if (options?.leadPath && !options.clientManaged) {
+      revalidatePath(options.leadPath);
+    }
     const id =
       result && typeof result === "object" && "id" in result && typeof result.id === "string"
         ? result.id
         : undefined;
-    return { ok: true, message: label, id };
+    return { ok: true, message: label, id, delta: extractCrmDelta(result) };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
@@ -61,92 +147,91 @@ async function run(
   }
 }
 
-export async function createScheduledFollowupAction(formData: FormData) {
+function actionOptions(formData: FormData, revalidateDashboard = true) {
   const leadId = String(formData.get("leadId") ?? "");
+  return {
+    leadPath: leadId ? `${LEADS_PATH}/${leadId}` : null,
+    clientManaged: formData.get("clientManaged") === "true",
+    revalidateDashboard,
+  };
+}
+
+export async function createScheduledFollowupAction(formData: FormData) {
   return run(
     "Follow-up scheduled.",
     () => createScheduledFollowup(formObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, true),
   );
 }
 
 export async function completeFollowupAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Follow-up completed.",
     () => completeFollowup(idFormObject(formData)),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, true),
   );
 }
 
 export async function rescheduleFollowupAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Follow-up rescheduled.",
     () => rescheduleFollowup(idFormObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, true),
   );
 }
 
 export async function cancelFollowupAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Follow-up cancelled.",
     () => cancelFollowup(idFormObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, true),
   );
 }
 
 export async function logCallAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Call logged.",
     () => logCall(formObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, false),
   );
 }
 
 export async function createCrmTaskAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task created.",
     () => createCrmTask(formObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, false),
   );
 }
 
 export async function updateCrmTaskAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task updated.",
     () => updateCrmTask(idFormObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, false),
   );
 }
 
 export async function completeCrmTaskAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task completed.",
     () => completeCrmTask(idFormObject(formData)),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, false),
   );
 }
 
 export async function cancelCrmTaskAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task cancelled.",
     () => cancelCrmTask(idFormObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, false),
   );
 }
 
 export async function reassignCrmTaskAction(formData: FormData) {
-  const leadId = String(formData.get("leadId") ?? "");
   return run(
     "Task reassigned.",
     () => reassignCrmTask(idFormObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    actionOptions(formData, false),
   );
 }

@@ -19,6 +19,7 @@ import {
   admissionLeadDuplicateSearchSchema,
   admissionLeadFollowupInputSchema,
   admissionLeadInputSchema,
+  admissionLeadNoteSchema,
   admissionLeadStatusSchema,
   admissionLeadUpdateSchema,
   admissionsLeadsListQuerySchema,
@@ -42,7 +43,13 @@ import {
   resolveActorWriteScopeId,
 } from "@/server/identity/service-scope";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
-import { recordCrmEvent } from "@/server/services/admissions/crm-events";
+import {
+  isMissingCrmRpcError,
+  recordCrmEvent,
+  recordRequiredCrmEvent,
+  throwMappedAdmissionsRpcError,
+  type AdmissionLeadCrmEvent,
+} from "@/server/services/admissions/crm-events";
 import { assertAssigneeEligible } from "@/server/services/admissions/lead-assignment";
 import {
   assertCanAccessAssignedLead,
@@ -64,7 +71,6 @@ import {
   type AdmissionApplicant,
   type AdmissionDeletedLead,
   type AdmissionLead,
-  type AdmissionLeadFollowup,
   type AdmissionLeadFollowupRecord,
   type AdmissionLeadListItem,
   type AdmissionLeadStatus,
@@ -2081,7 +2087,7 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     .select("*")
     .single();
   if (error) mapWriteError(error, "Unable to update lead status.");
-  await recordCrmEvent(supabase, {
+  const statusEv = await recordRequiredCrmEvent(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: data.id,
     eventType: "STATUS_CHANGED",
@@ -2096,7 +2102,7 @@ export async function changeLeadStatus(input: unknown, clientInstitutionId: stri
     admissionLeadAuditSnapshot(before as AdmissionLead),
     admissionLeadAuditSnapshot(row as AdmissionLead),
   );
-  return row as AdmissionLead;
+  return { ...(row as AdmissionLead), crmEvents: [statusEv] };
 }
 
 export type DeleteLeadsResult = {
@@ -2368,18 +2374,23 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
           ? "System: owner cleared."
           : "System: manual first assignment.";
 
-  await supabase.from("admission_lead_assignment_events").insert({
-    institution_id: ctx.session.user.institution_id,
-    lead_id: data.id,
-    event_type: eventType,
-    previous_owner_user_id: previousOwner,
-    new_owner_user_id: nextOwner,
-    assignment_mode: null,
-    reason,
-    admin_remarks: data.adminRemarks ?? null,
-    performed_by: ctx.session.user.id,
-  });
-  await recordCrmEvent(supabase, {
+  const { error: assignmentEventError } = await supabase
+    .from("admission_lead_assignment_events")
+    .insert({
+      institution_id: ctx.session.user.institution_id,
+      lead_id: data.id,
+      event_type: eventType,
+      previous_owner_user_id: previousOwner,
+      new_owner_user_id: nextOwner,
+      assignment_mode: null,
+      reason,
+      admin_remarks: data.adminRemarks ?? null,
+      performed_by: ctx.session.user.id,
+    });
+  if (assignmentEventError) {
+    mapWriteError(assignmentEventError, "Unable to record lead assignment event.");
+  }
+  await recordRequiredCrmEvent(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: data.id,
     eventType,
@@ -2388,6 +2399,7 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
     toValue: nextOwner,
     remarks: reason,
   });
+  void recordCrmEvent;
 
   await audit(
     ctx.session,
@@ -2415,7 +2427,8 @@ export async function listLeadFollowups(leadId: string) {
     .select("*, users!admission_lead_followups_created_by_fkey ( full_name )")
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("lead_id", leadId)
-    .order("occurred_at", { ascending: false });
+    .order("occurred_at", { ascending: false })
+    .limit(200);
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []).map((row) => {
     const user = one(
@@ -2436,6 +2449,54 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
   const data = parseOrThrow(admissionLeadFollowupInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
 
+  const occurredAt = data.occurredAt
+    ? new Date(data.occurredAt).toISOString()
+    : new Date().toISOString();
+  const nextFollowUpAt = data.nextFollowUpAt
+    ? new Date(data.nextFollowUpAt).toISOString()
+    : null;
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_add_followup_interaction",
+    {
+      p_lead_id: data.leadId,
+      p_follow_up_type: data.followUpType,
+      p_summary: data.summary,
+      p_outcome: data.outcome ?? null,
+      p_occurred_at: occurredAt,
+      p_next_follow_up_at: nextFollowUpAt,
+      p_client_request_id: data.clientRequestId ?? null,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const followup = payload.followup as AdmissionLeadFollowupRecord;
+    const staffName = (payload.staff_name as string | null | undefined) ?? null;
+    const createdOpenFollowup =
+      (payload.created_open_followup as AdmissionLeadFollowupRecord | null | undefined) ?? null;
+    const crmEvents = Array.isArray(payload.crm_events)
+      ? (payload.crm_events as AdmissionLeadCrmEvent[])
+      : [];
+    return {
+      ...followup,
+      created_by_name: staffName,
+      createdOpenFollowup: createdOpenFollowup
+        ? { ...createdOpenFollowup, created_by_name: staffName }
+        : null,
+      crmEvents,
+      leadStatus: (payload.lead_status as AdmissionLeadStatus | undefined) ?? undefined,
+      nextFollowUpAt: (payload.next_follow_up_at as string | null | undefined) ?? null,
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "This follow-up activity has already been recorded.",
+      logContext: "Admissions add follow-up RPC failed",
+    });
+  }
+
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
     .select("*")
@@ -2448,13 +2509,6 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
   if (["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
     throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be added to terminal leads.");
   }
-
-  const occurredAt = data.occurredAt
-    ? new Date(data.occurredAt).toISOString()
-    : new Date().toISOString();
-  const nextFollowUpAt = data.nextFollowUpAt
-    ? new Date(data.nextFollowUpAt).toISOString()
-    : null;
 
   const { data: followup, error } = await supabase
     .from("admission_lead_followups")
@@ -2487,12 +2541,14 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
   const leadPatch: Record<string, unknown> = {
     updated_by: ctx.session.user.id,
   };
+  let nextStatus = lead.status as AdmissionLeadStatus;
   if (nextFollowUpAt) leadPatch.next_follow_up_at = nextFollowUpAt;
   if (countsAsContact) {
-    if (lead.status === "NEW") leadPatch.status = "CONTACTED";
+    if (lead.status === "NEW") nextStatus = "CONTACTED";
     else if (lead.status === "CONTACTED" || lead.status === "QUALIFIED") {
-      leadPatch.status = "FOLLOW_UP";
+      nextStatus = "FOLLOW_UP";
     }
+    if (nextStatus !== lead.status) leadPatch.status = nextStatus;
   }
 
   const { error: leadUpdateError } = await supabase
@@ -2502,8 +2558,9 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
     .eq("institution_id", ctx.session.user.institution_id);
   if (leadUpdateError) mapWriteError(leadUpdateError, "Unable to update lead follow-up.");
 
+  const crmEvents: AdmissionLeadCrmEvent[] = [];
   if (isInternalNote) {
-    await recordCrmEvent(supabase, {
+    const noteEv = await recordRequiredCrmEvent(supabase, {
       institutionId: ctx.session.user.institution_id,
       leadId: data.leadId,
       eventType: "NOTE_ADDED",
@@ -2511,6 +2568,18 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
       followupId: followup!.id,
       remarks: data.summary,
     });
+    crmEvents.push(noteEv);
+  } else if (nextStatus !== lead.status) {
+    const statusEv = await recordRequiredCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      eventType: "STATUS_CHANGED",
+      performedBy: ctx.session.user.id,
+      fromValue: lead.status as string,
+      toValue: nextStatus,
+      remarks: "Auto-updated from follow-up interaction.",
+    });
+    crmEvents.push(statusEv);
   }
 
   await audit(ctx.session, "LEAD_FOLLOWUP_ADDED", data.leadId, null, {
@@ -2518,7 +2587,97 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
     follow_up_type: followup!.follow_up_type,
     occurred_at: followup!.occurred_at,
   });
-  return followup as AdmissionLeadFollowup;
+  return {
+    ...(followup as AdmissionLeadFollowupRecord),
+    crmEvents,
+    leadStatus: nextStatus,
+    nextFollowUpAt: nextFollowUpAt ?? ((lead.next_follow_up_at as string | null | undefined) ?? null),
+    idempotentReplay: false,
+  };
+}
+
+/** Adds a note/comment cleanly on active or terminal leads without modifying lead status. */
+export async function addLeadNote(input: unknown, clientInstitutionId: string) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadsWriter();
+  resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
+  const data = parseOrThrow(admissionLeadNoteSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc("admissions_crm_add_note", {
+    p_lead_id: data.leadId,
+    p_note: data.note,
+    p_client_request_id: data.clientRequestId ?? null,
+  });
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    const followup =
+      (payload.followup as AdmissionLeadFollowupRecord | null | undefined) ?? null;
+    const staffName = (payload.staff_name as string | null | undefined) ?? null;
+    return {
+      crmEvent,
+      followup: followup ? { ...followup, created_by_name: staffName } : null,
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "This note was already saved.",
+      logContext: "Admissions add note RPC failed",
+    });
+  }
+
+  const { data: lead, error: leadError } = await supabase
+    .from("admission_leads")
+    .select("id, status, assigned_to_user_id")
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (leadError) throw new AppError("INTERNAL_ERROR");
+  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
+
+  const summary = data.note.startsWith("Note:") ? data.note : `Note: ${data.note}`;
+  const nowIso = new Date().toISOString();
+  let followup: AdmissionLeadFollowupRecord | null = null;
+  if (!["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
+    const { data: fuRow, error: fuError } = await supabase
+      .from("admission_lead_followups")
+      .insert({
+        institution_id: ctx.session.user.institution_id,
+        lead_id: data.leadId,
+        follow_up_type: "OTHER",
+        summary,
+        occurred_at: nowIso,
+        created_by: ctx.session.user.id,
+        status: "COMPLETED",
+        due_at: nowIso,
+        completed_at: nowIso,
+        completed_by: ctx.session.user.id,
+        updated_by: ctx.session.user.id,
+      })
+      .select("*")
+      .single();
+    if (fuError) mapWriteError(fuError, "Unable to save note.");
+    followup = fuRow as AdmissionLeadFollowupRecord;
+  }
+
+  const crmEvent = await recordRequiredCrmEvent(supabase, {
+    institutionId: ctx.session.user.institution_id,
+    leadId: data.leadId,
+    eventType: "NOTE_ADDED",
+    performedBy: ctx.session.user.id,
+    followupId: followup?.id ?? null,
+    remarks: summary,
+  });
+  await audit(ctx.session, "LEAD_NOTE_ADDED", data.leadId, null, {
+    crm_event_id: crmEvent.id,
+    followup_id: followup?.id ?? null,
+  });
+  return { crmEvent, followup, idempotentReplay: false };
 }
 
 /**
@@ -2526,13 +2685,39 @@ export async function addLeadFollowup(input: unknown, clientInstitutionId: strin
  * Does not change lead status and does not create a follow-up work item.
  */
 export async function logLeadChannelOpened(
-  input: { leadId: string; channel: LeadChannelOpenKind },
+  input: { leadId: string; channel: LeadChannelOpenKind; clientRequestId?: string | null },
   clientInstitutionId: string,
 ) {
   requireConfigured();
   const ctx = await requireAdmissionsLeadsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const supabase = await createAuthenticatedServerClient();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_record_channel_open",
+    {
+      p_lead_id: input.leadId,
+      p_channel: input.channel,
+      p_client_request_id: input.clientRequestId ?? null,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      leadId: input.leadId,
+      eventType: crmEvent?.event_type ?? `${input.channel}_OPENED`,
+      crmEvent,
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "Channel event conflict.",
+      logContext: "Admissions record channel open RPC failed",
+    });
+  }
 
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
@@ -2557,7 +2742,7 @@ export async function logLeadChannelOpened(
         ? "Email compose opened (not sent by CRM)."
         : "WhatsApp deep link opened (not sent by CRM).";
 
-  await recordCrmEvent(supabase, {
+  const crmEvent = await recordRequiredCrmEvent(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: input.leadId,
     eventType,
@@ -2566,7 +2751,7 @@ export async function logLeadChannelOpened(
     remarks,
   });
 
-  return { leadId: input.leadId, eventType };
+  return { leadId: input.leadId, eventType, crmEvent, idempotentReplay: false };
 }
 
 export async function convertLead(input: unknown, clientInstitutionId: string) {

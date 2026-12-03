@@ -21,11 +21,19 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
-import { recordCrmEvent } from "@/server/services/admissions/crm-events";
+import {
+  isMissingCrmRpcError,
+  recordCrmEvent,
+  recordRequiredCrmEvent,
+  throwMappedAdmissionsRpcError,
+  type AdmissionLeadCrmEvent,
+} from "@/server/services/admissions/crm-events";
 import { assertCanAccessAssignedLead } from "@/server/services/admissions/lead-access";
 import {
   type AdmissionCallsListResult,
   type AdmissionLeadCall,
+  type AdmissionLeadFollowupRecord,
+  type AdmissionLeadStatus,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -134,16 +142,75 @@ function mapCallRow(row: Record<string, unknown>): AdmissionLeadCall {
  * follow-up. Other outcomes create a follow-up only when createFollowupAfterCall
  * is explicitly set with a due time.
  */
-export async function logCall(input: unknown, clientInstitutionId: string) {
+export type LogCallResult = AdmissionLeadCall & {
+  createdFollowupId: string | null;
+  createdFollowup?: AdmissionLeadFollowupRecord | null;
+  crmEvents?: AdmissionLeadCrmEvent[];
+  leadStatus?: AdmissionLeadStatus;
+  nextFollowUpAt?: string | null;
+  idempotentReplay?: boolean;
+};
+
+export async function logCall(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<LogCallResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadCallLogSchema, input);
   const supabase = await createAuthenticatedServerClient();
 
+  const calledAt = data.calledAt ? new Date(data.calledAt).toISOString() : new Date().toISOString();
+  const shouldCreateFollowup =
+    Boolean(data.followupDueAt) &&
+    (data.createFollowupAfterCall || data.outcome === "CALLBACK_REQUESTED");
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc("admissions_crm_log_call", {
+    p_lead_id: data.leadId,
+    p_outcome: data.outcome,
+    p_called_at: calledAt,
+    p_duration_seconds: data.durationSeconds ?? null,
+    p_remarks: data.remarks ?? null,
+    p_create_followup: shouldCreateFollowup,
+    p_followup_due_at: data.followupDueAt ? new Date(data.followupDueAt).toISOString() : null,
+    p_followup_summary: data.followupSummary ?? null,
+    p_client_request_id: data.clientRequestId ?? null,
+  });
+
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const call = payload.call as AdmissionLeadCall;
+    const staffName = (payload.staff_name as string | null | undefined) ?? null;
+    const createdFollowup =
+      (payload.created_followup as AdmissionLeadFollowupRecord | null | undefined) ?? null;
+    const crmEvents = Array.isArray(payload.crm_events)
+      ? (payload.crm_events as AdmissionLeadCrmEvent[])
+      : [];
+    return {
+      ...call,
+      staff_name: staffName,
+      createdFollowupId: createdFollowup?.id ?? null,
+      createdFollowup: createdFollowup ? { ...createdFollowup, created_by_name: staffName } : null,
+      crmEvents,
+      leadStatus: (payload.lead_status as AdmissionLeadStatus | undefined) ?? undefined,
+      nextFollowUpAt: (payload.next_follow_up_at as string | null | undefined) ?? null,
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "This call activity has already been recorded.",
+      logContext: "Admissions call log RPC failed",
+    });
+  }
+
+  // Fallback path for pre-migration / mocked environments.
   const { data: lead, error: leadError } = await supabase
     .from("admission_leads")
-    .select("id, status, assigned_to_user_id")
+    .select("id, status, assigned_to_user_id, next_follow_up_at")
     .eq("id", data.leadId)
     .eq("institution_id", ctx.session.user.institution_id)
     .is("deleted_at", null)
@@ -152,8 +219,10 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
   assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
 
-  const calledAt = data.calledAt ? new Date(data.calledAt).toISOString() : new Date().toISOString();
   const successfulContact = data.outcome === "CONNECTED";
+  let leadStatus = lead.status as AdmissionLeadStatus;
+  let nextFollowUpAt = (lead.next_follow_up_at as string | null | undefined) ?? null;
+  const crmEvents: AdmissionLeadCrmEvent[] = [];
 
   const { data: row, error } = await supabase
     .from("admission_lead_calls")
@@ -171,7 +240,7 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
     .single();
   if (error) mapWriteError(error, "Unable to log call.");
 
-  // CONNECTED = successful contact → move NEW → CONTACTED.
+  // CONNECTED = successful contact -> move NEW -> CONTACTED.
   // NO_ANSWER / BUSY / ATTEMPTED must not auto-close or mark not-interested.
   if (successfulContact && lead.status === "NEW") {
     const { error: statusError } = await supabase
@@ -180,7 +249,8 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
       .eq("id", data.leadId)
       .eq("institution_id", ctx.session.user.institution_id);
     if (statusError) mapWriteError(statusError, "Unable to update lead after connected call.");
-    await recordCrmEvent(supabase, {
+    leadStatus = "CONTACTED";
+    const statusEv = await recordRequiredCrmEvent(supabase, {
       institutionId: ctx.session.user.institution_id,
       leadId: data.leadId,
       eventType: "STATUS_CHANGED",
@@ -189,13 +259,14 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
       toValue: "CONTACTED",
       remarks: "Auto-advanced after connected call.",
     });
+    crmEvents.push(statusEv);
   }
 
   await audit(ctx.session, "LEAD_CALL_LOGGED", row!.id, {
     lead_id: data.leadId,
     outcome: data.outcome,
   });
-  await recordCrmEvent(supabase, {
+  const callEv = await recordRequiredCrmEvent(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: data.leadId,
     eventType: "CALL_LOGGED",
@@ -204,11 +275,11 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
     toValue: data.outcome,
     remarks: data.remarks ?? null,
   });
+  crmEvents.push(callEv);
+  void recordCrmEvent;
 
   let createdFollowupId: string | null = null;
-  const shouldCreateFollowup =
-    Boolean(data.followupDueAt) &&
-    (data.createFollowupAfterCall || data.outcome === "CALLBACK_REQUESTED");
+  let createdFollowup: AdmissionLeadFollowupRecord | null = null;
   if (shouldCreateFollowup && data.followupDueAt) {
     const { createScheduledFollowup } = await import("@/server/services/admissions/lead-followups");
     const followup = await createScheduledFollowup(
@@ -221,9 +292,24 @@ export async function logCall(input: unknown, clientInstitutionId: string) {
       clientInstitutionId,
     );
     createdFollowupId = followup.id;
+    createdFollowup = followup;
+    if (followup.nextFollowUpAt !== undefined) {
+      nextFollowUpAt = followup.nextFollowUpAt ?? nextFollowUpAt;
+    }
+    if (Array.isArray(followup.crmEvents)) {
+      crmEvents.push(...followup.crmEvents);
+    }
   }
 
-  return { ...(row as AdmissionLeadCall), createdFollowupId };
+  return {
+    ...(row as AdmissionLeadCall),
+    createdFollowupId,
+    createdFollowup,
+    crmEvents,
+    leadStatus,
+    nextFollowUpAt,
+    idempotentReplay: false,
+  };
 }
 
 export async function listCallsForLead(input: unknown) {
@@ -237,7 +323,8 @@ export async function listCallsForLead(input: unknown) {
     .select("*, users!admission_lead_calls_staff_user_id_fkey ( full_name )")
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("lead_id", leadId)
-    .order("called_at", { ascending: false });
+    .order("called_at", { ascending: false })
+    .limit(200);
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []).map((row) => {
     const staff = one(row.users as { full_name: string } | { full_name: string }[] | null);

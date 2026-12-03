@@ -38,9 +38,11 @@ import {
 } from "@/components/admissions/ui";
 import {
   addLeadFollowupAction,
+  addLeadNoteAction,
   changeLeadStatusAction,
   convertLeadAction,
   logLeadChannelInitiationAction,
+  type AdmissionsLeadsCrmDelta,
 } from "@/server/actions/admissions-leads";
 import {
   cancelCrmTaskAction,
@@ -51,6 +53,7 @@ import {
   createScheduledFollowupAction,
   logCallAction,
   rescheduleFollowupAction,
+  type AdmissionsCrmDelta,
 } from "@/server/actions/admissions-crm";
 import { changeLeadPrimarySourceAction } from "@/server/actions/admissions-lead-sources";
 import { CommunicationsHistorySection } from "@/components/admissions/automation/communications-history";
@@ -187,11 +190,47 @@ type ModalState =
   | { kind: "followup-action"; intent: "complete" | "reschedule" | "cancel"; item: AdmissionLeadFollowupRecord }
   | null;
 
-type ActionOutcome = { ok: boolean; message: string; convertedApplicationId?: string };
+type CrmDeltaPayload = AdmissionsCrmDelta & AdmissionsLeadsCrmDelta;
+
+type ActionOutcome = {
+  ok: boolean;
+  message: string;
+  convertedApplicationId?: string;
+  delta?: CrmDeltaPayload;
+};
 
 type DatePreset = "all" | "today" | "7d" | "30d" | "custom";
 
 type ActivityEntry = TimelineItem & { time: string; kind: ActivityKind };
+
+function createClientRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function upsertById<T extends { id: string }>(current: T[], item: T | null | undefined): T[] {
+  if (!item) return current;
+  const idx = current.findIndex((row) => row.id === item.id);
+  if (idx === -1) return [item, ...current];
+  const next = [...current];
+  next[idx] = { ...current[idx], ...item };
+  return next;
+}
+
+function mergeCrmEvents(
+  current: AdmissionLeadCrmEvent[],
+  incoming: AdmissionLeadCrmEvent[] | undefined,
+): AdmissionLeadCrmEvent[] {
+  if (!incoming || incoming.length === 0) return current;
+  const byId = new Map<string, AdmissionLeadCrmEvent>();
+  for (const row of current) byId.set(row.id, row);
+  for (const row of incoming) byId.set(row.id, row);
+  return [...byId.values()].sort(
+    (a, b) => new Date(b.performed_at).getTime() - new Date(a.performed_at).getTime(),
+  );
+}
 
 const CRM_TABS: Array<{ id: CrmTab; label: string }> = [
   { id: "activity", label: "Activity" },
@@ -289,6 +328,7 @@ function buildActivityEntries({
   tasks,
   crmEvents,
   sourceAttributions,
+  communicationJobs = [],
   timeZone = null,
 }: {
   assignmentEvents: AdmissionLeadAssignmentEvent[];
@@ -297,8 +337,14 @@ function buildActivityEntries({
   tasks: AdmissionCrmTask[];
   crmEvents: AdmissionLeadCrmEvent[];
   sourceAttributions: AdmissionLeadSourceAttributionView[];
+  communicationJobs?: AdmissionCommunicationJob[];
   timeZone?: string | null;
 }): ActivityEntry[] {
+  const noteFollowupIds = new Set(
+    crmEvents
+      .filter((event) => event.event_type === "NOTE_ADDED" && event.followup_id)
+      .map((event) => event.followup_id as string),
+  );
   const timelineItems: ActivityEntry[] = [
     ...assignmentEvents.map((event) => ({
       id: `assign-${event.id}`,
@@ -321,31 +367,39 @@ function buildActivityEntries({
       tone: "neutral" as const,
       time: event.performed_at,
     })),
-    ...followups.map((item) => ({
-      id: `followup-${item.id}`,
-      kind: "followup" as const,
-      title:
-        item.status === "OPEN"
-          ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} scheduled · ${item.summary}`
-          : `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ${
-              item.status === "CANCELLED" ? "cancelled" : "completed"
-            } · ${item.summary}`,
-      detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
-      meta: `${formatDateTime(item.due_at ?? item.occurred_at, timeZone)}${
-        item.created_by_name ? ` · ${item.created_by_name}` : ""
-      }`,
-      tone:
-        item.status === "COMPLETED"
-          ? ("success" as const)
-          : item.status === "CANCELLED"
-            ? ("danger" as const)
-            : ("neutral" as const),
-      time: item.due_at ?? item.occurred_at,
-    })),
+    ...followups.map((item) =>
+      noteFollowupIds.has(item.id)
+        ? null
+        : {
+            id: `followup-${item.id}`,
+            kind: "followup" as const,
+            title:
+              item.status === "OPEN"
+                ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} scheduled · ${item.summary}`
+                : `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ${
+                    item.status === "CANCELLED" ? "cancelled" : "completed"
+                  } · ${item.summary}`,
+            detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
+            meta: `${formatDateTime(item.due_at ?? item.occurred_at, timeZone)}${
+              item.created_by_name ? ` · ${item.created_by_name}` : ""
+            }`,
+            tone:
+              item.status === "COMPLETED"
+                ? ("success" as const)
+                : item.status === "CANCELLED"
+                  ? ("danger" as const)
+                  : ("neutral" as const),
+            time: item.due_at ?? item.occurred_at,
+          },
+    ).filter((entry): entry is NonNullable<typeof entry> => entry !== null),
     ...calls.map((call) => ({
       id: `call-${call.id}`,
       kind: "call" as const,
-      title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}`,
+      title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}${
+        typeof call.duration_seconds === "number" && call.duration_seconds > 0
+          ? ` (${call.duration_seconds}s)`
+          : ""
+      }`,
       detail: call.remarks ?? undefined,
       meta: `${formatDateTime(call.called_at, timeZone)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
       tone:
@@ -395,11 +449,15 @@ function buildActivityEntries({
           event.event_type === "STATUS_CHANGED" && event.from_value && event.to_value
             ? `${event.from_value} → ${event.to_value}`
             : null;
+        const noteDetail =
+          event.event_type === "NOTE_ADDED" && event.remarks
+            ? event.remarks.replace(/^Note:\s*/, "")
+            : event.remarks;
         return {
           id: `crm-event-${event.id}`,
           kind: "crm" as const,
           title: CRM_TIMELINE_TITLES[event.event_type]!,
-          detail: statusDetail ?? event.remarks ?? undefined,
+          detail: statusDetail ?? noteDetail ?? undefined,
           meta: `${formatDateTime(event.performed_at, timeZone)}${
             event.performed_by_name ? ` · ${event.performed_by_name}` : ""
           }`,
@@ -413,6 +471,20 @@ function buildActivityEntries({
           time: event.performed_at,
         };
       }),
+    ...communicationJobs.map((job) => ({
+      id: `comm-job-${job.id}`,
+      kind: "crm" as const,
+      title: `${job.channel} ${job.status.toLowerCase()}`,
+      detail: job.custom_subject || job.last_error_message || undefined,
+      meta: formatDateTime(job.delivered_at ?? job.sent_at ?? job.created_at, timeZone),
+      tone:
+        job.status === "FAILED"
+          ? ("danger" as const)
+          : job.status === "SENT" || job.status === "DELIVERED"
+            ? ("success" as const)
+            : ("neutral" as const),
+      time: job.delivered_at ?? job.sent_at ?? job.created_at,
+    })),
     ...sourceAttributions.map((attr) => ({
       id: `source-attr-${attr.id}`,
       kind: "source" as const,
@@ -610,8 +682,11 @@ function ActionModal({
   pendingLabel,
   size = "md",
   submit,
+  onSuccess,
   onClose,
   submitDisabled = false,
+  clientManaged = true,
+  refreshOnSuccess = false,
   children,
 }: {
   title: string;
@@ -620,19 +695,39 @@ function ActionModal({
   pendingLabel: string;
   size?: "sm" | "md" | "lg";
   submit: (formData: FormData) => Promise<ActionOutcome>;
+  onSuccess?: (outcome: ActionOutcome) => void;
   onClose: () => void;
   submitDisabled?: boolean;
+  clientManaged?: boolean;
+  refreshOnSuccess?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
   const formId = useId();
+  const { report } = useGuardedMutation();
+  const [requestId, setRequestId] = useState(() => createClientRequestId());
   const [result, action, pending] = useActionState(
     async (_prev: ActionOutcome | null, formData: FormData): Promise<ActionOutcome> => {
-      const next = await submit(formData);
+      if (clientManaged) {
+        if (!formData.has("clientManaged")) formData.set("clientManaged", "true");
+        if (!formData.has("clientRequestId")) formData.set("clientRequestId", requestId);
+      }
+      let next: ActionOutcome;
+      try {
+        next = await submit(formData);
+      } catch {
+        return {
+          ok: false,
+          message: "Unable to reach the server. Your input is preserved — please retry.",
+        };
+      }
       if (next.ok) {
+        setRequestId(createClientRequestId());
+        onSuccess?.(next);
+        report({ ok: true, message: next.message });
         if (next.convertedApplicationId) {
           router.push(`/admissions/applications/${next.convertedApplicationId}`);
-        } else {
+        } else if (refreshOnSuccess) {
           router.refresh();
         }
         onClose();
@@ -686,13 +781,21 @@ function HiddenLead({ institutionId, leadId }: { institutionId: string; leadId: 
 function FollowupModal({
   institutionId,
   leadId,
+  onSuccess,
   onClose,
 }: {
   institutionId: string;
   leadId: string;
+  onSuccess: (outcome: ActionOutcome) => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<"schedule" | "log">("schedule");
+  const [followUpType, setFollowUpType] = useState<string>("CALL");
+  const [dueAt, setDueAt] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
+  const [summary, setSummary] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [nextFollowUpAt, setNextFollowUpAt] = useState("");
 
   return (
     <ActionModal
@@ -705,6 +808,7 @@ function FollowupModal({
           ? createScheduledFollowupAction(formData)
           : addLeadFollowupAction(formData)
       }
+      onSuccess={onSuccess}
       onClose={onClose}
     >
       <div className="inline-flex rounded-lg border border-[var(--issm-line)] p-0.5" role="group">
@@ -722,7 +826,8 @@ function FollowupModal({
             id="crm-fu-type"
             name="followUpType"
             required
-            defaultValue="CALL"
+            value={followUpType}
+            onChange={(event) => setFollowUpType(event.target.value)}
             className={admissionsControlClassName}
           >
             {ADMISSION_LEAD_FOLLOWUP_TYPES.map((type) => (
@@ -734,23 +839,53 @@ function FollowupModal({
         </AdmissionsField>
         {mode === "schedule" ? (
           <AdmissionsField id="crm-fu-due" label="Due" required>
-            <Input id="crm-fu-due" name="dueAt" type="datetime-local" required />
+            <Input
+              id="crm-fu-due"
+              name="dueAt"
+              type="datetime-local"
+              required
+              value={dueAt}
+              onChange={(event) => setDueAt(event.target.value)}
+            />
           </AdmissionsField>
         ) : (
           <AdmissionsField id="crm-fu-occurred" label="Occurred at">
-            <Input id="crm-fu-occurred" name="occurredAt" type="datetime-local" />
+            <Input
+              id="crm-fu-occurred"
+              name="occurredAt"
+              type="datetime-local"
+              value={occurredAt}
+              onChange={(event) => setOccurredAt(event.target.value)}
+            />
           </AdmissionsField>
         )}
         <AdmissionsField id="crm-fu-summary" label="Summary" required className="sm:col-span-2">
-          <Input id="crm-fu-summary" name="summary" required />
+          <Input
+            id="crm-fu-summary"
+            name="summary"
+            required
+            value={summary}
+            onChange={(event) => setSummary(event.target.value)}
+          />
         </AdmissionsField>
         {mode === "log" ? (
           <>
             <AdmissionsField id="crm-fu-outcome" label="Outcome">
-              <Input id="crm-fu-outcome" name="outcome" />
+              <Input
+                id="crm-fu-outcome"
+                name="outcome"
+                value={outcome}
+                onChange={(event) => setOutcome(event.target.value)}
+              />
             </AdmissionsField>
             <AdmissionsField id="crm-fu-next" label="Next follow-up">
-              <Input id="crm-fu-next" name="nextFollowUpAt" type="datetime-local" />
+              <Input
+                id="crm-fu-next"
+                name="nextFollowUpAt"
+                type="datetime-local"
+                value={nextFollowUpAt}
+                onChange={(event) => setNextFollowUpAt(event.target.value)}
+              />
             </AdmissionsField>
           </>
         ) : null}
@@ -760,18 +895,21 @@ function FollowupModal({
 }
 
 /**
- * Notes reuse addLeadFollowupAction. The follow-up type enum has no NOTE value,
- * so notes are recorded as type OTHER with a "Note:" summary prefix.
+ * Notes save atomically via addLeadNoteAction so notes work on active and terminal
+ * leads without duplicating timeline events or dropping activity entries.
  */
 function NoteModal({
   institutionId,
   leadId,
+  onSuccess,
   onClose,
 }: {
   institutionId: string;
   leadId: string;
+  onSuccess: (outcome: ActionOutcome) => void;
   onClose: () => void;
 }) {
+  const [noteText, setNoteText] = useState("");
   return (
     <ActionModal
       title="Add Note"
@@ -784,10 +922,13 @@ function NoteModal({
         const payload = new FormData();
         payload.set("institutionId", institutionId);
         payload.set("leadId", leadId);
-        payload.set("followUpType", "OTHER");
-        payload.set("summary", `Note: ${text}`);
-        return addLeadFollowupAction(payload);
+        payload.set("note", text);
+        payload.set("clientManaged", "true");
+        const reqId = String(formData.get("clientRequestId") ?? "").trim();
+        if (reqId) payload.set("clientRequestId", reqId);
+        return addLeadNoteAction(payload);
       }}
+      onSuccess={onSuccess}
       onClose={onClose}
     >
       <AdmissionsField id="crm-note" label="Note" required>
@@ -796,7 +937,9 @@ function NoteModal({
           name="note"
           rows={4}
           required
-          maxLength={980}
+          maxLength={2000}
+          value={noteText}
+          onChange={(event) => setNoteText(event.target.value)}
           className={admissionsTextareaClassName}
           placeholder="What should the team know?"
         />
@@ -835,6 +978,7 @@ function CallModal({
   mobile,
   leadLabel,
   counselorName,
+  onSuccess,
   onClose,
   onDialOpened,
 }: {
@@ -843,11 +987,15 @@ function CallModal({
   mobile: string;
   leadLabel: string;
   counselorName: string;
+  onSuccess: (outcome: ActionOutcome) => void;
   onClose: () => void;
   onDialOpened?: () => void;
 }) {
   const dialHref = admissionsTelHref(mobile);
   const [outcomeUi, setOutcomeUi] = useState<string>("CONNECTED");
+  const [durationSeconds, setDurationSeconds] = useState("");
+  const [remarksText, setRemarksText] = useState("");
+  const [followupDueAt, setFollowupDueAt] = useState("");
   const [promptReturn, setPromptReturn] = useState(false);
 
   useEffect(() => {
@@ -867,11 +1015,16 @@ function CallModal({
       submit={(formData) => {
         const mapped = mapCallOutcomeFormValue(String(formData.get("outcomeUi") ?? "OTHER"));
         const remarks = String(formData.get("remarks") ?? "").trim();
-        const followupDueAt = String(formData.get("followupDueAt") ?? "").trim();
+        const dueAt = String(formData.get("followupDueAt") ?? "").trim();
+        const duration = String(formData.get("durationSeconds") ?? "").trim();
+        const reqId = String(formData.get("clientRequestId") ?? "").trim();
         const payload = new FormData();
         payload.set("institutionId", institutionId);
         payload.set("leadId", leadId);
         payload.set("outcome", mapped.outcome);
+        payload.set("clientManaged", "true");
+        if (reqId) payload.set("clientRequestId", reqId);
+        if (duration) payload.set("durationSeconds", duration);
         if (mapped.remarksPrefix) {
           payload.set(
             "remarks",
@@ -880,8 +1033,8 @@ function CallModal({
         } else if (remarks) {
           payload.set("remarks", remarks);
         }
-        if (followupDueAt) {
-          payload.set("followupDueAt", followupDueAt);
+        if (dueAt) {
+          payload.set("followupDueAt", dueAt);
           payload.set("createFollowupAfterCall", "true");
           payload.set(
             "followupSummary",
@@ -891,6 +1044,7 @@ function CallModal({
         }
         return logCallAction(payload);
       }}
+      onSuccess={onSuccess}
       onClose={onClose}
     >
       <div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -925,7 +1079,7 @@ function CallModal({
       ) : null}
       <input type="hidden" name="outcomeUi" value={outcomeUi} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <AdmissionsField id="crm-call-outcome" label="Outcome" required className="sm:col-span-2">
+        <AdmissionsField id="crm-call-outcome" label="Outcome" required>
           <select
             id="crm-call-outcome"
             required
@@ -940,12 +1094,26 @@ function CallModal({
             ))}
           </select>
         </AdmissionsField>
+        <AdmissionsField id="crm-call-duration" label="Duration (seconds)">
+          <Input
+            id="crm-call-duration"
+            name="durationSeconds"
+            type="number"
+            min={0}
+            max={86400}
+            value={durationSeconds}
+            onChange={(event) => setDurationSeconds(event.target.value)}
+            placeholder="Optional"
+          />
+        </AdmissionsField>
         <AdmissionsField id="crm-call-remarks" label="Remarks" className="sm:col-span-2">
           <textarea
             id="crm-call-remarks"
             name="remarks"
             rows={3}
             maxLength={1000}
+            value={remarksText}
+            onChange={(event) => setRemarksText(event.target.value)}
             className={admissionsTextareaClassName}
             placeholder="Counselor notes from this call"
           />
@@ -965,6 +1133,8 @@ function CallModal({
             name="followupDueAt"
             type="datetime-local"
             required={outcomeUi === "CALLBACK_REQUESTED"}
+            value={followupDueAt}
+            onChange={(event) => setFollowupDueAt(event.target.value)}
           />
         </AdmissionsField>
         <input type="hidden" name="followupSummary" value={`Follow-up after call · ${leadLabel}`} />
@@ -978,14 +1148,21 @@ function TaskModal({
   leadId,
   staffOptions,
   canManageLeadOps,
+  onSuccess,
   onClose,
 }: {
   institutionId: string;
   leadId: string;
   staffOptions: StaffOption[];
   canManageLeadOps: boolean;
+  onSuccess: (outcome: ActionOutcome) => void;
   onClose: () => void;
 }) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [assignedToUserId, setAssignedToUserId] = useState("");
+  const [dueAt, setDueAt] = useState("");
+
   return (
     <ActionModal
       title="Create Task"
@@ -993,21 +1170,34 @@ function TaskModal({
       submitLabel="Create task"
       pendingLabel="Creating…"
       submit={createCrmTaskAction}
+      onSuccess={onSuccess}
       onClose={onClose}
     >
       <HiddenLead institutionId={institutionId} leadId={leadId} />
       <div className="grid gap-3 sm:grid-cols-2">
         <AdmissionsField id="crm-task-title" label="Title" required className="sm:col-span-2">
-          <Input id="crm-task-title" name="title" required />
+          <Input
+            id="crm-task-title"
+            name="title"
+            required
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
         </AdmissionsField>
         <AdmissionsField id="crm-task-desc" label="Description" className="sm:col-span-2">
-          <Input id="crm-task-desc" name="description" />
+          <Input
+            id="crm-task-desc"
+            name="description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
         </AdmissionsField>
         <AdmissionsField id="crm-task-assignee" label="Assign to">
           <select
             id="crm-task-assignee"
             name="assignedToUserId"
-            defaultValue=""
+            value={assignedToUserId}
+            onChange={(event) => setAssignedToUserId(event.target.value)}
             className={admissionsControlClassName}
           >
             <option value="">Myself</option>
@@ -1021,7 +1211,13 @@ function TaskModal({
           </select>
         </AdmissionsField>
         <AdmissionsField id="crm-task-due" label="Due">
-          <Input id="crm-task-due" name="dueAt" type="datetime-local" />
+          <Input
+            id="crm-task-due"
+            name="dueAt"
+            type="datetime-local"
+            value={dueAt}
+            onChange={(event) => setDueAt(event.target.value)}
+          />
         </AdmissionsField>
       </div>
     </ActionModal>
@@ -1033,14 +1229,18 @@ function StatusModal({
   leadId,
   current,
   allowed,
+  onSuccess,
   onClose,
 }: {
   institutionId: string;
   leadId: string;
   current: AdmissionLeadStatus;
   allowed: readonly AdmissionLeadStatus[];
+  onSuccess: (outcome: ActionOutcome) => void;
   onClose: () => void;
 }) {
+  const [status, setStatus] = useState("");
+
   return (
     <ActionModal
       title="Change Status"
@@ -1049,6 +1249,7 @@ function StatusModal({
       pendingLabel="Updating…"
       size="sm"
       submit={changeLeadStatusAction}
+      onSuccess={onSuccess}
       onClose={onClose}
     >
       <input type="hidden" name="institutionId" value={institutionId} />
@@ -1058,15 +1259,16 @@ function StatusModal({
           id="crm-status"
           name="status"
           required
-          defaultValue=""
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
           className={admissionsControlClassName}
         >
           <option value="" disabled>
             Select status
           </option>
-          {allowed.map((status) => (
-            <option key={status} value={status}>
-              {ADMISSION_LEAD_STATUS_LABELS[status]}
+          {allowed.map((option) => (
+            <option key={option} value={option}>
+              {ADMISSION_LEAD_STATUS_LABELS[option]}
             </option>
           ))}
         </select>
@@ -1147,6 +1349,7 @@ function ConvertModal({
       submitLabel="Convert lead"
       pendingLabel="Converting…"
       size="lg"
+      clientManaged={false}
       submit={convertLeadAction}
       onClose={onClose}
       submitDisabled={convertBlocked}
@@ -1356,14 +1559,19 @@ function FollowupActionModal({
   item,
   institutionId,
   leadId,
+  onSuccess,
   onClose,
 }: {
   intent: "complete" | "reschedule" | "cancel";
   item: AdmissionLeadFollowupRecord;
   institutionId: string;
   leadId: string;
+  onSuccess: (outcome: ActionOutcome) => void;
   onClose: () => void;
 }) {
+  const [outcome, setOutcome] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [reason, setReason] = useState("");
   const title =
     intent === "complete"
       ? "Complete follow-up"
@@ -1384,6 +1592,7 @@ function FollowupActionModal({
             ? rescheduleFollowupAction(formData)
             : cancelFollowupAction(formData)
       }
+      onSuccess={onSuccess}
       onClose={onClose}
     >
       <input type="hidden" name="id" value={item.id} />
@@ -1394,17 +1603,37 @@ function FollowupActionModal({
       ) : null}
       {intent === "complete" ? (
         <AdmissionsField id="crm-fua-outcome" label="Outcome">
-          <Input id="crm-fua-outcome" name="outcome" placeholder="Outcome" />
+          <Input
+            id="crm-fua-outcome"
+            name="outcome"
+            placeholder="Outcome"
+            value={outcome}
+            onChange={(event) => setOutcome(event.target.value)}
+          />
         </AdmissionsField>
       ) : null}
       {intent === "reschedule" ? (
         <AdmissionsField id="crm-fua-due" label="New due date" required>
-          <Input id="crm-fua-due" name="dueAt" type="datetime-local" required />
+          <Input
+            id="crm-fua-due"
+            name="dueAt"
+            type="datetime-local"
+            required
+            value={dueAt}
+            onChange={(event) => setDueAt(event.target.value)}
+          />
         </AdmissionsField>
       ) : null}
       {intent === "cancel" ? (
         <AdmissionsField id="crm-fua-reason" label="Cancel reason" required>
-          <Input id="crm-fua-reason" name="reason" required placeholder="Cancel reason" />
+          <Input
+            id="crm-fua-reason"
+            name="reason"
+            required
+            placeholder="Cancel reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
         </AdmissionsField>
       ) : null}
     </ActionModal>
@@ -1415,12 +1644,13 @@ function TaskRowActions({
   taskId,
   leadId,
   institutionId,
+  onSuccess,
 }: {
   taskId: string;
   leadId: string;
   institutionId: string;
+  onSuccess: (delta?: CrmDeltaPayload) => void;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const { ask, report } = useGuardedMutation();
@@ -1436,19 +1666,26 @@ function TaskRowActions({
     formData.set("id", taskId);
     formData.set("leadId", leadId);
     formData.set("intent", intent);
+    formData.set("clientManaged", "true");
     if (intent === "cancel") formData.set("institutionId", institutionId);
     startTransition(async () => {
-      const result =
-        intent === "complete"
-          ? await completeCrmTaskAction(formData)
-          : await cancelCrmTaskAction(formData);
-      if (result.ok) {
-        setError(null);
-        report({ ok: true, message: intent === "complete" ? "Task completed." : "Task cancelled." });
-        router.refresh();
-      } else {
-        setError(result.message);
-        report({ ok: false, message: result.message });
+      try {
+        const result =
+          intent === "complete"
+            ? await completeCrmTaskAction(formData)
+            : await cancelCrmTaskAction(formData);
+        if (result.ok) {
+          setError(null);
+          onSuccess(result.delta);
+          report({ ok: true, message: intent === "complete" ? "Task completed." : "Task cancelled." });
+        } else {
+          setError(result.message);
+          report({ ok: false, message: result.message });
+        }
+      } catch {
+        const msg = "Unable to update task. Please retry.";
+        setError(msg);
+        report({ ok: false, message: msg });
       }
     });
   }
@@ -1490,6 +1727,8 @@ function PrimarySourceModal({
       submitLabel="Update primary source"
       pendingLabel="Saving…"
       size="sm"
+      clientManaged={false}
+      refreshOnSuccess
       submit={changeLeadPrimarySourceAction}
       onClose={onClose}
     >
@@ -1530,10 +1769,10 @@ function PrimarySourceModal({
 /* -------------------------------------------------------------------------- */
 
 export function LeadCrmWorkspace({
-  lead,
-  followups,
-  calls,
-  tasks,
+  lead: initialLead,
+  followups: initialFollowups,
+  calls: initialCalls,
+  tasks: initialTasks,
   matchingApplicants,
   staffOptions,
   openOfferings,
@@ -1549,7 +1788,7 @@ export function LeadCrmWorkspace({
   institutionSenderLabel = "Institution admissions sender",
   canManageLeadSources = false,
   assignmentEvents = [],
-  crmEvents = [],
+  crmEvents: initialCrmEvents = [],
   intakeReceipts = [],
   sourceAttributions = [],
   activeSources = [],
@@ -1563,6 +1802,11 @@ export function LeadCrmWorkspace({
   whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
 }: LeadCrmWorkspaceProps) {
   const router = useRouter();
+  const [lead, setLead] = useState(initialLead);
+  const [followups, setFollowups] = useState(initialFollowups);
+  const [calls, setCalls] = useState(initialCalls);
+  const [tasks, setTasks] = useState(initialTasks);
+  const [crmEvents, setCrmEvents] = useState(initialCrmEvents);
   const [tab, setTab] = useState<CrmTab>("activity");
   const [modal, setModal] = useState<ModalState>(null);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
@@ -1580,6 +1824,44 @@ export function LeadCrmWorkspace({
   const [customTo, setCustomTo] = useState("");
   const [kindFilter, setKindFilter] = useState<ActivityKind[]>([]);
   const [visibleCount, setVisibleCount] = useState(ACTIVITY_PAGE_SIZE);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync client workspace state when navigation/props change
+    setLead(initialLead);
+    setFollowups(initialFollowups);
+    setCalls(initialCalls);
+    setTasks(initialTasks);
+    setCrmEvents(initialCrmEvents);
+  }, [initialLead, initialFollowups, initialCalls, initialTasks, initialCrmEvents]);
+
+  function applyCrmDelta(delta?: CrmDeltaPayload) {
+    if (!delta) return;
+    if (delta.call) {
+      setCalls((prev) => upsertById(prev, delta.call));
+    }
+    if (delta.followup) {
+      setFollowups((prev) => upsertById(prev, delta.followup));
+    }
+    if (delta.createdFollowup) {
+      setFollowups((prev) => upsertById(prev, delta.createdFollowup));
+    }
+    if (delta.createdOpenFollowup) {
+      setFollowups((prev) => upsertById(prev, delta.createdOpenFollowup));
+    }
+    if (delta.task) {
+      setTasks((prev) => upsertById(prev, delta.task));
+    }
+    if (delta.crmEvents && delta.crmEvents.length > 0) {
+      setCrmEvents((prev) => mergeCrmEvents(prev, delta.crmEvents));
+    }
+    if (delta.leadStatus !== undefined || delta.nextFollowUpAt !== undefined) {
+      setLead((prev) => ({
+        ...prev,
+        ...(delta.leadStatus !== undefined ? { status: delta.leadStatus } : {}),
+        ...(delta.nextFollowUpAt !== undefined ? { next_follow_up_at: delta.nextFollowUpAt } : {}),
+      }));
+    }
+  }
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot client clock; SSR/hydration must stay 0
@@ -1641,9 +1923,10 @@ export function LeadCrmWorkspace({
         tasks,
         crmEvents,
         sourceAttributions,
+        communicationJobs,
         timeZone,
       }),
-    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions, timeZone],
+    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions, communicationJobs, timeZone],
   );
 
   const filteredActivity = useMemo(() => {
@@ -1695,16 +1978,24 @@ export function LeadCrmWorkspace({
   }, [canConvertLead]);
 
   function logChannel(channel: "WHATSAPP" | "EMAIL" | "PHONE") {
-    if (!canManageLeads || leadIsTerminal) return;
+    if (!canManageLeads) return;
     const formData = new FormData();
     formData.set("institutionId", institutionId);
     formData.set("leadId", lead.id);
     formData.set("channel", channel);
+    formData.set("clientManaged", "true");
+    formData.set("clientRequestId", createClientRequestId());
     void logLeadChannelInitiationAction(formData)
       .then((result) => {
-        if (result.ok) router.refresh();
+        if (result.ok) {
+          applyCrmDelta(result.delta);
+        } else {
+          report({ ok: false, message: result.message || "Could not record channel activity." });
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        report({ ok: false, message: "Could not record channel activity." });
+      });
   }
 
   const nextFollowup = openFollowups[0] ?? null;
@@ -1938,7 +2229,7 @@ export function LeadCrmWorkspace({
                 </button>
               ) : null}
             </div>
-            {canAddFollowup ? (
+            {canManageLeads ? (
               <Button
                 type="button"
                 variant="outline"
@@ -2317,6 +2608,7 @@ export function LeadCrmWorkspace({
                               taskId={task.id}
                               leadId={lead.id}
                               institutionId={institutionId}
+                              onSuccess={applyCrmDelta}
                             />
                           ) : null}
                         </RowCard>
@@ -2868,10 +3160,20 @@ export function LeadCrmWorkspace({
       {/* Modals                                                             */}
       {/* ------------------------------------------------------------------ */}
       {modal?.kind === "followup" ? (
-        <FollowupModal institutionId={institutionId} leadId={lead.id} onClose={closeModal} />
+        <FollowupModal
+          institutionId={institutionId}
+          leadId={lead.id}
+          onSuccess={(outcome) => applyCrmDelta(outcome.delta)}
+          onClose={closeModal}
+        />
       ) : null}
       {modal?.kind === "note" ? (
-        <NoteModal institutionId={institutionId} leadId={lead.id} onClose={closeModal} />
+        <NoteModal
+          institutionId={institutionId}
+          leadId={lead.id}
+          onSuccess={(outcome) => applyCrmDelta(outcome.delta)}
+          onClose={closeModal}
+        />
       ) : null}
       {modal?.kind === "call" ? (
         <CallModal
@@ -2880,6 +3182,7 @@ export function LeadCrmWorkspace({
           mobile={lead.mobile}
           leadLabel={admissionLeadDisplayName(lead) || lead.lead_number}
           counselorName={roleLabel}
+          onSuccess={(outcome) => applyCrmDelta(outcome.delta)}
           onClose={closeModal}
           onDialOpened={() => logChannel("PHONE")}
         />
@@ -2890,6 +3193,7 @@ export function LeadCrmWorkspace({
           leadId={lead.id}
           staffOptions={staffOptions}
           canManageLeadOps={canManageLeadOps}
+          onSuccess={(outcome) => applyCrmDelta(outcome.delta)}
           onClose={closeModal}
         />
       ) : null}
@@ -2899,6 +3203,7 @@ export function LeadCrmWorkspace({
           leadId={lead.id}
           current={lead.status}
           allowed={allowedStatuses}
+          onSuccess={(outcome) => applyCrmDelta(outcome.delta)}
           onClose={closeModal}
         />
       ) : null}
@@ -2918,6 +3223,7 @@ export function LeadCrmWorkspace({
           item={modal.item}
           institutionId={institutionId}
           leadId={lead.id}
+          onSuccess={(outcome) => applyCrmDelta(outcome.delta)}
           onClose={closeModal}
         />
       ) : null}
