@@ -69,17 +69,43 @@ export function TextField({
   label,
   error,
   defaultValue,
+  value,
+  onChange,
   type = "text",
+  required,
+  maxLength,
+  readOnly,
+  autoComplete,
 }: {
   name: string;
   label: string;
   error?: string;
   defaultValue?: string;
+  value?: string;
+  onChange?: (value: string) => void;
   type?: string;
+  required?: boolean;
+  maxLength?: number;
+  readOnly?: boolean;
+  autoComplete?: string;
 }) {
   return (
     <Field label={label} name={name} error={error}>
-      <Input id={name} name={name} type={type} defaultValue={defaultValue} />
+      <Input
+        id={name}
+        name={name}
+        type={type}
+        required={required}
+        maxLength={maxLength}
+        readOnly={readOnly}
+        autoComplete={autoComplete}
+        {...(value !== undefined
+          ? {
+              value,
+              onChange: onChange ? (event) => onChange(event.target.value) : undefined,
+            }
+          : { defaultValue })}
+      />
     </Field>
   );
 }

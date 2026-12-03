@@ -1,6 +1,8 @@
+"use client";
+
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { TextField } from "@/components/academic/fields";
-import { Field } from "@/components/academic/fields";
+import { Field, TextField } from "@/components/academic/fields";
 import { FACULTY_STATUSES, STUDENT_STATUS_LABELS, STUDENT_STATUSES } from "@/types/people";
 import type { PeopleActionResult } from "@/server/actions/students";
 
@@ -15,6 +17,13 @@ export function StudentForm({
   pending: boolean;
   hideSubmit?: boolean;
 }) {
+  // Controlled state preserves entered values across failed React 19 form submissions.
+  const [registerNumber, setRegisterNumber] = useState(defaults?.registerNumber ?? "");
+  const [fullName, setFullName] = useState(defaults?.fullName ?? "");
+  const [officialEmail, setOfficialEmail] = useState(defaults?.officialEmail ?? "");
+  const [mobile, setMobile] = useState(defaults?.mobile ?? "");
+  const [statusValue, setStatusValue] = useState(defaults?.status ?? "ACTIVE");
+
   return (
     <div className="space-y-4">
       <div>
@@ -25,26 +34,41 @@ export function StudentForm({
         <TextField
           name="registerNumber"
           label="Register / roll number"
-          defaultValue={defaults?.registerNumber}
+          value={registerNumber}
+          onChange={setRegisterNumber}
+          required
+          maxLength={40}
+          readOnly={pending}
           error={result && !result.ok ? result.fieldErrors?.registerNumber : undefined}
         />
         <TextField
           name="fullName"
           label="Student name"
-          defaultValue={defaults?.fullName}
+          value={fullName}
+          onChange={setFullName}
+          required
+          maxLength={160}
+          readOnly={pending}
           error={result && !result.ok ? result.fieldErrors?.fullName : undefined}
         />
         <TextField
           name="officialEmail"
           label="Official email"
           type="email"
-          defaultValue={defaults?.officialEmail}
+          value={officialEmail}
+          onChange={setOfficialEmail}
+          required
+          readOnly={pending}
+          autoComplete="email"
           error={result && !result.ok ? result.fieldErrors?.officialEmail : undefined}
         />
         <TextField
           name="mobile"
           label="Mobile (optional)"
-          defaultValue={defaults?.mobile}
+          value={mobile}
+          onChange={setMobile}
+          maxLength={20}
+          readOnly={pending}
           error={result && !result.ok ? result.fieldErrors?.mobile : undefined}
         />
         <Field
@@ -55,8 +79,10 @@ export function StudentForm({
           <select
             id="status"
             name="status"
-            defaultValue={defaults?.status ?? "ACTIVE"}
-            className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
+            value={statusValue}
+            onChange={(event) => setStatusValue(event.target.value)}
+            disabled={pending}
+            className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px] disabled:opacity-60"
           >
             {STUDENT_STATUSES.map((status) => (
               <option key={status} value={status}>
@@ -73,7 +99,10 @@ export function StudentForm({
         </p>
       </div>
       {result ? (
-        <p className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
+        <p
+          role={result.ok ? "status" : "alert"}
+          className={`text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}
+        >
           {result.message}
         </p>
       ) : null}
