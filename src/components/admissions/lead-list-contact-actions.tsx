@@ -9,16 +9,30 @@ import { cn } from "@/lib/utils";
 
 export { telHref, whatsappHref } from "@/lib/admissions/lead-contact-hrefs";
 
-function logChannelInitiation(
+function createChannelRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `ch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function logChannelInitiation(
   institutionId: string,
   leadId: string,
   channel: "PHONE" | "WHATSAPP" | "EMAIL",
-) {
+): Promise<{ ok: true } | { ok: false; message: string }> {
   const formData = new FormData();
   formData.set("institutionId", institutionId);
   formData.set("leadId", leadId);
   formData.set("channel", channel);
-  void logLeadChannelInitiationAction(formData);
+  formData.set("clientManaged", "true");
+  formData.set("clientRequestId", createChannelRequestId());
+  try {
+    const res = await logLeadChannelInitiationAction(formData);
+    return res.ok ? { ok: true } : { ok: false, message: res.message };
+  } catch {
+    return { ok: false, message: "Could not record channel initiation activity." };
+  }
 }
 
 /** Brand WhatsApp glyph (green fill — not Lucide MessageCircle). */
@@ -61,9 +75,18 @@ export function LeadListContactActions({
   onEmailCompose?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [channelError, setChannelError] = useState<string | null>(null);
   const tel = telHref(mobile);
   const wa = whatsappHref(mobile);
   const hasEmail = Boolean(email?.trim());
+
+  async function recordChannel(channel: "PHONE" | "WHATSAPP" | "EMAIL") {
+    setChannelError(null);
+    const res = await logChannelInitiation(institutionId, leadId, channel);
+    if (!res.ok) {
+      setChannelError(res.message);
+    }
+  }
 
   async function copyNumber() {
     try {
@@ -81,12 +104,12 @@ export function LeadListContactActions({
       onWhatsAppCompose();
       return;
     }
-    logChannelInitiation(institutionId, leadId, "WHATSAPP");
+    void recordChannel("WHATSAPP");
     if (wa) window.open(wa, "_blank", "noopener,noreferrer");
   }
 
   function handleEmail() {
-    logChannelInitiation(institutionId, leadId, "EMAIL");
+    void recordChannel("EMAIL");
     if (onEmailCompose) {
       onEmailCompose();
       return;
@@ -97,12 +120,13 @@ export function LeadListContactActions({
 
   if (layout === "mobile-priority") {
     return (
-      <div className={cn("flex flex-wrap items-center gap-2", className)}>
+      <div className={cn("flex flex-col gap-1", className)}>
+        <div className="flex flex-wrap items-center gap-2">
         {tel ? (
           <Button asChild size="sm" className="min-h-11">
             <a
               href={tel}
-              onClick={() => logChannelInitiation(institutionId, leadId, "PHONE")}
+              onClick={() => void recordChannel("PHONE")}
             >
               <Smartphone className="mr-1.5 h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
               Call
@@ -150,12 +174,19 @@ export function LeadListContactActions({
             Email
           </Button>
         ) : null}
+        </div>
+        {channelError ? (
+          <p className="m-0 text-xs text-red-700" role="alert">
+            {channelError}
+          </p>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <div className={cn("flex flex-nowrap items-center gap-0.5", className)}>
+    <div className={cn("flex flex-col gap-0.5", className)}>
+      <div className="flex flex-nowrap items-center gap-0.5">
       <Button
         type="button"
         size="sm"
@@ -178,7 +209,7 @@ export function LeadListContactActions({
         >
           <a
             href={tel}
-            onClick={() => logChannelInitiation(institutionId, leadId, "PHONE")}
+            onClick={() => void recordChannel("PHONE")}
           >
             <Smartphone className="h-4 w-4" aria-hidden />
             <span className="sr-only">Call</span>
@@ -221,6 +252,12 @@ export function LeadListContactActions({
         <Mail className="h-3.5 w-3.5" aria-hidden />
         <span className="sr-only">Email</span>
       </Button>
+      </div>
+      {channelError ? (
+        <span className="text-[11px] text-red-700" role="alert">
+          {channelError}
+        </span>
+      ) : null}
     </div>
   );
 }

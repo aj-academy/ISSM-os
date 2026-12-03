@@ -23,6 +23,7 @@ import {
 import { listCallsForLead } from "@/server/services/admissions/lead-calls";
 import { listTasksForLead } from "@/server/services/admissions/crm-tasks";
 import {
+  getLeadCrmSnapshot,
   listCrmEvents,
   listIntakeReceiptsForLead,
 } from "@/server/services/admissions/crm-events";
@@ -73,13 +74,22 @@ export default async function AdmissionsLeadDetailPage({
   let whatsAppProviderConfigured = false;
 
   try {
+    const canAssign = ctx.canAssignLeads || ctx.canManageLeadOps;
+    const canConvert = ctx.canManageApplications;
+
     const leadPromise = getLead(leadId);
-    const duplicatesPromise = leadPromise.then((resolvedLead) =>
-      searchLeadDuplicates({
-        mobile: resolvedLead.mobile,
-        email: resolvedLead.email,
-      }),
-    );
+    const duplicatesPromise = canConvert
+      ? leadPromise.then((resolvedLead) =>
+          ["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(resolvedLead.status)
+            ? { applicants: [] as Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] }
+            : searchLeadDuplicates({
+                mobile: resolvedLead.mobile,
+                email: resolvedLead.email,
+              }),
+        )
+      : Promise.resolve({
+          applicants: [] as Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"],
+        });
     const commHistoryPromise = ctx.studentCommunication.canViewStudentCommunicationHistory
       ? import("@/server/services/admissions/communications/student-record-email")
           .then(({ listStudentRecordCommunicationHistory }) =>
@@ -109,15 +119,11 @@ export default async function AdmissionsLeadDetailPage({
 
     const [
       resolvedLead,
-      followupRows,
+      snapshot,
       staff,
       offerings,
       offeringUnivRows,
       duplicates,
-      events,
-      callRows,
-      taskRows,
-      crmEventRows,
       receiptRows,
       attributionRows,
       catalogueSources,
@@ -129,18 +135,22 @@ export default async function AdmissionsLeadDetailPage({
       waInbox,
     ] = await Promise.all([
       leadPromise,
-      listLeadFollowups(leadId),
-      listAssignableLeadStaff(),
-      listOpenOfferingsForApplications(),
-      listActiveOfferingUniversityOptions(),
+      getLeadCrmSnapshot(leadId, { eventLimit: 100 }),
+      canAssign
+        ? listAssignableLeadStaff({ includeWorkloadCounts: false })
+        : Promise.resolve([] as Awaited<ReturnType<typeof listAssignableLeadStaff>>),
+      canConvert
+        ? listOpenOfferingsForApplications()
+        : Promise.resolve([] as Awaited<ReturnType<typeof listOpenOfferingsForApplications>>),
+      canConvert
+        ? listActiveOfferingUniversityOptions()
+        : Promise.resolve([] as Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>>),
       duplicatesPromise,
-      listAssignmentEvents(leadId),
-      listCallsForLead({ leadId }),
-      listTasksForLead(leadId),
-      listCrmEvents(leadId),
-      listIntakeReceiptsForLead(leadId),
+      ctx.canManageLeadOps ? listIntakeReceiptsForLead(leadId) : Promise.resolve([]),
       listLeadSourceAttributions(leadId).catch(() => []),
-      listLeadSources({ activeOnly: false }).catch(() => []),
+      ctx.canManageLeadSources
+        ? listLeadSources({ activeOnly: false }).catch(() => [])
+        : Promise.resolve([]),
       getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
       getWhatsAppComposerCapability().catch(() => ({
         channelEnabled: false,
@@ -152,16 +162,39 @@ export default async function AdmissionsLeadDetailPage({
       whatsappConsentPromise,
       whatsappInboxPromise,
     ]);
+
     lead = resolvedLead;
-    followups = followupRows;
+    if (snapshot) {
+      followups = snapshot.followups.map((row) => ({
+        ...row,
+        created_by_name: row.created_by_name ?? null,
+      }));
+      calls = snapshot.calls.map((row) => ({
+        ...row,
+        staff_name: row.staff_name ?? null,
+      }));
+      tasks = snapshot.tasks;
+      crmEvents = snapshot.crmEvents;
+      assignmentEvents = snapshot.assignmentEvents;
+    } else {
+      const [followupRows, events, callRows, taskRows, crmEventRows] = await Promise.all([
+        listLeadFollowups(leadId),
+        listAssignmentEvents(leadId),
+        listCallsForLead({ leadId }),
+        listTasksForLead(leadId),
+        listCrmEvents(leadId),
+      ]);
+      followups = followupRows;
+      assignmentEvents = events;
+      calls = callRows;
+      tasks = taskRows;
+      crmEvents = crmEventRows;
+    }
+
+    matchingApplicants = duplicates.applicants;
     staffOptions = staff;
     openOfferings = offerings;
     offeringUniversities = offeringUnivRows;
-    matchingApplicants = duplicates.applicants;
-    assignmentEvents = events;
-    calls = callRows;
-    tasks = taskRows;
-    crmEvents = crmEventRows;
     intakeReceipts = receiptRows;
     sourceAttributions = attributionRows;
     activeSources = catalogueSources;

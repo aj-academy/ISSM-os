@@ -6,6 +6,7 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   addLeadFollowup,
+  addLeadNote,
   assignLead,
   changeLeadStatus,
   convertLead,
@@ -13,6 +14,17 @@ import {
   deleteLeads,
   updateLead,
 } from "@/server/services/admissions/leads";
+import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
+import type { AdmissionLeadFollowupRecord, AdmissionLeadStatus } from "@/types/admissions";
+
+export type AdmissionsLeadsCrmDelta = {
+  followup?: AdmissionLeadFollowupRecord | null;
+  createdOpenFollowup?: AdmissionLeadFollowupRecord | null;
+  crmEvents?: AdmissionLeadCrmEvent[];
+  leadStatus?: AdmissionLeadStatus;
+  nextFollowUpAt?: string | null;
+  idempotentReplay?: boolean;
+};
 
 export type AdmissionsLeadsActionResult =
   | {
@@ -28,6 +40,7 @@ export type AdmissionsLeadsActionResult =
       outcome?: "CREATED" | "EXISTING_LEAD" | "AMBIGUOUS_DUPLICATE";
       existingLeadId?: string | null;
       emailMatchLeadId?: string | null;
+      delta?: AdmissionsLeadsCrmDelta;
     }
   | {
       ok: false;
@@ -45,7 +58,89 @@ export type AdmissionsLeadsActionResult =
 const LEADS_PATH = "/admissions/leads";
 
 function formObject(formData: FormData) {
-  return admissionsFormPayload(formData);
+  return admissionsFormPayload(formData, { omit: ["clientManaged"] });
+}
+
+function extractLeadCrmDelta(result: unknown): AdmissionsLeadsCrmDelta | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const r = result as Record<string, unknown>;
+  const crmEvents = Array.isArray(r.crmEvents)
+    ? (r.crmEvents as AdmissionLeadCrmEvent[])
+    : r.crmEvent && typeof r.crmEvent === "object"
+      ? [r.crmEvent as AdmissionLeadCrmEvent]
+      : undefined;
+  const nextFollowUpAt =
+    "nextFollowUpAt" in r ? ((r.nextFollowUpAt as string | null) ?? null) : undefined;
+  const leadStatus =
+    typeof r.leadStatus === "string"
+      ? (r.leadStatus as AdmissionLeadStatus)
+      : "lead_number" in r && typeof r.status === "string"
+        ? (r.status as AdmissionLeadStatus)
+        : undefined;
+  const idempotentReplay =
+    typeof r.idempotentReplay === "boolean" ? r.idempotentReplay : undefined;
+
+  if ("followup" in r && "crmEvent" in r) {
+    return {
+      followup: (r.followup as AdmissionLeadFollowupRecord | null | undefined) ?? null,
+      crmEvents,
+      idempotentReplay,
+    };
+  }
+  if ("follow_up_type" in r && "summary" in r) {
+    const {
+      crmEvents: _ce,
+      createdOpenFollowup,
+      leadStatus: _ls,
+      nextFollowUpAt: _nfa,
+      idempotentReplay: _ir,
+      ...fuRest
+    } = r;
+    return {
+      followup: fuRest as unknown as AdmissionLeadFollowupRecord,
+      createdOpenFollowup:
+        (createdOpenFollowup as AdmissionLeadFollowupRecord | null | undefined) ?? null,
+      crmEvents,
+      leadStatus,
+      nextFollowUpAt,
+      idempotentReplay,
+    };
+  }
+  if (crmEvents || leadStatus || nextFollowUpAt !== undefined) {
+    return { crmEvents, leadStatus, nextFollowUpAt, idempotentReplay };
+  }
+  return undefined;
+}
+
+async function runCrmLeadAction(
+  label: string,
+  work: () => Promise<{ id?: string } | unknown>,
+  options?: {
+    leadPath?: string | null;
+    clientManaged?: boolean;
+    revalidateLeads?: boolean;
+    revalidateWork?: boolean;
+    revalidateDashboard?: boolean;
+  },
+): Promise<AdmissionsLeadsActionResult> {
+  try {
+    const result = await work();
+    if (options?.revalidateLeads !== false) revalidatePath(LEADS_PATH);
+    if (options?.revalidateWork) revalidatePath("/admissions/work");
+    if (options?.revalidateDashboard) revalidatePath("/admissions/dashboard");
+    if (options?.leadPath && !options.clientManaged) revalidatePath(options.leadPath);
+    const id =
+      result && typeof result === "object" && "id" in result && typeof result.id === "string"
+        ? result.id
+        : undefined;
+    return { ok: true, message: label, id, delta: extractLeadCrmDelta(result) };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions leads action failed", { label });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 async function run(
@@ -152,10 +247,18 @@ export async function updateLeadAction(formData: FormData) {
 
 export async function changeLeadStatusAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
-  return run(
+  return runCrmLeadAction(
     "Lead status updated.",
-    () => changeLeadStatus(formObject(formData), String(formData.get("institutionId") ?? "")),
-    id ? [`${LEADS_PATH}/${id}`] : [],
+    () =>
+      changeLeadStatus(
+        admissionsFormPayload(formData, { omit: ["clientManaged", "clientRequestId"] }),
+        String(formData.get("institutionId") ?? ""),
+      ),
+    {
+      leadPath: id ? `${LEADS_PATH}/${id}` : null,
+      clientManaged: formData.get("clientManaged") === "true",
+      revalidateDashboard: true,
+    },
   );
 }
 
@@ -283,10 +386,28 @@ export async function assignLeadAction(formData: FormData) {
 
 export async function addLeadFollowupAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
-  return run(
+  return runCrmLeadAction(
     "Follow-up added.",
     () => addLeadFollowup(formObject(formData), String(formData.get("institutionId") ?? "")),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    {
+      leadPath: leadId ? `${LEADS_PATH}/${leadId}` : null,
+      clientManaged: formData.get("clientManaged") === "true",
+      revalidateWork: true,
+    },
+  );
+}
+
+export async function addLeadNoteAction(formData: FormData) {
+  const leadId = String(formData.get("leadId") ?? "");
+  return runCrmLeadAction(
+    "Note saved.",
+    () => addLeadNote(formObject(formData), String(formData.get("institutionId") ?? "")),
+    {
+      leadPath: leadId ? `${LEADS_PATH}/${leadId}` : null,
+      clientManaged: formData.get("clientManaged") === "true",
+      revalidateLeads: false,
+      revalidateDashboard: false,
+    },
   );
 }
 
@@ -297,6 +418,7 @@ export async function addLeadFollowupAction(formData: FormData) {
 export async function logLeadChannelInitiationAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   const channel = String(formData.get("channel") ?? "").toUpperCase();
+  const clientRequestId = String(formData.get("clientRequestId") ?? "").trim() || undefined;
   const kind =
     channel === "PHONE" ? "PHONE" : channel === "EMAIL" ? "EMAIL" : "WHATSAPP";
   const summary =
@@ -306,14 +428,19 @@ export async function logLeadChannelInitiationAction(formData: FormData) {
         ? "Email compose opened"
         : "WhatsApp opened";
   const { logLeadChannelOpened } = await import("@/server/services/admissions/leads");
-  return run(
+  return runCrmLeadAction(
     summary,
     () =>
       logLeadChannelOpened(
-        { leadId, channel: kind },
+        { leadId, channel: kind, clientRequestId },
         String(formData.get("institutionId") ?? ""),
       ),
-    leadId ? [`${LEADS_PATH}/${leadId}`] : [],
+    {
+      leadPath: leadId ? `${LEADS_PATH}/${leadId}` : null,
+      clientManaged: formData.get("clientManaged") === "true",
+      revalidateLeads: false,
+      revalidateDashboard: false,
+    },
   );
 }
 

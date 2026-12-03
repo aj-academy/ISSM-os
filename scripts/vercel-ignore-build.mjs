@@ -123,6 +123,14 @@ const leadDeletionAccessAuditNotifyPreview =
   vercelEnv === "preview" &&
   ref === "feature/admissions-lead-deletion-access-audit-notify";
 
+/**
+ * Temporary: P0 CRM activity persistence & performance QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const crmActivityPersistenceP0Preview =
+  vercelEnv === "preview" &&
+  ref === "fix/crm-activity-persistence-performance-p0";
+
 // Allow the stabilization branch to use its dedicated QA Preview environment.
 const platformReliabilityPreview =
   vercelEnv === "preview" &&
@@ -147,6 +155,7 @@ process.exit(
     notificationsV1Preview ||
     emergencyPerformanceRcPreview ||
     leadDeletionAccessAuditNotifyPreview ||
+    crmActivityPersistenceP0Preview ||
     platformReliabilityPreview
     ? 1
     : 0,

@@ -13,7 +13,7 @@ import { getApplicationConfirmationPanel } from "@/server/services/admissions/ad
 import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
 import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
 import { listCallsForLead } from "@/server/services/admissions/lead-calls";
-import { listCrmEvents } from "@/server/services/admissions/crm-events";
+import { getLeadCrmSnapshot, listCrmEvents } from "@/server/services/admissions/crm-events";
 import { getLead, listLeadFollowups } from "@/server/services/admissions/leads";
 import { listAssignmentEvents } from "@/server/services/admissions/lead-assignment";
 
@@ -33,22 +33,24 @@ export async function loadLeadWorkspaceDeskData(
   const includeApplicationLifecycle = options?.includeApplicationLifecycle === true;
 
   try {
-    // Fan out lead + timeline queries together — overview is seeded from the list
-    // row on the client; this payload fills Journey / Communication without waiting
-    // on a sequential getLead round-trip first.
-    const [lead, followups, calls, crmEvents, assignmentEvents, communicationJobs] =
-      await Promise.all([
-        getLead(leadId),
-        listLeadFollowups(leadId),
-        listCallsForLead({ leadId }),
-        listCrmEvents(leadId),
-        listAssignmentEvents(leadId).catch(() => []),
-        canManageLeadOps
-          ? listCommunicationJobs({ leadId, limit: 20 }).catch(
-              () => [] as LeadWorkspaceDeskData["communicationJobs"],
-            )
-          : Promise.resolve([] as LeadWorkspaceDeskData["communicationJobs"]),
-      ]);
+    const [lead, snapshot, communicationJobs] = await Promise.all([
+      getLead(leadId),
+      getLeadCrmSnapshot(leadId, { eventLimit: 100 }),
+      canManageLeadOps
+        ? listCommunicationJobs({ leadId, limit: 20 }).catch(
+            () => [] as LeadWorkspaceDeskData["communicationJobs"],
+          )
+        : Promise.resolve([] as LeadWorkspaceDeskData["communicationJobs"]),
+    ]);
+
+    const [followups, calls, crmEvents, assignmentEvents] = snapshot
+      ? [snapshot.followups, snapshot.calls, snapshot.crmEvents, snapshot.assignmentEvents]
+      : await Promise.all([
+          listLeadFollowups(leadId),
+          listCallsForLead({ leadId }),
+          listCrmEvents(leadId),
+          listAssignmentEvents(leadId).catch(() => []),
+        ]);
 
     let applicationStages: LeadWorkspaceDeskData["applicationStages"] = null;
     let applicationNumber: string | null = null;

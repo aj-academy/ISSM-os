@@ -22,7 +22,13 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
-import { recordCrmEvent } from "@/server/services/admissions/crm-events";
+import {
+  isMissingCrmRpcError,
+  recordCrmEvent,
+  recordRequiredCrmEvent,
+  throwMappedAdmissionsRpcError,
+  type AdmissionLeadCrmEvent,
+} from "@/server/services/admissions/crm-events";
 import type { AdmissionCrmTask } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -149,8 +155,16 @@ function mapTaskRow(row: Record<string, unknown>): AdmissionCrmTask {
   };
 }
 
+export type CrmTaskMutationResult = AdmissionCrmTask & {
+  crmEvents?: AdmissionLeadCrmEvent[];
+  idempotentReplay?: boolean;
+};
+
 /** Creates a task. Assignee defaults to self; assigning to another user requires canManageLeadOps. */
-export async function createCrmTask(input: unknown, clientInstitutionId: string) {
+export async function createCrmTask(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<CrmTaskMutationResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
@@ -165,6 +179,33 @@ export async function createCrmTask(input: unknown, clientInstitutionId: string)
   }
 
   const supabase = await createAuthenticatedServerClient();
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc("admissions_crm_create_task", {
+    p_lead_id: data.leadId ?? null,
+    p_title: data.title,
+    p_description: data.description ?? null,
+    p_assigned_to_user_id: assignedToUserId,
+    p_due_at: data.dueAt ? new Date(data.dueAt).toISOString() : null,
+    p_client_request_id: data.clientRequestId ?? null,
+  });
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const task = payload.task as AdmissionCrmTask;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...task,
+      assigned_to_name:
+        (payload.assigned_to_name as string | null | undefined) ?? task.assigned_to_name ?? null,
+      crmEvents: crmEvent ? [crmEvent] : [],
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "This task has already been created.",
+      logContext: "Admissions create task RPC failed",
+    });
+  }
 
   if (data.leadId) {
     const { data: lead, error: leadError } = await supabase
@@ -199,8 +240,9 @@ export async function createCrmTask(input: unknown, clientInstitutionId: string)
     title: data.title,
     assigned_to_user_id: assignedToUserId,
   });
+  const crmEvents: AdmissionLeadCrmEvent[] = [];
   if (data.leadId) {
-    await recordCrmEvent(supabase, {
+    const ev = await recordRequiredCrmEvent(supabase, {
       institutionId: ctx.session.user.institution_id,
       leadId: data.leadId,
       eventType: "TASK_CREATED",
@@ -208,8 +250,9 @@ export async function createCrmTask(input: unknown, clientInstitutionId: string)
       taskId: row!.id,
       remarks: data.title,
     });
+    crmEvents.push(ev);
   }
-  return row as AdmissionCrmTask;
+  return { ...(row as AdmissionCrmTask), crmEvents, idempotentReplay: false };
 }
 
 async function loadTaskOrThrow(
@@ -263,12 +306,40 @@ export async function updateCrmTask(input: unknown, clientInstitutionId: string)
   return row as AdmissionCrmTask;
 }
 
-export async function changeCrmTaskStatus(input: unknown, clientInstitutionId: string) {
+export async function changeCrmTaskStatus(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<CrmTaskMutationResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionCrmTaskStatusSchema, input);
   const supabase = await createAuthenticatedServerClient();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_change_task_status",
+    {
+      p_task_id: data.id,
+      p_status: data.status,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const task = payload.task as AdmissionCrmTask;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...task,
+      crmEvents: crmEvent ? [crmEvent] : [],
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Task was not found.",
+      conflictMessage: "Task conflict.",
+      logContext: "Admissions task status RPC failed",
+    });
+  }
+
   const before = await loadTaskOrThrow(supabase, ctx.session.user.institution_id, data.id);
 
   if (
@@ -299,8 +370,9 @@ export async function changeCrmTaskStatus(input: unknown, clientInstitutionId: s
   await audit(ctx.session, "CRM_TASK_STATUS_CHANGED", row!.id, { status: before.status }, {
     status: row!.status,
   });
+  const crmEvents: AdmissionLeadCrmEvent[] = [];
   if (before.lead_id && data.status === "CANCELLED") {
-    await recordCrmEvent(supabase, {
+    const ev = await recordRequiredCrmEvent(supabase, {
       institutionId: ctx.session.user.institution_id,
       leadId: before.lead_id,
       eventType: "TASK_CANCELLED",
@@ -308,8 +380,9 @@ export async function changeCrmTaskStatus(input: unknown, clientInstitutionId: s
       taskId: row!.id,
       remarks: before.title,
     });
+    crmEvents.push(ev);
   }
-  return row as AdmissionCrmTask;
+  return { ...(row as AdmissionCrmTask), crmEvents };
 }
 
 export async function reassignCrmTask(input: unknown, clientInstitutionId: string) {
@@ -347,11 +420,37 @@ export async function reassignCrmTask(input: unknown, clientInstitutionId: strin
 }
 
 /** Idempotent complete via RPC — calling on an already-completed task returns the existing row. */
-export async function completeCrmTask(input: unknown) {
+export async function completeCrmTask(input: unknown): Promise<CrmTaskMutationResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   const { id } = parseOrThrow(admissionCrmTaskIdSchema, input);
   const supabase = await createAuthenticatedServerClient();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_complete_task",
+    {
+      p_task_id: id,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const task = payload.task as AdmissionCrmTask;
+    const staffName = (payload.staff_name as string | null | undefined) ?? null;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...task,
+      assigned_to_name: task.assigned_to_name ?? staffName,
+      crmEvents: crmEvent ? [crmEvent] : [],
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Task was not found.",
+      conflictMessage: "Task conflict.",
+      logContext: "Admissions complete task RPC failed",
+    });
+  }
 
   const { data: row, error } = await supabase.rpc("admissions_complete_crm_task", {
     p_task_id: id,
@@ -360,8 +459,9 @@ export async function completeCrmTask(input: unknown) {
 
   await audit(ctx.session, "CRM_TASK_COMPLETED", id, null, { status: "COMPLETED" });
   const completedTask = row as AdmissionCrmTask;
+  const crmEvents: AdmissionLeadCrmEvent[] = [];
   if (completedTask.lead_id) {
-    await recordCrmEvent(supabase, {
+    const ev = await recordRequiredCrmEvent(supabase, {
       institutionId: ctx.session.user.institution_id,
       leadId: completedTask.lead_id,
       eventType: "TASK_COMPLETED",
@@ -369,8 +469,10 @@ export async function completeCrmTask(input: unknown) {
       taskId: id,
       remarks: completedTask.title,
     });
+    crmEvents.push(ev);
   }
-  return completedTask;
+  void recordCrmEvent;
+  return { ...completedTask, crmEvents, idempotentReplay: false };
 }
 
 export async function cancelCrmTask(input: unknown, clientInstitutionId: string) {
@@ -427,7 +529,8 @@ export async function listTasksForLead(leadId: string) {
     .select(TASK_SELECT)
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("lead_id", leadId)
-    .order("due_at", { ascending: true, nullsFirst: false });
+    .order("due_at", { ascending: true, nullsFirst: false })
+    .limit(200);
   if (error) {
     logger.error("Admissions CRM task lead list failed", { code: error.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");

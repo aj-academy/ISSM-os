@@ -19,7 +19,13 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
-import { recordCrmEvent } from "@/server/services/admissions/crm-events";
+import {
+  isMissingCrmRpcError,
+  recordCrmEvent,
+  recordRequiredCrmEvent,
+  throwMappedAdmissionsRpcError,
+  type AdmissionLeadCrmEvent,
+} from "@/server/services/admissions/crm-events";
 import { assertCanAccessAssignedLead } from "@/server/services/admissions/lead-access";
 import type { AdmissionLeadFollowupRecord } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
@@ -84,6 +90,7 @@ async function syncLeadNextFollowUpAt(
     logger.error("syncLeadNextFollowUpAt update failed", { code: updateError.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  return (nextDue as string | null) ?? null;
 }
 
 function mapWriteError(error: { message?: string; code?: string } | null, conflictMessage: string) {
@@ -197,6 +204,12 @@ function mapFollowupRow(row: Record<string, unknown>): AdmissionLeadFollowupReco
 }
 
 /** Creates a scheduled OPEN follow-up. due_at is required. */
+export type FollowupMutationResult = AdmissionLeadFollowupRecord & {
+  crmEvents?: AdmissionLeadCrmEvent[];
+  nextFollowUpAt?: string | null;
+  idempotentReplay?: boolean;
+};
+
 export async function createScheduledFollowup(
   input: unknown,
   clientInstitutionId: string,
@@ -205,12 +218,44 @@ export async function createScheduledFollowup(
     supabase?: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
     verifiedLead?: { id: string; status: string; assigned_to_user_id: string | null };
   },
-) {
+): Promise<FollowupMutationResult> {
   requireConfigured();
   const ctx = preverified?.ctx ?? (await requireAdmissionsCrmWriter());
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadScheduledFollowupInputSchema, input);
   const supabase = preverified?.supabase ?? (await createAuthenticatedServerClient());
+  const dueAt = new Date(data.dueAt).toISOString();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_schedule_followup",
+    {
+      p_lead_id: data.leadId,
+      p_follow_up_type: data.followUpType,
+      p_summary: data.summary,
+      p_due_at: dueAt,
+      p_client_request_id: data.clientRequestId ?? null,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const followup = payload.followup as AdmissionLeadFollowupRecord;
+    const staffName = (payload.staff_name as string | null | undefined) ?? null;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...followup,
+      created_by_name: staffName,
+      crmEvents: crmEvent ? [crmEvent] : [],
+      nextFollowUpAt: (payload.next_follow_up_at as string | null | undefined) ?? null,
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "Follow-up was already scheduled.",
+      logContext: "Admissions schedule follow-up RPC failed",
+    });
+  }
 
   let lead = preverified?.verifiedLead ?? null;
   if (!lead) {
@@ -234,7 +279,6 @@ export async function createScheduledFollowup(
     throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be scheduled on terminal leads.");
   }
 
-  const dueAt = new Date(data.dueAt).toISOString();
   const { data: row, error } = await supabase
     .from("admission_lead_followups")
     .insert({
@@ -251,13 +295,13 @@ export async function createScheduledFollowup(
     .single();
   if (error) mapWriteError(error, "Unable to schedule follow-up.");
 
-  await Promise.all([
+  const [, createdEvent, nextFollowUpAt] = await Promise.all([
     audit(ctx.session, "FOLLOWUP_SCHEDULED", row!.id, null, {
       lead_id: data.leadId,
       follow_up_type: data.followUpType,
       due_at: dueAt,
     }),
-    recordCrmEvent(supabase, {
+    recordRequiredCrmEvent(supabase, {
       institutionId: ctx.session.user.institution_id,
       leadId: data.leadId,
       eventType: "FOLLOW_UP_CREATED",
@@ -272,14 +316,48 @@ export async function createScheduledFollowup(
       actorUserId: ctx.session.user.id,
     }),
   ]);
-  return row as AdmissionLeadFollowupRecord;
+  return {
+    ...(row as AdmissionLeadFollowupRecord),
+    crmEvents: [createdEvent],
+    nextFollowUpAt,
+    idempotentReplay: false,
+  };
 }
 
-export async function completeFollowup(input: unknown) {
+export async function completeFollowup(input: unknown): Promise<FollowupMutationResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   const data = parseOrThrow(admissionLeadFollowupCompleteSchema, input);
   const supabase = await createAuthenticatedServerClient();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_complete_followup",
+    {
+      p_followup_id: data.id,
+      p_outcome: data.outcome ?? null,
+      p_remarks: data.remarks ?? null,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const followup = payload.followup as AdmissionLeadFollowupRecord;
+    const staffName = (payload.staff_name as string | null | undefined) ?? null;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...followup,
+      created_by_name: staffName,
+      crmEvents: crmEvent ? [crmEvent] : [],
+      nextFollowUpAt: (payload.next_follow_up_at as string | null | undefined) ?? null,
+      idempotentReplay: Boolean(payload.idempotent_replay),
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Follow-up was not found.",
+      conflictMessage: "Follow-up conflict.",
+      logContext: "Admissions complete follow-up RPC failed",
+    });
+  }
 
   const { data: existing, error: existingError } = await supabase
     .from("admission_lead_followups")
@@ -302,7 +380,7 @@ export async function completeFollowup(input: unknown) {
     outcome: data.outcome,
   });
   const completedRow = row as AdmissionLeadFollowupRecord;
-  await recordCrmEvent(supabase, {
+  const ev = await recordRequiredCrmEvent(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: completedRow.lead_id,
     eventType: "FOLLOW_UP_COMPLETED",
@@ -311,20 +389,54 @@ export async function completeFollowup(input: unknown) {
     toValue: data.outcome ?? null,
     remarks: data.remarks ?? null,
   });
-  await syncLeadNextFollowUpAt(supabase, {
+  const nextFollowUpAt = await syncLeadNextFollowUpAt(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: completedRow.lead_id,
     actorUserId: ctx.session.user.id,
   });
-  return completedRow;
+  return {
+    ...completedRow,
+    crmEvents: [ev],
+    nextFollowUpAt,
+    idempotentReplay: false,
+  };
 }
 
-export async function rescheduleFollowup(input: unknown, clientInstitutionId: string) {
+export async function rescheduleFollowup(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<FollowupMutationResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadFollowupRescheduleSchema, input);
   const supabase = await createAuthenticatedServerClient();
+  const dueAt = new Date(data.dueAt).toISOString();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_reschedule_followup",
+    {
+      p_followup_id: data.id,
+      p_due_at: dueAt,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const followup = payload.followup as AdmissionLeadFollowupRecord;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...followup,
+      crmEvents: crmEvent ? [crmEvent] : [],
+      nextFollowUpAt: (payload.next_follow_up_at as string | null | undefined) ?? null,
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Follow-up was not found.",
+      conflictMessage: "Follow-up conflict.",
+      logContext: "Admissions reschedule follow-up RPC failed",
+    });
+  }
 
   const { data: before, error: beforeError } = await supabase
     .from("admission_lead_followups")
@@ -339,7 +451,6 @@ export async function rescheduleFollowup(input: unknown, clientInstitutionId: st
   }
   await assertCanMutateLead(supabase, ctx, before.lead_id as string);
 
-  const dueAt = new Date(data.dueAt).toISOString();
   const { data: row, error } = await supabase
     .from("admission_lead_followups")
     .update({ due_at: dueAt, updated_by: ctx.session.user.id, updated_at: new Date().toISOString() })
@@ -361,20 +472,51 @@ export async function rescheduleFollowup(input: unknown, clientInstitutionId: st
     fromValue: before.due_at,
     toValue: dueAt,
   });
-  await syncLeadNextFollowUpAt(supabase, {
+  const nextFollowUpAt = await syncLeadNextFollowUpAt(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: before.lead_id,
     actorUserId: ctx.session.user.id,
   });
-  return row as AdmissionLeadFollowupRecord;
+  return {
+    ...(row as AdmissionLeadFollowupRecord),
+    nextFollowUpAt,
+  };
 }
 
-export async function cancelFollowup(input: unknown, clientInstitutionId: string) {
+export async function cancelFollowup(
+  input: unknown,
+  clientInstitutionId: string,
+): Promise<FollowupMutationResult> {
   requireConfigured();
   const ctx = await requireAdmissionsCrmWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadFollowupCancelSchema, input);
   const supabase = await createAuthenticatedServerClient();
+
+  const { data: rpcPayload, error: rpcError } = await supabase.rpc(
+    "admissions_crm_cancel_followup",
+    {
+      p_followup_id: data.id,
+      p_reason: data.reason,
+    },
+  );
+  if (!rpcError && rpcPayload) {
+    const payload = rpcPayload as Record<string, unknown>;
+    const followup = payload.followup as AdmissionLeadFollowupRecord;
+    const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    return {
+      ...followup,
+      crmEvents: crmEvent ? [crmEvent] : [],
+      nextFollowUpAt: (payload.next_follow_up_at as string | null | undefined) ?? null,
+    };
+  }
+  if (rpcError && !isMissingCrmRpcError(rpcError)) {
+    throwMappedAdmissionsRpcError(rpcError, {
+      notFoundMessage: "Follow-up was not found.",
+      conflictMessage: "Follow-up conflict.",
+      logContext: "Admissions cancel follow-up RPC failed",
+    });
+  }
 
   const { data: before, error: beforeError } = await supabase
     .from("admission_lead_followups")
@@ -406,7 +548,7 @@ export async function cancelFollowup(input: unknown, clientInstitutionId: string
   if (error) mapWriteError(error, "Unable to cancel follow-up.");
 
   await audit(ctx.session, "FOLLOWUP_CANCELLED", row!.id, null, { reason: data.reason });
-  await recordCrmEvent(supabase, {
+  const ev = await recordRequiredCrmEvent(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: before.lead_id,
     eventType: "FOLLOW_UP_CANCELLED",
@@ -414,12 +556,16 @@ export async function cancelFollowup(input: unknown, clientInstitutionId: string
     followupId: row!.id,
     remarks: data.reason,
   });
-  await syncLeadNextFollowUpAt(supabase, {
+  const nextFollowUpAt = await syncLeadNextFollowUpAt(supabase, {
     institutionId: ctx.session.user.institution_id,
     leadId: before.lead_id,
     actorUserId: ctx.session.user.id,
   });
-  return row as AdmissionLeadFollowupRecord;
+  return {
+    ...(row as AdmissionLeadFollowupRecord),
+    crmEvents: [ev],
+    nextFollowUpAt,
+  };
 }
 
 export async function listLeadFollowupsRecords(leadId: string) {
@@ -433,7 +579,8 @@ export async function listLeadFollowupsRecords(leadId: string) {
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("lead_id", leadId)
     .order("due_at", { ascending: false, nullsFirst: false })
-    .order("occurred_at", { ascending: false });
+    .order("occurred_at", { ascending: false })
+    .limit(200);
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []).map((row) => {
     const user = one(row.users as { full_name: string } | { full_name: string }[] | null);
@@ -504,7 +651,7 @@ export async function listFollowups(input: unknown, leadIds?: string[] | null) {
       .order("due_at", { ascending: true });
   }
 
-  const { data, error } = await request;
+  const { data, error } = await request.limit(500);
   if (error) {
     logger.error("Admissions follow-up list failed", { code: error.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");

@@ -4,6 +4,12 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import type {
+  AdmissionCrmTask,
+  AdmissionLeadAssignmentEvent,
+  AdmissionLeadCall,
+  AdmissionLeadFollowupRecord,
+} from "@/types/admissions";
 
 /**
  * Durable, queryable CRM timeline events for a lead. These back both the
@@ -99,6 +105,125 @@ function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : value;
 }
 
+export function isMissingCrmRpcError(
+  error: { message?: string | null; code?: string | null } | null | undefined,
+): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST202" || error.code === "42883") return true;
+  const msg = String(error.message ?? "");
+  return /could not find the function|function .* does not exist/i.test(msg);
+}
+
+export function throwMappedAdmissionsRpcError(
+  error: { message?: string | null; code?: string | null } | null | undefined,
+  options: { notFoundMessage: string; conflictMessage: string; logContext: string },
+): never {
+  const message = error?.message ?? "";
+  if (message.includes("ADMISSIONS_FORBIDDEN") || error?.code === "42501") {
+    throw new AppError("FORBIDDEN", "You do not have access.");
+  }
+  if (message.includes("ADMISSIONS_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", options.notFoundMessage);
+  }
+  if (message.includes("ADMISSIONS_CONFLICT") || error?.code === "23505") {
+    throw new AppError("CONFLICT", options.conflictMessage);
+  }
+  if (message.includes("ADMISSIONS_VALIDATION")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      message.replace(/^.*ADMISSIONS_VALIDATION:\s*/i, "") || "Please check the submitted information.",
+    );
+  }
+  logger.error(options.logContext, { code: error?.code ?? "UNKNOWN" });
+  if (error?.code === "57014") {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "The database timed out before completing the save. Your activity was not confirmed; please retry.",
+    );
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
+/**
+ * Strict CRM event writer used by fallback mutation paths when DB transactional RPCs
+ * are unavailable. Throws if persistence fails so callers never emit false success.
+ */
+export async function recordRequiredCrmEvent(
+  supabase: SupabaseClient,
+  input: RecordCrmEventInput & { clientRequestId?: string | null },
+): Promise<AdmissionLeadCrmEvent> {
+  const { data, error } = await supabase
+    .from("admission_lead_crm_events")
+    .insert({
+      institution_id: input.institutionId,
+      lead_id: input.leadId,
+      event_type: input.eventType,
+      followup_id: input.followupId ?? null,
+      call_id: input.callId ?? null,
+      task_id: input.taskId ?? null,
+      from_value: input.fromValue ?? null,
+      to_value: input.toValue ?? null,
+      remarks: input.remarks ?? null,
+      performed_by: input.performedBy,
+      ...(input.clientRequestId ? { client_request_id: input.clientRequestId } : {}),
+    })
+    .select("*")
+    .single();
+  if (error || !data) {
+    logger.error("Admissions required CRM event write failed", { code: error?.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR", "Unable to record CRM activity timeline event.");
+  }
+  return data as AdmissionLeadCrmEvent;
+}
+
+export type LeadCrmSnapshot = {
+  followups: AdmissionLeadFollowupRecord[];
+  calls: AdmissionLeadCall[];
+  tasks: AdmissionCrmTask[];
+  crmEvents: AdmissionLeadCrmEvent[];
+  assignmentEvents: AdmissionLeadAssignmentEvent[];
+};
+
+/**
+ * Fetches follow-ups, calls, tasks, CRM timeline events, and assignment history
+ * in a single RPC round-trip. Returns null only when the RPC does not exist yet
+ * (pre-migration environments) so callers can fall back to individual queries.
+ */
+export async function getLeadCrmSnapshot(
+  leadId: string,
+  options?: { eventLimit?: number; supabase?: SupabaseClient },
+): Promise<LeadCrmSnapshot | null> {
+  const ctx = await requireAdmissionsUser();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId)) {
+    throw new AppError("NOT_FOUND", "Lead was not found.");
+  }
+  const supabase = options?.supabase ?? (await createAuthenticatedServerClient());
+  const eventLimit = Math.min(Math.max(options?.eventLimit ?? 100, 1), 500);
+  const { data, error } = await supabase.rpc("get_lead_crm_snapshot", {
+    p_lead_id: leadId,
+    p_event_limit: eventLimit,
+  });
+  if (error) {
+    if (isMissingCrmRpcError(error)) return null;
+    throwMappedAdmissionsRpcError(error, {
+      notFoundMessage: "Lead was not found.",
+      conflictMessage: "Lead conflict.",
+      logContext: "Admissions lead CRM snapshot RPC failed",
+    });
+  }
+  const raw = (data ?? {}) as Record<string, unknown>;
+  void ctx;
+  return {
+    followups: Array.isArray(raw.followups) ? (raw.followups as AdmissionLeadFollowupRecord[]) : [],
+    calls: Array.isArray(raw.calls) ? (raw.calls as AdmissionLeadCall[]) : [],
+    tasks: Array.isArray(raw.tasks) ? (raw.tasks as AdmissionCrmTask[]) : [],
+    crmEvents: Array.isArray(raw.crm_events) ? (raw.crm_events as AdmissionLeadCrmEvent[]) : [],
+    assignmentEvents: Array.isArray(raw.assignment_events)
+      ? (raw.assignment_events as AdmissionLeadAssignmentEvent[])
+      : [],
+  };
+}
+
 /** Provider receipt summary for Lead 360 — no payloads, credentials or tokens. */
 export type AdmissionLeadIntakeReceiptSummary = {
   id: string;
@@ -153,15 +278,20 @@ export async function listIntakeReceiptsForLead(
 }
 
 /** Lists durable CRM events for a lead, newest first, for the Lead 360 timeline. */
-export async function listCrmEvents(leadId: string): Promise<AdmissionLeadCrmEvent[]> {
+export async function listCrmEvents(
+  leadId: string,
+  options?: { limit?: number },
+): Promise<AdmissionLeadCrmEvent[]> {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
+  const limit = Math.min(Math.max(options?.limit ?? 100, 1), 500);
   const { data, error } = await supabase
     .from("admission_lead_crm_events")
     .select("*, users!admission_lead_crm_events_performed_by_fkey ( full_name )")
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("lead_id", leadId)
-    .order("performed_at", { ascending: false });
+    .order("performed_at", { ascending: false })
+    .limit(limit);
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []).map((row) => {
     const user = one(row.users as { full_name: string } | { full_name: string }[] | null);
