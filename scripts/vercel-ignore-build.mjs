@@ -131,6 +131,11 @@ const crmActivityPersistenceP0Preview =
   vercelEnv === "preview" &&
   ref === "fix/crm-activity-persistence-performance-p0";
 
+// Allow the stabilization branch to use its dedicated QA Preview environment.
+const platformReliabilityPreview =
+  vercelEnv === "preview" &&
+  ref === "fix/p0-platform-reliability-concurrency-performance";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -150,7 +155,8 @@ process.exit(
     notificationsV1Preview ||
     emergencyPerformanceRcPreview ||
     leadDeletionAccessAuditNotifyPreview ||
-    crmActivityPersistenceP0Preview
+    crmActivityPersistenceP0Preview ||
+    platformReliabilityPreview
     ? 1
     : 0,
 );

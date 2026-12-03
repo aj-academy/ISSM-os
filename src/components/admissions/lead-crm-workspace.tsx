@@ -749,13 +749,20 @@ function ActionModal({
           <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} size="sm" disabled={pending || submitDisabled}>
-            {pending ? pendingLabel : submitLabel}
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            disabled={pending || submitDisabled}
+            loading={pending}
+            loadingLabel={pendingLabel}
+          >
+            {submitLabel}
           </Button>
         </>
       }
     >
-      <form data-issm-confirm="save" id={formId} action={action} className="space-y-3">
+      <form id={formId} action={action} className="space-y-3">
         {children}
         {result && !result.ok ? (
           <AdmissionsErrorState title="Could not save" description={result.message} />

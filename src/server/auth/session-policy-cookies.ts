@@ -1,6 +1,8 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { classifySessionProbeError, isTransientSessionFailure } from "@/lib/auth/session-validation";
+import { AppError } from "@/lib/errors/app-error";
 import {
   SESSION_ACTIVITY_COOKIE,
   SESSION_STARTED_COOKIE,
@@ -19,6 +21,7 @@ type AuthSessionReader = {
       data: {
         session: { access_token: string; user: { id: string } } | null;
       };
+      error?: unknown;
     }>;
   };
 };
@@ -56,7 +59,11 @@ export async function resolveAuthSessionIdentity(
 ): Promise<AuthSessionIdentity | null> {
   const {
     data: { session },
+    error,
   } = await supabase.auth.getSession();
+  if (error && isTransientSessionFailure(classifySessionProbeError(error))) {
+    throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", { cause: error });
+  }
   if (!session?.access_token || !session.user?.id) return null;
   const claims = readAccessTokenClaims(session.access_token);
   const sessionId = claims.sessionId;

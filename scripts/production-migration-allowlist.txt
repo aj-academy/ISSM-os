@@ -87,4 +87,6 @@
 20261201150000_admissions_lead_import_history.sql
 # Verified Admissions staff invitation.
 20261202140948_verified_admissions_staff_invite.sql
+# PR #400 P0 CRM activity persistence, atomic RPCs, RLS InitPlan, and composite indexes (owner-approved).
+20261203120000_crm_activity_persistence_performance_p0.sql
 

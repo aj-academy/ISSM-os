@@ -223,6 +223,9 @@ export async function logCall(
   let leadStatus = lead.status as AdmissionLeadStatus;
   let nextFollowUpAt = (lead.next_follow_up_at as string | null | undefined) ?? null;
   const crmEvents: AdmissionLeadCrmEvent[] = [];
+  if (shouldCreateFollowup && ["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
+    throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be scheduled on terminal leads.");
+  }
 
   const { data: row, error } = await supabase
     .from("admission_lead_calls")
@@ -242,40 +245,50 @@ export async function logCall(
 
   // CONNECTED = successful contact -> move NEW -> CONTACTED.
   // NO_ANSWER / BUSY / ATTEMPTED must not auto-close or mark not-interested.
+  let advancedFromNew = false;
   if (successfulContact && lead.status === "NEW") {
-    const { error: statusError } = await supabase
+    const { data: contactedLead, error: statusError } = await supabase
       .from("admission_leads")
       .update({ status: "CONTACTED", updated_by: ctx.session.user.id })
       .eq("id", data.leadId)
-      .eq("institution_id", ctx.session.user.institution_id);
+      .eq("institution_id", ctx.session.user.institution_id)
+      .eq("status", "NEW")
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
     if (statusError) mapWriteError(statusError, "Unable to update lead after connected call.");
-    leadStatus = "CONTACTED";
-    const statusEv = await recordRequiredCrmEvent(supabase, {
-      institutionId: ctx.session.user.institution_id,
-      leadId: data.leadId,
-      eventType: "STATUS_CHANGED",
-      performedBy: ctx.session.user.id,
-      fromValue: "NEW",
-      toValue: "CONTACTED",
-      remarks: "Auto-advanced after connected call.",
-    });
-    crmEvents.push(statusEv);
+    advancedFromNew = Boolean(contactedLead);
+    if (advancedFromNew) leadStatus = "CONTACTED";
   }
 
-  await audit(ctx.session, "LEAD_CALL_LOGGED", row!.id, {
-    lead_id: data.leadId,
-    outcome: data.outcome,
-  });
-  const callEv = await recordRequiredCrmEvent(supabase, {
-    institutionId: ctx.session.user.institution_id,
-    leadId: data.leadId,
-    eventType: "CALL_LOGGED",
-    performedBy: ctx.session.user.id,
-    callId: row!.id,
-    toValue: data.outcome,
-    remarks: data.remarks ?? null,
-  });
+  const [, callEv, statusEv] = await Promise.all([
+    audit(ctx.session, "LEAD_CALL_LOGGED", row!.id, {
+      lead_id: data.leadId,
+      outcome: data.outcome,
+    }),
+    recordRequiredCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      eventType: "CALL_LOGGED",
+      performedBy: ctx.session.user.id,
+      callId: row!.id,
+      toValue: data.outcome,
+      remarks: data.remarks ?? null,
+    }),
+    advancedFromNew
+      ? recordRequiredCrmEvent(supabase, {
+          institutionId: ctx.session.user.institution_id,
+          leadId: data.leadId,
+          eventType: "STATUS_CHANGED",
+          performedBy: ctx.session.user.id,
+          fromValue: "NEW",
+          toValue: "CONTACTED",
+          remarks: "Auto-advanced after connected call.",
+        })
+      : Promise.resolve(null),
+  ]);
   crmEvents.push(callEv);
+  if (statusEv) crmEvents.push(statusEv);
   void recordCrmEvent;
 
   let createdFollowupId: string | null = null;
@@ -290,6 +303,7 @@ export async function logCall(
         dueAt: data.followupDueAt,
       },
       clientInstitutionId,
+      { ctx, supabase, verifiedLead: lead as { id: string; status: string; assigned_to_user_id: string | null } },
     );
     createdFollowupId = followup.id;
     createdFollowup = followup;
