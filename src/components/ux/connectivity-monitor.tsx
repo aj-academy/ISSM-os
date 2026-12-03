@@ -14,7 +14,8 @@ import {
 } from "@/lib/ux/connectivity";
 import { installUploadProgressTransport } from "@/lib/uploads/xhr-form-upload";
 
-const HEALTH_TIMEOUT_MS = 4000;
+const HEALTH_TIMEOUT_MS = 10_000;
+const INITIAL_HEALTH_RETRY_DELAY_MS = 500;
 const RESTORED_DISMISS_MS = 2800;
 
 function copyFor(state: ConnectivityState): { title: string; message: string } {
@@ -113,8 +114,9 @@ export function ConnectivityMonitor() {
   useEffect(() => {
     let active = true;
     const probes = new Set<AbortController>();
+    let retryDelayTimer: number | null = null;
 
-    const verify = (initial: boolean) => {
+    const verify = (initial: boolean, allowInitialRetry = initial) => {
       const token = ++generation.current;
       const probe = new AbortController();
       probes.add(probe);
@@ -127,6 +129,15 @@ export function ConnectivityMonitor() {
           setState((current) => reduceConnectivity(current, { type: "browser-offline" }));
           return;
         }
+        if (result !== "ok" && initial && allowInitialRetry) {
+          // One quiet retry avoids blocking login/app pages with a modal during a cold-start blip.
+          retryDelayTimer = window.setTimeout(() => {
+            retryDelayTimer = null;
+            if (!active || token !== generation.current) return;
+            verify(true, false);
+          }, INITIAL_HEALTH_RETRY_DELAY_MS);
+          return;
+        }
         setState((current) =>
           reduceConnectivity(current, result === "ok" ? { type: "health-ok", initial } : { type: "health-failed", initial }),
         );
@@ -137,6 +148,10 @@ export function ConnectivityMonitor() {
 
     const onOffline = () => {
       generation.current += 1;
+      if (retryDelayTimer != null) {
+        window.clearTimeout(retryDelayTimer);
+        retryDelayTimer = null;
+      }
       for (const probe of probes) probe.abort();
       setState((current) => reduceConnectivity(current, { type: "browser-offline" }));
     };
@@ -151,6 +166,7 @@ export function ConnectivityMonitor() {
     return () => {
       active = false;
       generation.current += 1;
+      if (retryDelayTimer != null) window.clearTimeout(retryDelayTimer);
       for (const probe of probes) probe.abort();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);

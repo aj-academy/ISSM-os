@@ -650,6 +650,10 @@ export async function listLeads(
     suppressProgramme?: boolean;
     suppressCreated?: boolean;
   } | null,
+  options?: {
+    /** Count-only mode for `desk-bootstrap` skipList: avoids fetching/hydrating rows. */
+    countOnly?: boolean;
+  },
 ): Promise<{
   rows: AdmissionLeadListItem[];
   total: number;
@@ -727,32 +731,44 @@ export async function listLeads(
   }
   const supabase = access?.supabase ?? await createAuthenticatedServerClient();
 
+  const countOnly = options?.countOnly === true;
   // Exact matching total with the page window (service-role only). RLS COUNT is too
   // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
   // skipCount: page-size / Next flips reuse a known exact total (faster dropdown changes).
-  const wantExactCount = Boolean(access) && !query.skipCount;
+  const wantExactCount = Boolean(access) && (!query.skipCount || countOnly);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
-    .select(LEAD_DESK_PAGE_SELECT, wantExactCount ? { count: "exact" } : undefined)
+    .select(
+      countOnly ? "id" : LEAD_DESK_PAGE_SELECT,
+      countOnly
+        ? { count: "exact", head: true }
+        : wantExactCount
+          ? { count: "exact" }
+          : undefined,
+    )
     .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .order(orderColumn, { ascending: orderAscending, nullsFirst: orderAscending })
-    // Stable secondary key — required for keyset + deterministic pages at 20k+.
-    .order("id", { ascending: orderAscending });
+    .is("deleted_at", null);
 
-  if (useKeyset) {
-    const afterCreatedAt = query.afterCreatedAt as string;
-    const afterId = query.afterId as string;
-    // (created_at, id) < (cursor) in DESC order ≡ created_at < cursor OR (eq AND id < cursor)
-    // Quote timestamptz literals so PostgREST accepts ISO values with `:`.
+  if (!countOnly) {
     request = request
-      .or(
-        `created_at.lt."${afterCreatedAt}",and(created_at.eq."${afterCreatedAt}",id.lt.${afterId})`,
-      )
-      .range(0, query.pageSize - 1);
-  } else {
-    request = request.range(from, from + query.pageSize - 1);
+      .order(orderColumn, { ascending: orderAscending, nullsFirst: orderAscending })
+      // Stable secondary key — required for keyset + deterministic pages at 20k+.
+      .order("id", { ascending: orderAscending });
+
+    if (useKeyset) {
+      const afterCreatedAt = query.afterCreatedAt as string;
+      const afterId = query.afterId as string;
+      // (created_at, id) < (cursor) in DESC order ≡ created_at < cursor OR (eq AND id < cursor)
+      // Quote timestamptz literals so PostgREST accepts ISO values with `:`.
+      request = request
+        .or(
+          `created_at.lt."${afterCreatedAt}",and(created_at.eq."${afterCreatedAt}",id.lt.${afterId})`,
+        )
+        .range(0, query.pageSize - 1);
+    } else {
+      request = request.range(from, from + query.pageSize - 1);
+    }
   }
 
   const applyBoth = (fn: (q: typeof request) => typeof request) => {
@@ -1008,6 +1024,18 @@ export async function listLeads(
   const { data, error, count, ms: pageMs } = pageResult;
   if (error) {
     throwLeadListReadError(error, "page", pageMs);
+  }
+
+  if (countOnly) {
+    const exactTotal =
+      typeof count === "number" && Number.isFinite(count) && count >= 0 ? count : 0;
+    return {
+      rows: [],
+      total: exactTotal,
+      page: query.page,
+      pageSize: query.pageSize,
+      totalExact: typeof count === "number" && Number.isFinite(count) && count >= 0,
+    };
   }
 
   const hydrateStartedAt = Date.now();

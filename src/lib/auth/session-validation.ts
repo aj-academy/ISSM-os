@@ -101,7 +101,8 @@ export function classifySessionProbeError(error: unknown): SessionValidationStat
   }
 
   if (
-    /unauthenticated|auth session missing|not authenticated|jwt expired|invalid jwt|no.?session|sign in required/i.test(
+    code.toUpperCase() === "PGRST303" ||
+    /unauthenticated|auth session missing|not authenticated|jwt expired|invalid jwt|pgrst303|no.?session|sign in required/i.test(
       haystack,
     )
   ) {

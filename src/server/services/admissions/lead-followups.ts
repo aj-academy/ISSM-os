@@ -197,23 +197,39 @@ function mapFollowupRow(row: Record<string, unknown>): AdmissionLeadFollowupReco
 }
 
 /** Creates a scheduled OPEN follow-up. due_at is required. */
-export async function createScheduledFollowup(input: unknown, clientInstitutionId: string) {
+export async function createScheduledFollowup(
+  input: unknown,
+  clientInstitutionId: string,
+  preverified?: {
+    ctx?: AdmissionsAccessContext;
+    supabase?: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+    verifiedLead?: { id: string; status: string; assigned_to_user_id: string | null };
+  },
+) {
   requireConfigured();
-  const ctx = await requireAdmissionsCrmWriter();
+  const ctx = preverified?.ctx ?? (await requireAdmissionsCrmWriter());
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const data = parseOrThrow(admissionLeadScheduledFollowupInputSchema, input);
-  const supabase = await createAuthenticatedServerClient();
+  const supabase = preverified?.supabase ?? (await createAuthenticatedServerClient());
 
-  const { data: lead, error: leadError } = await supabase
-    .from("admission_leads")
-    .select("id, status, deleted_at, assigned_to_user_id")
-    .eq("id", data.leadId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (leadError) throw new AppError("INTERNAL_ERROR");
-  if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
-  assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
+  let lead = preverified?.verifiedLead ?? null;
+  if (!lead) {
+    const { data: leadRow, error: leadError } = await supabase
+      .from("admission_leads")
+      .select("id, status, deleted_at, assigned_to_user_id")
+      .eq("id", data.leadId)
+      .eq("institution_id", ctx.session.user.institution_id)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (leadError) throw new AppError("INTERNAL_ERROR");
+    if (!leadRow) throw new AppError("NOT_FOUND", "Lead was not found.");
+    assertCanAccessAssignedLead(ctx, (leadRow.assigned_to_user_id as string | null) ?? null);
+    lead = {
+      id: leadRow.id as string,
+      status: String(leadRow.status),
+      assigned_to_user_id: (leadRow.assigned_to_user_id as string | null) ?? null,
+    };
+  }
   if (["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(lead.status)) {
     throw new AppError("VALIDATION_ERROR", "Follow-ups cannot be scheduled on terminal leads.");
   }
@@ -235,25 +251,27 @@ export async function createScheduledFollowup(input: unknown, clientInstitutionI
     .single();
   if (error) mapWriteError(error, "Unable to schedule follow-up.");
 
-  await audit(ctx.session, "FOLLOWUP_SCHEDULED", row!.id, null, {
-    lead_id: data.leadId,
-    follow_up_type: data.followUpType,
-    due_at: dueAt,
-  });
-  await recordCrmEvent(supabase, {
-    institutionId: ctx.session.user.institution_id,
-    leadId: data.leadId,
-    eventType: "FOLLOW_UP_CREATED",
-    performedBy: ctx.session.user.id,
-    followupId: row!.id,
-    toValue: dueAt,
-    remarks: data.summary,
-  });
-  await syncLeadNextFollowUpAt(supabase, {
-    institutionId: ctx.session.user.institution_id,
-    leadId: data.leadId,
-    actorUserId: ctx.session.user.id,
-  });
+  await Promise.all([
+    audit(ctx.session, "FOLLOWUP_SCHEDULED", row!.id, null, {
+      lead_id: data.leadId,
+      follow_up_type: data.followUpType,
+      due_at: dueAt,
+    }),
+    recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      eventType: "FOLLOW_UP_CREATED",
+      performedBy: ctx.session.user.id,
+      followupId: row!.id,
+      toValue: dueAt,
+      remarks: data.summary,
+    }),
+    syncLeadNextFollowUpAt(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.leadId,
+      actorUserId: ctx.session.user.id,
+    }),
+  ]);
   return row as AdmissionLeadFollowupRecord;
 }
 

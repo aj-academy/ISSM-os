@@ -133,9 +133,11 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       await clearSessionPolicyCookies();
       return workspaceLoadFailure();
     }
-    await stampSessionPolicyStart(identity);
-    await clearRecoveryCookies();
-    await clearRecoveryResetDoneCookie();
+    await Promise.all([
+      stampSessionPolicyStart(identity),
+      clearRecoveryCookies(),
+      clearRecoveryResetDoneCookie(),
+    ]);
     sessionPrepared = true;
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);

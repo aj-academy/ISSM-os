@@ -79,6 +79,16 @@ describe("proxy auth refresh", () => {
     expect(createServerClient).not.toHaveBeenCalled();
   });
 
+  it("skips Auth probe on GET requests to public login routes even if stale cookies exist", async () => {
+    const result = await refreshSession(
+      new NextRequest("https://example.test/admissions/login", {
+        headers: { cookie: `${cookie}.0=stale` },
+      }),
+    );
+    expect(result.authProbe).toBe("missing");
+    expect(createServerClient).not.toHaveBeenCalled();
+  });
+
   it("propagates a definitive revocation and clears stale cookie chunks", async () => {
     createServerClient.mockImplementation((_url, _key, { cookies }: CookieWriter) => ({
       auth: { getUser: async () => {

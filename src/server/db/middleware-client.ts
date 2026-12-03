@@ -32,6 +32,17 @@ export function redirectWithSessionCookies(
   return applySessionCookies(NextResponse.redirect(url), cookiesToSet);
 }
 
+function isPublicAuthEntryGet(request: NextRequest): boolean {
+  if (request.method !== "GET") return false;
+  const pathname = request.nextUrl.pathname;
+  return (
+    pathname === "/login" ||
+    pathname.endsWith("/login") ||
+    pathname === "/forgot-password" ||
+    pathname === "/offline"
+  );
+}
+
 /**
  * Refresh and validate the Auth user for proxy routing.
  * Uses getUser() (not getSession) for security decisions.
@@ -47,7 +58,7 @@ export async function refreshSession(request: NextRequest) {
   const incomingCookies = request.cookies.getAll();
   const hasAuthCookie = requestHasSupabaseAuthCookie(incomingCookies);
 
-  if (!hasAuthCookie || !isPublicSupabaseConfigured()) {
+  if (isPublicAuthEntryGet(request) || !hasAuthCookie || !isPublicSupabaseConfigured()) {
     return { response: forward(), user: null, cookiesToSet: [], authProbe: "missing" as AuthProbeResult };
   }
 

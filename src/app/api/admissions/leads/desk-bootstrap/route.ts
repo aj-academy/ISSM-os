@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       tzOutcome,
       offeringsOutcome,
     ] = await Promise.allSettled([
-      listLeads(listInput),
+      listLeads(listInput, undefined, { countOnly: skipList }),
       countLeadQueues(null),
       skipCatalogues
         ? Promise.resolve([])
