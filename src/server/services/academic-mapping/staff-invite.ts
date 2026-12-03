@@ -11,10 +11,16 @@ import { isUserDataClassVisibleToActor, loadActorScopeContext } from "@/server/i
 import { assignCoordinatorScope } from "@/server/services/academic-mapping/scopes";
 import {
   provisionAuthUser,
+  sendStaffActivationInviteEmail,
   syncAppUserStatus,
   type AuthIdentityDelivery,
 } from "@/server/services/user-provisioning/provision";
 import { userStatusForFaculty } from "@/lib/people/account-status";
+import {
+  deriveAcademicsInvitationStatus,
+  STAFF_INVITE_RESEND_COOLDOWN_MS,
+  type StaffInviteAuditSnapshot,
+} from "@/lib/academic/staff-invitation-status";
 import {
   ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
   ACADEMICS_STAFF_INVITE_ROLES,
@@ -171,7 +177,7 @@ async function activeCampusUserIds(actorCampusId: string) {
 }
 
 async function getActiveUserRoleId(userId: string, roleCode: AcademicsStaffInviteRole) {
-  const supabase = await createAuthenticatedServerClient();
+  const supabase = createServiceRoleClient();
   const { data: roleRow } = await supabase.from("roles").select("id").eq("code", roleCode).maybeSingle();
   if (!roleRow) throw new AppError("INTERNAL_ERROR", "Required role is missing.");
   const { data } = await supabase
@@ -184,17 +190,93 @@ async function getActiveUserRoleId(userId: string, roleCode: AcademicsStaffInvit
   return data?.id ?? null;
 }
 
-async function invitationStatusForUser(
-  userId: string,
-  accountStatus: string,
-): Promise<AcademicsTeamMember["invitationStatus"]> {
-  if (accountStatus === "INACTIVE" || accountStatus === "SUSPENDED") return "Inactive";
+type AuthInvitationProbe = {
+  authLookupOk: boolean;
+  invitedAt: string | null;
+  emailConfirmedAt: string | null;
+  lastSignInAt: string | null;
+};
+
+async function probeAuthInvitationState(userId: string): Promise<AuthInvitationProbe> {
   try {
     const supabase = createServiceRoleClient();
-    const { data } = await supabase.auth.admin.getUserById(userId);
-    if (!data.user?.last_sign_in_at) return "Pending Invitation";
+    const { data, error } = await supabase.auth.admin.getUserById(userId);
+    if (error || !data?.user) {
+      return {
+        authLookupOk: false,
+        invitedAt: null,
+        emailConfirmedAt: null,
+        lastSignInAt: null,
+      };
+    }
+    return {
+      authLookupOk: true,
+      invitedAt: data.user.invited_at ?? null,
+      emailConfirmedAt: data.user.email_confirmed_at ?? data.user.confirmed_at ?? null,
+      lastSignInAt: data.user.last_sign_in_at ?? null,
+    };
   } catch {
-    // Fall through to Active when auth admin probe is unavailable.
+    return {
+      authLookupOk: false,
+      invitedAt: null,
+      emailConfirmedAt: null,
+      lastSignInAt: null,
+    };
+  }
+}
+
+async function loadLatestStaffInviteAudits(
+  institutionId: string,
+  userIds: readonly string[],
+): Promise<Map<string, StaffInviteAuditSnapshot>> {
+  const map = new Map<string, StaffInviteAuditSnapshot>();
+  if (userIds.length === 0) return map;
+  try {
+    const service = createServiceRoleClient();
+    const { data, error } = await service
+      .from("audit_logs")
+      .select("entity_id, action, after, created_at")
+      .eq("institution_id", institutionId)
+      .eq("entity_type", "USER")
+      .in("entity_id", [...userIds])
+      .in("action", [
+        "ACADEMICS_STAFF_INVITATION_CREATED",
+        "ACADEMICS_STAFF_INVITATION_RESENT",
+      ])
+      .order("created_at", { ascending: false })
+      .limit(Math.max(50, userIds.length * 4));
+    if (error) return map;
+    for (const row of data ?? []) {
+      const entityId = row.entity_id as string | null;
+      if (!entityId || map.has(entityId)) continue;
+      const after = (row.after && typeof row.after === "object" ? row.after : {}) as Record<
+        string,
+        unknown
+      >;
+      map.set(entityId, {
+        action: String(row.action ?? ""),
+        delivery: typeof after.delivery === "string" ? after.delivery : null,
+        failed: after.failed === true,
+        createdAt: String(row.created_at ?? ""),
+      });
+    }
+  } catch {
+    // Non-fatal: degrade cleanly when audit lookup fails.
+  }
+  return map;
+}
+
+function legacyInvitationStatus(
+  accountStatus: AcademicsTeamMember["accountStatus"],
+  lifecycleStatus: AcademicsTeamMember["invitationLifecycleStatus"],
+): AcademicsTeamMember["invitationStatus"] {
+  if (accountStatus === "INACTIVE" || accountStatus === "SUSPENDED") return "Inactive";
+  if (
+    lifecycleStatus === "INVITATION_PENDING" ||
+    lifecycleStatus === "INVITATION_EXPIRED" ||
+    lifecycleStatus === "INVITATION_FAILED"
+  ) {
+    return "Pending Invitation";
   }
   return "Active";
 }
@@ -317,9 +399,9 @@ export async function inviteAcademicsStaff(input: {
     resolvedScopes.push(await resolveSectionContext(institutionId, actorCampusId, scope));
   }
 
+  const scopeCtx = await loadActorScopeContext(session.user.id);
   const existing = await findUserByEmail(institutionId, email);
   if (existing) {
-    const scopeCtx = await loadActorScopeContext(session.user.id);
     if (!(await isUserDataClassVisibleToActor(scopeCtx, existing.id, undefined, session.user.id))) {
       throw new AppError(
         "FORBIDDEN",
@@ -422,6 +504,26 @@ export async function inviteAcademicsStaff(input: {
     reused = authUser.reused;
     provisioned = authUser.provisioned;
     delivery = authUser.delivery;
+    // Guard against cross-institution or cross-scope Auth-only accounts.
+    const service = createServiceRoleClient();
+    const { data: resolvedUser } = await service
+      .from("users")
+      .select("id, institution_id")
+      .eq("id", userId)
+      .maybeSingle();
+    if (!resolvedUser || resolvedUser.institution_id !== institutionId) {
+      throw new AppError(
+        "FORBIDDEN",
+        "This email belongs to a user in another institution and cannot be invited here.",
+      );
+    }
+    if (!(await isUserDataClassVisibleToActor(scopeCtx, userId, service, session.user.id))) {
+      throw new AppError(
+        "FORBIDDEN",
+        "This email belongs to a protected account outside your data scope and cannot be invited here.",
+      );
+    }
+    await assertCanInheritCampus(userId, actorCampusId);
   }
 
   await syncAppUserStatus({
@@ -609,18 +711,182 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
       email: user.email,
       role,
       accountStatus,
-      invitationStatus: "Active",
+      invitationStatus: accountStatus === "ACTIVE" ? "Active" : "Inactive",
+      invitationLifecycleStatus: "STATUS_UNAVAILABLE",
+      invitationLifecycleLabel: "Invitation status unavailable",
+      invitedAt: null,
+      acceptedAt: null,
+      canResendInvitation: false,
       scopes: scopeByRole.get(row.id) ?? [],
     });
   }
 
-  await Promise.all(
-    pending.map(async (member) => {
-      member.invitationStatus = await invitationStatusForUser(member.userId, member.accountStatus);
-    }),
-  );
+  const uniqueUserIds = [...new Set(pending.map((member) => member.userId))];
+  const latestAudits = await loadLatestStaffInviteAudits(institutionId, uniqueUserIds);
+  const authProbes = new Map<string, AuthInvitationProbe>();
+  const PROBE_CHUNK = 5;
+  for (let i = 0; i < uniqueUserIds.length; i += PROBE_CHUNK) {
+    const batchIds = uniqueUserIds.slice(i, i + PROBE_CHUNK);
+    const results = await Promise.all(
+      batchIds.map(async (id) => [id, await probeAuthInvitationState(id)] as const),
+    );
+    for (const [id, probe] of results) {
+      authProbes.set(id, probe);
+    }
+  }
+
+  for (const member of pending) {
+    const probe = authProbes.get(member.userId) ?? {
+      authLookupOk: false,
+      invitedAt: null,
+      emailConfirmedAt: null,
+      lastSignInAt: null,
+    };
+    const derived = deriveAcademicsInvitationStatus({
+      accountStatus: member.accountStatus,
+      authLookupOk: probe.authLookupOk,
+      invitedAt: probe.invitedAt,
+      emailConfirmedAt: probe.emailConfirmedAt,
+      lastSignInAt: probe.lastSignInAt,
+      latestInviteAudit: latestAudits.get(member.userId) ?? null,
+    });
+    member.invitationLifecycleStatus = derived.lifecycleStatus;
+    member.invitationLifecycleLabel = derived.lifecycleLabel;
+    member.invitedAt = derived.invitedAt;
+    member.acceptedAt = derived.acceptedAt;
+    member.canResendInvitation = derived.canResendInvitation;
+    member.invitationStatus = legacyInvitationStatus(
+      member.accountStatus,
+      derived.lifecycleStatus,
+    );
+  }
 
   return pending.sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+export async function resendAcademicsStaffInvitation(input: { userId: string }) {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const actorCampusId = await resolveActorCampusId();
+  await assertUserOnActorCampus(input.userId, actorCampusId);
+
+  const service = createServiceRoleClient();
+  const scopeCtx = await loadActorScopeContext(session.user.id, service);
+  if (!(await isUserDataClassVisibleToActor(scopeCtx, input.userId, service, session.user.id))) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This account belongs to a protected scope outside your data scope and cannot be modified here.",
+    );
+  }
+
+  const { data: user, error: userError } = await service
+    .from("users")
+    .select("id, full_name, email, status, institution_id")
+    .eq("id", input.userId)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (userError) throw new AppError("INTERNAL_ERROR");
+  if (!user) throw new AppError("NOT_FOUND", "Staff member not found.");
+  if (user.status !== "ACTIVE") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Activate this user account before resending an invitation.",
+    );
+  }
+
+  const [roleRowsRes, probe, latestAudits] = await Promise.all([
+    service
+      .from("roles")
+      .select("id, code")
+      .in("code", [...ACADEMICS_STAFF_INVITE_ROLES]),
+    probeAuthInvitationState(user.id),
+    loadLatestStaffInviteAudits(session.user.institution_id, [user.id]),
+  ]);
+  const roleIds = (roleRowsRes.data ?? []).map((row) => row.id);
+  const { data: activeStaffRole } = roleIds.length
+    ? await service
+        .from("user_roles")
+        .select("id, role_id")
+        .eq("user_id", user.id)
+        .in("role_id", roleIds)
+        .eq("status", "ACTIVE")
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+  if (!activeStaffRole) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This user does not have an active Academics staff role.",
+    );
+  }
+
+  const latestAudit = latestAudits.get(user.id) ?? null;
+  const derived = deriveAcademicsInvitationStatus({
+    accountStatus: "ACTIVE",
+    authLookupOk: probe.authLookupOk,
+    invitedAt: probe.invitedAt,
+    emailConfirmedAt: probe.emailConfirmedAt,
+    lastSignInAt: probe.lastSignInAt,
+    latestInviteAudit: latestAudit,
+  });
+
+  if (
+    derived.lifecycleStatus === "INVITATION_ACCEPTED" ||
+    derived.lifecycleStatus === "EXISTING_ACCOUNT_GRANTED"
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      "This staff member has already activated their account. No invitation resend is needed.",
+    );
+  }
+
+  if (latestAudit?.createdAt && !latestAudit.failed) {
+    const elapsed = Date.now() - Date.parse(latestAudit.createdAt);
+    if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < STAFF_INVITE_RESEND_COOLDOWN_MS) {
+      throw new AppError(
+        "RATE_LIMITED",
+        "An invitation was sent recently. Please wait a few minutes before resending.",
+      );
+    }
+  }
+
+  try {
+    await sendStaffActivationInviteEmail({
+      userId: user.id,
+      email: String(user.email).trim().toLowerCase(),
+      fullName: String(user.full_name || user.email),
+      inviteRedirectModule: "ACADEMICS",
+    });
+  } catch (error) {
+    await writeAuditLog({
+      institutionId: session.user.institution_id,
+      actorUserId: session.user.id,
+      actorRole: "MODULE_ADMIN",
+      action: "ACADEMICS_STAFF_INVITATION_RESENT",
+      entityType: "USER",
+      entityId: user.id,
+      after: {
+        delivery: "FAILED",
+        failed: true,
+        mailEvent: ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
+      },
+    });
+    throw error;
+  }
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "MODULE_ADMIN",
+    action: "ACADEMICS_STAFF_INVITATION_RESENT",
+    entityType: "USER",
+    entityId: user.id,
+    after: {
+      delivery: "INVITE_SENT",
+      failed: false,
+      mailEvent: ACADEMICS_STAFF_INVITATION_MAIL_EVENT,
+    },
+  });
 }
 
 export async function setAcademicsStaffStatus(input: {

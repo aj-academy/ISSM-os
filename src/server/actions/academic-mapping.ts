@@ -13,6 +13,7 @@ import {
 import { assignCoordinatorScope, updateCoordinatorScope } from "@/server/services/academic-mapping/scopes";
 import {
   inviteAcademicsStaff,
+  resendAcademicsStaffInvitation,
   setAcademicsStaffStatus,
 } from "@/server/services/academic-mapping/staff-invite";
 import {
@@ -178,6 +179,14 @@ export async function setAcademicsStaffStatusAction(input: {
     input.status === "ACTIVE" ? "User activated successfully." : "User deactivated successfully.",
     ["/academics/admin/scopes"],
     () => setAcademicsStaffStatus(input),
+  );
+}
+
+export async function resendAcademicsStaffInvitationAction(input: {
+  userId: string;
+}): Promise<MappingActionResult> {
+  return run("Invitation email re-sent.", ["/academics/admin/scopes"], () =>
+    resendAcademicsStaffInvitation(input),
   );
 }
 

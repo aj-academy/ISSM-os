@@ -156,6 +156,35 @@ async function reuseActivatedOrResendInvite(input: {
   };
 }
 
+/**
+ * Re-sends a Supabase Auth invitation email for an unactivated staff account.
+ * Fails closed on delivery errors without creating or modifying passwords.
+ */
+export async function sendStaffActivationInviteEmail(input: {
+  userId: string;
+  email: string;
+  fullName: string;
+  inviteRedirectModule?: OsModule;
+}): Promise<void> {
+  if (!isServiceRoleConfigured()) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Staff invitation resend requires a configured Supabase service role.",
+    );
+  }
+  const resend = await sendAuthInviteEmail({
+    email: input.email,
+    fullName: input.fullName,
+    inviteRedirectModule: input.inviteRedirectModule ?? "ACADEMICS",
+  });
+  if (resend.error) {
+    throwInviteDeliveryOrProvisionFailure(resend.error, {
+      orphanAuthUserId: input.userId,
+      phase: "staff_invite_resend",
+    });
+  }
+}
+
 function throwInviteDeliveryOrProvisionFailure(
   error: AuthInviteAdminError,
   context: {
@@ -703,6 +732,35 @@ async function executeClaimedStudentExistingDispatch(input: {
     provisioned: false,
     delivery: "INVITE_SENT",
   };
+}
+
+/**
+ * Re-sends a Supabase Auth invitation email for an unactivated staff account.
+ * Fails closed on delivery errors without creating or modifying passwords.
+ */
+export async function sendStaffActivationInviteEmail(input: {
+  userId: string;
+  email: string;
+  fullName: string;
+  inviteRedirectModule?: OsModule;
+}): Promise<void> {
+  if (!isServiceRoleConfigured()) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Staff invitation resend requires a configured Supabase service role.",
+    );
+  }
+  const resend = await sendAuthInviteEmail({
+    email: input.email,
+    fullName: input.fullName,
+    inviteRedirectModule: input.inviteRedirectModule ?? "ACADEMICS",
+  });
+  if (resend.error) {
+    throwInviteDeliveryOrProvisionFailure(resend.error, {
+      orphanAuthUserId: input.userId,
+      phase: "staff_invite_resend",
+    });
+  }
 }
 
 async function reconcileExistingStudentAuthUser(input: {

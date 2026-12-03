@@ -7,6 +7,7 @@ import { coordinatorScopeInputSchema, zodFieldErrors } from "@/lib/validation/ac
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 
@@ -40,7 +41,8 @@ async function assertCoordinatorScopeCampus(input: {
     );
   }
   const supabase = await createAuthenticatedServerClient();
-  const { data: role, error: roleError } = await supabase
+  const service = createServiceRoleClient();
+  const { data: role, error: roleError } = await service
     .from("user_roles")
     .select("id, user_id")
     .eq("id", input.userRoleId)
@@ -48,7 +50,7 @@ async function assertCoordinatorScopeCampus(input: {
   if (roleError) throw new AppError("INTERNAL_ERROR");
   if (!role) throw new AppError("FORBIDDEN", "That coordinator is not on your campus.");
 
-  const { data: access, error: accessError } = await supabase
+  const { data: access, error: accessError } = await service
     .from("user_campus_access")
     .select("campus_id")
     .eq("user_id", role.user_id)
