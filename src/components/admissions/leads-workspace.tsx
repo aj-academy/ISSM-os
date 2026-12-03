@@ -986,7 +986,8 @@ function AdmissionsLeadsWorkspaceView({
             skipAttribution: true,
             skipCount: true,
           });
-          const page1 = await fetchLeadDeskPageClient(page1Input, abort.signal);
+          const page1Promise = fetchLeadDeskPageClient(page1Input, abort.signal);
+          const page1 = await page1Promise;
           if (abort.signal.aborted) return;
           if (page1.ok) {
             setLiveLeads(page1.rows);
@@ -1004,8 +1005,9 @@ function AdmissionsLeadsWorkspaceView({
           }
           if (!abort.signal.aborted) setIsListPending(false);
 
+          // Fire page 2 as soon as page 1 is on screen when another page can exist.
           if (!page1.ok || page1.rows.length < startSize) return;
-          const page2 = await fetchLeadDeskPageClient(
+          const page2Promise = fetchLeadDeskPageClient(
             buildDeskListInput(filters, startPage + 1, startSize, {
               cursor: page1.nextCursor ?? leadDeskCursorFromRows(page1.rows),
               skipAttribution: true,
@@ -1013,6 +1015,7 @@ function AdmissionsLeadsWorkspaceView({
             }),
             abort.signal,
           );
+          const page2 = await page2Promise;
           if (abort.signal.aborted || !page2.ok) return;
           pageCacheRef.current.set(`${filterKey}|${page2.page}|${page2.pageSize}`, {
             rows: page2.rows,

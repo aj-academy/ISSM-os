@@ -28,11 +28,10 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   const configured = isPublicSupabaseConfigured();
   // Prefer a single context load; requireAdmissionsUser is request-memoized so a
   // guard fallback stays cheap if institution chrome fails.
-  const [context, notificationsEnabled] = await Promise.all([
-    configured ? getAdmissionsDashboardContext().catch(() => null) : Promise.resolve(null),
-    isNotificationsEnabledForCurrentUser(),
-  ]);
+  const notificationsEnabledPromise = isNotificationsEnabledForCurrentUser();
+  const context = configured ? await getAdmissionsDashboardContext().catch(() => null) : null;
   const fallback = context ? null : await guardAdmissionsStaffRoute();
+  const notificationsEnabled = await notificationsEnabledPromise;
   const ctx = context ?? fallback!;
   const roleLabel = context?.roleLabel ?? admissionsRoleLabel(fallback!);
   const userName = ctx.session.user.full_name;
