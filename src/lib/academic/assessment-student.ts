@@ -158,6 +158,7 @@ export type StudentAssessmentRecord = Pick<
   | "instructions"
   | "cancellation_reason"
   | "student_visible_at"
+  | "results_published_at"
 > & {
   subjectLabel: string;
   programmeLabel: string;
@@ -199,6 +200,7 @@ export type StudentAssessmentListItem = {
   endsAt: string | null;
   maximumMarks: number;
   hasInstructions: boolean;
+  resultsPublishedAt?: string | null;
 };
 
 export type StudentAssessmentDetail = Omit<StudentAssessmentListItem, "subjectId" | "hasInstructions"> & {
@@ -222,6 +224,7 @@ export function toStudentAssessmentItem(record: StudentAssessmentRecord): Studen
     endsAt: record.ends_at,
     maximumMarks: record.maximum_marks,
     hasInstructions: (record.instructions?.trim() ?? "") !== "",
+    resultsPublishedAt: record.results_published_at ?? null,
   };
 }
 

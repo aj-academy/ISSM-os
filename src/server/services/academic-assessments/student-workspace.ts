@@ -89,6 +89,7 @@ export type StudentAssessmentListPageData = {
   total: number;
   summary: StudentAssessmentSummary;
   items: StudentAssessmentListItem[];
+  allItems: StudentAssessmentListItem[];
   subjects: Array<{ id: string; label: string }>;
   nowIso: string;
   timeZone: string | null;
@@ -109,6 +110,7 @@ export async function loadStudentAssessmentListPage(
     total: 0,
     summary: { upcoming: 0, completed: 0, cancelled: 0 },
     items: [],
+    allItems: [],
     subjects: [],
     nowIso,
     timeZone: null,
@@ -128,6 +130,7 @@ export async function loadStudentAssessmentListPage(
     data.total = visible.length;
     data.summary = summarizeStudentAssessments(visible, nowIso);
     data.subjects = studentSubjectOptions(visible);
+    data.allItems = visible;
     data.items = filterError ? [] : filterStudentAssessments(visible, filters, nowIso, timeZone);
   } catch (error) {
     data.loadError = safeMessage(error, "Your assessments could not be loaded.");

@@ -25,6 +25,8 @@ export type AcademicAssessmentDbRow = {
   instructions: string | null;
   cancellation_reason: string | null;
   student_visible_at: string | null;
+  marks_status?: string | null;
+  results_published_at?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -53,6 +55,8 @@ export const ACADEMIC_ASSESSMENT_SELECT = `
   instructions,
   cancellation_reason,
   student_visible_at,
+  marks_status,
+  results_published_at,
   created_by,
   updated_by,
   created_at,
@@ -131,6 +135,13 @@ export function toAssessmentListItem(row: AcademicAssessmentDbRow): AssessmentLi
     endsAt: row.ends_at,
     maximumMarks: marksOf(row.maximum_marks),
     studentVisibleAt: row.student_visible_at,
+    marksStatus:
+      row.marks_status === "DRAFT" ||
+      row.marks_status === "SUBMITTED" ||
+      row.marks_status === "LOCKED"
+        ? row.marks_status
+        : null,
+    resultsPublishedAt: row.results_published_at ?? null,
   };
 }
 
@@ -173,6 +184,7 @@ export function toStudentAssessmentRecord(row: AcademicAssessmentDbRow): Student
     instructions: row.instructions,
     cancellation_reason: row.cancellation_reason,
     student_visible_at: row.student_visible_at,
+    results_published_at: row.results_published_at ?? null,
     subjectLabel: codeAndName(row.subjects),
     programmeLabel: codeAndName(row.programmes),
     batchLabel: nameOf(row.batches),

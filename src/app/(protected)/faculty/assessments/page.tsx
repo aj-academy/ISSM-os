@@ -1,5 +1,5 @@
 import { AssessmentListView } from "@/components/academic-assessments/assessment-views";
-import { facultyAccessNotice } from "@/lib/academic/assessment-faculty";
+import { facultyAccessNotice, facultyAssignmentsOf } from "@/lib/academic/assessment-faculty";
 import { FACULTY_ASSESSMENTS_PATH } from "@/lib/academic/assessment-ui";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadFacultyAssessmentListPage } from "@/server/services/academic-assessments/faculty-workspace";
@@ -16,15 +16,14 @@ export default async function FacultyAssessmentsPage({
 
   return (
     <>
-
       <AssessmentListView
         role="FACULTY"
         basePath={FACULTY_ASSESSMENTS_PATH}
         canCreate={access?.state === "READY"}
+        facultyAssignments={facultyAssignmentsOf(access)}
         accessNotice={facultyAccessNotice(access)}
         {...data}
       />
-    
     </>
   );
 }
