@@ -28,8 +28,13 @@ describe("Academics E2 table UX closure", () => {
   });
 
   it("staff assessment management lists use DataTablePagination", () => {
-    expect(assessments).toContain("DataTablePagination");
+    const assessmentCenter = read(
+      "src/components/academic-assessments/academic-assessment-center-workspace.tsx",
+    );
+    expect(assessments).toContain("AcademicAssessmentCenterWorkspace");
     expect(assessments).not.toContain("AcademicPagination");
+    expect(assessmentCenter).toContain("IssmDataTable");
+    expect(assessmentCenter).not.toContain("AcademicPagination");
     expect(assessmentReports).toContain("DataTablePagination");
     expect(assessmentReports).toContain("previousHref");
     expect(assessmentReports).toContain("nextHref");

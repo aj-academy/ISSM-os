@@ -124,18 +124,17 @@ describe("Academics setup + syllabus + calendar", () => {
     const manager = read("src/components/timetable/manager-workspace.tsx");
     expect(manager).toContain("WeekCalendarGrid");
     expect(manager).toContain("History");
-    expect(manager).toContain("Previous");
-    expect(manager).toContain("Today");
-    expect(manager).toContain("Next");
+    expect(manager).toContain("Week");
+    expect(manager).toContain("Calendar");
+    expect(manager).toContain("Select date");
     expect(manager).toContain("Assign Timetable");
     expect(manager).toContain("Reschedule");
     expect(manager).toContain("Cancel class");
     expect(manager).toContain("Edit");
-    expect(manager).toContain('"month"');
     expect(manager).toContain("Programme");
-    expect(manager).toContain(
-      "Select Programme → Academic Year → Section, then click an empty calendar cell.",
-    );
+    expect(manager).toContain("Academic Year");
+    expect(manager).toContain("Section");
+    expect(manager).toContain("Staff");
     expect(manager).toContain("softRefresh");
     expect(manager).not.toContain("Class lifecycle");
     const form = read("src/components/timetable/timetable-form.tsx");

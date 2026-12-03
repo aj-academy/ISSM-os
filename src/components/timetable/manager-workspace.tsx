@@ -736,7 +736,7 @@ export function TimetableManagerWorkspace({
               </div>
             )}
 
-            <div className="flex flex-wrap items-end justify-between gap-2 border-t border-[var(--issm-line)]/70 pt-3">
+            <div className="issm-stack flex flex-wrap items-end justify-between gap-2 border-t border-[var(--issm-line)]/70 pt-3">
               <div className="flex flex-wrap items-end gap-2">
                 <label className="space-y-1 text-[12px] font-medium text-[var(--issm-muted)]">
                   <span className="block">Select date</span>
