@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { OsModule } from "@/lib/modules/catalog";
 import { safeReturnPath } from "@/lib/modules/paths";
+import { authReasonMessage, parseAuthReason } from "@/lib/session/auth-reasons";
 import { cn } from "@/lib/utils";
 
 const initialState: ActionResult | null = null;
@@ -32,6 +33,8 @@ export function LoginForm({ module }: { module: LoginModule }) {
   );
 
   const next = safeReturnPath(searchParams.get("next"));
+  const reasonCode = parseAuthReason(searchParams.get("reason"));
+  const reasonMessage = reasonCode ? authReasonMessage(reasonCode) : null;
 
   const forgotHref = `/forgot-password?module=${module}`;
 
@@ -162,6 +165,18 @@ export function LoginForm({ module }: { module: LoginModule }) {
       {state && !state.ok ? (
         <p className="notice mb-3 text-[11px]" role="alert">
           {state.message}
+        </p>
+      ) : reasonMessage ? (
+        <p
+          className={cn(
+            "mb-3 rounded border px-2.5 py-2 text-[11px]",
+            reasonCode === "signed_out"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "notice",
+          )}
+          role="status"
+        >
+          {reasonMessage}
         </p>
       ) : null}
       <Button type="submit" className="w-full" disabled={pending} loading={pending} loadingLabel="Signing in...">

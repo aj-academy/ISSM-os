@@ -7,6 +7,7 @@ import {
   ACTIVE_AUTH_USER_STORAGE_KEY,
   broadcastActiveAuthUser,
   hasActiveAuthUserChanged,
+  isLocalSignOutInProgress,
   parseStoredActiveAuthUser,
   type ActiveAuthIdentityMessage,
 } from "@/lib/auth/active-identity-sync";
@@ -42,8 +43,13 @@ export function AuthIdentityGuard({
 
     const triggerSyncReload = (observedUserId: string | null) => {
       if (cancelled || reloadingRef.current) return;
+      if (!observedUserId && isLocalSignOutInProgress()) return;
       reloadingRef.current = true;
       setStaleReason(observedUserId ? "switched" : "signed_out");
+      if (!observedUserId) {
+        window.location.replace("/login?reason=signed_out");
+        return;
+      }
       window.location.reload();
     };
 
@@ -147,8 +153,18 @@ export function AuthIdentityGuard({
                 : "Another account signed in on this browser. Reloading this tab so permissions and workspace data match the active session."}
             </p>
             <div className="mt-4 flex justify-end">
-              <Button type="button" size="sm" onClick={() => window.location.reload()}>
-                Reload now
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (staleReason === "signed_out") {
+                    window.location.replace("/login?reason=signed_out");
+                  } else {
+                    window.location.reload();
+                  }
+                }}
+              >
+                {staleReason === "signed_out" ? "Return to sign in" : "Reload now"}
               </Button>
             </div>
           </div>
