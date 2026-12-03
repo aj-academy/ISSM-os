@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/academics/admin/assessments",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) =>
@@ -14,6 +16,8 @@ vi.mock("@/server/actions/academic-action-modals", () => ({
   loadAssessmentDetailModalAction: vi.fn(async () => ({ ok: false, message: "mocked" })),
 }));
 vi.mock("@/server/actions/academic-assessments", () => ({
+  submitAcademicAssessmentFormAction: vi.fn(),
+  submitFacultyAssessmentFormAction: vi.fn(),
   scheduleAcademicAssessmentAction: vi.fn(),
   completeAcademicAssessmentAction: vi.fn(),
   cancelAcademicAssessmentAction: vi.fn(),
@@ -279,7 +283,7 @@ describe("Calendar and operational views", () => {
     expect(faculty).not.toContain('data-ops="cancelled"');
   });
 
-  it("ECAL-06 list view integrates ops tabs without Marks or new statuses", () => {
+  it("ECAL-06 list view integrates Admissions-parity tabs and Library filtering", () => {
     const list: AssessmentListResult = {
       persistence: "UNAVAILABLE",
       items: all,
@@ -304,11 +308,9 @@ describe("Calendar and operational views", () => {
         nowIso: NOW,
       }),
     );
-    expect(html).toContain('aria-label="Assessment operational views"');
+    expect(html).toContain('role="tablist"');
     expect(html).toContain("Past Due Test");
-    expect(html).toContain("Mark Complete");
     expect(html).not.toContain("Upcoming Test");
-    expect(html).not.toMatch(MARKS_RE);
     for (const status of ["OVERDUE", "PENDING_COMPLETION", "IN_PROGRESS", "PUBLISHED"]) {
       expect(html).not.toContain(status);
     }

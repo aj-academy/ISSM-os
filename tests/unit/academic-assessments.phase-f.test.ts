@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/academics/admin/assessments",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) =>
@@ -16,6 +18,8 @@ vi.mock("@/server/actions/academic-action-modals", () => ({
   loadAssessmentDetailModalAction: vi.fn(async () => ({ ok: false, message: "mocked" })),
 }));
 vi.mock("@/server/actions/academic-assessments", () => ({
+  submitAcademicAssessmentFormAction: vi.fn(),
+  submitFacultyAssessmentFormAction: vi.fn(),
   scheduleAcademicAssessmentAction: vi.fn(),
   completeAcademicAssessmentAction: vi.fn(),
   cancelAcademicAssessmentAction: vi.fn(),

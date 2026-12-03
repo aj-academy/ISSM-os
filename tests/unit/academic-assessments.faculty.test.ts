@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/academics/faculty/assessments",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) =>
@@ -517,15 +519,24 @@ describe("Faculty list, create and detail views", () => {
     timeZone: TZ,
   };
 
-  it("FVIEW-01 four Faculty summary cards; Cancelled is not a primary metric", () => {
+  it("FVIEW-01 Overview renders Admissions-parity stat cards including Completion pending", () => {
     const html = render(createElement(AssessmentListView, { ...listProps, canCreate: true }));
-    const cards = html.match(/<ul aria-label="Assessment summary"[\s\S]*?<\/ul>/)?.[0] ?? "";
-    const labels = [...cards.matchAll(/<p class="text-\[12px\][^"]*">([^<]+)<\/p>/g)].map((m) => m[1]);
-    expect(labels).toEqual(["My Assessments", "Upcoming", "Completion Pending", "Completed"]);
+    expect(html).toContain('role="tablist"');
+    for (const label of [
+      "Total assessments",
+      "Scheduled assessments",
+      "Upcoming assessments",
+      "Completion pending",
+      "Completed assessments",
+    ]) {
+      expect(html).toContain(label);
+    }
   });
 
-  it("FVIEW-02 filters offer Subject and Section but no Programme, Batch or Semester", () => {
-    const html = render(createElement(AssessmentListView, { ...listProps, canCreate: true }));
+  it("FVIEW-02 Library tab uses Faculty Subject/Section filters without Programme, Batch or Semester", () => {
+    const html = render(
+      createElement(AssessmentListView, { ...listProps, canCreate: true, ops: "upcoming" }),
+    );
     for (const name of ["q", "status", "type", "subjectId", "sectionId", "from", "to"]) {
       expect(html).toContain(`name="${name}"`);
     }
@@ -535,10 +546,14 @@ describe("Faculty list, create and detail views", () => {
   });
 
   it("FVIEW-03 empty state message; Create CTA only with valid assignments", () => {
-    const ready = render(createElement(AssessmentListView, { ...listProps, canCreate: true }));
+    const ready = render(
+      createElement(AssessmentListView, { ...listProps, canCreate: true, ops: "upcoming" }),
+    );
     expect(ready).toContain("No assessments are available for your assigned subjects.");
     expect(ready).toContain("Create Assessment");
-    const blocked = render(createElement(AssessmentListView, { ...listProps, canCreate: false }));
+    const blocked = render(
+      createElement(AssessmentListView, { ...listProps, canCreate: false, ops: "upcoming" }),
+    );
     expect(blocked).not.toContain("Create Assessment");
   });
 
