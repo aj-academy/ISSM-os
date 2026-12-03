@@ -166,6 +166,45 @@ describe("PHP Application bridge — mapping contracts (JS harness)", () => {
     const mapped = mapPayload(sampleValidPost({ location2: "UnknownU" }), "", baseConfig);
     expect(mapped.error).toBe("UNKNOWN_PROGRAMME");
   });
+
+  describe("2027 Admissions university resolution cases", () => {
+    const mbaConfig = {
+      ...baseConfig,
+      default_offering_code: "MBA-2027",
+      default_programme_code: "MBA",
+      university_to_offering_code: {
+        Alagappa: "MBA-2027",
+        Malaysia: "MBA-2027",
+      },
+    };
+
+    it("Case 1: Alagappa maps to MBA-2027 offering and preserves preferred university", () => {
+      const mapped = mapPayload(sampleValidPost({ location2: "Alagappa" }), "REF-ALAGAPPA-1", mbaConfig);
+      expect(mapped.error).toBeUndefined();
+      expect(mapped.payload?.offering_code).toBe("MBA-2027");
+      expect(mapped.payload?.preferred_university).toBe("Alagappa");
+    });
+
+    it("Case 2: Malaysia maps to MBA-2027 offering and preserves preferred university", () => {
+      const mapped = mapPayload(sampleValidPost({ location2: "Malaysia" }), "REF-MALAYSIA-1", mbaConfig);
+      expect(mapped.error).toBeUndefined();
+      expect(mapped.payload?.offering_code).toBe("MBA-2027");
+      expect(mapped.payload?.preferred_university).toBe("Malaysia");
+    });
+
+    it("Case 3: Blank university maps to MBA-2027 offering via default_offering_code", () => {
+      const mapped = mapPayload(sampleValidPost({ location2: "" }), "REF-BLANK-1", mbaConfig);
+      expect(mapped.error).toBeUndefined();
+      expect(mapped.payload?.offering_code).toBe("MBA-2027");
+      expect(mapped.payload?.preferred_university).toBeUndefined();
+    });
+
+    it("Case 4: Unknown nonblank university fails closed and never silently assigns default offering", () => {
+      const mapped = mapPayload(sampleValidPost({ location2: "DelhiUniversity" }), "REF-UNKNOWN-1", mbaConfig);
+      expect(mapped.error).toBe("UNKNOWN_PROGRAMME");
+      expect(mapped.payload).toBeUndefined();
+    });
+  });
 });
 
 describe("PHP Application bridge — mocked transport", () => {
