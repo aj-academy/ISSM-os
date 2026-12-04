@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { IssmPendingLabel } from "@/components/ux/issm-loader";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
@@ -547,44 +547,62 @@ export function TimetableManagerWorkspace({
     return null;
   }
 
+  const assignInFlightRef = useRef(false);
+
   async function assignTimetable() {
-    if (!appliedSectionId || pendingAllocations.length === 0 || assignPending) return;
-    const accepted = await ask("SAVE", {
-      title: "Assign this timetable?",
-      message: "Are you sure you want to save these changes?",
-      confirmLabel: "Save",
-    });
-    if (!accepted) return;
-    setAssignError(null);
-    setAssignMessage(null);
-    startAssignTransition(async () => {
-      const result = await saveTimetableDraftBatchAction({
-        sectionId: appliedSectionId,
-        changes: pendingAllocations.map((row) => ({
-          clientKey: row.clientKey,
-          facultyAssignmentId: row.facultyAssignmentId,
-          dayOfWeek: row.weekday,
-          effectiveFrom: row.date,
-          startTime: row.startTime,
-          endTime: row.endTime,
-        })),
+    if (!appliedSectionId || pendingAllocations.length === 0 || assignPending || assignInFlightRef.current) return;
+    assignInFlightRef.current = true;
+    let handedToTransition = false;
+    try {
+      const accepted = await ask("SAVE", {
+        title: "Assign this timetable?",
+        message: "Are you sure you want to save these changes?",
+        confirmLabel: "Save",
       });
-      if (!result.ok) {
-        const detailMsg = result.issues?.length
-          ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
-          : result.message;
-        setAssignError(detailMsg);
-        report({ ok: false, message: detailMsg }, { error: "Unable to assign this timetable. Please try again." });
-        return;
+      if (!accepted) return;
+      setAssignError(null);
+      setAssignMessage(null);
+      handedToTransition = true;
+      startAssignTransition(async () => {
+        try {
+          const result = await saveTimetableDraftBatchAction({
+            sectionId: appliedSectionId,
+            changes: pendingAllocations.map((row) => ({
+              clientKey: row.clientKey,
+              facultyAssignmentId: row.facultyAssignmentId,
+              dayOfWeek: row.weekday,
+              effectiveFrom: row.date,
+              startTime: row.startTime,
+              endTime: row.endTime,
+            })),
+          });
+          if (!result.ok) {
+            const detailMsg = result.issues?.length
+              ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
+              : result.message;
+            setAssignError(detailMsg);
+            report(
+              { ok: false, message: detailMsg },
+              { error: "Unable to assign this timetable. Please try again." },
+            );
+            return;
+          }
+          clearPending();
+          setAssignMessage(result.message);
+          report(
+            { ok: true, message: result.message },
+            { partial: (result.issues?.length ?? 0) > 0, success: "Timetable assigned." },
+          );
+          softRefresh();
+        } finally {
+          assignInFlightRef.current = false;
+        }
+      });
+    } finally {
+      if (!handedToTransition) {
+        assignInFlightRef.current = false;
       }
-      clearPending();
-      setAssignMessage(result.message);
-      report(
-        { ok: true, message: result.message },
-        { partial: (result.issues?.length ?? 0) > 0, success: "Timetable assigned." },
-      );
-      softRefresh();
-    });
+    }
   }
 
   const detailEntry =

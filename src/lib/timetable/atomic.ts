@@ -11,7 +11,11 @@ export function timetableOperationKey(action: string, entityId: string, version:
 }
 
 export function mapAtomicTimetableError(message: string): "CONFLICT" | "FORBIDDEN" | "VALIDATION_ERROR" | "INTERNAL_ERROR" {
-  if (message.includes("TIMETABLE_CONFLICT") || message.includes("TIMETABLE_SLOT_CONFLICT")) {
+  if (
+    message.includes("TIMETABLE_CONFLICT") ||
+    message.includes("TIMETABLE_SLOT_CONFLICT") ||
+    message.includes("TIMETABLE_PUBLISHED_PROTECTED")
+  ) {
     return "CONFLICT";
   }
   if (message.includes("TIMETABLE_FORBIDDEN") || message.includes("NOTIFICATION_FORBIDDEN")) {

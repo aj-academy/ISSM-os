@@ -282,16 +282,23 @@ describe("Timetable allocation reliability", () => {
     expect(facultyDoubleBookPublished[0]?.message).toContain("faculty member");
   });
 
-  it("uses atomic save_timetable_draft_batch RPC first and limits RLS multi-row fallback strictly to confirmed missing-RPC errors", () => {
+  it("uses atomic save_timetable_draft_batch RPC exclusively, refuses unprotected fallback writes, and enforces strict missing-RPC detection", () => {
     const src = read("src/server/services/timetable/draft-batch.ts");
     expect(src).toContain('supabase.rpc("save_timetable_draft_batch"');
     expect(src).toContain("isMissingDraftBatchRpcError(error)");
+    expect(src).toContain("Timetable concurrency protection (save_timetable_draft_batch) is not installed on this database yet. No periods were saved.");
     expect(src).not.toContain('message.includes("save_timetable_draft_batch")');
-    expect(src).toContain('.from("timetable_entries")');
-    expect(src).toContain(".insert(rows)");
-    expect(src).toContain("writeAuditLog");
+    expect(src).not.toContain(".insert(rows)");
     expect(src).not.toContain("createTimetableDraft");
     expect(src).not.toMatch(/service[-_]role|admin[-_]client/i);
+
+    const atomic = read("src/lib/timetable/atomic.ts");
+    expect(atomic).toContain("TIMETABLE_PUBLISHED_PROTECTED");
+    const entries = read("src/server/services/timetable/entries.ts");
+    expect(entries).toContain("assertTimetableDbWriteError");
+    expect(entries).toContain('error.code === "23P01"');
+    const manager = read("src/components/timetable/manager-workspace.tsx");
+    expect(manager).toContain("assignInFlightRef");
 
     expect(isMissingDraftBatchRpcError({ code: "PGRST202", message: "" })).toBe(true);
     expect(
@@ -313,7 +320,7 @@ describe("Timetable allocation reliability", () => {
       }),
     ).toBe(true);
 
-    // Must NOT fall back merely because an arbitrary error mentions save_timetable_draft_batch.
+    // Must NOT misclassify conflict/permission/timeout errors that merely mention save_timetable_draft_batch.
     expect(
       isMissingDraftBatchRpcError({
         code: "P0001",
@@ -344,6 +351,29 @@ describe("Timetable allocation reliability", () => {
         message: "Could not find the function public.unrelated_rpc() in the schema cache",
       }),
     ).toBe(false);
+  });
+
+  it("enforces database-level advisory locks, REAL/TEST scope compatibility, and conflict triggers across all timetable write paths", () => {
+    const sql = read("supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql");
+    expect(sql).toContain("timetable_scopes_compatible");
+    expect(sql).toContain("timetable_acquire_conflict_locks");
+    expect(sql).toContain("timetable_entries_schedule_overlaps");
+    expect(sql).toContain("timetable_core_publish_conflict");
+    expect(sql).toContain("zz_timetable_entries_conflict_guard");
+    expect(sql).toContain("zz_timetable_exceptions_conflict_guard");
+    expect(sql).toContain("zz_faculty_assignments_timetable_conflict_guard");
+    expect(sql).toContain("save_timetable_draft_batch");
+    expect(sql).toContain("operational_scope_visible");
+    expect(sql).toContain("academic_enrolment_section_campus_visible");
+    expect(sql).toContain("coordinator_has_scope");
+    expect(sql).toContain("pg_advisory_xact_lock");
+    expect(sql).toContain("for update");
+    expect(sql).toContain("TIMETABLE_PUBLISHED_PROTECTED");
+    expect(sql).toContain("TIMETABLE_SLOT_CONFLICT");
+    expect(sql).toContain("set search_path = pg_catalog, public");
+    expect(sql).toContain("revoke all on function public.save_timetable_draft_batch(uuid, jsonb) from public, anon;");
+    expect(sql).not.toMatch(/^\s*commit\s*;/im);
+    expect(sql).not.toMatch(/grant\s+delete\s+on\s+table\s+public\.timetable_entries/i);
   });
 
   it("renders DRAFT and PUBLISHED entries for manager/faculty when includeStatuses allows them, while defaulting to PUBLISHED-only", () => {

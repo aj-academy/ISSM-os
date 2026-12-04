@@ -11,7 +11,6 @@ import {
   type WeeklyDraftIssue,
 } from "@/lib/timetable/weekly-draft";
 import { weeklyDraftBatchSchema } from "@/lib/validation/timetable";
-import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertAssignmentManageable, requireTimetableManager } from "@/server/authz/timetable-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
@@ -183,65 +182,22 @@ export async function saveTimetableDraftBatch(input: unknown) {
         "A published class already occupies one of these periods. Nothing was saved.",
       );
     }
-    if (message.includes("TIMETABLE_SLOT_CONFLICT") || message.includes("TIMETABLE_CONFLICT")) {
+    if (
+      error.code === "23P01" ||
+      message.includes("TIMETABLE_SLOT_CONFLICT") ||
+      message.includes("TIMETABLE_CONFLICT")
+    ) {
       throw new AppError("CONFLICT", "A period conflict was found. Nothing was saved.");
     }
-    if (message.includes("TIMETABLE_FORBIDDEN")) {
+    if (error.code === "42501" || message.includes("TIMETABLE_FORBIDDEN")) {
       throw new AppError("FORBIDDEN", "You cannot change the timetable.");
     }
     if (isMissingDraftBatchRpcError(error)) {
-      // Atomic single multi-row RLS insert when save_timetable_draft_batch RPC is not yet deployed.
-      const session = await requireTimetableManager();
-      const rows = batch.changes.map((change) => ({
-        institution_id: session.user.institution_id,
-        faculty_assignment_id: change.facultyAssignmentId,
-        schedule_type: "WEEKLY" as const,
-        day_of_week: change.dayOfWeek,
-        specific_date: null,
-        effective_from: change.effectiveFrom,
-        effective_to: null,
-        start_time: change.startTime,
-        end_time: change.endTime,
-        room: null,
-        notes: null,
-        status: "DRAFT" as const,
-        version: 1,
-        created_by: session.user.id,
-        updated_by: session.user.id,
-      }));
-      const { data: inserted, error: insertError } = await supabase
-        .from("timetable_entries")
-        .insert(rows)
-        .select("id, faculty_assignment_id");
-      if (insertError) {
-        logger.error("Timetable draft batch fallback insert failed", { code: insertError.code });
-        if (insertError.code === "42501") {
-          throw new AppError("FORBIDDEN", "You cannot change the timetable.");
-        }
-        throw new AppError(
-          "VALIDATION_ERROR",
-          "The timetable draft could not be saved. No periods were saved.",
-        );
-      }
-      logger.warn("save_timetable_draft_batch RPC missing; saved draft batch via atomic RLS insert", {
-        count: inserted?.length ?? 0,
-      });
-      const role = session.roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : "FACULTY_COORDINATOR";
-      for (const row of inserted ?? []) {
-        await writeAuditLog({
-          institutionId: session.user.institution_id,
-          actorUserId: session.user.id,
-          actorRole: role,
-          action: "TIMETABLE_CREATED",
-          entityType: "TIMETABLE_ENTRY",
-          entityId: String(row.id),
-          after: {
-            status: "DRAFT",
-            faculty_assignment_id: String(row.faculty_assignment_id),
-          },
-        });
-      }
-      return { saved: true as const, issues: [] as WeeklyDraftIssue[] };
+      logger.error("save_timetable_draft_batch RPC missing; refusing unprotected fallback");
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Timetable concurrency protection (save_timetable_draft_batch) is not installed on this database yet. No periods were saved.",
+      );
     }
     throw new AppError("VALIDATION_ERROR", "The timetable draft could not be saved. No periods were saved.");
   }

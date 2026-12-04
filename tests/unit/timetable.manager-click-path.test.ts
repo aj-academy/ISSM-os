@@ -44,12 +44,12 @@ describe("Timetable manager single-screen calendar path", () => {
     expect(grid).toContain("data-pending");
   });
 
-  it("batch Assign Timetable uses atomic RPC path with RLS-enforced fallback on missing RPC", () => {
+  it("batch Assign Timetable uses atomic RPC path and fails closed when RPC is missing", () => {
     const batch = read("src/server/services/timetable/draft-batch.ts");
     expect(batch).toContain('rpc("save_timetable_draft_batch"');
-    expect(batch).toContain("PGRST202");
-    expect(batch).toContain('.from("timetable_entries")');
-    expect(batch).toContain(".insert(rows)");
+    expect(batch).toContain("isMissingDraftBatchRpcError");
+    expect(batch).not.toContain(".insert(rows)");
+    expect(batch).toContain("No periods were saved");
     expect(batch).toContain("Nothing was saved");
   });
 
