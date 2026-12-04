@@ -92,37 +92,119 @@ async function barrierRun(fns) {
   return Promise.all(pending);
 }
 
-const openApi = await fetch(`${SUPABASE_URL}/rest/v1/`, {
-  headers: { apikey: ANON_KEY, Accept: "application/openapi+json" },
+function isMissingRpcError(error) {
+  if (!error) return false;
+  const code = String(error.code ?? "");
+  const message = String(error.message ?? "");
+  return (
+    code === "PGRST202" ||
+    (code === "42883" && message.includes("save_timetable_draft_batch")) ||
+    message.includes("Could not find the function public.save_timetable_draft_batch")
+  );
+}
+
+const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
 });
-const spec = await openApi.json();
-if (!Object.keys(spec.paths ?? {}).includes("/rpc/save_timetable_draft_batch")) {
+
+const admin = await signIn(roleEnv.QA_ACADEMICS_ADMIN_EMAIL, roleEnv.QA_ACADEMICS_ADMIN_PASSWORD);
+const adminSecondSession = await signIn(
+  roleEnv.QA_ACADEMICS_ADMIN_EMAIL,
+  roleEnv.QA_ACADEMICS_ADMIN_PASSWORD,
+);
+const coord = await signIn(roleEnv.QA_COORDINATOR_EMAIL, roleEnv.QA_COORDINATOR_PASSWORD);
+const faculty = await signIn(roleEnv.QA_FACULTY_EMAIL, roleEnv.QA_FACULTY_PASSWORD);
+const student = await signIn(roleEnv.QA_ACADEMICS_STUDENT_EMAIL, roleEnv.QA_ACADEMICS_STUDENT_PASSWORD);
+
+if (!admin || !adminSecondSession || !coord || !faculty || !student) {
+  console.error("Missing QA role login credentials.");
+  process.exit(2);
+}
+
+// Verify anonymous EXECUTE remains denied while authenticated session resolves the RPC directly.
+const anonRpcCheck = await anonClient.rpc("save_timetable_draft_batch", {
+  p_section_id: null,
+  p_changes: [],
+});
+assert(
+  anonRpcCheck.error?.code === "42501",
+  `Anonymous save_timetable_draft_batch execution must be denied (42501), got ${JSON.stringify(anonRpcCheck.error)}`,
+);
+
+const authRpcCheck = await admin.client.rpc("save_timetable_draft_batch", {
+  p_section_id: null,
+  p_changes: [],
+});
+if (isMissingRpcError(authRpcCheck.error)) {
   console.error(
     "QA_MIGRATION_REQUIRED: public.save_timetable_draft_batch is not installed on wfjfqrhrvfxhtehipnwv yet.",
   );
   process.exit(2);
 }
-
-const admin = await signIn(roleEnv.QA_ACADEMICS_ADMIN_EMAIL, roleEnv.QA_ACADEMICS_ADMIN_PASSWORD);
-const coord = await signIn(roleEnv.QA_COORDINATOR_EMAIL, roleEnv.QA_COORDINATOR_PASSWORD);
-const faculty = await signIn(roleEnv.QA_FACULTY_EMAIL, roleEnv.QA_FACULTY_PASSWORD);
-const student = await signIn(roleEnv.QA_ACADEMICS_STUDENT_EMAIL, roleEnv.QA_ACADEMICS_STUDENT_PASSWORD);
-
-if (!admin || !coord || !faculty || !student) {
-  console.error("Missing QA role login credentials.");
-  process.exit(2);
-}
+assert(
+  Boolean(authRpcCheck.error?.message?.includes("TIMETABLE_VALIDATION")),
+  `Unexpected authenticated RPC preflight response: ${JSON.stringify(authRpcCheck.error)}`,
+);
+console.log("PASS Preflight: authenticated save_timetable_draft_batch verified; anonymous execution denied (42501)");
 
 const createdEntryIds = new Set();
+const createdAssignmentIds = new Set();
 
 async function listActiveAssignments(client) {
   const { data, error } = await client
     .from("faculty_assignments")
-    .select("id, institution_id, faculty_profile_id, section_id, effective_from, effective_to, scope_id")
+    .select(
+      "id, institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, effective_from, effective_to, scope_id",
+    )
     .eq("status", "ACTIVE")
     .limit(100);
   if (error) throw new Error(`Assignment query failed: ${error.message}`);
   return data ?? [];
+}
+
+async function createSyntheticSameFacultyAssignment(base) {
+  const { data: siblingSections, error: secErr } = await admin.client
+    .from("sections")
+    .select("id, programme_id, batch_id, semester_id")
+    .eq("institution_id", base.institution_id)
+    .neq("id", base.section_id)
+    .limit(10);
+  if (secErr || !siblingSections?.length) {
+    return null;
+  }
+  const preferred =
+    siblingSections.find(
+      (s) =>
+        s.programme_id === base.programme_id &&
+        s.batch_id === base.batch_id &&
+        s.semester_id === base.semester_id,
+    ) ?? siblingSections[0];
+
+  const { data: inserted, error: insertErr } = await admin.client
+    .from("faculty_assignments")
+    .insert({
+      institution_id: base.institution_id,
+      faculty_profile_id: base.faculty_profile_id,
+      subject_id: base.subject_id,
+      programme_id: preferred.programme_id ?? base.programme_id,
+      batch_id: preferred.batch_id ?? base.batch_id,
+      semester_id: preferred.semester_id ?? base.semester_id,
+      section_id: preferred.id,
+      status: "ACTIVE",
+      effective_from: base.effective_from,
+      effective_to: base.effective_to,
+      change_reason: "QA synthetic concurrency fixture",
+      scope_id: base.scope_id,
+    })
+    .select("id, institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, effective_from, effective_to, scope_id")
+    .maybeSingle();
+
+  if (insertErr || !inserted) {
+    console.warn("Synthetic Scenario B assignment creation skipped:", insertErr?.message ?? "no row returned");
+    return null;
+  }
+  createdAssignmentIds.add(inserted.id);
+  return inserted;
 }
 
 async function archiveTrackedEntries() {
@@ -130,6 +212,17 @@ async function archiveTrackedEntries() {
     await admin.client
       .from("timetable_entries")
       .update({ status: "ARCHIVED" })
+      .eq("id", id);
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  for (const id of createdAssignmentIds) {
+    await admin.client
+      .from("faculty_assignments")
+      .update({
+        status: "ENDED",
+        effective_to: today,
+        change_reason: "QA synthetic fixture cleanup",
+      })
       .eq("id", id);
   }
 }
@@ -149,9 +242,12 @@ try {
   const sameSectionDiffFaculty = assignments.find(
     (a) => a.section_id === base.section_id && a.faculty_profile_id !== base.faculty_profile_id,
   );
-  const diffSectionSameFaculty = assignments.find(
+  let diffSectionSameFaculty = assignments.find(
     (a) => a.section_id !== base.section_id && a.faculty_profile_id === base.faculty_profile_id,
   );
+  if (!diffSectionSameFaculty) {
+    diffSectionSameFaculty = await createSyntheticSameFacultyAssignment(base);
+  }
   const diffSectionDiffFaculty = assignments.find(
     (a) => a.section_id !== base.section_id && a.faculty_profile_id !== base.faculty_profile_id,
   );
@@ -233,7 +329,15 @@ try {
   if (diffSectionSameFaculty) {
     const [b1, b2] = await barrierRun([
       () => saveBatch(admin.client, base.section_id, base.id, 7, "11:00", "11:45"),
-      () => saveBatch(coord.client, diffSectionSameFaculty.section_id, diffSectionSameFaculty.id, 7, "11:00", "11:45"),
+      () =>
+        saveBatch(
+          adminSecondSession.client,
+          diffSectionSameFaculty.section_id,
+          diffSectionSameFaculty.id,
+          7,
+          "11:00",
+          "11:45",
+        ),
     ]);
     assert([b1, b2].filter((r) => !r.error).length === 1, "Scenario B failed");
     console.log("PASS Scenario B (Same faculty across different sections concurrent)");

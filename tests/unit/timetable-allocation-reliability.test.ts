@@ -459,6 +459,23 @@ describe("Timetable allocation reliability", () => {
     expect(rollbackSql).toContain("publish_timetable_with_notifications");
     expect(rollbackSql).toContain("update_published_timetable_with_notifications");
     expect(rollbackSql).toContain("reschedule_timetable_occurrence_with_notifications");
+
+    // 5. Additive shared-scope migration and authenticated QA preflight verification
+    const sharedSql = read("supabase/migrations/20261204143000_timetable_shared_operational_scope.sql");
+    expect(sharedSql).toContain("timetable_resolve_effective_scope");
+    expect(sharedSql).toContain("aa_timetable_entries_inherit_scope");
+    expect(sharedSql).toContain("aa_timetable_exceptions_inherit_scope");
+    expect(sharedSql).toContain("actor_belongs_to_scope");
+    expect(sharedSql).toContain("operational_scope_visible");
+    expect(sharedSql).toContain("revoke all on function public.save_timetable_draft_batch(uuid, jsonb) from public, anon;");
+    expect(sharedSql).toContain("-- drop trigger if exists aa_timetable_entries_inherit_scope on public.timetable_entries;");
+    expect(sharedSql).not.toMatch(/^\s*commit\s*;/im);
+
+    const qaScript = read("scripts/qa/verify-timetable-concurrency.mjs");
+    expect(qaScript).not.toContain("application/openapi+json");
+    expect(qaScript).toContain("anonClient.rpc(\"save_timetable_draft_batch\"");
+    expect(qaScript).toContain("Anonymous save_timetable_draft_batch execution must be denied (42501)");
+    expect(qaScript).toContain("isMissingRpcError(authRpcCheck.error)");
   });
 
   it("renders DRAFT and PUBLISHED entries for manager/faculty when includeStatuses allows them, while defaulting to PUBLISHED-only", () => {

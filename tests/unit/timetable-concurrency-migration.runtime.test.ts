@@ -7,12 +7,23 @@ const MIGRATION_PATH = path.resolve(
   process.cwd(),
   "supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql",
 );
+const SHARED_SCOPE_MIGRATION_PATH = path.resolve(
+  process.cwd(),
+  "supabase/migrations/20261204143000_timetable_shared_operational_scope.sql",
+);
 const MIGRATION_SQL = readFileSync(MIGRATION_PATH, "utf8");
+const SHARED_SCOPE_MIGRATION_SQL = readFileSync(SHARED_SCOPE_MIGRATION_PATH, "utf8");
 
 const INST_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ADMIN = "22222222-2222-4222-8222-222222222222";
+const USER_COORD = "22222222-2222-4222-8222-222222222233";
+const USER_FACULTY = "22222222-2222-4222-8222-222222222277";
+const USER_STUDENT = "22222222-2222-4222-8222-222222222288";
 const REAL_SCOPE = "33333333-3333-4333-8333-333333333333";
 const TEST_SCOPE = "44444444-4444-4444-8444-444444444444";
+const TEST_SCOPE_ADMIN_PERSONAL = "44444444-4444-4444-8444-444444444445";
+const TEST_SCOPE_COORD_PERSONAL = "44444444-4444-4444-8444-444444444446";
+const TEST_SCOPE_UNRELATED = "44444444-4444-4444-8444-444444444447";
 
 const PROG_ID = "55555555-5555-4555-8555-555555555551";
 const BATCH_ID = "55555555-5555-4555-8555-555555555552";
@@ -59,7 +70,15 @@ $$;
 create table public.data_scopes (
   id uuid primary key,
   institution_id uuid not null,
-  kind text not null
+  kind text not null,
+  owner_user_id uuid
+);
+
+create table public.data_scope_memberships (
+  scope_id uuid not null references public.data_scopes (id) on delete cascade,
+  user_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (scope_id, user_id)
 );
 
 create table public.faculty_assignments (
@@ -155,6 +174,30 @@ as $$
   select coalesce(nullif(current_setting('app.test_active', true), ''), 'true')::boolean;
 $$;
 
+create or replace function public.current_app_user_data_class()
+returns text
+language sql
+stable
+as $$
+  select case
+    when nullif(current_setting('app.test_data_class', true), '') is not null
+      then current_setting('app.test_data_class', true)
+    when exists (
+      select 1
+      from public.data_scopes ds
+      where ds.id = nullif(current_setting('app.test_scope_id', true), '')::uuid
+        and ds.kind = 'TEST'
+    ) then 'TEST'
+    when exists (
+      select 1
+      from public.data_scopes ds
+      where ds.id = nullif(current_setting('app.test_scope_id', true), '')::uuid
+        and ds.kind = 'REAL'
+    ) then 'REAL'
+    else 'REAL'
+  end;
+$$;
+
 create or replace function public.current_app_user_default_scope_id()
 returns uuid
 language sql
@@ -163,25 +206,93 @@ as $$
   select nullif(current_setting('app.test_scope_id', true), '')::uuid;
 $$;
 
+create or replace function public.actor_belongs_to_scope(target_scope uuid)
+returns boolean
+language sql
+stable
+as $$
+  select target_scope is not null
+     and exists (
+       select 1
+       from public.data_scope_memberships m
+       where m.scope_id = target_scope
+         and m.user_id = auth.uid()
+     );
+$$;
+
 create or replace function public.operational_scope_visible(target_scope uuid)
 returns boolean
 language sql
 stable
 as $$
-  select case
-    when nullif(current_setting('app.test_scope_id', true), '') is null then target_scope is null or exists (
-      select 1 from public.data_scopes ds where ds.id = target_scope and ds.kind = 'REAL'
-    )
-    when exists (
-      select 1 from public.data_scopes ds
-      where ds.id = nullif(current_setting('app.test_scope_id', true), '')::uuid
-        and ds.kind = 'TEST'
-    ) then target_scope = nullif(current_setting('app.test_scope_id', true), '')::uuid
-    else target_scope is null or exists (
-      select 1 from public.data_scopes ds where ds.id = target_scope and ds.kind = 'REAL'
-    )
-  end;
+  select public.current_app_user_is_active()
+     and case
+       when target_scope is null then
+         coalesce(public.current_app_user_data_class(), 'UNKNOWN') <> 'TEST'
+       else exists (
+         select 1
+         from public.data_scopes ds
+         where ds.id = target_scope
+           and ds.institution_id = public.current_app_user_institution_id()
+           and (
+             (
+               ds.kind = 'TEST'
+               and coalesce(public.current_app_user_data_class(), 'UNKNOWN') = 'TEST'
+               and public.actor_belongs_to_scope(target_scope)
+             )
+             or (
+               ds.kind = 'REAL'
+               and coalesce(public.current_app_user_data_class(), 'UNKNOWN') <> 'TEST'
+             )
+           )
+       )
+     end;
 $$;
+
+create or replace function public.operational_row_assign_and_guard_scope()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_actor_class text;
+  v_default_scope uuid;
+begin
+  if auth.uid() is null and coalesce(current_setting('app.test_bypass_scope_trigger', true), 'false') = 'true' then
+    return coalesce(new, old);
+  end if;
+
+  v_actor_class := coalesce(public.current_app_user_data_class(), 'UNKNOWN');
+  if tg_op = 'INSERT' then
+    v_default_scope := public.current_app_user_default_scope_id();
+    if new.scope_id is null then
+      new.scope_id := v_default_scope;
+    end if;
+    if v_actor_class = 'UNKNOWN' and new.scope_id is not null then
+      raise exception 'UNKNOWN actors cannot assign a verified scope_id' using errcode = '42501';
+    end if;
+    if v_actor_class = 'REAL' and new.scope_id is distinct from v_default_scope then
+      raise exception 'Submitted scope_id does not match actor scope' using errcode = '42501';
+    end if;
+    if v_actor_class = 'TEST'
+       and (new.scope_id is null or not public.operational_scope_visible(new.scope_id)) then
+      raise exception 'TEST actors must write within their own private TEST scope' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger timetable_entries_scope_assign_guard
+before insert or update or delete on public.timetable_entries
+for each row execute function public.operational_row_assign_and_guard_scope();
+
+create trigger timetable_exceptions_scope_assign_guard
+before insert or update or delete on public.timetable_exceptions
+for each row execute function public.operational_row_assign_and_guard_scope();
 
 create or replace function public.academic_enrolment_section_campus_visible(p_section_id uuid)
 returns boolean
@@ -293,8 +404,11 @@ describe("Timetable concurrency migration runtime SQL execution (PostgreSQL / PG
     db = new PGlite();
     await db.exec(BOOTSTRAP_SQL);
     await db.exec(MIGRATION_SQL);
-    // Verify idempotency: applying the migration SQL a second time succeeds cleanly.
+    // Verify idempotency: applying the base migration SQL a second time succeeds cleanly.
     await db.exec(MIGRATION_SQL);
+    await db.exec(SHARED_SCOPE_MIGRATION_SQL);
+    // Verify idempotency: applying the additive shared-scope migration SQL a second time succeeds cleanly.
+    await db.exec(SHARED_SCOPE_MIGRATION_SQL);
   });
 
   afterAll(async () => {
@@ -303,19 +417,30 @@ describe("Timetable concurrency migration runtime SQL execution (PostgreSQL / PG
 
   beforeEach(async () => {
     await db.exec(`
-      truncate table public.timetable_test_audit, public.timetable_exceptions, public.timetable_entries, public.faculty_assignments, public.data_scopes restart identity cascade;
+      truncate table public.timetable_test_audit, public.timetable_exceptions, public.timetable_entries, public.faculty_assignments, public.data_scope_memberships, public.data_scopes restart identity cascade;
       select set_config('app.test_uid', '${USER_ADMIN}', false);
       select set_config('app.test_institution_id', '${INST_ID}', false);
       select set_config('app.test_active', 'true', false);
       select set_config('app.test_scope_id', '${REAL_SCOPE}', false);
+      select set_config('app.test_data_class', '', false);
       select set_config('app.test_is_admin', 'true', false);
       select set_config('app.test_is_coord', 'false', false);
       select set_config('app.test_campus_visible', 'true', false);
       select set_config('app.test_coord_scope', 'true', false);
+      select set_config('app.test_bypass_scope_trigger', 'false', false);
 
-      insert into public.data_scopes (id, institution_id, kind) values
-        ('${REAL_SCOPE}', '${INST_ID}', 'REAL'),
-        ('${TEST_SCOPE}', '${INST_ID}', 'TEST');
+      insert into public.data_scopes (id, institution_id, kind, owner_user_id) values
+        ('${REAL_SCOPE}', '${INST_ID}', 'REAL', null),
+        ('${TEST_SCOPE}', '${INST_ID}', 'TEST', null),
+        ('${TEST_SCOPE_ADMIN_PERSONAL}', '${INST_ID}', 'TEST', '${USER_ADMIN}'),
+        ('${TEST_SCOPE_COORD_PERSONAL}', '${INST_ID}', 'TEST', '${USER_COORD}'),
+        ('${TEST_SCOPE_UNRELATED}', '${INST_ID}', 'TEST', '99999999-9999-4999-8999-999999999999');
+
+      insert into public.data_scope_memberships (scope_id, user_id) values
+        ('${TEST_SCOPE}', '${USER_ADMIN}'),
+        ('${TEST_SCOPE}', '${USER_COORD}'),
+        ('${TEST_SCOPE_ADMIN_PERSONAL}', '${USER_ADMIN}'),
+        ('${TEST_SCOPE_COORD_PERSONAL}', '${USER_COORD}');
 
       insert into public.faculty_assignments (id, institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, scope_id) values
         ('${ASGN_SEC_A_FAC_1}', '${INST_ID}', '${FAC_1}', '${SUB_ID}', '${PROG_ID}', '${BATCH_ID}', '${SEM_ID}', '${SEC_A}', 'ACTIVE', '${REAL_SCOPE}'),
@@ -724,7 +849,243 @@ describe("Timetable concurrency migration runtime SQL execution (PostgreSQL / PG
     expect(coordSaved.rows[0]?.result).toEqual({ saved: 1 });
   });
 
+  it("supports authorized shared TEST scopes across users with distinct personal scopes, direct-insert inheritance, strict isolation, and concurrency protection", async () => {
+    const asgnSharedSecBFac1 = "88888888-8888-4888-8888-888888888811";
+    const asgnUnauthorizedTest = "88888888-8888-4888-8888-888888888812";
+    const otherOwnerId = "99999999-9999-4999-8999-999999999999";
+
+    await db.exec(`
+      insert into public.faculty_assignments (id, institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, scope_id) values
+        ('${asgnSharedSecBFac1}', '${INST_ID}', '${FAC_1}', '${SUB_ID}', '${PROG_ID}', '${BATCH_ID}', '${SEM_ID}', '${SEC_B}', 'ACTIVE', '${TEST_SCOPE}'),
+        ('${asgnUnauthorizedTest}', '${INST_ID}', '${FAC_2}', '${SUB_ID}', '${PROG_ID}', '${BATCH_ID}', '${SEM_ID}', '${SEC_B}', 'ACTIVE', '${TEST_SCOPE_UNRELATED}');
+      insert into public.data_scope_memberships (scope_id, user_id) values ('${TEST_SCOPE_UNRELATED}', '${otherOwnerId}');
+    `);
+
+    // 1. Admin has personal TEST default scope (TEST_SCOPE_ADMIN_PERSONAL), while assignment belongs to shared TEST_SCOPE.
+    await db.exec(`
+      select set_config('app.test_uid', '${USER_ADMIN}', false);
+      select set_config('app.test_scope_id', '${TEST_SCOPE_ADMIN_PERSONAL}', false);
+      select set_config('app.test_data_class', 'TEST', false);
+      select set_config('app.test_is_admin', 'true', false);
+      select set_config('app.test_is_coord', 'false', false);
+    `);
+    const adminBatch = await db.query<{ result: { saved: number } }>(`
+      select public.save_timetable_draft_batch(
+        '${SEC_A}'::uuid,
+        '[{"facultyAssignmentId":"${ASGN_TEST_SEC_A_FAC_1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"09:00","endTime":"09:45"}]'::jsonb
+      ) as result;
+    `);
+    expect(adminBatch.rows[0]?.result).toEqual({ saved: 1 });
+
+    // Saved entry must inherit shared TEST_SCOPE (NOT Admin's personal TEST_SCOPE_ADMIN_PERSONAL).
+    const savedByAdmin = await db.query<{ id: string; scope_id: string }>(
+      `select id, scope_id from public.timetable_entries where faculty_assignment_id = '${ASGN_TEST_SEC_A_FAC_1}';`,
+    );
+    expect(savedByAdmin.rows[0]?.scope_id).toBe(TEST_SCOPE);
+
+    // 2. Coordinator with DIFFERENT personal TEST default scope (TEST_SCOPE_COORD_PERSONAL) also sees Admin's shared entry
+    //    and is blocked from double-booking the same faculty across a DIFFERENT section in the shared TEST workspace!
+    await db.exec(`
+      select set_config('app.test_uid', '${USER_COORD}', false);
+      select set_config('app.test_scope_id', '${TEST_SCOPE_COORD_PERSONAL}', false);
+      select set_config('app.test_data_class', 'TEST', false);
+      select set_config('app.test_is_admin', 'false', false);
+      select set_config('app.test_is_coord', 'true', false);
+    `);
+
+    const coordVisibleCount = await db.query<{ cnt: number }>(`
+      select count(*)::int as cnt
+      from public.timetable_entries
+      where id = '${savedByAdmin.rows[0]?.id}'
+        and public.operational_scope_visible(scope_id);
+    `);
+    expect(coordVisibleCount.rows[0]?.cnt).toBe(1);
+
+    // Same faculty double-booking on different section (SEC_B vs SEC_A) rejected with 23P01 TIMETABLE_SLOT_CONFLICT!
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_B}'::uuid,
+          '[{"facultyAssignmentId":"${asgnSharedSecBFac1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"09:15","endTime":"10:00"}]'::jsonb
+        );
+      `),
+      "23P01",
+      "TIMETABLE_SLOT_CONFLICT",
+    );
+
+    // Coordinator saves non-overlapping period on shared TEST_SCOPE -> succeeds & Admin sees it cleanly.
+    const coordBatch = await db.query<{ result: { saved: number } }>(`
+      select public.save_timetable_draft_batch(
+        '${SEC_B}'::uuid,
+        '[{"facultyAssignmentId":"${asgnSharedSecBFac1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"10:00","endTime":"10:45"}]'::jsonb
+      ) as result;
+    `);
+    expect(coordBatch.rows[0]?.result).toEqual({ saved: 1 });
+
+    // Direct authenticated INSERT on timetable_entries & timetable_exceptions (omitting scope_id!)
+    // inherits shared TEST_SCOPE before operational_row_assign_and_guard_scope runs!
+    const directEntry = await db.query<{ id: string; scope_id: string }>(`
+      insert into public.timetable_entries (
+        institution_id, faculty_assignment_id, schedule_type, day_of_week, effective_from, start_time, end_time, status
+      ) values (
+        '${INST_ID}', '${asgnSharedSecBFac1}', 'WEEKLY', 2, '2026-12-01', '11:00', '11:45', 'DRAFT'
+      )
+      returning id, scope_id;
+    `);
+    expect(directEntry.rows[0]?.scope_id).toBe(TEST_SCOPE);
+
+    const directEx = await db.query<{ id: string; scope_id: string }>(`
+      insert into public.timetable_exceptions (
+        institution_id, timetable_entry_id, exception_date, type, new_start_time, new_end_time
+      ) values (
+        '${INST_ID}', '${directEntry.rows[0]?.id}', '2026-12-08', 'RESCHEDULED', '12:00', '12:45'
+      )
+      returning id, scope_id;
+    `);
+    expect(directEx.rows[0]?.scope_id).toBe(TEST_SCOPE);
+
+    // timetable_core_publish_conflict succeeds cleanly for shared TEST_SCOPE members.
+    const conflictCheck = await db.query<{ conflicts: boolean }>(`
+      select public.timetable_core_publish_conflict(
+        null, '${ASGN_TEST_SEC_A_FAC_1}'::uuid, 'WEEKLY', 1::smallint, null::date, '2026-12-01'::date, null::date, '09:00'::time, '09:45'::time, null::text
+      ) as conflicts;
+    `);
+    expect(conflictCheck.rows[0]?.conflicts).toBe(false);
+
+    // 3. Admin now sees both Coordinator's batch draft and Coordinator's direct entry + exception.
+    await db.exec(`
+      select set_config('app.test_uid', '${USER_ADMIN}', false);
+      select set_config('app.test_scope_id', '${TEST_SCOPE_ADMIN_PERSONAL}', false);
+      select set_config('app.test_is_admin', 'true', false);
+      select set_config('app.test_is_coord', 'false', false);
+    `);
+    const adminVisibleCount = await db.query<{ cnt: number }>(`
+      select count(*)::int as cnt
+      from public.timetable_entries
+      where scope_id = '${TEST_SCOPE}'
+        and public.operational_scope_visible(scope_id);
+    `);
+    expect(adminVisibleCount.rows[0]?.cnt).toBe(3);
+
+    // 4. Strict isolation: unauthorized TEST scope (no membership) rejected on batch save, publish check, & direct insert.
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_B}'::uuid,
+          '[{"facultyAssignmentId":"${asgnUnauthorizedTest}","dayOfWeek":3,"effectiveFrom":"2026-12-01","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+    await expectSqlError(
+      db.query(`
+        insert into public.timetable_entries (
+          institution_id, faculty_assignment_id, schedule_type, day_of_week, effective_from, start_time, end_time, status
+        ) values (
+          '${INST_ID}', '${asgnUnauthorizedTest}', 'WEEKLY', 3, '2026-12-01', '10:00', '10:45', 'DRAFT'
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 5. Unrelated TEST scopes NEVER collide with each other, and REAL <-> TEST remains strictly blocked.
+    await db.exec(`
+      select set_config('app.test_uid', '${otherOwnerId}', false);
+      select set_config('app.test_scope_id', '${TEST_SCOPE_UNRELATED}', false);
+      select set_config('app.test_data_class', 'TEST', false);
+      select set_config('app.test_is_admin', 'true', false);
+    `);
+    // Same slot as Admin's 09:00-09:45 in TEST_SCOPE succeeds in isolated TEST_SCOPE_UNRELATED without cross-leak.
+    const unrelatedSave = await db.query<{ result: { saved: number } }>(`
+      select public.save_timetable_draft_batch(
+        '${SEC_B}'::uuid,
+        '[{"facultyAssignmentId":"${asgnUnauthorizedTest}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"09:00","endTime":"09:45"}]'::jsonb
+      ) as result;
+    `);
+    expect(unrelatedSave.rows[0]?.result).toEqual({ saved: 1 });
+
+    // TEST actor cannot touch REAL assignment -> 42501 TIMETABLE_FORBIDDEN.
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"09:00","endTime":"09:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // REAL actor cannot touch shared TEST assignment -> 42501 TIMETABLE_FORBIDDEN.
+    await db.exec(`
+      select set_config('app.test_uid', '${USER_ADMIN}', false);
+      select set_config('app.test_scope_id', '${REAL_SCOPE}', false);
+      select set_config('app.test_data_class', 'REAL', false);
+    `);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_TEST_SEC_A_FAC_1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"09:00","endTime":"09:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 6. Unauthorized Faculty & Student roles still rejected with 42501 TIMETABLE_FORBIDDEN on shared TEST scope.
+    await db.exec(`
+      select set_config('app.test_uid', '${USER_FACULTY}', false);
+      select set_config('app.test_scope_id', '${TEST_SCOPE}', false);
+      select set_config('app.test_data_class', 'TEST', false);
+      select set_config('app.test_is_admin', 'false', false);
+      select set_config('app.test_is_coord', 'false', false);
+    `);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_TEST_SEC_A_FAC_1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"12:00","endTime":"12:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+    await db.exec(`select set_config('app.test_uid', '${USER_STUDENT}', false);`);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_TEST_SEC_A_FAC_1}","dayOfWeek":1,"effectiveFrom":"2026-12-01","startTime":"12:00","endTime":"12:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+  });
+
   it("executes the complete self-contained rollback script cleanly and passes post-rollback privilege/dependency checks", async () => {
+    const sharedRollbackSql = extractRollbackSql(SHARED_SCOPE_MIGRATION_SQL);
+    await db.exec(sharedRollbackSql);
+
+    const midCheck = await db.query<{
+      inherit_trigger_count: number;
+      resolve_helper_exists: boolean;
+      batch_rpc_exists: boolean;
+    }>(`
+      select
+        (select count(*)::int from pg_trigger where tgname in ('aa_timetable_entries_inherit_scope', 'aa_timetable_exceptions_inherit_scope')) as inherit_trigger_count,
+        to_regprocedure('public.timetable_resolve_effective_scope(uuid, uuid)') is not null as resolve_helper_exists,
+        to_regprocedure('public.save_timetable_draft_batch(uuid, jsonb)') is not null as batch_rpc_exists;
+    `);
+    expect(midCheck.rows[0]).toEqual({
+      inherit_trigger_count: 0,
+      resolve_helper_exists: false,
+      batch_rpc_exists: true,
+    });
+
     const rollbackSql = extractRollbackSql(MIGRATION_SQL);
     await db.exec(rollbackSql);
 
