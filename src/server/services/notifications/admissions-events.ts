@@ -243,16 +243,56 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           return null;
         }
 
-        const { resolveAdmissionsAdminRecipientIds } = await import(
-          "@/server/services/notifications/lead-operational-notifications"
-        );
+        const {
+          isTrustedExternalRealLeadOrigin,
+          resolveAdmissionsAdminRecipientIds,
+          resolveExternalRealLeadScopeId,
+        } = await import("@/server/services/notifications/lead-operational-notifications");
         const createdBy =
           typeof lead.created_by === "string" && lead.created_by ? String(lead.created_by) : null;
         const formOrCampaign = String(lead.external_form_or_campaign ?? "").toUpperCase();
+
+        let targetScopeId = (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId;
+        let requiredAdminDataClass: "REAL" | undefined;
+        if (
+          !targetScopeId &&
+          !createdBy &&
+          isTrustedExternalRealLeadOrigin({
+            source: lead.source ? String(lead.source) : null,
+            externalProvider: lead.external_provider ? String(lead.external_provider) : null,
+            createdBy,
+          })
+        ) {
+          const externalScope = await resolveExternalRealLeadScopeId(service, instId);
+          if (externalScope.status === "AMBIGUOUS") {
+            return {
+              skipped: true,
+              reason: "AMBIGUOUS_SCOPE",
+              createdNotificationCount: 0,
+              queuedPushCount: 0,
+              realtimeSentCount: 0,
+            };
+          }
+          if (externalScope.status === "UNRESOLVED") {
+            return {
+              skipped: true,
+              reason: "UNRESOLVED_SCOPE",
+              createdNotificationCount: 0,
+              queuedPushCount: 0,
+              realtimeSentCount: 0,
+            };
+          }
+          if (externalScope.status === "FOUND") {
+            targetScopeId = externalScope.scopeId;
+            requiredAdminDataClass = "REAL";
+          }
+        }
+
         const recipients = await resolveAdmissionsAdminRecipientIds(instId, {
           service,
           // The creating admin may be the only designated inbox recipient.
           excludeUserIds: createdBy && formOrCampaign !== "STAFF_MANUAL" ? [createdBy] : [],
+          requiredDataClass: requiredAdminDataClass,
         });
         if (recipients.length === 0) return null;
 
@@ -260,7 +300,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return dispatchNotificationEvent(
           {
             institutionId: instId,
-            scopeId: (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId,
+            scopeId: targetScopeId,
             eventType: "NEW_LEAD_RECEIVED",
             sourceEntityType: "ADMISSION_LEAD",
             sourceEntityId: String(lead.id),

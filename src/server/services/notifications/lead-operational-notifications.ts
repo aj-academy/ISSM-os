@@ -45,9 +45,103 @@ export async function resolveSuperAdminRecipientIds(
   return [...userIds];
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const TRUSTED_EXTERNAL_LEAD_SOURCES = new Set([
+  "WEBSITE",
+  "COLLEGEDUNIA",
+  "SHIKSHA",
+  "META_ADS",
+  "GOOGLE_ADS",
+]);
+
+const TRUSTED_EXTERNAL_LEAD_PROVIDERS = new Set([
+  "WEBSITE_API",
+  "WEBSITE",
+  "COLLEGEDUNIA",
+  "SHIKSHA",
+  "META_ADS",
+  "META",
+  "GOOGLE_ADS",
+  "GOOGLE",
+]);
+
+/**
+ * True only for unauthenticated external integration leads from allowlisted
+ * external channels (never manual staff entry or bulk import).
+ */
+export function isTrustedExternalRealLeadOrigin(input: {
+  source?: string | null;
+  externalProvider?: string | null;
+  createdBy?: string | null;
+}): boolean {
+  if (typeof input.createdBy === "string" && input.createdBy.trim().length > 0) {
+    return false;
+  }
+  const source = String(input.source ?? "").trim().toUpperCase();
+  const provider = String(input.externalProvider ?? "").trim().toUpperCase();
+  if (provider === "MANUAL_IMPORT" || source === "MANUAL_IMPORT") {
+    return false;
+  }
+  return TRUSTED_EXTERNAL_LEAD_PROVIDERS.has(provider) || TRUSTED_EXTERNAL_LEAD_SOURCES.has(source);
+}
+
+/**
+ * Resolves the single authoritative REAL scope for an unscoped trusted external lead.
+ * Fails closed (`AMBIGUOUS` / `UNRESOLVED`) if 0 or >1 REAL scopes exist.
+ */
+export async function resolveExternalRealLeadScopeId(
+  service: ServiceClient,
+  institutionId: string,
+): Promise<
+  | { status: "FOUND"; scopeId: string }
+  | { status: "NOT_AVAILABLE" }
+  | { status: "AMBIGUOUS" | "UNRESOLVED" }
+> {
+  if (!UUID_PATTERN.test(institutionId)) {
+    return { status: "UNRESOLVED" };
+  }
+  try {
+    const res = await service
+      .from("data_scopes")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("kind", "REAL")
+      .limit(2);
+
+    if (res.error) {
+      const code = String((res.error as { code?: unknown }).code ?? "").toUpperCase();
+      const msg = String((res.error as { message?: unknown }).message ?? "").toLowerCase();
+      if (
+        code === "42P01" ||
+        code === "PGRST205" ||
+        (msg.includes("data_scopes") &&
+          (msg.includes("does not exist") || msg.includes("schema cache")))
+      ) {
+        return { status: "NOT_AVAILABLE" };
+      }
+      return { status: "UNRESOLVED" };
+    }
+
+    const rows = (res.data ?? []) as Array<{ id?: unknown }>;
+    if (rows.length === 0) return { status: "UNRESOLVED" };
+    if (rows.length > 1) return { status: "AMBIGUOUS" };
+    const scopeId = String(rows[0]?.id ?? "").trim();
+    return UUID_PATTERN.test(scopeId)
+      ? { status: "FOUND", scopeId }
+      : { status: "UNRESOLVED" };
+  } catch {
+    return { status: "NOT_AVAILABLE" };
+  }
+}
+
 export async function resolveAdmissionsAdminRecipientIds(
   institutionId: string,
-  options: { service?: ServiceClient; excludeUserIds?: readonly string[] } = {},
+  options: {
+    service?: ServiceClient;
+    excludeUserIds?: readonly string[];
+    requiredDataClass?: "REAL" | "TEST";
+  } = {},
 ): Promise<string[]> {
   const service = options.service ?? createServiceRoleClient();
   const userIds = new Set<string>();
@@ -63,7 +157,29 @@ export async function resolveAdmissionsAdminRecipientIds(
   }
 
   const exclude = new Set(options.excludeUserIds ?? []);
-  return [...userIds].filter((id) => !exclude.has(id));
+  const filteredIds = [...userIds].filter((id) => !exclude.has(id));
+  if (!options.requiredDataClass || filteredIds.length === 0) {
+    return filteredIds;
+  }
+
+  const { data: userRows, error } = await service
+    .from("users")
+    .select("id, data_class")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .in("id", filteredIds);
+  if (error || !userRows) {
+    return [];
+  }
+
+  const matched = new Set<string>();
+  for (const row of userRows as Array<{ id?: unknown; data_class?: unknown }>) {
+    const dataClass = String(row.data_class ?? "").trim().toUpperCase();
+    if (row.id && dataClass === options.requiredDataClass) {
+      matched.add(String(row.id));
+    }
+  }
+  return filteredIds.filter((id) => matched.has(id));
 }
 
 const NON_OPERATIONAL_LEAD_NOTIFICATION_ROLES = new Set([
@@ -288,10 +404,36 @@ export async function notifyDuplicateLeadDetected(
       String(input.matchReason ?? "").includes("AMBIGUOUS") ||
       String(input.duplicateType ?? "").toUpperCase() === "WITHIN_FILE";
 
+    let targetScopeId = lead.scope_id;
+    let requiredAdminDataClass: "REAL" | undefined;
+    if (
+      !targetScopeId &&
+      external &&
+      !actorUserId &&
+      isTrustedExternalRealLeadOrigin({
+        source: input.sourceCode,
+        externalProvider: input.vendorLabel,
+        createdBy: actorUserId,
+      })
+    ) {
+      const externalScope = await resolveExternalRealLeadScopeId(service, input.institutionId);
+      if (externalScope.status === "AMBIGUOUS") {
+        return { notified: false, reason: "AMBIGUOUS_SCOPE" };
+      }
+      if (externalScope.status === "UNRESOLVED") {
+        return { notified: false, reason: "UNRESOLVED_SCOPE" };
+      }
+      if (externalScope.status === "FOUND") {
+        targetScopeId = externalScope.scopeId;
+        requiredAdminDataClass = "REAL";
+      }
+    }
+
     const adminIds = await resolveAdmissionsAdminRecipientIds(input.institutionId, {
       service,
       // Avoid redundant self-alert when the submitting admin is also an admin recipient.
       excludeUserIds: actorUserId ? [actorUserId] : [],
+      requiredDataClass: requiredAdminDataClass,
     });
 
     const recipientIds = new Set<string>(adminIds);
@@ -343,7 +485,7 @@ export async function notifyDuplicateLeadDetected(
       const result = await dispatchNotificationEvent(
         {
           institutionId: input.institutionId,
-          scopeId: lead.scope_id,
+          scopeId: targetScopeId,
           eventType: "DUPLICATE_LEAD_DETECTED",
           sourceEntityType: "ADMISSION_LEAD",
           sourceEntityId: lead.id,
@@ -386,7 +528,7 @@ export async function notifyDuplicateLeadDetected(
       const result = await dispatchNotificationEvent(
         {
           institutionId: input.institutionId,
-          scopeId: lead.scope_id,
+          scopeId: targetScopeId,
           eventType: "DUPLICATE_LEAD_DETECTED",
           sourceEntityType: "ADMISSION_LEAD",
           sourceEntityId: lead.id,
