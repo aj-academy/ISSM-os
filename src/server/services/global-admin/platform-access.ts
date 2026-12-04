@@ -1,8 +1,15 @@
 import "server-only";
 
 import { writeAuditLog } from "@/server/audit/write-audit";
+import { isServiceRoleConfigured } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import {
+  derivePlatformUserInvitationStatus,
+  PLATFORM_INVITATION_AUDIT_ACTIONS,
+  type PlatformInvitationStatus,
+  type StaffInviteAuditSnapshot,
+} from "@/lib/academic/staff-invitation-status";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
 import { summarizePlatformAudit } from "@/lib/super-admin/audit-display";
 import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
@@ -47,6 +54,7 @@ import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { syncAppUserStatus } from "@/server/services/user-provisioning/provision";
 import type { RoleCode } from "@/types/roles";
 
@@ -56,6 +64,8 @@ export type PlatformUserDirectoryRow = {
   full_name: string;
   phone: string | null;
   status: string;
+  invitation_status: PlatformInvitationStatus;
+  invitation_status_label: string;
   institution_id: string;
   institution_name: string | null;
   platform_roles: string[];
@@ -202,6 +212,151 @@ export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirect
   return enrichDirectoryUsers(institutionId, users ?? []);
 }
 
+type AuthInvitationProbe = {
+  authLookupOk: boolean;
+  invitedAt: string | null;
+  emailConfirmedAt: string | null;
+  lastSignInAt: string | null;
+};
+
+const AUTH_LIST_BATCH_SIZE = 200;
+const AUTH_LIST_MAX_PAGES = 5;
+const AUTH_FALLBACK_CONCURRENCY = 5;
+
+async function loadLatestPlatformInviteAudits(
+  institutionId: string,
+  userIds: readonly string[],
+): Promise<Map<string, StaffInviteAuditSnapshot>> {
+  const map = new Map<string, StaffInviteAuditSnapshot>();
+  if (userIds.length === 0 || !isServiceRoleConfigured()) return map;
+  try {
+    const service = createServiceRoleClient();
+    const { data, error } = await service
+      .from("audit_logs")
+      .select("entity_id, action, after_json, created_at")
+      .eq("institution_id", institutionId)
+      .in("entity_id", [...userIds])
+      .in("action", [...PLATFORM_INVITATION_AUDIT_ACTIONS])
+      .order("created_at", { ascending: false })
+      .limit(Math.max(50, userIds.length * 4));
+    if (error) return map;
+    for (const row of data ?? []) {
+      const entityId = row.entity_id as string | null;
+      if (!entityId || map.has(entityId)) continue;
+      const after = (
+        row.after_json && typeof row.after_json === "object" ? row.after_json : {}
+      ) as Record<string, unknown>;
+      map.set(entityId, {
+        action: String(row.action ?? ""),
+        delivery: typeof after.delivery === "string" ? after.delivery : null,
+        failed: after.failed === true,
+        createdAt: String(row.created_at ?? ""),
+      });
+    }
+  } catch {
+    // Non-fatal: degrade cleanly when audit lookup fails.
+  }
+  return map;
+}
+
+/**
+ * Batched server-side Auth metadata retrieval for the current Users page.
+ * Scans paged `auth.admin.listUsers` batches first (1 request for <=200 Auth users)
+ * with early exit once all page IDs are resolved, falling back to bounded-concurrency
+ * `getUserById` only for any IDs beyond the initial scan window.
+ */
+async function loadBatchedAuthInvitationProbes(
+  userIds: readonly string[],
+): Promise<Map<string, AuthInvitationProbe>> {
+  const probes = new Map<string, AuthInvitationProbe>();
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  if (uniqueIds.length === 0 || !isServiceRoleConfigured()) return probes;
+
+  const remaining = new Set(uniqueIds);
+  try {
+    const service = createServiceRoleClient();
+    for (let page = 1; page <= AUTH_LIST_MAX_PAGES && remaining.size > 0; page += 1) {
+      const { data, error } = await service.auth.admin.listUsers({
+        page,
+        perPage: AUTH_LIST_BATCH_SIZE,
+      });
+      if (error) {
+        logger.warn("Batched Auth user metadata scan failed for GSA directory", {
+          code: error.code ?? "listUsers",
+        });
+        break;
+      }
+      const batch = data?.users ?? [];
+      for (const authUser of batch) {
+        if (!authUser?.id || !remaining.has(authUser.id)) continue;
+        probes.set(authUser.id, {
+          authLookupOk: true,
+          invitedAt: authUser.invited_at ?? null,
+          emailConfirmedAt: authUser.email_confirmed_at ?? authUser.confirmed_at ?? null,
+          lastSignInAt: authUser.last_sign_in_at ?? null,
+        });
+        remaining.delete(authUser.id);
+      }
+      if (batch.length < AUTH_LIST_BATCH_SIZE) {
+        // Exhausted all Auth users — any remaining IDs do not exist in Auth.
+        break;
+      }
+    }
+
+    if (remaining.size > 0) {
+      const unresolved = [...remaining];
+      for (let i = 0; i < unresolved.length; i += AUTH_FALLBACK_CONCURRENCY) {
+        const slice = unresolved.slice(i, i + AUTH_FALLBACK_CONCURRENCY);
+        const results = await Promise.all(
+          slice.map(async (id): Promise<readonly [string, AuthInvitationProbe]> => {
+            try {
+              const { data, error } = await service.auth.admin.getUserById(id);
+              if (error || !data?.user) {
+                return [
+                  id,
+                  {
+                    authLookupOk: false,
+                    invitedAt: null,
+                    emailConfirmedAt: null,
+                    lastSignInAt: null,
+                  },
+                ];
+              }
+              return [
+                id,
+                {
+                  authLookupOk: true,
+                  invitedAt: data.user.invited_at ?? null,
+                  emailConfirmedAt:
+                    data.user.email_confirmed_at ?? data.user.confirmed_at ?? null,
+                  lastSignInAt: data.user.last_sign_in_at ?? null,
+                },
+              ];
+            } catch {
+              return [
+                id,
+                {
+                  authLookupOk: false,
+                  invitedAt: null,
+                  emailConfirmedAt: null,
+                  lastSignInAt: null,
+                },
+              ];
+            }
+          }),
+        );
+        for (const [id, probe] of results) {
+          probes.set(id, probe);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: rows without probes degrade to Invitation status unavailable.
+  }
+
+  return probes;
+}
+
 async function enrichDirectoryUsers(
   institutionId: string,
   users: Array<{
@@ -218,33 +373,42 @@ async function enrichDirectoryUsers(
   const userIds = users.map((row) => row.id);
   if (userIds.length === 0) return [];
 
-  const [{ data: accessRows }, { data: moduleRoleRows }, { data: roleRows }, { data: admissionsRows }, { data: institution }] =
-    await Promise.all([
-      supabase
-        .from("user_module_access")
-        .select("user_id, module, status")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase
-        .from("user_module_roles")
-        .select("user_id, status, modules!inner(code, status), roles!inner(code)")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase
-        .from("user_roles")
-        .select("user_id, status, roles!inner(code)")
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase
-        .from("admissions_staff_memberships")
-        .select("user_id, role_code, status")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase.from("institutions").select("id, name").eq("id", institutionId).maybeSingle(),
-    ]);
+  const [
+    { data: accessRows },
+    { data: moduleRoleRows },
+    { data: roleRows },
+    { data: admissionsRows },
+    { data: institution },
+    inviteAudits,
+    authProbes,
+  ] = await Promise.all([
+    supabase
+      .from("user_module_access")
+      .select("user_id, module, status")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase
+      .from("user_module_roles")
+      .select("user_id, status, modules!inner(code, status), roles!inner(code)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase
+      .from("user_roles")
+      .select("user_id, status, roles!inner(code)")
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("user_id, role_code, status")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase.from("institutions").select("id, name").eq("id", institutionId).maybeSingle(),
+    loadLatestPlatformInviteAudits(institutionId, userIds),
+    loadBatchedAuthInvitationProbes(userIds),
+  ]);
 
   const accessByUser = new Map<string, OsModule[]>();
   for (const row of accessRows ?? []) {
@@ -334,12 +498,27 @@ async function enrichDirectoryUsers(
 
   return (users ?? []).map((user) => {
     const campus = campusByUser.get(user.id);
+    const probe = authProbes.get(user.id) ?? {
+      authLookupOk: false,
+      invitedAt: null,
+      emailConfirmedAt: null,
+      lastSignInAt: null,
+    };
+    const invitation = derivePlatformUserInvitationStatus({
+      authLookupOk: probe.authLookupOk,
+      invitedAt: probe.invitedAt,
+      emailConfirmedAt: probe.emailConfirmedAt,
+      lastSignInAt: probe.lastSignInAt,
+      latestInviteAudit: inviteAudits.get(user.id) ?? null,
+    });
     return {
       id: user.id,
       email: user.email,
       full_name: user.full_name,
       phone: user.phone ?? null,
       status: user.status,
+      invitation_status: invitation.status,
+      invitation_status_label: invitation.label,
       institution_id: user.institution_id,
       institution_name: institution?.name ?? null,
       platform_roles: platformByUser.get(user.id) ?? [],
