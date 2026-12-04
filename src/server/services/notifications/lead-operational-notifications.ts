@@ -7,7 +7,7 @@
 import "server-only";
 
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
-import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
+import { isNotificationsEnabled, resolveNotificationTemplate } from "@/lib/notifications/v1-config";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { dispatchNotificationEvent } from "@/server/services/notifications/service";
 
@@ -66,7 +66,18 @@ export async function resolveAdmissionsAdminRecipientIds(
   return [...userIds].filter((id) => !exclude.has(id));
 }
 
-/** Owner is eligible only when active institution member with admissions staff membership. */
+const NON_OPERATIONAL_LEAD_NOTIFICATION_ROLES = new Set([
+  "VENDOR_USER",
+  "MARKETING_USER",
+  "ADMISSIONS_AUDITOR",
+]);
+
+/**
+ * Owner is eligible when active in the institution and holding an active
+ * operational Admissions membership (Admin, Manager, Counsellor, Reviewer,
+ * Coordinator, Panel Member) or active Admissions Module/Super Admin role.
+ * Never grants access or alerts to VENDOR_USER / MARKETING_USER / AUDITOR / inactive users.
+ */
 export async function resolveEligibleLeadOwnerRecipientId(
   institutionId: string,
   ownerUserId: string | null | undefined,
@@ -86,13 +97,63 @@ export async function resolveEligibleLeadOwnerRecipientId(
 
   const { data: membership } = await service
     .from("admissions_staff_memberships")
-    .select("user_id")
+    .select("user_id, role_code")
     .eq("institution_id", institutionId)
     .eq("user_id", ownerUserId)
     .eq("status", "ACTIVE")
     .maybeSingle();
-  if (!membership?.user_id) return null;
-  return String(membership.user_id);
+  if (membership?.user_id) {
+    const roleCode = String((membership as { role_code?: string | null }).role_code ?? "")
+      .trim()
+      .toUpperCase();
+    if (roleCode && NON_OPERATIONAL_LEAD_NOTIFICATION_ROLES.has(roleCode)) {
+      return null;
+    }
+    return String(membership.user_id);
+  }
+
+  // Also support Admissions Module Admin / Super Admin when explicitly assigned ownership.
+  try {
+    const { data: modAdmin } = await service
+      .from("user_module_roles")
+      .select("user_id, module_code, role_code, status")
+      .eq("institution_id", institutionId)
+      .eq("user_id", ownerUserId)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (
+      modAdmin?.user_id &&
+      String((modAdmin as { module_code?: string }).module_code ?? "").toUpperCase() ===
+        "ADMISSIONS" &&
+      String((modAdmin as { role_code?: string }).role_code ?? "").toUpperCase() ===
+        "MODULE_ADMIN"
+    ) {
+      return String(modAdmin.user_id);
+    }
+  } catch {
+    // Ignore optional schema/mock difference cleanly.
+  }
+
+  try {
+    const { data: globalRoles } = await service
+      .from("user_roles")
+      .select("user_id, roles!inner(code)")
+      .eq("user_id", ownerUserId)
+      .eq("status", "ACTIVE");
+    for (const row of globalRoles ?? []) {
+      const roleObj = Array.isArray((row as { roles?: unknown }).roles)
+        ? ((row as { roles: Array<{ code?: string }> }).roles[0] ?? null)
+        : ((row as { roles?: { code?: string } | null }).roles ?? null);
+      const code = String(roleObj?.code ?? "").toUpperCase();
+      if (code === "GLOBAL_SUPER_ADMIN" || code === "SUPER_ADMIN") {
+        return ownerUserId;
+      }
+    }
+  } catch {
+    // Ignore optional schema/mock difference cleanly.
+  }
+
+  return null;
 }
 
 function parseStaffActorFromVendorLabel(vendorLabel: string | null | undefined): string | null {
@@ -941,3 +1002,99 @@ export async function processPendingLeadDeletionNotifyIntents(options: {
   }
   return { processed };
 }
+
+export type NotifyBulkLeadAssignmentSummaryInput = {
+  institutionId: string;
+  operationBatchId: string;
+  actorUserId?: string | null;
+  scopeId?: string | null;
+  assignedCountsByUser?: Record<string, number>;
+  reassignedCountsByUser?: Record<string, number>;
+  removedCountsByUser?: Record<string, number>;
+  service?: ServiceClient;
+};
+
+/**
+ * Sends at most one coalesced summary notification per recipient user for a bulk
+ * lead assignment/reassignment operation, preventing alert floods and spam.
+ */
+export async function notifyBulkLeadAssignmentSummary(
+  input: NotifyBulkLeadAssignmentSummaryInput,
+): Promise<{ sent: number }> {
+  if (!isNotificationsEnabled()) return { sent: 0 };
+  if (!input.operationBatchId) return { sent: 0 };
+
+  const service = input.service ?? createServiceRoleClient();
+  let sent = 0;
+
+  const groups: Array<{
+    counts: Record<string, number> | undefined;
+    eventType: "LEAD_ASSIGNED" | "LEAD_REASSIGNED" | "LEAD_UNASSIGNED";
+    dedupePrefix: string;
+    pluralBody: (count: number) => string;
+  }> = [
+    {
+      counts: input.assignedCountsByUser,
+      eventType: "LEAD_ASSIGNED",
+      dedupePrefix: "bulk-assign",
+      pluralBody: (n) =>
+        `${n} new admissions leads have been assigned to you. Open ISSM to view the details.`,
+    },
+    {
+      counts: input.reassignedCountsByUser,
+      eventType: "LEAD_REASSIGNED",
+      dedupePrefix: "bulk-reassign",
+      pluralBody: (n) =>
+        `${n} admissions leads have been reassigned to you. Open ISSM to review them.`,
+    },
+    {
+      counts: input.removedCountsByUser,
+      eventType: "LEAD_UNASSIGNED",
+      dedupePrefix: "bulk-unassign",
+      pluralBody: (n) =>
+        `${n} leads are no longer assigned to you. Open ISSM for details.`,
+    },
+  ];
+
+  for (const group of groups) {
+    const entries = Object.entries(group.counts ?? {}).filter(([, count]) => count > 0);
+    if (entries.length === 0) continue;
+    const tpl = resolveNotificationTemplate(group.eventType);
+
+    for (const [rawUserId, count] of entries) {
+      const eligibleId = await resolveEligibleLeadOwnerRecipientId(
+        input.institutionId,
+        rawUserId,
+        { service },
+      );
+      if (!eligibleId) continue;
+      // Avoid noisy ownership-removed alert if actor removed leads from themselves.
+      if (group.eventType === "LEAD_UNASSIGNED" && input.actorUserId === eligibleId) {
+        continue;
+      }
+      const res = await dispatchNotificationEvent(
+        {
+          institutionId: input.institutionId,
+          scopeId: input.scopeId ?? null,
+          actorUserId: input.actorUserId ?? null,
+          eventType: group.eventType,
+          sourceEntityType: "ADMISSION_LEAD",
+          sourceEntityId: input.operationBatchId,
+          recipientUserIds: [eligibleId],
+          title: tpl.title,
+          bodyText: count > 1 ? group.pluralBody(count) : tpl.body,
+          ctaPath: tpl.defaultCtaPath,
+          targetType: "ADMISSION_LEAD",
+          targetId: null,
+          dedupeKey: `${group.dedupePrefix}:${input.operationBatchId}:${eligibleId}`,
+          priority: tpl.priority,
+        },
+        { service },
+      );
+      sent += res.createdNotificationCount;
+    }
+  }
+
+  return { sent };
+}
+

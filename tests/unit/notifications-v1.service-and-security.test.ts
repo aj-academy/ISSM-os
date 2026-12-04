@@ -58,7 +58,7 @@ describe("Notifications V1 feature flags and privacy sanitization", () => {
     expect(sanitized).not.toContain("sb_secret_xyz");
 
     const pushCopy = safePushCopyForEvent("LEAD_ASSIGNED");
-    expect(pushCopy.title).toBe("New lead assigned");
+    expect(pushCopy.title).toBe("New Lead Assigned");
     expect(pushCopy.body).not.toMatch(/\d{6,}|@/);
   });
 });

@@ -44,6 +44,16 @@ jobs:
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json"
 
+      - name: Push delivery worker
+        if: always() && steps.guard.outputs.skip != 'true'
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${APP_URL%/}/api/internal/push-delivery-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
+
       - name: Communication worker
         if: steps.guard.outputs.skip != 'true'
         env:

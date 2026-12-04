@@ -4,8 +4,8 @@ import { logger } from "@/lib/logger/logger";
 import {
   ISSM_V1_NOTIFICATION_EVENT_TYPES,
   PUSH_RATE_LIMIT_MAX_PER_HOUR,
+  buildWebPushTemplatePayload,
   isWebPushEnabled,
-  safePushCopyForEvent,
   type IssmNotificationEventType,
 } from "@/lib/notifications/v1-config";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -147,7 +147,7 @@ export async function processPendingPushDeliveries(
     }
 
     const eventType = isV1EventType(notif.event_type) ? notif.event_type : "NEW_LEAD_RECEIVED";
-    const copy = safePushCopyForEvent(eventType);
+    const pushPayload = buildWebPushTemplatePayload(eventType, String(notif.id));
     const urgency =
       notif.priority === "URGENT" || notif.priority === "HIGH" ? "high" : "normal";
 
@@ -158,10 +158,13 @@ export async function processPendingPushDeliveries(
         authSecret: String(sub.auth_secret),
       },
       payload: {
-        title: copy.title,
-        body: copy.body,
-        tag: `issm-notif-${notif.id}`,
-        url: `/api/notifications/${encodeURIComponent(String(notif.id))}/open`,
+        appName: pushPayload.appName,
+        title: pushPayload.title,
+        body: pushPayload.body,
+        icon: pushPayload.icon,
+        badge: pushPayload.badge,
+        tag: pushPayload.tag,
+        url: pushPayload.url,
       },
       vapid,
       urgency,

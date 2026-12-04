@@ -2015,9 +2015,10 @@ export async function createLead(
     via: "STAFF_MANUAL_RESOLVE",
   });
 
-  void import("@/server/services/notifications/admissions-events").then(
-    ({ flushNotificationsForAggregateBestEffort }) =>
-      flushNotificationsForAggregateBestEffort(institutionId, leadId),
+  const { flushNotificationsForAggregateBestEffort, scheduleDurableNotificationFlush } =
+    await import("@/server/services/notifications/admissions-events");
+  await scheduleDurableNotificationFlush(() =>
+    flushNotificationsForAggregateBestEffort(institutionId, leadId),
   );
   return {
     outcome: "CREATED",
@@ -2297,18 +2298,20 @@ export async function deleteLeads(input: unknown, clientInstitutionId: string): 
     finalizeNotify &&
     (result.deleted > 0 || (Boolean(bulkOperationId) && Boolean(data.bulkOperationId)))
   ) {
-    void import("@/server/services/notifications/lead-operational-notifications")
-      .then(({ processLeadDeletionNotifyIntents }) =>
-        processLeadDeletionNotifyIntents({
-          institutionId,
-          bulkOperationId: bulkOperationId ?? null,
-          deletionEventIds:
-            !isBulk && deletionEventIds.length > 0 ? deletionEventIds : undefined,
-        }),
-      )
-      .catch(() => {
-        // Intent rows remain PENDING for worker/retry.
+    const { scheduleDurableNotificationFlush } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+    await scheduleDurableNotificationFlush(async () => {
+      const { processLeadDeletionNotifyIntents } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await processLeadDeletionNotifyIntents({
+        institutionId,
+        bulkOperationId: bulkOperationId ?? null,
+        deletionEventIds:
+          !isBulk && deletionEventIds.length > 0 ? deletionEventIds : undefined,
       });
+    });
   }
 
   return result;
@@ -2436,6 +2439,11 @@ export async function assignLead(input: unknown, clientInstitutionId: string) {
       reason,
       admin_remarks: data.adminRemarks ?? null,
     },
+  );
+  const { flushNotificationsForAggregateBestEffort, scheduleDurableNotificationFlush } =
+    await import("@/server/services/notifications/admissions-events");
+  await scheduleDurableNotificationFlush(() =>
+    flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, row!.id),
   );
   return row as AdmissionLead;
 }

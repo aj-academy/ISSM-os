@@ -2,9 +2,15 @@ import "server-only";
 
 import { logger } from "@/lib/logger/logger";
 import {
+  IN_APP_ASSIGNMENT_BURST_LIMIT_PER_MINUTE,
   currentIstDateKey,
   formatNotificationTimeIst,
+  getNotificationsEventCutoverIso,
+  isEventBeforeNotificationCutover,
   isNotificationsEnabled,
+  isNotificationsPilotTestScopeOnly,
+  isWebPushEnabled,
+  resolveNotificationTemplate,
   type IssmNotificationEventType,
 } from "@/lib/notifications/v1-config";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -161,6 +167,27 @@ async function resolveLeadCounsellorForApplication(
   };
 }
 
+async function isAssignmentBurstLimited(
+  service: ServiceClient,
+  institutionId: string,
+  userId: string,
+): Promise<boolean> {
+  try {
+    const oneMinuteAgo = new Date(Date.now() - 60_000).toISOString();
+    const { count, error } = await service
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("user_id", userId)
+      .in("event_type", ["LEAD_ASSIGNED", "LEAD_REASSIGNED", "LEAD_UNASSIGNED"])
+      .gte("created_at", oneMinuteAgo);
+    if (error || typeof count !== "number") return false;
+    return count >= IN_APP_ASSIGNMENT_BURST_LIMIT_PER_MINUTE;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Translates a verified AdmissionDomainEvent into zero or more in-app + push notifications.
  * Safe and idempotent: duplicate/replayed domain events never duplicate notifications.
@@ -171,8 +198,26 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
 ): Promise<DispatchNotificationResult | null> {
   if (!isNotificationsEnabled()) return null;
 
-  const service = options.service ?? createServiceRoleClient();
   const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const providerHint = String(payload.external_provider ?? "").toUpperCase();
+  if (
+    (event.event_type === "LEAD_CREATED" || event.event_type === "LEAD_ASSIGNED") &&
+    providerHint === "MANUAL_IMPORT"
+  ) {
+    return null;
+  }
+
+  if (isEventBeforeNotificationCutover(event.occurred_at)) {
+    return {
+      skipped: true,
+      reason: "BEFORE_NOTIFICATION_CUTOVER",
+      createdNotificationCount: 0,
+      queuedPushCount: 0,
+      realtimeSentCount: 0,
+    };
+  }
+
+  const service = options.service ?? createServiceRoleClient();
   const instId = event.institution_id;
   const eventScopeId = event.scope_id ? String(event.scope_id) : null;
 
@@ -211,56 +256,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         });
         if (recipients.length === 0) return null;
 
-        const sourceUpper = String(lead.source ?? "").toUpperCase();
-        const knownExternalProviders = new Set([
-          "WEBSITE",
-          "WEBSITE_API",
-          "COLLEGEDUNIA",
-          "SHIKSHA",
-          "META",
-          "META_ADS",
-          "GOOGLE",
-          "GOOGLE_ADS",
-          "VENDOR_API",
-          "PARTNER_API",
-        ]);
-        const isInternalStaff =
-          formOrCampaign === "STAFF_MANUAL" ||
-          (!externalProvider &&
-            !knownExternalProviders.has(sourceUpper) &&
-            sourceUpper !== "WEBSITE");
-        const sourceLabel = String(
-          lead.external_provider ||
-            lead.source ||
-            (isInternalStaff ? "Admissions CRM" : "registered source"),
-        );
-        const leadRef = lead.lead_number ? String(lead.lead_number) : "new lead";
-        const studentName = [lead.first_name, lead.last_name === "-" ? null : lead.last_name]
-          .filter(Boolean)
-          .join(" ")
-          .trim();
-        const assignee = lead.assigned_to_user_id ? "Assigned" : "Unassigned";
-
-        const title = isInternalStaff ? "New Lead Added" : "New Lead Received";
-        const bodyText = isInternalStaff
-          ? [
-              "An internal employee has added a new lead to the Admissions CRM.",
-              `Lead ${leadRef}.`,
-              studentName ? `Student: ${studentName}.` : null,
-              `Source: ${sourceLabel}.`,
-              assignee,
-            ]
-              .filter(Boolean)
-              .join(" ")
-          : [
-              `A new lead has been received through ${sourceLabel}.`,
-              `Lead ${leadRef}.`,
-              studentName ? `Student: ${studentName}.` : null,
-              assignee,
-            ]
-              .filter(Boolean)
-              .join(" ");
-
+        const tpl = resolveNotificationTemplate("NEW_LEAD_RECEIVED");
         return dispatchNotificationEvent(
           {
             institutionId: instId,
@@ -269,14 +265,14 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
             sourceEntityType: "ADMISSION_LEAD",
             sourceEntityId: String(lead.id),
             recipientUserIds: recipients,
-            title,
-            bodyText,
+            title: tpl.title,
+            bodyText: tpl.body,
             ctaPath: `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
             targetId: String(lead.id),
             actorUserId: createdBy,
             dedupeKey: `lead:${lead.id}`,
-            priority: "NORMAL",
+            priority: tpl.priority,
           },
           { service },
         );
@@ -284,10 +280,21 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
 
       case "LEAD_ASSIGNED":
       case "LEAD_REASSIGNED": {
+        if (
+          typeof payload.operation_batch_id === "string" &&
+          payload.operation_batch_id.trim().length > 0
+        ) {
+          return null;
+        }
+
         const leadId = typeof payload.lead_id === "string" ? payload.lead_id : event.aggregate_id;
         const ownerUserId =
           typeof payload.new_owner_user_id === "string" ? payload.new_owner_user_id : null;
-        if (!ownerUserId) return null;
+        const previousOwnerUserId =
+          typeof payload.previous_owner_user_id === "string"
+            ? payload.previous_owner_user_id
+            : null;
+        if (!ownerUserId && !previousOwnerUserId) return null;
 
         const { data: lead } = await selectWithOptionalScopeCol<Record<string, unknown>>(
           (cols) =>
@@ -299,7 +306,12 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .maybeSingle(),
           "id, lead_number, assigned_to_user_id, created_by, created_at, external_provider, deleted_at",
         );
-        if (!lead || lead.deleted_at || String(lead.assigned_to_user_id ?? "") !== ownerUserId) {
+        if (!lead || lead.deleted_at) return null;
+
+        if (ownerUserId && String(lead.assigned_to_user_id ?? "") !== ownerUserId) {
+          return null;
+        }
+        if (!ownerUserId && lead.assigned_to_user_id !== null && lead.assigned_to_user_id !== undefined) {
           return null;
         }
 
@@ -308,8 +320,8 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           return null;
         }
 
-        // Create-time self-assignment: counsellor already has on-screen confirmation.
-        if (event.event_type === "LEAD_ASSIGNED") {
+        // Create-time self-assignment: staff member already has on-screen confirmation.
+        if (event.event_type === "LEAD_ASSIGNED" && ownerUserId) {
           const createdBy = lead.created_by ? String(lead.created_by) : "";
           if (createdBy && createdBy === ownerUserId && lead.created_at) {
             const createdMs = Date.parse(String(lead.created_at));
@@ -323,34 +335,85 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         const { resolveEligibleLeadOwnerRecipientId } = await import(
           "@/server/services/notifications/lead-operational-notifications"
         );
-        const eligibleOwner = await resolveEligibleLeadOwnerRecipientId(instId, ownerUserId, {
-          service,
-        });
-        if (!eligibleOwner) return null;
+        const resolvedScopeId = (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId;
 
-        const eventType: IssmNotificationEventType =
-          event.event_type === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
-        return dispatchNotificationEvent(
-          {
-            institutionId: instId,
-            scopeId: (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId,
-            eventType,
-            sourceEntityType: "ADMISSION_LEAD",
-            sourceEntityId: String(lead.id),
-            recipientUserIds: [eligibleOwner],
-            title: eventType === "LEAD_REASSIGNED" ? "Lead reassigned to you" : "New Lead Assigned",
-            bodyText:
-              eventType === "LEAD_REASSIGNED"
-                ? `Lead ${lead.lead_number} has been reassigned to you for follow-up.`
-                : "A new lead has been assigned to you.",
-            ctaPath: `/admissions/leads/${lead.id}`,
-            targetType: "ADMISSION_LEAD",
-            targetId: String(lead.id),
-            dedupeKey: event.event_key || `${eventType}:${lead.id}:${eligibleOwner}`,
-            priority: "HIGH",
-          },
-          { service },
-        );
+        let primaryResult: DispatchNotificationResult | null = null;
+        if (ownerUserId) {
+          const eligibleOwner = await resolveEligibleLeadOwnerRecipientId(instId, ownerUserId, {
+            service,
+          });
+          if (eligibleOwner && !(await isAssignmentBurstLimited(service, instId, eligibleOwner))) {
+            const eventType: IssmNotificationEventType =
+              event.event_type === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
+            const tpl = resolveNotificationTemplate(eventType);
+            primaryResult = await dispatchNotificationEvent(
+              {
+                institutionId: instId,
+                scopeId: resolvedScopeId,
+                eventType,
+                sourceEntityType: "ADMISSION_LEAD",
+                sourceEntityId: String(lead.id),
+                recipientUserIds: [eligibleOwner],
+                title: tpl.title,
+                bodyText: tpl.body,
+                ctaPath: `/admissions/leads/${lead.id}`,
+                targetType: "ADMISSION_LEAD",
+                targetId: String(lead.id),
+                dedupeKey: event.event_key || `${eventType}:${lead.id}:${eligibleOwner}`,
+                priority: tpl.priority,
+              },
+              { service },
+            );
+          }
+        }
+
+        let removedResult: DispatchNotificationResult | null = null;
+        if (previousOwnerUserId && previousOwnerUserId !== ownerUserId) {
+          const performedBy =
+            typeof payload.performed_by === "string" ? payload.performed_by : null;
+          if (performedBy !== previousOwnerUserId) {
+            const eligiblePrevOwner = await resolveEligibleLeadOwnerRecipientId(
+              instId,
+              previousOwnerUserId,
+              { service },
+            );
+            if (
+              eligiblePrevOwner &&
+              !(await isAssignmentBurstLimited(service, instId, eligiblePrevOwner))
+            ) {
+              const removedTpl = resolveNotificationTemplate("LEAD_UNASSIGNED");
+              removedResult = await dispatchNotificationEvent(
+                {
+                  institutionId: instId,
+                  scopeId: resolvedScopeId,
+                  eventType: "LEAD_UNASSIGNED",
+                  sourceEntityType: "ADMISSION_LEAD",
+                  sourceEntityId: String(lead.id),
+                  recipientUserIds: [eligiblePrevOwner],
+                  title: removedTpl.title,
+                  bodyText: removedTpl.body,
+                  ctaPath: removedTpl.defaultCtaPath,
+                  targetType: "ADMISSION_LEAD",
+                  targetId: null,
+                  dedupeKey: `${event.event_key || `${event.event_type}:${lead.id}`}:unassigned:${eligiblePrevOwner}`,
+                  priority: removedTpl.priority,
+                },
+                { service },
+              );
+            }
+          }
+        }
+
+        if (primaryResult && removedResult) {
+          return {
+            ...primaryResult,
+            createdNotificationCount:
+              primaryResult.createdNotificationCount + removedResult.createdNotificationCount,
+            queuedPushCount: primaryResult.queuedPushCount + removedResult.queuedPushCount,
+            realtimeSentCount: primaryResult.realtimeSentCount + removedResult.realtimeSentCount,
+          };
+        }
+        return primaryResult ?? removedResult;
       }
 
       case "APPLICATION_SUBMITTED": {
@@ -797,7 +860,7 @@ export async function processFollowupNotificationSweep(
     const dedupeKey = isOverdue
       ? `followup-overdue:${row.id}:${istDay}`
       : `followup-due:${row.id}:${dueAtIso}`;
-    const whenIst = formatNotificationTimeIst(dueAtIso);
+    const tpl = resolveNotificationTemplate(eventType);
 
     const res = await dispatchNotificationEvent(
       {
@@ -809,15 +872,13 @@ export async function processFollowupNotificationSweep(
         sourceEntityType: "ADMISSION_LEAD_FOLLOWUP",
         sourceEntityId: String(row.id),
         recipientUserIds: recipients,
-        title: isOverdue ? "Follow-up overdue" : "Follow-up due",
-        bodyText: isOverdue
-          ? `Follow-up for lead ${lead.lead_number} was due ${whenIst} IST.`
-          : `Follow-up for lead ${lead.lead_number} is due at ${whenIst} IST.`,
+        title: tpl.title,
+        bodyText: tpl.body,
         ctaPath: `/admissions/leads/${lead.id}`,
         targetType: "ADMISSION_LEAD",
         targetId: String(lead.id),
         dedupeKey,
-        priority: isOverdue ? "HIGH" : "NORMAL",
+        priority: tpl.priority,
       },
       { service },
     );
@@ -838,31 +899,301 @@ export async function processFollowupNotificationSweep(
 }
 
 /**
- * Best-effort immediate dispatch for domain events just emitted in the current
- * request (for instant Realtime UX). Safe to run concurrently with the worker
- * because `dispatchNotificationEvent` is idempotent by `dedupe_key`.
+ * Schedules notification work to finish durably in Next.js `after()` (never an
+ * unawaited promise dropped when a Serverless invocation responds), falling back
+ * to awaited execution when invoked outside a Next.js request context (e.g. CLI/tests).
+ * Errors are logged and never rethrown so original lead mutations always succeed.
+ */
+export async function scheduleDurableNotificationFlush(
+  work: () => Promise<unknown>,
+): Promise<void> {
+  const safeWork = async () => {
+    try {
+      await work();
+    } catch (error) {
+      logger.warn("Durable notification flush failed", {
+        reason: error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN",
+      });
+    }
+  };
+
+  try {
+    const { after } = await import("next/server");
+    after(safeWork);
+    return;
+  } catch {
+    await safeWork();
+  }
+}
+
+async function dispatchWithBoundedRetry(
+  row: AdmissionDomainEvent,
+  service: ServiceClient,
+): Promise<DispatchNotificationResult | null> {
+  try {
+    const first = await dispatchNotificationsForAdmissionDomainEvent(row, { service });
+    if (
+      first?.reason !== "EVENT_PERSIST_FAILED" &&
+      first?.reason !== "NOTIFICATION_PERSIST_FAILED"
+    ) {
+      return first;
+    }
+  } catch {
+    // Retry once below after a short backoff.
+  }
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  return dispatchNotificationsForAdmissionDomainEvent(row, { service });
+}
+
+/**
+ * Durable immediate dispatch for domain events emitted for an aggregate in the
+ * current request, including bounded transient retry and immediate push flush
+ * when push deliveries were queued. The durable outbox worker remains the backup
+ * recovery safety net on cron schedules.
  */
 export async function flushNotificationsForAggregateBestEffort(
   institutionId: string,
   aggregateId: string | null | undefined,
-): Promise<void> {
-  if (!isNotificationsEnabled() || !aggregateId) return;
+  options: { service?: ServiceClient } = {},
+): Promise<{ dispatched: number; queuedPushCount: number }> {
+  if (!isNotificationsEnabled() || !aggregateId) {
+    return { dispatched: 0, queuedPushCount: 0 };
+  }
+  let dispatched = 0;
+  let queuedPushCount = 0;
   try {
-    const service = createServiceRoleClient();
-    const sinceIso = new Date(Date.now() - 60_000).toISOString();
+    const service = options.service ?? createServiceRoleClient();
+    const sinceIso = new Date(Date.now() - 120_000).toISOString();
     const { data } = await service
       .from("admission_domain_events")
       .select("*")
       .eq("institution_id", institutionId)
       .eq("aggregate_id", aggregateId)
       .gte("occurred_at", sinceIso)
-      .order("occurred_at", { ascending: false })
-      .limit(5);
+      .order("occurred_at", { ascending: true })
+      .limit(10);
 
     for (const row of (data ?? []) as AdmissionDomainEvent[]) {
-      await dispatchNotificationsForAdmissionDomainEvent(row, { service });
+      const res = await dispatchWithBoundedRetry(row, service);
+      if (res && !res.skipped) {
+        dispatched += res.createdNotificationCount;
+        queuedPushCount += res.queuedPushCount;
+      }
     }
-  } catch {
-    // Never block or fail caller mutations.
+
+    if (queuedPushCount > 0 && isWebPushEnabled()) {
+      const { processPendingPushDeliveries } = await import(
+        "@/server/services/notifications/push-dispatcher"
+      );
+      await processPendingPushDeliveries({
+        limit: Math.min(queuedPushCount + 2, 10),
+        service,
+      }).catch(() => {});
+    }
+  } catch (error) {
+    logger.warn("Aggregate notification flush degraded safely", {
+      reason: error instanceof Error ? error.message.slice(0, 80) : "UNKNOWN",
+    });
   }
+  return { dispatched, queuedPushCount };
 }
+
+export type RecentNotificationSweepSummary = {
+  scanned: number;
+  dispatched: number;
+  skippedManualImport: number;
+  errors: number;
+};
+
+/**
+ * Bounded newest-first sweep for recent PENDING domain events so fresh leads
+ * or assignments are never starved behind an older historical import backlog.
+ */
+export async function processRecentNotificationEvents(
+  options: {
+    limit?: number;
+    lookbackMinutes?: number;
+    service?: ServiceClient;
+    now?: Date;
+  } = {},
+): Promise<RecentNotificationSweepSummary> {
+  if (!isNotificationsEnabled()) {
+    return { scanned: 0, dispatched: 0, skippedManualImport: 0, errors: 0 };
+  }
+
+  const service = options.service ?? createServiceRoleClient();
+  const now = options.now ?? new Date();
+  const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
+  const lookbackMinutes = Math.min(Math.max(options.lookbackMinutes ?? 60, 1), 24 * 60);
+  const lookbackMs = now.getTime() - lookbackMinutes * 60_000;
+  const cutoverIso = getNotificationsEventCutoverIso();
+  const cutoverMs = cutoverIso ? Date.parse(cutoverIso) : Number.NaN;
+  const sinceIso =
+    cutoverIso && Number.isFinite(cutoverMs) && cutoverMs > lookbackMs
+      ? cutoverIso
+      : new Date(lookbackMs).toISOString();
+
+  const { data, error } = await service
+    .from("admission_domain_events")
+    .select("*")
+    .eq("status", "PENDING")
+    .gte("occurred_at", sinceIso)
+    .order("occurred_at", { ascending: false })
+    .limit(limit);
+
+  if (error || !data) {
+    return { scanned: 0, dispatched: 0, skippedManualImport: 0, errors: error ? 1 : 0 };
+  }
+
+  let dispatched = 0;
+  let skippedManualImport = 0;
+  let errors = 0;
+
+  for (const row of data as AdmissionDomainEvent[]) {
+    const payload = (row.payload ?? {}) as Record<string, unknown>;
+    const providerHint = String(payload.external_provider ?? "").toUpperCase();
+    const sourceHint = String(payload.source ?? payload.intake_source ?? "").toUpperCase();
+    if (
+      (row.event_type === "LEAD_CREATED" || row.event_type === "LEAD_ASSIGNED") &&
+      (providerHint === "MANUAL_IMPORT" || sourceHint === "MANUAL_IMPORT")
+    ) {
+      skippedManualImport += 1;
+      continue;
+    }
+
+    try {
+      const res = await dispatchNotificationsForAdmissionDomainEvent(row, { service });
+      if (res && !res.skipped) {
+        dispatched += res.createdNotificationCount;
+      }
+    } catch (err) {
+      errors += 1;
+      logger.warn("Recent notification sweep dispatch error", {
+        eventType: row.event_type,
+        reason: err instanceof Error ? err.message.slice(0, 80) : "UNKNOWN",
+      });
+    }
+  }
+
+  return {
+    scanned: data.length,
+    dispatched,
+    skippedManualImport,
+    errors,
+  };
+}
+
+export type NotificationPipelineHealth = {
+  pendingDomainEvents: number;
+  failedDomainEvents: number;
+  oldestPendingDomainEventAgeSeconds: number | null;
+  queuedPushDeliveries: number;
+  processingPushDeliveries: number;
+  failedPushDeliveries: number;
+  stuckPushDeliveries: number;
+  cutoverAt: string | null;
+  pilotTestScopeOnly: boolean;
+  alerts: string[];
+  healthy: boolean;
+};
+
+/**
+ * Read-only health probe for notification backlog, stuck outbox events, and
+ * push worker queue/failure visibility.
+ */
+export async function getNotificationPipelineHealth(
+  options: { service?: ServiceClient; now?: Date } = {},
+): Promise<NotificationPipelineHealth> {
+  const service = options.service ?? createServiceRoleClient();
+  const now = options.now ?? new Date();
+  const stuckCutoffIso = new Date(now.getTime() - 10 * 60_000).toISOString();
+
+  const [
+    pendingEvtRes,
+    failedEvtRes,
+    oldestPendingEvtRes,
+    queuedPushRes,
+    processingPushRes,
+    failedPushRes,
+    stuckPushRes,
+  ] = await Promise.all([
+    service
+      .from("admission_domain_events")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "PENDING"),
+    service
+      .from("admission_domain_events")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "FAILED"),
+    service
+      .from("admission_domain_events")
+      .select("occurred_at")
+      .eq("status", "PENDING")
+      .order("occurred_at", { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    service
+      .from("push_deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "QUEUED"),
+    service
+      .from("push_deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "PROCESSING"),
+    service
+      .from("push_deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "FAILED"),
+    service
+      .from("push_deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "PROCESSING")
+      .lt("updated_at", stuckCutoffIso),
+  ]);
+
+  const pendingDomainEvents = pendingEvtRes.count ?? 0;
+  const failedDomainEvents = failedEvtRes.count ?? 0;
+  const queuedPushDeliveries = queuedPushRes.count ?? 0;
+  const processingPushDeliveries = processingPushRes.count ?? 0;
+  const failedPushDeliveries = failedPushRes.count ?? 0;
+  const stuckPushDeliveries = stuckPushRes.count ?? 0;
+
+  let oldestPendingDomainEventAgeSeconds: number | null = null;
+  const oldestIso = (oldestPendingEvtRes.data as { occurred_at?: string | null } | null)
+    ?.occurred_at;
+  if (oldestIso) {
+    const oldestMs = Date.parse(oldestIso);
+    if (Number.isFinite(oldestMs)) {
+      oldestPendingDomainEventAgeSeconds = Math.max(0, Math.round((now.getTime() - oldestMs) / 1000));
+    }
+  }
+
+  const alerts: string[] = [];
+  if (failedDomainEvents > 0) {
+    alerts.push(`FAILED_DOMAIN_EVENTS:${failedDomainEvents}`);
+  }
+  if (oldestPendingDomainEventAgeSeconds !== null && oldestPendingDomainEventAgeSeconds > 900) {
+    alerts.push(`STALE_PENDING_DOMAIN_EVENT:${oldestPendingDomainEventAgeSeconds}s`);
+  }
+  if (stuckPushDeliveries > 0) {
+    alerts.push(`STUCK_PUSH_DELIVERIES:${stuckPushDeliveries}`);
+  }
+  if (failedPushDeliveries > 0) {
+    alerts.push(`FAILED_PUSH_DELIVERIES:${failedPushDeliveries}`);
+  }
+
+  return {
+    pendingDomainEvents,
+    failedDomainEvents,
+    oldestPendingDomainEventAgeSeconds,
+    queuedPushDeliveries,
+    processingPushDeliveries,
+    failedPushDeliveries,
+    stuckPushDeliveries,
+    cutoverAt: getNotificationsEventCutoverIso(),
+    pilotTestScopeOnly: isNotificationsPilotTestScopeOnly(),
+    alerts,
+    healthy: alerts.length === 0,
+  };
+}
+
