@@ -6,8 +6,20 @@ export type AcademicsTeamMember = {
   userRoleId: string | null;
   fullName: string;
   email: string;
+  phone: string | null;
   role: AcademicsStaffInviteRole;
   accountStatus: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  academicsAccessStatus: "ACTIVE" | "INACTIVE";
+  campuses: Array<{
+    id: string;
+    code: string;
+    name: string;
+  }>;
+  campusDisplay: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  canToggleStatus: boolean;
+  statusAction: "DISABLE" | "ENABLE" | null;
   invitationStatus: "Pending Invitation" | "Active" | "Inactive";
   invitationLifecycleStatus: AcademicsInvitationLifecycleStatus;
   invitationLifecycleLabel: string;
