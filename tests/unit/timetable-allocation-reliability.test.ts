@@ -359,21 +359,101 @@ describe("Timetable allocation reliability", () => {
     expect(sql).toContain("timetable_acquire_conflict_locks");
     expect(sql).toContain("timetable_entries_schedule_overlaps");
     expect(sql).toContain("timetable_core_publish_conflict");
-    expect(sql).toContain("zz_timetable_entries_conflict_guard");
-    expect(sql).toContain("zz_timetable_exceptions_conflict_guard");
+    expect(sql).toContain("timetable_validate_entry_ids");
+    expect(sql).toContain("timetable_validate_exception_ids");
+    expect(sql).toContain("zz_timetable_entries_insert_conflict_guard");
+    expect(sql).toContain("zz_timetable_entries_update_conflict_guard");
+    expect(sql).toContain("zz_timetable_exceptions_insert_conflict_guard");
+    expect(sql).toContain("zz_timetable_exceptions_update_conflict_guard");
     expect(sql).toContain("zz_faculty_assignments_timetable_conflict_guard");
     expect(sql).toContain("save_timetable_draft_batch");
     expect(sql).toContain("operational_scope_visible");
     expect(sql).toContain("academic_enrolment_section_campus_visible");
     expect(sql).toContain("coordinator_has_scope");
     expect(sql).toContain("pg_advisory_xact_lock");
-    expect(sql).toContain("for update");
     expect(sql).toContain("TIMETABLE_PUBLISHED_PROTECTED");
     expect(sql).toContain("TIMETABLE_SLOT_CONFLICT");
     expect(sql).toContain("set search_path = pg_catalog, public");
     expect(sql).toContain("revoke all on function public.save_timetable_draft_batch(uuid, jsonb) from public, anon;");
     expect(sql).not.toMatch(/^\s*commit\s*;/im);
     expect(sql).not.toMatch(/grant\s+delete\s+on\s+table\s+public\.timetable_entries/i);
+  });
+
+  it("closes room concurrency, assignment remapping race, symmetric rescheduled DRAFT checks, statement lock ordering, and full rollback", () => {
+    const sql = read("supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql");
+    const forwardSql = sql.split("-- COMPLETE SELF-CONTAINED ROLLBACK PROCEDURE")[0] ?? "";
+    const rollbackSql = sql.slice(forwardSql.length);
+
+    // 1. Room concurrency locks in deterministic normalized order (plus drop of legacy 3-arg signature)
+    expect(forwardSql).toContain("drop function if exists public.timetable_acquire_conflict_locks(uuid, uuid[], uuid[]);");
+    expect(forwardSql).toContain("p_rooms text[] default null");
+    expect(forwardSql).toContain("pg_catalog.lower(pg_catalog.btrim(r_name)) as norm_room");
+    expect(forwardSql).toContain("':timetable:room:' || v_room");
+    expect(forwardSql).toContain('order by norm_room collate "C"');
+    expect(forwardSql).toContain(
+      "revoke all on function public.timetable_acquire_conflict_locks(uuid, uuid[], uuid[], text[]) from public, anon, authenticated;",
+    );
+
+    // 2. Assignment remapping race & Tier 0 -> Tier 4 lock ordering without advisory -> row inversion
+    const fnEntry = forwardSql.slice(
+      forwardSql.indexOf("create or replace function public.timetable_validate_entry_ids"),
+      forwardSql.indexOf("create or replace function public.timetable_entries_insert_conflict_guard"),
+    );
+    expect(fnEntry.indexOf("for share")).toBeGreaterThan(-1);
+    expect(fnEntry.indexOf("for share")).toBeLessThan(fnEntry.indexOf("timetable_acquire_conflict_locks("));
+    expect(fnEntry).not.toMatch(/\bfor\s+update\b/i);
+
+    const fnExc = forwardSql.slice(
+      forwardSql.indexOf("create or replace function public.timetable_validate_exception_ids"),
+      forwardSql.indexOf("create or replace function public.timetable_exceptions_insert_conflict_guard"),
+    );
+    expect(fnExc.indexOf("from public.timetable_entries e")).toBeLessThan(fnExc.indexOf("from public.faculty_assignments a"));
+    expect(fnExc.indexOf("for share")).toBeLessThan(fnExc.indexOf("timetable_acquire_conflict_locks("));
+    expect(fnExc).not.toMatch(/\bfor\s+update\b/i);
+
+    const fnBatch = forwardSql.slice(forwardSql.indexOf("create or replace function public.save_timetable_draft_batch"));
+    expect(fnBatch.indexOf("for share")).toBeGreaterThan(-1);
+    expect(fnBatch.indexOf("for share")).toBeLessThan(fnBatch.indexOf("timetable_acquire_conflict_locks("));
+    expect(fnBatch).not.toMatch(/\bfor\s+update\b/i);
+
+    // Statement-level transition-table triggers (and no invalid UPDATE OF with REFERENCING)
+    expect(forwardSql).toContain("after insert on public.timetable_entries\nreferencing new table as new_rows\nfor each statement");
+    expect(forwardSql).toContain("after update on public.timetable_entries\nreferencing old table as old_rows new table as new_rows\nfor each statement");
+    expect(forwardSql).toContain("after insert on public.timetable_exceptions\nreferencing new table as new_rows\nfor each statement");
+    expect(forwardSql).toContain("after update on public.timetable_exceptions\nreferencing old table as old_rows new table as new_rows\nfor each statement");
+    expect(forwardSql).toContain("after update on public.faculty_assignments\nreferencing old table as old_rows new table as new_rows\nfor each statement");
+    expect(forwardSql).not.toMatch(/before\s+(insert|update)[\s\S]{0,80}?for\s+each\s+row/i);
+    expect(forwardSql).toContain("PostgreSQL deadlock detection (40P01)");
+
+    // 3. Symmetric RESCHEDULED exception conflict checks across PUBLISHED and DRAFT parents
+    expect(fnEntry).toContain("and e.status = 'DRAFT'");
+    expect(fnEntry).toContain("and ex.type = 'RESCHEDULED'");
+    expect(fnEntry).toContain("for v_ex in\n      select ex.*\n      from public.timetable_exceptions ex");
+
+    const fnAssign = forwardSql.slice(
+      forwardSql.indexOf("create or replace function public.faculty_assignments_timetable_conflict_guard"),
+      forwardSql.indexOf("create trigger zz_faculty_assignments_timetable_conflict_guard"),
+    );
+    expect(fnAssign).toContain("and e.status in ('DRAFT', 'PUBLISHED')\n          and ex.type = 'RESCHEDULED'");
+    expect(fnAssign).toContain("for v_ex in\n        select ex.*\n        from public.timetable_exceptions ex");
+
+    expect(fnBatch).toContain("and entry.status = 'DRAFT'\n        and ex.type = 'RESCHEDULED'");
+
+    // 4. Complete self-contained rollback procedure restoring pre-migration timetable_core_publish_conflict
+    expect(rollbackSql).toContain("drop trigger if exists zz_faculty_assignments_timetable_conflict_guard on public.faculty_assignments;");
+    expect(rollbackSql).toContain("drop trigger if exists zz_timetable_entries_insert_conflict_guard on public.timetable_entries;");
+    expect(rollbackSql).toContain("drop trigger if exists zz_timetable_entries_update_conflict_guard on public.timetable_entries;");
+    expect(rollbackSql).toContain("drop trigger if exists zz_timetable_exceptions_insert_conflict_guard on public.timetable_exceptions;");
+    expect(rollbackSql).toContain("drop trigger if exists zz_timetable_exceptions_update_conflict_guard on public.timetable_exceptions;");
+    expect(rollbackSql).toContain("create or replace function public.timetable_core_publish_conflict(");
+    expect(rollbackSql).toContain("set search_path = public");
+    expect(rollbackSql).toContain("owner to postgres;");
+    expect(rollbackSql).toContain(
+      "revoke all on function public.timetable_core_publish_conflict(uuid, uuid, text, smallint, date, date, date, time, time, text)\n--   from public, anon, authenticated;",
+    );
+    expect(rollbackSql).toContain("publish_timetable_with_notifications");
+    expect(rollbackSql).toContain("update_published_timetable_with_notifications");
+    expect(rollbackSql).toContain("reschedule_timetable_occurrence_with_notifications");
   });
 
   it("renders DRAFT and PUBLISHED entries for manager/faculty when includeStatuses allows them, while defaulting to PUBLISHED-only", () => {
