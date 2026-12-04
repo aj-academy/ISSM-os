@@ -1,9 +1,9 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
 /**
- * Main-content-only loading for Admissions routes.
- * The persistent admissions layout keeps the sidebar mounted.
+ * Soft main-content pending for Admissions soft-nav.
+ * Sidebar stays mounted; avoid a blank full-viewport spinner.
  */
 export default function AdmissionsLoading() {
-  return <AdmissionsLoadingState label="Loading admissions…" />;
+  return <AdmissionsRoutePending label="Opening…" />;
 }

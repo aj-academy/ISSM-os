@@ -40,7 +40,7 @@ describe("cross-tab active auth identity sync", () => {
     expect(guard).toContain("broadcastActiveAuthUser(renderedUserId)");
     expect(guard).toContain("getCurrentAuthUserIdAction");
     expect(guard).toContain('window.addEventListener("storage"');
-    expect(guard).toContain('window.addEventListener("focus"');
+    expect(guard).not.toContain('window.addEventListener("focus"');
     expect(guard).toContain('document.addEventListener("visibilitychange"');
     expect(guard).toContain("window.location.reload()");
     expect(signOut).toContain("broadcastActiveAuthUser(null)");

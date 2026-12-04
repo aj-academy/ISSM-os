@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
 import {
   compactAdmissionsNavLabel,
   selectAdmissionsBottomNavItems,
 } from "@/lib/navigation/admissions-nav-model";
+import { prefetchAdmissionsHref } from "@/lib/navigation/admissions-prefetch";
 import { resolveActiveKey } from "@/lib/navigation/resolve-active-key";
 import type { NavLink } from "@/lib/navigation/types";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,7 @@ export function AdmissionsMobileBottomNav({
   onMore: () => void;
   className?: string;
 }) {
+  const router = useRouter();
   const pathname = usePathname() || "/admissions/dashboard";
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
@@ -64,6 +66,21 @@ export function AdmissionsMobileBottomNav({
               <Link
                 href={item.link.href}
                 prefetch={false}
+                onMouseEnter={() =>
+                  prefetchAdmissionsHref((href) => {
+                    router.prefetch(href);
+                  }, item.link.href)
+                }
+                onFocus={() =>
+                  prefetchAdmissionsHref((href) => {
+                    router.prefetch(href);
+                  }, item.link.href)
+                }
+                onPointerDown={() =>
+                  prefetchAdmissionsHref((href) => {
+                    router.prefetch(href);
+                  }, item.link.href)
+                }
                 className={cn(
                   "issm-adm-focus-ring flex h-full min-h-[44px] w-full flex-col items-center justify-center gap-0.5 rounded-[var(--issm-radius-control)] px-1 text-[10px] font-semibold no-underline",
                   active

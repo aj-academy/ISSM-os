@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
@@ -49,6 +49,7 @@ export function IssmSidebarNav({
   /** Only one group stays open, so a fixed sidebar does not need its own scroll. */
   exclusiveGroups?: boolean;
 }) {
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
@@ -135,6 +136,10 @@ export function IssmSidebarNav({
       );
     }
     const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
+    const warmRoute = () => {
+      // Intent-only warm — Link prefetch={true} on mounted sidebar groups storms RSC.
+      router.prefetch(href);
+    };
     return (
       <Link
         key={`${link.key}-${link.href}`}
@@ -143,6 +148,9 @@ export function IssmSidebarNav({
         className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
         title={collapsed ? link.label : undefined}
+        onMouseEnter={warmRoute}
+        onFocus={warmRoute}
+        onPointerDown={warmRoute}
         onClick={() => onNavigate?.()}
       >
         <span className="issm-nav-ico" aria-hidden>

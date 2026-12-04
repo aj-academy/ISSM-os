@@ -1,5 +1,5 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function AdmissionsFeesLoading() {
-  return <AdmissionsLoadingState label="Loading fee discussions…" fullScreen />;
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening fees…" />;
 }

@@ -52,6 +52,8 @@ export function AdmissionsErrorState({
   action,
   retryLabel = "Retry",
   onRetry,
+  signInHref,
+  signInLabel = "Sign in again",
   className,
 }: {
   title?: string;
@@ -60,6 +62,9 @@ export function AdmissionsErrorState({
   action?: ReactNode;
   retryLabel?: string;
   onRetry?: () => void;
+  /** When set, shows Sign in instead of (or beside) Retry for session-end failures. */
+  signInHref?: string | null;
+  signInLabel?: string;
   className?: string;
 }) {
   return (
@@ -76,10 +81,17 @@ export function AdmissionsErrorState({
           {description}
         </p>
       ) : null}
-      {action || onRetry ? (
+      {action || onRetry || signInHref ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {action}
-          {onRetry ? (
+          {signInHref ? (
+            <a
+              href={signInHref}
+              className="issm-adm-focus-ring inline-flex h-8 items-center rounded-md border border-[var(--issm-danger)]/35 bg-white px-2.5 text-[12px] font-semibold text-[var(--issm-danger)] hover:bg-[var(--issm-danger)]/5"
+            >
+              {signInLabel}
+            </a>
+          ) : onRetry ? (
             <button
               type="button"
               onClick={onRetry}

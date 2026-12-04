@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -41,7 +41,7 @@ function first(value: string | string[] | undefined) {
 }
 
 function ApplicationsWorkspaceSkeleton() {
-  return <AdmissionsLoadingState label="Loading Applications…" />;
+  return <AdmissionsRoutePending label="Opening applications…" />;
 }
 
 async function ApplicationsWorkspaceLoader({

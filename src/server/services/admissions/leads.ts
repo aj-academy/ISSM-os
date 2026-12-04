@@ -478,26 +478,31 @@ async function hydrateLeadDeskPageRows(
     ),
   ];
 
+  const labels = leadLabelBucket(institutionId);
+  const missingProgrammeIds = programmeIds.filter((id) => !labels.programmes.has(id));
+  const missingUserIds = userIds.filter((id) => !labels.users.has(id));
+  const missingSourceIds = sourceIds.filter((id) => !labels.sources.has(id));
+
   const [programmeResult, userResult, sourceResult] = await Promise.all([
-    programmeIds.length > 0
+    missingProgrammeIds.length > 0
       ? supabase
           .from("programmes")
           .select("id, code, name")
           .eq("institution_id", institutionId)
-          .in("id", programmeIds)
+          .in("id", missingProgrammeIds)
       : Promise.resolve({ data: [] as Array<{ id: string; code: string; name: string }>, error: null }),
-    userIds.length > 0
-      ? supabase.from("users").select("id, full_name, email").in("id", userIds)
+    missingUserIds.length > 0
+      ? supabase.from("users").select("id, full_name, email").in("id", missingUserIds)
       : Promise.resolve({
           data: [] as Array<{ id: string; full_name: string; email: string }>,
           error: null,
         }),
-    sourceIds.length > 0
+    missingSourceIds.length > 0
       ? supabase
           .from("admission_lead_sources")
           .select("id, code, name, category")
           .eq("institution_id", institutionId)
-          .in("id", sourceIds)
+          .in("id", missingSourceIds)
       : Promise.resolve({
           data: [] as Array<{ id: string; code: string; name: string; category: string }>,
           error: null,
@@ -514,21 +519,18 @@ async function hydrateLeadDeskPageRows(
     logger.warn("Lead desk source hydrate skipped", { code: sourceResult.error.code });
   }
 
-  const programmesById = new Map(
-    (programmeResult.data ?? []).map((row) => [row.id, { code: row.code, name: row.name }]),
-  );
-  const usersById = new Map(
-    (userResult.data ?? []).map((row) => [
-      row.id,
-      { full_name: row.full_name, email: row.email },
-    ]),
-  );
-  const sourcesById = new Map(
-    (sourceResult.data ?? []).map((row) => [
-      row.id,
-      { code: row.code, name: row.name, category: row.category },
-    ]),
-  );
+  for (const row of programmeResult.data ?? []) {
+    labels.programmes.set(row.id, { code: row.code, name: row.name });
+  }
+  for (const row of userResult.data ?? []) {
+    labels.users.set(row.id, { full_name: row.full_name, email: row.email });
+  }
+  for (const row of sourceResult.data ?? []) {
+    labels.sources.set(row.id, { code: row.code, name: row.name, category: row.category });
+  }
+  const programmesById = labels.programmes;
+  const usersById = labels.users;
+  const sourcesById = labels.sources;
 
   return rawRows.map((row) => {
     const programmeId = typeof row.programme_id === "string" ? row.programme_id : null;
@@ -545,6 +547,33 @@ async function hydrateLeadDeskPageRows(
       admission_lead_sources: sourceId ? sourcesById.get(sourceId) ?? null : null,
     });
   });
+}
+
+const HYDRATE_LABEL_TTL_MS = 45_000;
+type ProgrammeLabel = { code: string; name: string };
+type UserLabel = { full_name: string; email: string };
+type SourceLabel = { code: string; name: string; category: string };
+const leadLabelCache = new Map<
+  string,
+  {
+    at: number;
+    programmes: Map<string, ProgrammeLabel>;
+    users: Map<string, UserLabel>;
+    sources: Map<string, SourceLabel>;
+  }
+>();
+
+function leadLabelBucket(institutionId: string) {
+  const current = leadLabelCache.get(institutionId);
+  if (current && Date.now() - current.at < HYDRATE_LABEL_TTL_MS) return current;
+  const fresh = {
+    at: Date.now(),
+    programmes: new Map<string, ProgrammeLabel>(),
+    users: new Map<string, UserLabel>(),
+    sources: new Map<string, SourceLabel>(),
+  };
+  leadLabelCache.set(institutionId, fresh);
+  return fresh;
 }
 
 const LEAD_CLOSING_SELECT =
@@ -1196,7 +1225,6 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     if (input.counsellorScoped && !access.assignedToUserId) {
       q = q.eq("assigned_to_user_id", userId);
     } else if (!canViewUnassigned) {
-      // Managers and other non-admin viewers: supervisory assigned portfolio only.
       q = q.not("assigned_to_user_id", "is", null);
     }
     return applyLeadReadAccess(q, access);
@@ -1205,7 +1233,6 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const startedAt = Date.now();
   const zero = Promise.resolve({ count: 0, error: null });
   const hideUnassigned = input.counsellorScoped || !canViewUnassigned;
-  // One parallel wave. Dashboard profile skips desk-only buckets (MY/ASSIGNED/QUALIFIED/CONVERTED).
   const results = (await Promise.all(
     profile === "dashboard"
       ? [
@@ -1233,9 +1260,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
           hideUnassigned
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
-          counsellorScoped
-            ? zero
-            : base().not("assigned_to_user_id", "is", null),
+          counsellorScoped ? zero : base().not("assigned_to_user_id", "is", null),
           base().eq("status", "QUALIFIED"),
           base()
             .in("status", openStatuses)
@@ -1256,8 +1281,10 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const failed = results.find((result) => result.error);
   if (failed?.error) {
     const code = failed.error.code ?? "UNKNOWN";
-    const ms = Date.now() - startedAt;
-    logger.error("Admissions lead queue indexed head count failed", { code, ms });
+    logger.error("Admissions lead queue indexed head count failed", {
+      code,
+      ms: Date.now() - startedAt,
+    });
     if (isPostgresStatementTimeout(failed.error)) {
       throw new AppError(
         "INTERNAL_ERROR",
@@ -1270,7 +1297,6 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
         "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
-    // Never coerce a failed count query into a genuine zero.
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
@@ -1283,8 +1309,6 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     results.map((result) => result.count ?? 0);
 
   return {
-    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
-    // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
@@ -1304,6 +1328,26 @@ export type CountLeadQueuesOptions = {
   /** Command Center only needs ALL / UNASSIGNED / follow-up buckets. */
   profile?: "full" | "dashboard";
 };
+
+const QUEUE_COUNT_CACHE_MS = 20_000;
+const queueCountCache = new Map<
+  string,
+  { at: number; counts: Awaited<ReturnType<typeof countLeadQueues>> }
+>();
+
+function readQueueCountCache(key: string) {
+  const hit = queueCountCache.get(key);
+  if (!hit || Date.now() - hit.at > QUEUE_COUNT_CACHE_MS) return null;
+  return hit.counts;
+}
+
+function writeQueueCountCache(
+  key: string,
+  counts: Awaited<ReturnType<typeof countLeadQueues>>,
+) {
+  queueCountCache.set(key, { at: Date.now(), counts });
+  return counts;
+}
 
 /** Compact queue totals for Lead Command Desk summary cards. */
 export async function countLeadQueues(
@@ -1363,11 +1407,18 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
+  const queueCacheKey = hasDrillDown
+    ? null
+    : `${institutionId}|${ctx.session.user.id}|${profile}|${counsellorScoped ? "1" : "0"}`;
+  if (queueCacheKey) {
+    const cached = readQueueCountCache(queueCacheKey);
+    if (cached) return cached;
+  }
 
   // Service-role indexed heads beat the SECURITY INVOKER queue RPC under load
   // (RPC re-evaluates RLS per row and has hit 57014 on busy QA desks).
   if (isServiceRoleConfigured()) {
-    return countLeadQueuesByIndexedHeadCounts({
+    const counts = await countLeadQueuesByIndexedHeadCounts({
       ctx,
       institutionId,
       counsellorScoped,
@@ -1376,6 +1427,7 @@ export async function countLeadQueues(
       leadIds: drillDownLeadIds,
       profile,
     });
+    return queueCacheKey ? writeQueueCountCache(queueCacheKey, counts) : counts;
   }
 
   const supabase = await createAuthenticatedServerClient();
@@ -1420,7 +1472,7 @@ export async function countLeadQueues(
       }
     } else if (rpcCounts && typeof rpcCounts === "object") {
       const counts = rpcCounts as Record<string, number>;
-      return {
+      const fromRpc = {
         ALL: Number(counts.ALL ?? 0),
         MY: Number(counts.MY ?? 0),
         UNASSIGNED:
@@ -1433,6 +1485,7 @@ export async function countLeadQueues(
         QUALIFIED: Number(counts.QUALIFIED ?? 0),
         CONVERTED: Number(counts.CONVERTED ?? 0),
       };
+      return queueCacheKey ? writeQueueCountCache(queueCacheKey, fromRpc) : fromRpc;
     }
   }
 
@@ -1504,7 +1557,7 @@ export async function countLeadQueues(
   const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
     results.map((result) => result.count ?? 0);
 
-  return {
+  const fromHeads = {
     // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
     // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
@@ -1516,6 +1569,7 @@ export async function countLeadQueues(
     QUALIFIED: qualified,
     CONVERTED: converted,
   };
+  return queueCacheKey ? writeQueueCountCache(queueCacheKey, fromHeads) : fromHeads;
 }
 
 export async function getLead(leadId: string) {

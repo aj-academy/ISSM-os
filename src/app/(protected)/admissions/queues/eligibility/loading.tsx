@@ -1,5 +1,5 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function EligibilityQueueLoading() {
-  return <AdmissionsLoadingState label="Loading eligibility queue…" fullScreen />;
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening eligibility queue…" />;
 }

@@ -1,5 +1,5 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function DocumentsQueueLoading() {
-  return <AdmissionsLoadingState label="Loading documents queue…" fullScreen />;
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening documents queue…" />;
 }

@@ -1,5 +1,5 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function AdmissionsSelectedLoading() {
-  return <AdmissionsLoadingState label="Loading selected students…" fullScreen />;
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening selected…" />;
 }

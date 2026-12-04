@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadImportsWorkspace } from "@/components/admissions/lead-imports-workspace";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
@@ -14,7 +16,7 @@ import { listLeadSources } from "@/server/services/admissions/lead-sources";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdmissionsLeadImportsPage() {
+async function LeadImportsStream() {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
 
@@ -75,23 +77,28 @@ export default async function AdmissionsLeadImportsPage() {
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
+    <AdmissionsLeadImportsWorkspace
+      batches={batches}
+      staffNamesById={Object.fromEntries(staffById)}
+      staffOptions={staffOptions}
+      sources={sources}
+      canManageLeadOps={ctx.canManageLeadOps}
+      canAssignLeads={ctx.canAssignLeads}
+      canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
+      configured={configured}
+      loadError={loadError}
+      roleLabel={roleLabel}
+    />
+  );
+}
+
+export default async function AdmissionsLeadImportsPage() {
+  return (
     <>
       <ShellPageChrome pageTitle="Lead Imports" />
-
-
-      <AdmissionsLeadImportsWorkspace
-        batches={batches}
-        staffNamesById={Object.fromEntries(staffById)}
-        staffOptions={staffOptions}
-        sources={sources}
-        canManageLeadOps={ctx.canManageLeadOps}
-        canAssignLeads={ctx.canAssignLeads}
-        canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
-        configured={configured}
-        loadError={loadError}
-        roleLabel={roleLabel}
-      />
-    
+      <Suspense fallback={<AdmissionsRoutePending label="Opening imports…" />}>
+        <LeadImportsStream />
+      </Suspense>
     </>
   );
 }

@@ -721,14 +721,7 @@ export async function listApplications(
     return { rows: page.rows, total: page.total, page: query.page, pageSize: query.pageSize };
   }
 
-  // Default / status / scope filters: lightweight count + one joined page.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  const countRequest: any = applyCommonFilters(
-    supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId),
-  );
+  // Default path: one page query. Exact COUNT blocked every navigation.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   const dataRequest: any = applyCommonFilters(
     supabase
@@ -740,13 +733,10 @@ export async function listApplications(
       .range(from, from + query.pageSize - 1),
   );
 
-  const [{ count, error: countError }, { data, error }] = await Promise.all([
-    countRequest,
-    dataRequest,
-  ]);
-  if (countError || error) {
+  const { data, error } = await dataRequest;
+  if (error) {
     logger.error("Admissions application list failed", {
-      code: (countError ?? error)?.code ?? "UNKNOWN",
+      code: error.code ?? "UNKNOWN",
     });
     throw new AppError("INTERNAL_ERROR");
   }
@@ -754,12 +744,13 @@ export async function listApplications(
   const mapped = ((data ?? []) as Record<string, unknown>[]).map((row) =>
     mapApplicationRow(row),
   );
+  const hasMore = mapped.length >= query.pageSize;
 
   // Deferred enrichment: default list path returns the page immediately.
   // Journey satellite fan-out (~15 PostgREST reads) runs via enrichApplicationsJourneyAction.
   return {
     rows: withDeferredJourney(mapped),
-    total: count ?? 0,
+    total: from + mapped.length + (hasMore ? 1 : 0),
     page: query.page,
     pageSize: query.pageSize,
   };

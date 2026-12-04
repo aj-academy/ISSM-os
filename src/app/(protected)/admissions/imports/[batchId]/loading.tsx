@@ -1,12 +1,5 @@
-import { AdmissionsProgressLoader } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-/** Import batch detail — green progress bar only (no spin). */
-export default function AdmissionsImportBatchLoading() {
-  return (
-    <AdmissionsProgressLoader
-      label="Loading import batch…"
-      detail="Fetching validation and import progress."
-      fullScreen
-    />
-  );
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening import batch…" />;
 }

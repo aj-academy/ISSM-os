@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -72,9 +73,12 @@ import {
   fetchLeadDeskBootstrapClient,
   fetchLeadDeskDrawerClient,
   fetchLeadDeskPageClient,
+  isLeadDeskAuthFailure,
   leadDeskCursorFromRows,
+  type LeadDeskClientErrorCode,
   type LeadDeskPageCursor,
 } from "@/lib/admissions/lead-desk-page-client";
+import { loginHrefWithReturn, MODULE_LOGIN } from "@/lib/modules/paths";
 import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
@@ -101,6 +105,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const BASE = "/admissions/leads";
+/** Skip repeat KPI/page-2 fetches when Lead Desk remounts within this window. */
+let deskMetaWarmedAt = 0;
 
 type StaffOption = { id: string; full_name: string; email: string; role_code: string };
 type ProgrammeOption = { id: string; code: string; name: string };
@@ -116,6 +122,9 @@ export type LeadQueueCounts = {
   QUALIFIED: number;
   CONVERTED: number;
 };
+
+/** Last badge totals, so a remount does not flash dashes while counts refresh. */
+let rememberedQueueCounts: LeadQueueCounts | null = null;
 
 function formatDateTime(value: string | null, timeZone?: string | null) {
   return formatAdmissionDateTime(value, timeZone);
@@ -451,7 +460,19 @@ function AdmissionsLeadsWorkspaceView({
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [isNavPending, startNav] = useTransition();
   const [isListPending, setIsListPending] = useState(false);
+  const [clientListError, setClientListError] = useState<{
+    message: string;
+    code?: LeadDeskClientErrorCode;
+  } | null>(null);
+  const [clientMetaError, setClientMetaError] = useState<{
+    message: string;
+    code?: LeadDeskClientErrorCode;
+  } | null>(null);
   const isBusy = isNavPending || isListPending;
+  const admissionsSignInHref = loginHrefWithReturn("/admissions/leads", MODULE_LOGIN.ADMISSIONS);
+  const ssrAuthFailure =
+    Boolean(loadError) &&
+    /sign in required|session expired|unauthor/i.test(loadError ?? "");
   const [liveDeskId, setLiveDeskId] = useState(deskId || "");
   const [liveDeskData, setLiveDeskData] = useState<LeadWorkspaceDeskData | null>(deskData);
   const [liveDeskLoading, setLiveDeskLoading] = useState(false);
@@ -799,17 +820,31 @@ function AdmissionsLeadsWorkspaceView({
     const abort = new AbortController();
     pageAbortRef.current = abort;
     if (options?.showPending) setIsListPending(true);
+    setClientListError(null);
     try {
       const cursor = resolveForwardCursor(nextFilters, safePage, safeSize);
       const result = await fetchLeadDeskPageClient(
         buildDeskListInput(nextFilters, safePage, safeSize, {
           cursor,
+          skipAttribution: true,
           skipCount: reuseTotal,
         }),
         abort.signal,
       );
       if (gen !== pageFetchGenRef.current || abort.signal.aborted) return;
-      if (!result.ok) return;
+      if (!result.ok) {
+        if (result.code === "ABORTED" || result.message === "aborted") return;
+        setClientListError({
+          message:
+            result.message?.trim() ||
+            (isLeadDeskAuthFailure(result)
+              ? "Sign in required."
+              : "Leads could not be loaded. Check your connection and try again."),
+          code: result.code,
+        });
+        return;
+      }
+      setClientListError(null);
       setLiveLeads(result.rows);
       if (result.totalExact) {
         setLiveListTotal(result.total);
@@ -827,7 +862,12 @@ function AdmissionsLeadsWorkspaceView({
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
       void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
     } catch {
-      // Keep current rows visible on failure / abort.
+      if (gen === pageFetchGenRef.current && !abort.signal.aborted) {
+        setClientListError({
+          message: "Leads could not be loaded. Check your connection and try again.",
+          code: "NETWORK",
+        });
+      }
     } finally {
       if (options?.showPending && gen === pageFetchGenRef.current) {
         setIsListPending(false);
@@ -894,6 +934,29 @@ function AdmissionsLeadsWorkspaceView({
     void goToDeskPage(query.page, query.pageSize);
   }
 
+  const publishQueueRef = useRef(queueSync?.publish);
+  publishQueueRef.current = queueSync?.publish;
+
+  useLayoutEffect(() => {
+    if (!rememberedQueueCounts) return;
+    publishQueueRef.current?.({ counts: rememberedQueueCounts, unavailable: false });
+  }, []);
+
+  // One badge request per mount. Do not refetch when the counts context updates.
+  useEffect(() => {
+    if (!configured || loadError) return;
+    let cancelled = false;
+    void (async () => {
+      const meta = await fetchLeadDeskBootstrapClient({ countsOnly: true });
+      if (cancelled || !meta.ok || !meta.queueCounts || meta.queueCountsUnavailable) return;
+      rememberedQueueCounts = meta.queueCounts;
+      publishQueueRef.current?.({ counts: meta.queueCounts, unavailable: false });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [configured, loadError]);
+
   // Debounced mobile/search draft → silent list fetch (no RSC).
   useEffect(() => {
     const trimmed = searchDraft.trim();
@@ -930,6 +993,7 @@ function AdmissionsLeadsWorkspaceView({
     if (!configured || loadError) return;
     const shouldBootstrap = bootstrapClient || leads.length === 0;
     if (!shouldBootstrap) return;
+    if (leads.length > 0 && Date.now() - deskMetaWarmedAt < 30_000) return;
 
     const abort = new AbortController();
     const startPage = Math.max(1, page);
@@ -990,6 +1054,7 @@ function AdmissionsLeadsWorkspaceView({
           const page1 = await page1Promise;
           if (abort.signal.aborted) return;
           if (page1.ok) {
+            setClientListError(null);
             setLiveLeads(page1.rows);
             setLivePage(page1.page);
             setLivePageSize(page1.pageSize);
@@ -1001,6 +1066,15 @@ function AdmissionsLeadsWorkspaceView({
               total: page1.total,
               totalExact: Boolean(page1.totalExact),
               nextCursor: page1.nextCursor ?? leadDeskCursorFromRows(page1.rows),
+            });
+          } else if (page1.code !== "ABORTED" && page1.message !== "aborted") {
+            setClientListError({
+              message:
+                page1.message?.trim() ||
+                (isLeadDeskAuthFailure(page1)
+                  ? "Sign in required."
+                  : "Leads could not be loaded. Check your connection and try again."),
+              code: page1.code,
             });
           }
           if (!abort.signal.aborted) setIsListPending(false);
@@ -1029,52 +1103,92 @@ function AdmissionsLeadsWorkspaceView({
       })();
     }
 
-    void (async () => {
-      try {
-        const meta = await fetchLeadDeskBootstrapClient(
-          {
-            ...buildDeskListInput(filters, startPage, startSize, {
-              skipAttribution: true,
-              skipCount: false,
-            }),
-            createMode,
-            skipList: true,
-          },
-          abort.signal,
-        );
-        if (abort.signal.aborted || !meta.ok) return;
-        if (meta.totalExact || meta.total > 0) {
-          setLiveListTotal(meta.total);
-          setLiveListTotalExact(Boolean(meta.totalExact));
-          deferred?.publishListTotal({
-            total: meta.total,
-            totalExact: Boolean(meta.totalExact),
-          });
-          for (const [key, cached] of pageCacheRef.current) {
-            if (!key.startsWith(`${filterKey}|`)) continue;
-            pageCacheRef.current.set(key, {
-              ...cached,
+    const runMetaBootstrap = () => {
+      void (async () => {
+        try {
+          const meta = await fetchLeadDeskBootstrapClient(
+            {
+              ...buildDeskListInput(filters, startPage, startSize, {
+                skipAttribution: true,
+                skipCount: true,
+              }),
+              createMode,
+              skipList: true,
+              skipCounts: true,
+            },
+            abort.signal,
+          );
+          if (abort.signal.aborted) return;
+          if (!meta.ok) {
+            if (meta.code === "ABORTED" || meta.message === "aborted") return;
+            setClientMetaError({
+              message:
+                meta.message?.trim() ||
+                (isLeadDeskAuthFailure(meta)
+                  ? "Sign in required."
+                  : "Lead Desk totals and filters could not be refreshed."),
+              code: meta.code,
+            });
+            return;
+          }
+          setClientMetaError(null);
+          if (meta.totalExact || meta.total > 0) {
+            setLiveListTotal(meta.total);
+            setLiveListTotalExact(Boolean(meta.totalExact));
+            deferred?.publishListTotal({
               total: meta.total,
               totalExact: Boolean(meta.totalExact),
             });
+            for (const [key, cached] of pageCacheRef.current) {
+              if (!key.startsWith(`${filterKey}|`)) continue;
+              pageCacheRef.current.set(key, {
+                ...cached,
+                total: meta.total,
+                totalExact: Boolean(meta.totalExact),
+              });
+            }
+          }
+          if (meta.queueCounts) {
+            queueSync?.publish({
+              counts: meta.queueCounts,
+              unavailable: meta.queueCountsUnavailable,
+            });
+          }
+          if (meta.catalogues) {
+            deferred?.publishCatalogues(meta.catalogues);
+          }
+          shellBootstrapDoneRef.current = true;
+          deskMetaWarmedAt = Date.now();
+        } catch {
+          if (!abort.signal.aborted) {
+            setClientMetaError({
+              message: "Lead Desk totals and filters could not be refreshed.",
+              code: "NETWORK",
+            });
           }
         }
-        if (meta.queueCounts) {
-          queueSync?.publish({
-            counts: meta.queueCounts,
-            unavailable: meta.queueCountsUnavailable,
-          });
-        }
-        if (meta.catalogues) {
-          deferred?.publishCatalogues(meta.catalogues);
-        }
-        shellBootstrapDoneRef.current = true;
-      } catch {
-        // Meta is non-blocking — rows already painted from SSR or page 1.
-      }
-    })();
+      })();
+    };
 
-    return () => abort.abort();
+    // Defer KPIs/catalogues until after first paint so list rows stay interactive.
+    let idleId: number | null = null;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const scheduleMeta = () => {
+      if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+        idleId = window.requestIdleCallback(() => runMetaBootstrap(), { timeout: 1200 });
+      } else {
+        timeoutId = setTimeout(runMetaBootstrap, 0);
+      }
+    };
+    scheduleMeta();
+
+    return () => {
+      abort.abort();
+      if (idleId != null && typeof window !== "undefined" && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timeoutId != null) clearTimeout(timeoutId);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
   }, []);
 
@@ -1656,19 +1770,103 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
       {loadError ? (
         <AdmissionsErrorState
-          title="Unable to load leads"
+          title={ssrAuthFailure ? "Sign in required" : "Unable to load leads"}
           description={
             loadError.trim() ||
             "Leads could not be loaded. Check your connection and try again."
           }
-          onRetry={() => {
-            // Hard refresh the RSC payload so Retry never reuses a failed render.
-            router.refresh();
-          }}
+          signInHref={ssrAuthFailure ? admissionsSignInHref : null}
+          onRetry={
+            ssrAuthFailure
+              ? undefined
+              : () => {
+                  // Hard refresh the RSC payload so Retry never reuses a failed render.
+                  router.refresh();
+                }
+          }
           retryLabel="Retry"
         />
       ) : null}
-      {!loadError && secondaryError ? (
+      {!loadError && clientListError ? (
+        <AdmissionsErrorState
+          title={
+            isLeadDeskAuthFailure(clientListError) ? "Sign in required" : "Unable to load leads"
+          }
+          description={clientListError.message}
+          signInHref={
+            isLeadDeskAuthFailure(clientListError) ? admissionsSignInHref : null
+          }
+          onRetry={
+            isLeadDeskAuthFailure(clientListError)
+              ? undefined
+              : () => {
+                  void loadDeskPage(appliedFilters, livePage, livePageSize, {
+                    clearCache: true,
+                    showPending: true,
+                  });
+                }
+          }
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!loadError && !clientListError && clientMetaError ? (
+        <AdmissionsErrorState
+          title={
+            isLeadDeskAuthFailure(clientMetaError)
+              ? "Sign in required"
+              : "Lead Desk totals could not refresh"
+          }
+          description={clientMetaError.message}
+          signInHref={
+            isLeadDeskAuthFailure(clientMetaError) ? admissionsSignInHref : null
+          }
+          onRetry={
+            isLeadDeskAuthFailure(clientMetaError)
+              ? undefined
+              : () => {
+                  setClientMetaError(null);
+                  void (async () => {
+                    const meta = await fetchLeadDeskBootstrapClient({
+                      ...buildDeskListInput(appliedFilters, livePage, livePageSize, {
+                        skipAttribution: true,
+                        skipCount: false,
+                      }),
+                      createMode,
+                      skipList: true,
+                    });
+                    if (!meta.ok) {
+                      setClientMetaError({
+                        message:
+                          meta.message?.trim() ||
+                          "Lead Desk totals and filters could not be refreshed.",
+                        code: meta.code,
+                      });
+                      return;
+                    }
+                    if (meta.totalExact || meta.total > 0) {
+                      setLiveListTotal(meta.total);
+                      setLiveListTotalExact(Boolean(meta.totalExact));
+                      deferred?.publishListTotal({
+                        total: meta.total,
+                        totalExact: Boolean(meta.totalExact),
+                      });
+                    }
+                    if (meta.queueCounts) {
+                      queueSync?.publish({
+                        counts: meta.queueCounts,
+                        unavailable: meta.queueCountsUnavailable,
+                      });
+                    }
+                    if (meta.catalogues) {
+                      deferred?.publishCatalogues(meta.catalogues);
+                    }
+                  })();
+                }
+          }
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!loadError && !clientListError && secondaryError ? (
         <AdmissionsErrorState
           title="Some lead filters could not be loaded"
           description={secondaryError}

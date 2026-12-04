@@ -3,8 +3,8 @@ import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatabl
 /** Lead Desk DataTable page sizes (Lead Desk only). */
 export const LEAD_DESK_PAGE_SIZES = [10, 20, 50, 100, 200] as const;
 export type LeadDeskPageSize = (typeof LEAD_DESK_PAGE_SIZES)[number];
-/** Default 100 — matches Lead Desk page-size control; users can still pick 10–200. */
-export const LEAD_DESK_DEFAULT_PAGE_SIZE: LeadDeskPageSize = 100;
+/** First open loads 50 rows. 100 and 200 stay in the page-size control. */
+export const LEAD_DESK_DEFAULT_PAGE_SIZE: LeadDeskPageSize = 50;
 
 /** Sortable column keys exposed in the Lead Desk table. */
 export const LEAD_DESK_SORT_KEYS = [

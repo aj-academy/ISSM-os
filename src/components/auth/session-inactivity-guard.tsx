@@ -159,6 +159,14 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       });
 
       if (decision.action === "force_reauth" || next.requiresReauth) {
+        // A missing session during a busy page load is often a token race.
+        // Confirm once before signing the user out. Real expiry still signs out.
+        if (next.status === "unauthenticated" && consecutiveTransient.current < 1) {
+          consecutiveTransient.current += 1;
+          setReconnectStatus("unauthenticated");
+          scheduleReconnect(BASE_RETRY_MS);
+          return;
+        }
         setSnapshot(next);
         setReconnectStatus(null);
         setRetrying(false);
@@ -194,8 +202,12 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       if (now - lastTouch < ACTIVITY_TOUCH_MS) return;
       lastTouch = now;
       void touchSessionActivityAction().then((result) => {
-        if (result.requiresReauth) {
+        if (result.requiresReauth && result.status !== "unauthenticated") {
           forceReauth(result.status === "revoked" ? "revoked" : "session_expired");
+          return;
+        }
+        if (result.requiresReauth) {
+          void refresh();
           return;
         }
         if (!result.ok) {

@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
 import { AdmissionsApplicationDetail } from "@/components/admissions/application-detail";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { ADMISSIONS_STAFF_ROLE_LABELS, admissionApplicantDisplayName, type AdmissionCommunicationJob } from "@/types/admissions";
+import { ADMISSIONS_STAFF_ROLE_LABELS, type AdmissionCommunicationJob } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { isDocumentRecoveryEnabled } from "@/server/services/data-protection/document-recovery-gate";
 import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
@@ -49,7 +51,7 @@ import type { StageExceptionEvent } from "@/lib/admissions/stage-administration"
 
 export const dynamic = "force-dynamic";
 
-export default async function AdmissionsApplicationDetailPage({
+async function AdmissionsApplicationDetailStream({
   params,
 }: {
   params: Promise<{ applicationId: string }>;
@@ -343,85 +345,88 @@ export default async function AdmissionsApplicationDetailPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
-  const applicantName = admissionApplicantDisplayName({
-    first_name: application.applicant_first_name,
-    middle_name: application.applicant_middle_name,
-    last_name: application.applicant_last_name,
-  });
+  return (
+    <AdmissionsApplicationDetail
+      application={application}
+      openOfferings={openOfferings}
+      institutionId={ctx.session.user.institution_id}
+      campusLabel={campusLabel}
+      canManageApplications={ctx.canManageApplications}
+      canUploadDocuments={ctx.canUploadDocuments}
+      canVerifyDocuments={ctx.canVerifyDocuments}
+      canRequestDocuments={ctx.canManageLeadOps}
+      formAttachments={formAttachments}
+      canReviewEligibility={ctx.canReviewEligibility}
+      canScheduleAssessments={ctx.canScheduleAssessments}
+      canEvaluateAssessments={ctx.canEvaluateAssessments}
+      canScheduleInterviews={ctx.canScheduleInterviews}
+      canManageInterviews={ctx.canManageInterviews}
+      canManageSelection={ctx.canManageSelection}
+      canManageOffers={ctx.canManageOffers}
+      canManageConfirmations={ctx.canManageConfirmations}
+      documentChecklist={documentChecklist.items}
+      documentCompleteness={documentChecklist.completeness}
+      eligibilityDetail={eligibilityDetail}
+      assessmentPanel={assessmentPanel}
+      interviewPanel={interviewPanel}
+      counsellorPanel={counsellorPanel}
+      selectionPanel={selectionPanel}
+      feePanel={feePanel}
+      offerPanel={offerPanel}
+      confirmationPanel={confirmationPanel}
+      handoverPanel={handoverPanel}
+      eligiblePanelMembers={eligiblePanelMembers}
+      institutionTimeZone={institutionTimeZone}
+      interviewInvitationTemplates={interviewInvitationTemplates}
+      communicationJobs={communicationJobs}
+      canRetryCommunications={ctx.canManageLeadOps}
+      canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
+      canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+      canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
+      metAttempts={metAttempts}
+      metPublishedTests={metPublishedTests}
+      metEmailTemplates={metEmailTemplates}
+      r1Decision={
+        r1Decision
+          ? { decision: r1Decision.decision, reason: r1Decision.reason }
+          : null
+      }
+      canWaiveR1={canWaiveAdmissionR1({
+        canManageTeam: ctx.canManageTeam,
+        admissionsRole: ctx.admissionsRole,
+      })}
+      canManageStages={canManageAdmissionStages({
+        canManageTeam: ctx.canManageTeam,
+        admissionsRole: ctx.admissionsRole,
+      })}
+      stageEvents={stageEvents}
+      sourceAttribution={sourceAttribution}
+      timelineItems={timelineItems}
+      roleLabel={roleLabel}
+      offeringUniversities={offeringUniversities}
+      canChangeAwardingUniversity={ctx.canManageSetup}
+      documentRecoveryEnabled={isDocumentRecoveryEnabled()}
+    />
+  );
+}
 
+export default async function AdmissionsApplicationDetailPage({
+  params,
+}: {
+  params: Promise<{ applicationId: string }>;
+}) {
   return (
     <>
       <ShellPageChrome
-        pageTitle={application.application_number}
+        pageTitle="Application"
         breadcrumbs={[
           { label: "Applications", href: "/admissions/applications" },
-          { label: applicantName || application.application_number },
+          { label: "Detail" },
         ]}
       />
-
-
-      <AdmissionsApplicationDetail
-        application={application}
-        openOfferings={openOfferings}
-        institutionId={ctx.session.user.institution_id}
-        campusLabel={campusLabel}
-        canManageApplications={ctx.canManageApplications}
-        canUploadDocuments={ctx.canUploadDocuments}
-        canVerifyDocuments={ctx.canVerifyDocuments}
-        canRequestDocuments={ctx.canManageLeadOps}
-        formAttachments={formAttachments}
-        canReviewEligibility={ctx.canReviewEligibility}
-        canScheduleAssessments={ctx.canScheduleAssessments}
-        canEvaluateAssessments={ctx.canEvaluateAssessments}
-        canScheduleInterviews={ctx.canScheduleInterviews}
-        canManageInterviews={ctx.canManageInterviews}
-        canManageSelection={ctx.canManageSelection}
-        canManageOffers={ctx.canManageOffers}
-        canManageConfirmations={ctx.canManageConfirmations}
-        documentChecklist={documentChecklist.items}
-        documentCompleteness={documentChecklist.completeness}
-        eligibilityDetail={eligibilityDetail}
-        assessmentPanel={assessmentPanel}
-        interviewPanel={interviewPanel}
-        counsellorPanel={counsellorPanel}
-        selectionPanel={selectionPanel}
-        feePanel={feePanel}
-        offerPanel={offerPanel}
-        confirmationPanel={confirmationPanel}
-        handoverPanel={handoverPanel}
-        eligiblePanelMembers={eligiblePanelMembers}
-        institutionTimeZone={institutionTimeZone}
-        interviewInvitationTemplates={interviewInvitationTemplates}
-        communicationJobs={communicationJobs}
-        canRetryCommunications={ctx.canManageLeadOps}
-        canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
-        canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
-        canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
-        metAttempts={metAttempts}
-        metPublishedTests={metPublishedTests}
-        metEmailTemplates={metEmailTemplates}
-        r1Decision={
-          r1Decision
-            ? { decision: r1Decision.decision, reason: r1Decision.reason }
-            : null
-        }
-        canWaiveR1={canWaiveAdmissionR1({
-          canManageTeam: ctx.canManageTeam,
-          admissionsRole: ctx.admissionsRole,
-        })}
-        canManageStages={canManageAdmissionStages({
-          canManageTeam: ctx.canManageTeam,
-          admissionsRole: ctx.admissionsRole,
-        })}
-        stageEvents={stageEvents}
-        sourceAttribution={sourceAttribution}
-        timelineItems={timelineItems}
-        roleLabel={roleLabel}
-        offeringUniversities={offeringUniversities}
-        canChangeAwardingUniversity={ctx.canManageSetup}
-        documentRecoveryEnabled={isDocumentRecoveryEnabled()}
-      />
-    
+      <Suspense fallback={<AdmissionsRoutePending label="Opening application…" />}>
+        <AdmissionsApplicationDetailStream params={params} />
+      </Suspense>
     </>
   );
 }

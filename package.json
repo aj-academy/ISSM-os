@@ -27,6 +27,7 @@
     "admissions:seed-uat": "node scripts/seed-admissions-uat-data.mjs",
     "admissions:demo-import-csv": "node scripts/generate-admissions-demo-import.mjs",
     "admissions:demo-seed-5k": "node scripts/seed-admissions-demo-leads.mjs --rows=5000",
+    "admissions:demo-seed-duplicates-qa": "node scripts/seed-admissions-qa-duplicates.mjs --rows=300",
     "auth:audit-identities": "node scripts/audit-auth-identities.mjs",
     "auth:repair-dev-identity": "node scripts/repair-dev-auth-identity.mjs",
     "backup:worker": "node scripts/disaster-recovery/backup-worker.mjs"

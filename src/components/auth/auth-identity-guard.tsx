@@ -11,11 +11,38 @@ import {
   parseStoredActiveAuthUser,
   type ActiveAuthIdentityMessage,
 } from "@/lib/auth/active-identity-sync";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { createBrowserSupabaseClient } from "@/lib/supabase/browser-client";
 import { getCurrentAuthUserIdAction } from "@/server/auth/actions";
 
-const FOCUS_PROBE_MIN_INTERVAL_MS = 2_000;
+const FOCUS_PROBE_MIN_INTERVAL_MS = 60_000;
 
 type StaleReason = "switched" | "signed_out";
+
+/**
+ * One silent browser refresh before treating focus-probe UNAUTHENTICATED as logout.
+ * Avoids false "signed out" redirects when the access token expired but refresh is valid.
+ */
+async function trySilentSessionRefreshOnce(): Promise<"authenticated" | "unauthenticated" | "transient"> {
+  if (!isPublicSupabaseConfigured()) return "transient";
+  try {
+    const supabase = createBrowserSupabaseClient();
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error) {
+      const code = String((error as { code?: string }).code ?? "").toLowerCase();
+      // Only a missing/revoked refresh token is a real sign-out. Timeouts and
+      // generic Auth wording must not bounce the user to login.
+      if (code === "refresh_token_not_found" || code === "session_not_found") {
+        return "unauthenticated";
+      }
+      return "transient";
+    }
+    if (data.session?.user?.id) return "authenticated";
+    return "transient";
+  } catch {
+    return "transient";
+  }
+}
 
 /**
  * Ensures an open protected tab never keeps displaying permissions or user
@@ -35,6 +62,7 @@ export function AuthIdentityGuard({
   const [staleReason, setStaleReason] = useState<StaleReason | null>(null);
   const reloadingRef = useRef(false);
   const lastProbeAtRef = useRef(0);
+  const refreshAttemptedRef = useRef(false);
 
   useEffect(() => {
     if (!renderedUserId) return;
@@ -86,23 +114,36 @@ export function AuthIdentityGuard({
       lastProbeAtRef.current = now;
 
       try {
-        const probe = await getCurrentAuthUserIdAction();
+        let probe = await getCurrentAuthUserIdAction();
         if (cancelled || reloadingRef.current) return;
         if (probe.status === "transient") return;
+
         if (probe.status === "unauthenticated") {
-          triggerSyncReload(null);
+          // One silent refresh per tab lifetime before treating as signed out.
+          if (!refreshAttemptedRef.current) {
+            refreshAttemptedRef.current = true;
+            const refreshResult = await trySilentSessionRefreshOnce();
+            if (cancelled || reloadingRef.current) return;
+            if (refreshResult !== "authenticated") return;
+            probe = await getCurrentAuthUserIdAction();
+            if (cancelled || reloadingRef.current) return;
+            if (probe.status === "transient") return;
+            if (probe.status === "authenticated" && probe.userId) {
+              if (hasActiveAuthUserChanged(renderedUserId, probe.userId)) {
+                triggerSyncReload(probe.userId);
+              }
+            }
+            return;
+          }
           return;
         }
+
         if (hasActiveAuthUserChanged(renderedUserId, probe.userId)) {
           triggerSyncReload(probe.userId);
         }
       } catch {
         // Transient client/network failure — do not reload or disrupt work.
       }
-    };
-
-    const onFocus = () => {
-      void probeServerIdentity();
     };
 
     const onVisibilityChange = () => {
@@ -112,13 +153,11 @@ export function AuthIdentityGuard({
     };
 
     window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       cancelled = true;
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       if (channel) {
         try {

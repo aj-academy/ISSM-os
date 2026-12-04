@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsCrmWorkQueueWorkspace } from "@/components/admissions/crm-work-queue-workspace";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
@@ -32,11 +34,7 @@ function toLoadFailureMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
 }
 
-export default async function AdmissionsWorkQueuePage({
-  searchParams,
-}: {
-  searchParams: SearchParams;
-}) {
+async function WorkQueueStream({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
@@ -172,32 +170,43 @@ export default async function AdmissionsWorkQueuePage({
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
   return (
+    <AdmissionsCrmWorkQueueWorkspace
+      items={items}
+      awaitingFirstContact={awaitingFirstContact}
+      counts={counts}
+      filters={{
+        scope,
+        bucket: query.bucket,
+        counsellorId: query.counsellorId,
+        programmeId: query.programmeId,
+        activityType: query.activityType,
+        date: query.date,
+        followUpType: followUpType || undefined,
+      }}
+      staffOptions={staffOptions}
+      programmes={programmes}
+      institutionId={ctx.session.user.institution_id}
+      canManageLeadOps={ctx.canManageLeadOps}
+      configured={configured}
+      loadError={loadError}
+      accessDenied={accessDenied}
+      secondaryError={secondaryError}
+      roleLabel={roleLabel}
+    />
+  );
+}
+
+export default async function AdmissionsWorkQueuePage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  return (
     <>
       <ShellPageChrome pageTitle="Follow-ups / My Work" />
-
-      <AdmissionsCrmWorkQueueWorkspace
-        items={items}
-        awaitingFirstContact={awaitingFirstContact}
-        counts={counts}
-        filters={{
-          scope,
-          bucket: query.bucket,
-          counsellorId: query.counsellorId,
-          programmeId: query.programmeId,
-          activityType: query.activityType,
-          date: query.date,
-          followUpType: followUpType || undefined,
-        }}
-        staffOptions={staffOptions}
-        programmes={programmes}
-        institutionId={ctx.session.user.institution_id}
-        canManageLeadOps={ctx.canManageLeadOps}
-        configured={configured}
-        loadError={loadError}
-        accessDenied={accessDenied}
-        secondaryError={secondaryError}
-        roleLabel={roleLabel}
-      />
+      <Suspense fallback={<AdmissionsRoutePending label="Opening work queue…" />}>
+        <WorkQueueStream searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }

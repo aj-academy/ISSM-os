@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { DuplicateInboxWorkspace } from "@/components/admissions/duplicate-inbox-workspace";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import {
   type AdmissionDateRangePreset,
   resolveDateRangePreset,
@@ -17,11 +19,7 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default async function AdmissionsDuplicatesPage({
-  searchParams,
-}: {
-  searchParams: SearchParams;
-}) {
+async function DuplicatesStream({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
@@ -81,27 +79,39 @@ export default async function AdmissionsDuplicatesPage({
   }
 
   return (
+    <DuplicateInboxWorkspace
+      rows={rows}
+      total={total}
+      page={page}
+      pageSize={pageSize}
+      filters={filters}
+      queueCounts={{
+        TOTAL: 0,
+        NEW_TODAY: 0,
+        VENDOR: 0,
+        IMPORT: 0,
+        INTEGRATION: 0,
+        NEEDS_REVIEW: 0,
+      }}
+      queueCountsUnavailable
+      bootstrapQueueCounts
+      loadError={loadError}
+      configured={configured}
+    />
+  );
+}
+
+export default async function AdmissionsDuplicatesPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  return (
     <>
       <ShellPageChrome pageTitle="Duplicates" />
-      <DuplicateInboxWorkspace
-        rows={rows}
-        total={total}
-        page={page}
-        pageSize={pageSize}
-        filters={filters}
-        queueCounts={{
-          TOTAL: 0,
-          NEW_TODAY: 0,
-          VENDOR: 0,
-          IMPORT: 0,
-          INTEGRATION: 0,
-          NEEDS_REVIEW: 0,
-        }}
-        queueCountsUnavailable
-        bootstrapQueueCounts
-        loadError={loadError}
-        configured={configured}
-      />
+      <Suspense fallback={<AdmissionsRoutePending label="Opening duplicates…" />}>
+        <DuplicatesStream searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }

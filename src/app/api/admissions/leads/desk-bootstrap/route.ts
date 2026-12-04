@@ -18,6 +18,8 @@ export async function POST(request: Request) {
     const skipCatalogues =
       body.skipCatalogues === true || body.skipCatalogues === "true";
     const skipList = body.skipList === true || body.skipList === "true";
+    const countsOnly = body.countsOnly === true || body.countsOnly === "true";
+    const skipCounts = countsOnly || body.skipCounts === true || body.skipCounts === "true";
 
     const { listLeads, countLeadQueues, listAssignableLeadStaff } = await import(
       "@/server/services/admissions/leads"
@@ -34,6 +36,24 @@ export async function POST(request: Request) {
     const { requireAdmissionsUser } = await import("@/server/authz/admissions");
 
     const ctx = await requireAdmissionsUser();
+    if (countsOnly) {
+      const queueCounts = await countLeadQueues(null, { ctx });
+      return NextResponse.json(
+        {
+          ok: true,
+          rows: [],
+          total: 0,
+          totalExact: false,
+          page: 1,
+          pageSize: 50,
+          nextCursor: null,
+          queueCounts,
+          queueCountsUnavailable: false,
+          catalogues: null,
+        },
+        { headers: NO_STORE_HEADERS },
+      );
+    }
     const institutionId = ctx.session.user.institution_id;
     const supabase = await createAuthenticatedServerClient();
 
@@ -69,7 +89,7 @@ export async function POST(request: Request) {
       offeringsOutcome,
     ] = await Promise.allSettled([
       listLeads(listInput, undefined, { countOnly: skipList }),
-      countLeadQueues(null),
+      skipCounts ? Promise.resolve(null) : countLeadQueues(null, { ctx }),
       skipCatalogues
         ? Promise.resolve([])
         : listAssignableLeadStaff({ includeWorkloadCounts: false }),
@@ -188,6 +208,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false as const,
+        code: safe.code,
         message: safe.message,
         rows: [],
         total: 0,

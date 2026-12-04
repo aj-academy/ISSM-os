@@ -8,9 +8,18 @@ import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspa
 
 export type LeadDeskPageCursor = { createdAt: string; id: string };
 
+/** Client-facing failure class — never treat NETWORK/INTERNAL as logout. */
+export type LeadDeskClientErrorCode =
+  | "UNAUTHENTICATED"
+  | "FORBIDDEN"
+  | "INTERNAL_ERROR"
+  | "NETWORK"
+  | "ABORTED";
+
 export type LeadDeskPageResult = {
   ok: boolean;
   message?: string;
+  code?: LeadDeskClientErrorCode;
   rows: AdmissionLeadListItem[];
   total: number;
   /** Exact filtered COUNT from service-role list (authoritative footer total). */
@@ -26,9 +35,48 @@ export type LeadDeskBootstrapResult = LeadDeskPageResult & {
   catalogues: LeadDeskCataloguesPayload | null;
 };
 
+function emptyPageResult(
+  partial: Partial<LeadDeskPageResult> & { ok: boolean },
+): LeadDeskPageResult {
+  return {
+    ok: partial.ok,
+    message: partial.message,
+    code: partial.code,
+    rows: partial.rows ?? [],
+    total: partial.total ?? 0,
+    totalExact: partial.totalExact,
+    page: partial.page ?? 1,
+    pageSize: partial.pageSize ?? LEAD_DESK_DEFAULT_PAGE_SIZE,
+    nextCursor: partial.nextCursor ?? null,
+  };
+}
+
+function classifyHttpStatus(status: number): LeadDeskClientErrorCode {
+  if (status === 401) return "UNAUTHENTICATED";
+  if (status === 403) return "FORBIDDEN";
+  return "INTERNAL_ERROR";
+}
+
+function normalizePayloadCode(
+  payloadCode: unknown,
+  httpStatus: number,
+): LeadDeskClientErrorCode | undefined {
+  if (
+    payloadCode === "UNAUTHENTICATED" ||
+    payloadCode === "FORBIDDEN" ||
+    payloadCode === "INTERNAL_ERROR" ||
+    payloadCode === "NETWORK" ||
+    payloadCode === "ABORTED"
+  ) {
+    return payloadCode;
+  }
+  if (!httpStatus || httpStatus < 400) return undefined;
+  return classifyHttpStatus(httpStatus);
+}
+
 /**
  * Fetch one Lead Desk page via JSON route (AbortSignal-capable).
- * Falls back to server action if the route is unavailable.
+ * Falls back to server action only for non-auth failures when the route is unavailable.
  */
 export async function fetchLeadDeskPageClient(
   input: Record<string, unknown>,
@@ -43,59 +91,83 @@ export async function fetchLeadDeskPageClient(
       credentials: "same-origin",
       cache: "no-store",
     });
-    const payload = (await response.json()) as LeadDeskPageResult;
-    if (!response.ok && payload?.ok !== false) {
-      return {
-        ok: false,
-        message: payload?.message ?? "Lead Desk page request failed.",
-        rows: [],
-        total: 0,
-        page: 1,
-        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
-        nextCursor: null,
-      };
+
+    let payload: Partial<LeadDeskPageResult> = {};
+    try {
+      payload = (await response.json()) as Partial<LeadDeskPageResult>;
+    } catch {
+      payload = {};
     }
-    return {
+
+    const code = normalizePayloadCode(payload.code, response.status);
+
+    if (response.status === 401 || code === "UNAUTHENTICATED") {
+      return emptyPageResult({
+        ok: false,
+        code: "UNAUTHENTICATED",
+        message: payload.message ?? "Sign in required.",
+      });
+    }
+
+    if (!response.ok) {
+      return emptyPageResult({
+        ok: false,
+        code: code ?? classifyHttpStatus(response.status),
+        message: payload.message ?? "Lead Desk page request failed.",
+      });
+    }
+
+    return emptyPageResult({
       ok: Boolean(payload.ok),
       message: payload.message,
+      code: payload.ok === false ? code ?? "INTERNAL_ERROR" : undefined,
       rows: Array.isArray(payload.rows) ? payload.rows : [],
       total: typeof payload.total === "number" ? payload.total : 0,
       totalExact: Boolean(payload.totalExact),
       page: typeof payload.page === "number" ? payload.page : 1,
-      pageSize: typeof payload.pageSize === "number" ? payload.pageSize : LEAD_DESK_DEFAULT_PAGE_SIZE,
+      pageSize:
+        typeof payload.pageSize === "number" ? payload.pageSize : LEAD_DESK_DEFAULT_PAGE_SIZE,
       nextCursor: payload.nextCursor ?? null,
-    };
+    });
   } catch {
     if (signal?.aborted) {
-      return {
-        ok: false,
-        message: "aborted",
-        rows: [],
-        total: 0,
-        page: 1,
-        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
-        nextCursor: null,
-      };
+      return emptyPageResult({ ok: false, code: "ABORTED", message: "aborted" });
     }
-    // Fallback: server action (no AbortSignal).
-    const { fetchLeadDeskPageAction } = await import(
-      "@/server/actions/admissions-leads"
-    );
-    const result = await fetchLeadDeskPageAction(input);
-    const last = result.rows[result.rows.length - 1];
-    return {
-      ok: result.ok,
-      message: "message" in result ? result.message : undefined,
-      rows: result.rows,
-      total: result.total,
-      totalExact: "totalExact" in result ? Boolean(result.totalExact) : false,
-      page: result.page,
-      pageSize: result.pageSize,
-      nextCursor:
-        last?.created_at && last?.id
-          ? { createdAt: last.created_at, id: last.id }
-          : null,
-    };
+    // Fallback: server action (no AbortSignal). Never used after an explicit 401.
+    try {
+      const { fetchLeadDeskPageAction } = await import("@/server/actions/admissions-leads");
+      const result = await fetchLeadDeskPageAction(input);
+      const last = result.rows[result.rows.length - 1];
+      const message = "message" in result ? result.message : undefined;
+      const looksUnauth =
+        !result.ok &&
+        typeof message === "string" &&
+        /sign in|session|unauthor/i.test(message);
+      return emptyPageResult({
+        ok: result.ok,
+        message,
+        code: !result.ok
+          ? looksUnauth
+            ? "UNAUTHENTICATED"
+            : "INTERNAL_ERROR"
+          : undefined,
+        rows: result.rows,
+        total: result.total,
+        totalExact: "totalExact" in result ? Boolean(result.totalExact) : false,
+        page: result.page,
+        pageSize: result.pageSize,
+        nextCursor:
+          last?.created_at && last?.id
+            ? { createdAt: last.created_at, id: last.id }
+            : null,
+      });
+    } catch {
+      return emptyPageResult({
+        ok: false,
+        code: "NETWORK",
+        message: "Lead Desk page request failed.",
+      });
+    }
   }
 }
 
@@ -110,6 +182,7 @@ export function leadDeskCursorFromRows(
 export type LeadDeskDrawerResult = {
   ok: boolean;
   message?: string;
+  code?: LeadDeskClientErrorCode;
   data: LeadWorkspaceDeskData | null;
 };
 
@@ -129,10 +202,25 @@ export async function fetchLeadDeskDrawerClient(
       credentials: "same-origin",
       cache: "no-store",
     });
-    const payload = (await response.json()) as LeadDeskDrawerResult;
+    let payload: Partial<LeadDeskDrawerResult> = {};
+    try {
+      payload = (await response.json()) as Partial<LeadDeskDrawerResult>;
+    } catch {
+      payload = {};
+    }
+    const code = normalizePayloadCode(payload.code, response.status);
+    if (response.status === 401 || code === "UNAUTHENTICATED") {
+      return {
+        ok: false,
+        code: "UNAUTHENTICATED",
+        message: payload.message ?? "Sign in required.",
+        data: null,
+      };
+    }
     if (!response.ok && payload?.ok !== false) {
       return {
         ok: false,
+        code: code ?? classifyHttpStatus(response.status),
         message: payload?.message ?? "Lead desk request failed.",
         data: null,
       };
@@ -140,14 +228,31 @@ export async function fetchLeadDeskDrawerClient(
     return {
       ok: Boolean(payload.ok),
       message: payload.message,
+      code: payload.ok === false ? code ?? "INTERNAL_ERROR" : undefined,
       data: payload.data ?? null,
     };
   } catch {
     if (signal?.aborted) {
-      return { ok: false, message: "aborted", data: null };
+      return { ok: false, code: "ABORTED", message: "aborted", data: null };
     }
-    return { ok: false, message: "Lead desk request failed.", data: null };
+    return {
+      ok: false,
+      code: "NETWORK",
+      message: "Lead desk request failed.",
+      data: null,
+    };
   }
+}
+
+function emptyBootstrapResult(
+  partial: Partial<LeadDeskBootstrapResult> & { ok: boolean },
+): LeadDeskBootstrapResult {
+  return {
+    ...emptyPageResult(partial),
+    queueCounts: partial.queueCounts ?? null,
+    queueCountsUnavailable: partial.queueCountsUnavailable ?? true,
+    catalogues: partial.catalogues ?? null,
+  };
 }
 
 /**
@@ -167,50 +272,50 @@ export async function fetchLeadDeskBootstrapClient(
       credentials: "same-origin",
       cache: "no-store",
     });
-    const payload = (await response.json()) as LeadDeskBootstrapResult;
-    if (!response.ok && payload?.ok !== false) {
-      return {
-        ok: false,
-        message: payload?.message ?? "Lead Desk bootstrap failed.",
-        rows: [],
-        total: 0,
-        page: 1,
-        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
-        nextCursor: null,
-        queueCounts: null,
-        queueCountsUnavailable: true,
-        catalogues: null,
-      };
+    let payload: Partial<LeadDeskBootstrapResult> = {};
+    try {
+      payload = (await response.json()) as Partial<LeadDeskBootstrapResult>;
+    } catch {
+      payload = {};
     }
-    return {
+    const code = normalizePayloadCode(payload.code, response.status);
+
+    if (response.status === 401 || code === "UNAUTHENTICATED") {
+      return emptyBootstrapResult({
+        ok: false,
+        code: "UNAUTHENTICATED",
+        message: payload.message ?? "Sign in required.",
+      });
+    }
+
+    if (!response.ok) {
+      return emptyBootstrapResult({
+        ok: false,
+        code: code ?? classifyHttpStatus(response.status),
+        message: payload.message ?? "Lead Desk bootstrap failed.",
+      });
+    }
+
+    return emptyBootstrapResult({
       ok: Boolean(payload.ok),
       message: payload.message,
+      code: payload.ok === false ? code ?? "INTERNAL_ERROR" : undefined,
       rows: Array.isArray(payload.rows) ? payload.rows : [],
       total: typeof payload.total === "number" ? payload.total : 0,
       totalExact: Boolean(payload.totalExact),
       page: typeof payload.page === "number" ? payload.page : 1,
-      pageSize: typeof payload.pageSize === "number" ? payload.pageSize : LEAD_DESK_DEFAULT_PAGE_SIZE,
+      pageSize:
+        typeof payload.pageSize === "number" ? payload.pageSize : LEAD_DESK_DEFAULT_PAGE_SIZE,
       nextCursor: payload.nextCursor ?? null,
       queueCounts: payload.queueCounts ?? null,
       queueCountsUnavailable: Boolean(payload.queueCountsUnavailable),
       catalogues: payload.catalogues ?? null,
-    };
+    });
   } catch {
     if (signal?.aborted) {
-      return {
-        ok: false,
-        message: "aborted",
-        rows: [],
-        total: 0,
-        page: 1,
-        pageSize: LEAD_DESK_DEFAULT_PAGE_SIZE,
-        nextCursor: null,
-        queueCounts: null,
-        queueCountsUnavailable: true,
-        catalogues: null,
-      };
+      return emptyBootstrapResult({ ok: false, code: "ABORTED", message: "aborted" });
     }
-    // Fallback: list-only via desk-page (no catalogues/KPIs).
+    // Fallback: list-only via desk-page (no catalogues/KPIs). Never after an explicit 401.
     const page = await fetchLeadDeskPageClient(
       { ...input, skipAttribution: true, skipCount: false },
       signal,
@@ -222,4 +327,19 @@ export async function fetchLeadDeskBootstrapClient(
       catalogues: null,
     };
   }
+}
+
+/** True when Lead Desk should send the user to sign-in instead of Retry. */
+export function isLeadDeskAuthFailure(
+  result:
+    | Pick<LeadDeskPageResult, "code" | "message">
+    | (Pick<LeadDeskPageResult, "code" | "message"> & { ok?: boolean })
+    | null
+    | undefined,
+): boolean {
+  if (!result) return false;
+  if ("ok" in result && result.ok) return false;
+  if (result.code === "UNAUTHENTICATED") return true;
+  const message = (result.message ?? "").toLowerCase();
+  return message.includes("sign in required") || message.includes("session expired");
 }

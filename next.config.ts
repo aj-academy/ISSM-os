@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
     // Public forms need 12 MB; admissions lead imports accept a bounded 25 MB file
     // plus multipart metadata so a 20,000-row workbook can reach validation.
     serverActions: { bodySizeLimit: "26mb" },
+    // Reuse a page you just left so moving between Admissions screens is instant.
+    staleTimes: { dynamic: 30, static: 300 },
   },
   async headers() {
     return [
