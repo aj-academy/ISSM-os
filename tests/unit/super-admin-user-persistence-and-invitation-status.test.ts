@@ -356,6 +356,22 @@ describe("derivePlatformUserInvitationStatus", () => {
     expect(derived.acceptedAt).toBe("2026-12-04T09:10:00.000Z");
   });
 
+  it("does not treat an unconfirmed sign-in without email_confirmed_at as invitation acceptance", () => {
+    const derived = derivePlatformUserInvitationStatus({
+      authLookupOk: true,
+      invitedAt: "2026-12-04T09:00:00.000Z",
+      emailConfirmedAt: null,
+      lastSignInAt: "2026-12-04T09:10:00.000Z",
+      latestInviteAudit: {
+        action: "PLATFORM_USER_INVITED",
+        delivery: "INVITE_SENT",
+        createdAt: "2026-12-04T09:00:00.000Z",
+      },
+    });
+    expect(derived.status).toBe("INVITATION_PENDING");
+    expect(derived.label).toBe("Invitation sent — pending acceptance");
+  });
+
   it("does not treat an old login before a newer invite as acceptance", () => {
     const derived = derivePlatformUserInvitationStatus({
       authLookupOk: true,

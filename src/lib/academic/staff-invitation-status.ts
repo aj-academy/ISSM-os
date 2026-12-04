@@ -267,7 +267,11 @@ export function derivePlatformUserInvitationStatus(
   } else if (!input.authLookupOk) {
     status = "STATUS_UNAVAILABLE";
   } else if (latestInvite.ms != null) {
-    if (lastSignInMs != null && lastSignInMs >= latestInvite.ms) {
+    if (
+      emailConfirmedMs != null &&
+      lastSignInMs != null &&
+      lastSignInMs >= latestInvite.ms
+    ) {
       status = "INVITATION_ACCEPTED";
       acceptedAt = input.lastSignInAt ?? null;
     } else {
