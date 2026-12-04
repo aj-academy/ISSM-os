@@ -33,6 +33,7 @@ import {
   isAcademicsStaffInviteRole,
   type AcademicsStaffInviteRole,
 } from "@/lib/academic/staff-invite-roles";
+import { isSyntheticIdentityEmail } from "@/lib/identity/data-class";
 import { maybeSendInstitutionStaffWelcomeEmail } from "@/server/services/email/institution-welcome";
 import type {
   AcademicsStaffScopeInput,
@@ -479,6 +480,12 @@ export async function inviteAcademicsStaff(input: {
   }
 
   const scopeCtx = await loadActorScopeContext(session.user.id);
+  if (scopeCtx.actorKind === "REAL" && isSyntheticIdentityEmail(email)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Synthetic test email addresses cannot be provisioned as real institutional users.",
+    );
+  }
   const existing = await findUserByEmail(institutionId, email);
   if (existing) {
     if (!(await isUserDataClassVisibleToActor(scopeCtx, existing.id, undefined, session.user.id))) {
@@ -564,6 +571,7 @@ export async function inviteAcademicsStaff(input: {
         actorUserId: session.user.id,
         existingUserId: existing.id,
         inviteRedirectModule: "ACADEMICS",
+        actorScopeIds: scopeCtx.actorScopeIds,
       });
       userId = authUser.id;
       reused = authUser.reused;
@@ -578,6 +586,24 @@ export async function inviteAcademicsStaff(input: {
       role: input.role,
       actorUserId: session.user.id,
       inviteRedirectModule: "ACADEMICS",
+      actorScopeIds: scopeCtx.actorScopeIds,
+      validateExistingIdentity: async (candidateUserId) => {
+        const service = createServiceRoleClient();
+        if (
+          !(await isUserDataClassVisibleToActor(
+            scopeCtx,
+            candidateUserId,
+            service,
+            session.user.id,
+          ))
+        ) {
+          throw new AppError(
+            "FORBIDDEN",
+            "This email belongs to a protected account outside your data scope and cannot be invited here.",
+          );
+        }
+        await assertCanInheritCampus(candidateUserId, actorCampusId);
+      },
     });
     userId = authUser.id;
     reused = authUser.reused;

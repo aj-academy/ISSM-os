@@ -465,3 +465,108 @@ export function dataClassColumnMissing(error: { code?: string; message?: string 
   const message = error.message ?? "";
   return error.code === "42703" || error.code === "PGRST204" || message.includes("data_class");
 }
+
+export type InvitedUserClassificationPlan =
+  | { kind: "noop" }
+  | {
+      kind: "classify";
+      dataClass: "REAL" | "TEST";
+      evidence: "USER_PROVISIONING" | "ADMIN_VERIFIED";
+      reason: string;
+    }
+  | {
+      kind: "reject";
+      code: "FORBIDDEN" | "VALIDATION_ERROR";
+      message: string;
+    };
+
+/**
+ * Shared REAL / TEST / UNKNOWN classification planner for authorized user provisioning
+ * (Global Super Admin and Academics Admin).
+ *
+ * - REAL actor: classifies eligible UNKNOWN users as REAL (`USER_PROVISIONING`),
+ *   refuses synthetic mailboxes, refuses linking TEST accounts, and optionally
+ *   refuses auto-promoting pre-existing unrelated UNKNOWN identities when
+ *   `onlyPromoteNewlyProvisioned` is true.
+ * - TEST actor: classifies eligible UNKNOWN users as TEST (`ADMIN_VERIFIED`),
+ *   refuses touching REAL accounts.
+ * - UNKNOWN actor: never auto-promotes to REAL/TEST, still refuses TEST targets.
+ */
+export function planInvitedUserDataClassAlignment(input: {
+  actorDataClass: DataClass;
+  targetDataClass: DataClass;
+  targetEmail: string;
+  onlyPromoteNewlyProvisioned?: boolean;
+  newlyProvisioned?: boolean;
+  realReason?: string;
+  testReason?: string;
+}): InvitedUserClassificationPlan {
+  if (input.actorDataClass === "REAL") {
+    if (input.targetDataClass === "TEST") {
+      return {
+        kind: "reject",
+        code: "FORBIDDEN",
+        message:
+          "This email belongs to a test account and cannot be invited from a real institutional session.",
+      };
+    }
+    if (input.targetDataClass === "REAL") {
+      return { kind: "noop" };
+    }
+    if (isSyntheticIdentityEmail(input.targetEmail)) {
+      return {
+        kind: "reject",
+        code: "VALIDATION_ERROR",
+        message:
+          "Synthetic test email addresses cannot be provisioned as real institutional users.",
+      };
+    }
+    if (input.onlyPromoteNewlyProvisioned && !input.newlyProvisioned) {
+      return { kind: "noop" };
+    }
+    return {
+      kind: "classify",
+      dataClass: "REAL",
+      evidence: "USER_PROVISIONING",
+      reason:
+        input.realReason ?? "Global Super Admin provisioned institutional platform user.",
+    };
+  }
+
+  if (input.actorDataClass === "TEST") {
+    if (input.targetDataClass === "REAL") {
+      return {
+        kind: "reject",
+        code: "FORBIDDEN",
+        message:
+          "This email belongs to a real institutional account and cannot be modified from a test session.",
+      };
+    }
+    if (input.targetDataClass === "TEST") {
+      return { kind: "noop" };
+    }
+    if (input.onlyPromoteNewlyProvisioned && !input.newlyProvisioned) {
+      return {
+        kind: "reject",
+        code: "FORBIDDEN",
+        message:
+          "This email belongs to a protected account outside your data scope and cannot be invited here.",
+      };
+    }
+    return {
+      kind: "classify",
+      dataClass: "TEST",
+      evidence: "ADMIN_VERIFIED",
+      reason: input.testReason ?? "TEST Global Super Admin provisioned test platform user.",
+    };
+  }
+
+  if (input.targetDataClass === "TEST") {
+    return {
+      kind: "reject",
+      code: "FORBIDDEN",
+      message: "This email belongs to a test account and cannot be invited here.",
+    };
+  }
+  return { kind: "noop" };
+}

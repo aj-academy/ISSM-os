@@ -7,7 +7,12 @@ import {
 import { authInviteRedirectTo } from "@/lib/env/app-url";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
-import { resolveStoredDataClass } from "@/lib/identity/data-class";
+import {
+  dataClassColumnMissing,
+  planInvitedUserDataClassAlignment,
+  resolveStoredDataClass,
+  type DataClass,
+} from "@/lib/identity/data-class";
 import type { OsModule } from "@/lib/modules/catalog";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -1184,6 +1189,150 @@ export async function ensureAuthAppUser(input: {
 }
 
 /**
+ * Load a user's stored REAL / TEST / UNKNOWN classification.
+ * Degrades cleanly if the database has not yet applied the data_class column.
+ */
+export async function loadUserDataClass(userId: string): Promise<DataClass> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("users")
+    .select("data_class")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) {
+    if (dataClassColumnMissing(error)) {
+      return "UNKNOWN";
+    }
+    logger.error("User data_class lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to verify user classification.");
+  }
+  return resolveStoredDataClass(data?.data_class);
+}
+
+/**
+ * Enrolls a verified TEST user into the invoking TEST actor's verified TEST data scopes
+ * so invited developer TEST staff can access authorized developer TEST data without
+ * weakening REAL / TEST isolation. Never touches REAL scopes.
+ */
+async function syncTestActorScopeMemberships(
+  targetUserId: string,
+  actorScopeIds: readonly string[],
+) {
+  const uniqueIds = [...new Set(actorScopeIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return;
+
+  const supabase = createServiceRoleClient();
+  const { data: verifiedTestScopes, error: scopeLookupError } = await supabase
+    .from("data_scopes")
+    .select("id")
+    .eq("kind", "TEST")
+    .in("id", uniqueIds);
+
+  if (scopeLookupError) {
+    const code = scopeLookupError.code ?? "";
+    if (code === "42P01" || code === "PGRST205") {
+      return;
+    }
+    logger.error("TEST data_scopes lookup failed during staff provisioning", {
+      code: scopeLookupError.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Unable to synchronize TEST data scope access.");
+  }
+
+  const rows = (verifiedTestScopes ?? []).map((scope) => ({
+    scope_id: String(scope.id),
+    user_id: targetUserId,
+  }));
+  if (rows.length === 0) return;
+
+  const { error: upsertError } = await supabase
+    .from("data_scope_memberships")
+    .upsert(rows, { onConflict: "scope_id,user_id", ignoreDuplicates: true });
+
+  if (upsertError) {
+    const code = upsertError.code ?? "";
+    if (code === "42P01" || code === "PGRST205") {
+      return;
+    }
+    logger.error("TEST data_scope_memberships sync failed during staff provisioning", {
+      code: upsertError.code,
+    });
+    throw new AppError("INTERNAL_ERROR", "Unable to synchronize TEST data scope access.");
+  }
+}
+
+/**
+ * Shared canonical REAL / TEST user classification helper backed by
+ * `public.classify_user_data_class`. Used by Global Super Admin and Academics
+ * provisioning paths so newly created eligible users are classified before
+ * dependent scoped operations and access grants.
+ */
+export async function alignProvisionedUserDataClass(input: {
+  actorUserId?: string;
+  actorDataClass?: DataClass;
+  targetUserId: string;
+  targetEmail: string;
+  newlyProvisioned?: boolean;
+  onlyPromoteNewlyProvisioned?: boolean;
+  realReason?: string;
+  testReason?: string;
+  actorScopeIds?: readonly string[];
+}): Promise<DataClass> {
+  const actorDataClass =
+    input.actorDataClass ??
+    (input.actorUserId ? await loadUserDataClass(input.actorUserId) : "UNKNOWN");
+  const targetDataClass = await loadUserDataClass(input.targetUserId);
+
+  const plan = planInvitedUserDataClassAlignment({
+    actorDataClass,
+    targetDataClass,
+    targetEmail: input.targetEmail,
+    newlyProvisioned: input.newlyProvisioned,
+    onlyPromoteNewlyProvisioned: input.onlyPromoteNewlyProvisioned,
+    realReason: input.realReason,
+    testReason: input.testReason,
+  });
+
+  if (plan.kind === "reject") {
+    throw new AppError(plan.code, plan.message);
+  }
+
+  if (plan.kind === "noop") {
+    if (actorDataClass === "TEST" && targetDataClass === "TEST" && input.actorScopeIds?.length) {
+      await syncTestActorScopeMemberships(input.targetUserId, input.actorScopeIds);
+    }
+    return targetDataClass;
+  }
+
+  const supabase = createServiceRoleClient();
+  const { error } = await supabase.rpc("classify_user_data_class", {
+    p_user_id: input.targetUserId,
+    p_data_class: plan.dataClass,
+    p_evidence: plan.evidence,
+    p_reason: plan.reason,
+  });
+
+  if (error) {
+    const code = error.code ?? "";
+    if (code === "42883" || code === "PGRST202") {
+      logger.warn("classify_user_data_class RPC not found during user provisioning");
+      return targetDataClass;
+    }
+    logger.error("Failed to classify provisioned user data_class", {
+      code: error.code,
+      targetDataClass: plan.dataClass,
+    });
+    throw new AppError("INTERNAL_ERROR", "Unable to finalize user classification. Please retry.");
+  }
+
+  if (plan.dataClass === "TEST" && input.actorScopeIds?.length) {
+    await syncTestActorScopeMemberships(input.targetUserId, input.actorScopeIds);
+  }
+
+  return plan.dataClass;
+}
+
+/**
  * Idempotent Auth provisioning for Students / Faculty.
  * Never creates default passwords. Never invites twice when an account already exists.
  * Reuses public.users when present; reconciles auth.users → public.users when needed.
@@ -1204,6 +1353,8 @@ export async function provisionAuthUser(input: {
   reuseInvitedWithoutResend?: boolean;
   /** Revalidate caller-specific identity boundaries before reusing an existing account. */
   validateExistingIdentity?: (userId: string) => Promise<void>;
+  /** Optional verified TEST data scope IDs owned/held by a TEST actor for TEST staff alignment. */
+  actorScopeIds?: readonly string[];
 }): Promise<ProvisionedAuthIdentity> {
   const identity = await ensureAuthAppUser({
     email: input.email,
@@ -1219,6 +1370,18 @@ export async function provisionAuthUser(input: {
   // Some installations still default new Auth users to the first institution.
   if (input.validateExistingIdentity) {
     await assertAppUserInInstitution(identity.id, input.institutionId);
+  }
+  if (input.role !== "STUDENT") {
+    await alignProvisionedUserDataClass({
+      actorUserId: input.actorUserId,
+      targetUserId: identity.id,
+      targetEmail: identity.email,
+      newlyProvisioned: identity.provisioned,
+      onlyPromoteNewlyProvisioned: true,
+      realReason: "Academics Admin provisioned institutional staff account.",
+      testReason: "TEST Academics Admin provisioned test staff account.",
+      actorScopeIds: input.actorScopeIds,
+    });
   }
   await assignRole(identity.id, input.role, input.actorUserId);
   await grantAcademicsModule(identity.id, input.institutionId, input.actorUserId);

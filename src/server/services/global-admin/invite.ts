@@ -6,8 +6,10 @@ import { isServiceRoleConfigured } from "@/lib/env/server";
 import {
   dataClassColumnMissing,
   isSyntheticIdentityEmail,
+  planInvitedUserDataClassAlignment,
   resolveStoredDataClass,
   type DataClass,
+  type InvitedUserClassificationPlan,
 } from "@/lib/identity/data-class";
 import { logger } from "@/lib/logger/logger";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
@@ -124,91 +126,24 @@ function inviteSuccessMessage(
   return `User created successfully. Invite sent so they can set their password. ${accessLine}${roleLine}${next}`;
 }
 
-export type PlatformInviteClassificationPlan =
-  | { kind: "noop" }
-  | {
-      kind: "classify";
-      dataClass: "REAL" | "TEST";
-      evidence: "USER_PROVISIONING" | "ADMIN_VERIFIED";
-      reason: string;
-    }
-  | {
-      kind: "reject";
-      code: "FORBIDDEN" | "VALIDATION_ERROR";
-      message: string;
-    };
+export type PlatformInviteClassificationPlan = InvitedUserClassificationPlan;
 
 /**
  * Enforces REAL / TEST / UNKNOWN isolation when Global Super Admin provisions
- * a platform user:
- * - REAL GSA classifies newly created UNKNOWN institutional users as REAL
- *   (refusing synthetic mailboxes and refusing to link TEST accounts).
- * - TEST GSA classifies newly created UNKNOWN test users as TEST
- *   (refusing to modify or link REAL accounts).
- * - UNKNOWN (unclassified pre-bootstrap) GSA never auto-promotes to REAL/TEST,
- *   while still refusing TEST accounts.
+ * a platform user by delegating to the shared classification planner.
  */
 export function planPlatformInviteDataClassAlignment(input: {
   actorDataClass: DataClass;
   targetDataClass: DataClass;
   targetEmail: string;
 }): PlatformInviteClassificationPlan {
-  if (input.actorDataClass === "REAL") {
-    if (input.targetDataClass === "TEST") {
-      return {
-        kind: "reject",
-        code: "FORBIDDEN",
-        message:
-          "This email belongs to a test account and cannot be invited from a real institutional session.",
-      };
-    }
-    if (input.targetDataClass === "REAL") {
-      return { kind: "noop" };
-    }
-    if (isSyntheticIdentityEmail(input.targetEmail)) {
-      return {
-        kind: "reject",
-        code: "VALIDATION_ERROR",
-        message:
-          "Synthetic test email addresses cannot be provisioned as real institutional users.",
-      };
-    }
-    return {
-      kind: "classify",
-      dataClass: "REAL",
-      evidence: "USER_PROVISIONING",
-      reason: "Global Super Admin provisioned institutional platform user.",
-    };
-  }
-
-  if (input.actorDataClass === "TEST") {
-    if (input.targetDataClass === "REAL") {
-      return {
-        kind: "reject",
-        code: "FORBIDDEN",
-        message:
-          "This email belongs to a real institutional account and cannot be modified from a test session.",
-      };
-    }
-    if (input.targetDataClass === "TEST") {
-      return { kind: "noop" };
-    }
-    return {
-      kind: "classify",
-      dataClass: "TEST",
-      evidence: "ADMIN_VERIFIED",
-      reason: "TEST Global Super Admin provisioned test platform user.",
-    };
-  }
-
-  if (input.targetDataClass === "TEST") {
-    return {
-      kind: "reject",
-      code: "FORBIDDEN",
-      message: "This email belongs to a test account and cannot be invited here.",
-    };
-  }
-  return { kind: "noop" };
+  return planInvitedUserDataClassAlignment({
+    actorDataClass: input.actorDataClass,
+    targetDataClass: input.targetDataClass,
+    targetEmail: input.targetEmail,
+    realReason: "Global Super Admin provisioned institutional platform user.",
+    testReason: "TEST Global Super Admin provisioned test platform user.",
+  });
 }
 
 function missingClassifyDataClassRpc(error: { code?: string; message?: string } | null): boolean {
