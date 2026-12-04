@@ -13,8 +13,10 @@ import {
 import { assignCoordinatorScope, updateCoordinatorScope } from "@/server/services/academic-mapping/scopes";
 import {
   inviteAcademicsStaff,
+  removeAcademicsStaffMember,
   resendAcademicsStaffInvitation,
   setAcademicsStaffStatus,
+  updateAcademicsStaffMember,
 } from "@/server/services/academic-mapping/staff-invite";
 import {
   assignAcademicHouseMentor,
@@ -176,9 +178,34 @@ export async function setAcademicsStaffStatusAction(input: {
   status: "ACTIVE" | "INACTIVE";
 }): Promise<MappingActionResult> {
   return run(
-    input.status === "ACTIVE" ? "User activated successfully." : "User deactivated successfully.",
-    ["/academics/admin/scopes"],
+    input.status === "ACTIVE"
+      ? "Academics access enabled successfully."
+      : "Academics access disabled successfully.",
+    ["/academics/admin/scopes", "/academics/admin/faculty"],
     () => setAcademicsStaffStatus(input),
+  );
+}
+
+export async function updateAcademicsStaffMemberAction(input: {
+  userId: string;
+  fullName: string;
+  phone?: string | null;
+}): Promise<MappingActionResult> {
+  return run(
+    "Staff details updated successfully.",
+    ["/academics/admin/scopes", "/academics/admin/faculty"],
+    () => updateAcademicsStaffMember(input),
+  );
+}
+
+export async function removeAcademicsStaffMemberAction(input: {
+  userId: string;
+  reason: string;
+}): Promise<MappingActionResult> {
+  return run(
+    "Academics staff access removed successfully.",
+    ["/academics/admin/scopes", "/academics/admin/faculty"],
+    () => removeAcademicsStaffMember(input),
   );
 }
 

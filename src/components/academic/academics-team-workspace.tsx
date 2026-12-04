@@ -20,6 +20,7 @@ import {
 } from "@/components/data-table";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   ACADEMICS_ACCOUNT_STATUS_LABELS,
   ACADEMICS_INVITATION_LIFECYCLE_LABELS,
@@ -29,10 +30,22 @@ import {
 import { ACADEMICS_STAFF_ROLE_LABELS } from "@/lib/academic/staff-invite-roles";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import {
+  removeAcademicsStaffMemberAction,
   resendAcademicsStaffInvitationAction,
   setAcademicsStaffStatusAction,
+  updateAcademicsStaffMemberAction,
 } from "@/server/actions/academic-mapping";
 import type { AcademicsTeamMember } from "@/types/academics-staff";
+
+function effectiveAccountStatus(
+  row: AcademicsTeamMember,
+): AcademicsTeamMember["accountStatus"] {
+  if (row.accountStatus === "SUSPENDED") return "SUSPENDED";
+  if (row.accountStatus === "INACTIVE" || row.academicsAccessStatus === "INACTIVE") {
+    return "INACTIVE";
+  }
+  return "ACTIVE";
+}
 
 function accountBadgeTone(
   accountStatus: AcademicsTeamMember["accountStatus"],
@@ -74,7 +87,16 @@ export function AcademicsTeamWorkspace({
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [viewMember, setViewMember] = useState<AcademicsTeamMember | null>(null);
+
+  const [editMember, setEditMember] = useState<AcademicsTeamMember | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<AcademicsTeamMember | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const [statusTarget, setStatusTarget] = useState<AcademicsTeamMember | null>(null);
   const [resendTarget, setResendTarget] = useState<AcademicsTeamMember | null>(null);
 
@@ -85,7 +107,9 @@ export function AcademicsTeamWorkspace({
       if (statusFilter !== "ALL" && row.invitationLifecycleStatus !== statusFilter) return false;
       if (!q) return true;
       return (
-        row.fullName.toLowerCase().includes(q) || row.email.toLowerCase().includes(q)
+        row.fullName.toLowerCase().includes(q) ||
+        row.email.toLowerCase().includes(q) ||
+        row.campusDisplay.toLowerCase().includes(q)
       );
     });
   }, [members, query, roleFilter, statusFilter]);
@@ -98,9 +122,84 @@ export function AcademicsTeamWorkspace({
     return filtered.slice(from, from + pageSize);
   }, [filtered, pageSize, safePage]);
 
+  function openEditModal(row: AcademicsTeamMember) {
+    setEditMember(row);
+    setEditFullName(row.fullName);
+    setEditPhone(row.phone ?? "");
+    setEditError(null);
+  }
+
+  function closeEditModal() {
+    setEditMember(null);
+    setEditFullName("");
+    setEditPhone("");
+    setEditError(null);
+  }
+
+  function submitEdit() {
+    if (!editMember || pending) return;
+    const trimmedName = editFullName.trim();
+    if (trimmedName.length < 2) {
+      setEditError("Enter a valid full name (at least 2 characters).");
+      return;
+    }
+    setEditError(null);
+    startTransition(async () => {
+      const result = await updateAcademicsStaffMemberAction({
+        userId: editMember.userId,
+        fullName: trimmedName,
+        phone: editPhone.trim() || null,
+      });
+      if (!result.ok) {
+        setEditError(result.message);
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      closeEditModal();
+      router.refresh();
+    });
+  }
+
+  function openDeleteModal(row: AcademicsTeamMember) {
+    setDeleteTarget(row);
+    setDeleteReason("");
+    setDeleteError(null);
+  }
+
+  function closeDeleteModal() {
+    setDeleteTarget(null);
+    setDeleteReason("");
+    setDeleteError(null);
+  }
+
+  function confirmDelete() {
+    if (!deleteTarget || pending) return;
+    const trimmedReason = deleteReason.trim();
+    if (trimmedReason.length < 3) {
+      setDeleteError("Enter a brief reason (at least 3 characters) for audit logging.");
+      return;
+    }
+    setDeleteError(null);
+    startTransition(async () => {
+      const result = await removeAcademicsStaffMemberAction({
+        userId: deleteTarget.userId,
+        reason: trimmedReason,
+      });
+      if (!result.ok) {
+        setDeleteError(result.message);
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.message);
+      closeDeleteModal();
+      router.refresh();
+    });
+  }
+
   function toggleStatus() {
-    if (!statusTarget || pending) return;
-    const next = statusTarget.accountStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    if (!statusTarget || !statusTarget.statusAction || pending) return;
+    const next = statusTarget.statusAction === "DISABLE" ? "INACTIVE" : "ACTIVE";
     startTransition(async () => {
       const result = await setAcademicsStaffStatusAction({
         userId: statusTarget.userId,
@@ -165,7 +264,7 @@ export function AcademicsTeamWorkspace({
             key={query}
             value={query}
             label="Search team"
-            placeholder="Name or email"
+            placeholder="Name, email or campus"
             onChange={(next) => {
               setQuery(next);
               setPage(1);
@@ -205,6 +304,7 @@ export function AcademicsTeamWorkspace({
                         }}
                       />
                     </th>
+                    <th className="px-3 py-2 font-semibold">Campus</th>
                     <th className="px-3 py-2 font-semibold">Programme</th>
                     <th className="px-3 py-2 font-semibold">Semester</th>
                     <th className="px-3 py-2 font-semibold">Section</th>
@@ -225,8 +325,9 @@ export function AcademicsTeamWorkspace({
                 <tbody>
                   {pageRows.map((row) => {
                     const primary = row.scopes[0];
+                    const effectiveStatus = effectiveAccountStatus(row);
                     const accountLabel =
-                      ACADEMICS_ACCOUNT_STATUS_LABELS[row.accountStatus] ?? "Active";
+                      ACADEMICS_ACCOUNT_STATUS_LABELS[effectiveStatus] ?? "Active";
                     return (
                       <tr
                         key={`${row.userId}:${row.role}`}
@@ -235,6 +336,7 @@ export function AcademicsTeamWorkspace({
                         <td className="px-3 py-2 font-medium">{row.fullName}</td>
                         <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
                         <td className="px-3 py-2">{ACADEMICS_STAFF_ROLE_LABELS[row.role]}</td>
+                        <td className="px-3 py-2">{row.campusDisplay}</td>
                         <td className="px-3 py-2">
                           {row.scopes.length > 1
                             ? `${row.scopes.length} assigned scopes`
@@ -247,7 +349,7 @@ export function AcademicsTeamWorkspace({
                           <div className="space-y-0.5">
                             <AdmissionsStatusBadge
                               label={accountLabel}
-                              tone={accountBadgeTone(row.accountStatus)}
+                              tone={accountBadgeTone(effectiveStatus)}
                             />
                             <p
                               className={`text-[12px] leading-tight ${lifecycleTextTone(row.invitationLifecycleStatus)}`}
@@ -258,34 +360,42 @@ export function AcademicsTeamWorkspace({
                         </td>
                         <td className="px-3 py-2">
                           <div className="flex flex-wrap gap-1">
-                            <Button
-                              type="button"
-                              size="row"
-                              variant="outline"
-                              onClick={() => setViewMember(row)}
-                            >
-                              View
-                            </Button>
-                            {row.canResendInvitation ? (
+                            {row.canEdit ? (
                               <Button
                                 type="button"
                                 size="row"
                                 variant="outline"
+                                data-action="EDIT"
                                 disabled={pending}
-                                onClick={() => setResendTarget(row)}
+                                onClick={() => openEditModal(row)}
                               >
-                                Resend Invite
+                                Edit
                               </Button>
                             ) : null}
-                            <Button
-                              type="button"
-                              size="row"
-                              variant="outline"
-                              disabled={pending}
-                              onClick={() => setStatusTarget(row)}
-                            >
-                              {row.accountStatus === "ACTIVE" ? "Deactivate" : "Activate"}
-                            </Button>
+                            {row.canDelete ? (
+                              <Button
+                                type="button"
+                                size="row"
+                                variant="outline"
+                                data-action="DELETE"
+                                disabled={pending}
+                                onClick={() => openDeleteModal(row)}
+                              >
+                                Delete
+                              </Button>
+                            ) : null}
+                            {row.canToggleStatus && row.statusAction ? (
+                              <Button
+                                type="button"
+                                size="row"
+                                variant="outline"
+                                data-action={row.statusAction}
+                                disabled={pending}
+                                onClick={() => setStatusTarget(row)}
+                              >
+                                {row.statusAction === "DISABLE" ? "Disable" : "Enable"}
+                              </Button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -313,53 +423,116 @@ export function AcademicsTeamWorkspace({
         </>
       ) : null}
 
-      {viewMember ? (
+      {editMember ? (
         <AcademicsLargeModal
-          title={viewMember.fullName}
-          subtitle={ACADEMICS_STAFF_ROLE_LABELS[viewMember.role]}
-          onClose={() => setViewMember(null)}
+          title={`Edit — ${editMember.fullName}`}
+          subtitle={ACADEMICS_STAFF_ROLE_LABELS[editMember.role]}
+          onClose={closeEditModal}
+          error={editError}
           footer={
-            <Button type="button" size="compact" onClick={() => setViewMember(null)}>
-              Close
-            </Button>
+            <>
+              {editMember.canResendInvitation ? (
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => {
+                    const target = editMember;
+                    closeEditModal();
+                    setResendTarget(target);
+                  }}
+                >
+                  Resend Invite
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                disabled={pending}
+                onClick={closeEditModal}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                disabled={pending}
+                onClick={submitEdit}
+              >
+                {pending ? "Saving..." : "Save changes"}
+              </Button>
+            </>
           }
         >
-          <div className="space-y-3 text-sm">
-            <p>
-              <span className="text-muted-foreground">Email:</span> {viewMember.email}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-muted-foreground">Account status:</span>
-              <AdmissionsStatusBadge
-                label={ACADEMICS_ACCOUNT_STATUS_LABELS[viewMember.accountStatus] ?? "Active"}
-                tone={accountBadgeTone(viewMember.accountStatus)}
-              />
-              <span className={lifecycleTextTone(viewMember.invitationLifecycleStatus)}>
-                · {viewMember.invitationLifecycleLabel}
-              </span>
+          <div className="space-y-4 text-sm">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="sm:col-span-2">
+                <span className="mb-1 block text-muted-foreground">
+                  Full name <span className="text-[var(--issm-danger)]">*</span>
+                </span>
+                <Input
+                  value={editFullName}
+                  onChange={(event) => setEditFullName(event.target.value)}
+                  disabled={pending}
+                  required
+                />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="mb-1 block text-muted-foreground">Mobile number</span>
+                <Input
+                  value={editPhone}
+                  onChange={(event) => setEditPhone(event.target.value)}
+                  disabled={pending}
+                  inputMode="tel"
+                />
+              </label>
             </div>
-            {viewMember.invitedAt ? (
+
+            <div className="space-y-2 rounded-md border border-[var(--issm-line)] px-3 py-3">
               <p>
-                <span className="text-muted-foreground">Latest invitation sent:</span>{" "}
-                {formatDisplayDateTime(viewMember.invitedAt)}
+                <span className="text-muted-foreground">Email:</span> {editMember.email}
               </p>
-            ) : null}
-            {viewMember.acceptedAt ? (
               <p>
-                <span className="text-muted-foreground">Accepted / signed in:</span>{" "}
-                {formatDisplayDateTime(viewMember.acceptedAt)}
+                <span className="text-muted-foreground">Campus:</span> {editMember.campusDisplay}
               </p>
-            ) : null}
-            {viewMember.role === "FACULTY" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-muted-foreground">Status:</span>
+                <AdmissionsStatusBadge
+                  label={
+                    ACADEMICS_ACCOUNT_STATUS_LABELS[effectiveAccountStatus(editMember)] ?? "Active"
+                  }
+                  tone={accountBadgeTone(effectiveAccountStatus(editMember))}
+                />
+                <span className={lifecycleTextTone(editMember.invitationLifecycleStatus)}>
+                  · {editMember.invitationLifecycleLabel}
+                </span>
+              </div>
+              {editMember.invitedAt ? (
+                <p>
+                  <span className="text-muted-foreground">Latest invitation sent:</span>{" "}
+                  {formatDisplayDateTime(editMember.invitedAt)}
+                </p>
+              ) : null}
+              {editMember.acceptedAt ? (
+                <p>
+                  <span className="text-muted-foreground">Accepted / signed in:</span>{" "}
+                  {formatDisplayDateTime(editMember.acceptedAt)}
+                </p>
+              ) : null}
+            </div>
+
+            {editMember.role === "FACULTY" ? (
               <p className="text-muted-foreground">
                 Class and subject access is managed in Teaching Assignments.
               </p>
             ) : null}
-            {viewMember.scopes.length === 0 ? (
+            {editMember.scopes.length === 0 ? (
               <p className="text-muted-foreground">No programme scopes assigned yet.</p>
             ) : (
               <ul className="space-y-2">
-                {viewMember.scopes.map((scope) => (
+                {editMember.scopes.map((scope) => (
                   <li
                     key={scope.id}
                     className="rounded-md border border-[var(--issm-line)] px-3 py-2"
@@ -373,23 +546,83 @@ export function AcademicsTeamWorkspace({
               </ul>
             )}
             <p className="text-muted-foreground">
-              Setup links are delivered by the invitation email when mail integration is enabled.
-              Copy Setup Link is not available in this phase.
+              Editing details never changes passwords or resends invitations. Setup links are
+              delivered by the invitation email when mail integration is enabled. Copy Setup Link is not available in this phase.
             </p>
           </div>
         </AcademicsLargeModal>
       ) : null}
 
-      {statusTarget ? (
-        <AcademicConfirmDialog
-          title={statusTarget.accountStatus === "ACTIVE" ? "Deactivate user" : "Activate user"}
-          message={
-            statusTarget.accountStatus === "ACTIVE"
-              ? `Deactivate ${statusTarget.fullName}? They will lose Academics access. Historical records are kept.`
-              : `Activate ${statusTarget.fullName}?`
+      {deleteTarget ? (
+        <AcademicsLargeModal
+          title={`Remove Academics access — ${deleteTarget.fullName}`}
+          subtitle={deleteTarget.email}
+          onClose={closeDeleteModal}
+          error={deleteError}
+          footer={
+            <>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                disabled={pending}
+                onClick={closeDeleteModal}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                variant="destructive"
+                disabled={pending}
+                onClick={confirmDelete}
+              >
+                {pending ? "Removing..." : "Confirm Delete"}
+              </Button>
+            </>
           }
-          confirmLabel={statusTarget.accountStatus === "ACTIVE" ? "Deactivate" : "Activate"}
-          destructive={statusTarget.accountStatus === "ACTIVE"}
+        >
+          <div className="space-y-3 text-sm">
+            <p>
+              Remove Academics staff access for{" "}
+              <span className="font-semibold">{deleteTarget.fullName}</span> (
+              {ACADEMICS_STAFF_ROLE_LABELS[deleteTarget.role]})?
+            </p>
+            <p className="text-muted-foreground">
+              This safely removes their Academics staff role and Academics module access. Their
+              shared user identity, historical academic records (attendance, timetable,
+              assessments, audit trail), and any Admissions or Placements access remain preserved.
+            </p>
+            <label className="block">
+              <span className="mb-1 block text-muted-foreground">
+                Reason for removal <span className="text-[var(--issm-danger)]">*</span>
+              </span>
+              <Input
+                value={deleteReason}
+                onChange={(event) => setDeleteReason(event.target.value)}
+                placeholder="e.g., Reassigned out of Academics department"
+                disabled={pending}
+                required
+              />
+            </label>
+          </div>
+        </AcademicsLargeModal>
+      ) : null}
+
+      {statusTarget && statusTarget.statusAction ? (
+        <AcademicConfirmDialog
+          title={
+            statusTarget.statusAction === "DISABLE"
+              ? "Disable Academics access"
+              : "Enable Academics access"
+          }
+          message={
+            statusTarget.statusAction === "DISABLE"
+              ? `Disable Academics access for ${statusTarget.fullName}? They will not be able to use Academics until re-enabled. Historical records and any Admissions or Placements access remain unaffected.`
+              : `Enable Academics access for ${statusTarget.fullName}? This restores only their previously authorized Academics access.`
+          }
+          confirmLabel={statusTarget.statusAction === "DISABLE" ? "Disable" : "Enable"}
+          destructive={statusTarget.statusAction === "DISABLE"}
           pending={pending}
           onClose={() => setStatusTarget(null)}
           onConfirm={toggleStatus}

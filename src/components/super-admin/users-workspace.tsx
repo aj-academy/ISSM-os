@@ -425,7 +425,14 @@ export function SuperAdminUsersWorkspace({
             <>
               <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">{row.full_name}</td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">{row.email}</td>
-              <td className="px-3 py-2.5 text-[var(--issm-ink)]">{userStatusLabel(row.status)}</td>
+              <td className="px-3 py-2.5 text-[var(--issm-ink)]">
+                <div>{userStatusLabel(row.status)}</div>
+                {row.invitation_status_label ? (
+                  <div className="mt-0.5 text-xs text-muted-foreground">
+                    {row.invitation_status_label}
+                  </div>
+                ) : null}
+              </td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">
                 {platformRolesSummary(row.platform_roles)}
               </td>

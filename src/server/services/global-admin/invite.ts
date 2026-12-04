@@ -3,6 +3,13 @@ import "server-only";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import {
+  dataClassColumnMissing,
+  isSyntheticIdentityEmail,
+  resolveStoredDataClass,
+  type DataClass,
+} from "@/lib/identity/data-class";
+import { logger } from "@/lib/logger/logger";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
 import {
   buildInviteNextSteps,
@@ -117,6 +124,174 @@ function inviteSuccessMessage(
   return `User created successfully. Invite sent so they can set their password. ${accessLine}${roleLine}${next}`;
 }
 
+export type PlatformInviteClassificationPlan =
+  | { kind: "noop" }
+  | {
+      kind: "classify";
+      dataClass: "REAL" | "TEST";
+      evidence: "USER_PROVISIONING" | "ADMIN_VERIFIED";
+      reason: string;
+    }
+  | {
+      kind: "reject";
+      code: "FORBIDDEN" | "VALIDATION_ERROR";
+      message: string;
+    };
+
+/**
+ * Enforces REAL / TEST / UNKNOWN isolation when Global Super Admin provisions
+ * a platform user:
+ * - REAL GSA classifies newly created UNKNOWN institutional users as REAL
+ *   (refusing synthetic mailboxes and refusing to link TEST accounts).
+ * - TEST GSA classifies newly created UNKNOWN test users as TEST
+ *   (refusing to modify or link REAL accounts).
+ * - UNKNOWN (unclassified pre-bootstrap) GSA never auto-promotes to REAL/TEST,
+ *   while still refusing TEST accounts.
+ */
+export function planPlatformInviteDataClassAlignment(input: {
+  actorDataClass: DataClass;
+  targetDataClass: DataClass;
+  targetEmail: string;
+}): PlatformInviteClassificationPlan {
+  if (input.actorDataClass === "REAL") {
+    if (input.targetDataClass === "TEST") {
+      return {
+        kind: "reject",
+        code: "FORBIDDEN",
+        message:
+          "This email belongs to a test account and cannot be invited from a real institutional session.",
+      };
+    }
+    if (input.targetDataClass === "REAL") {
+      return { kind: "noop" };
+    }
+    if (isSyntheticIdentityEmail(input.targetEmail)) {
+      return {
+        kind: "reject",
+        code: "VALIDATION_ERROR",
+        message:
+          "Synthetic test email addresses cannot be provisioned as real institutional users.",
+      };
+    }
+    return {
+      kind: "classify",
+      dataClass: "REAL",
+      evidence: "USER_PROVISIONING",
+      reason: "Global Super Admin provisioned institutional platform user.",
+    };
+  }
+
+  if (input.actorDataClass === "TEST") {
+    if (input.targetDataClass === "REAL") {
+      return {
+        kind: "reject",
+        code: "FORBIDDEN",
+        message:
+          "This email belongs to a real institutional account and cannot be modified from a test session.",
+      };
+    }
+    if (input.targetDataClass === "TEST") {
+      return { kind: "noop" };
+    }
+    return {
+      kind: "classify",
+      dataClass: "TEST",
+      evidence: "ADMIN_VERIFIED",
+      reason: "TEST Global Super Admin provisioned test platform user.",
+    };
+  }
+
+  if (input.targetDataClass === "TEST") {
+    return {
+      kind: "reject",
+      code: "FORBIDDEN",
+      message: "This email belongs to a test account and cannot be invited here.",
+    };
+  }
+  return { kind: "noop" };
+}
+
+function missingClassifyDataClassRpc(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST202" || error.code === "42883") return true;
+  const message = error.message?.toLowerCase() ?? "";
+  return message.includes("classify_user_data_class") && message.includes("does not exist");
+}
+
+async function loadActorDataClass(actorUserId: string): Promise<{
+  columnPresent: boolean;
+  dataClass: DataClass;
+}> {
+  const service = createServiceRoleClient();
+  const { data: actorRow, error: actorError } = await service
+    .from("users")
+    .select("data_class")
+    .eq("id", actorUserId)
+    .maybeSingle();
+  if (actorError) {
+    if (dataClassColumnMissing(actorError)) {
+      return { columnPresent: false, dataClass: "UNKNOWN" };
+    }
+    logger.error("Actor data_class lookup failed during platform invite", {
+      code: actorError.code,
+    });
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Unable to verify administrator data scope for user provisioning.",
+    );
+  }
+  return {
+    columnPresent: true,
+    dataClass: resolveStoredDataClass(
+      (actorRow as { data_class?: string | null } | null)?.data_class,
+    ),
+  };
+}
+
+async function alignInvitedUserDataClass(input: {
+  actorDataClass: DataClass;
+  targetUserId: string;
+  targetEmail: string;
+  targetDataClass: DataClass;
+}) {
+  const service = createServiceRoleClient();
+  const plan = planPlatformInviteDataClassAlignment({
+    actorDataClass: input.actorDataClass,
+    targetDataClass: input.targetDataClass,
+    targetEmail: input.targetEmail,
+  });
+
+  if (plan.kind === "reject") {
+    throw new AppError(plan.code, plan.message);
+  }
+  if (plan.kind === "noop") {
+    return;
+  }
+
+  const { error: classifyError } = await service.rpc("classify_user_data_class", {
+    p_user_id: input.targetUserId,
+    p_data_class: plan.dataClass,
+    p_evidence: plan.evidence,
+    p_reason: plan.reason,
+  });
+  if (classifyError) {
+    if (missingClassifyDataClassRpc(classifyError)) return;
+    logger.error("Platform invite user data_class classification failed", {
+      code: classifyError.code,
+    });
+    if (classifyError.message?.includes("SYNTHETIC_EMAIL_CANNOT_BE_REAL")) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Synthetic test email addresses cannot be provisioned as real institutional users.",
+      );
+    }
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "The user account was created, but institutional scope classification could not be completed. Retry to complete setup.",
+    );
+  }
+}
+
 async function assignOnboardingRole(input: {
   userId: string;
   actorUserId: string;
@@ -171,6 +346,14 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     );
   }
 
+  const actorScope = await loadActorDataClass(session.user.id);
+  if (actorScope.columnPresent && actorScope.dataClass === "REAL" && isSyntheticIdentityEmail(email)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Synthetic test email addresses cannot be provisioned as real institutional users.",
+    );
+  }
+
   const identity = await ensureAuthAppUser({
     email,
     fullName,
@@ -187,19 +370,49 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
   });
 
   const service = createServiceRoleClient();
-  const { data: appUser, error: appUserError } = await service
-    .from("users")
-    .select("id, institution_id, status")
-    .eq("id", identity.id)
-    .maybeSingle();
-  if (appUserError || !appUser) {
+  let appUser: { id: string; institution_id: string; status: string; data_class?: string | null } | null = null;
+  let dataClassPresent = actorScope.columnPresent;
+  const appUserWithClass = dataClassPresent
+    ? await service
+        .from("users")
+        .select("id, institution_id, status, data_class")
+        .eq("id", identity.id)
+        .maybeSingle()
+    : await service
+        .from("users")
+        .select("id, institution_id, status")
+        .eq("id", identity.id)
+        .maybeSingle();
+  if (appUserWithClass.error && dataClassColumnMissing(appUserWithClass.error)) {
+    dataClassPresent = false;
+    const fallback = await service
+      .from("users")
+      .select("id, institution_id, status")
+      .eq("id", identity.id)
+      .maybeSingle();
+    if (fallback.error || !fallback.data) {
+      throw new AppError("INTERNAL_ERROR", "The application user record was not created.");
+    }
+    appUser = fallback.data;
+  } else if (appUserWithClass.error || !appUserWithClass.data) {
     throw new AppError("INTERNAL_ERROR", "The application user record was not created.");
+  } else {
+    appUser = appUserWithClass.data;
   }
   if (appUser.institution_id !== session.user.institution_id) {
     throw new AppError(
       "FORBIDDEN",
       "This email belongs to a user in another institution and cannot be invited here.",
     );
+  }
+
+  if (dataClassPresent) {
+    await alignInvitedUserDataClass({
+      actorDataClass: actorScope.dataClass,
+      targetUserId: identity.id,
+      targetEmail: email,
+      targetDataClass: resolveStoredDataClass(appUser.data_class),
+    });
   }
 
   const grantedModules: OsModule[] = [];
