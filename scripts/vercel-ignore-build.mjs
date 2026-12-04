@@ -94,6 +94,10 @@ const duplicateDetectionQaPreview =
   (ref === "fix/p0-lead-desk-load-zero-records" ||
     ref === "fix/admissions-duplicate-detection-qa-20261123");
 
+/** Temporary: Nov 23 handover P0 lead-create + panel interview scope Preview only. */
+const handoverP0LeadPanelPreview =
+  vercelEnv === "preview" && ref === "fix/handover-p0-lead-panel-scope";
+
 /** Temporary: Admissions Lead Desk Performance Optimization QA Preview only — do not broaden. */
 const leadDeskPerfPreview =
   vercelEnv === "preview" &&
@@ -150,6 +154,7 @@ process.exit(
     counsellorScopePreview ||
     rbacCorrectionsPreview ||
     duplicateDetectionQaPreview ||
+handoverP0LeadPanelPreview ||
     leadDeskPerfPreview ||
     studentManagementPreview ||
     notificationsV1Preview ||

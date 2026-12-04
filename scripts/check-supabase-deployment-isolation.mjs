@@ -90,16 +90,15 @@ function evaluate(input) {
       };
     }
     if (!expected) {
-      // Preview already bound to QA is fail-closed enough without a duplicate env mirror.
-      if (projectRef === QA_SUPABASE_PROJECT_REF) {
-        return { ok: true, surface, projectRef, expected: QA_SUPABASE_PROJECT_REF };
-      }
+      // Opaque publishable/secret keys skip JWT pairing. Require an explicit QA
+      // expected-ref on every Preview build so a QA URL alone cannot mask
+      // Production key fallbacks from shared Preview/Production scopes.
       return {
         ok: false,
         message:
           "Supabase isolation: set ISSM_EXPECTED_SUPABASE_REF=" +
           QA_SUPABASE_PROJECT_REF +
-          " on Preview.",
+          " on Preview (required even when NEXT_PUBLIC_SUPABASE_URL is already QA).",
       };
     }
     if (expected === PRODUCTION_SUPABASE_PROJECT_REF || expected !== QA_SUPABASE_PROJECT_REF) {

@@ -3,7 +3,10 @@
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
 import { resolveAppUrl } from "@/lib/env/app-url";
-import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import {
+  getPublicSupabaseConfigDiagnostics,
+  isPublicSupabaseConfigured,
+} from "@/lib/env/public";
 import { AppError, isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -98,6 +101,23 @@ function parseLoginModule(
 export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
     return { ok: false, message: "Authentication is not configured." };
+  }
+
+  // Preview must authenticate against QA only. A QA URL with Production keys
+  // (or the reverse) yields generic Auth failures that look like bad passwords.
+  if (process.env.VERCEL_ENV === "preview") {
+    const diag = getPublicSupabaseConfigDiagnostics();
+    if (!diag.urlMatchesQaHost) {
+      logger.error("Preview login blocked: Supabase URL is not the QA project", {
+        vercelPreviewEnv: diag.vercelPreviewEnv,
+        urlHasHttps: diag.urlHasHttps,
+      });
+      return {
+        ok: false,
+        message:
+          "Preview Auth is not wired to the QA Supabase project. Ask an operator to set Preview-only QA Supabase URL, publishable key, secret key, and ISSM_EXPECTED_SUPABASE_REF for this branch.",
+      };
+    }
   }
 
   const parsed = loginSchema.safeParse({

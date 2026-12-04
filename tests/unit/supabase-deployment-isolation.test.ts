@@ -65,17 +65,14 @@ describe("supabase deployment isolation", () => {
     });
   });
 
-  it("allows Preview when expected ref is missing but URL already targets QA", () => {
+  it("rejects Preview when expected ref is missing even if URL already targets QA", () => {
     const result = evaluateSupabaseDeploymentIsolation({
       supabaseUrl: supabaseUrl(QA_SUPABASE_PROJECT_REF),
       publishableKey: fakeKey(QA_SUPABASE_PROJECT_REF),
       vercelEnv: "preview",
     });
-    expect(result).toEqual({
-      ok: true,
-      surface: "preview",
-      projectRef: QA_SUPABASE_PROJECT_REF,
-    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("EXPECTED_SUPABASE_REF_REQUIRED");
   });
 
   it("rejects Preview when expected ref is Production", () => {
