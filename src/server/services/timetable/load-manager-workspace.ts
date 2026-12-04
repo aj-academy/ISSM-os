@@ -64,7 +64,13 @@ export async function loadTimetableManagerWorkspace(
       const options = await listTimetableAssignmentOptions(
         context.sectionId ? { sectionId: context.sectionId } : undefined,
       );
-      assignments = options.assignments;
+      const mergedAssignments = new Map(
+        options.allAssignments.map((row) => [row.id, row] as const),
+      );
+      for (const row of options.assignments) {
+        if (!mergedAssignments.has(row.id)) mergedAssignments.set(row.id, row);
+      }
+      assignments = [...mergedAssignments.values()];
       masters = options.masters;
       staffOptions = options.staffOptions;
 

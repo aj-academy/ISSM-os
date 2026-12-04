@@ -50,6 +50,9 @@ export async function listAcademicSelectOptions() {
   const batchYearById = new Map(
     (batches.data ?? []).map((row) => [row.id, row.academic_year_id as string | null]),
   );
+  const batchProgrammeById = new Map(
+    (batches.data ?? []).map((row) => [row.id, row.programme_id as string]),
+  );
 
   return {
     programmes: activeProgrammes.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
@@ -79,6 +82,7 @@ export async function listAcademicSelectOptions() {
       batchId: row.batch_id,
       semesterId: row.semester_id,
       academicYearId: batchYearById.get(row.batch_id) ?? null,
+      programmeId: batchProgrammeById.get(row.batch_id) ?? undefined,
     })),
     subjects: (subjects.data ?? [])
       .filter((row) => activeProgrammeIds.has(row.programme_id))
@@ -154,7 +158,12 @@ function emptyOptions() {
     batches: [] as Array<MasterOption & { programmeId: string; academicYearId: string | null }>,
     semesters: [] as Array<MasterOption & { programmeId: string; sequenceNo: number }>,
     sections: [] as Array<
-      MasterOption & { batchId: string; semesterId: string; academicYearId: string | null }
+      MasterOption & {
+        batchId: string;
+        semesterId: string;
+        academicYearId: string | null;
+        programmeId?: string;
+      }
     >,
     subjects: [] as Array<MasterOption & { programmeId: string; semesterId: string | null }>,
     specializations: [] as Array<MasterOption & { programmeId: string }>,

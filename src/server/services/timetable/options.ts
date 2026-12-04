@@ -7,7 +7,6 @@ import { MAX_PAGE_SIZE } from "@/lib/pagination";
 import type { StaffTimetableOption } from "@/lib/timetable/staff-history";
 import { requireTimetableManager } from "@/server/authz/timetable-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { listFacultyMappingOptions } from "@/server/services/academic-mapping/faculty-selector";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
 import { hasAnyRole, isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
 
@@ -23,10 +22,8 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
   }
   const session = await requireTimetableManager();
   const supabase = await createAuthenticatedServerClient();
-  const [faculty, masters] = await Promise.all([
-    listFacultyMappingOptions(),
-    listAcademicSelectOptions(),
-  ]);
+  const masters = await listAcademicSelectOptions();
+  const faculty = masters.faculty;
 
   const rawRows: Array<{
     id: string;
@@ -78,9 +75,7 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
     sectionRows = (targeted ?? []) as typeof rawRows;
   }
 
-  const facultyNames = new Map(
-    faculty.map((row) => [row.facultyProfileId, `${row.employeeId} — ${row.fullName}`]),
-  );
+  const facultyNames = new Map(faculty.map((row) => [row.id, row.label]));
   const batchYearMap = new Map(
     masters.batches.map((b) => [b.id, b.academicYearId]),
   );
@@ -147,10 +142,10 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
     hasAnyRole(session.roles, ["SUPER_ADMIN"]);
   if (isAdmin) {
     for (const f of faculty) {
-      if (!staffMap.has(f.facultyProfileId)) {
-        staffMap.set(f.facultyProfileId, {
-          id: f.facultyProfileId,
-          label: `${f.employeeId} — ${f.fullName}`,
+      if (!staffMap.has(f.id)) {
+        staffMap.set(f.id, {
+          id: f.id,
+          label: f.label,
           programmeIds: new Set(),
           academicYearIds: new Set(),
           sectionIds: new Set(),

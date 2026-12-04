@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { IssmPendingLabel } from "@/components/ux/issm-loader";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
@@ -150,27 +150,75 @@ export function TimetableManagerWorkspace({
   const [pendingNav, startTransition] = useTransition();
   const [assignPending, startAssignTransition] = useTransition();
 
-  const [draftProgrammeId, setDraftProgrammeId] = useState(initialProgrammeId);
-  const [draftAcademicYearId, setDraftAcademicYearId] = useState(initialAcademicYearId);
-  const [draftSectionId, setDraftSectionId] = useState(initialSectionId);
-  const [draftStaffId, setDraftStaffId] = useState(initialStaffId);
-
   const appliedSectionId = initialSectionId;
   const appliedProgrammeId = initialProgrammeId;
   const appliedAcademicYearId = initialAcademicYearId;
   const appliedStaffId = initialStaffId;
 
+  const serverContextKey = `${initialProgrammeId}|${initialAcademicYearId}|${initialSectionId}|${initialStaffId}`;
+  const [draftFilters, setDraftFilters] = useState({
+    baseKey: serverContextKey,
+    programmeId: initialProgrammeId,
+    academicYearId: initialAcademicYearId,
+    sectionId: initialSectionId,
+    staffId: initialStaffId,
+  });
+  const draftProgrammeId =
+    draftFilters.baseKey === serverContextKey ? draftFilters.programmeId : initialProgrammeId;
+  const draftAcademicYearId =
+    draftFilters.baseKey === serverContextKey ? draftFilters.academicYearId : initialAcademicYearId;
+  const draftSectionId =
+    draftFilters.baseKey === serverContextKey ? draftFilters.sectionId : initialSectionId;
+  const draftStaffId =
+    draftFilters.baseKey === serverContextKey ? draftFilters.staffId : initialStaffId;
+
+  const setDraftState = (next: {
+    programmeId?: string;
+    academicYearId?: string;
+    sectionId?: string;
+    staffId?: string;
+  }) => {
+    setDraftFilters({
+      baseKey: serverContextKey,
+      programmeId: next.programmeId ?? draftProgrammeId,
+      academicYearId: next.academicYearId ?? draftAcademicYearId,
+      sectionId: next.sectionId ?? draftSectionId,
+      staffId: next.staffId ?? draftStaffId,
+    });
+  };
+
   const normalizedInitialView: ViewMode =
     initialView === "calendar" || initialView === "month" ? "calendar" : "week";
-  const [view, setView] = useState<ViewMode>(normalizedInitialView);
-  const [selectedDate, setSelectedDate] = useState<string>(
-    isCivilDate(initialSelectedDate) ? initialSelectedDate : "",
-  );
-  const [calendarAnchor, setCalendarAnchor] = useState<string>(
-    isCivilDate(initialSelectedDate)
-      ? initialSelectedDate
-      : (weekStart ?? defaultCivilWeekStart()),
-  );
+  const normalizedInitialDate = isCivilDate(initialSelectedDate) ? initialSelectedDate : "";
+  const effectiveWeekStart = weekStart ?? defaultCivilWeekStart();
+  const serverDisplayKey = `${normalizedInitialView}|${normalizedInitialDate}|${effectiveWeekStart}`;
+  const [displayState, setDisplayState] = useState({
+    baseKey: serverDisplayKey,
+    view: normalizedInitialView,
+    selectedDate: normalizedInitialDate,
+    calendarAnchor: normalizedInitialDate || effectiveWeekStart,
+  });
+  const view = displayState.baseKey === serverDisplayKey ? displayState.view : normalizedInitialView;
+  const selectedDate =
+    displayState.baseKey === serverDisplayKey ? displayState.selectedDate : normalizedInitialDate;
+  const calendarAnchor =
+    displayState.baseKey === serverDisplayKey
+      ? displayState.calendarAnchor
+      : normalizedInitialDate || effectiveWeekStart;
+
+  const updateDisplayState = (next: {
+    view?: ViewMode;
+    selectedDate?: string;
+    calendarAnchor?: string;
+  }) => {
+    setDisplayState({
+      baseKey: serverDisplayKey,
+      view: next.view ?? view,
+      selectedDate: next.selectedDate ?? selectedDate,
+      calendarAnchor: next.calendarAnchor ?? calendarAnchor,
+    });
+  };
+
   const [pendingAllocations, setPendingAllocations] = useState<TimetableSlotAssignmentInput[]>([]);
   const [slotPrefill, setSlotPrefill] = useState<{
     weekday: IsoWeekday;
@@ -178,7 +226,12 @@ export function TimetableManagerWorkspace({
     endTime: string;
     date: string;
   } | null>(null);
+  const [queuedSlotPrefill, setQueuedSlotPrefill] = useState<{
+    sectionId: string;
+    slot: { weekday: IsoWeekday; startTime: string; endTime: string; date: string };
+  } | null>(null);
   const [editingPending, setEditingPending] = useState<TimetableSlotAssignmentInput | null>(null);
+  const [slotGuidance, setSlotGuidance] = useState<string | null>(null);
   const [assignMessage, setAssignMessage] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [detail, setDetail] = useState<CalendarOccurrence | null>(null);
@@ -260,7 +313,12 @@ export function TimetableManagerWorkspace({
   ].filter(Boolean);
 
   const contextActive = Boolean(appliedSectionId || appliedStaffId);
-  const canEditSectionSlots = Boolean(appliedSectionId);
+  const sectionTransitioning = Boolean(draftSectionId && draftSectionId !== appliedSectionId);
+  const canEditSectionSlots = Boolean(appliedSectionId) && !sectionTransitioning;
+  const sectionAssignments = useMemo(
+    () => assignments.filter((row) => row.sectionId === appliedSectionId),
+    [assignments, appliedSectionId],
+  );
 
   const selectedDayIso = useMemo<IsoWeekday | null>(() => {
     if (!isCivilDate(selectedDate)) return null;
@@ -397,6 +455,8 @@ export function TimetableManagerWorkspace({
     setPendingAllocations([]);
     setEditingPending(null);
     setSlotPrefill(null);
+    setQueuedSlotPrefill(null);
+    setSlotGuidance(null);
     setAssignMessage(null);
     setAssignError(null);
   }
@@ -430,14 +490,12 @@ export function TimetableManagerWorkspace({
 
   function handleDateSelection(nextDate: string, nextView: ViewMode = view) {
     if (!isCivilDate(nextDate)) {
-      setSelectedDate("");
+      updateDisplayState({ selectedDate: "", view: nextView });
       navigate(buildHref({ date: null, week: weekStart, view: nextView }));
       return;
     }
     const nextWeek = mondayOfCivilWeek(nextDate);
-    setSelectedDate(nextDate);
-    setCalendarAnchor(nextDate);
-    setView(nextView);
+    updateDisplayState({ selectedDate: nextDate, calendarAnchor: nextDate, view: nextView });
     navigate(buildHref({ week: nextWeek, date: nextDate, view: nextView }));
   }
 
@@ -453,7 +511,7 @@ export function TimetableManagerWorkspace({
     setHistoryItems(result.items ?? []);
   }
 
-  function addOrUpdatePending(row: TimetableSlotAssignmentInput) {
+  function addOrUpdatePending(row: TimetableSlotAssignmentInput): string | null {
     const conflict = pendingAllocations.some(
       (existing) =>
         existing.clientKey !== row.clientKey &&
@@ -461,8 +519,9 @@ export function TimetableManagerWorkspace({
         intervalsOverlap(existing.startTime, existing.endTime, row.startTime, row.endTime),
     );
     if (conflict) {
-      setAssignError("Another pending allocation already overlaps this time.");
-      return;
+      const msg = "Another pending allocation already overlaps this time.";
+      setAssignError(msg);
+      return msg;
     }
     const persistedConflict = week.some(
       (existing) =>
@@ -471,57 +530,79 @@ export function TimetableManagerWorkspace({
         intervalsOverlap(existing.startTime, existing.endTime, row.startTime, row.endTime),
     );
     if (persistedConflict) {
-      setAssignError("This section already has a class during this period.");
-      return;
+      const msg = "This section already has a class during this period.";
+      setAssignError(msg);
+      return msg;
     }
     setPendingAllocations((current) => {
       const without = current.filter((item) => item.clientKey !== row.clientKey);
       return [...without, row];
     });
     setSlotPrefill(null);
+    setQueuedSlotPrefill(null);
     setEditingPending(null);
+    setSlotGuidance(null);
     setAssignError(null);
     setAssignMessage("Allocation added as pending. Click Assign Timetable to save.");
+    return null;
   }
 
+  const assignInFlightRef = useRef(false);
+
   async function assignTimetable() {
-    if (!appliedSectionId || pendingAllocations.length === 0 || assignPending) return;
-    const accepted = await ask("SAVE", {
-      title: "Assign this timetable?",
-      message: "Are you sure you want to save these changes?",
-      confirmLabel: "Save",
-    });
-    if (!accepted) return;
-    setAssignError(null);
-    setAssignMessage(null);
-    startAssignTransition(async () => {
-      const result = await saveTimetableDraftBatchAction({
-        sectionId: appliedSectionId,
-        changes: pendingAllocations.map((row) => ({
-          clientKey: row.clientKey,
-          facultyAssignmentId: row.facultyAssignmentId,
-          dayOfWeek: row.weekday,
-          effectiveFrom: row.date,
-          startTime: row.startTime,
-          endTime: row.endTime,
-        })),
+    if (!appliedSectionId || pendingAllocations.length === 0 || assignPending || assignInFlightRef.current) return;
+    assignInFlightRef.current = true;
+    let handedToTransition = false;
+    try {
+      const accepted = await ask("SAVE", {
+        title: "Assign this timetable?",
+        message: "Are you sure you want to save these changes?",
+        confirmLabel: "Save",
       });
-      if (!result.ok) {
-        const detailMsg = result.issues?.length
-          ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
-          : result.message;
-        setAssignError(detailMsg);
-        report({ ok: false, message: detailMsg }, { error: "Unable to assign this timetable. Please try again." });
-        return;
+      if (!accepted) return;
+      setAssignError(null);
+      setAssignMessage(null);
+      handedToTransition = true;
+      startAssignTransition(async () => {
+        try {
+          const result = await saveTimetableDraftBatchAction({
+            sectionId: appliedSectionId,
+            changes: pendingAllocations.map((row) => ({
+              clientKey: row.clientKey,
+              facultyAssignmentId: row.facultyAssignmentId,
+              dayOfWeek: row.weekday,
+              effectiveFrom: row.date,
+              startTime: row.startTime,
+              endTime: row.endTime,
+            })),
+          });
+          if (!result.ok) {
+            const detailMsg = result.issues?.length
+              ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
+              : result.message;
+            setAssignError(detailMsg);
+            report(
+              { ok: false, message: detailMsg },
+              { error: "Unable to assign this timetable. Please try again." },
+            );
+            return;
+          }
+          clearPending();
+          setAssignMessage(result.message);
+          report(
+            { ok: true, message: result.message },
+            { partial: (result.issues?.length ?? 0) > 0, success: "Timetable assigned." },
+          );
+          softRefresh();
+        } finally {
+          assignInFlightRef.current = false;
+        }
+      });
+    } finally {
+      if (!handedToTransition) {
+        assignInFlightRef.current = false;
       }
-      clearPending();
-      setAssignMessage(result.message);
-      report(
-        { ok: true, message: result.message },
-        { partial: (result.issues?.length ?? 0) > 0, success: "Timetable assigned." },
-      );
-      softRefresh();
-    });
+    }
   }
 
   const detailEntry =
@@ -535,10 +616,16 @@ export function TimetableManagerWorkspace({
         : "No classes scheduled for this selection yet."
       : null;
 
-  const dialogOpen = Boolean(slotPrefill || editingPending);
+  const activeSlotPrefill =
+    slotPrefill ??
+    (canEditSectionSlots && queuedSlotPrefill?.sectionId === appliedSectionId
+      ? queuedSlotPrefill.slot
+      : null);
+  const dialogOpen = Boolean(activeSlotPrefill || editingPending);
+  const visibleGuidance = canEditSectionSlots ? null : slotGuidance;
 
   const visibleGridDays: IsoWeekday[] =
-    selectedDayIso && selectedDayIso >= 1 && selectedDayIso <= 6
+    selectedDayIso && selectedDayIso >= 1 && selectedDayIso <= 7
       ? [selectedDayIso]
       : [1, 2, 3, 4, 5, 6];
 
@@ -585,10 +672,13 @@ export function TimetableManagerWorkspace({
                               (!next || s.programmeIds.includes(next)),
                           );
                         const nextStaffId = nextStaffValid ? draftStaffId : "";
-                        setDraftProgrammeId(next);
-                        setDraftAcademicYearId("");
-                        setDraftSectionId("");
-                        setDraftStaffId(nextStaffId);
+                        setDraftState({
+                          programmeId: next,
+                          academicYearId: "",
+                          sectionId: "",
+                          staffId: nextStaffId,
+                        });
+                        setSlotGuidance(null);
                         if (appliedSectionId || appliedStaffId || nextStaffId) {
                           navigate(
                             buildHref({
@@ -641,9 +731,12 @@ export function TimetableManagerWorkspace({
                               (!next || s.academicYearIds.includes(next)),
                           );
                         const nextStaffId = nextStaffValid ? draftStaffId : "";
-                        setDraftAcademicYearId(next);
-                        setDraftSectionId("");
-                        setDraftStaffId(nextStaffId);
+                        setDraftState({
+                          academicYearId: next,
+                          sectionId: "",
+                          staffId: nextStaffId,
+                        });
+                        setSlotGuidance(null);
                         if (appliedSectionId || appliedStaffId || nextStaffId) {
                           navigate(
                             buildHref({
@@ -677,22 +770,36 @@ export function TimetableManagerWorkspace({
                     value={draftSectionId}
                     onChange={(event) => {
                       const next = event.target.value;
+                      const pickedSection = sections.find((row) => row.id === next);
+                      const matchedAssignment = assignments.find((a) => a.sectionId === next);
+                      const nextProgrammeId =
+                        draftProgrammeId ||
+                        pickedSection?.programmeId ||
+                        matchedAssignment?.programmeId ||
+                        "";
+                      const nextAcademicYearId =
+                        draftAcademicYearId || pickedSection?.academicYearId || "";
                       const nextStaffValid =
                         draftStaffId &&
                         staffOptions.some(
                           (s) =>
                             s.id === draftStaffId &&
-                            (!draftProgrammeId || s.programmeIds.includes(draftProgrammeId)) &&
-                            (!draftAcademicYearId || s.academicYearIds.includes(draftAcademicYearId)) &&
+                            (!nextProgrammeId || s.programmeIds.includes(nextProgrammeId)) &&
+                            (!nextAcademicYearId || s.academicYearIds.includes(nextAcademicYearId)) &&
                             (!next || s.sectionIds.includes(next)),
                         );
                       const nextStaffId = nextStaffValid ? draftStaffId : "";
-                      setDraftSectionId(next);
-                      setDraftStaffId(nextStaffId);
+                      setDraftState({
+                        programmeId: nextProgrammeId,
+                        academicYearId: nextAcademicYearId,
+                        sectionId: next,
+                        staffId: nextStaffId,
+                      });
+                      setSlotGuidance(null);
                       if (!next && !appliedSectionId && !appliedStaffId && !nextStaffId) return;
                       void applyContext({
-                        programmeId: draftProgrammeId,
-                        academicYearId: draftAcademicYearId,
+                        programmeId: nextProgrammeId,
+                        academicYearId: nextAcademicYearId,
                         sectionId: next,
                         staffId: nextStaffId,
                       });
@@ -715,7 +822,8 @@ export function TimetableManagerWorkspace({
                     value={draftStaffId}
                     onChange={(event) => {
                       const next = event.target.value;
-                      setDraftStaffId(next);
+                      setDraftState({ staffId: next });
+                      setSlotGuidance(null);
                       void applyContext({
                         programmeId: draftProgrammeId,
                         academicYearId: draftAcademicYearId,
@@ -754,7 +862,7 @@ export function TimetableManagerWorkspace({
                     size="compact"
                     variant="outline"
                     onClick={() => {
-                      setSelectedDate("");
+                      updateDisplayState({ selectedDate: "" });
                       navigate(buildHref({ date: null, week: weekStart, view }));
                     }}
                   >
@@ -774,10 +882,14 @@ export function TimetableManagerWorkspace({
                       variant={active ? "default" : "outline"}
                       aria-pressed={active}
                       onClick={() => {
-                        setView(mode);
-                        if (mode === "calendar" && !calendarAnchor) {
-                          setCalendarAnchor(selectedDate || weekStart || defaultCivilWeekStart());
-                        }
+                        const nextAnchor =
+                          mode === "calendar" && !calendarAnchor
+                            ? selectedDate || effectiveWeekStart
+                            : undefined;
+                        updateDisplayState({
+                          view: mode,
+                          ...(nextAnchor ? { calendarAnchor: nextAnchor } : {}),
+                        });
                         if (contextActive) navigate(buildHref({ view: mode }));
                       }}
                     >
@@ -819,8 +931,8 @@ export function TimetableManagerWorkspace({
           {lockClassContext && appliedSectionId && view !== "calendar" ? (
             <WeeklyDraftEditor
               sectionId={appliedSectionId}
-              weekStart={weekStart ?? defaultCivilWeekStart()}
-              assignments={assignments}
+              weekStart={effectiveWeekStart}
+              assignments={sectionAssignments}
               entries={items}
             />
           ) : null}
@@ -836,7 +948,7 @@ export function TimetableManagerWorkspace({
                     onChange={(event) => {
                       const nextMonth = Number(event.target.value);
                       const nextAnchor = monthStartCivilDate(month.year, nextMonth);
-                      setCalendarAnchor(nextAnchor);
+                      updateDisplayState({ calendarAnchor: nextAnchor, selectedDate: "" });
                       navigate(
                         buildHref({
                           week: mondayOfCivilWeek(nextAnchor),
@@ -859,7 +971,7 @@ export function TimetableManagerWorkspace({
                     onChange={(event) => {
                       const nextYear = Number(event.target.value);
                       const nextAnchor = monthStartCivilDate(nextYear, month.monthIndex);
-                      setCalendarAnchor(nextAnchor);
+                      updateDisplayState({ calendarAnchor: nextAnchor, selectedDate: "" });
                       navigate(
                         buildHref({
                           week: mondayOfCivilWeek(nextAnchor),
@@ -925,11 +1037,23 @@ export function TimetableManagerWorkspace({
 
           {!lockClassContext && (view === "week" || isCivilDate(selectedDate)) ? (
             <div className="relative space-y-2">
-              {pendingNav ? (
+              {pendingNav || sectionTransitioning ? (
                 <div
-                  className="pointer-events-none absolute inset-0 z-10 rounded-md bg-white/55"
-                  aria-hidden
-                />
+                  className="flex items-center gap-2 rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-1.5 text-[12px] font-medium text-[var(--issm-ink)]"
+                  data-timetable-loading="true"
+                  role="status"
+                >
+                  <span>Loading timetable for the selected filter…</span>
+                </div>
+              ) : null}
+              {visibleGuidance ? (
+                <p
+                  className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-950"
+                  data-timetable-guidance="true"
+                  role="status"
+                >
+                  {visibleGuidance}
+                </p>
               ) : null}
               {isCivilDate(selectedDate) ? (
                 <p className="text-[13px] font-semibold text-[var(--issm-ink)]">
@@ -938,15 +1062,40 @@ export function TimetableManagerWorkspace({
               ) : null}
               <WeekCalendarGrid
                 occurrences={contextActive ? calendarOccurrences : []}
-                weekStart={weekStart}
+                weekStart={effectiveWeekStart}
                 days={visibleGridDays}
                 showFaculty={!appliedStaffId || Boolean(appliedSectionId)}
                 onEmptySlot={
                   canEditSectionSlots
                     ? ({ weekday, startTime, endTime, date }) => {
+                        setSlotGuidance(null);
                         setAssignError(null);
                         setEditingPending(null);
+                        setQueuedSlotPrefill(null);
                         setSlotPrefill({ weekday, startTime, endTime, date });
+                      }
+                    : undefined
+                }
+                onSlotBlocked={
+                  !canEditSectionSlots
+                    ? (slot) => {
+                        setAssignError(null);
+                        if (sectionTransitioning && draftSectionId) {
+                          setQueuedSlotPrefill({ sectionId: draftSectionId, slot });
+                          setSlotGuidance(
+                            "Loading timetable for the selected section. Your clicked slot will open automatically once loaded.",
+                          );
+                          return;
+                        }
+                        if (appliedStaffId && !appliedSectionId) {
+                          setSlotGuidance(
+                            "Staff-only view cannot allot new classes. Select Programme, Academic Year, and Section to allot a period.",
+                          );
+                          return;
+                        }
+                        setSlotGuidance(
+                          "Select Programme, Academic Year, and Section first before clicking an empty cell to allot a class.",
+                        );
                       }
                     : undefined
                 }
@@ -959,6 +1108,7 @@ export function TimetableManagerWorkspace({
                           );
                           if (pending) {
                             setSlotPrefill(null);
+                            setQueuedSlotPrefill(null);
                             setEditingPending(pending);
                           }
                           return;
@@ -1166,18 +1316,24 @@ export function TimetableManagerWorkspace({
         </div>
       ) : null}
 
-      {dialogOpen && canEditSectionSlots && (slotPrefill || editingPending) ? (
+      {dialogOpen && canEditSectionSlots && (activeSlotPrefill || editingPending) ? (
         <TimetableSlotAssignDialog
+          key={
+            editingPending
+              ? `edit-${editingPending.clientKey}`
+              : `new-${appliedSectionId}-${activeSlotPrefill!.date}-${activeSlotPrefill!.startTime}`
+          }
           open
           sectionId={appliedSectionId}
-          weekday={(editingPending?.weekday ?? slotPrefill!.weekday) as IsoWeekday}
-          date={editingPending?.date ?? slotPrefill!.date}
-          startTime={editingPending?.startTime ?? slotPrefill!.startTime}
-          endTime={editingPending?.endTime ?? slotPrefill!.endTime}
-          assignments={assignments}
+          weekday={(editingPending?.weekday ?? activeSlotPrefill!.weekday) as IsoWeekday}
+          date={editingPending?.date ?? activeSlotPrefill!.date}
+          startTime={editingPending?.startTime ?? activeSlotPrefill!.startTime}
+          endTime={editingPending?.endTime ?? activeSlotPrefill!.endTime}
+          assignments={sectionAssignments}
           initial={editingPending}
           onClose={() => {
             setSlotPrefill(null);
+            setQueuedSlotPrefill(null);
             setEditingPending(null);
           }}
           onAdd={addOrUpdatePending}
@@ -1317,7 +1473,7 @@ export function TimetableManagerWorkspace({
                 <p className="mb-2 text-[13px] font-semibold">Edit class</p>
                 <TimetableEditForm
                   entry={detailEntry}
-                  assignments={assignments}
+                  assignments={sectionAssignments}
                   onSaved={() => {
                     setLifecycleOpen(null);
                     setDetail(null);

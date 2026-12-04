@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { Field } from "@/components/academic/fields";
 import { Button } from "@/components/ui/button";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { addMinutesToTime, timeToMinutes } from "@/lib/timetable/periods";
 import { ISO_WEEKDAY_LABELS, type IsoWeekday } from "@/types/timetable";
 
@@ -40,7 +41,7 @@ type Props = {
   endTime: string;
   assignments: AssignmentOption[];
   onClose: () => void;
-  onAdd: (row: TimetableSlotAssignmentInput) => void;
+  onAdd: (row: TimetableSlotAssignmentInput) => string | null | void;
   initial?: TimetableSlotAssignmentInput | null;
 };
 
@@ -113,7 +114,7 @@ export function TimetableSlotAssignDialog({
       setError("Selected faculty is not eligible for this subject.");
       return;
     }
-    onAdd({
+    const rejection = onAdd({
       clientKey:
         initial?.clientKey ??
         `${weekday}-${startTime.slice(0, 5)}-${String(Date.now()).slice(-8)}`.slice(0, 40),
@@ -127,6 +128,9 @@ export function TimetableSlotAssignDialog({
       endTime,
       durationMinutes,
     });
+    if (typeof rejection === "string" && rejection) {
+      setError(rejection);
+    }
   }
 
   return (
@@ -147,7 +151,7 @@ export function TimetableSlotAssignDialog({
     >
       <div className="space-y-3">
         <p className="text-[13px] text-[var(--issm-muted)]">
-          {ISO_WEEKDAY_LABELS[weekday]} · {date} · pending until Assign Timetable
+          {ISO_WEEKDAY_LABELS[weekday]} · {formatDisplayDate(date)} · pending until Assign Timetable
         </p>
         {subjects.length === 0 ? (
           <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-950">
@@ -195,7 +199,7 @@ export function TimetableSlotAssignDialog({
               id="classDate"
               type="text"
               readOnly
-              value={`${ISO_WEEKDAY_LABELS[weekday]} · ${date}`}
+              value={`${ISO_WEEKDAY_LABELS[weekday]} · ${formatDisplayDate(date)}`}
               className="flex h-10 w-full rounded-md border border-input bg-[#f7f8fb] px-3 text-sm"
             />
           </Field>

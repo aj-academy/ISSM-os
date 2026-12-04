@@ -134,7 +134,13 @@ async function resolveWeekWindow(
 
   const labels = await loadTimetableClassLabels(ids);
   return {
-    occurrences: resolveEffectiveOccurrences({ entries: mapped, exceptions, dates, labels }),
+    occurrences: resolveEffectiveOccurrences({
+      entries: mapped,
+      exceptions,
+      dates,
+      labels,
+      includeStatuses: [...statuses],
+    }),
     truncated,
   };
 }
