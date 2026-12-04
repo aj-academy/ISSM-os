@@ -132,11 +132,14 @@ begin
 
   if p_rooms is not null then
     for v_room in
-      select distinct pg_catalog.lower(pg_catalog.btrim(r_name)) as norm_room
-      from pg_catalog.unnest(p_rooms) as t(r_name)
-      where r_name is not null
-        and pg_catalog.btrim(r_name) <> ''
-      order by norm_room collate "C"
+      select rooms.norm_room
+      from (
+        select distinct pg_catalog.lower(pg_catalog.btrim(r_name)) as norm_room
+        from pg_catalog.unnest(p_rooms) as t(r_name)
+        where r_name is not null
+          and pg_catalog.btrim(r_name) <> ''
+      ) rooms
+      order by rooms.norm_room collate "C"
     loop
       perform pg_catalog.pg_advisory_xact_lock(
         pg_catalog.hashtextextended(p_institution_id::text || ':timetable:room:' || v_room, 0)
@@ -310,9 +313,9 @@ begin
         or a.section_id = v_section
         or (
           p_room is not null and pg_catalog.btrim(p_room) <> ''
-          and coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), '')) is not null
+          and coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), '')) is not null
           and pg_catalog.lower(
-            coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), ''))
+            coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), ''))
           ) = pg_catalog.lower(pg_catalog.btrim(p_room))
         )
       )
@@ -521,9 +524,9 @@ begin
           or (
             v_entry.status = 'PUBLISHED'
             and v_entry.room is not null and pg_catalog.btrim(v_entry.room) <> ''
-            and coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), '')) is not null
+            and coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), '')) is not null
             and pg_catalog.lower(
-              coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), ''))
+              coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), ''))
             ) = pg_catalog.lower(pg_catalog.btrim(v_entry.room))
           )
         )
@@ -595,8 +598,8 @@ begin
       order by ex.id
     loop
       v_effective_room := coalesce(
-        pg_catalog.nullif(pg_catalog.btrim(v_ex.new_room), ''),
-        pg_catalog.nullif(pg_catalog.btrim(v_entry.room), '')
+        nullif(pg_catalog.btrim(v_ex.new_room), ''),
+        nullif(pg_catalog.btrim(v_entry.room), '')
       );
 
       if exists (
@@ -640,9 +643,9 @@ begin
             or (
               v_entry.status = 'PUBLISHED'
               and v_effective_room is not null
-              and coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), '')) is not null
+              and coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), '')) is not null
               and pg_catalog.lower(
-                coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), ''))
+                coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), ''))
               ) = pg_catalog.lower(v_effective_room)
             )
           )
@@ -1022,8 +1025,8 @@ begin
       and a.institution_id = v_ex.institution_id;
 
     v_effective_room := coalesce(
-      pg_catalog.nullif(pg_catalog.btrim(v_ex.new_room), ''),
-      pg_catalog.nullif(pg_catalog.btrim(v_parent.room), '')
+      nullif(pg_catalog.btrim(v_ex.new_room), ''),
+      nullif(pg_catalog.btrim(v_parent.room), '')
     );
 
     -- 1. Published conflicts (PUBLISHED entries + RESCHEDULED exceptions on PUBLISHED parents)
@@ -1068,9 +1071,9 @@ begin
           or (
             v_parent.status = 'PUBLISHED'
             and v_effective_room is not null
-            and coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), '')) is not null
+            and coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), '')) is not null
             and pg_catalog.lower(
-              coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), ''))
+              coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), ''))
             ) = pg_catalog.lower(v_effective_room)
           )
         )
@@ -1371,9 +1374,9 @@ begin
               v_entry.status = 'PUBLISHED'
               and e.status = 'PUBLISHED'
               and v_entry.room is not null and pg_catalog.btrim(v_entry.room) <> ''
-              and coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), '')) is not null
+              and coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), '')) is not null
               and pg_catalog.lower(
-                coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), ''))
+                coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), ''))
               ) = pg_catalog.lower(pg_catalog.btrim(v_entry.room))
             )
           )
@@ -1397,8 +1400,8 @@ begin
         order by ex.id
       loop
         v_effective_room := coalesce(
-          pg_catalog.nullif(pg_catalog.btrim(v_ex.new_room), ''),
-          pg_catalog.nullif(pg_catalog.btrim(v_entry.room), '')
+          nullif(pg_catalog.btrim(v_ex.new_room), ''),
+          nullif(pg_catalog.btrim(v_entry.room), '')
         );
 
         if exists (
@@ -1447,9 +1450,9 @@ begin
                 v_entry.status = 'PUBLISHED'
                 and e.status = 'PUBLISHED'
                 and v_effective_room is not null
-                and coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), '')) is not null
+                and coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), '')) is not null
                 and pg_catalog.lower(
-                  coalesce(pg_catalog.nullif(pg_catalog.btrim(ex.new_room), ''), pg_catalog.nullif(pg_catalog.btrim(e.room), ''))
+                  coalesce(nullif(pg_catalog.btrim(ex.new_room), ''), nullif(pg_catalog.btrim(e.room), ''))
                 ) = pg_catalog.lower(v_effective_room)
               )
             )

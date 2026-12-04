@@ -389,7 +389,8 @@ describe("Timetable allocation reliability", () => {
     expect(forwardSql).toContain("p_rooms text[] default null");
     expect(forwardSql).toContain("pg_catalog.lower(pg_catalog.btrim(r_name)) as norm_room");
     expect(forwardSql).toContain("':timetable:room:' || v_room");
-    expect(forwardSql).toContain('order by norm_room collate "C"');
+    expect(forwardSql).toContain('order by rooms.norm_room collate "C"');
+    expect(forwardSql).not.toContain("pg_catalog.nullif");
     expect(forwardSql).toContain(
       "revoke all on function public.timetable_acquire_conflict_locks(uuid, uuid[], uuid[], text[]) from public, anon, authenticated;",
     );
