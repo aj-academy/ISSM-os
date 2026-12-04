@@ -584,6 +584,146 @@ describe("Timetable concurrency migration runtime SQL execution (PostgreSQL / PG
     );
   });
 
+  it("rejects unauthorized Faculty, Student, out-of-scope, missing, and cross-scope callers before assignment locking or validation", async () => {
+    const endedTestAssignmentId = "88888888-8888-4888-8888-888888888899";
+    const otherInstitutionId = "11111111-1111-4111-8111-111111111199";
+    const otherInstAssignmentId = "88888888-8888-4888-8888-888888888898";
+    const missingAssignmentId = "88888888-8888-4888-8888-888888888897";
+
+    await db.exec(`
+      insert into public.faculty_assignments (
+        id, institution_id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, status, scope_id
+      ) values
+        ('${endedTestAssignmentId}', '${INST_ID}', '${FAC_2}', '${SUB_ID}', '${PROG_ID}', '${BATCH_ID}', '${SEM_ID}', '${SEC_B}', 'ENDED', '${TEST_SCOPE}'),
+        ('${otherInstAssignmentId}', '${otherInstitutionId}', '${FAC_2}', '${SUB_ID}', '${PROG_ID}', '${BATCH_ID}', '${SEM_ID}', '${SEC_A}', 'ACTIVE', null);
+    `);
+
+    // 1. Faculty role (neither admin nor coordinator) rejected BEFORE touching assignments or validating times.
+    await db.exec(`
+      select set_config('app.test_uid', '22222222-2222-4222-8222-222222222277', false);
+      select set_config('app.test_is_admin', 'false', false);
+      select set_config('app.test_is_coord', 'false', false);
+    `);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":99,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"09:00"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 2. Student role rejected with TIMETABLE_FORBIDDEN before assignment access/locking.
+    await db.exec(`select set_config('app.test_uid', '22222222-2222-4222-8222-222222222288', false);`);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 3. Cross-scope reference: REAL Admin referencing an ENDED wrong-section TEST assignment
+    // gets TIMETABLE_FORBIDDEN (42501) rather than TIMETABLE_VALIDATION (no state/existence oracle).
+    await db.exec(`
+      select set_config('app.test_uid', '${USER_ADMIN}', false);
+      select set_config('app.test_is_admin', 'true', false);
+      select set_config('app.test_is_coord', 'false', false);
+      select set_config('app.test_scope_id', '${REAL_SCOPE}', false);
+    `);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${endedTestAssignmentId}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 4. Reverse cross-scope: TEST Admin referencing a REAL assignment gets TIMETABLE_FORBIDDEN.
+    await db.exec(`select set_config('app.test_scope_id', '${TEST_SCOPE}', false);`);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 5. Missing and cross-institution assignment references both return consistent TIMETABLE_FORBIDDEN.
+    await db.exec(`select set_config('app.test_scope_id', '${REAL_SCOPE}', false);`);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${missingAssignmentId}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${otherInstAssignmentId}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 6. Out-of-campus Admin and out-of-scope Coordinator are rejected before assignment locking/validation.
+    await db.exec(`select set_config('app.test_campus_visible', 'false', false);`);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    await db.exec(`
+      select set_config('app.test_campus_visible', 'true', false);
+      select set_config('app.test_is_admin', 'false', false);
+      select set_config('app.test_is_coord', 'true', false);
+      select set_config('app.test_coord_scope', 'false', false);
+    `);
+    await expectSqlError(
+      db.query(`
+        select public.save_timetable_draft_batch(
+          '${SEC_A}'::uuid,
+          '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+        );
+      `),
+      "42501",
+      "TIMETABLE_FORBIDDEN",
+    );
+
+    // 7. In-scope Coordinator succeeds cleanly.
+    await db.exec(`select set_config('app.test_coord_scope', 'true', false);`);
+    const coordSaved = await db.query<{ result: { saved: number } }>(`
+      select public.save_timetable_draft_batch(
+        '${SEC_A}'::uuid,
+        '[{"facultyAssignmentId":"${ASGN_SEC_A_FAC_1}","dayOfWeek":5,"effectiveFrom":"2026-12-04","startTime":"10:00","endTime":"10:45"}]'::jsonb
+      ) as result;
+    `);
+    expect(coordSaved.rows[0]?.result).toEqual({ saved: 1 });
+  });
+
   it("executes the complete self-contained rollback script cleanly and passes post-rollback privilege/dependency checks", async () => {
     const rollbackSql = extractRollbackSql(MIGRATION_SQL);
     await db.exec(rollbackSql);

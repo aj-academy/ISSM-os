@@ -413,6 +413,10 @@ describe("Timetable allocation reliability", () => {
     expect(fnExc).not.toMatch(/\bfor\s+update\b/i);
 
     const fnBatch = forwardSql.slice(forwardSql.indexOf("create or replace function public.save_timetable_draft_batch"));
+    expect(fnBatch.indexOf("is_academic_admin()")).toBeGreaterThan(-1);
+    expect(fnBatch.indexOf("is_faculty_coordinator()")).toBeGreaterThan(-1);
+    expect(fnBatch.indexOf("is_academic_admin()")).toBeLessThan(fnBatch.indexOf("for share"));
+    expect(fnBatch.indexOf("is_faculty_coordinator()")).toBeLessThan(fnBatch.indexOf("for share"));
     expect(fnBatch.indexOf("for share")).toBeGreaterThan(-1);
     expect(fnBatch.indexOf("for share")).toBeLessThan(fnBatch.indexOf("timetable_acquire_conflict_locks("));
     expect(fnBatch).not.toMatch(/\bfor\s+update\b/i);

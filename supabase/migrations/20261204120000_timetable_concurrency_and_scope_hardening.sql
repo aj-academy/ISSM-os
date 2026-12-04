@@ -1477,9 +1477,10 @@ referencing old table as old_rows new table as new_rows
 for each statement execute function public.faculty_assignments_timetable_conflict_guard();
 
 -- Atomic, scope-isolated batch draft save RPC.
--- Locks faculty_assignments FOR SHARE (Tier 1) BEFORE reading section/faculty/scope fields,
--- then acquires Tiers 2 -> 4 advisory locks (sections -> faculty -> rooms) BEFORE checking conflicts
--- against PUBLISHED, DRAFT, and RESCHEDULED DRAFT/PUBLISHED rows.
+-- Authorizes actor role, institution, operational scope, and campus/coordinator scope BEFORE
+-- accessing or locking faculty_assignments, then acquires sorted FOR SHARE locks (Tier 1)
+-- on authorized rows, revalidates authorization and assignment state, and acquires Tiers 2 -> 4
+-- advisory locks (sections -> faculty -> rooms) before checking PUBLISHED/DRAFT/RESCHEDULED conflicts.
 create or replace function public.save_timetable_draft_batch(
   p_section_id uuid,
   p_changes jsonb
@@ -1492,9 +1493,13 @@ as $$
 declare
   v_institution uuid;
   v_actor_scope uuid;
+  v_is_admin boolean := false;
+  v_is_coordinator boolean := false;
   v_change jsonb;
   v_assignment public.faculty_assignments%rowtype;
   v_requested_ids uuid[] := '{}';
+  v_locked_id uuid;
+  v_locked_ids uuid[] := '{}';
   v_ids uuid[] := '{}';
   v_faculty_ids uuid[] := '{}';
   v_entry public.timetable_entries%rowtype;
@@ -1503,14 +1508,30 @@ begin
   if auth.uid() is null or not public.current_app_user_is_active() then
     raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
   end if;
-  if p_section_id is null or pg_catalog.jsonb_typeof(p_changes) <> 'array' then
-    raise exception 'TIMETABLE_VALIDATION';
+
+  v_is_admin := public.is_academic_admin();
+  v_is_coordinator := public.is_faculty_coordinator();
+  if not v_is_admin and not v_is_coordinator then
+    raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
   end if;
+
   v_institution := public.current_app_user_institution_id();
   if v_institution is null then
     raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
   end if;
+
   v_actor_scope := public.current_app_user_default_scope_id();
+  if not public.operational_scope_visible(v_actor_scope) then
+    raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
+  end if;
+
+  if p_section_id is null or pg_catalog.jsonb_typeof(p_changes) <> 'array' then
+    raise exception 'TIMETABLE_VALIDATION';
+  end if;
+
+  if v_is_admin and not public.academic_enrolment_section_campus_visible(p_section_id) then
+    raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
+  end if;
 
   for v_change in
     select value from pg_catalog.jsonb_array_elements(p_changes)
@@ -1528,15 +1549,34 @@ begin
     raise exception 'TIMETABLE_VALIDATION';
   end if;
 
-  -- Tier 1: Lock all requested faculty_assignments rows FOR SHARE in ascending id order
-  -- BEFORE inspecting faculty_profile_id, section_id, status, or scope_id.
-  perform a.id
-  from public.faculty_assignments a
-  where a.institution_id = v_institution
-    and a.id = any(v_requested_ids)
-  order by a.id
-  for share;
+  -- Tier 1: Lock ONLY authorized faculty_assignments rows FOR SHARE in ascending id order.
+  for v_locked_id in
+    select a.id
+    from public.faculty_assignments a
+    where a.institution_id = v_institution
+      and a.id = any(v_requested_ids)
+      and public.operational_scope_visible(a.scope_id)
+      and public.timetable_scopes_compatible(v_institution, v_actor_scope, a.scope_id)
+      and (
+        (v_is_admin and public.academic_enrolment_section_campus_visible(a.section_id))
+        or (
+          not v_is_admin
+          and public.coordinator_has_scope(
+            a.programme_id,
+            a.batch_id,
+            a.semester_id,
+            a.section_id
+          )
+        )
+      )
+    order by a.id
+    for share
+  loop
+    v_locked_ids := pg_catalog.array_append(v_locked_ids, v_locked_id);
+  end loop;
 
+  -- Revalidate authorization FIRST (uniform TIMETABLE_FORBIDDEN for missing or inaccessible rows),
+  -- then validate assignment state once authorization is confirmed.
   for v_change in
     select value from pg_catalog.jsonb_array_elements(p_changes)
   loop
@@ -1544,44 +1584,36 @@ begin
     from public.faculty_assignments
     where id = (v_change->>'facultyAssignmentId')::uuid
       and institution_id = v_institution;
+
     if not found
-      or v_assignment.status <> 'ACTIVE'
+       or not (v_assignment.id = any(v_locked_ids))
+       or not public.operational_scope_visible(v_assignment.scope_id)
+       or not public.timetable_scopes_compatible(v_institution, v_actor_scope, v_assignment.scope_id) then
+      raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
+    end if;
+
+    if v_is_admin then
+      if not public.academic_enrolment_section_campus_visible(v_assignment.section_id) then
+        raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
+      end if;
+    elsif not public.coordinator_has_scope(
+      v_assignment.programme_id,
+      v_assignment.batch_id,
+      v_assignment.semester_id,
+      v_assignment.section_id
+    ) then
+      raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
+    end if;
+
+    if v_assignment.status <> 'ACTIVE'
       or v_assignment.section_id <> p_section_id
       or v_assignment.subject_id is null then
       raise exception 'TIMETABLE_VALIDATION';
     end if;
 
-    if not public.operational_scope_visible(v_assignment.scope_id)
-       or not public.timetable_scopes_compatible(v_institution, v_actor_scope, v_assignment.scope_id) then
-      raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
-    end if;
-
     v_faculty_ids := pg_catalog.array_append(v_faculty_ids, v_assignment.faculty_profile_id);
     v_ids := pg_catalog.array_append(v_ids, v_assignment.id);
   end loop;
-
-  if public.is_academic_admin() then
-    if not public.academic_enrolment_section_campus_visible(p_section_id) then
-      raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
-    end if;
-  elsif public.is_faculty_coordinator() then
-    if exists (
-      select 1
-      from pg_catalog.unnest(v_ids) as aid(id)
-      join public.faculty_assignments assignment on assignment.id = aid.id
-      where assignment.institution_id is distinct from v_institution
-        or not public.coordinator_has_scope(
-          assignment.programme_id,
-          assignment.batch_id,
-          assignment.semester_id,
-          assignment.section_id
-        )
-    ) then
-      raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
-    end if;
-  else
-    raise exception 'TIMETABLE_FORBIDDEN' using errcode = '42501';
-  end if;
 
   -- Tiers 2 -> 4: Section asc -> Faculty asc -> Rooms (none for room-less weekly drafts)
   perform public.timetable_acquire_conflict_locks(
