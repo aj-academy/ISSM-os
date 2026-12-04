@@ -8,8 +8,11 @@ import { createAdmissionDomainEventOutbox } from "@/server/services/admissions/d
 import { processImportingBatches } from "@/server/services/admissions/lead-import-chunks";
 import {
   dispatchNotificationsForAdmissionDomainEvent,
+  getNotificationPipelineHealth,
   notifyAdmissionsOperationalFailure,
   processFollowupNotificationSweep,
+  processRecentNotificationEvents,
+  type NotificationPipelineHealth,
 } from "@/server/services/notifications/admissions-events";
 import { processPendingLeadDeletionNotifyIntents } from "@/server/services/notifications/lead-operational-notifications";
 import { processPendingPushDeliveries } from "@/server/services/notifications/push-dispatcher";
@@ -26,6 +29,7 @@ export type DomainEventWorkerSummary = {
   remindersFired: number;
   importChunksProcessed: number;
   staleImportsMarked: number;
+  notificationHealth?: NotificationPipelineHealth;
 };
 
 /**
@@ -40,6 +44,7 @@ export async function processDomainEventBatch(options: {
   const reminderPlan = await planReminders();
   const remindersFired = await fireDueReminders({ limit: 50 });
   await processFollowupNotificationSweep().catch(() => ({ dueNotified: 0, overdueNotified: 0 }));
+  await processRecentNotificationEvents({ limit: 25, lookbackMinutes: 60 }).catch(() => null);
   await processLeadDeletionJobs({ limit: 3 }).catch(() => ({ processed: 0 }));
   await processPendingLeadDeletionNotifyIntents({ limit: 25 }).catch(() => ({ processed: 0 }));
 
@@ -52,7 +57,13 @@ export async function processDomainEventBatch(options: {
 
   for (const event of claimed) {
     try {
-      await dispatchNotificationsForAdmissionDomainEvent(event).catch(() => null);
+      const notifResult = await dispatchNotificationsForAdmissionDomainEvent(event);
+      if (
+        notifResult?.reason === "EVENT_PERSIST_FAILED" ||
+        notifResult?.reason === "NOTIFICATION_PERSIST_FAILED"
+      ) {
+        throw new Error(`NOTIFICATION_DISPATCH_FAILED:${notifResult.reason}`);
+      }
       const result = await processDomainEvent(event);
       jobsCreated += result.jobsCreated;
       if (result.matchedRules === 0) {
@@ -87,6 +98,7 @@ export async function processDomainEventBatch(options: {
   }
 
   await processPendingPushDeliveries({ limit: 25 }).catch(() => null);
+  const notificationHealth = await getNotificationPipelineHealth().catch(() => undefined);
 
   return {
     claimed: claimed.length,
@@ -99,5 +111,6 @@ export async function processDomainEventBatch(options: {
     remindersFired,
     importChunksProcessed,
     staleImportsMarked,
+    ...(notificationHealth ? { notificationHealth } : {}),
   };
 }

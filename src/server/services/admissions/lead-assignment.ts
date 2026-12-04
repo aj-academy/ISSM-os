@@ -663,9 +663,10 @@ export async function reassignLead(input: unknown): Promise<AdmissionLead> {
     expectedPreviousOwnerUserId: data.expectedPreviousOwnerUserId ?? null,
     expectedActorUserId: data.expectedActorUserId ?? null,
   });
-  void import("@/server/services/notifications/admissions-events").then(
-    ({ flushNotificationsForAggregateBestEffort }) =>
-      flushNotificationsForAggregateBestEffort(updated.institution_id, updated.id),
+  const { flushNotificationsForAggregateBestEffort, scheduleDurableNotificationFlush } =
+    await import("@/server/services/notifications/admissions-events");
+  await scheduleDurableNotificationFlush(() =>
+    flushNotificationsForAggregateBestEffort(updated.institution_id, updated.id),
   );
   return updated;
 }
@@ -728,6 +729,9 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
 
   const firstAssignReason = operatorReason ?? "System: bulk first assignment.";
   const result: BulkAssignResult = { assigned: 0, skipped: [] };
+  const assignedCountsByUser: Record<string, number> = {};
+  const reassignedCountsByUser: Record<string, number> = {};
+  const removedCountsByUser: Record<string, number> = {};
 
   for (const leadId of data.leadIds) {
     try {
@@ -798,6 +802,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
           },
         );
         result.assigned += 1;
+        assignedCountsByUser[assigneeUserId] = (assignedCountsByUser[assigneeUserId] ?? 0) + 1;
         continue;
       }
 
@@ -815,6 +820,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         continue;
       }
 
+      const previousOwnerId = lead.assigned_to_user_id as string;
       await reassignLeadInternal({
         leadId,
         assigneeUserId,
@@ -822,10 +828,16 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         mode,
         operationBatchId,
         adminRemarks: data.adminRemarks ?? null,
-        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? lead.assigned_to_user_id,
+        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? previousOwnerId,
         expectedActorUserId: data.expectedActorUserId ?? null,
       });
       result.assigned += 1;
+      reassignedCountsByUser[assigneeUserId] =
+        (reassignedCountsByUser[assigneeUserId] ?? 0) + 1;
+      if (previousOwnerId && previousOwnerId !== assigneeUserId) {
+        removedCountsByUser[previousOwnerId] =
+          (removedCountsByUser[previousOwnerId] ?? 0) + 1;
+      }
     } catch (error) {
       const message = error instanceof AppError ? error.safeMessage : "Unable to assign this lead.";
       result.skipped.push({ leadId, reason: message });
@@ -839,6 +851,25 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
     operation_batch_id: operationBatchId,
     reason: operatorReason ?? firstAssignReason,
   });
+
+  if (result.assigned > 0) {
+    const { scheduleDurableNotificationFlush } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+    await scheduleDurableNotificationFlush(async () => {
+      const { notifyBulkLeadAssignmentSummary } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await notifyBulkLeadAssignmentSummary({
+        institutionId,
+        operationBatchId,
+        actorUserId: ctx.session.user.id,
+        assignedCountsByUser,
+        reassignedCountsByUser,
+        removedCountsByUser,
+      });
+    });
+  }
 
   return result;
 }

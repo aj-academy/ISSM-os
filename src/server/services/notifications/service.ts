@@ -5,6 +5,7 @@ import {
   DEFAULT_NOTIFICATION_TTL_DAYS,
   MANDATORY_IN_APP_CATEGORIES,
   categoryForEventType,
+  dbEventKeyForNotificationEventType,
   defaultPriorityForEventType,
   isCriticalNotificationPriority,
   isNotificationsEnabled,
@@ -12,6 +13,7 @@ import {
   isSafeRelativeAppPath,
   isWebPushEnabled,
   realtimeTopicForUser,
+  resolveNotificationTemplate,
   safePushCopyForEvent,
   sanitizeNotificationText,
   type IssmNotificationEventType,
@@ -843,7 +845,15 @@ export async function dispatchNotificationEvent(
   const safeTitle = sanitizeNotificationText(input.title, 120);
   const safeBody = sanitizeNotificationText(input.bodyText, 240);
   const safeCta = isSafeRelativeAppPath(input.ctaPath) ? input.ctaPath : "/admissions/notifications";
-  const ttlDays = Math.max(1, Math.min(input.ttlDays ?? DEFAULT_NOTIFICATION_TTL_DAYS, 365));
+  const ttlDays = Math.max(
+    1,
+    Math.min(
+      input.ttlDays ??
+        resolveNotificationTemplate(input.eventType).ttlDays ??
+        DEFAULT_NOTIFICATION_TTL_DAYS,
+      365,
+    ),
+  );
   const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
   const mandatoryInApp = MANDATORY_IN_APP_CATEGORIES.has(category);
 
@@ -939,7 +949,7 @@ export async function dispatchNotificationEvent(
   if (!eventId) {
     const eventPayload: Record<string, unknown> = {
       institution_id: input.institutionId,
-      event_key: input.eventType,
+      event_key: dbEventKeyForNotificationEventType(input.eventType),
       source_entity_type: input.sourceEntityType,
       source_entity_id: input.sourceEntityId,
       actor_user_id: isUuid(input.actorUserId) ? input.actorUserId : null,

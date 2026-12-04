@@ -5,11 +5,33 @@
  * No server-only secrets here. Feature flags default OFF everywhere.
  */
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+import {
+  ISSM_NOTIFICATION_APP_NAME,
+  ISSM_NOTIFICATION_BADGE_PATH,
+  ISSM_NOTIFICATION_ICON_PATH,
+  NOTIFICATION_TEMPLATE_REGISTRY,
+  buildWebPushTemplatePayload,
+  resolveNotificationTemplate,
+  type NotificationTemplateDefinition,
+  type WebPushTemplatePayload,
+} from "@/lib/notifications/template-registry";
 
 export const ISSM_NOTIFICATIONS_ENABLED_ENV = "ISSM_NOTIFICATIONS_ENABLED";
 export const ISSM_WEB_PUSH_ENABLED_ENV = "ISSM_WEB_PUSH_ENABLED";
 export const ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY_ENV =
   "ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY";
+export const ISSM_NOTIFICATIONS_EVENT_CUTOVER_AT_ENV = "ISSM_NOTIFICATIONS_EVENT_CUTOVER_AT";
+
+export {
+  ISSM_NOTIFICATION_APP_NAME,
+  ISSM_NOTIFICATION_BADGE_PATH,
+  ISSM_NOTIFICATION_ICON_PATH,
+  NOTIFICATION_TEMPLATE_REGISTRY,
+  buildWebPushTemplatePayload,
+  resolveNotificationTemplate,
+  type NotificationTemplateDefinition,
+  type WebPushTemplatePayload,
+};
 
 function truthyFlag(raw: string | undefined | null): boolean {
   const normalized = String(raw ?? "")
@@ -48,10 +70,36 @@ export function isWebPushEnabled(
   return isNotificationsEnabled(rawMaster) && truthyFlag(rawPush);
 }
 
+/**
+ * Returns a validated UTC ISO cutover timestamp when `ISSM_NOTIFICATIONS_EVENT_CUTOVER_AT`
+ * is set, preventing pre-activation historical domain events from replaying stale alerts.
+ */
+export function getNotificationsEventCutoverIso(
+  raw: string | undefined | null = process.env.ISSM_NOTIFICATIONS_EVENT_CUTOVER_AT,
+): string | null {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return null;
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isFinite(parsedMs)) return null;
+  return new Date(parsedMs).toISOString();
+}
+
+export function isEventBeforeNotificationCutover(
+  occurredAtIso: string | null | undefined,
+  cutoverIso: string | null = getNotificationsEventCutoverIso(),
+): boolean {
+  if (!cutoverIso || !occurredAtIso) return false;
+  const cutoverMs = Date.parse(cutoverIso);
+  const occurredMs = Date.parse(String(occurredAtIso));
+  if (!Number.isFinite(cutoverMs) || !Number.isFinite(occurredMs)) return false;
+  return occurredMs < cutoverMs;
+}
+
 export const ADMISSIONS_NOTIFICATION_EVENT_TYPES = [
   "NEW_LEAD_RECEIVED",
   "LEAD_ASSIGNED",
   "LEAD_REASSIGNED",
+  "LEAD_UNASSIGNED",
   "DUPLICATE_LEAD_DETECTED",
   "IMPORT_LEAD_SUMMARY",
   "LEAD_DELETED",
@@ -127,61 +175,18 @@ export const MANDATORY_IN_APP_CATEGORIES: ReadonlySet<NotificationCategory> = ne
 ]);
 
 export function categoryForEventType(eventType: string): NotificationCategory {
-  switch (eventType) {
-    case "NEW_LEAD_RECEIVED":
-    case "LEAD_ASSIGNED":
-    case "LEAD_REASSIGNED":
-    case "DUPLICATE_LEAD_DETECTED":
-    case "IMPORT_LEAD_SUMMARY":
-    case "LEAD_DELETED":
-      return "ADMISSIONS_LEADS";
-    case "FOLLOWUP_DUE":
-    case "FOLLOWUP_OVERDUE":
-      return "ADMISSIONS_FOLLOWUPS";
-    case "APPLICATION_SUBMITTED":
-    case "APPLICATION_STATUS_CHANGED":
-      return "ADMISSIONS_APPLICATIONS";
-    case "INTERVIEW_SCHEDULED":
-    case "INTERVIEW_RESCHEDULED":
-      return "ADMISSIONS_INTERVIEWS";
-    case "ASSESSMENT_PENDING":
-      return "ADMISSIONS_ASSESSMENTS";
-    case "ADMISSION_STATUS_CHANGED":
-      return "ADMISSIONS_STATUS";
-    case "EMAIL_DELIVERY_FAILURE":
-    case "WHATSAPP_DELIVERY_FAILURE":
-    case "WEBSITE_INTEGRATION_FAILURE":
-    case "SYSTEM_WORKFLOW_FAILURE":
-      return "OPERATIONS_ALERTS";
-    default:
-      return "ADMISSIONS_LEADS";
-  }
+  if (!String(eventType ?? "").trim()) return "ADMISSIONS_LEADS";
+  return resolveNotificationTemplate(eventType).category;
 }
 
 export function defaultPriorityForEventType(eventType: IssmNotificationEventType): NotificationPriority {
-  switch (eventType) {
-    case "SYSTEM_WORKFLOW_FAILURE":
-    case "WEBSITE_INTEGRATION_FAILURE":
-      return "URGENT";
-    case "FOLLOWUP_OVERDUE":
-    case "EMAIL_DELIVERY_FAILURE":
-    case "WHATSAPP_DELIVERY_FAILURE":
-    case "INTERVIEW_SCHEDULED":
-    case "INTERVIEW_RESCHEDULED":
-    case "LEAD_ASSIGNED":
-    case "LEAD_REASSIGNED":
-    case "DUPLICATE_LEAD_DETECTED":
-    case "LEAD_DELETED":
-      return "HIGH";
-    case "NEW_LEAD_RECEIVED":
-    case "IMPORT_LEAD_SUMMARY":
-    case "FOLLOWUP_DUE":
-    case "APPLICATION_SUBMITTED":
-    case "APPLICATION_STATUS_CHANGED":
-    case "ASSESSMENT_PENDING":
-    case "ADMISSION_STATUS_CHANGED":
-      return "NORMAL";
-  }
+  return resolveNotificationTemplate(eventType).priority;
+}
+
+export function dbEventKeyForNotificationEventType(
+  eventType: IssmNotificationEventType | string,
+): string {
+  return resolveNotificationTemplate(eventType).dbEventKey;
 }
 
 export function isCriticalNotificationPriority(priority: NotificationPriority): boolean {
@@ -207,104 +212,14 @@ export function sanitizeNotificationText(raw: string, maxLength = 220): string {
 
 /**
  * Lock-screen / Web Push copy MUST NEVER expose student names, phone numbers,
- * emails, DOBs, tokens, or internal diagnostic strings. Always use safe generic copy.
+ * emails, DOBs, tokens, or internal diagnostic strings. Always uses the centralized registry.
  */
 export function safePushCopyForEvent(eventType: IssmNotificationEventType): {
   title: string;
   body: string;
 } {
-  switch (eventType) {
-    case "NEW_LEAD_RECEIVED":
-      return {
-        title: "New lead received",
-        body: "A new admissions enquiry is ready for review in ISSM.",
-      };
-    case "LEAD_ASSIGNED":
-      return {
-        title: "New lead assigned",
-        body: "An admissions lead has been assigned to you.",
-      };
-    case "LEAD_REASSIGNED":
-      return {
-        title: "Lead reassigned to you",
-        body: "An admissions lead has been reassigned to your queue.",
-      };
-    case "DUPLICATE_LEAD_DETECTED":
-      return {
-        title: "Duplicate lead detected",
-        body: "An enquiry matching an existing admissions lead needs review.",
-      };
-    case "IMPORT_LEAD_SUMMARY":
-      return {
-        title: "Lead import summary",
-        body: "A lead import batch has finished processing in Admissions CRM.",
-      };
-    case "LEAD_DELETED":
-      return {
-        title: "Lead deleted",
-        body: "An admissions lead was deleted and is available for review in Deleted Leads.",
-      };
-    case "FOLLOWUP_DUE":
-      return {
-        title: "Follow-up due",
-        body: "An admission follow-up requires your attention.",
-      };
-    case "FOLLOWUP_OVERDUE":
-      return {
-        title: "Follow-up overdue",
-        body: "An overdue admission follow-up requires your attention.",
-      };
-    case "APPLICATION_SUBMITTED":
-      return {
-        title: "Application submitted",
-        body: "A new application has been submitted for review.",
-      };
-    case "APPLICATION_STATUS_CHANGED":
-      return {
-        title: "Application updated",
-        body: "An application requires review in ISSM.",
-      };
-    case "INTERVIEW_SCHEDULED":
-      return {
-        title: "Interview scheduled",
-        body: "An interview has been scheduled.",
-      };
-    case "INTERVIEW_RESCHEDULED":
-      return {
-        title: "Interview rescheduled",
-        body: "An interview schedule has been updated.",
-      };
-    case "ASSESSMENT_PENDING":
-      return {
-        title: "Assessment pending review",
-        body: "An admission assessment requires evaluation.",
-      };
-    case "ADMISSION_STATUS_CHANGED":
-      return {
-        title: "Admission status updated",
-        body: "An admission status update requires your attention.",
-      };
-    case "EMAIL_DELIVERY_FAILURE":
-      return {
-        title: "Email delivery alert",
-        body: "An outbound admissions email delivery failed. Open Email Center to review.",
-      };
-    case "WHATSAPP_DELIVERY_FAILURE":
-      return {
-        title: "WhatsApp delivery alert",
-        body: "An outbound WhatsApp delivery failed. Open WhatsApp Ops to review.",
-      };
-    case "WEBSITE_INTEGRATION_FAILURE":
-      return {
-        title: "Website integration alert",
-        body: "An admissions lead integration reported a failure. Review Integrations.",
-      };
-    case "SYSTEM_WORKFLOW_FAILURE":
-      return {
-        title: "Workflow alert",
-        body: "An admissions background workflow requires administrator attention.",
-      };
-  }
+  const tpl = resolveNotificationTemplate(eventType);
+  return { title: tpl.title, body: tpl.body };
 }
 
 export function realtimeTopicForUser(institutionId: string, userId: string): string {
@@ -336,4 +251,5 @@ export function currentIstDateKey(now = new Date()): string {
 }
 
 export const PUSH_RATE_LIMIT_MAX_PER_HOUR = 20;
+export const IN_APP_ASSIGNMENT_BURST_LIMIT_PER_MINUTE = 10;
 export const DEFAULT_NOTIFICATION_TTL_DAYS = 90;

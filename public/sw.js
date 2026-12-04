@@ -230,11 +230,11 @@ self.addEventListener("push", (event) => {
   const title =
     typeof payload.title === "string" && payload.title.trim().length > 0
       ? payload.title.trim().slice(0, 80)
-      : "ISSM Notification";
+      : "ISSM College OS";
   const body =
     typeof payload.body === "string" && payload.body.trim().length > 0
       ? payload.body.trim().slice(0, 160)
-      : "You have a new update in ISSM.";
+      : "You have a new update in ISSM College OS.";
   const tag =
     typeof payload.tag === "string" && payload.tag.trim().length > 0
       ? payload.tag.trim().slice(0, 64)
