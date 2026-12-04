@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { resolveEffectiveOccurrences } from "@/lib/timetable/resolve";
 import { validateWeeklyDraftBatch } from "@/lib/timetable/weekly-draft";
+import { isMissingDraftBatchRpcError } from "@/server/services/timetable/draft-batch";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");
@@ -281,16 +282,68 @@ describe("Timetable allocation reliability", () => {
     expect(facultyDoubleBookPublished[0]?.message).toContain("faculty member");
   });
 
-  it("uses atomic save_timetable_draft_batch RPC first and limits RLS multi-row fallback strictly to missing RPC errors", () => {
+  it("uses atomic save_timetable_draft_batch RPC first and limits RLS multi-row fallback strictly to confirmed missing-RPC errors", () => {
     const src = read("src/server/services/timetable/draft-batch.ts");
     expect(src).toContain('supabase.rpc("save_timetable_draft_batch"');
-    expect(src).toContain('error.code === "PGRST202"');
-    expect(src).toContain('message.includes("Could not find the function")');
+    expect(src).toContain("isMissingDraftBatchRpcError(error)");
+    expect(src).not.toContain('message.includes("save_timetable_draft_batch")');
     expect(src).toContain('.from("timetable_entries")');
     expect(src).toContain(".insert(rows)");
     expect(src).toContain("writeAuditLog");
     expect(src).not.toContain("createTimetableDraft");
     expect(src).not.toMatch(/service[-_]role|admin[-_]client/i);
+
+    expect(isMissingDraftBatchRpcError({ code: "PGRST202", message: "" })).toBe(true);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "PGRST202",
+        message: "Could not find the function public.save_timetable_draft_batch(p_changes, p_section_id) in the schema cache",
+      }),
+    ).toBe(true);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "42883",
+        message: "function public.save_timetable_draft_batch(uuid, jsonb) does not exist",
+      }),
+    ).toBe(true);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: null,
+        message: "Could not find the function public.save_timetable_draft_batch(uuid, jsonb) in the schema cache",
+      }),
+    ).toBe(true);
+
+    // Must NOT fall back merely because an arbitrary error mentions save_timetable_draft_batch.
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "P0001",
+        message: "save_timetable_draft_batch failed: TIMETABLE_SLOT_CONFLICT",
+      }),
+    ).toBe(false);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "42501",
+        message: "permission denied for function save_timetable_draft_batch",
+      }),
+    ).toBe(false);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "57014",
+        message: "canceling statement in save_timetable_draft_batch due to statement timeout",
+      }),
+    ).toBe(false);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "23505",
+        message: "duplicate key violation inside save_timetable_draft_batch",
+      }),
+    ).toBe(false);
+    expect(
+      isMissingDraftBatchRpcError({
+        code: "PGRST202",
+        message: "Could not find the function public.unrelated_rpc() in the schema cache",
+      }),
+    ).toBe(false);
   });
 
   it("renders DRAFT and PUBLISHED entries for manager/faculty when includeStatuses allows them, while defaulting to PUBLISHED-only", () => {

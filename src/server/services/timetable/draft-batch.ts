@@ -23,6 +23,21 @@ import type { IsoWeekday } from "@/types/timetable";
 
 const ENTRY_CHUNK = 100;
 
+export function isMissingDraftBatchRpcError(error: {
+  code?: string | null;
+  message?: string | null;
+}) {
+  const code = String(error.code ?? "").trim();
+  const message = String(error.message ?? "");
+  if (code === "PGRST202") {
+    return message === "" || /save_timetable_draft_batch/i.test(message);
+  }
+  if (code === "42883") {
+    return /save_timetable_draft_batch/i.test(message);
+  }
+  return /could not find the function\s+public\.save_timetable_draft_batch\b/i.test(message);
+}
+
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
@@ -174,11 +189,7 @@ export async function saveTimetableDraftBatch(input: unknown) {
     if (message.includes("TIMETABLE_FORBIDDEN")) {
       throw new AppError("FORBIDDEN", "You cannot change the timetable.");
     }
-    if (
-      error.code === "PGRST202" ||
-      message.includes("Could not find the function") ||
-      message.includes("save_timetable_draft_batch")
-    ) {
+    if (isMissingDraftBatchRpcError(error)) {
       // Atomic single multi-row RLS insert when save_timetable_draft_batch RPC is not yet deployed.
       const session = await requireTimetableManager();
       const rows = batch.changes.map((change) => ({
