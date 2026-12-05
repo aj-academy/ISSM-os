@@ -157,7 +157,8 @@ describe("ATT-MARK Faculty Attendance marking", () => {
     // Shared actions expose coordinator review; Faculty UI must not use them.
     expect(workspace).not.toContain("approveAttendanceCorrectionAction");
     expect(workspace).not.toContain("Approve");
-    expect(workspace).toContain("Request Correction");
+    expect(workspace).toContain('data-action="REQUEST_CORRECTION"');
+    expect(workspace).toContain("Request correction for");
     expect(actions).toContain("requestAttendanceCorrectionAction");
     expect(authz).toContain("Only Faculty Coordinators can review attendance corrections.");
   });

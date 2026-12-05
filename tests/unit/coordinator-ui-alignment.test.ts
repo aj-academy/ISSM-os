@@ -86,7 +86,9 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
 
   it("COORD-UI-09 Coordinator buttons match compact Admin dimensions", () => {
     expect(teachingWorkspace).toContain('size="compact"');
-    expect(enrolments).toContain('size="row"');
+    expect(enrolments).toContain("AcademicIconLink");
+    expect(enrolments).toContain('data-action="VIEW"');
+    expect(read("src/components/academic/academic-icon-action.tsx")).toContain('size="row"');
     expect(read("src/components/ui/button.tsx")).toContain('compact: "h-8');
     expect(read("src/components/ui/button.tsx")).toContain('row: "h-7');
   });
