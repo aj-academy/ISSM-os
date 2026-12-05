@@ -19,6 +19,10 @@ import {
   TableHeaderFilter,
 } from "@/components/data-table";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -88,6 +92,7 @@ export function AcademicsTeamWorkspace({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
+  const [viewMember, setViewMember] = useState<AcademicsTeamMember | null>(null);
   const [editMember, setEditMember] = useState<AcademicsTeamMember | null>(null);
   const [editFullName, setEditFullName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -359,44 +364,50 @@ export function AcademicsTeamWorkspace({
                           </div>
                         </td>
                         <td className="px-3 py-2">
-                          <div className="flex flex-wrap gap-1">
+                          <AcademicIconActions>
                             {row.canEdit ? (
-                              <Button
-                                type="button"
-                                size="row"
-                                variant="outline"
+                              <AcademicIconAction
+                                label={`Edit ${row.fullName}`}
+                                icon="edit"
                                 data-action="EDIT"
+                                data-record-id={row.userId}
                                 disabled={pending}
                                 onClick={() => openEditModal(row)}
-                              >
-                                Edit
-                              </Button>
+                              />
                             ) : null}
+                            <AcademicIconAction
+                              label={`View ${row.fullName}`}
+                              icon="view"
+                              data-action="VIEW"
+                              data-record-id={row.userId}
+                              disabled={pending}
+                              onClick={() => setViewMember(row)}
+                            />
                             {row.canDelete ? (
-                              <Button
-                                type="button"
-                                size="row"
-                                variant="outline"
+                              <AcademicIconAction
+                                label={`Delete ${row.fullName}`}
+                                icon="delete"
                                 data-action="DELETE"
+                                data-record-id={row.userId}
                                 disabled={pending}
                                 onClick={() => openDeleteModal(row)}
-                              >
-                                Delete
-                              </Button>
+                              />
                             ) : null}
                             {row.canToggleStatus && row.statusAction ? (
-                              <Button
-                                type="button"
-                                size="row"
-                                variant="outline"
+                              <AcademicIconAction
+                                label={
+                                  row.statusAction === "DISABLE"
+                                    ? `Disable ${row.fullName}`
+                                    : `Enable ${row.fullName}`
+                                }
+                                icon={row.statusAction === "DISABLE" ? "disable" : "enable"}
                                 data-action={row.statusAction}
+                                data-record-id={row.userId}
                                 disabled={pending}
                                 onClick={() => setStatusTarget(row)}
-                              >
-                                {row.statusAction === "DISABLE" ? "Disable" : "Enable"}
-                              </Button>
+                              />
                             ) : null}
-                          </div>
+                          </AcademicIconActions>
                         </td>
                       </tr>
                     );
@@ -421,6 +432,85 @@ export function AcademicsTeamWorkspace({
             />
           ) : null}
         </>
+      ) : null}
+
+      {viewMember ? (
+        <AcademicsLargeModal
+          title={`View — ${viewMember.fullName}`}
+          subtitle={ACADEMICS_STAFF_ROLE_LABELS[viewMember.role]}
+          onClose={() => setViewMember(null)}
+          footer={
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              onClick={() => setViewMember(null)}
+            >
+              Close
+            </Button>
+          }
+        >
+          <dl className="grid gap-3 text-[13px] sm:grid-cols-2">
+            <div>
+              <dt className="text-[12px] font-medium text-muted-foreground">Full name</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">{viewMember.fullName}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] font-medium text-muted-foreground">Email</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">{viewMember.email}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] font-medium text-muted-foreground">Phone</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">
+                {viewMember.phone?.trim() || "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[12px] font-medium text-muted-foreground">Role</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">
+                {ACADEMICS_STAFF_ROLE_LABELS[viewMember.role]}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[12px] font-medium text-muted-foreground">Campus</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">{viewMember.campusDisplay}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] font-medium text-muted-foreground">Account status</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">
+                {ACADEMICS_ACCOUNT_STATUS_LABELS[effectiveAccountStatus(viewMember)]}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-[12px] font-medium text-muted-foreground">Invitation</dt>
+              <dd className="mt-0.5 font-medium text-[var(--issm-ink)]">
+                {viewMember.invitationLifecycleLabel}
+                {viewMember.invitedAt
+                  ? ` · Invited ${formatDisplayDateTime(viewMember.invitedAt)}`
+                  : ""}
+                {viewMember.acceptedAt
+                  ? ` · Accepted ${formatDisplayDateTime(viewMember.acceptedAt)}`
+                  : ""}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-[12px] font-medium text-muted-foreground">Academic scopes</dt>
+              <dd className="mt-0.5 space-y-1 font-medium text-[var(--issm-ink)]">
+                {viewMember.scopes.length === 0 ? (
+                  <span>—</span>
+                ) : (
+                  viewMember.scopes.map((scope) => (
+                    <p key={scope.id}>
+                      {[scope.programmeLabel, scope.semesterLabel, scope.sectionLabel]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  ))
+                )}
+              </dd>
+            </div>
+          </dl>
+        </AcademicsLargeModal>
       ) : null}
 
       {editMember ? (

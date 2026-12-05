@@ -5,6 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { IssmPendingLabel } from "@/components/ux/issm-loader";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { TimetableEditForm } from "@/components/timetable/timetable-form";
 import { ExceptionForms, PublishArchiveButtons } from "@/components/timetable/timetable-actions";
 import {
@@ -1252,31 +1256,29 @@ export function TimetableManagerWorkspace({
                       {row.subjectName} · {row.facultyName} · {formatDisplayDate(row.date)} ·{" "}
                       {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)} ({row.durationMinutes}m)
                     </span>
-                    <span className="flex gap-1">
-                      <Button
-                        type="button"
-                        size="compact"
-                        variant="outline"
+                    <AcademicIconActions>
+                      <AcademicIconAction
+                        label={`Edit pending allocation ${row.subjectName}`}
+                        icon="edit"
+                        data-action="EDIT"
+                        data-record-id={row.clientKey}
                         onClick={() => {
                           setSlotPrefill(null);
                           setEditingPending(row);
                         }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        size="compact"
-                        variant="outline"
+                      />
+                      <AcademicIconAction
+                        label={`Remove pending allocation ${row.subjectName}`}
+                        icon="delete"
+                        data-action="REMOVE"
+                        data-record-id={row.clientKey}
                         onClick={() =>
                           setPendingAllocations((current) =>
                             current.filter((item) => item.clientKey !== row.clientKey),
                           )
                         }
-                      >
-                        Remove
-                      </Button>
-                    </span>
+                      />
+                    </AcademicIconActions>
                   </li>
                 ))}
               </ul>

@@ -14,6 +14,10 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { Field } from "@/components/academic/fields";
 import { useUnsavedChangesGuard } from "@/components/academic/use-unsaved-changes-guard";
 import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
@@ -1240,30 +1244,29 @@ function DocumentsTab({
                       </span>
                     </td>
                     <td className="academic-col-actions">
-                      <div className="inline-flex flex-nowrap items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
+                      <AcademicIconActions>
+                        <AcademicIconAction
+                          label={`View ${doc.title}`}
+                          icon="view"
+                          data-action="VIEW"
+                          data-record-id={doc.id}
                           disabled={pending}
                           onClick={() => openSignedUrl(doc.id, "preview", doc)}
-                        >
-                          View
-                        </Button>
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
+                        />
+                        <AcademicIconAction
+                          label={`Download ${doc.title}`}
+                          icon="download"
+                          data-action="DOWNLOAD"
+                          data-record-id={doc.id}
                           disabled={pending}
                           onClick={() => openSignedUrl(doc.id, "download")}
-                        >
-                          Download
-                        </Button>
+                        />
                         {doc.status === "ACTIVE" && canUploadDocuments ? (
-                          <Button
-                            type="button"
-                            size="row"
-                            variant="outline"
+                          <AcademicIconAction
+                            label={`Replace ${doc.title}`}
+                            icon="replace"
+                            data-action="REPLACE"
+                            data-record-id={doc.id}
                             disabled={pending}
                             onClick={() => {
                               setUploadOpen(false);
@@ -1273,22 +1276,19 @@ function DocumentsTab({
                               setUploadDescription(doc.description ?? "");
                               setStatusMessage(null);
                             }}
-                          >
-                            Replace
-                          </Button>
+                          />
                         ) : null}
                         {doc.status === "ACTIVE" ? (
-                          <Button
-                            type="button"
-                            size="row"
-                            variant="ghost"
+                          <AcademicIconAction
+                            label={`Delete ${doc.title}`}
+                            icon="delete"
+                            data-action="REMOVE"
+                            data-record-id={doc.id}
                             disabled={pending}
                             onClick={() => setArchiveTarget(doc)}
-                          >
-                            Remove
-                          </Button>
+                          />
                         ) : null}
-                      </div>
+                      </AcademicIconActions>
                     </td>
                   </tr>
                 ))}
@@ -1345,29 +1345,52 @@ function DocumentsTab({
                     <td>{ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS[sub.status] ?? sub.status}</td>
                     <td className="whitespace-nowrap">{formatStudentDate(sub.uploadedAt)}</td>
                     <td className="academic-col-actions">
-                      <Button
-                        type="button"
-                        size="row"
-                        variant="outline"
-                        disabled={pending}
-                        onClick={() => {
-                          startTransition(async () => {
-                            const res = await getStudentComplianceSubmissionSignedUrlAction(sub.id);
-                            if (res.ok) {
-                              window.open(res.url, "_blank", "noopener,noreferrer");
-                            } else {
-                              toast.error(
-                                academicFeedbackMessage(
-                                  res.message,
-                                  "Download is unavailable for this submission.",
-                                ),
-                              );
-                            }
-                          });
-                        }}
-                      >
-                        View / Download
-                      </Button>
+                      <AcademicIconActions>
+                        <AcademicIconAction
+                          label={`View ${sub.requirementTitle}`}
+                          icon="view"
+                          data-action="VIEW"
+                          data-record-id={sub.id}
+                          disabled={pending}
+                          onClick={() => {
+                            startTransition(async () => {
+                              const res = await getStudentComplianceSubmissionSignedUrlAction(sub.id);
+                              if (res.ok) {
+                                window.open(res.url, "_blank", "noopener,noreferrer");
+                              } else {
+                                toast.error(
+                                  academicFeedbackMessage(
+                                    res.message,
+                                    "Download is unavailable for this submission.",
+                                  ),
+                                );
+                              }
+                            });
+                          }}
+                        />
+                        <AcademicIconAction
+                          label={`Download ${sub.requirementTitle}`}
+                          icon="download"
+                          data-action="DOWNLOAD"
+                          data-record-id={sub.id}
+                          disabled={pending}
+                          onClick={() => {
+                            startTransition(async () => {
+                              const res = await getStudentComplianceSubmissionSignedUrlAction(sub.id);
+                              if (res.ok) {
+                                window.open(res.url, "_blank", "noopener,noreferrer");
+                              } else {
+                                toast.error(
+                                  academicFeedbackMessage(
+                                    res.message,
+                                    "Download is unavailable for this submission.",
+                                  ),
+                                );
+                              }
+                            });
+                          }}
+                        />
+                      </AcademicIconActions>
                     </td>
                   </tr>
                 ))}
