@@ -3,6 +3,10 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,24 +127,22 @@ export function CoordinatorAttendanceCorrectionsQueue({ rows }: Props) {
                   {row.dailySlot ? ` · ${row.dailySlot === "MORNING" ? "Morning" : "Afternoon"}` : ""}
                 </td>
                 <td className="academic-col-actions">
-                  <div className="flex justify-end gap-1">
-                    <Button
-                      type="button"
-                      size="row"
-                      variant="outline"
+                  <AcademicIconActions>
+                    <AcademicIconAction
+                      label={`Approve correction for ${row.studentName}`}
+                      icon="approve"
+                      data-action="APPROVE"
+                      data-record-id={row.id}
                       onClick={() => openReview(row, "approve")}
-                    >
-                      Approve
-                    </Button>
-                    <Button
-                      type="button"
-                      size="row"
-                      variant="ghost"
+                    />
+                    <AcademicIconAction
+                      label={`Reject correction for ${row.studentName}`}
+                      icon="reject"
+                      data-action="REJECT"
+                      data-record-id={row.id}
                       onClick={() => openReview(row, "reject")}
-                    >
-                      Reject
-                    </Button>
-                  </div>
+                    />
+                  </AcademicIconActions>
                 </td>
               </tr>
             ))}

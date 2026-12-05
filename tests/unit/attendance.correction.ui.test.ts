@@ -36,7 +36,8 @@ describe("ATT-CORR Attendance correction workflow", () => {
 
   it("ATT-CORR-02 Faculty can request correction only after submit", () => {
     expect(corrections).toContain("Corrections are only required after attendance is submitted");
-    expect(facultyWorkspace).toContain("Request Correction");
+    expect(facultyWorkspace).toContain('data-action="REQUEST_CORRECTION"');
+    expect(facultyWorkspace).toContain("Request correction for");
     expect(facultyWorkspace).toContain("readOnly");
     expect(sessionPage).toContain("listAttendanceCorrectionsForSession");
   });
@@ -73,8 +74,10 @@ describe("ATT-CORR Attendance correction workflow", () => {
     expect(coordPage).toContain("Attendance");
     expect(coordPage).toContain("CoordinatorAttendanceWorkspace");
     expect(coordPage).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
-    expect(coordQueue).toContain("Approve");
-    expect(coordQueue).toContain("Reject");
+    expect(coordQueue).toContain('data-action="APPROVE"');
+    expect(coordQueue).toContain('data-action="REJECT"');
+    expect(coordQueue).toContain("Approve correction");
+    expect(coordQueue).toContain("Reject correction");
     expect(correctionWorkspace).toContain("listAttendanceCorrectionsForReview");
   });
 

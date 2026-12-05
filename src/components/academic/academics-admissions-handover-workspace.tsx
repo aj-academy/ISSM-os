@@ -3,13 +3,13 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Eye,
-  Play,
-} from "lucide-react";
+import { CheckCircle2, Eye } from "lucide-react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+  AcademicIconLink,
+} from "@/components/academic/academic-icon-action";
 import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { useAcademicToast } from "@/components/academic/academic-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
@@ -297,32 +297,31 @@ export function AcademicsAdmissionsHandoverWorkspace({
                     </span>
                   </td>
                   <td className="px-3 py-2">
-                    {row.workspaceStatus === "ACTIVATED" && row.studentProfileId ? (
-                      <Link
-                        href={`/academics/admin/students/${row.studentProfileId}`}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-[var(--issm-ink)] underline-offset-2 hover:underline"
-                        title="View Student"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        View Student
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-[var(--issm-ink)] underline-offset-2 hover:underline"
-                        onClick={() => openSetup(row.confirmationId)}
-                        title="Set Up Student"
-                      >
-                        {row.workspaceStatus === "READY" ? (
-                          <Play className="h-3.5 w-3.5" />
-                        ) : row.workspaceStatus === "EXCEPTIONS" ? (
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" />
-                        )}
-                        Set Up Student
-                      </button>
-                    )}
+                    <AcademicIconActions>
+                      {row.workspaceStatus === "ACTIVATED" && row.studentProfileId ? (
+                        <AcademicIconLink
+                          label={`View student ${row.studentName}`}
+                          icon="view"
+                          href={`/academics/admin/students/${row.studentProfileId}`}
+                          data-action="VIEW"
+                          data-record-id={row.confirmationId}
+                        />
+                      ) : (
+                        <AcademicIconAction
+                          label={`Set up student ${row.studentName}`}
+                          icon={
+                            row.workspaceStatus === "READY"
+                              ? "setup"
+                              : row.workspaceStatus === "EXCEPTIONS"
+                                ? "warning"
+                                : "view"
+                          }
+                          data-action="SETUP"
+                          data-record-id={row.confirmationId}
+                          onClick={() => openSetup(row.confirmationId)}
+                        />
+                      )}
+                    </AcademicIconActions>
                   </td>
                 </tr>
               ))

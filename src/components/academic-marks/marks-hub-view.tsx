@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { MarksListView } from "@/components/academic-marks/marks-list-view";
+import { AcademicIconAction } from "@/components/academic/academic-icon-action";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
 import { LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
@@ -290,16 +291,13 @@ export function MarksHubView({
                 </span>
               </td>
               <td className="px-3 py-2">
-                <Button
-                  type="button"
-                  size="compact"
-                  variant="outline"
+                <AcademicIconAction
+                  label={`View marks for ${row.studentName}, ${row.registerNumber}, ${row.assessmentTitle}`}
+                  icon="view"
+                  data-action="VIEW"
                   data-record-id={row.id}
-                  aria-label={`View marks for ${row.studentName}, ${row.registerNumber}, ${row.assessmentTitle}`}
                   onClick={() => setSelected(row)}
-                >
-                  View
-                </Button>
+                />
               </td>
             </>
           )}

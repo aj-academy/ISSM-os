@@ -1,3 +1,4 @@
+import { AcademicIconLink } from "@/components/academic/academic-icon-action";
 import { AttendanceReportsWorkspace } from "@/components/attendance/attendance-reports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -146,13 +147,13 @@ export default async function AdminAttendancePage({
                                 <td>{row.displayStatus}</td>
                                 <td>
                                   {row.sessionId ? (
-                                    <a
+                                    <AcademicIconLink
+                                      label={`View session ${row.subjectName ?? row.sectionName}`}
+                                      icon="view"
                                       href={`/academics/admin/attendance?tab=sessions&sessionId=${row.sessionId}`}
-                                      className="text-[12px] font-semibold text-[var(--issm-ink)] underline-offset-2 hover:underline"
-                                      aria-label={`View session ${row.subjectName ?? row.sectionName}`}
-                                    >
-                                      View
-                                    </a>
+                                      data-action="VIEW"
+                                      data-record-id={row.sessionId}
+                                    />
                                   ) : (
                                     "—"
                                   )}

@@ -1,5 +1,7 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import {
+  AcademicIconActions,
+  AcademicIconLink,
+} from "@/components/academic/academic-icon-action";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -37,24 +39,33 @@ export default async function FacultyClassesPage() {
                 <tr>
                   <th>Subject</th>
                   <th>Class</th>
-                  <th className="academic-col-actions w-[120px]">Open</th>
+                  <th className="academic-col-actions w-[120px]">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={String(row.id)}>
-                    <td>{nameOf(row.subjects)}</td>
-                    <td className="max-w-[360px] truncate">
-                      {nameOf(row.programmes)} · {nameOf(row.batches)} · {nameOf(row.semesters)} ·{" "}
-                      {nameOf(row.sections)}
-                    </td>
-                    <td className="academic-col-actions">
-                      <Button asChild size="row" variant="outline">
-                        <Link href={`/academics/faculty/classes/${String(row.id)}`}>Open</Link>
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((row) => {
+                  const subject = nameOf(row.subjects);
+                  return (
+                    <tr key={String(row.id)}>
+                      <td>{subject}</td>
+                      <td className="max-w-[360px] truncate">
+                        {nameOf(row.programmes)} · {nameOf(row.batches)} · {nameOf(row.semesters)} ·{" "}
+                        {nameOf(row.sections)}
+                      </td>
+                      <td className="academic-col-actions">
+                        <AcademicIconActions>
+                          <AcademicIconLink
+                            label={`Open class ${subject}`}
+                            icon="open"
+                            href={`/academics/faculty/classes/${String(row.id)}`}
+                            data-action="OPEN"
+                            data-record-id={String(row.id)}
+                          />
+                        </AcademicIconActions>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

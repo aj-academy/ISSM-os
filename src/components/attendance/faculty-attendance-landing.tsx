@@ -8,6 +8,11 @@ import { useRouter } from "next/navigation";
 
 import { useState, useTransition } from "react";
 
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+  AcademicIconLink,
+} from "@/components/academic/academic-icon-action";
 import { FacultyClassNotConductedDialog } from "@/components/attendance/faculty-class-not-conducted-dialog";
 
 import { Button } from "@/components/ui/button";
@@ -463,63 +468,43 @@ export function FacultyAttendanceLanding({
 
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <AcademicIconActions>
 
                     {row.collegeLeave ? null : (
 
                       <>
 
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
+                        <AcademicIconAction
+                          label={
+                            !row.sessionId && !row.periodEnded
+                              ? (row.finishBlockedReason ??
+                                "Class Finished is available after the period ends.")
+                              : row.sessionId
+                                ? viewOnly || row.attendanceRecorded
+                                  ? `Open attendance for ${row.subjectName}`
+                                  : row.sessionStatus === "DRAFT"
+                                    ? `Continue attendance for ${row.subjectName}`
+                                    : `Open attendance for ${row.subjectName}`
+                                : `Class Finished for ${row.subjectName}`
+                          }
+                          icon={row.sessionId ? "open" : "setup"}
+                          data-action={row.sessionId ? "OPEN" : "CLASS_FINISHED"}
                           disabled={
                             pending ||
                             (!row.sessionId && !row.periodEnded)
                           }
-                          title={
-                            !row.sessionId && !row.periodEnded
-                              ? (row.finishBlockedReason ??
-                                "Class Finished is available after the period ends.")
-                              : row.attendanceRecorded
-                                ? "View recorded attendance"
-                                : "Class Finished — mark attendance"
-                          }
-                          aria-label={
-                            row.sessionId
-                              ? `Open attendance for ${row.subjectName}`
-                              : `Class Finished for ${row.subjectName}`
-                          }
                           onClick={() => openPeriod(row)}
-                        >
-                          {row.sessionId
-                            ? viewOnly || row.attendanceRecorded
-                              ? "Open"
-                              : row.sessionStatus === "DRAFT"
-                                ? "Continue attendance"
-                                : "Open"
-                            : "Class Finished"}
-                        </Button>
+                        />
 
                         {periodCanMarkNotConducted(row) ? (
 
-                          <Button
-
-                            type="button"
-
-                            size="row"
-
-                            variant="ghost"
-
+                          <AcademicIconAction
+                            label={`Mark class not conducted for ${row.subjectName}`}
+                            icon="warning"
+                            data-action="NOT_CONDUCTED"
                             disabled={pending}
-
                             onClick={() => setNotConductedTarget(row)}
-
-                          >
-
-                            Class Not Conducted
-
-                          </Button>
+                          />
 
                         ) : null}
 
@@ -527,7 +512,7 @@ export function FacultyAttendanceLanding({
 
                     )}
 
-                  </div>
+                  </AcademicIconActions>
 
                 </div>
 
@@ -572,7 +557,7 @@ export function FacultyAttendanceLanding({
 
                 <th>Status</th>
 
-                <th className="academic-col-actions w-[120px]">Open</th>
+                <th className="academic-col-actions w-[120px]">Actions</th>
 
               </tr>
 
@@ -614,31 +599,23 @@ export function FacultyAttendanceLanding({
 
                       ) : row.sessionId ? (
 
-                        <Button asChild size="row" variant="outline">
-
-                          <Link href={`/academics/faculty/attendance/session/${row.sessionId}`}>Open</Link>
-
-                        </Button>
+                        <AcademicIconLink
+                          label={`Open attendance for ${row.subjectName}`}
+                          icon="open"
+                          href={`/academics/faculty/attendance/session/${row.sessionId}`}
+                          data-action="OPEN"
+                          data-record-id={row.sessionId}
+                        />
 
                       ) : (
 
-                        <Button
-
-                          type="button"
-
-                          size="row"
-
-                          variant="outline"
-
+                        <AcademicIconAction
+                          label={`Start attendance for ${row.subjectName}`}
+                          icon="setup"
+                          data-action="START"
                           disabled={pending}
-
                           onClick={() => openTwiceDaily(row)}
-
-                        >
-
-                          Start
-
-                        </Button>
+                        />
 
                       )}
 

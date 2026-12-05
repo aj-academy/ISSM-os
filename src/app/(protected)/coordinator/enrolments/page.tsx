@@ -1,5 +1,7 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import {
+  AcademicIconActions,
+  AcademicIconLink,
+} from "@/components/academic/academic-icon-action";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -44,7 +46,7 @@ export default async function CoordinatorEnrolmentsPage() {
                 <tr>
                   <th>Student</th>
                   <th>Programme / Batch / Semester / Section</th>
-                  <th className="academic-col-actions w-[120px]">Open</th>
+                  <th className="academic-col-actions w-[120px]">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -52,6 +54,8 @@ export default async function CoordinatorEnrolmentsPage() {
                   const student = row.student_profiles as
                     | { register_number?: string; full_name?: string }
                     | null;
+                  const studentLabel =
+                    `${student?.register_number ?? ""} · ${student?.full_name ?? ""}`.trim();
                   return (
                     <tr key={String(row.id)}>
                       <td>
@@ -62,13 +66,15 @@ export default async function CoordinatorEnrolmentsPage() {
                         {nameOf(row.sections)}
                       </td>
                       <td className="academic-col-actions">
-                        <Button asChild size="row" variant="outline">
-                          <Link
+                        <AcademicIconActions>
+                          <AcademicIconLink
+                            label={`View academic record for ${studentLabel || "student"}`}
+                            icon="academic"
                             href={`/academics/coordinator/students/${String(row.student_profile_id)}`}
-                          >
-                            Academic
-                          </Link>
-                        </Button>
+                            data-action="VIEW"
+                            data-record-id={String(row.student_profile_id)}
+                          />
+                        </AcademicIconActions>
                       </td>
                     </tr>
                   );

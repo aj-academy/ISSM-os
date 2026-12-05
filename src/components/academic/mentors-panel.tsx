@@ -5,6 +5,10 @@ import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Users } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,19 +71,23 @@ export function MentorsPanel({
                   <dd>{house.status === "ACTIVE" ? "Active" : "Inactive"}</dd>
                 </div>
               </dl>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  size="compact"
-                  variant="secondary"
+              <AcademicIconActions className="mt-3">
+                <AcademicIconAction
+                  label={`Edit mentor for ${house.name}`}
+                  icon="edit"
+                  data-action="EDIT"
+                  data-record-id={house.id}
                   disabled={house.status !== "ACTIVE"}
                   onClick={() => setChanging(house)}
-                >
-                  Change mentor
-                </Button>
-                <Button size="compact" variant="outline" onClick={() => setHistoryHouse(house)}>
-                  History
-                </Button>
-              </div>
+                />
+                <AcademicIconAction
+                  label={`View mentor history for ${house.name}`}
+                  icon="history"
+                  data-action="VIEW"
+                  data-record-id={house.id}
+                  onClick={() => setHistoryHouse(house)}
+                />
+              </AcademicIconActions>
             </article>
           ))}
         </div>
