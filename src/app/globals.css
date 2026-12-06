@@ -2309,6 +2309,18 @@ textarea:not(:disabled) {
   box-shadow: 0 0 10px color-mix(in srgb, var(--issm-brand) 35%, transparent);
 }
 
+/* Dashboard load: bar sits in the vertical middle of the content screen. */
+.issm-adm-progress-stage {
+  min-height: calc(100dvh - 7.5rem);
+  justify-content: center;
+}
+
+@media (max-width: 767px) {
+  .issm-adm-progress-stage {
+    min-height: calc(100dvh - 9.5rem);
+  }
+}
+
 /* Dashboard bars: square track, pink fill, lines across the bar. */
 .issm-adm-progress-track[data-variant="dashboard"] {
   height: 0.72rem;

@@ -34,13 +34,15 @@ export function AdmissionsProgressLoader({
       className={cn(
         "flex w-full flex-col gap-2.5 px-4",
         centered ? "items-center justify-center text-center" : "items-start justify-start text-left",
-        fullScreen
-          ? centered
-            ? "min-h-[min(18rem,42dvh)] py-10 sm:min-h-[min(22rem,46dvh)]"
-            : "min-h-0 py-4"
-          : centered
-            ? "py-8"
-            : "py-4",
+        fullScreen && dashboard && centered
+          ? "issm-adm-progress-stage"
+          : fullScreen
+            ? centered
+              ? "min-h-[min(18rem,42dvh)] py-10 sm:min-h-[min(22rem,46dvh)]"
+              : "min-h-0 py-4"
+            : centered
+              ? "py-8"
+              : "py-4",
         className,
       )}
       role="status"

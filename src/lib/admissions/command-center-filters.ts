@@ -307,6 +307,13 @@ export function withCommandCenterFilters(href: string, filters: CommandCenterFil
       }
     }
   }
+  if (url.pathname === "/admissions/applications" && filters.datePreset !== "ALL") {
+    url.searchParams.set("datePreset", filters.datePreset);
+    if (filters.datePreset === "CUSTOM") {
+      if (filters.from) url.searchParams.set("from", filters.from);
+      if (filters.to) url.searchParams.set("to", filters.to);
+    }
+  }
   return `${url.pathname}${url.search}`;
 }
 

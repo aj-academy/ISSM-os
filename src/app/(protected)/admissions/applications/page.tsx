@@ -29,6 +29,7 @@ import {
   getInstitutionProgrammes,
 } from "@/server/services/admissions/reference-data";
 import { applicationsScopeLabel } from "@/server/services/admissions/business-journey-analytics";
+import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import type { ApplicationsOperationsAnalyticsViewModel } from "@/components/admissions/applications-ops-analytics-view";
 
@@ -100,6 +101,22 @@ async function ApplicationsWorkspaceLoader({
     try {
       const institutionId = ctx.session.user.institution_id;
       const commandFilters = parseCommandCenterFilters(params);
+      const explicitDateWindow = Boolean(
+        first(params.datePreset) || first(params.from) || first(params.to),
+      );
+      let submittedWindow: { submittedFrom?: string; submittedTo?: string } = {};
+      if (explicitDateWindow && commandFilters.datePreset !== "ALL") {
+        const timeZone = await getInstitutionTimezone(institutionId).catch(() => null);
+        const range = resolveInstitutionDateRange({
+          preset: commandFilters.datePreset,
+          customFrom: commandFilters.from,
+          customTo: commandFilters.to,
+          timeZone,
+        });
+        if (range.fromIso && range.toIso) {
+          submittedWindow = { submittedFrom: range.fromIso, submittedTo: range.toIso };
+        }
+      }
       const suppressions = commandCenterListSuppressions(commandFilters);
       const needsDrill = !isCommandCenterFilterEmpty(commandFilters);
 
@@ -127,7 +144,7 @@ async function ApplicationsWorkspaceLoader({
         tz,
       ] = await Promise.all([
         listApplications(
-          query,
+          { ...query, ...submittedWindow },
           drill
             ? {
                 applicationIds: drill.applicationIds,

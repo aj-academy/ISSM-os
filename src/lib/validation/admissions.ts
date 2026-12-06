@@ -585,6 +585,8 @@ export const admissionsApplicationsListQuerySchema = z
     businessRound: z.unknown().optional(),
     reachedRound: z.unknown().optional(),
     roundStatus: z.unknown().optional(),
+    submittedFrom: z.unknown().optional(),
+    submittedTo: z.unknown().optional(),
   })
   .strict()
   .transform((input) => {
@@ -655,6 +657,14 @@ export const admissionsApplicationsListQuerySchema = z
       ].includes(roundStatusRaw)
         ? roundStatusRaw
         : "ALL";
+    const submittedFrom =
+      typeof input.submittedFrom === "string" && input.submittedFrom.trim()
+        ? input.submittedFrom.trim()
+        : "";
+    const submittedTo =
+      typeof input.submittedTo === "string" && input.submittedTo.trim()
+        ? input.submittedTo.trim()
+        : "";
     return {
       page,
       pageSize,
@@ -668,6 +678,8 @@ export const admissionsApplicationsListQuerySchema = z
       businessRound: businessRound as string,
       reachedRound: reachedRound as string,
       roundStatus: roundStatus as string,
+      submittedFrom,
+      submittedTo,
     };
   });
 

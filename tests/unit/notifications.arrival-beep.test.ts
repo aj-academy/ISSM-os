@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { NOTIFICATION_ARRIVAL_BEEP_COUNT } from "@/lib/notifications/arrival-beep";
+
+describe("notification arrival", () => {
+  it("beeps twice for one notification and closes from the popup", () => {
+    expect(NOTIFICATION_ARRIVAL_BEEP_COUNT).toBe(2);
+    const toast = readFileSync(
+      path.resolve(process.cwd(), "src/components/notifications/notification-arrival-toast.tsx"),
+      "utf8",
+    );
+    expect(toast).toContain("Close notification");
+    const provider = readFileSync(
+      path.resolve(process.cwd(), "src/components/notifications/admissions-notification-provider.tsx"),
+      "utf8",
+    );
+    expect(provider).toContain("playNotificationArrivalBeeps");
+    expect(provider).toContain("NotificationArrivalToasts");
+    const layout = readFileSync(
+      path.resolve(process.cwd(), "src/app/(protected)/layout.tsx"),
+      "utf8",
+    );
+    expect(layout).toContain("AdmissionsNotificationProvider");
+  });
+});

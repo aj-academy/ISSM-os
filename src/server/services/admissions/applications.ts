@@ -332,18 +332,18 @@ const APPLICATION_LIST_SELECT = `
   updated_at,
   created_by,
   updated_by,
-  admission_applicants!admission_applications_applicant_id_fkey!inner (
+  admission_applicants!admission_applications_applicant_id_fkey (
     first_name, middle_name, last_name, email, mobile
   ),
   admission_awarding_universities (
     code, name
   ),
-  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey (
     id, status, programme_id, admission_intake_id,
-    programmes!admission_program_offerings_programme_id_fkey!inner ( id, code, name ),
-    admission_intakes!admission_program_offerings_admission_intake_id_fkey!inner (
+    programmes ( id, code, name ),
+    admission_intakes (
       id, code, name, admission_cycle_id,
-      admission_cycles!admission_intakes_admission_cycle_id_fkey!inner ( id, code, name )
+      admission_cycles ( id, code, name )
     )
   )
 `;
@@ -399,6 +399,8 @@ export async function listApplications(
     } else if (query.awardingUniversityId) {
       next = next.eq("awarding_university_id", query.awardingUniversityId);
     }
+    if (query.submittedFrom) next = next.gte("submitted_at", query.submittedFrom);
+    if (query.submittedTo) next = next.lte("submitted_at", query.submittedTo);
     return next;
   }
 
