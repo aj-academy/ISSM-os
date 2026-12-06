@@ -935,7 +935,9 @@ function AdmissionsLeadsWorkspaceView({
   }
 
   const publishQueueRef = useRef(queueSync?.publish);
-  publishQueueRef.current = queueSync?.publish;
+  useLayoutEffect(() => {
+    publishQueueRef.current = queueSync?.publish;
+  }, [queueSync]);
 
   useLayoutEffect(() => {
     if (!rememberedQueueCounts) return;
