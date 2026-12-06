@@ -119,37 +119,5 @@ export const PUBLIC_ENV_KEYS = [
   "NEXT_PUBLIC_APP_URL",
 ] as const;
 
-export const SERVER_ONLY_ENV_KEYS = [
-  "SUPABASE_SECRET_KEY",
-  "EMAIL_PROVIDER",
-  "RESEND_API_KEY",
-  "EMAIL_FROM",
-  "CRON_SECRET",
-  "RESEND_WEBHOOK_SECRET",
-  "SMTP_HOST",
-  "SMTP_PORT",
-  "SMTP_SECURE",
-  "SMTP_USER",
-  "SMTP_PASSWORD",
-  "ADMISSIONS_EMAIL_DIAGNOSTIC_ALLOWLIST",
-  "ADMISSIONS_WHATSAPP_DIAGNOSTIC_ALLOWLIST",
-  "ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE",
-  "ISSM_DOCUMENT_RECOVERY_ENABLED",
-  "ISSM_DOCUMENT_RECOVERY_DATABASE_URL",
-  "ISSM_RETENTION_GOVERNANCE_ENABLED",
-  "ISSM_DR_CENTER_ENABLED",
-  // Backup secret *names* live in server-only keystore / scan script — never list them
-  // here: this module is imported by client components and would fail AUTH-F10.
-  "ISSM_BACKUP_SCHEDULE_ENABLED",
-  "ISSM_BACKUP_WORKER_ENABLED",
-  "ISSM_BACKUP_OFFSITE_PROVIDER",
-  "ISSM_BACKUP_S3_MULTIPART_ENABLED",
-  "ISSM_BACKUP_TARGET_RPO_HOURS",
-  "ISSM_BACKUP_TARGET_RTO_HOURS",
-  "ISSM_NOTIFICATIONS_ENABLED",
-  "ISSM_NOTIFICATIONS_PILOT_TEST_SCOPE_ONLY",
-  "ISSM_WEB_PUSH_ENABLED",
-  "VAPID_PUBLIC_KEY",
-  "VAPID_PRIVATE_KEY",
-  "VAPID_SUBJECT",
-] as const;
+// Server-only env names live in ./server-only-keys.ts.
+// This file is imported by client components, so those names must not appear here.
