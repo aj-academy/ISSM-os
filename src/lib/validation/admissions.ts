@@ -1951,6 +1951,8 @@ export const admissionConfirmationListFilterSchema = z
     handoverStatus: confirmationListHandoverSchema,
     search: confirmationListSearchSchema,
     awardingUniversityId: confirmationListUniversitySchema,
+    confirmedFrom: z.string().optional(),
+    confirmedTo: z.string().optional(),
   })
   .strict();
 

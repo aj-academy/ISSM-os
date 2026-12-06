@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,10 +27,11 @@ export function AdmissionsProgressLoader({
   className?: string;
 }) {
   const determinate = typeof value === "number" && Number.isFinite(value);
-  const clamped = determinate ? Math.max(0, Math.min(100, value)) : 0;
-  const percentLabel = determinate ? `${Math.round(clamped)}%` : undefined;
-  const centered = align !== "start";
   const dashboard = tone === "brand";
+  const tracking = useSteppedLoadPercent(dashboard && !determinate);
+  const clamped = determinate ? Math.max(0, Math.min(100, value)) : tracking;
+  const percentLabel = determinate || dashboard ? `${Math.round(clamped)}%` : undefined;
+  const centered = align !== "start";
 
   return (
     <div
@@ -74,10 +78,10 @@ export function AdmissionsProgressLoader({
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={determinate ? Math.round(clamped) : undefined}
+        aria-valuenow={determinate || dashboard ? Math.round(clamped) : undefined}
       >
         {dashboard ? <span className="issm-adm-progress-ticks" aria-hidden /> : null}
-        {determinate ? (
+        {determinate || dashboard ? (
           <div
             className="issm-adm-progress-fill"
             data-tone={dashboard ? "brand" : undefined}
@@ -97,4 +101,17 @@ export function AdmissionsProgressLoader({
       ) : null}
     </div>
   );
+}
+
+/** Dashboard load advances 10, 20, 30… and holds at 90 until the page replaces this loader. */
+function useSteppedLoadPercent(active: boolean) {
+  const [percent, setPercent] = useState(10);
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => {
+      setPercent((current) => (current >= 90 ? 90 : current + 10));
+    }, 450);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return active ? percent : 0;
 }

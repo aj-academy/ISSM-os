@@ -15,15 +15,10 @@ import {
   type CommandCenterFilterOptions,
   type CommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
-import { resolveDateRangePreset } from "@/lib/admissions/date-range-presets";
+import { ISSM_DISPLAY_TIME_ZONE } from "@/lib/datetime/display-format";
+import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
+import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 import { cn } from "@/lib/utils";
-
-function isoDateDaysAgo(days: number, end = new Date()) {
-  const endCivil = end.toISOString().slice(0, 10);
-  const start = new Date(`${endCivil}T12:00:00.000Z`);
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  return { from: start.toISOString().slice(0, 10), to: endCivil };
-}
 
 function civilBounds(filters: CommandCenterFilters): { from: string; to: string } {
   if (filters.datePreset === "CUSTOM" && filters.from && filters.to) {
@@ -32,12 +27,19 @@ function civilBounds(filters: CommandCenterFilters): { from: string; to: string 
   if (filters.datePreset === "CUSTOM" && filters.from) {
     return { from: filters.from, to: filters.to ?? filters.from };
   }
-  const resolved = resolveDateRangePreset(filters.datePreset, filters.from, filters.to);
-  const fallback = isoDateDaysAgo(7);
-  return {
-    from: resolved.from?.slice(0, 10) ?? fallback.from,
-    to: resolved.to?.slice(0, 10) ?? fallback.to,
-  };
+  const range = resolveInstitutionDateRange({
+    preset: filters.datePreset,
+    customFrom: filters.from,
+    customTo: filters.to,
+    timeZone: ISSM_DISPLAY_TIME_ZONE,
+  });
+  const from = range.fromIso
+    ? utcIsoToCivilDateTime(range.fromIso, range.timeZone).slice(0, 10)
+    : "";
+  const to = range.toIso
+    ? utcIsoToCivilDateTime(range.toIso, range.timeZone).slice(0, 10)
+    : from;
+  return { from, to };
 }
 
 export function DashboardHeader({

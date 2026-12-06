@@ -170,8 +170,16 @@ async function AdmissionsLeadsWorkspaceLoader({
 
       // First open returns the shell. The client loads page 1. History, a deep-linked
       // desk, and the duplicate check still run here because the client does not.
+      const openedFromDashboard = Boolean(
+        first(params.createdPreset) || first(params.queue) || first(params.search),
+      );
       const deferListToClient =
-        query.queue !== "HISTORY" && !deskId && !draftMobile && !draftEmail && !drillOpts;
+        !openedFromDashboard &&
+        query.queue !== "HISTORY" &&
+        !deskId &&
+        !draftMobile &&
+        !draftEmail &&
+        !drillOpts;
       const page1Promise = deferListToClient
         ? Promise.resolve(leads)
         : listLeads(

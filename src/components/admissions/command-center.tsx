@@ -480,14 +480,14 @@ export function AdmissionsCommandCenter({
           {
             label: isCounsellor ? "My follow-ups today" : "Follow-ups today",
             value: queues.followUpsToday,
-            href: "/admissions/work?bucket=TODAY&activityType=FOLLOW_UP",
+            href: "/admissions/leads?queue=NEEDS_FOLLOW_UP",
             hint: "Scheduled for today",
             icon: <CalendarClock className="h-5 w-5" />,
           },
           {
             label: "Overdue follow-ups",
             value: queues.overdueFollowUps,
-            href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
+            href: "/admissions/leads?queue=OVERDUE",
             hint: "Needs immediate attention",
             urgent: true,
             icon: <AlertTriangle className="h-5 w-5" />,
@@ -779,7 +779,7 @@ export function AdmissionsCommandCenter({
           <ExecutiveKPICard
             label="Overdue Follow-ups"
             value={overdueCount}
-            href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
+            href={linkTo("/admissions/leads?queue=OVERDUE")}
             icon={<AlertTriangle className="h-4 w-4" />}
             tone="orange"
             hint="Needs action"
