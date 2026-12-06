@@ -3,6 +3,10 @@
 import { useTransition } from "react";
 import Link from "next/link";
 import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
+import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
@@ -472,15 +476,24 @@ export function StudentAcademicRecordView({
                       <td className="whitespace-nowrap">{formatStudentDate(doc.createdAt)}</td>
                       <td>{ACADEMIC_DOCUMENT_STATUS_LABELS[doc.status]}</td>
                       <td className="academic-col-actions">
-                        <Button
-                          type="button"
-                          size="row"
-                          variant="outline"
-                          disabled={docPending}
-                          onClick={() => downloadDoc(doc.id)}
-                        >
-                          View / Download
-                        </Button>
+                        <AcademicIconActions>
+                          <AcademicIconAction
+                            label={`View ${doc.title}`}
+                            icon="view"
+                            data-action="VIEW"
+                            data-record-id={doc.id}
+                            disabled={docPending}
+                            onClick={() => downloadDoc(doc.id)}
+                          />
+                          <AcademicIconAction
+                            label={`Download ${doc.title}`}
+                            icon="download"
+                            data-action="DOWNLOAD"
+                            data-record-id={doc.id}
+                            disabled={docPending}
+                            onClick={() => downloadDoc(doc.id)}
+                          />
+                        </AcademicIconActions>
                       </td>
                     </tr>
                   ))}

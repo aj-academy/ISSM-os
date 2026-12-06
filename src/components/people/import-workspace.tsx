@@ -228,7 +228,7 @@ export function ImportWorkspace({
                     <th>File</th>
                     <th>Status</th>
                     <th>Rows</th>
-                    <th className="academic-col-actions">Open</th>
+                    <th className="academic-col-actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -10,6 +10,9 @@ import {
   useAcademicToast,
 } from "@/components/academic/academic-toast";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
+import {
+  AcademicIconAction,
+} from "@/components/academic/academic-icon-action";
 import { Button } from "@/components/ui/button";
 import {
   saveAttendanceDraftAction,
@@ -424,15 +427,15 @@ export function FacultyAttendanceMarkingWorkspace({
                     {showCorrections ? (
                       <td className="academic-col-actions">
                         {row.entryId && status ? (
-                          <Button
-                            type="button"
-                            size="row"
-                            variant="outline"
+                          <AcademicIconAction
+                            label={`Request correction for ${row.fullName}`}
+                            icon="edit"
+                            data-action="REQUEST_CORRECTION"
+                            data-record-id={row.entryId}
                             disabled={hasPending}
+                            loading={hasPending}
                             onClick={() => setCorrectionTarget(row)}
-                           loading={hasPending} loadingLabel="Pending">
-                            Request Correction
-                          </Button>
+                          />
                         ) : (
                           "—"
                         )}

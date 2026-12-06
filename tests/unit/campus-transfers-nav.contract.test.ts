@@ -27,8 +27,12 @@ describe("campus transfers nav", () => {
   });
 
   it("sets up the new campus without a cancel transfer action", () => {
-    expect(queue).toContain("View Details");
-    expect(queue).toContain("Set Up in New Campus");
+    expect(queue).toContain("AcademicIconLink");
+    expect(queue).toContain('data-action="VIEW"');
+    expect(queue).toContain("AcademicIconAction");
+    expect(queue).toContain('data-action="SETUP"');
+    expect(queue).toContain("Set up");
+    expect(queue).toContain("in new campus");
     expect(surface).toContain("completeStudentCampusTransferAction");
     expect(page).toContain("listReadyCampusTransfers");
     expect(page).toContain("getCampusTransferSetup");

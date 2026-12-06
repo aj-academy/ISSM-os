@@ -172,12 +172,18 @@ describe("Academics Staff Access service & UI security contracts", () => {
     expect(removeBody).toContain("MODULE_SCOPED_SOFT_REMOVAL");
   });
 
-  it("renders Campus column and strictly Edit, Delete, and one dynamic Disable/Enable button in Actions", () => {
+  it("renders Campus column and icon-only Edit, View, Delete, and one dynamic Disable/Enable action", () => {
     expect(workspace).toContain(">Campus<");
     expect(workspace).toContain("row.campusDisplay");
+    expect(workspace).toContain("AcademicIconAction");
     expect(workspace).toContain('data-action="EDIT"');
+    expect(workspace).toContain('data-action="VIEW"');
     expect(workspace).toContain('data-action="DELETE"');
     expect(workspace).toContain("data-action={row.statusAction}");
-    expect(workspace).toContain('row.statusAction === "DISABLE" ? "Disable" : "Enable"');
+    expect(workspace).toContain('icon={row.statusAction === "DISABLE" ? "disable" : "enable"}');
+    expect(workspace).not.toMatch(/>\s*Edit\s*</);
+    expect(workspace).not.toMatch(/>\s*Delete\s*</);
+    expect(workspace).not.toMatch(/>\s*Enable\s*</);
+    expect(workspace).not.toMatch(/>\s*Disable\s*</);
   });
 });

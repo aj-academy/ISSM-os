@@ -3,6 +3,10 @@
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+} from "@/components/academic/academic-icon-action";
 import { AcademicStudentEmailButton } from "@/components/academic/academic-student-email-button";
 import {
   academicFeedbackMessage,
@@ -722,15 +726,24 @@ export function StudentProfileDetailView({
                           <td className="whitespace-nowrap">{formatStudentDate(doc.createdAt)}</td>
                           <td>{ACADEMIC_DOCUMENT_STATUS_LABELS[doc.status]}</td>
                           <td className="academic-col-actions">
-                            <Button
-                              type="button"
-                              size="row"
-                              variant="outline"
-                              disabled={docPending}
-                              onClick={() => openDocumentSignedUrl(doc.id)}
-                            >
-                              View / Download
-                            </Button>
+                            <AcademicIconActions>
+                              <AcademicIconAction
+                                label={`View ${doc.title}`}
+                                icon="view"
+                                data-action="VIEW"
+                                data-record-id={doc.id}
+                                disabled={docPending}
+                                onClick={() => openDocumentSignedUrl(doc.id)}
+                              />
+                              <AcademicIconAction
+                                label={`Download ${doc.title}`}
+                                icon="download"
+                                data-action="DOWNLOAD"
+                                data-record-id={doc.id}
+                                disabled={docPending}
+                                onClick={() => openDocumentSignedUrl(doc.id)}
+                              />
+                            </AcademicIconActions>
                           </td>
                         </tr>
                       ))}
@@ -770,15 +783,24 @@ export function StudentProfileDetailView({
                             {ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS[sub.status] ?? sub.status}
                           </td>
                           <td className="academic-col-actions">
-                            <Button
-                              type="button"
-                              size="row"
-                              variant="outline"
-                              disabled={docPending}
-                              onClick={() => openComplianceSignedUrl(sub.id)}
-                            >
-                              View / Download
-                            </Button>
+                            <AcademicIconActions>
+                              <AcademicIconAction
+                                label={`View ${sub.requirementTitle}`}
+                                icon="view"
+                                data-action="VIEW"
+                                data-record-id={sub.id}
+                                disabled={docPending}
+                                onClick={() => openComplianceSignedUrl(sub.id)}
+                              />
+                              <AcademicIconAction
+                                label={`Download ${sub.requirementTitle}`}
+                                icon="download"
+                                data-action="DOWNLOAD"
+                                data-record-id={sub.id}
+                                disabled={docPending}
+                                onClick={() => openComplianceSignedUrl(sub.id)}
+                              />
+                            </AcademicIconActions>
                           </td>
                         </tr>
                       ))}

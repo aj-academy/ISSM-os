@@ -1,14 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, History } from "lucide-react";
+import { ArrowRightLeft } from "lucide-react";
 import {
   CampusTransferSetupModal,
   type CampusTransferSetupLoadResult,
 } from "@/components/academic/campus-transfer-setup-modal";
-import { Button } from "@/components/ui/button";
+import {
+  AcademicIconAction,
+  AcademicIconActions,
+  AcademicIconLink,
+} from "@/components/academic/academic-icon-action";
 import { formatDisplayDate } from "@/lib/datetime/display-format";
 import type { ReadyCampusTransferRow } from "@/server/services/campuses/transfer";
 
@@ -82,24 +85,25 @@ export function CampusTransferQueue({
                     )}
                   </td>
                   <td className="px-3 py-2">
-                    {row.status === "COMPLETED" ? (
-                      <Button asChild type="button" size="row" variant="outline">
-                        <Link href={`/academics/admin/students/${row.studentProfileId}`}>
-                          <History className="h-3.5 w-3.5" aria-hidden />
-                          View Details
-                        </Link>
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="row"
-                        variant="outline"
-                        onClick={() => setTransferId(row.id)}
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />
-                        Set Up in New Campus
-                      </Button>
-                    )}
+                    <AcademicIconActions>
+                      {row.status === "COMPLETED" ? (
+                        <AcademicIconLink
+                          label={`View details for ${row.studentName ?? "student"}`}
+                          icon="view"
+                          href={`/academics/admin/students/${row.studentProfileId}`}
+                          data-action="VIEW"
+                          data-record-id={row.id}
+                        />
+                      ) : (
+                        <AcademicIconAction
+                          label={`Set up ${row.studentName ?? "student"} in new campus`}
+                          icon="setup"
+                          data-action="SETUP"
+                          data-record-id={row.id}
+                          onClick={() => setTransferId(row.id)}
+                        />
+                      )}
+                    </AcademicIconActions>
                   </td>
                 </tr>
               ))
