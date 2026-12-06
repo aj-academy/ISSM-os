@@ -5,8 +5,8 @@ import {
   isNotificationsPilotTestScopeOnly,
   isWebPushEnabled,
   safePushCopyForEvent,
-  sanitizeNotificationText,
 } from "@/lib/notifications/v1-config";
+import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
 
 const INST_A = "11111111-1111-4111-8111-111111111111";
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

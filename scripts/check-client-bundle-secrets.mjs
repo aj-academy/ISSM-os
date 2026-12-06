@@ -80,7 +80,12 @@ for (const file of files) {
       failed = true;
     }
   }
-  if (contents.includes("sb_secret_")) {
+  // @supabase/supabase-js checks key kind with startsWith("sb_secret_"). That
+  // detector is not a secret. Any other occurrence is.
+  const withoutSdkKeyKindCheck = contents
+    .replaceAll('startsWith("sb_secret_")', "")
+    .replaceAll("startsWith('sb_secret_')", "");
+  if (withoutSdkKeyKindCheck.includes("sb_secret_")) {
     console.error(`AUTH-F10 FAIL: found secret-key prefix in ${relative}`);
     failed = true;
   }

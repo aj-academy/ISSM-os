@@ -24,9 +24,9 @@ import {
   describeIntakeReceiptDisposition,
   isAutoRetryableIntakeResult,
   isRetryEligibleOutcome,
-  safeIntakeErrorMessage,
   type AdmissionIntakeProviderFailure,
 } from "@/lib/admissions/intake-policy";
+import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
   canonicalIntakeMobile,
   isAcceptableIntakeSourceCode,

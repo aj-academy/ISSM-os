@@ -12,10 +12,10 @@ import {
   isNotificationsPilotTestScopeOnly,
   isSafeRelativeAppPath,
   isWebPushEnabled,
-  sanitizeNotificationText,
   type NotificationCategory,
   type NotificationPriority,
 } from "@/lib/notifications/v1-config";
+import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";

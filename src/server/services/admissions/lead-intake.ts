@@ -8,8 +8,8 @@ import {
   ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS,
   ADMISSION_INTAKE_PROCESSING_STALE_SECONDS,
   describeIntakeReceiptDisposition,
-  safeIntakeErrorMessage,
 } from "@/lib/admissions/intake-policy";
+import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
   applyFieldMappings,
   canonicalIntakeMobile,
