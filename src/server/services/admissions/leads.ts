@@ -1329,22 +1329,27 @@ export type CountLeadQueuesOptions = {
   profile?: "full" | "dashboard";
 };
 
-const QUEUE_COUNT_CACHE_MS = 20_000;
-const queueCountCache = new Map<
-  string,
-  { at: number; counts: Awaited<ReturnType<typeof countLeadQueues>> }
->();
+type LeadQueueCountTotals = {
+  ALL: number;
+  MY: number;
+  UNASSIGNED: number;
+  ASSIGNED: number;
+  NEEDS_FOLLOW_UP: number;
+  OVERDUE: number;
+  QUALIFIED: number;
+  CONVERTED: number;
+};
 
-function readQueueCountCache(key: string) {
+const QUEUE_COUNT_CACHE_MS = 20_000;
+const queueCountCache = new Map<string, { at: number; counts: LeadQueueCountTotals }>();
+
+function readQueueCountCache(key: string): LeadQueueCountTotals | null {
   const hit = queueCountCache.get(key);
   if (!hit || Date.now() - hit.at > QUEUE_COUNT_CACHE_MS) return null;
   return hit.counts;
 }
 
-function writeQueueCountCache(
-  key: string,
-  counts: Awaited<ReturnType<typeof countLeadQueues>>,
-) {
+function writeQueueCountCache(key: string, counts: LeadQueueCountTotals): LeadQueueCountTotals {
   queueCountCache.set(key, { at: Date.now(), counts });
   return counts;
 }
@@ -1359,7 +1364,7 @@ export async function countLeadQueues(
     suppressCreated?: boolean;
   } | null,
   options?: CountLeadQueuesOptions,
-) {
+): Promise<LeadQueueCountTotals> {
   // Head-only id counts (no joined list select). Avoids 7× listLeads under load (57014).
   requireConfigured();
   const ctx = options?.ctx ?? (await requireAdmissionsUser());
