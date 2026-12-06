@@ -2110,6 +2110,27 @@ textarea:not(:disabled) {
   border-right: none;
 }
 
+/* Fit the lead table in the page: rows scroll, pager stays under them. */
+.lead-desk-datatable .issm-datatable {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 18rem);
+  background: #fff;
+}
+
+.lead-desk-datatable .issm-datatable__toolbar,
+.lead-desk-datatable .issm-datatable__footer {
+  flex-shrink: 0;
+  background: #fff;
+}
+
+.lead-desk-datatable .issm-datatable__scroll {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  max-height: none;
+  background: #fff;
+}
+
 .issm-datatable__scroll {
   position: relative;
   overflow: auto;
