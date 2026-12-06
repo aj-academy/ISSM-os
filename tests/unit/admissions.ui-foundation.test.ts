@@ -242,8 +242,8 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(loading).not.toContain("AdmissionsPageSkeleton");
     expect(loading).not.toContain("Loading Admissions…");
     expect(index).toContain("AdmissionsProgressLoader");
-    expect(dashboardLoading).toContain("AdmissionsRoutePending");
-    expect(dashboardLoading).not.toContain("AdmissionsProgressLoader");
+    expect(dashboardLoading).toContain("AdmissionsProgressLoader");
+    expect(dashboardLoading).toContain('tone="brand"');
     expect(dashboardLoading).not.toContain("issm-adm-spinner");
     expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");

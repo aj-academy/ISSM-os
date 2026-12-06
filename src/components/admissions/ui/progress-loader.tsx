@@ -27,6 +27,7 @@ export function AdmissionsProgressLoader({
   const clamped = determinate ? Math.max(0, Math.min(100, value)) : 0;
   const percentLabel = determinate ? `${Math.round(clamped)}%` : undefined;
   const centered = align !== "start";
+  const dashboard = tone === "brand";
 
   return (
     <div
@@ -61,24 +62,29 @@ export function AdmissionsProgressLoader({
         ) : null}
       </p>
       <div
-        className="issm-adm-progress-track w-full max-w-[12.5rem] sm:max-w-[14rem]"
-        data-size="md"
-        data-tone={tone === "brand" ? "brand" : undefined}
+        className={cn(
+          "issm-adm-progress-track w-full",
+          dashboard ? "max-w-[22rem]" : "max-w-[12.5rem] sm:max-w-[14rem]",
+        )}
+        data-size={dashboard ? "xl" : "md"}
+        data-tone={dashboard ? "brand" : undefined}
+        data-variant={dashboard ? "dashboard" : undefined}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={determinate ? Math.round(clamped) : undefined}
       >
+        {dashboard ? <span className="issm-adm-progress-ticks" aria-hidden /> : null}
         {determinate ? (
           <div
             className="issm-adm-progress-fill"
-            data-tone={tone === "brand" ? "brand" : undefined}
+            data-tone={dashboard ? "brand" : undefined}
             style={{ width: `${clamped}%` }}
           />
         ) : (
           <div
             className="issm-adm-progress-indeterminate"
-            data-tone={tone === "brand" ? "brand" : undefined}
+            data-tone={dashboard ? "brand" : undefined}
           />
         )}
       </div>

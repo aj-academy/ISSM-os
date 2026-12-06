@@ -85,7 +85,7 @@ export function NavChevron({ className }: { className?: string }) {
 /** Horizontal progress bar (0–100) — modal track, ticks, shiny fill to the end. */
 export function ProgressBar({
   value,
-  tone = "brand",
+  tone: _tone = "brand",
   size = "md",
   showTicks = true,
   className,
@@ -100,12 +100,13 @@ export function ProgressBar({
 }) {
   const clamped = Math.max(0, Math.min(100, value));
   const complete = clamped >= 99.5;
-  const fillTone = tone === "success" ? "success" : tone;
 
   return (
     <div
       className={cn("issm-adm-progress-track w-full", className, trackClassName)}
       data-size={size}
+      data-tone="brand"
+      data-variant="dashboard"
       role="progressbar"
       aria-valuenow={Math.round(clamped)}
       aria-valuemin={0}
@@ -114,7 +115,7 @@ export function ProgressBar({
       {showTicks ? <span className="issm-adm-progress-ticks" aria-hidden /> : null}
       <div
         className="issm-adm-progress-fill"
-        data-tone={fillTone === "success" ? undefined : fillTone}
+        data-tone="brand"
         data-complete={complete ? "true" : undefined}
         style={{ width: `${clamped}%` }}
       />

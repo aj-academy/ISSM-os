@@ -2309,6 +2309,58 @@ textarea:not(:disabled) {
   box-shadow: 0 0 10px color-mix(in srgb, var(--issm-brand) 35%, transparent);
 }
 
+/* Dashboard bars: square track, pink fill, lines across the bar. */
+.issm-adm-progress-track[data-variant="dashboard"] {
+  height: 0.72rem;
+  border-radius: 0;
+  border: 1px solid color-mix(in srgb, var(--issm-brand) 42%, #f7c3d1);
+  background: #fdecef;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.issm-adm-progress-track[data-variant="dashboard"][data-size="xl"],
+.issm-adm-progress-track[data-variant="dashboard"][data-size="lg"] {
+  height: 0.85rem;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-fill,
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-fill[data-complete="true"],
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-indeterminate {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-fill {
+  background: #e81848;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-indeterminate {
+  width: 34%;
+  background: #e81848;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-ticks {
+  z-index: 3;
+  opacity: 1;
+  mix-blend-mode: normal;
+  background-image:
+    linear-gradient(
+      180deg,
+      transparent 0,
+      transparent 46%,
+      rgba(255, 255, 255, 0.92) 46%,
+      rgba(255, 255, 255, 0.92) 54%,
+      transparent 54%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0,
+      transparent 10px,
+      rgba(255, 255, 255, 0.88) 10px,
+      rgba(255, 255, 255, 0.88) 11px
+    );
+}
+
 @keyframes issm-adm-progress-sweep {
   0% {
     transform: translateX(-120%);

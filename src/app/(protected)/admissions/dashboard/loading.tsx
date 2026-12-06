@@ -1,5 +1,12 @@
-﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
+﻿import { AdmissionsProgressLoader } from "@/components/admissions/ui";
 
 export default function Loading() {
-  return <AdmissionsRoutePending label="Opening dashboard…" />;
+  return (
+    <AdmissionsProgressLoader
+      label="Opening dashboard…"
+      tone="brand"
+      align="center"
+      fullScreen
+    />
+  );
 }
