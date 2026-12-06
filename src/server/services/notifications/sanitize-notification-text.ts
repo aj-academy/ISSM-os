@@ -1,6 +1,4 @@
-import "server-only";
-
-/** Strip sensitive PII before persisting or showing notification text. */
+/** Strip sensitive PII before persisting or showing notification text. Server callers only. */
 export function sanitizeNotificationText(raw: string, maxLength = 220): string {
   const cleaned = String(raw ?? "")
     .replace(/[\r\n\t]+/g, " ")

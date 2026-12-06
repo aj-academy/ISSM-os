@@ -1,6 +1,4 @@
-import "server-only";
-
-/** Redacts credentials / query strings and bounds length for safe persistence. */
+/** Redacts credentials / query strings and bounds length for safe persistence. Server callers only. */
 export function safeIntakeErrorMessage(message: string) {
   return message
     .replace(/https?:\/\/\S+/gi, "[url]")
