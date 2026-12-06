@@ -340,10 +340,10 @@ const APPLICATION_LIST_SELECT = `
   ),
   admission_program_offerings!admission_applications_admission_program_offering_id_fkey (
     id, status, programme_id, admission_intake_id,
-    programmes ( id, code, name ),
-    admission_intakes (
+    programmes!admission_program_offerings_programme_id_fkey ( id, code, name ),
+    admission_intakes!admission_program_offerings_admission_intake_id_fkey (
       id, code, name, admission_cycle_id,
-      admission_cycles ( id, code, name )
+      admission_cycles!admission_intakes_admission_cycle_id_fkey ( id, code, name )
     )
   )
 `;
