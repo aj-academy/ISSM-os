@@ -238,17 +238,17 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(index).toContain("ADMISSIONS_BUTTON_HIERARCHY");
     expect(skeleton).toContain("AdmissionsSkeletonTable");
     expect(skeleton).toContain("AdmissionsLoadingState");
-    expect(loading).toContain("AdmissionsLoadingState");
+    expect(loading).toContain("AdmissionsRoutePending");
     expect(loading).not.toContain("AdmissionsPageSkeleton");
     expect(loading).not.toContain("Loading Admissions…");
     expect(index).toContain("AdmissionsProgressLoader");
-    expect(dashboardLoading).toContain("AdmissionsLoadingState");
+    expect(dashboardLoading).toContain("AdmissionsRoutePending");
     expect(dashboardLoading).not.toContain("AdmissionsProgressLoader");
     expect(dashboardLoading).not.toContain("issm-adm-spinner");
     expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");
     expect(read("src/app/(protected)/admissions/imports/loading.tsx")).toContain(
-      "AdmissionsProgressLoader",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/imports/loading.tsx")).not.toContain(
       "AdmissionsLoadingState",
@@ -267,10 +267,10 @@ describe("admissions UI foundation — premium Group A primitives", () => {
       "fullScreen",
     );
     expect(read("src/app/(protected)/admissions/duplicates/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/email-center/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/components/auth/login-form.tsx")).toContain('module === "ADMISSIONS"');
     expect(read("src/components/auth/login-form.tsx")).toContain("Password is required.");
@@ -318,13 +318,13 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(index).toContain("AdmissionsProcessDeskChrome");
     expect(chrome).toContain("AdmissionsBackButton");
     expect(read("src/app/(protected)/admissions/fees/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/selected/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/queues/documents/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/components/admissions/operational-queue-workspace.tsx")).toContain(
       "IssmDataTable",

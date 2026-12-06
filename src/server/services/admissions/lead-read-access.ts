@@ -18,36 +18,12 @@ export const requireLeadReadSession = cache(async (actorUserId?: string | null) 
   return { supabase, actorUserId };
 });
 
-const ACCESS_FACT_TTL_MS = 60_000;
-const accessFactCache = new Map<
-  string,
-  {
-    at: number;
-    assignedToUserId: string | null;
-    scopeIds: string[];
-    includeUnscoped: boolean;
-    empty: boolean;
-  }
->();
-
 // Use the same institution, reader, and manager checks as Production's
 // admission_leads_select_reader. Every non-manager is assignment-scoped.
 // Request-local cache lets the desk, queue counts, and trends share the lookups.
-// A short process cache skips the four auth RPCs on the next page open.
+// Do not keep a process-wide copy: a later call must still deny a reader who lost access.
 export const loadServiceLeadReadAccess = cache(
   async (institutionId: string, expectedActorUserId?: string | null) => {
-    const factKey = `${institutionId}|${expectedActorUserId ?? ""}`;
-    const cachedFacts = accessFactCache.get(factKey);
-    if (cachedFacts && expectedActorUserId && Date.now() - cachedFacts.at < ACCESS_FACT_TTL_MS) {
-      return {
-        supabase: createServiceRoleClient(),
-        authenticated: await createAuthenticatedServerClient(),
-        assignedToUserId: cachedFacts.assignedToUserId,
-        scopeIds: cachedFacts.scopeIds,
-        includeUnscoped: cachedFacts.includeUnscoped,
-        empty: cachedFacts.empty,
-      };
-    }
     const { supabase: authenticated, actorUserId } = await requireLeadReadSession(expectedActorUserId);
     const [institution, reader, manager, dataClass] = await Promise.all([
       authenticated.rpc("current_app_user_institution_id"),
@@ -94,17 +70,13 @@ export const loadServiceLeadReadAccess = cache(
     )) {
       throw new AppError("INTERNAL_ERROR", "Unable to verify lead data scope.");
     }
-    const facts = {
+    return {
+      supabase,
+      authenticated,
       assignedToUserId: manager.data ? null : actorUserId,
       scopeIds,
       includeUnscoped: kind !== "TEST",
       empty: kind === "TEST" && scopeIds.length === 0,
-    };
-    accessFactCache.set(factKey, { at: Date.now(), ...facts });
-    return {
-      supabase,
-      authenticated,
-      ...facts,
     };
   },
 );

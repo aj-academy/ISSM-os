@@ -1210,6 +1210,22 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const access = await loadServiceLeadReadAccess(input.institutionId, userId);
   if (access.empty) return empty;
   const counsellorScoped = input.counsellorScoped || access.assignedToUserId !== null;
+  const queueCacheKey =
+    input.leadIds !== null && input.leadIds.length > 0
+      ? null
+      : [
+          input.institutionId,
+          userId,
+          profile,
+          access.assignedToUserId ?? "",
+          input.counsellorScoped ? "c1" : "c0",
+          access.includeUnscoped ? "1" : "0",
+          [...access.scopeIds].sort().join(","),
+        ].join("|");
+  if (queueCacheKey) {
+    const cached = readQueueCountCache(queueCacheKey);
+    if (cached) return cached;
+  }
 
   const canViewUnassigned = Boolean(input.ctx.canViewUnassignedLeads);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
@@ -1308,7 +1324,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
     results.map((result) => result.count ?? 0);
 
-  return {
+  const counts = {
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
@@ -1318,6 +1334,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     QUALIFIED: qualified,
     CONVERTED: converted,
   };
+  return queueCacheKey ? writeQueueCountCache(queueCacheKey, counts) : counts;
 }
 
 export type CountLeadQueuesOptions = {
@@ -1412,13 +1429,6 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
-  const queueCacheKey = hasDrillDown
-    ? null
-    : `${institutionId}|${ctx.session.user.id}|${profile}|${counsellorScoped ? "1" : "0"}`;
-  if (queueCacheKey) {
-    const cached = readQueueCountCache(queueCacheKey);
-    if (cached) return cached;
-  }
 
   // Service-role indexed heads beat the SECURITY INVOKER queue RPC under load
   // (RPC re-evaluates RLS per row and has hit 57014 on busy QA desks).
@@ -1432,7 +1442,7 @@ export async function countLeadQueues(
       leadIds: drillDownLeadIds,
       profile,
     });
-    return queueCacheKey ? writeQueueCountCache(queueCacheKey, counts) : counts;
+    return counts;
   }
 
   const supabase = await createAuthenticatedServerClient();
@@ -1490,7 +1500,7 @@ export async function countLeadQueues(
         QUALIFIED: Number(counts.QUALIFIED ?? 0),
         CONVERTED: Number(counts.CONVERTED ?? 0),
       };
-      return queueCacheKey ? writeQueueCountCache(queueCacheKey, fromRpc) : fromRpc;
+      return fromRpc;
     }
   }
 
@@ -1574,7 +1584,7 @@ export async function countLeadQueues(
     QUALIFIED: qualified,
     CONVERTED: converted,
   };
-  return queueCacheKey ? writeQueueCountCache(queueCacheKey, fromHeads) : fromHeads;
+  return fromHeads;
 }
 
 export async function getLead(leadId: string) {

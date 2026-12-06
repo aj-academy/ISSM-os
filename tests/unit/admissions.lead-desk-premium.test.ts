@@ -96,7 +96,7 @@ describe("admissions premium Lead Desk", () => {
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     const deskConfig = read("src/lib/admissions/lead-desk-table.ts");
     expect(deskConfig).toContain("LEAD_DESK_DEFAULT_PAGE_SIZE");
-    expect(deskConfig).toContain("= 100");
+    expect(deskConfig).toContain("= 50");
     expect(deskConfig).toContain("[10, 20, 50, 100, 200]");
     expect(workspace).toContain("fetchLeadDeskPageClient");
     expect(workspace).toContain("AbortController");
@@ -174,15 +174,15 @@ describe("admissions premium Lead Desk", () => {
     expect(listPage).toContain("skipCount: true");
     expect(listPage).toContain("bootstrapClient");
     expect(listPage).not.toContain("query.page + 1");
-    expect(listPage).toContain("prefetchDeskPage");
+    expect(workspace).toContain("prefetchDeskPage");
     expect(listPage).toContain("desk-bootstrap");
-    expect(listPage).toContain("AdmissionsLoadingState");
+    expect(listPage).toContain("AdmissionsRoutePending");
     expect(listPage).not.toContain("LeadsWorkspaceSkeleton");
     expect(listPage).not.toContain("animate-pulse");
     expect(workspace).toContain("AdmissionsLoadingState");
     expect(workspace).toContain("Loading leads…");
     expect(read("src/app/(protected)/admissions/leads/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/leads/loading.tsx")).not.toContain(
       "AdmissionsPageSkeleton",
