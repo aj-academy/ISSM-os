@@ -147,8 +147,9 @@ beforeEach(() => {
 
 describe("Production lead read authorization", () => {
   it.each([
-    ["REAL", ["legacy", "real-member", "other-owner"]],
-    ["UNKNOWN", ["legacy", "real-member", "real-nonmember", "other-owner"]],
+    // Managers are portfolio-scoped: assigned-to-self only (no other-owner browse).
+    ["REAL", ["legacy", "real-member"]],
+    ["UNKNOWN", ["legacy", "real-member", "real-nonmember"]],
     ["TEST", ["test-member"]],
   ] as const)("scopes desk rows, exact totals and queue counts for %s actors", async (kind, ids) => {
     policy.current_app_user_data_class = kind;
