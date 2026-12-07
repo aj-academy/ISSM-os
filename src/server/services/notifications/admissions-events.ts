@@ -208,14 +208,8 @@ async function resolveApplicationPortfolioRecipients(
       : Promise.resolve(null),
   ]);
 
-  // Also include GSA / Admissions MODULE_ADMIN for ownership alerts.
-  const platformAdmins = await resolveAdmissionsUsersByRoles(service, institutionId, [], true);
   const recipients = [
-    ...new Set([
-      ...adminIds,
-      ...platformAdmins,
-      ...(eligibleOwnerId ? [eligibleOwnerId] : []),
-    ]),
+    ...new Set([...adminIds, ...(eligibleOwnerId ? [eligibleOwnerId] : [])]),
   ];
 
   return {

@@ -10,6 +10,11 @@ import {
   mustHideUnassignedApplications,
   resolveApplicationListOwnerFilter,
 } from "@/server/services/admissions/application-access";
+import {
+  canAccessAssignedLead,
+  isCounsellorLeadScoped,
+  resolveCounsellorListOwnerFilter,
+} from "@/server/services/admissions/lead-access";
 
 const COUNSELLOR_A = "aaaaaaaa-4444-4000-8000-000000000001";
 const COUNSELLOR_B = "aaaaaaaa-4444-4000-8000-000000000002";
@@ -18,74 +23,54 @@ const INST = "aaaaaaaa-0000-4000-8000-000000000001";
 function ctxFor(
   userId: string,
   options: {
-    canManageLeadOps?: boolean;
     canViewUnassignedLeads?: boolean;
     admissionsRole?: string;
   } = {},
 ) {
-  const canManageLeadOps = options.canManageLeadOps ?? false;
   const canViewUnassignedLeads = options.canViewUnassignedLeads ?? false;
   const admissionsRole =
     options.admissionsRole ??
-    (canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR");
+    (canViewUnassignedLeads ? "ADMISSIONS_ADMIN" : "COUNSELLOR");
   return {
     session: {
       user: { id: userId, institution_id: INST },
-      roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"],
+      roles: [canViewUnassignedLeads ? "MODULE_ADMIN" : "COUNSELLOR"],
     },
-    canManageLeadOps,
+    canManageLeadOps: canViewUnassignedLeads || admissionsRole === "ADMISSIONS_MANAGER",
     canViewUnassignedLeads,
     admissionsRole,
-  } as Parameters<typeof canAccessAssignedApplication>[0];
+  } as Parameters<typeof canAccessAssignedApplication>[0] & {
+    canManageLeadOps: boolean;
+  };
 }
 
-describe("application-access ownership isolation", () => {
-  it("hides unassigned applications from non-admin viewers", () => {
-    expect(canAccessAssignedApplication(ctxFor(COUNSELLOR_A), null)).toBe(false);
-    expect(
-      canAccessAssignedApplication(
-        ctxFor(COUNSELLOR_A, { canManageLeadOps: true, admissionsRole: "ADMISSIONS_MANAGER" }),
-        null,
-      ),
-    ).toBe(false);
-    expect(
-      canAccessAssignedApplication(
-        ctxFor(COUNSELLOR_A, {
-          canManageLeadOps: true,
-          canViewUnassignedLeads: true,
-          admissionsRole: "ADMISSIONS_ADMIN",
-        }),
-        null,
-      ),
-    ).toBe(true);
-  });
-
-  it("limits counsellors to their own assigned portfolio", () => {
+describe("strict portfolio ownership isolation", () => {
+  it("limits unassigned and foreign assigned apps to admin viewers only", () => {
     const counsellor = ctxFor(COUNSELLOR_A);
+    const manager = ctxFor(COUNSELLOR_A, {
+      admissionsRole: "ADMISSIONS_MANAGER",
+      canViewUnassignedLeads: false,
+    });
+    const reviewer = ctxFor(COUNSELLOR_A, {
+      admissionsRole: "APPLICATION_REVIEWER",
+      canViewUnassignedLeads: false,
+    });
+    const admin = ctxFor(COUNSELLOR_A, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_ADMIN",
+    });
+
+    expect(canAccessAssignedApplication(counsellor, null)).toBe(false);
+    expect(canAccessAssignedApplication(manager, null)).toBe(false);
+    expect(canAccessAssignedApplication(reviewer, COUNSELLOR_B)).toBe(false);
     expect(canAccessAssignedApplication(counsellor, COUNSELLOR_A)).toBe(true);
     expect(canAccessAssignedApplication(counsellor, COUNSELLOR_B)).toBe(false);
+    expect(canAccessAssignedApplication(admin, null)).toBe(true);
+    expect(canAccessAssignedApplication(admin, COUNSELLOR_B)).toBe(true);
     expect(() => assertCanAccessAssignedApplication(counsellor, COUNSELLOR_B)).toThrow(AppError);
   });
 
-  it("allows lead-ops managers and workflow readers to see assigned applications", () => {
-    expect(
-      canAccessAssignedApplication(
-        ctxFor(COUNSELLOR_A, { canManageLeadOps: true, admissionsRole: "ADMISSIONS_MANAGER" }),
-        COUNSELLOR_B,
-      ),
-    ).toBe(true);
-    expect(
-      canAccessAssignedApplication(
-        ctxFor(COUNSELLOR_A, {
-          canManageLeadOps: false,
-          admissionsRole: "APPLICATION_REVIEWER",
-        }),
-        COUNSELLOR_B,
-      ),
-    ).toBe(true);
-  });
-
-  it("forces counsellor list scope and hides unassigned for managers without admin grant", () => {
+  it("forces non-admin list scope for applications and leads", () => {
     const counsellorScope = resolveApplicationListOwnerFilter(ctxFor(COUNSELLOR_A));
     expect(counsellorScope).toEqual({
       forcedOwnerId: COUNSELLOR_A,
@@ -93,14 +78,22 @@ describe("application-access ownership isolation", () => {
     });
     expect(isCounsellorApplicationScoped(ctxFor(COUNSELLOR_A))).toBe(true);
 
-    const managerScope = resolveApplicationListOwnerFilter(
-      ctxFor(COUNSELLOR_A, { canManageLeadOps: true, admissionsRole: "ADMISSIONS_MANAGER" }),
-    );
-    expect(managerScope).toEqual({ forcedOwnerId: null, hideUnassigned: true });
-    expect(
-      mustHideUnassignedApplications(
-        ctxFor(COUNSELLOR_A, { canManageLeadOps: true, admissionsRole: "ADMISSIONS_MANAGER" }),
-      ),
-    ).toBe(true);
+    const manager = ctxFor(COUNSELLOR_A, {
+      admissionsRole: "ADMISSIONS_MANAGER",
+      canViewUnassignedLeads: false,
+    });
+    expect(resolveApplicationListOwnerFilter(manager)).toEqual({
+      forcedOwnerId: COUNSELLOR_A,
+      hideUnassigned: true,
+    });
+    expect(mustHideUnassignedApplications(manager)).toBe(true);
+
+    expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(false);
+    expect(canAccessAssignedLead(manager, COUNSELLOR_A)).toBe(true);
+    expect(resolveCounsellorListOwnerFilter(manager)).toEqual({
+      forcedOwnerId: COUNSELLOR_A,
+      rejectUnassignedQueue: true,
+    });
+    expect(isCounsellorLeadScoped(manager)).toBe(true);
   });
 });

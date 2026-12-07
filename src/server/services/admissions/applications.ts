@@ -1262,9 +1262,17 @@ export async function getApplicationStatusCounts() {
  */
 export async function assignApplicationOwner(input: unknown): Promise<AdmissionApplication> {
   requireConfigured();
-  await requireAdmissionsAssignLeads();
+  const ctx = await requireAdmissionsAssignLeads();
   const data = parseOrThrow(admissionApplicationOwnerAssignSchema, input);
   const supabase = await createAuthenticatedServerClient();
+
+  const { data: before } = await supabase
+    .from("admission_applications")
+    .select("id, assigned_to_user_id, application_number, scope_id")
+    .eq("id", data.applicationId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+
   const { data: row, error } = await supabase.rpc("admissions_assign_application_owner", {
     p_application_id: data.applicationId,
     p_assignee_user_id: data.assigneeUserId,
@@ -1272,6 +1280,59 @@ export async function assignApplicationOwner(input: unknown): Promise<AdmissionA
   });
   if (error) mapRpcError(error);
   if (!row?.id) throw new AppError("INTERNAL_ERROR");
+
+  const previousOwner =
+    before && typeof before.assigned_to_user_id === "string" ? before.assigned_to_user_id : null;
+  if (previousOwner !== data.assigneeUserId) {
+    try {
+      const {
+        resolveAdmissionsAdminRecipientIds,
+        resolveEligibleLeadOwnerRecipientId,
+      } = await import("@/server/services/notifications/lead-operational-notifications");
+      const { dispatchNotificationEvent } = await import(
+        "@/server/services/notifications/service"
+      );
+      const { createServiceRoleClient } = await import("@/server/db/service-role-client");
+      const service = createServiceRoleClient();
+      const institutionId = ctx.session.user.institution_id;
+      const [adminIds, ownerId] = await Promise.all([
+        resolveAdmissionsAdminRecipientIds(institutionId, { service }),
+        resolveEligibleLeadOwnerRecipientId(institutionId, data.assigneeUserId, { service }),
+      ]);
+      const recipients = [...new Set([...adminIds, ...(ownerId ? [ownerId] : [])])].filter(
+        (id) => id !== ctx.session.user.id,
+      );
+      if (recipients.length > 0) {
+        const applicationNumber =
+          (row as AdmissionApplication).application_number ||
+          (before?.application_number ? String(before.application_number) : null);
+        await dispatchNotificationEvent(
+          {
+            institutionId,
+            scopeId: before?.scope_id ? String(before.scope_id) : null,
+            eventType: "LEAD_ASSIGNED",
+            sourceEntityType: "ADMISSION_APPLICATION",
+            sourceEntityId: data.applicationId,
+            recipientUserIds: recipients,
+            title: previousOwner ? "Application reassigned" : "Application assigned",
+            bodyText: applicationNumber
+              ? `Application ${applicationNumber} was ${previousOwner ? "reassigned" : "assigned"} to you.`
+              : `An application was ${previousOwner ? "reassigned" : "assigned"} to you.`,
+            ctaPath: `/admissions/applications/${data.applicationId}`,
+            targetType: "ADMISSION_APPLICATION",
+            targetId: data.applicationId,
+            actorUserId: ctx.session.user.id,
+            dedupeKey: `app-owner:${data.applicationId}:${data.assigneeUserId}:${Date.now()}`,
+            priority: "HIGH",
+          },
+          { service },
+        );
+      }
+    } catch {
+      // Assignment must succeed even if notification dispatch fails.
+    }
+  }
+
   return row as AdmissionApplication;
 }
 

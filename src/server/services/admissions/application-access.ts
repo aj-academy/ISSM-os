@@ -5,38 +5,25 @@ import type { AdmissionsAccessContext } from "@/server/authz/admissions";
 
 type ApplicationVisibilityCtx = Pick<
   AdmissionsAccessContext,
-  "canManageLeadOps" | "canViewUnassignedLeads" | "session" | "admissionsRole"
+  "canViewUnassignedLeads" | "session" | "admissionsRole"
 >;
 
-const WORKFLOW_PORTFOLIO_ROLES = new Set([
-  "APPLICATION_REVIEWER",
-  "SELECTION_COORDINATOR",
-  "ADMISSIONS_AUDITOR",
-]);
-
 /**
- * Canonical application portfolio isolation (mirrors lead-access).
+ * Canonical application portfolio isolation.
  *
- * - Unassigned applications: Super Admin / Admissions Admin only (`canViewUnassignedLeads`).
- * - Assigned applications: lead-ops managers and workflow readers (reviewer / coordinator /
- *   auditor) may access institution-wide; counsellors and other non–lead-ops readers only when
- *   assigned_to_user_id matches.
+ * - Unassigned: Global Super Admin / Admissions Admin only (`canViewUnassignedLeads`).
+ * - Assigned: those admins institution-wide, otherwise only the current assignee.
+ * - Managers, reviewers, coordinators, auditors do NOT receive institution-wide portfolio browse.
  * - Created-by never grants visibility.
- * Fail closed: missing/unknown assignment never grants access for non-admins.
+ * Fail closed when ownership is missing/unknown for non-admins.
  */
 export function canAccessAssignedApplication(
   ctx: ApplicationVisibilityCtx,
   assignedToUserId: string | null | undefined,
 ): boolean {
+  if (ctx.canViewUnassignedLeads) return true;
   const assigned = assignedToUserId ?? null;
-  if (assigned == null) {
-    return Boolean(ctx.canViewUnassignedLeads);
-  }
-  if (ctx.admissionsRole === "COUNSELLOR") {
-    return assigned === ctx.session.user.id;
-  }
-  if (ctx.canManageLeadOps) return true;
-  if (WORKFLOW_PORTFOLIO_ROLES.has(String(ctx.admissionsRole))) return true;
+  if (assigned == null) return false;
   return assigned === ctx.session.user.id;
 }
 
@@ -50,13 +37,10 @@ export function assertCanAccessAssignedApplication(
 }
 
 function mustForceApplicationPortfolioScope(ctx: ApplicationVisibilityCtx): boolean {
-  if (ctx.admissionsRole === "COUNSELLOR") return true;
-  if (ctx.canManageLeadOps) return false;
-  if (WORKFLOW_PORTFOLIO_ROLES.has(String(ctx.admissionsRole))) return false;
-  return true;
+  return !ctx.canViewUnassignedLeads;
 }
 
-/** Force counsellor/portfolio list scope onto the current assignee. */
+/** Force non-admin list scope onto the current assignee. */
 export function resolveApplicationListOwnerFilter(
   ctx: ApplicationVisibilityCtx,
   requestedAssignedToUserId?: string | null,
@@ -69,14 +53,14 @@ export function resolveApplicationListOwnerFilter(
   }
   return {
     forcedOwnerId: requestedAssignedToUserId ?? null,
-    hideUnassigned: !ctx.canViewUnassignedLeads,
+    hideUnassigned: false,
   };
 }
 
 export function isCounsellorApplicationScoped(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "admissionsRole">,
+  ctx: Pick<AdmissionsAccessContext, "canViewUnassignedLeads" | "admissionsRole">,
 ): boolean {
-  return mustForceApplicationPortfolioScope(ctx as ApplicationVisibilityCtx);
+  return !ctx.canViewUnassignedLeads;
 }
 
 /** True when the caller must not see or count unassigned applications. */
