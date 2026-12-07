@@ -559,6 +559,14 @@ export const admissionApplicationIdSchema = z
   })
   .strict();
 
+export const admissionApplicationOwnerAssignSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    assigneeUserId: z.string().uuid("Select a valid assignee."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
 const BUSINESS_ROUND_QUERY_VALUES = [
   "APPLICATION",
   "PRE_SCREENING",

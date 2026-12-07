@@ -187,6 +187,17 @@ async function linkLeadToSelfApplyApplication(input: {
   const service = createServiceRoleClient();
   // Preserve acquisition source/owner/status. Link IDs only when still unlinked.
   // Do not force CONVERTED — staff conversion remains authoritative for status.
+  const { data: lead, error: leadReadError } = await service
+    .from("admission_leads")
+    .select("id, assigned_to_user_id")
+    .eq("id", input.invitation.leadId)
+    .eq("institution_id", input.invitation.institutionId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (leadReadError) {
+    throw new AppError("INTERNAL_ERROR", "Unable to link lead to application.");
+  }
+
   const { error } = await service
     .from("admission_leads")
     .update({
@@ -199,6 +210,17 @@ async function linkLeadToSelfApplyApplication(input: {
     .neq("status", "CONVERTED");
   if (error) {
     throw new AppError("INTERNAL_ERROR", "Unable to link lead to application.");
+  }
+
+  // Ownership follows the current lead assignee (trigger also covers converted linkage).
+  const ownerId = lead?.assigned_to_user_id ? String(lead.assigned_to_user_id) : null;
+  if (ownerId) {
+    await service
+      .from("admission_applications")
+      .update({ assigned_to_user_id: ownerId })
+      .eq("id", input.applicationId)
+      .eq("institution_id", input.invitation.institutionId)
+      .is("assigned_to_user_id", null);
   }
 }
 
