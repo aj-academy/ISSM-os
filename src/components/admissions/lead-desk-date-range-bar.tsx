@@ -108,6 +108,8 @@ export function LeadDeskDateRangeBar({
   onGo,
   filtersSlot = null,
   className,
+  showQueue = true,
+  testId = "lead-desk-date-range",
 }: {
   value: LeadDeskDateRangeValue;
   queueOptions: LeadDeskQueueOption[];
@@ -117,6 +119,9 @@ export function LeadDeskDateRangeBar({
   /** Optional Filters trigger — full-width under fields on mobile, inline on desktop. */
   filtersSlot?: ReactNode;
   className?: string;
+  /** When false, hide the Queue field (Applications desk date-only control). */
+  showQueue?: boolean;
+  testId?: string;
 }) {
   const initialBounds = useMemo(
     () => civilBoundsForPreset(value.preset, value.from, value.to, timeZone),
@@ -141,16 +146,23 @@ export function LeadDeskDateRangeBar({
     from && to && from > to ? "End date must be on or after the start date." : null;
 
   const quickOptions = useMemo(() => {
-    const keys: AdmissionDateRangePreset[] = [...LEAD_DESK_QUICK_DATE_PRESETS];
+    const keys: AdmissionDateRangePreset[] = showQueue
+      ? [...LEAD_DESK_QUICK_DATE_PRESETS]
+      : ["LAST_30_DAYS", "LAST_7_DAYS", ...LEAD_DESK_QUICK_DATE_PRESETS, "ALL"];
     if (!keys.includes(preset)) {
-      keys.push(preset === "ALL" ? "CUSTOM" : preset);
+      keys.push(preset === "ALL" && showQueue ? "CUSTOM" : preset);
     }
     return Array.from(new Set(keys));
-  }, [preset]);
+  }, [preset, showQueue]);
 
   function onQuickChange(nextPreset: AdmissionDateRangePreset) {
     setPreset(nextPreset);
     if (nextPreset === "CUSTOM") return;
+    if (nextPreset === "ALL") {
+      setFrom("");
+      setTo("");
+      return;
+    }
     const bounds = civilBoundsForPreset(nextPreset, "", "", timeZone);
     setFrom(bounds.from);
     setTo(bounds.to);
@@ -167,7 +179,8 @@ export function LeadDeskDateRangeBar({
   }
 
   function submit() {
-    if (rangeError || !from || !to) return;
+    if (rangeError) return;
+    if (preset !== "ALL" && (!from || !to)) return;
     onGo({
       preset,
       from: preset === "CUSTOM" ? from : "",
@@ -182,29 +195,31 @@ export function LeadDeskDateRangeBar({
         "lead-desk-date-range flex flex-col gap-2 rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center",
         className,
       )}
-      data-testid="lead-desk-date-range"
+      data-testid={testId}
     >
       <div className="grid w-full grid-cols-1 gap-2 min-[480px]:grid-cols-2 sm:contents">
-        <InlineField label="Queue" className="sm:min-w-[11rem] sm:flex-[1.15]">
-          <select
-            value={queue}
-            onChange={(event) => setQueue(event.target.value)}
-            className={selectClass}
-            aria-label="Queue"
-          >
-            {queueOptions.map((option) => (
-              <option key={option.key} value={option.key}>
-                {typeof option.count === "number"
-                  ? `${option.label} · ${option.count}`
-                  : option.label}
-              </option>
-            ))}
-          </select>
-        </InlineField>
+        {showQueue ? (
+          <InlineField label="Queue" className="sm:min-w-[11rem] sm:flex-[1.15]">
+            <select
+              value={queue}
+              onChange={(event) => setQueue(event.target.value)}
+              className={selectClass}
+              aria-label="Queue"
+            >
+              {queueOptions.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {typeof option.count === "number"
+                    ? `${option.label} · ${option.count}`
+                    : option.label}
+                </option>
+              ))}
+            </select>
+          </InlineField>
+        ) : null}
 
         <InlineField label="Quick" className="sm:min-w-[10rem] sm:flex-[1.1]">
           <select
-            value={preset === "ALL" ? "CUSTOM" : preset}
+            value={showQueue && preset === "ALL" ? "CUSTOM" : preset}
             onChange={(event) => onQuickChange(event.target.value as AdmissionDateRangePreset)}
             className={selectClass}
             aria-label="Quick"
@@ -241,7 +256,9 @@ export function LeadDeskDateRangeBar({
           type="button"
           size="sm"
           className="h-10 min-w-[4.5rem] flex-1 rounded-[2px] px-4 sm:flex-none"
-          disabled={busy || Boolean(rangeError) || !from || !to}
+          disabled={
+            busy || Boolean(rangeError) || (preset !== "ALL" && (!from || !to))
+          }
           onClick={submit}
         >
           Go
