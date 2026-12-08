@@ -9,6 +9,7 @@ import {
   Laptop,
   Smartphone,
   Trash2,
+  Volume2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +17,7 @@ import {
   getOrCreateNotificationDeviceId,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/client-device";
+import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationPreferenceRow, PushDeviceItem } from "@/types/notifications";
 import { cn } from "@/lib/utils";
@@ -41,6 +43,14 @@ export function AdmissionsNotificationSettings({
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [soundDemoPlayed, setSoundDemoPlayed] = useState(false);
+
+  function onPlayNotificationSound() {
+    playNotificationArrivalBeeps();
+    setSoundDemoPlayed(true);
+    setStatusMessage("Notification sound played (two beeps).");
+    setErrorMessage(null);
+  }
 
   const loadSettings = useCallback(async () => {
     if (!enabled) return;
@@ -296,6 +306,29 @@ export function AdmissionsNotificationSettings({
           {errorMessage}
         </div>
       ) : null}
+
+      <section className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="m-0 text-sm font-bold text-[var(--issm-navy)]">Notification sound</h2>
+            <p className="mt-1 text-xs text-[var(--issm-muted)]">
+              New in-app notifications play two short beeps. Click below to hear the same sound.
+              Browsers may stay silent until you click once on the page.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={onPlayNotificationSound}
+            data-testid="notification-sound-demo"
+          >
+            <Volume2 className="h-4 w-4" aria-hidden />
+            {soundDemoPlayed ? "Play again" : "Play notification sound"}
+          </Button>
+        </div>
+      </section>
 
       {/* Browser Push & Current Device */}
       <section className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">

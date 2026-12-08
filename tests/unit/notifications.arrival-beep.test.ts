@@ -23,4 +23,20 @@ describe("notification arrival", () => {
     );
     expect(layout).toContain("AdmissionsNotificationProvider");
   });
+
+  it("offers a click demo for the notification sound", () => {
+    const settings = readFileSync(
+      path.resolve(process.cwd(), "src/components/notifications/admissions-notification-settings.tsx"),
+      "utf8",
+    );
+    expect(settings).toContain("playNotificationArrivalBeeps");
+    expect(settings).toContain("notification-sound-demo");
+    expect(settings).toContain("Play notification sound");
+    const bell = readFileSync(
+      path.resolve(process.cwd(), "src/components/notifications/admissions-notification-bell.tsx"),
+      "utf8",
+    );
+    expect(bell).toContain("playNotificationArrivalBeeps");
+    expect(bell).toContain("notification-sound-demo-bell");
+  });
 });

@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, RefreshCw, Settings } from "lucide-react";
+import { Bell, CheckCheck, RefreshCw, Settings, Volume2 } from "lucide-react";
 import { useAdmissionsNotifications } from "@/components/notifications/admissions-notification-provider";
+import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationPriorityV1 } from "@/types/notifications";
 import { IssmLoader } from "@/components/ux/issm-loader";
@@ -104,6 +105,16 @@ export function AdmissionsNotificationBell() {
                   Mark all
                 </button>
               ) : null}
+              <button
+                type="button"
+                onClick={() => playNotificationArrivalBeeps()}
+                className="issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-navy)]"
+                aria-label="Play notification sound"
+                title="Play notification sound"
+                data-testid="notification-sound-demo-bell"
+              >
+                <Volume2 className="h-3.5 w-3.5" aria-hidden />
+              </button>
               <Link
                 href="/admissions/settings/notifications"
                 onClick={() => setOpen(false)}
