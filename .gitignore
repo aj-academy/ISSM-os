@@ -79,3 +79,5 @@ data/local-demo/
 
 # QA logical snapshots (never commit)
 .qa-snapshots/
+
+scripts/qa/.collegedunia-retry-evidence.json
