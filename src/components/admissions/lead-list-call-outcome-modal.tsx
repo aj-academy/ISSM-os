@@ -304,9 +304,7 @@ function LeadListCallOutcomeModalForm({
             <option value="">Select outcome…</option>
             {LEAD_LIST_CALL_OUTCOME_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.description
-                  ? `${option.label} – ${option.description}`
-                  : option.label}
+                {option.label}
               </option>
             ))}
           </select>
