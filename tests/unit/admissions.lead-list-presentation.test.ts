@@ -9,6 +9,7 @@ describe("lead list presentation helpers", () => {
     expect(leadListJourney({ converted_application_id: null, status: "NEW" })).toEqual({
       label: "Not Applied",
       href: null,
+      tone: "neutral",
     });
     expect(
       leadListJourney({
@@ -18,6 +19,7 @@ describe("lead list presentation helpers", () => {
     ).toEqual({
       label: "Application",
       href: "/admissions/applications/app-1",
+      tone: "success",
     });
     expect(
       leadListJourney({
@@ -27,6 +29,7 @@ describe("lead list presentation helpers", () => {
     ).toEqual({
       label: "Started",
       href: "/admissions/applications/app-2",
+      tone: "success",
     });
   });
 

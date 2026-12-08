@@ -156,19 +156,19 @@ export function IntegrationProviderGuide({
     return (
       <AdmissionsSectionCard
         title="Collegedunia partner API"
-        description="Proposed contract — configure in QA, keep disabled until partner confirmation."
+        description="Collegedunia sends MBA enquiries to ISSM using a dedicated authenticated API endpoint."
       >
         <StepList
           steps={[
-            "Create a Collegedunia connection record (stays disabled by default).",
-            "Generate an API key and copy it once. ISSM stores it encrypted and does not show it again.",
-            "Map partner course values to ISSM programmes. Unknown courses become programme-neutral leads.",
-            "Share the proposed endpoint and sample payload only after QA proof. Do not enable in Production without approval.",
+            "Review the Collegedunia connection record in ISSM Admissions Integrations.",
+            "Generate a dedicated API key if needed and share it securely. ISSM does not redisplay saved keys.",
+            "Map the partner MBA course value to the ISSM MBA programme. Unknown courses remain programme-neutral.",
+            "Use Activate to control live intake. Check Health and History for receipts; zero leads today does not mean disconnected.",
           ]}
         />
         <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
-          See <code className="text-xs">docs/admissions-collegedunia-lead-api.md</code>. Partner
-          field names may change until Collegedunia confirms the contract.
+          See <code className="text-xs">docs/admissions-collegedunia-lead-api.md</code> for the
+          documented endpoint, authentication header, payload and response contract.
         </p>
       </AdmissionsSectionCard>
     );

@@ -823,8 +823,8 @@ export function AdmissionsIntegrationDetailWorkspace({
       ) : null}
       {isCollegedunia ? (
         <AdmissionsSectionCard
-          title="Partner endpoint (proposed)"
-          description="Contract is PROPOSED until Collegedunia confirms. Keep disabled in Production."
+          title="Partner endpoint"
+          description="Live Collegedunia MBA lead intake. Requires the dedicated ISSM API key and an enabled connection."
         >
           <p className="m-0 font-mono text-xs text-[var(--issm-ink)]">
             POST /api/public/admissions/partners/collegedunia/{institutionId}
@@ -920,11 +920,11 @@ export function AdmissionsIntegrationDetailWorkspace({
       {isCollegedunia ? (
         <AdmissionsSectionCard
           title="Connection test"
-          description="Confirms the API key is saved. Does not call Collegedunia and does not create a lead."
+          description="Checks locally saved credentials only. Does not call Collegedunia or create a lead."
         >
           <p className="m-0 text-sm text-[var(--issm-muted)]">
-            Partner contract remains PROPOSED. Use offline unit tests and QA synthetic posts after
-            the connection is enabled in QA only.
+            Verify partner-submitted live enquiries in Health and History. An idle day with zero
+            receipts does not mean the connection is disconnected.
           </p>
         </AdmissionsSectionCard>
       ) : null}
