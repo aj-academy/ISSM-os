@@ -18,23 +18,23 @@ describe("leadListJourney call outcomes", () => {
     ]);
   });
 
-  it("shows last call outcome in Journey when lead is not converted", () => {
+  it("shows last call outcome as a Journey badge when lead is not converted", () => {
     expect(
       leadListJourney({
         converted_application_id: null,
         status: "CONTACTED",
         last_call_outcome: "VOICEMAIL",
-      }).label,
-    ).toBe("Voicemail");
+      }),
+    ).toMatchObject({ label: "Voicemail", tone: "warning", href: null });
   });
 
-  it("keeps Application label when converted even if a call outcome exists", () => {
+  it("keeps Application badge when converted even if a call outcome exists", () => {
     expect(
       leadListJourney({
         converted_application_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         status: "CONVERTED",
         last_call_outcome: "INTERESTED",
-      }).label,
-    ).toBe("Application");
+      }),
+    ).toMatchObject({ label: "Application", tone: "success" });
   });
 });

@@ -185,50 +185,60 @@ export function LeadListCallOutcomeModal({
       return;
     }
     setError(null);
+
+    const remarkParts: string[] = [];
+    if (priority) remarkParts.push(`Priority: ${LEAD_CALL_PRIORITY_LABELS[priority]}.`);
+    if (notes.trim()) remarkParts.push(notes.trim());
+
+    const form = new FormData();
+    form.set("institutionId", pending.institutionId);
+    form.set("leadId", pending.leadId);
+    form.set("outcome", outcome);
+    form.set("clientManaged", "true");
+    form.set("clientRequestId", createClientRequestId());
+    form.set("currentStatus", pending.leadStatus);
+    form.set("leadStatus", leadStatus);
+    if (remarkParts.length > 0) form.set("remarks", remarkParts.join(" "));
+
+    // List modal has no due-date field — schedule +1 day when outcome needs a follow-up.
+    if (outcome === "CALLBACK_REQUESTED" || outcome === "FOLLOW_UP_REQUIRED") {
+      form.set("followupDueAt", defaultFollowupDueAtIso());
+      form.set("createFollowupAfterCall", "true");
+      form.set(
+        "followupSummary",
+        outcome === "CALLBACK_REQUESTED"
+          ? "Call back requested after phone call."
+          : "Follow-up required after phone call.",
+      );
+    }
+
+    const optimisticLeadId = pending.leadId;
+    const optimisticStatus = leadStatus;
+    const optimisticOutcome = outcome;
+
+    // Hide modal + paint Journey badge immediately; persist in the background.
+    clearLeadPostCallPending();
+    onClose();
+    onSaved?.({
+      leadId: optimisticLeadId,
+      leadStatus: optimisticStatus,
+      callOutcome: optimisticOutcome,
+    });
+
     startSave(async () => {
-      const remarkParts: string[] = [];
-      if (priority) remarkParts.push(`Priority: ${LEAD_CALL_PRIORITY_LABELS[priority]}.`);
-      if (notes.trim()) remarkParts.push(notes.trim());
-
-      const form = new FormData();
-      form.set("institutionId", pending.institutionId);
-      form.set("leadId", pending.leadId);
-      form.set("outcome", outcome);
-      form.set("clientManaged", "true");
-      form.set("clientRequestId", createClientRequestId());
-      form.set("currentStatus", pending.leadStatus);
-      form.set("leadStatus", leadStatus);
-      if (remarkParts.length > 0) form.set("remarks", remarkParts.join(" "));
-
-      // List modal has no due-date field — schedule +1 day when outcome needs a follow-up.
-      if (outcome === "CALLBACK_REQUESTED" || outcome === "FOLLOW_UP_REQUIRED") {
-        form.set("followupDueAt", defaultFollowupDueAtIso());
-        form.set("createFollowupAfterCall", "true");
-        form.set(
-          "followupSummary",
-          outcome === "CALLBACK_REQUESTED"
-            ? "Call back requested after phone call."
-            : "Follow-up required after phone call.",
-        );
-      }
-
-      // One server round-trip (call + optional status). No Next revalidation when clientManaged.
       const result = await logLeadListCallOutcomeAction(form);
       if (!result.ok) {
-        setError(result.message || "Could not save call outcome.");
         report({ ok: false, message: result.message || "Could not save call outcome." });
         return;
       }
-
       report({ ok: true, message: result.message || "Call logged." });
-      clearLeadPostCallPending();
-      // Close first so save feels instant; list refresh runs in the background.
-      onClose();
-      onSaved?.({
-        leadId: result.leadId || pending.leadId,
-        leadStatus: result.leadStatus ?? leadStatus,
-        callOutcome: result.callOutcome ?? outcome,
-      });
+      if (result.leadStatus && result.leadStatus !== optimisticStatus) {
+        onSaved?.({
+          leadId: result.leadId || optimisticLeadId,
+          leadStatus: result.leadStatus,
+          callOutcome: result.callOutcome ?? optimisticOutcome,
+        });
+      }
     });
   }
 

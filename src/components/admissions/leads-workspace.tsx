@@ -129,6 +129,21 @@ export type LeadQueueCounts = {
 /** Last badge totals, so a remount does not flash dashes while counts refresh. */
 let rememberedQueueCounts: LeadQueueCounts | null = null;
 
+/** Session-local Journey call outcomes (avoid slow list hydrate; keep badges after refresh). */
+const rememberedCallOutcomes = new Map<
+  string,
+  import("@/types/admissions").AdmissionLeadCallOutcome
+>();
+
+function withRememberedCallOutcomes(rows: AdmissionLeadListItem[]): AdmissionLeadListItem[] {
+  if (rememberedCallOutcomes.size === 0) return rows;
+  return rows.map((row) => {
+    const remembered = rememberedCallOutcomes.get(row.id);
+    if (!remembered || row.last_call_outcome) return row;
+    return { ...row, last_call_outcome: remembered };
+  });
+}
+
 function formatDateTime(value: string | null, timeZone?: string | null) {
   return formatAdmissionDateTime(value, timeZone);
 }
@@ -545,7 +560,7 @@ function AdmissionsLeadsWorkspaceView({
     // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
     // with the provisional empty RSC payload.
     if (leads.length > 0 || !bootstrapClient) {
-      setLiveLeads(leads);
+      setLiveLeads(withRememberedCallOutcomes(leads));
     }
     if (listTotalExactProp) {
       setLiveListTotal(total);
@@ -834,7 +849,7 @@ function AdmissionsLeadsWorkspaceView({
     const key = `${deskFiltersCacheKey(nextFilters)}|${safePage}|${safeSize}`;
     const cached = pageCacheRef.current.get(key);
     if (cached) {
-      setLiveLeads(cached.rows);
+      setLiveLeads(withRememberedCallOutcomes(cached.rows));
       setLiveListTotal(cached.total);
       setLiveListTotalExact(cached.totalExact);
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
@@ -873,7 +888,7 @@ function AdmissionsLeadsWorkspaceView({
         return;
       }
       setClientListError(null);
-      setLiveLeads(result.rows);
+      setLiveLeads(withRememberedCallOutcomes(result.rows));
       if (result.totalExact) {
         setLiveListTotal(result.total);
         setLiveListTotalExact(true);
@@ -1099,7 +1114,7 @@ function AdmissionsLeadsWorkspaceView({
           if (abort.signal.aborted) return;
           if (page1.ok) {
             setClientListError(null);
-            setLiveLeads(page1.rows);
+            setLiveLeads(withRememberedCallOutcomes(page1.rows));
             setLivePage(page1.page);
             setLivePageSize(page1.pageSize);
             setLiveListTotal(page1.total);
@@ -2536,11 +2551,14 @@ function AdmissionsLeadsWorkspaceView({
                       {journey.href ? (
                         <Link
                           href={journey.href}
-                          className="inline-block text-[12px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
+                          className="inline-flex no-underline"
+                          title="Open linked application"
                         >
-                          {journey.label}
+                          <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
                         </Link>
-                      ) : null}
+                      ) : (
+                        <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
+                      )}
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--issm-line)] pt-3">
@@ -2710,7 +2728,10 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
       <LeadListPostCallHost
         onSaved={(result) => {
-          // Optimistic status + Journey paint before the silent refresh finishes.
+          // Instant Journey badge + status — no list reload (keeps Lead Desk snappy).
+          if (result.callOutcome) {
+            rememberedCallOutcomes.set(result.leadId, result.callOutcome);
+          }
           if (result.leadStatus || result.callOutcome) {
             setLiveLeads((rows) =>
               rows.map((row) =>
@@ -2726,10 +2747,6 @@ function AdmissionsLeadsWorkspaceView({
               ),
             );
           }
-          void loadDeskPage(appliedFilters, livePage, livePageSize, {
-            clearCache: true,
-            showPending: false,
-          });
         }}
       />
 
