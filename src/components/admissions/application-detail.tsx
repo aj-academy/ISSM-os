@@ -464,7 +464,9 @@ export function AdmissionsApplicationDetail({
   const [tabLoading, setTabLoading] = useState<ApplicationDetailTabId | null>(null);
   const tabAbortRef = useRef<AbortController | null>(null);
   const loadedTabsRef = useRef(loadedTabs);
-  loadedTabsRef.current = loadedTabs;
+  useEffect(() => {
+    loadedTabsRef.current = loadedTabs;
+  }, [loadedTabs]);
 
   const [documentChecklist, setDocumentChecklist] = useState(documentChecklistProp);
   const [documentCompleteness, setDocumentCompleteness] = useState(documentCompletenessProp);
@@ -670,7 +672,13 @@ export function AdmissionsApplicationDetail({
 
   useEffect(() => {
     if (!deferTabPanels) return;
-    void loadTab(activeTab);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadTab(activeTab);
+    });
+    return () => {
+      active = false;
+    };
   }, [activeTab, deferTabPanels, loadTab]);
 
   const stageEvidence = stageEvidenceFromPanels({
