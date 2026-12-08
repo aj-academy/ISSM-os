@@ -22,6 +22,7 @@ import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   formatLeadListSource,
   leadListJourney,
+  leadListSourceName,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
@@ -39,7 +40,6 @@ import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
   admissionLeadDisplayName,
-  admissionLeadSourceLabel,
   type AdmissionLeadListItem,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
@@ -343,9 +343,8 @@ export function LeadDeskDataTable({
       },
       {
         key: "source",
-        label: "Source / Vendor",
-        getValue: (row) =>
-          row.source_vendor_label ?? admissionLeadSourceLabel(row.source),
+        label: "Source",
+        getValue: (row) => leadListSourceName(row),
         className: "hidden lg:table-cell",
       },
       {
@@ -560,10 +559,8 @@ export function LeadDeskDataTable({
           const fu = followUpLabel(lead.next_follow_up_at, timeZone);
           const name = admissionLeadDisplayName(lead);
           const journey = leadListJourney(lead);
-          const sourceView = formatLeadListSource(
-            lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
-            sourceExtrasByLeadId[lead.id],
-          );
+          const sourceName = leadListSourceName(lead);
+          const sourceView = formatLeadListSource(sourceName, sourceExtrasByLeadId[lead.id]);
           const addedBy = (lead.added_by_label ?? "").trim();
           return (
             <>
@@ -599,13 +596,13 @@ export function LeadDeskDataTable({
                 {lead.programme_code ?? ""}
               </td>
               <td className="hidden max-w-[9rem] text-[11px] lg:table-cell" title={sourceView.title}>
-                <span className="inline-flex max-w-full flex-col gap-0.5">
+                <span className="inline-flex max-w-full items-center gap-1">
                   <span className="truncate rounded bg-[var(--issm-bg)] px-1.5 py-0.5 font-medium text-[var(--issm-ink)]">
                     {sourceView.primary}
                   </span>
-                  {lead.creation_method_label ? (
-                    <span className="truncate text-[10px] text-[var(--issm-muted)]">
-                      {lead.creation_method_label}
+                  {sourceView.badge ? (
+                    <span className="shrink-0 rounded bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--issm-muted)]">
+                      {sourceView.badge}
                     </span>
                   ) : null}
                 </span>

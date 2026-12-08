@@ -433,7 +433,7 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(deskTable).toContain('label: "Assigned"');
     expect(deskTable).toContain('label: "Next Follow-up"');
     expect(deskTable).toContain('label: "Programme"');
-    expect(deskTable).toContain('label: "Source / Vendor"');
+    expect(deskTable).toContain('label: "Source"');
     expect(deskTable).not.toMatch(/\bPriority\b/);
     expect(deskTable).not.toMatch(/Last Contact/);
   });

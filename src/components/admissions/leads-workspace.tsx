@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   useTransition,
+  type ComponentProps,
   type MouseEvent,
 } from "react";
 import Link from "next/link";
@@ -92,6 +93,7 @@ import {
 import {
   formatLeadListSource,
   leadListJourney,
+  leadListSourceName,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
@@ -2396,7 +2398,7 @@ function AdmissionsLeadsWorkspaceView({
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(
-                  lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
+                  leadListSourceName(lead),
                   sourceExtrasByLeadId[lead.id],
                 );
                 return (
@@ -2454,9 +2456,8 @@ function AdmissionsLeadsWorkspaceView({
                         </p>
                       ) : null}
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
-                        Source / Vendor: {sourceView.primary}
+                        Source: {sourceView.primary}
                         {sourceView.badge ? ` ${sourceView.badge}` : ""}
-                        {lead.creation_method_label ? ` · ${lead.creation_method_label}` : ""}
                       </p>
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
                         Added by: {lead.added_by_label ?? ""}
