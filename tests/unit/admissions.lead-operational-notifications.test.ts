@@ -426,9 +426,8 @@ describe("Lead operational notifications (P0 unified)", () => {
       recipientUserIds: [ADMIN_ID],
       dedupeKey: `lead:${LEAD_ID}`,
       title: "New Lead Added",
-      bodyText: expect.stringContaining("Added BY - Admissions Admin"),
+      bodyText: expect.stringMatching(/Added BY - Admissions Admin[\s\S]*Source:/),
     }), expect.anything());
-    expect(String(dispatch.mock.calls[0]?.[0]?.bodyText ?? "")).toContain("Source:");
   });
 
   it("never selects non-existent is_test column on LEAD_CREATED and avoids false scope_id fallback", async () => {
