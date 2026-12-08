@@ -9,6 +9,13 @@ import {
   admissionsTextareaClassName,
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import {
+  initialCallOutcomeLeadStatus,
+  leadCallOutcomeFormKey,
+  LEAD_POST_CALL_STORAGE_KEY,
+  resolveLeadPostCallHostState,
+  type LeadPostCallPending,
+} from "@/lib/admissions/lead-post-call";
 import { logLeadListCallOutcomeAction } from "@/server/actions/admissions-crm";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
@@ -20,12 +27,18 @@ import {
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
 
+export type { LeadPostCallPending } from "@/lib/admissions/lead-post-call";
+export {
+  initialCallOutcomeLeadStatus,
+  leadCallOutcomeFormKey,
+  LEAD_POST_CALL_MIN_AGE_MS,
+  resolveLeadPostCallHostState,
+} from "@/lib/admissions/lead-post-call";
+
 export type LeadPostCallSaved = {
   leadId: string;
   leadStatus?: AdmissionLeadStatus;
 };
-
-const POST_CALL_STORAGE_KEY = "issm.leadPostCall.v1";
 
 export const LEAD_CALL_PRIORITIES = ["HOT", "WARM", "COLD"] as const;
 export type LeadCallPriority = (typeof LEAD_CALL_PRIORITIES)[number];
@@ -34,15 +47,6 @@ export const LEAD_CALL_PRIORITY_LABELS: Record<LeadCallPriority, string> = {
   HOT: "Hot",
   WARM: "Warm",
   COLD: "Cold",
-};
-
-export type LeadPostCallPending = {
-  leadId: string;
-  institutionId: string;
-  leadLabel: string;
-  leadStatus: AdmissionLeadStatus;
-  mobile: string;
-  startedAt: number;
 };
 
 function createClientRequestId() {
@@ -54,7 +58,7 @@ function createClientRequestId() {
 
 export function writeLeadPostCallPending(pending: LeadPostCallPending) {
   try {
-    sessionStorage.setItem(POST_CALL_STORAGE_KEY, JSON.stringify(pending));
+    sessionStorage.setItem(LEAD_POST_CALL_STORAGE_KEY, JSON.stringify(pending));
   } catch {
     // Private mode / quota — modal still works via in-memory parent state.
   }
@@ -62,7 +66,7 @@ export function writeLeadPostCallPending(pending: LeadPostCallPending) {
 
 export function readLeadPostCallPending(): LeadPostCallPending | null {
   try {
-    const raw = sessionStorage.getItem(POST_CALL_STORAGE_KEY);
+    const raw = sessionStorage.getItem(LEAD_POST_CALL_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LeadPostCallPending;
     if (!parsed?.leadId || !parsed.institutionId) return null;
@@ -74,7 +78,7 @@ export function readLeadPostCallPending(): LeadPostCallPending | null {
 
 export function clearLeadPostCallPending() {
   try {
-    sessionStorage.removeItem(POST_CALL_STORAGE_KEY);
+    sessionStorage.removeItem(LEAD_POST_CALL_STORAGE_KEY);
   } catch {
     // ignore
   }
@@ -86,29 +90,37 @@ function statusOptionsFor(current: AdmissionLeadStatus): AdmissionLeadStatus[] {
   return ADMISSION_LEAD_STATUSES.filter((status) => set.has(status) && status !== "CONVERTED");
 }
 
+function createInitialHostState(): {
+  pending: LeadPostCallPending | null;
+  open: boolean;
+} {
+  if (typeof window === "undefined") {
+    return { pending: null, open: false };
+  }
+  return resolveLeadPostCallHostState({
+    pending: readLeadPostCallPending(),
+    now: Date.now(),
+    visibilityState: document.visibilityState,
+  });
+}
+
 /** Single Lead Desk host — opens after returning from the phone dialer. */
 export function LeadListPostCallHost({
   onSaved,
 }: {
   onSaved?: (result: LeadPostCallSaved) => void;
 }) {
-  const [pending, setPending] = useState<LeadPostCallPending | null>(null);
-  const [open, setOpen] = useState(false);
+  const [host, setHost] = useState(createInitialHostState);
 
   useEffect(() => {
     function maybeOpen() {
-      if (document.visibilityState !== "visible") return;
-      const stored = readLeadPostCallPending();
-      if (!stored) return;
-      if (Date.now() - stored.startedAt < 700) return;
-      setPending(stored);
-      setOpen(true);
-    }
-
-    const stored = readLeadPostCallPending();
-    if (stored && Date.now() - stored.startedAt >= 700) {
-      setPending(stored);
-      setOpen(true);
+      const next = resolveLeadPostCallHostState({
+        pending: readLeadPostCallPending(),
+        now: Date.now(),
+        visibilityState: document.visibilityState,
+      });
+      if (!next.open || !next.pending) return;
+      setHost(next);
     }
 
     document.addEventListener("visibilitychange", maybeOpen);
@@ -121,12 +133,11 @@ export function LeadListPostCallHost({
 
   return (
     <LeadListCallOutcomeModal
-      pending={pending}
-      open={open}
+      pending={host.pending}
+      open={host.open}
       onClose={() => {
-        setOpen(false);
+        setHost({ pending: null, open: false });
         clearLeadPostCallPending();
-        setPending(null);
       }}
       onSaved={onSaved}
     />
@@ -144,6 +155,27 @@ export function LeadListCallOutcomeModal({
   onClose: () => void;
   onSaved?: (result: LeadPostCallSaved) => void;
 }) {
+  if (!open || !pending) return null;
+
+  return (
+    <LeadListCallOutcomeModalForm
+      key={leadCallOutcomeFormKey(pending)}
+      pending={pending}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function LeadListCallOutcomeModalForm({
+  pending,
+  onClose,
+  onSaved,
+}: {
+  pending: LeadPostCallPending;
+  onClose: () => void;
+  onSaved?: (result: LeadPostCallSaved) => void;
+}) {
   const formId = useId();
   const { report } = useGuardedMutation();
   const [pendingSave, startSave] = useTransition();
@@ -151,24 +183,13 @@ export function LeadListCallOutcomeModal({
     "",
   );
   const [notes, setNotes] = useState("");
-  const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>("CONTACTED");
+  const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>(() =>
+    initialCallOutcomeLeadStatus(pending.leadStatus),
+  );
   const [priority, setPriority] = useState<LeadCallPriority | "">("");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open || !pending) return;
-    setOutcome("");
-    setNotes("");
-    setLeadStatus(pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus);
-    setPriority("");
-    setError(null);
-  }, [open, pending]);
-
-  if (!open || !pending) return null;
-
-  const statusChoices = statusOptionsFor(
-    pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus,
-  );
+  const statusChoices = statusOptionsFor(initialCallOutcomeLeadStatus(pending.leadStatus));
 
   function dismiss() {
     clearLeadPostCallPending();
@@ -176,7 +197,6 @@ export function LeadListCallOutcomeModal({
   }
 
   function save() {
-    if (!pending) return;
     if (!outcome) {
       setError("Select a call outcome.");
       return;
@@ -224,7 +244,7 @@ export function LeadListCallOutcomeModal({
 
   return (
     <AdmissionsModal
-      open={open}
+      open
       onClose={dismiss}
       title="Log call outcome"
       description={pending.leadLabel}

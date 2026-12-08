@@ -485,7 +485,6 @@ function AdmissionsLeadsWorkspaceView({
   const [mobileSelectPending, setMobileSelectPending] = useState(false);
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
-  const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [isNavPending, startNav] = useTransition();
   const [isListPending, setIsListPending] = useState(false);
   const [clientListError, setClientListError] = useState<{
@@ -2659,7 +2658,7 @@ function AdmissionsLeadsWorkspaceView({
 
       {composeLead && canSendStudentRecordEmail ? (
         <StudentEmailComposer
-          key={emailComposerKey}
+          key={`lead-email-${composeLead.id}`}
           open={composeChannel === "email"}
           onClose={() => {
             setComposeChannel(null);
