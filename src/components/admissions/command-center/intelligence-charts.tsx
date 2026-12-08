@@ -452,6 +452,7 @@ export function DistributionPieChart({
       item: (typeof parsed)[number];
       startCursor: number;
       share: number;
+      inPie: boolean;
       index: number;
     }>
   >((acc, item, index) => {
@@ -463,9 +464,9 @@ export function DistributionPieChart({
       : equalShare
         ? 1 / pieBasis.length
         : item.value / total;
-    acc.push({ item, startCursor, share, index });
+    acc.push({ item, startCursor, share, inPie, index });
     return acc;
-  }, []).map(({ item, startCursor, share, index }) => {
+  }, []).map(({ item, startCursor, share, inPie, index }) => {
     const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
     const startAngle = startCursor * 360;
     const endAngle = (startCursor + share) * 360;
