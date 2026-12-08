@@ -1,21 +1,66 @@
-import type { AdmissionLeadListItem } from "@/types/admissions";
-import { admissionLeadSourceLabel } from "@/types/admissions";
+import type { AdmissionLeadCallOutcome, AdmissionLeadListItem } from "@/types/admissions";
+import {
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  admissionLeadSourceLabel,
+} from "@/types/admissions";
+import type { AdmissionsStatusTone } from "@/components/admissions/ui/status-badge";
+
+export type LeadListJourneyView = {
+  label: string;
+  href: string | null;
+  tone: AdmissionsStatusTone;
+  /** Call outcome code when Journey is showing a logged call result. */
+  callOutcome?: AdmissionLeadCallOutcome | null;
+};
+
+export function toneForLeadCallOutcome(outcome: AdmissionLeadCallOutcome): AdmissionsStatusTone {
+  switch (outcome) {
+    case "INTERESTED":
+    case "CONNECTED":
+      return "success";
+    case "CALLBACK_REQUESTED":
+    case "FOLLOW_UP_REQUIRED":
+    case "VOICEMAIL":
+    case "BUSY":
+    case "NO_ANSWER":
+    case "CALL_DISCONNECTED":
+    case "SWITCH_OFF":
+      return "warning";
+    case "NOT_INTERESTED":
+    case "WRONG_NUMBER":
+      return "danger";
+    default:
+      return "info";
+  }
+}
 
 /**
  * Compact journey label for the Leads list from fields already on the lead row.
- * Full stage stepper remains on Lead Desk / Application detail — do not invent stages here.
+ * Converted leads keep Application/Started; otherwise show latest call outcome when logged.
  */
-export function leadListJourney(lead: Pick<AdmissionLeadListItem, "converted_application_id" | "status">): {
-  label: string;
-  href: string | null;
-} {
+export function leadListJourney(
+  lead: Pick<
+    AdmissionLeadListItem,
+    "converted_application_id" | "status" | "last_call_outcome"
+  >,
+): LeadListJourneyView {
   if (lead.converted_application_id) {
     return {
       label: lead.status === "CONVERTED" ? "Application" : "Started",
       href: `/admissions/applications/${lead.converted_application_id}`,
+      tone: "success",
     };
   }
-  return { label: "Not Applied", href: null };
+  const outcome = lead.last_call_outcome;
+  if (outcome && outcome in ADMISSION_LEAD_CALL_OUTCOME_LABELS) {
+    return {
+      label: ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome as AdmissionLeadCallOutcome],
+      href: null,
+      tone: toneForLeadCallOutcome(outcome as AdmissionLeadCallOutcome),
+      callOutcome: outcome as AdmissionLeadCallOutcome,
+    };
+  }
+  return { label: "Not Applied", href: null, tone: "neutral" };
 }
 
 export type LeadListSourceExtras = {

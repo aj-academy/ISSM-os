@@ -248,7 +248,7 @@ describe("admissions premium Lead Desk", () => {
   });
 
   it("ships dedicated mobile cards with icon actions and Open Profile", () => {
-    expect(workspace).toContain('layout="icons"');
+    expect(workspace).toContain('layout="mobile-priority"');
     expect(workspace).toContain("Open Profile");
     expect(workspace).toContain("Quick View");
     expect(workspace).toContain("min-[1025px]:hidden");

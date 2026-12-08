@@ -105,9 +105,14 @@ function OptionGroup({
 export function CommandCenterFiltersPanel({
   filters,
   options,
+  className,
+  toolbar = false,
 }: {
   filters: CommandCenterFilters;
   options: CommandCenterFilterOptions;
+  className?: string;
+  /** When true, render trigger/chips as flex siblings for a toolbar strip. */
+  toolbar?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -146,47 +151,66 @@ export function CommandCenterFiltersPanel({
     apply(withoutCommandCenterFilterValue(filters, chip.param, chip.value));
   }
 
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="outline" className="min-h-[40px]" onClick={openPanel}>
-          <SlidersHorizontal className="mr-1.5 h-4 w-4" aria-hidden />
-          Advanced Filters
-          {count > 0 ? (
-            <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--issm-navy)] px-1.5 text-[11px] font-bold text-white">
-              {count}
-            </span>
-          ) : null}
-        </Button>
+  const trigger = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className={toolbar ? "order-2 min-h-10 rounded-[2px]" : "min-h-10 rounded-[2px]"}
+        onClick={openPanel}
+      >
+        <SlidersHorizontal className="mr-1.5 h-4 w-4" aria-hidden />
+        Advanced Filters
         {count > 0 ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="min-h-[40px]"
-            onClick={() => apply(emptyFilters())}
-          >
-            Clear all
-          </Button>
+          <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-[2px] bg-[var(--issm-navy)] px-1.5 text-[11px] font-bold text-white">
+            {count}
+          </span>
         ) : null}
-      </div>
-      {chips.length > 0 ? (
-        <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-          {chips.map((chip) => (
-            <li key={`${chip.param}-${chip.value}`}>
-              <button
-                type="button"
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-[var(--issm-line)] bg-white px-2.5 text-[12px] font-semibold text-[var(--issm-ink)]"
-                onClick={() => removeChip(chip)}
-              >
-                {chip.label}
-                <X className="h-3.5 w-3.5" aria-hidden />
-                <span className="sr-only">Remove {chip.label}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      </Button>
+      {count > 0 ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className={toolbar ? "order-2 min-h-10 rounded-[2px]" : "min-h-10 rounded-[2px]"}
+          onClick={() => apply(emptyFilters())}
+        >
+          Clear all
+        </Button>
       ) : null}
+    </>
+  );
+
+  const chipList =
+    chips.length > 0 ? (
+      <ul
+        className={
+          toolbar
+            ? "order-5 m-0 flex w-full basis-full list-none flex-wrap gap-1.5 p-0"
+            : "m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0"
+        }
+      >
+        {chips.map((chip) => (
+          <li key={`${chip.param}-${chip.value}`}>
+            <button
+              type="button"
+              className="inline-flex min-h-8 items-center gap-1 rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2 text-[12px] font-semibold text-[var(--issm-ink)]"
+              onClick={() => removeChip(chip)}
+            >
+              {chip.label}
+              <X className="h-3.5 w-3.5" aria-hidden />
+              <span className="sr-only">Remove {chip.label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    ) : null;
+
+  return (
+    <div className={toolbar ? (className ?? "contents") : (className || undefined)}>
+      {toolbar ? trigger : <div className="flex flex-wrap items-center gap-2">{trigger}</div>}
+      {chipList}
 
       <AdmissionsModal
         open={open}

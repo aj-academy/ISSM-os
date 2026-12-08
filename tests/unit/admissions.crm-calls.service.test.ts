@@ -23,20 +23,22 @@ describe("admissions CRM call logging contracts", () => {
     expect(service).toContain("resolveInstitutionId");
   });
 
-  it("requires follow-up due time for CALLBACK_REQUESTED and optional opt-in for others", () => {
+  it("requires follow-up due time for CALLBACK_REQUESTED / FOLLOW_UP_REQUIRED and optional opt-in for others", () => {
     expect(service).toContain("createFollowupAfterCall");
     expect(migration).toContain("CALLBACK_REQUESTED");
     expect(validation).toContain('path: ["followupDueAt"]');
     expect(validation).toContain('outcome === "CALLBACK_REQUESTED"');
+    expect(validation).toContain('outcome === "FOLLOW_UP_REQUIRED"');
   });
 
-  it("creates a follow-up when opted in or CALLBACK_REQUESTED with a due time", () => {
-    expect(service).toContain("createFollowupAfterCall || data.outcome === \"CALLBACK_REQUESTED\"");
+  it("creates a follow-up when opted in or CALLBACK_REQUESTED / FOLLOW_UP_REQUIRED with a due time", () => {
+    expect(service).toContain("data.outcome === \"CALLBACK_REQUESTED\"");
+    expect(service).toContain("data.outcome === \"FOLLOW_UP_REQUIRED\"");
     expect(service).toContain("createScheduledFollowup");
   });
 
-  it("advances NEW → CONTACTED only on CONNECTED outcomes", () => {
-    expect(service).toContain('data.outcome === "CONNECTED"');
+  it("advances NEW → CONTACTED on CONNECTED or INTERESTED outcomes", () => {
+    expect(service).toContain('data.outcome === "CONNECTED" || data.outcome === "INTERESTED"');
     expect(service).toContain('status: "CONTACTED"');
     expect(service).toContain("STATUS_CHANGED");
   });

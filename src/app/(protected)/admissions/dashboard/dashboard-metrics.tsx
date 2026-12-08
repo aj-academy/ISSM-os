@@ -16,8 +16,8 @@ import {
 function SecondaryChartsFallback() {
   return (
     <AdmissionsProgressLoader
-      label="Loading Business Journey and charts…"
-      detail="Funnel, process queue, growth trend, and rankings load after executive and pipeline KPIs."
+      label="Loading charts…"
+      detail="Lead source and team performance load after executive KPIs."
       tone="brand"
       align="center"
     />
@@ -99,6 +99,7 @@ export async function DashboardMetricsPanel({
       filters={filters}
       filterOptions={filterOptions}
       deferSecondaryCharts={streamSecondary && !loadError}
+      secondaryFunnelSlot={null}
       secondarySlot={
         streamSecondary && !loadError ? (
           <Suspense fallback={<SecondaryChartsFallback />}>

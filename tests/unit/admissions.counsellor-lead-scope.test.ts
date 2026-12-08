@@ -139,7 +139,7 @@ beforeEach(() => {
 });
 
 describe("counsellor lead access helpers", () => {
-  it("allows lead-ops managers assigned portfolios; unassigned only for Admissions Admin", async () => {
+  it("limits portfolio browse to Admissions Admin / GSA and the current assignee", async () => {
     const {
       canAccessAssignedLead,
       assertCanAccessAssignedLead,
@@ -149,7 +149,10 @@ describe("counsellor lead access helpers", () => {
 
     type ScopeCtx = Parameters<typeof canAccessAssignedLead>[0];
     const counsellor = ctxFor(COUNSELLOR_A, false) as unknown as ScopeCtx;
-    const manager = ctxFor(MANAGER, true) as unknown as ScopeCtx;
+    const manager = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: false,
+      admissionsRole: "ADMISSIONS_MANAGER",
+    }) as unknown as ScopeCtx;
     const admin = ctxFor(MANAGER, true, {
       canViewUnassignedLeads: true,
       admissionsRole: "ADMISSIONS_ADMIN",
@@ -158,16 +161,18 @@ describe("counsellor lead access helpers", () => {
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_A)).toBe(true);
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_B)).toBe(false);
     expect(canAccessAssignedLead(counsellor, null)).toBe(false);
-    expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(true);
+    expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(false);
+    expect(canAccessAssignedLead(manager, MANAGER)).toBe(true);
     expect(canAccessAssignedLead(manager, null)).toBe(false);
     expect(canAccessAssignedLead(admin, null)).toBe(true);
+    expect(canAccessAssignedLead(admin, COUNSELLOR_B)).toBe(true);
 
     expect(() => assertCanAccessAssignedLead(counsellor, COUNSELLOR_B)).toThrowError(AppError);
     expect(isCounsellorLeadScoped(counsellor)).toBe(true);
-    expect(isCounsellorLeadScoped(manager)).toBe(false);
+    expect(isCounsellorLeadScoped(manager)).toBe(true);
     expect(resolveCounsellorListOwnerFilter(counsellor).forcedOwnerId).toBe(COUNSELLOR_A);
     expect(resolveCounsellorListOwnerFilter(counsellor).rejectUnassignedQueue).toBe(true);
-    expect(resolveCounsellorListOwnerFilter(manager).forcedOwnerId).toBeNull();
+    expect(resolveCounsellorListOwnerFilter(manager).forcedOwnerId).toBe(MANAGER);
     expect(resolveCounsellorListOwnerFilter(manager).rejectUnassignedQueue).toBe(true);
     expect(resolveCounsellorListOwnerFilter(admin).rejectUnassignedQueue).toBe(false);
   });
@@ -203,8 +208,22 @@ describe("list/get lead isolation", () => {
     expect(lead.id).toBe(LEAD_A);
   });
 
-  it("manager can still read any institution lead", async () => {
-    h.ctx = ctxFor(MANAGER, true);
+  it("manager cannot read another counsellor's lead without admin grant", async () => {
+    h.ctx = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: false,
+      admissionsRole: "ADMISSIONS_MANAGER",
+    });
+    const { getLead, listLeads } = await import("@/server/services/admissions/leads");
+    await expect(getLead(LEAD_B)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const listed = await listLeads({ page: 1, pageSize: 50, queue: "ALL" });
+    expect(listed.rows.every((row) => row.assigned_to_user_id === MANAGER)).toBe(true);
+  });
+
+  it("admissions admin can read any institution lead", async () => {
+    h.ctx = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_ADMIN",
+    });
     const { getLead, listLeads } = await import("@/server/services/admissions/leads");
     await expect(getLead(LEAD_B)).resolves.toMatchObject({ id: LEAD_B });
     const listed = await listLeads({ page: 1, pageSize: 50, queue: "ALL" });

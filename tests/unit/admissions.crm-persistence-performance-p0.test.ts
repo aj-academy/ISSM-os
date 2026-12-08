@@ -346,6 +346,8 @@ describe("P0 CRM security, UI state sync, and migration invariants", () => {
     const crmActions = read("src/server/actions/admissions-crm.ts");
     const leadActions = read("src/server/actions/admissions-leads.ts");
     expect(crmActions).toContain('omit: ["leadId", "clientManaged", "clientRequestId"]');
-    expect(leadActions).toContain('omit: ["clientManaged", "clientRequestId"]');
+    expect(leadActions).toContain(
+      'omit: ["clientManaged", "clientRequestId", "currentStatus", "leadStatus"]',
+    );
   });
 });

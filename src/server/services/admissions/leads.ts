@@ -532,6 +532,8 @@ async function hydrateLeadDeskPageRows(
   const usersById = labels.users;
   const sourcesById = labels.sources;
 
+  // Journey call-outcome badges are painted client-side after Log call outcome
+  // (no per-page admission_lead_calls hydrate — that made Lead Desk feel slow).
   return rawRows.map((row) => {
     const programmeId = typeof row.programme_id === "string" ? row.programme_id : null;
     const assigneeId =

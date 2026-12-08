@@ -136,6 +136,11 @@ const platformReliabilityPreview =
   vercelEnv === "preview" &&
   ref === "fix/p0-platform-reliability-concurrency-performance";
 
+/** Temporary: PR #411 application ownership / notify QA Preview only — do not broaden. */
+const applicationOwnershipNotifyPreview =
+  vercelEnv === "preview" &&
+  ref === "fix/admissions-application-ownership-notify";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -156,7 +161,8 @@ process.exit(
     emergencyPerformanceRcPreview ||
     leadDeletionAccessAuditNotifyPreview ||
     crmActivityPersistenceP0Preview ||
-    platformReliabilityPreview
+    platformReliabilityPreview ||
+    applicationOwnershipNotifyPreview
     ? 1
     : 0,
 );

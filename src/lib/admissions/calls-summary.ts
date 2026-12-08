@@ -1,4 +1,5 @@
 import {
+  ADMISSION_LEAD_CALL_OUTCOMES,
   type AdmissionCallsDailyPoint,
   type AdmissionCallsOutcomeBreakdown,
   type AdmissionCallsSummary,
@@ -15,13 +16,7 @@ export type CallsSummaryInputRow = {
 };
 
 export function emptyCallsOutcomeBreakdown(): AdmissionCallsOutcomeBreakdown {
-  return {
-    ATTEMPTED: 0,
-    CONNECTED: 0,
-    NO_ANSWER: 0,
-    BUSY: 0,
-    CALLBACK_REQUESTED: 0,
-  };
+  return Object.fromEntries(ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => [outcome, 0])) as AdmissionCallsOutcomeBreakdown;
 }
 
 /** Pure KPI / chart aggregation for Calls / Activities (filter-consistent). */
