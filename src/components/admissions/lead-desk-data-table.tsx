@@ -6,10 +6,11 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { PanelRightOpen } from "lucide-react";
+import { Check, Copy, PanelRightOpen, Pencil } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,7 @@ import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   formatLeadListSource,
   leadListJourney,
+  leadListSourceName,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
@@ -38,13 +40,14 @@ import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
   admissionLeadDisplayName,
-  admissionLeadSourceLabel,
   type AdmissionLeadListItem,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
 
 function formatDateTime(value: string | null, timeZone?: string | null) {
-  return formatAdmissionDateTime(value, timeZone);
+  if (!value?.trim()) return "";
+  const formatted = formatAdmissionDateTime(value, timeZone);
+  return formatted === "—" ? "" : formatted;
 }
 
 function civilDateInZone(date: Date, timeZone: string) {
@@ -69,9 +72,9 @@ function followUpLabel(
   value: string | null,
   timeZone?: string | null,
 ): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "—", tone: "neutral" };
+  if (!value) return { label: "", tone: "neutral" };
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
+  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
   const trimmed = timeZone?.trim() ?? "";
   const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
   const formatted = formatDateTime(value, zone);
@@ -83,11 +86,84 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
+function LeadIdentityField({
+  label,
+  value,
+  mono = false,
+  emphasize = false,
+  valueClassName,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  emphasize?: boolean;
+  valueClassName?: string;
+}) {
+  const display = value.trim();
+  return (
+    <span className="block whitespace-nowrap text-left leading-snug">
+      <span className="text-[10px] font-medium text-[var(--issm-muted)]">{label} : </span>
+      <span
+        className={cn(
+          "text-[11px] text-[var(--issm-ink)]",
+          mono && "font-mono text-[10px] tracking-tight",
+          emphasize && "text-[12px] font-semibold",
+          valueClassName,
+        )}
+        title={display || undefined}
+      >
+        {display}
+      </span>
+    </span>
+  );
+}
+
+function LeadMobileCopyField({ mobile }: { mobile: string }) {
+  const [copied, setCopied] = useState(false);
+  const display = mobile.trim();
+  const canCopy = Boolean(display);
+
+  async function copyNumber(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canCopy) return;
+    try {
+      await navigator.clipboard.writeText(display);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <span className="flex items-center gap-1 whitespace-nowrap text-left leading-snug">
+      <span className="text-[10px] font-medium text-[var(--issm-muted)]">Mob No : </span>
+      <span className="text-[11px] text-[var(--issm-ink)]" title={display || undefined}>
+        {display}
+      </span>
+      {canCopy ? (
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] transition-colors",
+            copied
+              ? "text-[var(--issm-green)]"
+              : "text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-ink)]",
+          )}
+          title={copied ? "Copied" : "Copy mobile number"}
+          aria-label={copied ? "Mobile number copied" : "Copy mobile number"}
+          onClick={(event) => void copyNumber(event)}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </span>
+  );
 }
 
 function LeadListActionIcon({
@@ -126,7 +202,6 @@ export type LeadDeskDataTableProps = {
   canSelectLeads: boolean;
   canAssignLeads: boolean;
   canManageLeads: boolean;
-  canSendStudentRecordEmail: boolean;
   institutionId: string;
   selectedLeadIds: Set<string>;
   sourceExtrasByLeadId: Record<string, LeadListSourceExtras>;
@@ -142,7 +217,6 @@ export type LeadDeskDataTableProps = {
     currentOwnerName: string | null;
   }) => void;
   onWhatsAppCompose: (lead: AdmissionLeadListItem) => void;
-  onEmailCompose?: (lead: AdmissionLeadListItem) => void;
   onArchived?: () => void | Promise<void>;
   onQueryChange: (query: {
     page: number;
@@ -166,7 +240,6 @@ export function LeadDeskDataTable({
   canSelectLeads,
   canAssignLeads,
   canManageLeads,
-  canSendStudentRecordEmail,
   institutionId,
   selectedLeadIds,
   sourceExtrasByLeadId,
@@ -176,7 +249,6 @@ export function LeadDeskDataTable({
   onOpenDesk,
   onAssign,
   onWhatsAppCompose,
-  onEmailCompose,
   onArchived,
   onQueryChange,
   toolbarLeft,
@@ -255,12 +327,13 @@ export function LeadDeskDataTable({
       {
         key: "name",
         label: "Lead",
-        getValue: (row) => `${admissionLeadDisplayName(row)} ${row.lead_number}`,
+        getValue: (row) =>
+          `${row.lead_number} ${admissionLeadDisplayName(row)} ${row.mobile ?? ""}`,
       },
       {
         key: "mobile",
-        label: "Contact",
-        getValue: (row) => `${row.mobile ?? ""} ${row.email ?? ""}`,
+        label: "Email",
+        getValue: (row) => row.email ?? "",
       },
       {
         key: "programme",
@@ -270,9 +343,8 @@ export function LeadDeskDataTable({
       },
       {
         key: "source",
-        label: "Source / Vendor",
-        getValue: (row) =>
-          row.source_vendor_label ?? admissionLeadSourceLabel(row.source),
+        label: "Source",
+        getValue: (row) => leadListSourceName(row),
         className: "hidden lg:table-cell",
       },
       {
@@ -487,48 +559,50 @@ export function LeadDeskDataTable({
           const fu = followUpLabel(lead.next_follow_up_at, timeZone);
           const name = admissionLeadDisplayName(lead);
           const journey = leadListJourney(lead);
-          const sourceView = formatLeadListSource(
-            lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
-            sourceExtrasByLeadId[lead.id],
-          );
-          const addedBy = lead.added_by_label ?? "—";
+          const sourceName = leadListSourceName(lead);
+          const sourceView = formatLeadListSource(sourceName, sourceExtrasByLeadId[lead.id]);
+          const addedBy = (lead.added_by_label ?? "").trim();
           return (
             <>
-              <td>
-                <button
-                  type="button"
-                  className="text-left"
-                  onClick={() => onOpenDesk(lead.id)}
-                >
-                  <span className="block max-w-[12rem] truncate font-semibold text-[var(--issm-ink)]">
-                    {name}
+              <td className="min-w-[11rem] align-top">
+                <div className="space-y-0.5 text-left">
+                  <span className="block whitespace-nowrap text-left leading-snug">
+                    <span className="text-[10px] font-medium text-[var(--issm-muted)]">ID : </span>
+                    <button
+                      type="button"
+                      className="font-mono text-[10px] font-semibold tracking-tight text-[var(--issm-brand)] underline-offset-2 hover:underline"
+                      onClick={() => onOpenDesk(lead.id)}
+                      aria-label={`Open lead ${lead.lead_number || name}`}
+                      title="Open lead desk"
+                    >
+                      {(lead.lead_number ?? "").trim()}
+                    </button>
                   </span>
-                  <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
-                    {lead.lead_number}
-                  </span>
-                </button>
-              </td>
-              <td>
-                <div className="space-y-0.5">
-                  <span className="block text-[11px] text-[var(--issm-ink)]">{lead.mobile}</span>
-                  {lead.email?.trim() ? (
-                    <span className="block max-w-[10rem] truncate text-[10px] text-[var(--issm-muted)]">
-                      {lead.email}
-                    </span>
-                  ) : null}
+                  <LeadIdentityField label="Name" value={name} emphasize />
+                  <LeadMobileCopyField mobile={lead.mobile ?? ""} />
                 </div>
               </td>
+              <td>
+                {lead.email?.trim() ? (
+                  <span
+                    className="block max-w-[10rem] truncate text-[11px] text-[var(--issm-ink)]"
+                    title={lead.email}
+                  >
+                    {lead.email}
+                  </span>
+                ) : null}
+              </td>
               <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
-                {lead.programme_code ?? "—"}
+                {lead.programme_code ?? ""}
               </td>
               <td className="hidden max-w-[9rem] text-[11px] lg:table-cell" title={sourceView.title}>
-                <span className="inline-flex max-w-full flex-col gap-0.5">
+                <span className="inline-flex max-w-full items-center gap-1">
                   <span className="truncate rounded bg-[var(--issm-bg)] px-1.5 py-0.5 font-medium text-[var(--issm-ink)]">
                     {sourceView.primary}
                   </span>
-                  {lead.creation_method_label ? (
-                    <span className="truncate text-[10px] text-[var(--issm-muted)]">
-                      {lead.creation_method_label}
+                  {sourceView.badge ? (
+                    <span className="shrink-0 rounded bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--issm-muted)]">
+                      {sourceView.badge}
                     </span>
                   ) : null}
                 </span>
@@ -536,46 +610,36 @@ export function LeadDeskDataTable({
               <td className="hidden max-w-[8rem] truncate text-[11px] xl:table-cell" title={addedBy}>
                 {addedBy}
               </td>
-              <td>
-                {canAssignLeads && lead.status !== "CONVERTED" ? (
-                  <button
-                    type="button"
-                    className="flex max-w-[9rem] items-center gap-1.5 text-left"
-                    onClick={() =>
-                      onAssign({
-                        leadId: lead.id,
-                        leadLabel: `${name} · ${lead.lead_number}`,
-                        currentOwnerId: lead.assigned_to_user_id,
-                        currentOwnerName: lead.assigned_to_name,
-                      })
-                    }
-                    title={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
-                  >
-                    {lead.assigned_to_name ? (
-                      <>
-                        <span
-                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--issm-bg)] text-[9px] font-bold text-[var(--issm-ink)]"
-                          aria-hidden
-                        >
-                          {initials(lead.assigned_to_name)}
-                        </span>
-                        <span className="truncate text-[11px] font-semibold text-[var(--issm-ink)]">
-                          {lead.assigned_to_name}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--issm-amber)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--issm-amber)]">
-                        Unassigned
-                      </span>
-                    )}
-                  </button>
-                ) : lead.assigned_to_name ? (
-                  <span className="text-[11px]">{lead.assigned_to_name}</span>
-                ) : (
-                  <span className="text-[11px] font-semibold text-[var(--issm-amber)]">
-                    Unassigned
-                  </span>
-                )}
+              <td className="min-w-[9rem] whitespace-normal">
+                <div className="flex items-start gap-1.5">
+                  {lead.assigned_to_name ? (
+                    <span className="text-[11px] font-semibold leading-snug text-[var(--issm-ink)]">
+                      {lead.assigned_to_name}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--issm-amber)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--issm-amber)]">
+                      Unassigned
+                    </span>
+                  )}
+                  {canAssignLeads && lead.status !== "CONVERTED" ? (
+                    <button
+                      type="button"
+                      className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] text-[var(--issm-brand)] transition-colors hover:bg-[var(--issm-brand-soft)]"
+                      onClick={() =>
+                        onAssign({
+                          leadId: lead.id,
+                          leadLabel: `${name} · ${lead.lead_number}`,
+                          currentOwnerId: lead.assigned_to_user_id,
+                          currentOwnerName: lead.assigned_to_name,
+                        })
+                      }
+                      title={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
+                      aria-label={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
+                    >
+                      <Pencil className="h-3.5 w-3.5 fill-[var(--issm-brand)] stroke-[var(--issm-brand)]" aria-hidden />
+                    </button>
+                  ) : null}
+                </div>
               </td>
               <td>
                 <AdmissionsStatusBadge
@@ -631,31 +695,12 @@ export function LeadDeskDataTable({
                     leadId={lead.id}
                     mobile={lead.mobile}
                     email={lead.email}
+                    leadLabel={`${name} · ${lead.lead_number}`}
+                    leadStatus={lead.status}
+                    showCopy={false}
+                    showEmail={false}
                     onWhatsAppCompose={() => onWhatsAppCompose(lead)}
-                    onEmailCompose={
-                      onEmailCompose && canSendStudentRecordEmail
-                        ? () => onEmailCompose(lead)
-                        : undefined
-                    }
                   />
-                  {canAssignLeads && lead.status !== "CONVERTED" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="shrink-0 px-2 text-[#c93656] hover:bg-[#c93656]/10 hover:text-[#a82e48]"
-                      onClick={() =>
-                        onAssign({
-                          leadId: lead.id,
-                          leadLabel: `${name} · ${lead.lead_number}`,
-                          currentOwnerId: lead.assigned_to_user_id,
-                          currentOwnerName: lead.assigned_to_name,
-                        })
-                      }
-                    >
-                      {lead.assigned_to_user_id ? "Reassign" : "Assign"}
-                    </Button>
-                  ) : null}
                   <LeadRowMoreMenu
                     leadId={lead.id}
                     leadLabel={`${name} · ${lead.lead_number}`}

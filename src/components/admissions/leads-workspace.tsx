@@ -9,10 +9,11 @@ import {
   useState,
   useTransition,
   type ComponentProps,
+  type MouseEvent,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, PanelRightOpen } from "lucide-react";
+import { Check, Copy, Download, PanelRightOpen, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import {
@@ -59,6 +60,7 @@ import {
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
 import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
+import { LeadListPostCallHost } from "@/components/admissions/lead-list-call-outcome-modal";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
@@ -91,6 +93,7 @@ import {
 import {
   formatLeadListSource,
   leadListJourney,
+  leadListSourceName,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
@@ -152,9 +155,9 @@ function followUpLabel(
   value: string | null,
   timeZone?: string | null,
 ): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "—", tone: "neutral" };
+  if (!value) return { label: "", tone: "neutral" };
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
+  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
   const trimmed = timeZone?.trim() ?? "";
   const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
   const formatted = formatDateTime(value, zone);
@@ -166,26 +169,51 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function LeadListActionIcon({
-  title,
-  disabled,
-  className,
-  children,
-  ...props
-}: ComponentProps<"button"> & { title: string }) {
+function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
+  const [copied, setCopied] = useState(false);
+  const display = mobile.trim();
+  const canCopy = Boolean(display);
+
+  async function copyNumber(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canCopy) return;
+    try {
+      await navigator.clipboard.writeText(display);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      title={title}
-      disabled={disabled}
-      className={cn("h-8 w-8 shrink-0 px-0", className)}
-      {...props}
-    >
-      {children}
-      <span className="sr-only">{title}</span>
-    </Button>
+    <span className="flex items-center gap-1 whitespace-nowrap text-[12px] leading-snug">
+      <span className="font-medium text-[var(--issm-muted)]">Mob No : </span>
+      <span className="text-[var(--issm-ink)]" title={display || undefined}>
+        {display}
+      </span>
+      {canCopy ? (
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] transition-colors",
+            copied
+              ? "text-[var(--issm-green)]"
+              : "text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-ink)]",
+          )}
+          title={copied ? "Copied" : "Copy mobile number"}
+          aria-label={copied ? "Mobile number copied" : "Copy mobile number"}
+          onClick={(event) => void copyNumber(event)}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </span>
   );
 }
 
@@ -944,12 +972,24 @@ function AdmissionsLeadsWorkspaceView({
     publishQueueRef.current?.({ counts: rememberedQueueCounts, unavailable: false });
   }, []);
 
-  // One badge request per mount. Do not refetch when the counts context updates.
+  // Badge KPIs follow desk filters (date/status/source/…) but ignore the active queue chip.
+  const queueBadgeFilterKey = useMemo(
+    () => deskFiltersCacheKey({ ...appliedFilters, queue: "ALL" }),
+    [appliedFilters],
+  );
+
   useEffect(() => {
     if (!configured || loadError) return;
     let cancelled = false;
     void (async () => {
-      const meta = await fetchLeadDeskBootstrapClient({ countsOnly: true });
+      const meta = await fetchLeadDeskBootstrapClient({
+        ...buildDeskListInput(appliedFilters, 1, livePageSize, {
+          skipAttribution: true,
+          skipCount: true,
+        }),
+        queue: "ALL",
+        countsOnly: true,
+      });
       if (cancelled || !meta.ok || !meta.queueCounts || meta.queueCountsUnavailable) return;
       rememberedQueueCounts = meta.queueCounts;
       publishQueueRef.current?.({ counts: meta.queueCounts, unavailable: false });
@@ -957,7 +997,9 @@ function AdmissionsLeadsWorkspaceView({
     return () => {
       cancelled = true;
     };
-  }, [configured, loadError]);
+    // livePageSize only affects request shape; badge totals do not depend on page size.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by queueBadgeFilterKey
+  }, [configured, loadError, queueBadgeFilterKey]);
 
   // Debounced mobile/search draft → silent list fetch (no RSC).
   useEffect(() => {
@@ -2123,6 +2165,7 @@ function AdmissionsLeadsWorkspaceView({
               }
               queueCountsUnavailable={effectiveQueueUnavailable}
               activeQueue={appliedFilters.queue}
+              filtersActive={hasExtraLeadFilters}
               searchParams={{
                 ...(appliedFilters.search ? { q: appliedFilters.search } : {}),
                 ...(appliedFilters.status && appliedFilters.status !== "ALL"
@@ -2180,7 +2223,6 @@ function AdmissionsLeadsWorkspaceView({
                 canSelectLeads={canSelectLeads}
                 canAssignLeads={canAssignLeads}
                 canManageLeads={canManageLeads}
-                canSendStudentRecordEmail={canSendStudentRecordEmail}
                 institutionId={institutionId}
                 selectedLeadIds={selectedLeadIds}
                 sourceExtrasByLeadId={sourceExtrasByLeadId}
@@ -2201,15 +2243,6 @@ function AdmissionsLeadsWorkspaceView({
                   setComposeLead(lead);
                   setComposeChannel("whatsapp");
                 }}
-                onEmailCompose={
-                  canSendStudentRecordEmail
-                    ? (lead) => {
-                        setComposeLead(lead);
-                        setComposeChannel("email");
-                        setEmailComposerKey((value) => value + 1);
-                      }
-                    : undefined
-                }
                 onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
@@ -2365,7 +2398,7 @@ function AdmissionsLeadsWorkspaceView({
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
                 const sourceView = formatLeadListSource(
-                  lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
+                  leadListSourceName(lead),
                   sourceExtrasByLeadId[lead.id],
                 );
                 return (
@@ -2384,13 +2417,27 @@ function AdmissionsLeadsWorkspaceView({
                             onChange={() => toggleLead(lead.id)}
                           />
                         ) : null}
-                        <div className="min-w-0">
-                          <p className="m-0 issm-adm-truncate-name text-[15px] font-bold text-[var(--issm-ink)]">
-                            {name}
-                          </p>
-                          <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
-                            {lead.lead_number}
-                          </p>
+                        <div className="min-w-0 space-y-0.5">
+                          <button
+                            type="button"
+                            className="block w-full space-y-0.5 text-left"
+                            onClick={() => openDesk(lead.id)}
+                            aria-label={`Open lead ${lead.lead_number || name}`}
+                          >
+                            <span className="block whitespace-nowrap text-[12px] leading-snug">
+                              <span className="font-medium text-[var(--issm-muted)]">ID : </span>
+                              <span className="font-mono text-[11px] font-semibold text-[var(--issm-brand)]">
+                                {(lead.lead_number ?? "").trim()}
+                              </span>
+                            </span>
+                            <span className="block text-[12px] leading-snug">
+                              <span className="font-medium text-[var(--issm-muted)]">Name : </span>
+                              <span className="text-[15px] font-semibold text-[var(--issm-ink)]">
+                                {name}
+                              </span>
+                            </span>
+                          </button>
+                          <MobileLeadMobNoRow mobile={lead.mobile ?? ""} />
                         </div>
                       </div>
                       <AdmissionsStatusBadge
@@ -2407,22 +2454,43 @@ function AdmissionsLeadsWorkspaceView({
                             ? `${lead.programme_code}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`
                             : lead.programme_name}
                         </p>
-                      ) : (
-                        <p className="m-0 text-[var(--issm-muted)]">No programme</p>
-                      )}
+                      ) : null}
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
-                        Source / Vendor: {sourceView.primary}
+                        Source: {sourceView.primary}
                         {sourceView.badge ? ` ${sourceView.badge}` : ""}
-                        {lead.creation_method_label ? ` · ${lead.creation_method_label}` : ""}
                       </p>
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                        Added by: {lead.added_by_label ?? "—"}
+                        Added by: {lead.added_by_label ?? ""}
                       </p>
-                      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                        Assigned:{" "}
-                        {lead.assigned_to_name ?? (
-                          <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
-                        )}
+                      <p className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]">
+                        <span>
+                          Assigned:{" "}
+                          {lead.assigned_to_name ?? (
+                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                          )}
+                        </span>
+                        {canAssignLeads && lead.status !== "CONVERTED" ? (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
+                            onClick={() =>
+                              setAssignTarget({
+                                mode: "single",
+                                leadId: lead.id,
+                                leadLabel: `${name} · ${lead.lead_number}`,
+                                currentOwnerId: lead.assigned_to_user_id,
+                                currentOwnerName: lead.assigned_to_name,
+                              })
+                            }
+                            aria-label={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
+                          >
+                            <Pencil
+                              className="h-3.5 w-3.5 fill-[var(--issm-brand)] stroke-[var(--issm-brand)]"
+                              aria-hidden
+                            />
+                            {lead.assigned_to_name ? "Reassign" : "Assign"}
+                          </button>
+                        ) : null}
                       </p>
                       <p
                         className={cn(
@@ -2450,46 +2518,29 @@ function AdmissionsLeadsWorkspaceView({
                         leadId={lead.id}
                         mobile={lead.mobile}
                         email={lead.email}
-                        layout="icons"
+                        leadLabel={`${name} · ${lead.lead_number}`}
+                        leadStatus={lead.status}
+                        layout="mobile-priority"
+                        showCopy={false}
+                        showEmail={false}
                         onWhatsAppCompose={() => {
                           setComposeLead(lead);
                           setComposeChannel("whatsapp");
                         }}
-                        onEmailCompose={
-                          canSendStudentRecordEmail
-                            ? () => {
-                                setComposeLead(lead);
-                                setComposeChannel("email");
-                                setEmailComposerKey((value) => value + 1);
-                              }
-                            : undefined
-                        }
                       />
-                      <LeadListActionIcon title="Quick View" onClick={() => openDesk(lead.id)}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11 gap-1.5"
+                        onClick={() => openDesk(lead.id)}
+                      >
                         <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
-                      </LeadListActionIcon>
+                        Quick View
+                      </Button>
                       <Button asChild size="sm" className="min-h-11">
                         <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {canAssignLeads && lead.status !== "CONVERTED" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="min-h-11"
-                          onClick={() =>
-                            setAssignTarget({
-                              mode: "single",
-                              leadId: lead.id,
-                              leadLabel: `${name} · ${lead.lead_number}`,
-                              currentOwnerId: lead.assigned_to_user_id,
-                              currentOwnerName: lead.assigned_to_name,
-                            })
-                          }
-                        >
-                          {lead.assigned_to_user_id ? "Reassign" : "Assign"}
-                        </Button>
-                      ) : null}
                       <LeadRowMoreMenu
                         leadId={lead.id}
                         leadLabel={`${name} · ${lead.lead_number}`}
@@ -2498,6 +2549,7 @@ function AdmissionsLeadsWorkspaceView({
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
                         onArchived={refreshDeskAfterArchive}
+                        showLabel
                       />
                     </div>
                   </article>
@@ -2625,6 +2677,23 @@ function AdmissionsLeadsWorkspaceView({
           institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
+      <LeadListPostCallHost
+        onSaved={(result) => {
+          // Optimistic status paint so the row updates before the silent refresh finishes.
+          if (result.leadStatus) {
+            setLiveLeads((rows) =>
+              rows.map((row) =>
+                row.id === result.leadId ? { ...row, status: result.leadStatus! } : row,
+              ),
+            );
+          }
+          void loadDeskPage(appliedFilters, livePage, livePageSize, {
+            clearCache: true,
+            showPending: false,
+          });
+        }}
+      />
+
       <LeadDeleteDialog
         open={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}

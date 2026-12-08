@@ -1,17 +1,29 @@
 /**
- * Full in-app notification ringtone.
- * Plays a continuous dual-tone ring for about three seconds (not a short beep).
+ * In-app notification arrival sound.
+ * Spaceline-style motif (Samsung Galaxy–inspired): bright ascending chime, played twice.
  */
 export const NOTIFICATION_ARRIVAL_BEEP_COUNT = 2;
 
-/** Total ring length for one arriving notification. */
-export const NOTIFICATION_RING_SECONDS = 3;
+/** One Spaceline motif length (seconds). */
+export const NOTIFICATION_SPACELINE_MOTIF_SECONDS = 0.95;
 
-const RING_A_HZ = 440;
-const RING_B_HZ = 480;
-const BURST_ON_SECONDS = 0.4;
-const BURST_OFF_SECONDS = 0.2;
-const PEAK_GAIN = 0.14;
+/** Gap between the two motif plays. */
+export const NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS = 0.22;
+
+/** Total theme length for one arriving notification (motif × 2 + gap). */
+export const NOTIFICATION_RING_SECONDS =
+  NOTIFICATION_ARRIVAL_BEEP_COUNT * NOTIFICATION_SPACELINE_MOTIF_SECONDS +
+  (NOTIFICATION_ARRIVAL_BEEP_COUNT - 1) * NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS;
+
+/**
+ * Spaceline-inspired bright ascending chime.
+ * C6 → E6 → G6 → C7 with a soft trailing G6.
+ */
+const SPACELINE_NOTES_HZ = [1046.5, 1318.51, 1567.98, 2093.0, 1567.98] as const;
+const NOTE_SECONDS = 0.16;
+const NOTE_STEP_SECONDS = 0.15;
+const PEAK_GAIN = 0.13;
+const TRAIL_GAIN_SCALE = 0.4;
 
 let sharedContext: AudioContext | null = null;
 let queue: Promise<void> = Promise.resolve();
@@ -26,48 +38,60 @@ function audioContext(): AudioContext | null {
   return sharedContext;
 }
 
-function scheduleRingBurst(ctx: AudioContext, when: number, duration: number) {
-  const oscA = ctx.createOscillator();
-  const oscB = ctx.createOscillator();
+function playSpacelineNote(
+  ctx: AudioContext,
+  frequency: number,
+  when: number,
+  duration: number,
+  peakGain: number,
+) {
+  const fundamental = ctx.createOscillator();
+  const softHarmonic = ctx.createOscillator();
   const gain = ctx.createGain();
+  const harmonicGain = ctx.createGain();
 
-  oscA.type = "sine";
-  oscB.type = "sine";
-  oscA.frequency.setValueAtTime(RING_A_HZ, when);
-  oscB.frequency.setValueAtTime(RING_B_HZ, when);
+  // Bright digital chime character (Spaceline-like).
+  fundamental.type = "sine";
+  softHarmonic.type = "triangle";
+  fundamental.frequency.setValueAtTime(frequency, when);
+  softHarmonic.frequency.setValueAtTime(frequency * 2, when);
 
-  // Soft attack / release so the continuous ring is not a clicky beep.
   gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime(PEAK_GAIN, when + 0.04);
-  gain.gain.setValueAtTime(PEAK_GAIN, when + Math.max(0.05, duration - 0.08));
+  gain.gain.exponentialRampToValueAtTime(peakGain, when + 0.02);
   gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
 
-  oscA.connect(gain);
-  oscB.connect(gain);
+  harmonicGain.gain.setValueAtTime(0.0001, when);
+  harmonicGain.gain.exponentialRampToValueAtTime(peakGain * 0.22, when + 0.025);
+  harmonicGain.gain.exponentialRampToValueAtTime(0.0001, when + duration * 0.85);
+
+  fundamental.connect(gain);
+  softHarmonic.connect(harmonicGain);
   gain.connect(ctx.destination);
+  harmonicGain.connect(ctx.destination);
 
-  oscA.start(when);
-  oscB.start(when);
-  oscA.stop(when + duration + 0.02);
-  oscB.stop(when + duration + 0.02);
+  fundamental.start(when);
+  softHarmonic.start(when);
+  fundamental.stop(when + duration + 0.02);
+  softHarmonic.stop(when + duration + 0.02);
 }
 
-/** Classic ring cadence: on / off bursts across the full ringtone window. */
-function scheduleFullRingtone(ctx: AudioContext) {
-  const start = ctx.currentTime + 0.02;
-  const cycle = BURST_ON_SECONDS + BURST_OFF_SECONDS;
-  let elapsed = 0;
-  while (elapsed < NOTIFICATION_RING_SECONDS) {
-    const remaining = NOTIFICATION_RING_SECONDS - elapsed;
-    const on = Math.min(BURST_ON_SECONDS, remaining);
-    if (on > 0.05) {
-      scheduleRingBurst(ctx, start + elapsed, on);
-    }
-    elapsed += cycle;
-  }
+/** One Spaceline motif starting at `start`. */
+function scheduleSpacelineMotif(ctx: AudioContext, start: number) {
+  SPACELINE_NOTES_HZ.forEach((frequency, index) => {
+    const when = start + index * NOTE_STEP_SECONDS;
+    if (when - start > NOTIFICATION_SPACELINE_MOTIF_SECONDS) return;
+    const isTrail = index === SPACELINE_NOTES_HZ.length - 1;
+    playSpacelineNote(
+      ctx,
+      frequency,
+      when,
+      NOTE_SECONDS,
+      isTrail ? PEAK_GAIN * TRAIL_GAIN_SCALE : PEAK_GAIN,
+    );
+  });
 }
 
-/** Continuous full notification ring (~3s). Later arrivals wait so rings do not overlap. */
+/** Spaceline motif twice for a single notification. Later arrivals wait so themes do not overlap. */
 export function playNotificationArrivalBeeps(): void {
   const ctx = audioContext();
   if (!ctx) return;
@@ -77,7 +101,13 @@ export function playNotificationArrivalBeeps(): void {
         await ctx.resume().catch(() => undefined);
       }
       if (ctx.state !== "running") return;
-      scheduleFullRingtone(ctx);
+      const firstStart = ctx.currentTime + 0.03;
+      for (let play = 0; play < NOTIFICATION_ARRIVAL_BEEP_COUNT; play += 1) {
+        const start =
+          firstStart +
+          play * (NOTIFICATION_SPACELINE_MOTIF_SECONDS + NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS);
+        scheduleSpacelineMotif(ctx, start);
+      }
       await new Promise((resolve) => {
         window.setTimeout(resolve, NOTIFICATION_RING_SECONDS * 1000 + 120);
       });

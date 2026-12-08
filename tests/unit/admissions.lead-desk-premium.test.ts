@@ -159,6 +159,11 @@ describe("admissions premium Lead Desk", () => {
     expect(cards).toContain("badgeActivePink");
     expect(cards).not.toContain('from "next/link"');
     expect(cards).toContain("cursor-default");
+    expect(cards).toContain("filtersActive");
+    expect(cards).toContain("lead-queue-filtered-badge");
+    expect(workspace).toContain("filtersActive={hasExtraLeadFilters}");
+    expect(workspace).toContain("queueBadgeFilterKey");
+    expect(workspace).toContain("countsOnly: true");
     expect(workspace).not.toContain('aria-label="Quick lead filters"');
     expect(workspace).toContain("LeadDeskDateRangeBar");
     expect(workspace).toContain("LAST_30_DAYS");
@@ -208,6 +213,10 @@ describe("admissions premium Lead Desk", () => {
     expect(bootstrapRoute).toContain("countLeadQueues");
     expect(bootstrapRoute).toContain("listLeads");
     expect(bootstrapRoute).toContain("skipList");
+    expect(bootstrapRoute).toContain("filters: listFields");
+    const leadsService = read("src/server/services/admissions/leads.ts");
+    expect(leadsService).toContain("applyLeadDeskQueueBadgeFilterPlan");
+    expect(leadsService).toContain("buildLeadDeskQueueBadgeFilterPlan");
     expect(read("src/lib/admissions/lead-desk-page-client.ts")).toContain(
       "/api/admissions/leads/desk-bootstrap",
     );

@@ -20,6 +20,7 @@ export function LeadRowMoreMenu({
   canManageLeads,
   convertedApplicationId,
   onArchived,
+  showLabel = false,
 }: {
   leadId: string;
   leadLabel: string;
@@ -29,6 +30,8 @@ export function LeadRowMoreMenu({
   convertedApplicationId: string | null;
   /** Prefer soft desk reload over full RSC refresh when provided. */
   onArchived?: () => void | Promise<void>;
+  /** When true, render icon + "More" text (mobile cards). */
+  showLabel?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -85,7 +88,11 @@ export function LeadRowMoreMenu({
       <button
         ref={buttonRef}
         type="button"
-        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-[#c93656]/35 bg-white text-[#c93656] hover:bg-[#c93656]/10"
+        className={
+          showLabel
+            ? "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded border border-[#c93656]/35 bg-white px-3 text-[12px] font-semibold text-[#c93656] hover:bg-[#c93656]/10"
+            : "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-[#c93656]/35 bg-white text-[#c93656] hover:bg-[#c93656]/10"
+        }
         aria-label="More actions"
         title="More"
         aria-haspopup="menu"
@@ -94,6 +101,7 @@ export function LeadRowMoreMenu({
         onClick={() => setOpen((value) => !value)}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
+        {showLabel ? <span>More</span> : null}
       </button>
       {open && coords && typeof document !== "undefined"
         ? createPortal(

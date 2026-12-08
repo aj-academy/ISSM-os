@@ -125,13 +125,16 @@ async function run(
 ): Promise<AdmissionsCrmActionResult> {
   try {
     const result = await work();
-    revalidatePath(WORK_PATH);
-    revalidatePath(LEADS_PATH);
-    if (options?.revalidateDashboard !== false) {
-      revalidatePath(DASHBOARD_PATH);
-    }
-    if (options?.leadPath && !options.clientManaged) {
-      revalidatePath(options.leadPath);
+    // Client-managed CRM shells refresh locally — skip Next path revalidation (major latency).
+    if (!options?.clientManaged) {
+      revalidatePath(WORK_PATH);
+      revalidatePath(LEADS_PATH);
+      if (options?.revalidateDashboard !== false) {
+        revalidatePath(DASHBOARD_PATH);
+      }
+      if (options?.leadPath) {
+        revalidatePath(options.leadPath);
+      }
     }
     const id =
       result && typeof result === "object" && "id" in result && typeof result.id === "string"
@@ -194,6 +197,69 @@ export async function logCallAction(formData: FormData) {
     () => logCall(formObject(formData), String(formData.get("institutionId") ?? "")),
     actionOptions(formData, false),
   );
+}
+
+/**
+ * Lead list post-call modal — one round-trip for call log + optional status change.
+ * Skips Next revalidation when clientManaged (list refreshes itself).
+ */
+export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
+  | {
+      ok: true;
+      message: string;
+      leadId: string;
+      leadStatus?: AdmissionLeadStatus;
+    }
+  | { ok: false; message: string; fieldErrors?: Record<string, string> }
+> {
+  const institutionId = String(formData.get("institutionId") ?? "");
+  const leadId = String(formData.get("leadId") ?? "");
+  const clientManaged = formData.get("clientManaged") === "true";
+  const nextStatusRaw = String(formData.get("leadStatus") ?? "").trim();
+  const currentStatusRaw = String(formData.get("currentStatus") ?? "").trim();
+
+  try {
+    // Strict call schema — strip list-only fields before parse.
+    const callInput = admissionsFormPayload(formData, {
+      omit: ["clientManaged", "leadStatus", "currentStatus"],
+    });
+    const call = await logCall(callInput, institutionId);
+    let leadStatus: AdmissionLeadStatus | undefined =
+      (call.leadStatus as AdmissionLeadStatus | undefined) ?? undefined;
+
+    const shouldUpdateStatus =
+      Boolean(leadId) &&
+      Boolean(nextStatusRaw) &&
+      nextStatusRaw !== currentStatusRaw &&
+      nextStatusRaw !== "CONVERTED";
+
+    if (shouldUpdateStatus) {
+      const { changeLeadStatus } = await import("@/server/services/admissions/leads");
+      const updated = await changeLeadStatus(
+        { id: leadId, status: nextStatusRaw },
+        institutionId,
+      );
+      leadStatus = updated.status as AdmissionLeadStatus;
+    }
+
+    if (!clientManaged) {
+      revalidatePath(WORK_PATH);
+      revalidatePath(LEADS_PATH);
+    }
+
+    return {
+      ok: true,
+      message: shouldUpdateStatus ? "Call logged and status updated." : "Call logged.",
+      leadId,
+      leadStatus,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions lead-list call outcome action failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
 }
 
 export async function createCrmTaskAction(formData: FormData) {

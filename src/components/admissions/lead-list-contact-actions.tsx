@@ -1,10 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Mail, Smartphone } from "lucide-react";
+import { Copy, Mail, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  writeLeadPostCallPending,
+  type LeadPostCallPending,
+} from "@/components/admissions/lead-list-call-outcome-modal";
 import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import { telHref, whatsappHref } from "@/lib/admissions/lead-contact-hrefs";
+import type { AdmissionLeadStatus } from "@/types/admissions";
 import { cn } from "@/lib/utils";
 
 export { telHref, whatsappHref } from "@/lib/admissions/lead-contact-hrefs";
@@ -53,26 +58,36 @@ const iconBtn =
 /**
  * Lead Desk contact actions.
  * Prefer in-app WhatsApp/email composers when callbacks are provided.
- * Call uses tel: (does not mark the call completed).
+ * Call uses tel:; returning to the tab opens the Lead list call-outcome modal host.
  */
 export function LeadListContactActions({
   institutionId,
   leadId,
   mobile,
   email,
+  leadLabel,
+  leadStatus,
   layout = "icons",
   className,
+  showCopy = true,
+  showEmail = true,
   onWhatsAppCompose,
   onEmailCompose,
+  onCallDialed,
 }: {
   institutionId: string;
   leadId: string;
   mobile: string;
   email?: string | null;
+  leadLabel?: string;
+  leadStatus?: AdmissionLeadStatus;
   layout?: "icons" | "mobile-priority";
   className?: string;
+  showCopy?: boolean;
+  showEmail?: boolean;
   onWhatsAppCompose?: () => void;
   onEmailCompose?: () => void;
+  onCallDialed?: (pending: LeadPostCallPending) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [channelError, setChannelError] = useState<string | null>(null);
@@ -86,6 +101,22 @@ export function LeadListContactActions({
     if (!res.ok) {
       setChannelError(res.message);
     }
+  }
+
+  function beginPhoneCall() {
+    if (leadLabel && leadStatus) {
+      const pending: LeadPostCallPending = {
+        leadId,
+        institutionId,
+        leadLabel,
+        leadStatus,
+        mobile,
+        startedAt: Date.now(),
+      };
+      writeLeadPostCallPending(pending);
+      onCallDialed?.(pending);
+    }
+    void recordChannel("PHONE");
   }
 
   async function copyNumber() {
@@ -122,58 +153,57 @@ export function LeadListContactActions({
     return (
       <div className={cn("flex flex-col gap-1", className)}>
         <div className="flex flex-wrap items-center gap-2">
-        {tel ? (
-          <Button asChild size="sm" className="min-h-11">
-            <a
-              href={tel}
-              onClick={() => void recordChannel("PHONE")}
+          {tel ? (
+            <Button asChild size="sm" className="min-h-11">
+              <a href={tel} onClick={beginPhoneCall}>
+                <Phone className="mr-1.5 h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
+                Call
+              </a>
+            </Button>
+          ) : (
+            <Button type="button" size="sm" disabled className="min-h-11">
+              Call unavailable
+            </Button>
+          )}
+          {showCopy ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => void copyNumber()}
+              disabled={!mobile.trim()}
+              title="Copy number for desktop diallers"
             >
-              <Smartphone className="mr-1.5 h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
-              Call
-            </a>
-          </Button>
-        ) : (
-          <Button type="button" size="sm" disabled className="min-h-11">
-            Call unavailable
-          </Button>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="min-h-11"
-          onClick={() => void copyNumber()}
-          disabled={!mobile.trim()}
-          title="Copy number for desktop diallers"
-        >
-          <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          {copied ? "Copied" : "Copy"}
-        </Button>
-        {wa || onWhatsAppCompose ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-11"
-            onClick={handleWhatsApp}
-          >
-            <WhatsAppBrandIcon className="mr-1.5 h-3.5 w-3.5" />
-            WhatsApp
-          </Button>
-        ) : null}
-        {hasEmail || onEmailCompose ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-11"
-            onClick={handleEmail}
-            disabled={!hasEmail && !onEmailCompose}
-          >
-            <Mail className="mr-1.5 h-3.5 w-3.5 text-[#2563eb]" aria-hidden />
-            Email
-          </Button>
-        ) : null}
+              <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          ) : null}
+          {wa || onWhatsAppCompose ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={handleWhatsApp}
+            >
+              <WhatsAppBrandIcon className="mr-1.5 h-3.5 w-3.5" />
+              WhatsApp
+            </Button>
+          ) : null}
+          {showEmail && (hasEmail || onEmailCompose) ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={handleEmail}
+              disabled={!hasEmail && !onEmailCompose}
+            >
+              <Mail className="mr-1.5 h-3.5 w-3.5 text-[#2563eb]" aria-hidden />
+              Email
+            </Button>
+          ) : null}
         </div>
         {channelError ? (
           <p className="m-0 text-xs text-red-700" role="alert">
@@ -187,71 +217,72 @@ export function LeadListContactActions({
   return (
     <div className={cn("flex flex-col gap-0.5", className)}>
       <div className="flex flex-nowrap items-center gap-0.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className={cn(iconBtn, "text-[#25D366] hover:bg-[#25D366]/10 hover:text-[#128C7E]")}
-        title={onWhatsAppCompose ? "Compose WhatsApp in ISSM" : "WhatsApp"}
-        disabled={!wa && !onWhatsAppCompose}
-        onClick={handleWhatsApp}
-      >
-        <WhatsAppBrandIcon />
-        <span className="sr-only">WhatsApp</span>
-      </Button>
-      {tel ? (
-        <Button
-          asChild
-          size="sm"
-          variant="ghost"
-          className={cn(iconBtn, "text-[#0f766e] hover:bg-teal-50 hover:text-[#0f766e]")}
-          title="Call (opens phone dialer)"
-        >
-          <a
-            href={tel}
-            onClick={() => void recordChannel("PHONE")}
-          >
-            <Smartphone className="h-4 w-4" aria-hidden />
-            <span className="sr-only">Call</span>
-          </a>
-        </Button>
-      ) : (
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          className={cn(iconBtn, "text-[#0f766e]")}
-          title="Call unavailable"
-          disabled
+          className={cn(iconBtn, "text-[#25D366] hover:bg-[#25D366]/10 hover:text-[#128C7E]")}
+          title={onWhatsAppCompose ? "Compose WhatsApp in ISSM" : "WhatsApp"}
+          disabled={!wa && !onWhatsAppCompose}
+          onClick={handleWhatsApp}
         >
-          <Smartphone className="h-4 w-4" aria-hidden />
-          <span className="sr-only">Call unavailable</span>
+          <WhatsAppBrandIcon />
+          <span className="sr-only">WhatsApp</span>
         </Button>
-      )}
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className={cn(iconBtn, "text-[#64748b] hover:bg-slate-100 hover:text-[#475569]")}
-        title={copied ? "Number copied" : "Copy phone number"}
-        disabled={!mobile.trim()}
-        onClick={() => void copyNumber()}
-      >
-        <Copy className="h-3.5 w-3.5" aria-hidden />
-        <span className="sr-only">{copied ? "Number copied" : "Copy phone number"}</span>
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className={cn(iconBtn, "text-[#2563eb] hover:bg-blue-50 hover:text-[#1d4ed8]")}
-        title={onEmailCompose ? "Compose email in ISSM" : "Email"}
-        disabled={!hasEmail && !onEmailCompose}
-        onClick={handleEmail}
-      >
-        <Mail className="h-3.5 w-3.5" aria-hidden />
-        <span className="sr-only">Email</span>
-      </Button>
+        {tel ? (
+          <Button
+            asChild
+            size="sm"
+            variant="ghost"
+            className={cn(iconBtn, "text-[#0f766e] hover:bg-teal-50 hover:text-[#0f766e]")}
+            title="Call (opens phone dialer)"
+          >
+            <a href={tel} onClick={beginPhoneCall}>
+              <Phone className="h-4 w-4" aria-hidden />
+              <span className="sr-only">Call</span>
+            </a>
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn(iconBtn, "text-[#0f766e]")}
+            title="Call unavailable"
+            disabled
+          >
+            <Phone className="h-4 w-4" aria-hidden />
+            <span className="sr-only">Call unavailable</span>
+          </Button>
+        )}
+        {showCopy ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn(iconBtn, "text-[#64748b] hover:bg-slate-100 hover:text-[#475569]")}
+            title={copied ? "Number copied" : "Copy phone number"}
+            disabled={!mobile.trim()}
+            onClick={() => void copyNumber()}
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">{copied ? "Number copied" : "Copy phone number"}</span>
+          </Button>
+        ) : null}
+        {showEmail ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn(iconBtn, "text-[#2563eb] hover:bg-blue-50 hover:text-[#1d4ed8]")}
+            title={onEmailCompose ? "Compose email in ISSM" : "Email"}
+            disabled={!hasEmail && !onEmailCompose}
+            onClick={handleEmail}
+          >
+            <Mail className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">Email</span>
+          </Button>
+        ) : null}
       </div>
       {channelError ? (
         <span className="text-[11px] text-red-700" role="alert">

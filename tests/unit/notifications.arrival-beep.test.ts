@@ -4,18 +4,28 @@ import path from "node:path";
 import {
   NOTIFICATION_ARRIVAL_BEEP_COUNT,
   NOTIFICATION_RING_SECONDS,
+  NOTIFICATION_SPACELINE_MOTIF_SECONDS,
+  NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS,
 } from "@/lib/notifications/arrival-beep";
 
 describe("notification arrival", () => {
-  it("plays a full 3-second ringtone for one notification and closes from the popup", () => {
+  it("plays Spaceline twice for one notification and closes from the popup", () => {
     expect(NOTIFICATION_ARRIVAL_BEEP_COUNT).toBe(2);
-    expect(NOTIFICATION_RING_SECONDS).toBe(3);
+    expect(NOTIFICATION_SPACELINE_MOTIF_SECONDS).toBe(0.95);
+    expect(NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS).toBe(0.22);
+    expect(NOTIFICATION_RING_SECONDS).toBeCloseTo(
+      NOTIFICATION_ARRIVAL_BEEP_COUNT * NOTIFICATION_SPACELINE_MOTIF_SECONDS +
+        (NOTIFICATION_ARRIVAL_BEEP_COUNT - 1) * NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS,
+      5,
+    );
     const beep = readFileSync(
       path.resolve(process.cwd(), "src/lib/notifications/arrival-beep.ts"),
       "utf8",
     );
-    expect(beep).toContain("NOTIFICATION_RING_SECONDS = 3");
-    expect(beep).toContain("scheduleFullRingtone");
+    expect(beep).toContain("SPACELINE_NOTES_HZ");
+    expect(beep).toContain("scheduleSpacelineMotif");
+    expect(beep).toContain("NOTIFICATION_ARRIVAL_BEEP_COUNT");
+    expect(beep).toContain("for (let play = 0; play < NOTIFICATION_ARRIVAL_BEEP_COUNT");
     const toast = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/notification-arrival-toast.tsx"),
       "utf8",
@@ -42,6 +52,7 @@ describe("notification arrival", () => {
     expect(settings).toContain("playNotificationArrivalBeeps");
     expect(settings).toContain("notification-sound-demo");
     expect(settings).toContain("Play notification sound");
+    expect(settings).toContain("Spaceline");
     const bell = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/admissions-notification-bell.tsx"),
       "utf8",

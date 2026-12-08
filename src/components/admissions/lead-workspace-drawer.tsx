@@ -19,11 +19,11 @@ import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-steppe
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { extractLatestReassignmentHint } from "@/lib/admissions/lead-journey-hint";
+import { leadListSourceName } from "@/lib/admissions/lead-list-presentation";
 import { admissionsTelHref } from "@/lib/admissions/phone-links";
 import { cn } from "@/lib/utils";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
-  admissionLeadSourceLabel,
   admissionLeadDisplayName,
   type AdmissionCommunicationJob,
   type AdmissionLeadAssignmentEvent,
@@ -396,19 +396,8 @@ export function AdmissionsLeadWorkspaceDrawer({
               }
             />
             <DeskOverviewRow
-              label="Source / Vendor"
-              value={
-                <>
-                  <span>
-                    {lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source)}
-                  </span>
-                  {lead.creation_method_label ? (
-                    <span className="mt-0.5 block text-[11px] font-medium text-[var(--issm-muted)] sm:text-right">
-                      {lead.creation_method_label}
-                    </span>
-                  ) : null}
-                </>
-              }
+              label="Source"
+              value={leadListSourceName(lead)}
             />
             <DeskOverviewRow label="Added by" value={lead.added_by_label ?? "—"} />
             <DeskOverviewRow
