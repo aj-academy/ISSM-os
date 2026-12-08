@@ -7,7 +7,11 @@ import { useRouter } from "next/navigation";
 import { DiscussionInterestSelect } from "@/components/admissions/discussion-interest-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { AdmissionsField, AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import { discussionInterestLabel } from "@/lib/admissions/discussion-notes";
 import {
   saveFeeDiscussionAction,
@@ -24,14 +28,17 @@ export function ApplicationFeePanel({
   panel,
   canManage,
   selectionSelected,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationFeePanel;
   canManage: boolean;
   selectionSelected: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const discussion = panel.discussion;
@@ -43,7 +50,7 @@ export function ApplicationFeePanel({
       if (next.ok) {
         setError(null);
         setMessage(next.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(next.message);
@@ -96,7 +103,7 @@ export function ApplicationFeePanel({
               name="remarks"
               rows={3}
               defaultValue={discussion?.remarks ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+              className={admissionsTextareaClassName}
             />
           </AdmissionsField>
           <h3 className="mt-2 text-sm font-semibold text-[var(--issm-ink)] sm:col-span-2">
@@ -136,7 +143,7 @@ export function ApplicationFeePanel({
               name="scholarshipNotes"
               rows={2}
               defaultValue={discussion?.scholarship_notes ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+              className={admissionsTextareaClassName}
             />
           </AdmissionsField>
           <AdmissionsField id="paymentPlanNotes" label="Payment plan notes" className="sm:col-span-2">
@@ -145,7 +152,7 @@ export function ApplicationFeePanel({
               name="paymentPlanNotes"
               rows={2}
               defaultValue={discussion?.payment_plan_notes ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+              className={admissionsTextareaClassName}
             />
           </AdmissionsField>
           <div className="flex flex-wrap gap-2 sm:col-span-2">

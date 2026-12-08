@@ -4,7 +4,11 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import {
   R1_IN_PROGRESS_DETAIL,
   R1_SCHEDULED_DETAIL,
@@ -24,6 +28,7 @@ export function ApplicationR1ProgressionPanel({
   canCompleteR1,
   canWaiveR1,
   waiverReason,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
@@ -31,8 +36,10 @@ export function ApplicationR1ProgressionPanel({
   canCompleteR1: boolean;
   canWaiveR1: boolean;
   waiverReason?: string | null;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,7 +64,7 @@ export function ApplicationR1ProgressionPanel({
       if (result.ok) {
         setMessage(result.message);
         report(result, { success: "Application moved to round 2." });
-        router.refresh();
+        refresh();
       } else {
         setError(result.message);
         report({ ok: false, message: result.message });
@@ -83,7 +90,7 @@ export function ApplicationR1ProgressionPanel({
       if (result.ok) {
         setMessage(result.message);
         report(result);
-        router.refresh();
+        refresh();
       } else {
         setError(result.fieldErrors?.reason ?? result.message);
         report({ ok: false, message: result.fieldErrors?.reason ?? result.message });
@@ -156,19 +163,18 @@ export function ApplicationR1ProgressionPanel({
         ) : null}
         {ui.showWaive ? (
           <form data-issm-confirm="save" action={onWaive} className="space-y-2">
-            <label htmlFor="r1-waiver-reason" className="text-xs font-semibold uppercase">
-              Reason R1 is not required
-            </label>
-            <textarea
-              id="r1-waiver-reason"
-              name="reason"
-              required
-              minLength={10}
-              maxLength={1000}
-              rows={3}
-              className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-              placeholder="Why this applicant does not need R1"
-            />
+            <AdmissionsField id="r1-waiver-reason" label="Reason R1 is not required" required>
+              <textarea
+                id="r1-waiver-reason"
+                name="reason"
+                required
+                minLength={10}
+                maxLength={1000}
+                rows={3}
+                className={admissionsTextareaClassName}
+                placeholder="Why this applicant does not need R1"
+              />
+            </AdmissionsField>
             <Button type="submit" variant="outline" disabled={pending} loading={pending} loadingLabel="Saving…">
               Mark R1 not required
             </Button>
