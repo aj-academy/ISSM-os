@@ -209,6 +209,7 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
       message: string;
       leadId: string;
       leadStatus?: AdmissionLeadStatus;
+      callOutcome?: import("@/types/admissions").AdmissionLeadCallOutcome;
     }
   | { ok: false; message: string; fieldErrors?: Record<string, string> }
 > {
@@ -252,6 +253,7 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
       message: shouldUpdateStatus ? "Call logged and status updated." : "Call logged.",
       leadId,
       leadStatus,
+      callOutcome: call.outcome,
     };
   } catch (error) {
     const safe = toSafeClientError(error);

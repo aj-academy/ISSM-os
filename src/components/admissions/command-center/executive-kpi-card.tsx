@@ -7,34 +7,40 @@ import { cn } from "@/lib/utils";
 
 const TONE_STYLES = {
   navy: {
-    iconBg: "bg-gradient-to-br from-[#18265b] to-[#31427a] text-white shadow-[0_6px_14px_rgba(24,38,91,0.28)]",
+    accent: "border-l-[var(--issm-navy)]",
+    icon: "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-navy)]",
     spark: "var(--issm-navy)",
-    ring: "shadow-[0_8px_20px_rgba(24,38,91,0.08)]",
+    value: "text-[var(--issm-navy)]",
   },
   blue: {
-    iconBg: "bg-gradient-to-br from-[#2563eb] to-[#60a5fa] text-white shadow-[0_6px_14px_rgba(37,99,235,0.28)]",
+    accent: "border-l-[#2563eb]",
+    icon: "border-[rgba(37,99,235,0.25)] bg-[rgba(37,99,235,0.08)] text-[#2563eb]",
     spark: "#3b82f6",
-    ring: "shadow-[0_8px_20px_rgba(37,99,235,0.08)]",
+    value: "text-[#2563eb]",
   },
   green: {
-    iconBg: "bg-gradient-to-br from-[#15805d] to-[#34d399] text-white shadow-[0_6px_14px_rgba(21,128,93,0.28)]",
+    accent: "border-l-[var(--issm-green)]",
+    icon: "border-[rgba(21,128,93,0.25)] bg-[rgba(21,128,93,0.08)] text-[var(--issm-green)]",
     spark: "var(--issm-green)",
-    ring: "shadow-[0_8px_20px_rgba(21,128,93,0.08)]",
+    value: "text-[var(--issm-green)]",
   },
   orange: {
-    iconBg: "bg-gradient-to-br from-[#c27803] to-[#f59e0b] text-white shadow-[0_6px_14px_rgba(194,120,3,0.28)]",
+    accent: "border-l-[var(--issm-amber)]",
+    icon: "border-[rgba(194,120,3,0.25)] bg-[rgba(194,120,3,0.08)] text-[var(--issm-amber)]",
     spark: "var(--issm-amber)",
-    ring: "shadow-[0_8px_20px_rgba(194,120,3,0.08)]",
+    value: "text-[var(--issm-amber)]",
   },
   red: {
-    iconBg: "bg-gradient-to-br from-[#c43d4b] to-[#fb7185] text-white shadow-[0_6px_14px_rgba(196,61,75,0.28)]",
+    accent: "border-l-[var(--issm-danger)]",
+    icon: "border-[rgba(196,61,75,0.25)] bg-[rgba(196,61,75,0.08)] text-[var(--issm-danger)]",
     spark: "var(--issm-danger)",
-    ring: "shadow-[0_8px_20px_rgba(196,61,75,0.08)]",
+    value: "text-[var(--issm-danger)]",
   },
   purple: {
-    iconBg: "bg-gradient-to-br from-[#7c3aed] to-[#a78bfa] text-white shadow-[0_6px_14px_rgba(124,58,237,0.28)]",
+    accent: "border-l-[#7c3aed]",
+    icon: "border-[rgba(124,58,237,0.25)] bg-[rgba(124,58,237,0.08)] text-[#7c3aed]",
     spark: "#7c3aed",
-    ring: "shadow-[0_8px_20px_rgba(124,58,237,0.08)]",
+    value: "text-[#7c3aed]",
   },
 } as const;
 
@@ -68,14 +74,17 @@ export function ExecutiveKPICard({
   const body = (
     <div
       className={cn(
-        "flex h-full min-h-[5.5rem] flex-col rounded-2xl border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3.5 py-3 transition duration-150",
-        styles.ring,
-        href && "hover:-translate-y-0.5 hover:border-[var(--issm-navy)]/20",
+        "flex h-full min-h-[6.25rem] flex-col rounded-[2px] border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)] transition",
+        styles.accent,
+        href && "hover:border-[var(--issm-navy)]/30 hover:shadow-[0_6px_16px_rgba(15,23,42,0.06)]",
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <span
-          className={cn("inline-flex h-8 w-8 items-center justify-center rounded-xl", styles.iconBg)}
+          className={cn(
+            "inline-flex h-8 w-8 items-center justify-center rounded-[2px] border",
+            styles.icon,
+          )}
           aria-hidden
         >
           {icon}
@@ -88,11 +97,11 @@ export function ExecutiveKPICard({
         ) : null}
       </div>
 
-      <p className="m-0 mt-2.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+      <p className="m-0 mt-2.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
         {label}
       </p>
-      <div className="mt-1 flex items-end justify-between gap-2">
-        <p className="m-0 text-[24px] font-bold tabular-nums leading-none text-[var(--issm-ink)]">
+      <div className="mt-1.5 flex items-end justify-between gap-2">
+        <p className={cn("m-0 text-[1.5rem] font-bold tabular-nums leading-none", styles.value)}>
           {display}
         </p>
         {sparkline.length > 1 ? (
@@ -100,11 +109,11 @@ export function ExecutiveKPICard({
         ) : null}
       </div>
 
-      <div className="mt-2 flex items-center justify-between gap-2">
+      <div className="mt-auto flex items-center justify-between gap-2 pt-2">
         {deltaLabel ? (
           <span
             className={cn(
-              "rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums",
+              "rounded-[2px] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
               (pct ?? 0) > 0
                 ? "bg-[rgba(21,128,93,0.12)] text-[var(--issm-green)]"
                 : (pct ?? 0) < 0
@@ -114,12 +123,10 @@ export function ExecutiveKPICard({
           >
             {deltaLabel}
           </span>
-        ) : (
-          <span className="truncate text-[11px] text-[var(--issm-muted)]">{hint ?? " "}</span>
-        )}
-        {deltaLabel && hint ? (
-          <span className="truncate text-[10px] text-[var(--issm-muted)]">{hint}</span>
         ) : null}
+        <span className="min-w-0 truncate text-[11px] leading-snug text-[var(--issm-muted)]">
+          {hint ?? " "}
+        </span>
       </div>
     </div>
   );

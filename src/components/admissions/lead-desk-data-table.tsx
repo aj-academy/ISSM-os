@@ -652,13 +652,13 @@ export function LeadDeskDataTable({
                 {journey.href ? (
                   <Link
                     href={journey.href}
-                    className="text-[11px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
+                    className="inline-flex no-underline"
                     title="Open linked application"
                   >
-                    {journey.label}
+                    <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
                   </Link>
                 ) : (
-                  <span className="text-[11px] text-[var(--issm-muted)]">{journey.label}</span>
+                  <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
                 )}
               </td>
               <td>

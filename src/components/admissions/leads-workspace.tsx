@@ -129,6 +129,21 @@ export type LeadQueueCounts = {
 /** Last badge totals, so a remount does not flash dashes while counts refresh. */
 let rememberedQueueCounts: LeadQueueCounts | null = null;
 
+/** Session-local Journey call outcomes (avoid slow list hydrate; keep badges after refresh). */
+const rememberedCallOutcomes = new Map<
+  string,
+  import("@/types/admissions").AdmissionLeadCallOutcome
+>();
+
+function withRememberedCallOutcomes(rows: AdmissionLeadListItem[]): AdmissionLeadListItem[] {
+  if (rememberedCallOutcomes.size === 0) return rows;
+  return rows.map((row) => {
+    const remembered = rememberedCallOutcomes.get(row.id);
+    if (!remembered || row.last_call_outcome) return row;
+    return { ...row, last_call_outcome: remembered };
+  });
+}
+
 function formatDateTime(value: string | null, timeZone?: string | null) {
   return formatAdmissionDateTime(value, timeZone);
 }
@@ -544,7 +559,7 @@ function AdmissionsLeadsWorkspaceView({
     // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
     // with the provisional empty RSC payload.
     if (leads.length > 0 || !bootstrapClient) {
-      setLiveLeads(leads);
+      setLiveLeads(withRememberedCallOutcomes(leads));
     }
     if (listTotalExactProp) {
       setLiveListTotal(total);
@@ -833,7 +848,7 @@ function AdmissionsLeadsWorkspaceView({
     const key = `${deskFiltersCacheKey(nextFilters)}|${safePage}|${safeSize}`;
     const cached = pageCacheRef.current.get(key);
     if (cached) {
-      setLiveLeads(cached.rows);
+      setLiveLeads(withRememberedCallOutcomes(cached.rows));
       setLiveListTotal(cached.total);
       setLiveListTotalExact(cached.totalExact);
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
@@ -872,7 +887,7 @@ function AdmissionsLeadsWorkspaceView({
         return;
       }
       setClientListError(null);
-      setLiveLeads(result.rows);
+      setLiveLeads(withRememberedCallOutcomes(result.rows));
       if (result.totalExact) {
         setLiveListTotal(result.total);
         setLiveListTotalExact(true);
@@ -1098,7 +1113,7 @@ function AdmissionsLeadsWorkspaceView({
           if (abort.signal.aborted) return;
           if (page1.ok) {
             setClientListError(null);
-            setLiveLeads(page1.rows);
+            setLiveLeads(withRememberedCallOutcomes(page1.rows));
             setLivePage(page1.page);
             setLivePageSize(page1.pageSize);
             setLiveListTotal(page1.total);
@@ -1466,22 +1481,53 @@ function AdmissionsLeadsWorkspaceView({
   }
 
   const quickQueues = useMemo(() => {
+    const counts = effectiveQueueCounts;
+    const countOf = (key: keyof LeadQueueCounts) =>
+      effectiveQueueUnavailable || !counts ? null : (counts[key] ?? 0);
     const allLabel = canManageLeadOps ? "All" : "My Assigned Leads";
-    const entries: Array<{ key: string; label: string }> = [
-      { key: "ALL", label: allLabel },
+    const entries: Array<{ key: string; label: string; count?: number | null }> = [
+      { key: "ALL", label: allLabel, count: countOf("ALL") },
     ];
     if (canViewUnassignedLeads) {
-      entries.push({ key: "UNASSIGNED", label: "Unassigned Leads" });
+      entries.push({
+        key: "UNASSIGNED",
+        label: "Unassigned Leads",
+        count: countOf("UNASSIGNED"),
+      });
     }
     if (canManageLeadOps) {
-      entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
+      entries.push({
+        key: "ASSIGNED",
+        label: "Assigned Leads",
+        count: countOf("ASSIGNED"),
+      });
     }
-    entries.push({ key: "MY", label: "My Leads" });
+    entries.push({ key: "MY", label: "My Leads", count: countOf("MY") });
+    entries.push({
+      key: "NEEDS_FOLLOW_UP",
+      label: "Needs Follow-up",
+      count: countOf("NEEDS_FOLLOW_UP"),
+    });
+    entries.push({
+      key: "OVERDUE",
+      label: "Overdue",
+      count: countOf("OVERDUE"),
+    });
+    entries.push({
+      key: "CONVERTED",
+      label: "Converted",
+      count: countOf("CONVERTED"),
+    });
     if (canManageLeadOps) {
       entries.push({ key: "HISTORY", label: "Assignment History" });
     }
     return entries;
-  }, [canManageLeadOps, canViewUnassignedLeads]);
+  }, [
+    canManageLeadOps,
+    canViewUnassignedLeads,
+    effectiveQueueCounts,
+    effectiveQueueUnavailable,
+  ]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -2504,11 +2550,14 @@ function AdmissionsLeadsWorkspaceView({
                       {journey.href ? (
                         <Link
                           href={journey.href}
-                          className="inline-block text-[12px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
+                          className="inline-flex no-underline"
+                          title="Open linked application"
                         >
-                          {journey.label}
+                          <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
                         </Link>
-                      ) : null}
+                      ) : (
+                        <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
+                      )}
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--issm-line)] pt-3">
@@ -2678,18 +2727,25 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
       <LeadListPostCallHost
         onSaved={(result) => {
-          // Optimistic status paint so the row updates before the silent refresh finishes.
-          if (result.leadStatus) {
+          // Instant Journey badge + status — no list reload (keeps Lead Desk snappy).
+          if (result.callOutcome) {
+            rememberedCallOutcomes.set(result.leadId, result.callOutcome);
+          }
+          if (result.leadStatus || result.callOutcome) {
             setLiveLeads((rows) =>
               rows.map((row) =>
-                row.id === result.leadId ? { ...row, status: result.leadStatus! } : row,
+                row.id === result.leadId
+                  ? {
+                      ...row,
+                      ...(result.leadStatus ? { status: result.leadStatus } : null),
+                      ...(result.callOutcome
+                        ? { last_call_outcome: result.callOutcome }
+                        : null),
+                    }
+                  : row,
               ),
             );
           }
-          void loadDeskPage(appliedFilters, livePage, livePageSize, {
-            clearCache: true,
-            showPending: false,
-          });
         }}
       />
 

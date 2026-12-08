@@ -123,8 +123,7 @@ describe("command center dashboard uses the shared reporting service, not its ow
     expect(commandCenter).not.toMatch(/placeholder/i);
   });
 
-  it("renders real programme/source/counsellor performance data, not placeholders", () => {
-    expect(dashboardComponent).toContain("performance.topProgrammes");
+  it("renders real source/counsellor performance data, not placeholders", () => {
     expect(dashboardComponent).toContain("performance.topSources");
     expect(dashboardComponent).toContain("performance.topCounsellors");
     expect(dashboardComponent).not.toContain("performancePlaceholders");

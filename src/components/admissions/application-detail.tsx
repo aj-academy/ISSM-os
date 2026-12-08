@@ -25,6 +25,7 @@ import {
   ApplicationDetailMoreMenu,
   type ApplicationDetailMoreAction,
 } from "@/components/admissions/application-detail-more-menu";
+import { ApplicationOwnerAssignDialog } from "@/components/admissions/application-owner-assign-dialog";
 import {
   ApplicationWorkflowOverlay,
   workflowOverlayFromTabId,
@@ -224,6 +225,9 @@ export function AdmissionsApplicationDetail({
   offeringUniversities = [],
   canChangeAwardingUniversity = false,
   documentRecoveryEnabled = false,
+  canAssignOwner = false,
+  ownerStaffOptions = [],
+  currentOwnerName = null,
 }: {
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
@@ -279,9 +283,18 @@ export function AdmissionsApplicationDetail({
   sourceAttribution: SourceAttributionView;
   timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
+  canAssignOwner?: boolean;
+  ownerStaffOptions?: Array<{
+    id: string;
+    full_name: string;
+    email: string;
+    role_code: string;
+  }>;
+  currentOwnerName?: string | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [ownerDialogOpen, setOwnerDialogOpen] = useState(false);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
@@ -574,8 +587,39 @@ export function AdmissionsApplicationDetail({
             </dt>
             <dd className="m-0">{formatDateTime(application.submitted_at)}</dd>
           </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Portfolio owner
+            </dt>
+            <dd className="m-0">
+              {currentOwnerName ??
+                (application.assigned_to_user_id ? "Assigned counsellor" : "Unassigned")}
+            </dd>
+          </div>
         </dl>
       </AdmissionsSectionCard>
+      {canAssignOwner ? (
+        <AdmissionsSectionCard title="Ownership" className="md:col-span-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="m-0 text-sm text-[var(--issm-muted)]">
+              Direct website applications stay admin-only until assigned. Assignment does not create
+              a lead or applicant.
+            </p>
+            <Button type="button" variant="outline" onClick={() => setOwnerDialogOpen(true)}>
+              {application.assigned_to_user_id ? "Reassign owner" : "Assign owner"}
+            </Button>
+          </div>
+          <ApplicationOwnerAssignDialog
+            open={ownerDialogOpen}
+            onClose={() => setOwnerDialogOpen(false)}
+            applicationId={application.id}
+            applicationLabel={application.application_number}
+            currentOwnerId={application.assigned_to_user_id ?? null}
+            currentOwnerName={currentOwnerName}
+            staffOptions={ownerStaffOptions}
+          />
+        </AdmissionsSectionCard>
+      ) : null}
       {canManageApplications ? (
         <AdmissionsSectionCard title="Application actions" className="md:col-span-2">
           <div className="space-y-4">

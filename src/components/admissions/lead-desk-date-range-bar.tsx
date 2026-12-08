@@ -57,7 +57,12 @@ export type LeadDeskDateRangeValue = {
   queue: string;
 };
 
-export type LeadDeskQueueOption = { key: string; label: string };
+export type LeadDeskQueueOption = {
+  key: string;
+  label: string;
+  /** Optional live queue total shown in the dropdown (e.g. Overdue · 4). */
+  count?: number | null;
+};
 
 const FIELD_LABEL_GREY = "#f3f4f6";
 
@@ -189,7 +194,9 @@ export function LeadDeskDateRangeBar({
           >
             {queueOptions.map((option) => (
               <option key={option.key} value={option.key}>
-                {option.label}
+                {typeof option.count === "number"
+                  ? `${option.label} · ${option.count}`
+                  : option.label}
               </option>
             ))}
           </select>

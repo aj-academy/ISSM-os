@@ -17,11 +17,6 @@ const STAFF_VENDOR_PREFIX = "STAFF:";
 
 export type LeadSubmissionOrigin = "INTERNAL" | "EXTERNAL" | "IMPORT";
 
-/**
- * Active Admissions Admin staff only.
- * Managers, Module Admins, and Global Super Admins are NOT auto-included unless
- * they also hold ADMISSIONS_ADMIN (or are the eligible assigned owner elsewhere).
- */
 /** Active institution users with GLOBAL_SUPER_ADMIN or SUPER_ADMIN platform roles. */
 export async function resolveSuperAdminRecipientIds(
   institutionId: string,
@@ -154,6 +149,57 @@ export async function resolveAdmissionsAdminRecipientIds(
     .eq("role_code", "ADMISSIONS_ADMIN");
   for (const row of staffRows ?? []) {
     userIds.add(String(row.user_id));
+  }
+
+  // Include Admissions MODULE_ADMIN and Global Super Admin for external lead / ownership alerts.
+  async function loadAdmissionsModuleAdmins(): Promise<Array<{ user_id: unknown }>> {
+    const direct = await service
+      .from("user_module_roles")
+      .select("user_id")
+      .eq("institution_id", institutionId)
+      .eq("module_code", "ADMISSIONS")
+      .eq("role_code", "MODULE_ADMIN")
+      .eq("status", "ACTIVE");
+    if (!direct.error) return (direct.data ?? []) as Array<{ user_id: unknown }>;
+    const joined = await service
+      .from("user_module_roles")
+      .select("user_id, modules!inner(code), roles!inner(code)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE");
+    if (joined.error || !joined.data) return [];
+    const matched: Array<{ user_id: unknown }> = [];
+    for (const row of joined.data as Array<{
+      user_id?: unknown;
+      modules?: { code?: string } | Array<{ code?: string }> | null;
+      roles?: { code?: string } | Array<{ code?: string }> | null;
+    }>) {
+      const mod = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+      const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+      if (mod?.code === "ADMISSIONS" && role?.code === "MODULE_ADMIN" && row.user_id) {
+        matched.push({ user_id: row.user_id });
+      }
+    }
+    return matched;
+  }
+
+  const [moduleAdminRows, { data: globalRoleRows }] = await Promise.all([
+    loadAdmissionsModuleAdmins(),
+    service
+      .from("user_roles")
+      .select("user_id, users!inner(institution_id, status), roles!inner(code)")
+      .eq("status", "ACTIVE")
+      .eq("users.institution_id", institutionId)
+      .eq("users.status", "ACTIVE"),
+  ]);
+  for (const row of moduleAdminRows) {
+    userIds.add(String(row.user_id));
+  }
+  for (const row of globalRoleRows ?? []) {
+    const roleObj = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    const code = (roleObj as { code?: string } | null)?.code;
+    if (code === "GLOBAL_SUPER_ADMIN" || code === "SUPER_ADMIN") {
+      userIds.add(String(row.user_id));
+    }
   }
 
   const exclude = new Set(options.excludeUserIds ?? []);

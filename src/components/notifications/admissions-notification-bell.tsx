@@ -2,9 +2,14 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, RefreshCw, Settings, Volume2 } from "lucide-react";
+import { Bell, CheckCheck, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
 import { useAdmissionsNotifications } from "@/components/notifications/admissions-notification-provider";
-import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
+import {
+  NOTIFICATION_SOUND_MUTE_EVENT,
+  NOTIFICATION_SOUND_MUTE_STORAGE_KEY,
+  isNotificationSoundMuted,
+  toggleNotificationSoundMuted,
+} from "@/lib/notifications/arrival-beep";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationPriorityV1 } from "@/types/notifications";
 import { IssmLoader } from "@/components/ux/issm-loader";
@@ -24,8 +29,31 @@ function priorityBadgeClass(priority: NotificationPriorityV1): string {
 export function AdmissionsNotificationBell() {
   const ctx = useAdmissionsNotifications();
   const [open, setOpen] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
+
+  useEffect(() => {
+    setSoundMuted(isNotificationSoundMuted());
+    function onMuteChange(event: Event) {
+      const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
+      if (typeof detail?.muted === "boolean") {
+        setSoundMuted(detail.muted);
+        return;
+      }
+      setSoundMuted(isNotificationSoundMuted());
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key && event.key !== NOTIFICATION_SOUND_MUTE_STORAGE_KEY) return;
+      setSoundMuted(isNotificationSoundMuted());
+    }
+    window.addEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -51,8 +79,33 @@ export function AdmissionsNotificationBell() {
 
   const { items, unreadCount, loading, error, refresh, markRead, markAllRead } = ctx;
 
+  function onToggleMute() {
+    const muted = toggleNotificationSoundMuted();
+    setSoundMuted(muted);
+  }
+
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="relative flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        onClick={onToggleMute}
+        className={cn(
+          "issm-adm-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border bg-[var(--issm-surface)] hover:border-[var(--issm-brand)]",
+          soundMuted
+            ? "border-[var(--issm-danger)]/40 text-[var(--issm-danger)]"
+            : "border-[var(--issm-line)] text-[var(--issm-navy)]",
+        )}
+        aria-label={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
+        aria-pressed={soundMuted}
+        title={soundMuted ? "Sound off — click to unmute" : "Mute notification sound"}
+        data-testid="notification-sound-mute-nav"
+      >
+        {soundMuted ? (
+          <VolumeX className="h-4 w-4" aria-hidden />
+        ) : (
+          <Volume2 className="h-4 w-4" aria-hidden />
+        )}
+      </button>
       <button
         type="button"
         className="issm-adm-focus-ring relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
@@ -105,16 +158,6 @@ export function AdmissionsNotificationBell() {
                   Mark all
                 </button>
               ) : null}
-              <button
-                type="button"
-                onClick={() => playNotificationArrivalBeeps()}
-                className="issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-navy)]"
-                aria-label="Play notification sound"
-                title="Play notification sound"
-                data-testid="notification-sound-demo-bell"
-              >
-                <Volume2 className="h-3.5 w-3.5" aria-hidden />
-              </button>
               <Link
                 href="/admissions/settings/notifications"
                 onClick={() => setOpen(false)}

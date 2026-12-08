@@ -156,7 +156,8 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       return safeModuleAccessFailure();
     }
 
-    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    // Don't block redirect on audit write latency.
+    void recordAuthAuditEvent(supabase, "AUTH_LOGIN");
     redirect(decision.path);
   } catch (error) {
     if (isLoginNavigationRedirect(error)) {
@@ -166,7 +167,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       await supabase.auth.signOut({ scope: "local" });
       await clearSessionPolicyCookies();
     } else {
-      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+      void recordAuthAuditEvent(supabase, "AUTH_LOGIN");
     }
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };

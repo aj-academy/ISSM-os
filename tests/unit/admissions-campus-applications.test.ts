@@ -49,19 +49,19 @@ vi.mock("@/server/services/campuses/access", () => ({
   },
 }));
 
+const adminCtx = {
+  session: { user: { id: USER, institution_id: INST }, roles: ["MODULE_ADMIN"] },
+  admissionsRole: "MODULE_ADMIN" as const,
+  canViewUnassignedLeads: true,
+  canManageLeadOps: true,
+};
+
 vi.mock("@/server/authz/admissions", () => ({
-  requireAdmissionsUser: async () => ({
-    session: { user: { id: USER, institution_id: INST }, roles: ["MODULE_ADMIN"] },
-  }),
-  requireAdmissionsApplicationsWriter: async () => ({
-    session: { user: { id: USER, institution_id: INST }, roles: ["MODULE_ADMIN"] },
-  }),
-  requireAdmissionsConfirmationManager: async () => ({
-    session: { user: { id: USER, institution_id: INST }, roles: ["MODULE_ADMIN"] },
-  }),
-  requireAdmissionsSetupManager: async () => ({
-    session: { user: { id: USER, institution_id: INST }, roles: ["MODULE_ADMIN"] },
-  }),
+  requireAdmissionsUser: async () => adminCtx,
+  requireAdmissionsApplicationsWriter: async () => adminCtx,
+  requireAdmissionsConfirmationManager: async () => adminCtx,
+  requireAdmissionsSetupManager: async () => adminCtx,
+  requireAdmissionsAssignLeads: async () => adminCtx,
 }));
 
 vi.mock("@/server/db/authenticated-client", () => ({

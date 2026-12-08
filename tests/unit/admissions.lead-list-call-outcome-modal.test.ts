@@ -69,6 +69,7 @@ describe("lead list post-call host restore", () => {
     expect(source).toContain("resolveLeadPostCallHostState");
     expect(source).toContain('document.addEventListener("visibilitychange", maybeOpen)');
     expect(source).toContain('window.addEventListener("focus", maybeOpen)');
+    expect(source).not.toContain("setTimeout(maybeOpen");
     expect(source).not.toMatch(
       /useEffect\(\(\) => \{[\s\S]*setPending\([\s\S]*setOpen\(true\)[\s\S]*\}, \[\]\)/,
     );

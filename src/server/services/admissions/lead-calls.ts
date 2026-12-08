@@ -164,7 +164,9 @@ export async function logCall(
   const calledAt = data.calledAt ? new Date(data.calledAt).toISOString() : new Date().toISOString();
   const shouldCreateFollowup =
     Boolean(data.followupDueAt) &&
-    (data.createFollowupAfterCall || data.outcome === "CALLBACK_REQUESTED");
+    (data.createFollowupAfterCall ||
+      data.outcome === "CALLBACK_REQUESTED" ||
+      data.outcome === "FOLLOW_UP_REQUIRED");
 
   const { data: rpcPayload, error: rpcError } = await supabase.rpc("admissions_crm_log_call", {
     p_lead_id: data.leadId,
@@ -219,7 +221,7 @@ export async function logCall(
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
   assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
 
-  const successfulContact = data.outcome === "CONNECTED";
+  const successfulContact = data.outcome === "CONNECTED" || data.outcome === "INTERESTED";
   let leadStatus = lead.status as AdmissionLeadStatus;
   let nextFollowUpAt = (lead.next_follow_up_at as string | null | undefined) ?? null;
   const crmEvents: AdmissionLeadCrmEvent[] = [];

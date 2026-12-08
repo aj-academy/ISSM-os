@@ -63,40 +63,39 @@ function render(secondary: AdmissionsCommandCenterSecondary) {
 }
 
 describe("Admissions dashboard live metrics", () => {
-  it("preserves genuine zero counts and renders empty charts and rankings", () => {
+  it("preserves empty source chart and sample team bars", () => {
     const html = render(emptyMetrics());
-    expect(html.match(/No data available/g)).toHaveLength(6);
-    expect(html.match(/>0<\/p>/g)).toHaveLength(6);
-    expect(html).toContain("Pre-screening");
+    expect(html).toContain("Lead Source Performance");
+    expect(html).toContain("Team Performance");
+    expect(html).toContain("sample");
+    expect(html).toContain("Asha Menon");
+    expect(html).toContain("team-performance-bars");
     expect(html).not.toContain("Data unavailable");
   });
 
-  it("renders populated data, preserves zero alongside nonzero values, and keeps filtered links", () => {
+  it("renders populated source/team data and keeps filtered links", () => {
     const metrics = emptyMetrics();
-    metrics.businessJourney.overview.inAdmissionRounds = 42;
-    metrics.businessJourney.overview.applications = 9;
-    metrics.businessJourney.processQueue[0].value = 7;
     metrics.performance.topSources = [{ source: "COLLEGEDUNIA", leads: 13, applications: 0 }];
-    metrics.performance.topProgrammes = [{ programme: "Live MBA", leads: 13 }];
     metrics.performance.topCounsellors = [{ counsellor: "Scoped counsellor", assignedLeads: 4 }];
     const html = render(metrics);
     expect(html).toContain("COLLEGEDUNIA");
-    expect(html).toContain("0 apps");
-    expect(html).toContain("Live MBA");
     expect(html).toContain("Scoped counsellor");
-    expect(html).toContain(">9</p>");
-    expect(html).not.toContain(">42</p>");
+    expect(html).toContain("13 leads");
+    expect(html).toContain("4 assigned");
+    expect(html).not.toContain("sample");
+    expect(html).not.toContain("Programme Performance");
+    expect(html).not.toContain("Application Age");
+    expect(html).not.toContain("Process Queue");
     expect(html).toContain("datePreset=TODAY");
   });
 
-  it("shows unavailable growth, aging, and automation separately from empty data", () => {
+  it("does not render removed heavy analytics cards", () => {
     const metrics = emptyMetrics();
-    metrics.growthTrend.complete = false;
-    metrics.stageAging.eligibleApplicationCount = null;
-    metrics.communicationHealth = null;
     const html = render(metrics);
-    expect(html.match(/Data unavailable/g)).toHaveLength(3);
-    expect(html).toContain("No data available");
-    expect(html).not.toContain(">Failed</p>");
+    expect(html).not.toContain("Business Journey");
+    expect(html).not.toContain("Application Age");
+    expect(html).not.toContain("Automation");
+    expect(html).not.toContain("Programme Performance");
+    expect(html).not.toContain("Process Queue");
   });
 });
