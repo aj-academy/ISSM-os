@@ -6,7 +6,12 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import { AdmissionCancellationForm } from "@/components/admissions/admission-cancellation-form";
 import {
   confirmAdmissionAction,
@@ -43,6 +48,7 @@ export function ApplicationAdmissionPanel({
   programmeName,
   intakeName,
   offerNumber,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
@@ -55,8 +61,10 @@ export function ApplicationAdmissionPanel({
   programmeName?: string | null;
   intakeName?: string | null;
   offerNumber?: string | null;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ackUniversity, setAckUniversity] = useState(false);
@@ -82,7 +90,7 @@ export function ApplicationAdmissionPanel({
     if (result.ok) {
       setError(null);
       setMessage(result.message);
-      router.refresh();
+      refresh();
     } else {
       setMessage(null);
       setError(result.message);
@@ -106,7 +114,7 @@ export function ApplicationAdmissionPanel({
       if (result.ok) {
         setError(null);
         setMessage(result.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(result.message);
@@ -292,14 +300,14 @@ export function ApplicationAdmissionPanel({
                 Admissions Setup first.
               </p>
             ) : (
-              <label className="block text-xs font-semibold uppercase">
-                Awarding University
+              <AdmissionsField id="awardingUniversityId" label="Awarding University" required>
                 <select
+                  id="awardingUniversityId"
                   name="awardingUniversityId"
                   required
                   value={selectedUniversityId}
                   onChange={(event) => setSelectedUniversityId(event.target.value)}
-                  className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
+                  className={admissionsControlClassName}
                 >
                   <option value="" disabled>
                     Select awarding university
@@ -310,7 +318,7 @@ export function ApplicationAdmissionPanel({
                     </option>
                   ))}
                 </select>
-              </label>
+              </AdmissionsField>
             )}
             {univResult && !univResult.ok ? (
               <p className="text-sm text-red-700" role="alert">
@@ -362,14 +370,9 @@ export function ApplicationAdmissionPanel({
             <p className="text-xs text-[var(--issm-muted)]">
               Issues an ISSM-ADMNO admission number. Does not create a student record.
             </p>
-            <label className="block text-xs font-semibold uppercase">
-              Remarks
-              <textarea
-                name="remarks"
-                rows={2}
-                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-              />
-            </label>
+            <AdmissionsField label="Remarks">
+              <textarea name="remarks" rows={2} className={admissionsTextareaClassName} />
+            </AdmissionsField>
             <Button type="submit" disabled={confirmPending} loading={confirmPending} loadingLabel="Confirming…">
               Confirm admission
             </Button>
