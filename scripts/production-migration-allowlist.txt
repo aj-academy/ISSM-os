@@ -97,4 +97,6 @@
 20261130230000_admissions_masters_optional_dates_and_capacity.sql
 # PR #412 least-privilege service_role SELECT grants for website awarding university resolution.
 20261208161500_service_role_awarding_universities_select_grants.sql
+# PR #412 durable website application payment/intake receipt storage (already present in Prod).
+20261208183000_service_role_website_application_receipts.sql
 
