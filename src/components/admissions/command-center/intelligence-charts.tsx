@@ -447,18 +447,28 @@ export function DistributionPieChart({
   const labelGap = 8;
   const labelMinGap = compact ? 28 : 32;
 
-  let cursor = 0;
-  const rawSlices = parsed.map((item, index) => {
-    const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
+  const rawSlices = parsed.reduce<
+    Array<{
+      item: (typeof parsed)[number];
+      startCursor: number;
+      share: number;
+      index: number;
+    }>
+  >((acc, item, index) => {
+    const prev = acc[acc.length - 1];
+    const startCursor = prev ? prev.startCursor + prev.share : 0;
     const inPie = equalShare || item.value > 0;
     const share = !inPie
       ? 0
       : equalShare
         ? 1 / pieBasis.length
         : item.value / total;
-    const startAngle = cursor * 360;
-    const endAngle = (cursor + share) * 360;
-    if (inPie) cursor += share;
+    acc.push({ item, startCursor, share, index });
+    return acc;
+  }, []).map(({ item, startCursor, share, index }) => {
+    const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
+    const startAngle = startCursor * 360;
+    const endAngle = (startCursor + share) * 360;
     const midAngle = (startAngle + endAngle) / 2;
     const rim = polarToCartesian(cx, cy, leaderInner, midAngle);
     const elbowPreferred = polarToCartesian(cx, cy, leaderOuter, midAngle);

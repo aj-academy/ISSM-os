@@ -53,7 +53,10 @@ export function AdmissionsNotificationSettings({
   const [soundMuted, setSoundMuted] = useState(false);
 
   useEffect(() => {
-    setSoundMuted(isNotificationSoundMuted());
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setSoundMuted(isNotificationSoundMuted());
+    });
     function onMuteChange(event: Event) {
       const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
       if (typeof detail?.muted === "boolean") {
@@ -63,7 +66,10 @@ export function AdmissionsNotificationSettings({
       setSoundMuted(isNotificationSoundMuted());
     }
     window.addEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
-    return () => window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+    return () => {
+      active = false;
+      window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+    };
   }, []);
 
   function onPlayNotificationSound() {

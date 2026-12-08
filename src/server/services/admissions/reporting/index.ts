@@ -2971,7 +2971,6 @@ export async function getDashboardSecondaryAnalytics(
   const {
     ctx,
     institutionId,
-    parsedFilters,
     timeZone,
     performanceDateRange,
     scope: resolvedScope,

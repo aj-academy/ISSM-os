@@ -34,7 +34,10 @@ export function AdmissionsNotificationBell() {
   const panelId = useId();
 
   useEffect(() => {
-    setSoundMuted(isNotificationSoundMuted());
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setSoundMuted(isNotificationSoundMuted());
+    });
     function onMuteChange(event: Event) {
       const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
       if (typeof detail?.muted === "boolean") {
@@ -50,6 +53,7 @@ export function AdmissionsNotificationBell() {
     window.addEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
     window.addEventListener("storage", onStorage);
     return () => {
+      active = false;
       window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
       window.removeEventListener("storage", onStorage);
     };
