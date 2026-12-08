@@ -8,11 +8,11 @@ import {
   useRef,
   useState,
   useTransition,
-  type ComponentProps,
+  type MouseEvent,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, PanelRightOpen } from "lucide-react";
+import { Check, Copy, Download, PanelRightOpen, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import {
@@ -167,26 +167,51 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function LeadListActionIcon({
-  title,
-  disabled,
-  className,
-  children,
-  ...props
-}: ComponentProps<"button"> & { title: string }) {
+function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
+  const [copied, setCopied] = useState(false);
+  const display = mobile.trim() || "—";
+  const canCopy = Boolean(mobile.trim());
+
+  async function copyNumber(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canCopy) return;
+    try {
+      await navigator.clipboard.writeText(mobile.trim());
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      title={title}
-      disabled={disabled}
-      className={cn("h-8 w-8 shrink-0 px-0", className)}
-      {...props}
-    >
-      {children}
-      <span className="sr-only">{title}</span>
-    </Button>
+    <span className="flex items-center gap-1 whitespace-nowrap text-[12px] leading-snug">
+      <span className="font-medium text-[var(--issm-muted)]">Mob No : </span>
+      <span className="text-[var(--issm-ink)]" title={display === "—" ? undefined : display}>
+        {display}
+      </span>
+      {canCopy ? (
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] transition-colors",
+            copied
+              ? "text-[var(--issm-green)]"
+              : "text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-ink)]",
+          )}
+          title={copied ? "Copied" : "Copy mobile number"}
+          aria-label={copied ? "Mobile number copied" : "Copy mobile number"}
+          onClick={(event) => void copyNumber(event)}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </span>
   );
 }
 
@@ -2390,13 +2415,27 @@ function AdmissionsLeadsWorkspaceView({
                             onChange={() => toggleLead(lead.id)}
                           />
                         ) : null}
-                        <div className="min-w-0">
-                          <p className="m-0 issm-adm-truncate-name text-[15px] font-bold text-[var(--issm-ink)]">
-                            {name}
-                          </p>
-                          <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
-                            {lead.lead_number}
-                          </p>
+                        <div className="min-w-0 space-y-0.5">
+                          <button
+                            type="button"
+                            className="block w-full space-y-0.5 text-left"
+                            onClick={() => openDesk(lead.id)}
+                            aria-label={`Open lead ${lead.lead_number || name}`}
+                          >
+                            <span className="block whitespace-nowrap text-[12px] leading-snug">
+                              <span className="font-medium text-[var(--issm-muted)]">ID : </span>
+                              <span className="font-mono text-[11px] font-semibold text-[var(--issm-brand)]">
+                                {(lead.lead_number ?? "").trim() || "—"}
+                              </span>
+                            </span>
+                            <span className="block text-[12px] leading-snug">
+                              <span className="font-medium text-[var(--issm-muted)]">Name : </span>
+                              <span className="text-[15px] font-semibold text-[var(--issm-ink)]">
+                                {name}
+                              </span>
+                            </span>
+                          </button>
+                          <MobileLeadMobNoRow mobile={lead.mobile ?? ""} />
                         </div>
                       </div>
                       <AdmissionsStatusBadge
@@ -2424,11 +2463,35 @@ function AdmissionsLeadsWorkspaceView({
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
                         Added by: {lead.added_by_label ?? "—"}
                       </p>
-                      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                        Assigned:{" "}
-                        {lead.assigned_to_name ?? (
-                          <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
-                        )}
+                      <p className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]">
+                        <span>
+                          Assigned:{" "}
+                          {lead.assigned_to_name ?? (
+                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                          )}
+                        </span>
+                        {canAssignLeads && lead.status !== "CONVERTED" ? (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
+                            onClick={() =>
+                              setAssignTarget({
+                                mode: "single",
+                                leadId: lead.id,
+                                leadLabel: `${name} · ${lead.lead_number}`,
+                                currentOwnerId: lead.assigned_to_user_id,
+                                currentOwnerName: lead.assigned_to_name,
+                              })
+                            }
+                            aria-label={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
+                          >
+                            <Pencil
+                              className="h-3.5 w-3.5 fill-[var(--issm-brand)] stroke-[var(--issm-brand)]"
+                              aria-hidden
+                            />
+                            {lead.assigned_to_name ? "Reassign" : "Assign"}
+                          </button>
+                        ) : null}
                       </p>
                       <p
                         className={cn(
@@ -2458,46 +2521,27 @@ function AdmissionsLeadsWorkspaceView({
                         email={lead.email}
                         leadLabel={`${name} · ${lead.lead_number}`}
                         leadStatus={lead.status}
-                        layout="icons"
+                        layout="mobile-priority"
+                        showCopy={false}
+                        showEmail={false}
                         onWhatsAppCompose={() => {
                           setComposeLead(lead);
                           setComposeChannel("whatsapp");
                         }}
-                        onEmailCompose={
-                          canSendStudentRecordEmail
-                            ? () => {
-                                setComposeLead(lead);
-                                setComposeChannel("email");
-                                setEmailComposerKey((value) => value + 1);
-                              }
-                            : undefined
-                        }
                       />
-                      <LeadListActionIcon title="Quick View" onClick={() => openDesk(lead.id)}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11 gap-1.5"
+                        onClick={() => openDesk(lead.id)}
+                      >
                         <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
-                      </LeadListActionIcon>
+                        Quick View
+                      </Button>
                       <Button asChild size="sm" className="min-h-11">
                         <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {canAssignLeads && lead.status !== "CONVERTED" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="min-h-11"
-                          onClick={() =>
-                            setAssignTarget({
-                              mode: "single",
-                              leadId: lead.id,
-                              leadLabel: `${name} · ${lead.lead_number}`,
-                              currentOwnerId: lead.assigned_to_user_id,
-                              currentOwnerName: lead.assigned_to_name,
-                            })
-                          }
-                        >
-                          {lead.assigned_to_user_id ? "Reassign" : "Assign"}
-                        </Button>
-                      ) : null}
                       <LeadRowMoreMenu
                         leadId={lead.id}
                         leadLabel={`${name} · ${lead.lead_number}`}
@@ -2506,6 +2550,7 @@ function AdmissionsLeadsWorkspaceView({
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
                         onArchived={refreshDeskAfterArchive}
+                        showLabel
                       />
                     </div>
                   </article>
