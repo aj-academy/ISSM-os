@@ -499,18 +499,22 @@ export function DistributionPieChart({
         : Math.min(slice.elbowPreferred.x, cx - leaderOuter * 0.55);
     const textX =
       slice.side === "right" ? elbowX + labelGap : elbowX - labelGap;
+    const percentLabel = equalShare ? "0%" : formatPiePercent(slice.percent);
     return {
       ...slice,
       elbow: { x: elbowX, y: labelY },
       textX,
       labelY,
-      displayLabel: shortenPieLabel(slice.label, compact ? 18 : 24),
-      percentLabel: formatPiePercent(slice.percent),
+      displayLabel: shortenPieLabel(slice.label, compact ? 16 : 22),
+      percentLabel,
+      countLabel: `${slice.value} · ${percentLabel}`,
     };
   });
 
+  const drawn = slices.filter((slice) => slice.drawSlice);
+
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="min-w-0 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="m-0 truncate text-[12px] text-[var(--issm-muted)]">{subtitle}</p>
         <span className="shrink-0 rounded-[2px] bg-[rgba(24,38,91,0.08)] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[var(--issm-navy)]">
@@ -518,16 +522,20 @@ export function DistributionPieChart({
         </span>
       </div>
 
-      <div className="mx-auto w-full max-w-[560px]">
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="h-auto w-full"
-          role="img"
-          aria-label={ariaLabel}
-        >
-          {slices
-            .filter((slice) => slice.drawSlice)
-            .map((slice) => (
+      <div
+        className={cn(
+          "grid items-center gap-3",
+          compact ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]",
+        )}
+      >
+        <div className="mx-auto w-full max-w-[560px]">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-auto w-full"
+            role="img"
+            aria-label={ariaLabel}
+          >
+            {drawn.map((slice) => (
               <g key={slice.key}>
                 <a href={slice.href} className="outline-none">
                   <path
@@ -569,12 +577,41 @@ export function DistributionPieChart({
                     fill="var(--issm-muted)"
                     style={{ fontSize: compact ? 10 : 11, fontWeight: 600 }}
                   >
-                    {equalShare ? "0%" : slice.percentLabel}
+                    {slice.countLabel}
                   </text>
                 </a>
               </g>
             ))}
-        </svg>
+          </svg>
+        </div>
+
+        <ul className="m-0 grid max-h-[16rem] list-none gap-1.5 overflow-auto p-0">
+          {drawn.map((slice) => (
+            <li key={`${slice.key}-legend`} className="min-w-0">
+              <Link
+                href={slice.href}
+                prefetch={false}
+                className="group flex min-w-0 items-center gap-2 no-underline"
+              >
+                <span
+                  className="h-3.5 w-[3px] shrink-0 rounded-full"
+                  style={{ backgroundColor: slice.color }}
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--issm-ink)] group-hover:text-[var(--issm-navy)]">
+                  {slice.label}
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-[var(--issm-muted)]">
+                  <span className="font-bold text-[var(--issm-ink)]">{slice.value}</span>
+                  <span className="mx-1 text-[var(--issm-line)]" aria-hidden>
+                    ·
+                  </span>
+                  <span className="font-semibold">{slice.percentLabel}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
@@ -596,10 +633,12 @@ export function SourceConversionChart({
     return <DashboardDataState />;
   }
 
+  const hasLeads = rows.some((row) => Number(row.leads ?? 0) > 0);
+
   return (
     <DistributionPieChart
       compact={compact}
-      includeZeros
+      includeZeros={!hasLeads}
       subtitle={`Integrations & vendors · ${dateRangeLabel}`}
       totalLabel="leads"
       ariaLabel="Lead source pie chart"

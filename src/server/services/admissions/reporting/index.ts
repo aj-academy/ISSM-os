@@ -2692,8 +2692,30 @@ export async function getDashboardPrimaryAnalytics(
   };
 }
 
+const INTEGRATION_PIE_LABELS: Record<string, string> = {
+  WEBSITE: "Website",
+  WEBSITE_API: "Website / API",
+  META_LEAD_ADS: "Meta Lead Ads",
+  GOOGLE_ADS: "Google Ads",
+  GOOGLE_ADS_LEAD_FORMS: "Google Ads Lead Forms",
+  GOOGLE_SHEETS: "Google Sheets",
+  SHIKSHA: "Shiksha",
+  COLLEGEDUNIA: "Collegedunia",
+  CAREERS360: "Careers360",
+  COLLEGEDEKHO: "CollegeDekho",
+  GETMYUNI: "GetMyUni",
+  MANUAL_IMPORT: "Manual Import",
+  WHATSAPP: "WhatsApp",
+  SOCIAL_MEDIA: "Social Media",
+};
+
+function integrationPieLabel(code: string, fallback?: string | null) {
+  const key = code.trim().toUpperCase();
+  return INTEGRATION_PIE_LABELS[key] || String(fallback ?? "").trim() || key || "Integration";
+}
+
 /**
- * Enabled / connected integrations with display names for the Lead Source pie.
+ * Integrations for the Lead Source pie (enabled/connected + known catalogue names).
  * Lead counts are filled later from the source performance report.
  */
 async function loadDashboardIntegrationSourceRows(
@@ -2714,43 +2736,62 @@ async function loadDashboardIntegrationSourceRows(
     return [];
   }
 
-  return (data ?? [])
-    .filter((row) => {
-      const provider = String(row.provider ?? "").toUpperCase();
-      if (provider === "VENDOR_PORTAL") return false;
-      const enabled = Boolean(row.enabled);
-      const status = String(row.status ?? "").toUpperCase();
-      return enabled || status === "CONNECTED";
-    })
-    .map((row) => {
-      const provider = String(row.provider ?? "").trim().toUpperCase();
-      const config = (row.config ?? null) as { default_source?: unknown } | null;
-      const defaultSource =
-        typeof config?.default_source === "string" ? config.default_source.trim().toUpperCase() : "";
-      const source = defaultSource || provider || "INTEGRATION";
-      const label =
-        String(row.display_name ?? "").trim() || provider || "Integration";
-      return {
+  const rows: AdmissionsReportRow[] = [];
+  const seen = new Set<string>();
+
+  for (const row of data ?? []) {
+    const provider = String(row.provider ?? "").trim().toUpperCase();
+    if (!provider || provider === "VENDOR_PORTAL") continue;
+    const enabled = Boolean(row.enabled);
+    const status = String(row.status ?? "").toUpperCase();
+    if (!enabled && status !== "CONNECTED" && status !== "DISCONNECTED") continue;
+    const config = (row.config ?? null) as { default_source?: unknown } | null;
+    const defaultSource =
+      typeof config?.default_source === "string" ? config.default_source.trim().toUpperCase() : "";
+    const source = defaultSource || provider;
+    if (seen.has(source)) continue;
+    seen.add(source);
+    rows.push({
+      source,
+      label: integrationPieLabel(
         source,
-        label,
-        kind: "INTEGRATION",
-        category: "INTEGRATION",
-        integrationId: String(row.id),
-        leads: 0,
-        applications: 0,
-        confirmedAdmissions: 0,
-      };
+        String(row.display_name ?? "").trim() || provider,
+      ),
+      kind: "INTEGRATION",
+      category: "INTEGRATION",
+      integrationId: String(row.id),
+      leads: 0,
+      applications: 0,
+      confirmedAdmissions: 0,
     });
+  }
+
+  // Always seed common channels so Website / Meta appear even before first connect.
+  for (const code of ["WEBSITE", "META_LEAD_ADS", "GOOGLE_ADS", "COLLEGEDUNIA", "SHIKSHA"]) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    rows.push({
+      source: code,
+      label: integrationPieLabel(code),
+      kind: "INTEGRATION",
+      category: "INTEGRATION",
+      leads: 0,
+      applications: 0,
+      confirmedAdmissions: 0,
+    });
+  }
+
+  return rows;
 }
 
 /**
- * ACTIVE vendors with display names + intake lead counts in the performance window.
- * Powers the Command Center Lead Source pie so vendors appear by name (including 0).
+ * ACTIVE vendors with display names + all-time intake lead counts (matches Vendors admin).
  */
 async function loadDashboardVendorSourceRows(
   institutionId: string,
-  dateRange: AdmissionsResolvedDateRange,
+  _dateRange: AdmissionsResolvedDateRange,
 ): Promise<AdmissionsReportRow[]> {
+  void _dateRange;
   const supabase = isServiceRoleConfigured()
     ? createServiceRoleClient()
     : await createAuthenticatedServerClient();
@@ -2772,6 +2813,7 @@ async function loadDashboardVendorSourceRows(
   const counts = new Map<string, number>();
   for (const id of vendorIds) counts.set(id, 0);
 
+  // All-time intake volume (same basis as Vendors admin Leads column).
   const pageSize = 1000;
   for (let from = 0; ; from += pageSize) {
     const { data: events, error: eventsError } = await supabase
@@ -2779,8 +2821,6 @@ async function loadDashboardVendorSourceRows(
       .select("vendor_id")
       .eq("institution_id", institutionId)
       .in("vendor_id", vendorIds)
-      .gte("received_at", dateRange.fromIso)
-      .lte("received_at", dateRange.toIso)
       .order("received_at", { ascending: true })
       .range(from, from + pageSize - 1);
     if (eventsError) {
@@ -2798,28 +2838,33 @@ async function loadDashboardVendorSourceRows(
     if (page.length < pageSize) break;
   }
 
-  return vendors.map((row) => {
+  // Deduplicate near-identical vendor display names; keep the highest lead count.
+  const byName = new Map<string, AdmissionsReportRow>();
+  for (const row of vendors) {
     const vendorId = String(row.id);
     const name = String(row.name ?? "").trim();
     const code = String(row.code ?? "").trim();
     const label = name || code || "Vendor";
-    return {
+    const leads = counts.get(vendorId) ?? 0;
+    const nameKey = label.toLowerCase();
+    const existing = byName.get(nameKey);
+    if (existing && Number(existing.leads ?? 0) >= leads) continue;
+    byName.set(nameKey, {
       source: code || label,
       label,
       vendorId,
       category: "VENDOR",
       kind: "VENDOR",
-      leads: counts.get(vendorId) ?? 0,
+      leads,
       applications: 0,
       confirmedAdmissions: 0,
-    };
-  });
+    });
+  }
+  return [...byName.values()];
 }
 
 /**
- * Lead Source pie = named integrations + ACTIVE vendors.
- * Connected integrations keep display names; vendor rows keep vendor names.
- * Catalogue source rows fill lead counts and add any non-vendor sources with activity.
+ * Lead Source pie = named integrations (Website, Meta, …) + ACTIVE vendors with counts.
  */
 function resolveDashboardTopSources(
   vendorRows: AdmissionsReportRow[],
@@ -2852,7 +2897,7 @@ function resolveDashboardTopSources(
     integrationsByCode.set(code, {
       ...row,
       source: code,
-      label: String(row.label ?? matched?.label ?? code),
+      label: integrationPieLabel(code, String(row.label ?? matched?.label ?? code)),
       kind: "INTEGRATION",
       category: "INTEGRATION",
       leads: Number(matched?.leads ?? row.leads ?? 0),
@@ -2879,33 +2924,41 @@ function resolveDashboardTopSources(
     integrationsByCode.set(code, {
       ...row,
       source: code,
-      label: String(row.label ?? row.source ?? code),
+      label: integrationPieLabel(code, String(row.label ?? row.source ?? code)),
       kind: "INTEGRATION",
       category: category || "OTHER",
     });
   }
 
-  const integrations: AdmissionsReportRow[] = [...integrationsByCode.values()];
-  const vendors: AdmissionsReportRow[] = vendorRows.map((row) => ({
-    ...row,
-    label: String(row.label ?? row.source ?? "Vendor"),
-    kind: "VENDOR",
-    category: "VENDOR",
-  }));
-
   const byLeadsThenLabel = (a: AdmissionsReportRow, b: AdmissionsReportRow) =>
     Number(b.leads ?? 0) - Number(a.leads ?? 0) ||
     String(a.label ?? "").localeCompare(String(b.label ?? ""));
 
-  const merged = [...integrations, ...vendors].sort(byLeadsThenLabel);
+  const integrations = [...integrationsByCode.values()].sort(byLeadsThenLabel);
+  const vendors = [...vendorRows]
+    .map((row) => ({
+      ...row,
+      label: String(row.label ?? row.source ?? "Vendor"),
+      kind: "VENDOR",
+      category: "VENDOR",
+    }))
+    .sort(byLeadsThenLabel);
 
-  // Cap chart labels for readability while always keeping vendors.
-  if (merged.length <= 12) return merged;
-  const keptVendors = merged.filter((row) => String(row.kind) === "VENDOR");
-  const keptIntegrations = merged
-    .filter((row) => String(row.kind) !== "VENDOR")
-    .slice(0, Math.max(0, 12 - keptVendors.length));
-  return [...keptIntegrations, ...keptVendors].sort(byLeadsThenLabel);
+  // Prefer rows with leads; keep a balanced mix of integrations + vendors (max 10).
+  const withLeads = [...integrations, ...vendors].filter((row) => Number(row.leads ?? 0) > 0);
+  if (withLeads.length > 0) {
+    const leadIntegrations = withLeads
+      .filter((row) => String(row.kind) === "INTEGRATION")
+      .slice(0, 5);
+    const leadVendors = withLeads.filter((row) => String(row.kind) === "VENDOR").slice(0, 5);
+    return [...leadIntegrations, ...leadVendors].sort(byLeadsThenLabel);
+  }
+
+  // All zeros: show a readable sample (common integrations + top vendors by name).
+  return [
+    ...integrations.slice(0, 4),
+    ...vendors.slice(0, 4),
+  ].sort(byLeadsThenLabel);
 }
 
 /**
