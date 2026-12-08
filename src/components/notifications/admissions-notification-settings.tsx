@@ -50,10 +50,11 @@ export function AdmissionsNotificationSettings({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [soundDemoPlayed, setSoundDemoPlayed] = useState(false);
-  const [soundMuted, setSoundMuted] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(() =>
+    typeof window === "undefined" ? false : isNotificationSoundMuted(),
+  );
 
   useEffect(() => {
-    setSoundMuted(isNotificationSoundMuted());
     function onMuteChange(event: Event) {
       const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
       if (typeof detail?.muted === "boolean") {

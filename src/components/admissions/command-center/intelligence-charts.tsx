@@ -447,8 +447,24 @@ export function DistributionPieChart({
   const labelGap = 8;
   const labelMinGap = compact ? 28 : 32;
 
+  const rawSlices: Array<{
+    key: string;
+    label: string;
+    value: number;
+    href: string;
+    color: string;
+    startAngle: number;
+    endAngle: number;
+    midAngle: number;
+    percent: number;
+    rim: { x: number; y: number };
+    elbowPreferred: { x: number; y: number };
+    drawSlice: boolean;
+    side: PieLabelSide;
+  }> = [];
   let cursor = 0;
-  const rawSlices = parsed.map((item, index) => {
+  for (let index = 0; index < parsed.length; index += 1) {
+    const item = parsed[index]!;
     const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
     const inPie = equalShare || item.value > 0;
     const share = !inPie
@@ -465,7 +481,7 @@ export function DistributionPieChart({
     const percent = equalShare
       ? Math.round((1000 / pieBasis.length)) / 10
       : Math.round((item.value / Math.max(total, 1)) * 1000) / 10;
-    return {
+    rawSlices.push({
       ...item,
       color,
       startAngle,
@@ -476,8 +492,8 @@ export function DistributionPieChart({
       elbowPreferred,
       drawSlice: inPie && share > 0,
       side: (midAngle <= 180 ? "right" : "left") as PieLabelSide,
-    };
-  });
+    });
+  }
 
   const labelYs = resolveLabelPositions(
     rawSlices
