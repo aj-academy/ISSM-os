@@ -45,7 +45,9 @@ import {
 import { cn } from "@/lib/utils";
 
 function formatDateTime(value: string | null, timeZone?: string | null) {
-  return formatAdmissionDateTime(value, timeZone);
+  if (!value?.trim()) return "";
+  const formatted = formatAdmissionDateTime(value, timeZone);
+  return formatted === "—" ? "" : formatted;
 }
 
 function civilDateInZone(date: Date, timeZone: string) {
@@ -70,9 +72,9 @@ function followUpLabel(
   value: string | null,
   timeZone?: string | null,
 ): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "—", tone: "neutral" };
+  if (!value) return { label: "", tone: "neutral" };
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
+  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
   const trimmed = timeZone?.trim() ?? "";
   const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
   const formatted = formatDateTime(value, zone);
@@ -82,13 +84,6 @@ function followUpLabel(
   if (due === today) return { label: `Today · ${formatted}`, tone: "warning" };
   if (due === addCivilDays(today, 1)) return { label: `Tomorrow · ${formatted}`, tone: "info" };
   return { label: formatted, tone: "neutral" };
-}
-
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0].slice(0, 1)}${parts[1].slice(0, 1)}`.toUpperCase();
 }
 
 function LeadIdentityField({
@@ -104,7 +99,7 @@ function LeadIdentityField({
   emphasize?: boolean;
   valueClassName?: string;
 }) {
-  const display = value.trim() || "—";
+  const display = value.trim();
   return (
     <span className="block whitespace-nowrap text-left leading-snug">
       <span className="text-[10px] font-medium text-[var(--issm-muted)]">{label} : </span>
@@ -115,7 +110,7 @@ function LeadIdentityField({
           emphasize && "text-[12px] font-semibold",
           valueClassName,
         )}
-        title={display === "—" ? undefined : display}
+        title={display || undefined}
       >
         {display}
       </span>
@@ -125,15 +120,15 @@ function LeadIdentityField({
 
 function LeadMobileCopyField({ mobile }: { mobile: string }) {
   const [copied, setCopied] = useState(false);
-  const display = mobile.trim() || "—";
-  const canCopy = Boolean(mobile.trim());
+  const display = mobile.trim();
+  const canCopy = Boolean(display);
 
   async function copyNumber(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
     if (!canCopy) return;
     try {
-      await navigator.clipboard.writeText(mobile.trim());
+      await navigator.clipboard.writeText(display);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -144,7 +139,7 @@ function LeadMobileCopyField({ mobile }: { mobile: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap text-left leading-snug">
       <span className="text-[10px] font-medium text-[var(--issm-muted)]">Mob No : </span>
-      <span className="text-[11px] text-[var(--issm-ink)]" title={display === "—" ? undefined : display}>
+      <span className="text-[11px] text-[var(--issm-ink)]" title={display || undefined}>
         {display}
       </span>
       {canCopy ? (
@@ -569,7 +564,7 @@ export function LeadDeskDataTable({
             lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
             sourceExtrasByLeadId[lead.id],
           );
-          const addedBy = lead.added_by_label ?? "—";
+          const addedBy = (lead.added_by_label ?? "").trim();
           return (
             <>
               <td className="min-w-[11rem] align-top">
@@ -583,7 +578,7 @@ export function LeadDeskDataTable({
                       aria-label={`Open lead ${lead.lead_number || name}`}
                       title="Open lead desk"
                     >
-                      {(lead.lead_number ?? "").trim() || "—"}
+                      {(lead.lead_number ?? "").trim()}
                     </button>
                   </span>
                   <LeadIdentityField label="Name" value={name} emphasize />
@@ -598,12 +593,10 @@ export function LeadDeskDataTable({
                   >
                     {lead.email}
                   </span>
-                ) : (
-                  <span className="text-[11px] text-[var(--issm-muted)]">—</span>
-                )}
+                ) : null}
               </td>
               <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
-                {lead.programme_code ?? "—"}
+                {lead.programme_code ?? ""}
               </td>
               <td className="hidden max-w-[9rem] text-[11px] lg:table-cell" title={sourceView.title}>
                 <span className="inline-flex max-w-full flex-col gap-0.5">
@@ -623,17 +616,9 @@ export function LeadDeskDataTable({
               <td className="min-w-[9rem] whitespace-normal">
                 <div className="flex items-start gap-1.5">
                   {lead.assigned_to_name ? (
-                    <>
-                      <span
-                        className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--issm-bg)] text-[9px] font-bold text-[var(--issm-ink)]"
-                        aria-hidden
-                      >
-                        {initials(lead.assigned_to_name)}
-                      </span>
-                      <span className="text-[11px] font-semibold leading-snug text-[var(--issm-ink)]">
-                        {lead.assigned_to_name}
-                      </span>
-                    </>
+                    <span className="text-[11px] font-semibold leading-snug text-[var(--issm-ink)]">
+                      {lead.assigned_to_name}
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[var(--issm-amber)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--issm-amber)]">
                       Unassigned

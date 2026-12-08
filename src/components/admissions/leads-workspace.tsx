@@ -153,9 +153,9 @@ function followUpLabel(
   value: string | null,
   timeZone?: string | null,
 ): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "—", tone: "neutral" };
+  if (!value) return { label: "", tone: "neutral" };
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
+  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
   const trimmed = timeZone?.trim() ?? "";
   const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
   const formatted = formatDateTime(value, zone);
@@ -169,15 +169,15 @@ function followUpLabel(
 
 function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
   const [copied, setCopied] = useState(false);
-  const display = mobile.trim() || "—";
-  const canCopy = Boolean(mobile.trim());
+  const display = mobile.trim();
+  const canCopy = Boolean(display);
 
   async function copyNumber(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
     if (!canCopy) return;
     try {
-      await navigator.clipboard.writeText(mobile.trim());
+      await navigator.clipboard.writeText(display);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -188,7 +188,7 @@ function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap text-[12px] leading-snug">
       <span className="font-medium text-[var(--issm-muted)]">Mob No : </span>
-      <span className="text-[var(--issm-ink)]" title={display === "—" ? undefined : display}>
+      <span className="text-[var(--issm-ink)]" title={display || undefined}>
         {display}
       </span>
       {canCopy ? (
@@ -2425,7 +2425,7 @@ function AdmissionsLeadsWorkspaceView({
                             <span className="block whitespace-nowrap text-[12px] leading-snug">
                               <span className="font-medium text-[var(--issm-muted)]">ID : </span>
                               <span className="font-mono text-[11px] font-semibold text-[var(--issm-brand)]">
-                                {(lead.lead_number ?? "").trim() || "—"}
+                                {(lead.lead_number ?? "").trim()}
                               </span>
                             </span>
                             <span className="block text-[12px] leading-snug">
@@ -2452,16 +2452,14 @@ function AdmissionsLeadsWorkspaceView({
                             ? `${lead.programme_code}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`
                             : lead.programme_name}
                         </p>
-                      ) : (
-                        <p className="m-0 text-[var(--issm-muted)]">No programme</p>
-                      )}
+                      ) : null}
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
                         Source / Vendor: {sourceView.primary}
                         {sourceView.badge ? ` ${sourceView.badge}` : ""}
                         {lead.creation_method_label ? ` · ${lead.creation_method_label}` : ""}
                       </p>
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                        Added by: {lead.added_by_label ?? "—"}
+                        Added by: {lead.added_by_label ?? ""}
                       </p>
                       <p className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]">
                         <span>
