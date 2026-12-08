@@ -367,6 +367,8 @@ describe("External unscoped REAL lead recipient & scope resolution (P0)", () => 
     expect(state.notifications[0]?.scope_id).toBe(REAL_SCOPE_A);
     expect(state.notifications[0]?.event_type).toBe("NEW_LEAD_RECEIVED");
     expect(state.notifications[0]?.title).toBe("New Lead Added");
+    expect(String(state.notifications[0]?.body_text ?? "")).toContain("Added BY - Website / API");
+    expect(String(state.notifications[0]?.body_text ?? "")).toContain("Source: Website / API");
   });
 
   it("delivers NEW_LEAD_RECEIVED for unscoped REAL COLLEGEDUNIA lead ONLY to authorized REAL Admin despite mixed REAL + TEST Admins", async () => {

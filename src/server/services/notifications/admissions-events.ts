@@ -13,6 +13,12 @@ import {
   resolveNotificationTemplate,
   type IssmNotificationEventType,
 } from "@/lib/notifications/v1-config";
+import {
+  buildLeadContributionAttribution,
+  formatNewLeadReceivedNotificationBody,
+  resolveLeadSourceDisplayLabel,
+} from "@/lib/admissions/lead-contribution-attribution";
+import { admissionLeadSourceLabel } from "@/types/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { AdmissionDomainEvent } from "@/server/services/admissions/domain-events";
 import {
@@ -233,7 +239,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .eq("id", leadId)
               .eq("institution_id", instId)
               .maybeSingle(),
-          "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
+          "id, lead_number, source, external_provider, external_form_or_campaign, primary_source_id, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
         );
         if (!lead || lead.deleted_at) return null;
 
@@ -251,6 +257,35 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         const createdBy =
           typeof lead.created_by === "string" && lead.created_by ? String(lead.created_by) : null;
         const formOrCampaign = String(lead.external_form_or_campaign ?? "").toUpperCase();
+        const primarySourceId =
+          typeof lead.primary_source_id === "string" && lead.primary_source_id
+            ? String(lead.primary_source_id)
+            : null;
+
+        const [createdByName, primarySource] = await Promise.all([
+          createdBy
+            ? service
+                .from("users")
+                .select("full_name, email")
+                .eq("id", createdBy)
+                .maybeSingle()
+                .then(({ data }) => {
+                  const name = String((data as { full_name?: string | null } | null)?.full_name ?? "").trim();
+                  if (name) return name;
+                  const email = String((data as { email?: string | null } | null)?.email ?? "").trim();
+                  return email || null;
+                })
+            : Promise.resolve(null),
+          primarySourceId
+            ? service
+                .from("admission_lead_sources")
+                .select("code, name, category")
+                .eq("id", primarySourceId)
+                .eq("institution_id", instId)
+                .maybeSingle()
+                .then(({ data }) => data as { code?: string | null; name?: string | null; category?: string | null } | null)
+            : Promise.resolve(null),
+        ]);
 
         let targetScopeId = (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId;
         let requiredAdminDataClass: "REAL" | undefined;
@@ -296,6 +331,31 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         });
         if (recipients.length === 0) return null;
 
+        const sourceCode = lead.source ? String(lead.source) : null;
+        const sourceLabel = admissionLeadSourceLabel(sourceCode);
+        const attribution = buildLeadContributionAttribution({
+          createdBy,
+          createdByName,
+          externalProvider: lead.external_provider ? String(lead.external_provider) : null,
+          externalFormOrCampaign: lead.external_form_or_campaign
+            ? String(lead.external_form_or_campaign)
+            : null,
+          primarySourceName: primarySource?.name ? String(primarySource.name) : null,
+          primarySourceCategory: primarySource?.category ? String(primarySource.category) : null,
+          primarySourceCode: primarySource?.code ? String(primarySource.code) : null,
+          source: sourceCode,
+          sourceLabel,
+        });
+        const displaySource = resolveLeadSourceDisplayLabel({
+          externalProvider: lead.external_provider ? String(lead.external_provider) : null,
+          primarySourceName: primarySource?.name ? String(primarySource.name) : null,
+          primarySourceCategory: primarySource?.category ? String(primarySource.category) : null,
+          source: sourceCode,
+          sourceLabel,
+          fallbackSourceVendorLabel: attribution.sourceVendorLabel,
+        });
+        const addedByLabel = createdByName?.trim() || displaySource || attribution.addedByLabel;
+
         const tpl = resolveNotificationTemplate("NEW_LEAD_RECEIVED");
         return dispatchNotificationEvent(
           {
@@ -306,7 +366,10 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
             sourceEntityId: String(lead.id),
             recipientUserIds: recipients,
             title: tpl.title,
-            bodyText: tpl.body,
+            bodyText: formatNewLeadReceivedNotificationBody({
+              addedByLabel,
+              sourceLabel: displaySource,
+            }),
             ctaPath: `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
             targetId: String(lead.id),

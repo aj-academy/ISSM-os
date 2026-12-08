@@ -140,6 +140,9 @@ describe("Lead operational notifications (P0 unified)", () => {
             ]),
           };
         }
+        if (table === "admission_lead_sources") {
+          return { select: () => thenableData([]) };
+        }
         throw new Error(`Unexpected table ${table}`);
       },
     };
@@ -422,7 +425,10 @@ describe("Lead operational notifications (P0 unified)", () => {
       eventType: "NEW_LEAD_RECEIVED",
       recipientUserIds: [ADMIN_ID],
       dedupeKey: `lead:${LEAD_ID}`,
+      title: "New Lead Added",
+      bodyText: expect.stringContaining("Added BY - Admissions Admin"),
     }), expect.anything());
+    expect(String(dispatch.mock.calls[0]?.[0]?.bodyText ?? "")).toContain("Source:");
   });
 
   it("never selects non-existent is_test column on LEAD_CREATED and avoids false scope_id fallback", async () => {

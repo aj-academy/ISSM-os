@@ -4,6 +4,14 @@
  * Pure functions — no DB access.
  */
 
+import {
+  ADMISSION_INTEGRATION_PROVIDER_LABELS,
+  ADMISSION_PORTAL_PROVIDER_LABELS,
+  admissionLeadSourceLabel,
+  type AdmissionIntegrationProvider,
+  type AdmissionPortalProvider,
+} from "@/types/admissions";
+
 export const LEAD_CREATION_METHOD_CODES = [
   "MANUAL_ENTRY",
   "EXCEL_IMPORT",
@@ -188,4 +196,55 @@ export function buildLeadContributionAttribution(input: {
     creationMethodCode,
     creationMethodLabel: leadCreationMethodLabel(creationMethodCode),
   };
+}
+
+/**
+ * Display name matching Integrations / vendor catalogue (Meta Lead Ads, Website / API, vendor name).
+ */
+export function resolveLeadSourceDisplayLabel(input: {
+  externalProvider?: string | null;
+  primarySourceName?: string | null;
+  primarySourceCategory?: string | null;
+  source?: string | null;
+  sourceLabel?: string | null;
+  fallbackSourceVendorLabel?: string | null;
+}): string {
+  const provider = String(input.externalProvider ?? "")
+    .trim()
+    .toUpperCase();
+  const vendorName = input.primarySourceName?.trim() || "";
+  const category = String(input.primarySourceCategory ?? "")
+    .trim()
+    .toUpperCase();
+
+  // Named vendors beat the generic "Vendor Portal" portal label.
+  if (
+    vendorName &&
+    (category === "VENDOR" || category === "PARTNER" || provider === "VENDOR_PORTAL")
+  ) {
+    return vendorName;
+  }
+
+  if (provider && provider in ADMISSION_INTEGRATION_PROVIDER_LABELS) {
+    return ADMISSION_INTEGRATION_PROVIDER_LABELS[provider as AdmissionIntegrationProvider];
+  }
+  if (provider && provider in ADMISSION_PORTAL_PROVIDER_LABELS) {
+    return ADMISSION_PORTAL_PROVIDER_LABELS[provider as AdmissionPortalProvider];
+  }
+
+  if (vendorName) return vendorName;
+
+  const labelled = input.sourceLabel?.trim() || input.fallbackSourceVendorLabel?.trim();
+  if (labelled) return labelled;
+  return admissionLeadSourceLabel(input.source);
+}
+
+/** In-app / stored body for NEW_LEAD_RECEIVED (no applicant PII). */
+export function formatNewLeadReceivedNotificationBody(input: {
+  addedByLabel: string;
+  sourceLabel: string;
+}): string {
+  const addedBy = input.addedByLabel.trim() || "Unknown";
+  const source = input.sourceLabel.trim() || "Unknown";
+  return `Added BY - ${addedBy}. Source: ${source}. Open ISSM to review it.`;
 }

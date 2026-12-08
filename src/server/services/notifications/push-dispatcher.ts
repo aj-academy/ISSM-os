@@ -96,7 +96,7 @@ export async function processPendingPushDeliveries(
         .maybeSingle(),
       service
         .from("notifications")
-        .select("id, event_type, priority, read_at, expires_at")
+        .select("id, event_type, priority, read_at, expires_at, title, body_text")
         .eq("id", row.notification_id)
         .eq("user_id", row.user_id)
         .eq("institution_id", row.institution_id)
@@ -148,6 +148,11 @@ export async function processPendingPushDeliveries(
 
     const eventType = isV1EventType(notif.event_type) ? notif.event_type : "NEW_LEAD_RECEIVED";
     const pushPayload = buildWebPushTemplatePayload(eventType, String(notif.id));
+    // NEW_LEAD_RECEIVED stores Added BY + source/vendor (no applicant PII) — prefer that on push.
+    const storedTitle = String((notif as { title?: string | null }).title ?? "").trim();
+    const storedBody = String((notif as { body_text?: string | null }).body_text ?? "").trim();
+    const useStoredNewLeadCopy =
+      eventType === "NEW_LEAD_RECEIVED" && Boolean(storedTitle) && Boolean(storedBody);
     const urgency =
       notif.priority === "URGENT" || notif.priority === "HIGH" ? "high" : "normal";
 
@@ -159,8 +164,8 @@ export async function processPendingPushDeliveries(
       },
       payload: {
         appName: pushPayload.appName,
-        title: pushPayload.title,
-        body: pushPayload.body,
+        title: useStoredNewLeadCopy ? storedTitle : pushPayload.title,
+        body: useStoredNewLeadCopy ? storedBody : pushPayload.body,
         icon: pushPayload.icon,
         badge: pushPayload.badge,
         tag: pushPayload.tag,
