@@ -9,8 +9,7 @@ import {
   admissionsTextareaClassName,
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
-import { logCallAction } from "@/server/actions/admissions-crm";
-import { changeLeadStatusAction } from "@/server/actions/admissions-leads";
+import { logLeadListCallOutcomeAction } from "@/server/actions/admissions-crm";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
   ADMISSION_LEAD_CALL_OUTCOMES,
@@ -20,6 +19,11 @@ import {
   type AdmissionLeadStatus,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
+
+export type LeadPostCallSaved = {
+  leadId: string;
+  leadStatus?: AdmissionLeadStatus;
+};
 
 const POST_CALL_STORAGE_KEY = "issm.leadPostCall.v1";
 
@@ -83,7 +87,11 @@ function statusOptionsFor(current: AdmissionLeadStatus): AdmissionLeadStatus[] {
 }
 
 /** Single Lead Desk host — opens after returning from the phone dialer. */
-export function LeadListPostCallHost({ onSaved }: { onSaved?: () => void }) {
+export function LeadListPostCallHost({
+  onSaved,
+}: {
+  onSaved?: (result: LeadPostCallSaved) => void;
+}) {
   const [pending, setPending] = useState<LeadPostCallPending | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -134,7 +142,7 @@ export function LeadListCallOutcomeModal({
   pending: LeadPostCallPending | null;
   open: boolean;
   onClose: () => void;
-  onSaved?: () => void;
+  onSaved?: (result: LeadPostCallSaved) => void;
 }) {
   const formId = useId();
   const { report } = useGuardedMutation();
@@ -185,43 +193,32 @@ export function LeadListCallOutcomeModal({
         remarkParts.unshift("Call back requested.");
       }
 
-      const callForm = new FormData();
-      callForm.set("institutionId", pending.institutionId);
-      callForm.set("leadId", pending.leadId);
-      callForm.set("outcome", persistOutcome);
-      callForm.set("clientManaged", "true");
-      callForm.set("clientRequestId", createClientRequestId());
-      if (remarkParts.length > 0) callForm.set("remarks", remarkParts.join(" "));
+      const form = new FormData();
+      form.set("institutionId", pending.institutionId);
+      form.set("leadId", pending.leadId);
+      form.set("outcome", persistOutcome);
+      form.set("clientManaged", "true");
+      form.set("clientRequestId", createClientRequestId());
+      form.set("currentStatus", pending.leadStatus);
+      form.set("leadStatus", leadStatus);
+      if (remarkParts.length > 0) form.set("remarks", remarkParts.join(" "));
 
-      const callResult = await logCallAction(callForm);
-      if (!callResult.ok) {
-        setError(callResult.message || "Could not save call outcome.");
-        report({ ok: false, message: callResult.message || "Could not save call outcome." });
+      // One server round-trip (call + optional status). No Next revalidation when clientManaged.
+      const result = await logLeadListCallOutcomeAction(form);
+      if (!result.ok) {
+        setError(result.message || "Could not save call outcome.");
+        report({ ok: false, message: result.message || "Could not save call outcome." });
         return;
       }
 
-      if (leadStatus !== pending.leadStatus && pending.leadStatus !== "CONVERTED") {
-        const statusForm = new FormData();
-        statusForm.set("institutionId", pending.institutionId);
-        statusForm.set("id", pending.leadId);
-        statusForm.set("status", leadStatus);
-        statusForm.set("clientManaged", "true");
-        statusForm.set("clientRequestId", createClientRequestId());
-        const statusResult = await changeLeadStatusAction(statusForm);
-        if (!statusResult.ok) {
-          setError(statusResult.message || "Call saved, but lead status could not be updated.");
-          report({
-            ok: false,
-            message: statusResult.message || "Call saved, but lead status could not be updated.",
-          });
-          return;
-        }
-      }
-
-      report({ ok: true, message: callResult.message || "Call logged." });
+      report({ ok: true, message: result.message || "Call logged." });
       clearLeadPostCallPending();
-      onSaved?.();
+      // Close first so save feels instant; list refresh runs in the background.
       onClose();
+      onSaved?.({
+        leadId: result.leadId || pending.leadId,
+        leadStatus: result.leadStatus ?? leadStatus,
+      });
     });
   }
 

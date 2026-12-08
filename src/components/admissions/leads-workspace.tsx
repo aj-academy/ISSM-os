@@ -2196,7 +2196,6 @@ function AdmissionsLeadsWorkspaceView({
                 canSelectLeads={canSelectLeads}
                 canAssignLeads={canAssignLeads}
                 canManageLeads={canManageLeads}
-                canSendStudentRecordEmail={canSendStudentRecordEmail}
                 institutionId={institutionId}
                 selectedLeadIds={selectedLeadIds}
                 sourceExtrasByLeadId={sourceExtrasByLeadId}
@@ -2217,15 +2216,6 @@ function AdmissionsLeadsWorkspaceView({
                   setComposeLead(lead);
                   setComposeChannel("whatsapp");
                 }}
-                onEmailCompose={
-                  canSendStudentRecordEmail
-                    ? (lead) => {
-                        setComposeLead(lead);
-                        setComposeChannel("email");
-                        setEmailComposerKey((value) => value + 1);
-                      }
-                    : undefined
-                }
                 onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
@@ -2644,7 +2634,15 @@ function AdmissionsLeadsWorkspaceView({
         />
       ) : null}
       <LeadListPostCallHost
-        onSaved={() => {
+        onSaved={(result) => {
+          // Optimistic status paint so the row updates before the silent refresh finishes.
+          if (result.leadStatus) {
+            setLiveLeads((rows) =>
+              rows.map((row) =>
+                row.id === result.leadId ? { ...row, status: result.leadStatus! } : row,
+              ),
+            );
+          }
           void loadDeskPage(appliedFilters, livePage, livePageSize, {
             clearCache: true,
             showPending: false,

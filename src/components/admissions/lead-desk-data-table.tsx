@@ -207,7 +207,6 @@ export type LeadDeskDataTableProps = {
   canSelectLeads: boolean;
   canAssignLeads: boolean;
   canManageLeads: boolean;
-  canSendStudentRecordEmail: boolean;
   institutionId: string;
   selectedLeadIds: Set<string>;
   sourceExtrasByLeadId: Record<string, LeadListSourceExtras>;
@@ -223,7 +222,6 @@ export type LeadDeskDataTableProps = {
     currentOwnerName: string | null;
   }) => void;
   onWhatsAppCompose: (lead: AdmissionLeadListItem) => void;
-  onEmailCompose?: (lead: AdmissionLeadListItem) => void;
   onArchived?: () => void | Promise<void>;
   onQueryChange: (query: {
     page: number;
@@ -247,7 +245,6 @@ export function LeadDeskDataTable({
   canSelectLeads,
   canAssignLeads,
   canManageLeads,
-  canSendStudentRecordEmail,
   institutionId,
   selectedLeadIds,
   sourceExtrasByLeadId,
@@ -257,7 +254,6 @@ export function LeadDeskDataTable({
   onOpenDesk,
   onAssign,
   onWhatsAppCompose,
-  onEmailCompose,
   onArchived,
   onQueryChange,
   toolbarLeft,
@@ -719,31 +715,10 @@ export function LeadDeskDataTable({
                     email={lead.email}
                     leadLabel={`${name} · ${lead.lead_number}`}
                     leadStatus={lead.status}
+                    showCopy={false}
+                    showEmail={false}
                     onWhatsAppCompose={() => onWhatsAppCompose(lead)}
-                    onEmailCompose={
-                      onEmailCompose && canSendStudentRecordEmail
-                        ? () => onEmailCompose(lead)
-                        : undefined
-                    }
                   />
-                  {canAssignLeads && lead.status !== "CONVERTED" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="shrink-0 px-2 text-[#c93656] hover:bg-[#c93656]/10 hover:text-[#a82e48]"
-                      onClick={() =>
-                        onAssign({
-                          leadId: lead.id,
-                          leadLabel: `${name} · ${lead.lead_number}`,
-                          currentOwnerId: lead.assigned_to_user_id,
-                          currentOwnerName: lead.assigned_to_name,
-                        })
-                      }
-                    >
-                      {lead.assigned_to_user_id ? "Reassign" : "Assign"}
-                    </Button>
-                  ) : null}
                   <LeadRowMoreMenu
                     leadId={lead.id}
                     leadLabel={`${name} · ${lead.lead_number}`}

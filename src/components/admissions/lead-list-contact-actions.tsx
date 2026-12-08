@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Mail, Smartphone } from "lucide-react";
+import { Copy, Mail, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   writeLeadPostCallPending,
@@ -69,6 +69,8 @@ export function LeadListContactActions({
   leadStatus,
   layout = "icons",
   className,
+  showCopy = true,
+  showEmail = true,
   onWhatsAppCompose,
   onEmailCompose,
   onCallDialed,
@@ -81,6 +83,8 @@ export function LeadListContactActions({
   leadStatus?: AdmissionLeadStatus;
   layout?: "icons" | "mobile-priority";
   className?: string;
+  showCopy?: boolean;
+  showEmail?: boolean;
   onWhatsAppCompose?: () => void;
   onEmailCompose?: () => void;
   onCallDialed?: (pending: LeadPostCallPending) => void;
@@ -152,7 +156,7 @@ export function LeadListContactActions({
           {tel ? (
             <Button asChild size="sm" className="min-h-11">
               <a href={tel} onClick={beginPhoneCall}>
-                <Smartphone className="mr-1.5 h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
+                <Phone className="mr-1.5 h-3.5 w-3.5 text-[#0f766e]" aria-hidden />
                 Call
               </a>
             </Button>
@@ -161,18 +165,20 @@ export function LeadListContactActions({
               Call unavailable
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => void copyNumber()}
-            disabled={!mobile.trim()}
-            title="Copy number for desktop diallers"
-          >
-            <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-            {copied ? "Copied" : "Copy"}
-          </Button>
+          {showCopy ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => void copyNumber()}
+              disabled={!mobile.trim()}
+              title="Copy number for desktop diallers"
+            >
+              <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          ) : null}
           {wa || onWhatsAppCompose ? (
             <Button
               type="button"
@@ -185,7 +191,7 @@ export function LeadListContactActions({
               WhatsApp
             </Button>
           ) : null}
-          {hasEmail || onEmailCompose ? (
+          {showEmail && (hasEmail || onEmailCompose) ? (
             <Button
               type="button"
               size="sm"
@@ -232,7 +238,7 @@ export function LeadListContactActions({
             title="Call (opens phone dialer)"
           >
             <a href={tel} onClick={beginPhoneCall}>
-              <Smartphone className="h-4 w-4" aria-hidden />
+              <Phone className="h-4 w-4" aria-hidden />
               <span className="sr-only">Call</span>
             </a>
           </Button>
@@ -245,34 +251,38 @@ export function LeadListContactActions({
             title="Call unavailable"
             disabled
           >
-            <Smartphone className="h-4 w-4" aria-hidden />
+            <Phone className="h-4 w-4" aria-hidden />
             <span className="sr-only">Call unavailable</span>
           </Button>
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={cn(iconBtn, "text-[#64748b] hover:bg-slate-100 hover:text-[#475569]")}
-          title={copied ? "Number copied" : "Copy phone number"}
-          disabled={!mobile.trim()}
-          onClick={() => void copyNumber()}
-        >
-          <Copy className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">{copied ? "Number copied" : "Copy phone number"}</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={cn(iconBtn, "text-[#2563eb] hover:bg-blue-50 hover:text-[#1d4ed8]")}
-          title={onEmailCompose ? "Compose email in ISSM" : "Email"}
-          disabled={!hasEmail && !onEmailCompose}
-          onClick={handleEmail}
-        >
-          <Mail className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">Email</span>
-        </Button>
+        {showCopy ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn(iconBtn, "text-[#64748b] hover:bg-slate-100 hover:text-[#475569]")}
+            title={copied ? "Number copied" : "Copy phone number"}
+            disabled={!mobile.trim()}
+            onClick={() => void copyNumber()}
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">{copied ? "Number copied" : "Copy phone number"}</span>
+          </Button>
+        ) : null}
+        {showEmail ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn(iconBtn, "text-[#2563eb] hover:bg-blue-50 hover:text-[#1d4ed8]")}
+            title={onEmailCompose ? "Compose email in ISSM" : "Email"}
+            disabled={!hasEmail && !onEmailCompose}
+            onClick={handleEmail}
+          >
+            <Mail className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">Email</span>
+          </Button>
+        ) : null}
       </div>
       {channelError ? (
         <span className="text-[11px] text-red-700" role="alert">
