@@ -45,11 +45,11 @@ function ctxFor(
 }
 
 describe("strict portfolio ownership isolation", () => {
-  it("limits unassigned and foreign assigned apps to admin viewers only", () => {
+  it("limits unassigned and foreign assigned apps to portfolio viewers only", () => {
     const counsellor = ctxFor(COUNSELLOR_A);
     const manager = ctxFor(COUNSELLOR_A, {
       admissionsRole: "ADMISSIONS_MANAGER",
-      canViewUnassignedLeads: false,
+      canViewUnassignedLeads: true,
     });
     const reviewer = ctxFor(COUNSELLOR_A, {
       admissionsRole: "APPLICATION_REVIEWER",
@@ -61,16 +61,17 @@ describe("strict portfolio ownership isolation", () => {
     });
 
     expect(canAccessAssignedApplication(counsellor, null)).toBe(false);
-    expect(canAccessAssignedApplication(manager, null)).toBe(false);
+    expect(canAccessAssignedApplication(manager, null)).toBe(true);
     expect(canAccessAssignedApplication(reviewer, COUNSELLOR_B)).toBe(false);
     expect(canAccessAssignedApplication(counsellor, COUNSELLOR_A)).toBe(true);
     expect(canAccessAssignedApplication(counsellor, COUNSELLOR_B)).toBe(false);
     expect(canAccessAssignedApplication(admin, null)).toBe(true);
     expect(canAccessAssignedApplication(admin, COUNSELLOR_B)).toBe(true);
+    expect(canAccessAssignedApplication(manager, COUNSELLOR_B)).toBe(true);
     expect(() => assertCanAccessAssignedApplication(counsellor, COUNSELLOR_B)).toThrow(AppError);
   });
 
-  it("forces non-admin list scope for applications and leads", () => {
+  it("forces counsellor list scope while Managers browse the full portfolio", () => {
     const counsellorScope = resolveApplicationListOwnerFilter(ctxFor(COUNSELLOR_A));
     expect(counsellorScope).toEqual({
       forcedOwnerId: COUNSELLOR_A,
@@ -80,20 +81,20 @@ describe("strict portfolio ownership isolation", () => {
 
     const manager = ctxFor(COUNSELLOR_A, {
       admissionsRole: "ADMISSIONS_MANAGER",
-      canViewUnassignedLeads: false,
+      canViewUnassignedLeads: true,
     });
     expect(resolveApplicationListOwnerFilter(manager)).toEqual({
-      forcedOwnerId: COUNSELLOR_A,
-      hideUnassigned: true,
+      forcedOwnerId: null,
+      hideUnassigned: false,
     });
-    expect(mustHideUnassignedApplications(manager)).toBe(true);
+    expect(mustHideUnassignedApplications(manager)).toBe(false);
 
-    expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(false);
+    expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(true);
     expect(canAccessAssignedLead(manager, COUNSELLOR_A)).toBe(true);
     expect(resolveCounsellorListOwnerFilter(manager)).toEqual({
-      forcedOwnerId: COUNSELLOR_A,
-      rejectUnassignedQueue: true,
+      forcedOwnerId: null,
+      rejectUnassignedQueue: false,
     });
-    expect(isCounsellorLeadScoped(manager)).toBe(true);
+    expect(isCounsellorLeadScoped(manager)).toBe(false);
   });
 });

@@ -460,9 +460,8 @@ export function canManageAdmissionsLeadOps(
 }
 
 /**
- * Assign / reassign is Admin + GSA / Admissions module admin only.
- * Admissions Managers retain other lead-ops (import, Duplicate Inbox) but
- * cannot change lead ownership and cannot see unassigned leads.
+ * Assign / reassign is Admin + Manager + GSA / Admissions module admin.
+ * Counsellors and other staff cannot change lead ownership.
  */
 export function canAssignOrReassignAdmissionsLeads(
   roles: RoleCode[],
@@ -474,13 +473,14 @@ export function canAssignOrReassignAdmissionsLeads(
     return true;
   }
   if (!hasAdmissionsModule) return false;
-  return staffRole === "ADMISSIONS_ADMIN";
+  return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
 }
 
 /**
- * Unassigned-lead visibility is Super Admin / Admissions Admin only.
- * Managers, counsellors, officers, and other staff see zero unassigned leads
- * until an authorized assign operation grants portfolio ownership.
+ * Unassigned-lead visibility matches assign/reassign portfolio authority:
+ * Super Admin / Admissions Admin / Admissions Manager.
+ * Counsellors, officers, and other staff see zero unassigned leads until
+ * an authorized assign operation grants portfolio ownership.
  */
 export function canViewUnassignedAdmissionsLeads(
   roles: RoleCode[],
@@ -504,7 +504,7 @@ export function assertCanManageAdmissionsLeadOps(
     if (context === "assign" || context === "reassign") {
       throw new AppError(
         "FORBIDDEN",
-        "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+        "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.",
       );
     }
     throw new AppError(
@@ -516,9 +516,8 @@ export function assertCanManageAdmissionsLeadOps(
 
 /**
  * Lead assignment and reassignment:
- * Restricted strictly to Super Admin and Admissions Admin (staff ADMISSIONS_ADMIN
- * or Admissions MODULE_ADMIN). Admissions Managers, Counsellors, and all other
- * roles are denied.
+ * Super Admin, Admissions MODULE_ADMIN, ADMISSIONS_ADMIN, and ADMISSIONS_MANAGER.
+ * Counsellors and other non-portfolio staff roles are denied.
  */
 export function canAssignLeads(
   roles?: RoleCode[],
@@ -531,7 +530,8 @@ export function canAssignLeads(
   if (isGlobalSuperAdminRole(roles)) return true;
   if (hasModuleAdminFor(moduleRoles, "ADMISSIONS")) return true;
   if (roles.includes("ADMISSIONS_ADMIN" as RoleCode)) return true;
-  return staffRole === "ADMISSIONS_ADMIN";
+  if (roles.includes("ADMISSIONS_MANAGER" as RoleCode)) return true;
+  return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
 }
 
 export function canReassignLeads(
@@ -547,7 +547,7 @@ export function assertCanAssignLeads(canAssign: boolean) {
   if (!canAssign) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a Super Admin or Admissions Admin can assign leads.",
+      "Only a Super Admin, Admissions Admin, or Admissions Manager can assign leads.",
     );
   }
 }
@@ -556,7 +556,7 @@ export function assertCanReassignLeads(canReassign: boolean) {
   if (!canReassign) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a Super Admin or Admissions Admin can reassign leads.",
+      "Only a Super Admin, Admissions Admin, or Admissions Manager can reassign leads.",
     );
   }
 }

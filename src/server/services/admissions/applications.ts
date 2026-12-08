@@ -1286,18 +1286,18 @@ export async function assignApplicationOwner(input: unknown): Promise<AdmissionA
   if (previousOwner !== data.assigneeUserId) {
     try {
       const {
-        resolveAdmissionsAdminRecipientIds,
+        resolveAdmissionsPortfolioRecipientIds,
         resolveEligibleLeadOwnerRecipientId,
       } = await import("@/server/services/notifications/lead-operational-notifications");
       const { dispatchNotificationEvent } = await import(
         "@/server/services/notifications/service"
       );
       const institutionId = ctx.session.user.institution_id;
-      const [adminIds, ownerId] = await Promise.all([
-        resolveAdmissionsAdminRecipientIds(institutionId),
+      const [portfolioIds, ownerId] = await Promise.all([
+        resolveAdmissionsPortfolioRecipientIds(institutionId),
         resolveEligibleLeadOwnerRecipientId(institutionId, data.assigneeUserId),
       ]);
-      const recipients = [...new Set([...adminIds, ...(ownerId ? [ownerId] : [])])].filter(
+      const recipients = [...new Set([...portfolioIds, ...(ownerId ? [ownerId] : [])])].filter(
         (id) => id !== ctx.session.user.id,
       );
       if (recipients.length > 0) {
