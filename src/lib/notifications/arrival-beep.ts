@@ -1,17 +1,22 @@
 /**
- * Full in-app notification ringtone.
- * Plays a continuous dual-tone ring for about three seconds (not a short beep).
+ * Full in-app message notification ringtone.
+ * Dual-tone phone ring (440 Hz + 480 Hz) with a classic ring-ring cadence
+ * for about three seconds — not a short beep.
  */
 export const NOTIFICATION_ARRIVAL_BEEP_COUNT = 2;
 
-/** Total ring length for one arriving notification. */
+/** Total ringtone length for one arriving notification. */
 export const NOTIFICATION_RING_SECONDS = 3;
 
+/** North-American telephone ring pair. */
 const RING_A_HZ = 440;
 const RING_B_HZ = 480;
+
+/** Classic double-ring: on, short gap, on, longer pause, then repeat. */
 const BURST_ON_SECONDS = 0.4;
-const BURST_OFF_SECONDS = 0.2;
-const PEAK_GAIN = 0.14;
+const BURST_INNER_GAP_SECONDS = 0.2;
+const BURST_OUTER_GAP_SECONDS = 0.55;
+const PEAK_GAIN = 0.18;
 
 let sharedContext: AudioContext | null = null;
 let queue: Promise<void> = Promise.resolve();
@@ -36,10 +41,10 @@ function scheduleRingBurst(ctx: AudioContext, when: number, duration: number) {
   oscA.frequency.setValueAtTime(RING_A_HZ, when);
   oscB.frequency.setValueAtTime(RING_B_HZ, when);
 
-  // Soft attack / release so the continuous ring is not a clicky beep.
+  // Fast edge so it reads as a phone ring, not a soft chime.
   gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime(PEAK_GAIN, when + 0.04);
-  gain.gain.setValueAtTime(PEAK_GAIN, when + Math.max(0.05, duration - 0.08));
+  gain.gain.exponentialRampToValueAtTime(PEAK_GAIN, when + 0.015);
+  gain.gain.setValueAtTime(PEAK_GAIN, when + Math.max(0.04, duration - 0.05));
   gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
 
   oscA.connect(gain);
@@ -52,22 +57,40 @@ function scheduleRingBurst(ctx: AudioContext, when: number, duration: number) {
   oscB.stop(when + duration + 0.02);
 }
 
-/** Classic ring cadence: on / off bursts across the full ringtone window. */
+/**
+ * Phone-style cadence: ring-ring … ring-ring across the ringtone window.
+ * Pattern per cycle: ON · short gap · ON · longer gap.
+ */
 function scheduleFullRingtone(ctx: AudioContext) {
   const start = ctx.currentTime + 0.02;
-  const cycle = BURST_ON_SECONDS + BURST_OFF_SECONDS;
+  const pairSpan =
+    BURST_ON_SECONDS +
+    BURST_INNER_GAP_SECONDS +
+    BURST_ON_SECONDS +
+    BURST_OUTER_GAP_SECONDS;
   let elapsed = 0;
+
   while (elapsed < NOTIFICATION_RING_SECONDS) {
-    const remaining = NOTIFICATION_RING_SECONDS - elapsed;
-    const on = Math.min(BURST_ON_SECONDS, remaining);
-    if (on > 0.05) {
-      scheduleRingBurst(ctx, start + elapsed, on);
+    const firstOn = Math.min(BURST_ON_SECONDS, NOTIFICATION_RING_SECONDS - elapsed);
+    if (firstOn > 0.05) {
+      scheduleRingBurst(ctx, start + elapsed, firstOn);
     }
-    elapsed += cycle;
+    elapsed += BURST_ON_SECONDS + BURST_INNER_GAP_SECONDS;
+
+    if (elapsed >= NOTIFICATION_RING_SECONDS) break;
+
+    const secondOn = Math.min(BURST_ON_SECONDS, NOTIFICATION_RING_SECONDS - elapsed);
+    if (secondOn > 0.05) {
+      scheduleRingBurst(ctx, start + elapsed, secondOn);
+    }
+    elapsed += BURST_ON_SECONDS + BURST_OUTER_GAP_SECONDS;
+
+    // Safety: avoid a tight spin if constants are ever mis-set.
+    if (pairSpan <= 0) break;
   }
 }
 
-/** Continuous full notification ring (~3s). Later arrivals wait so rings do not overlap. */
+/** Continuous phone-like message ring (~3s). Later arrivals wait so rings do not overlap. */
 export function playNotificationArrivalBeeps(): void {
   const ctx = audioContext();
   if (!ctx) return;
@@ -79,7 +102,7 @@ export function playNotificationArrivalBeeps(): void {
       if (ctx.state !== "running") return;
       scheduleFullRingtone(ctx);
       await new Promise((resolve) => {
-        window.setTimeout(resolve, NOTIFICATION_RING_SECONDS * 1000 + 120);
+        window.setTimeout(resolve, NOTIFICATION_RING_SECONDS * 1000 + 150);
       });
     })
     .catch(() => undefined);
