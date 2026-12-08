@@ -19,6 +19,7 @@ import {
   admissionApplicationCreateSchema,
   admissionApplicationDraftUpdateSchema,
   admissionApplicationIdSchema,
+  admissionApplicationOwnerAssignSchema,
   admissionsApplicationsListQuerySchema,
   admissionsListOffset,
   zodFieldErrors,
@@ -26,10 +27,15 @@ import {
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
   requireAdmissionsApplicationsWriter,
+  requireAdmissionsAssignLeads,
   requireAdmissionsUser,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  assertCanAccessAssignedApplication,
+  resolveApplicationListOwnerFilter,
+} from "@/server/services/admissions/application-access";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import {
   assertSameInstitution,
@@ -313,7 +319,7 @@ const APPLICATION_UNIVERSITY_UNSET = "NONE";
  * Avoids nested join payloads until the visible page is hydrated.
  */
 const APPLICATION_LIST_STUB_SELECT =
-  "id, created_at, status, admission_program_offering_id, applicant_id, application_number";
+  "id, created_at, status, admission_program_offering_id, applicant_id, application_number, assigned_to_user_id";
 
 /** List columns only — avoid `*` payload bloat on every Applications soft-nav. */
 const APPLICATION_LIST_SELECT = `
@@ -323,6 +329,7 @@ const APPLICATION_LIST_SELECT = `
   admission_program_offering_id,
   awarding_university_id,
   campus_id,
+  assigned_to_user_id,
   application_number,
   status,
   application_channel,
@@ -362,6 +369,7 @@ export async function listApplications(
   const query = parseOrThrow(admissionsApplicationsListQuerySchema, input);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const ownerScope = resolveApplicationListOwnerFilter(ctx);
   const from = admissionsListOffset(query);
   if (drillDown && drillDown.applicationIds.length === 0) {
     return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
@@ -370,6 +378,11 @@ export async function listApplications(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   function applyCommonFilters(request: any): any {
     let next = request;
+    if (ownerScope.forcedOwnerId) {
+      next = next.eq("assigned_to_user_id", ownerScope.forcedOwnerId);
+    } else if (ownerScope.hideUnassigned) {
+      next = next.not("assigned_to_user_id", "is", null);
+    }
     if (drillDown && drillDown.applicationIds.length > 0) {
       next = next.in("id", [...new Set(drillDown.applicationIds)]);
     }
@@ -796,6 +809,10 @@ export async function getApplication(applicationId: string) {
   if (!data) {
     throw new AppError("NOT_FOUND", "Application was not found.");
   }
+  assertCanAccessAssignedApplication(
+    ctx,
+    (data as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null,
+  );
 
   const base = mapApplicationRow(data as Record<string, unknown>);
   const applicant = one(
@@ -836,12 +853,19 @@ export async function listApplicationsForApplicant(applicantId: string) {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const ownerScope = resolveApplicationListOwnerFilter(ctx);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  let request: any = supabase
     .from("admission_applications")
     .select(APPLICATION_LIST_SELECT)
     .eq("institution_id", ctx.session.user.institution_id)
-    .eq("applicant_id", applicantId)
-    .order("created_at", { ascending: false });
+    .eq("applicant_id", applicantId);
+  if (ownerScope.forcedOwnerId) {
+    request = request.eq("assigned_to_user_id", ownerScope.forcedOwnerId);
+  } else if (ownerScope.hideUnassigned) {
+    request = request.not("assigned_to_user_id", "is", null);
+  }
+  const { data, error } = await request.order("created_at", { ascending: false });
   if (error) throw new AppError("INTERNAL_ERROR");
   return ((data ?? []) as Record<string, unknown>[]).map((row) => mapApplicationRow(row));
 }
@@ -1205,27 +1229,106 @@ export async function getApplicationStatusCounts() {
   const ctx = await requireAdmissionsUser();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const ownerScope = resolveApplicationListOwnerFilter(ctx);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  function scoped(request: any) {
+    let next = request.eq("institution_id", institutionId);
+    if (ownerScope.forcedOwnerId) {
+      next = next.eq("assigned_to_user_id", ownerScope.forcedOwnerId);
+    } else if (ownerScope.hideUnassigned) {
+      next = next.not("assigned_to_user_id", "is", null);
+    }
+    return next;
+  }
   const [{ count: total }, { count: draft }, { count: submitted }] = await Promise.all([
-    supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId),
-    supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("status", "DRAFT"),
-    supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("status", "SUBMITTED"),
+    scoped(supabase.from("admission_applications").select("id", { count: "exact", head: true })),
+    scoped(
+      supabase.from("admission_applications").select("id", { count: "exact", head: true }),
+    ).eq("status", "DRAFT"),
+    scoped(
+      supabase.from("admission_applications").select("id", { count: "exact", head: true }),
+    ).eq("status", "SUBMITTED"),
   ]);
   return {
     total: total ?? 0,
     draft: draft ?? 0,
     submitted: submitted ?? 0,
   };
+}
+
+/**
+ * Admin-only ownership assignment for unassigned website/direct applications.
+ * Does not create duplicate leads or applicants. Aligns linked converted lead when present.
+ */
+export async function assignApplicationOwner(input: unknown): Promise<AdmissionApplication> {
+  requireConfigured();
+  const ctx = await requireAdmissionsAssignLeads();
+  const data = parseOrThrow(admissionApplicationOwnerAssignSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+
+  const { data: before } = await supabase
+    .from("admission_applications")
+    .select("id, assigned_to_user_id, application_number, scope_id")
+    .eq("id", data.applicationId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .maybeSingle();
+
+  const { data: row, error } = await supabase.rpc("admissions_assign_application_owner", {
+    p_application_id: data.applicationId,
+    p_assignee_user_id: data.assigneeUserId,
+    p_reason: data.reason,
+  });
+  if (error) mapRpcError(error);
+  if (!row?.id) throw new AppError("INTERNAL_ERROR");
+
+  const previousOwner =
+    before && typeof before.assigned_to_user_id === "string" ? before.assigned_to_user_id : null;
+  if (previousOwner !== data.assigneeUserId) {
+    try {
+      const {
+        resolveAdmissionsAdminRecipientIds,
+        resolveEligibleLeadOwnerRecipientId,
+      } = await import("@/server/services/notifications/lead-operational-notifications");
+      const { dispatchNotificationEvent } = await import(
+        "@/server/services/notifications/service"
+      );
+      const institutionId = ctx.session.user.institution_id;
+      const [adminIds, ownerId] = await Promise.all([
+        resolveAdmissionsAdminRecipientIds(institutionId),
+        resolveEligibleLeadOwnerRecipientId(institutionId, data.assigneeUserId),
+      ]);
+      const recipients = [...new Set([...adminIds, ...(ownerId ? [ownerId] : [])])].filter(
+        (id) => id !== ctx.session.user.id,
+      );
+      if (recipients.length > 0) {
+        const applicationNumber =
+          (row as AdmissionApplication).application_number ||
+          (before?.application_number ? String(before.application_number) : null);
+        await dispatchNotificationEvent({
+          institutionId,
+          scopeId: before?.scope_id ? String(before.scope_id) : null,
+          eventType: "LEAD_ASSIGNED",
+          sourceEntityType: "ADMISSION_APPLICATION",
+          sourceEntityId: data.applicationId,
+          recipientUserIds: recipients,
+          title: previousOwner ? "Application reassigned" : "Application assigned",
+          bodyText: applicationNumber
+            ? `Application ${applicationNumber} was ${previousOwner ? "reassigned" : "assigned"} to you.`
+            : `An application was ${previousOwner ? "reassigned" : "assigned"} to you.`,
+          ctaPath: `/admissions/applications/${data.applicationId}`,
+          targetType: "ADMISSION_APPLICATION",
+          targetId: data.applicationId,
+          actorUserId: ctx.session.user.id,
+          dedupeKey: `app-owner:${data.applicationId}:${data.assigneeUserId}:${Date.now()}`,
+          priority: "HIGH",
+        });
+      }
+    } catch {
+      // Assignment must succeed even if notification dispatch fails.
+    }
+  }
+
+  return row as AdmissionApplication;
 }
 
 export const listOpenOfferingsForApplications = cache(async () => {

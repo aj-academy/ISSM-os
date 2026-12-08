@@ -110,15 +110,13 @@ export function LeadListPostCallHost({
       setOpen(true);
     }
 
-    const stored = readLeadPostCallPending();
-    if (stored && Date.now() - stored.startedAt >= 700) {
-      setPending(stored);
-      setOpen(true);
-    }
+    // Defer initial sessionStorage check so setState is not synchronous in the effect body.
+    const timer = window.setTimeout(maybeOpen, 0);
 
     document.addEventListener("visibilitychange", maybeOpen);
     window.addEventListener("focus", maybeOpen);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", maybeOpen);
       window.removeEventListener("focus", maybeOpen);
     };
@@ -149,25 +147,41 @@ export function LeadListCallOutcomeModal({
   onClose: () => void;
   onSaved?: (result: LeadPostCallSaved) => void;
 }) {
+  if (!open || !pending) return null;
+
+  // Remount form state when a new pending call arrives (avoids setState-in-effect reset).
+  return (
+    <LeadListCallOutcomeModalForm
+      key={`${pending.leadId}:${pending.startedAt}`}
+      pending={pending}
+      open={open}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function LeadListCallOutcomeModalForm({
+  pending,
+  open,
+  onClose,
+  onSaved,
+}: {
+  pending: LeadPostCallPending;
+  open: boolean;
+  onClose: () => void;
+  onSaved?: (result: LeadPostCallSaved) => void;
+}) {
   const formId = useId();
   const { report } = useGuardedMutation();
   const [pendingSave, startSave] = useTransition();
   const [outcome, setOutcome] = useState<AdmissionLeadCallOutcome | "">("");
   const [notes, setNotes] = useState("");
-  const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>("CONTACTED");
+  const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>(
+    pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus,
+  );
   const [priority, setPriority] = useState<LeadCallPriority | "">("");
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open || !pending) return;
-    setOutcome("");
-    setNotes("");
-    setLeadStatus(pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus);
-    setPriority("");
-    setError(null);
-  }, [open, pending]);
-
-  if (!open || !pending) return null;
 
   const statusChoices = statusOptionsFor(
     pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus,

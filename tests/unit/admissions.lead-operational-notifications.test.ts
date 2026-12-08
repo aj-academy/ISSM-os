@@ -644,7 +644,9 @@ describe("Lead operational notifications (P0 unified)", () => {
     expect(dispatches).toHaveLength(0);
   });
 
-  it("resolves Admissions Admin staff only — not Managers, Module Admins, or GSA by default", async () => {
+  it("resolves Admissions Admin plus Module Admin and GSA for external ownership alerts", async () => {
+    const GSA_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+    const MODULE_ADMIN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
     const queried: string[] = [];
     vi.doMock("@/server/services/notifications/service", () => ({
       dispatchNotificationEvent: async () => ({
@@ -673,6 +675,44 @@ describe("Lead operational notifications (P0 unified)", () => {
               }),
             };
           }
+          if (table === "user_module_roles") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    eq: () => ({
+                      eq: () =>
+                        Promise.resolve({
+                          data: [{ user_id: MODULE_ADMIN_ID }],
+                          error: null,
+                        }),
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
+          if (table === "user_roles") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    eq: () =>
+                      Promise.resolve({
+                        data: [
+                          {
+                            user_id: GSA_ID,
+                            users: { institution_id: INST_ID, status: "ACTIVE" },
+                            roles: { code: "GLOBAL_SUPER_ADMIN" },
+                          },
+                        ],
+                        error: null,
+                      }),
+                  }),
+                }),
+              }),
+            };
+          }
           throw new Error(`Unexpected table ${table}`);
         },
       }),
@@ -682,10 +722,10 @@ describe("Lead operational notifications (P0 unified)", () => {
       "@/server/services/notifications/lead-operational-notifications"
     );
     const ids = await resolveAdmissionsAdminRecipientIds(INST_ID);
-    expect(ids).toEqual([ADMIN_ID]);
-    expect(queried).toEqual(["admissions_staff_memberships"]);
-    expect(queried).not.toContain("user_module_roles");
-    expect(queried).not.toContain("user_roles");
+    expect(ids.sort()).toEqual([ADMIN_ID, GSA_ID, MODULE_ADMIN_ID].sort());
+    expect(queried).toContain("admissions_staff_memberships");
+    expect(queried).toContain("user_module_roles");
+    expect(queried).toContain("user_roles");
   });
 
   it("exposes DUPLICATE_LEAD_DETECTED and IMPORT_LEAD_SUMMARY in v1 config", async () => {

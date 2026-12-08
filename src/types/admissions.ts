@@ -459,6 +459,8 @@ export type AdmissionApplication = {
   awarding_university_id: string | null;
   /** Operational campus stamp for academics handover; optional at intake. */
   campus_id?: string | null;
+  /** Current portfolio owner. Null = unassigned (admin-only). */
+  assigned_to_user_id?: string | null;
   application_number: string;
   status: AdmissionApplicationStatus;
   application_channel?: AdmissionApplicationChannel | null;

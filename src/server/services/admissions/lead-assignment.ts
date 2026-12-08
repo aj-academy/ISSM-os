@@ -559,10 +559,8 @@ async function reassignLeadInternal(params: {
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
-  if (lead.status === "CONVERTED") {
-    throw new AppError("VALIDATION_ERROR", "Converted leads cannot be reassigned.");
-  }
-
+  // Converted leads may be reassigned to transfer portfolio ownership (including the
+  // linked application via DB trigger). Status stays CONVERTED; history is preserved.
   await assertAssigneeEligible(supabase, institutionId, params.assigneeUserId);
 
   const previousOwner = lead.assigned_to_user_id as string | null;
@@ -746,11 +744,6 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         result.skipped.push({ leadId, reason: "Lead not found." });
         continue;
       }
-      if (lead.status === "CONVERTED") {
-        result.skipped.push({ leadId, reason: "Converted leads cannot be reassigned." });
-        continue;
-      }
-
       let assigneeUserId = data.assigneeUserId ?? null;
       let mode: AdmissionLeadAssignmentMode | null = null;
       if (!assigneeUserId && data.useEngine) {

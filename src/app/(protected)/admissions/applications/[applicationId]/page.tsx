@@ -15,6 +15,7 @@ import {
   getOperationalCampus,
   listOpenOfferingsForApplications,
 } from "@/server/services/admissions/applications";
+import { listAssignableLeadStaff } from "@/server/services/admissions/leads";
 import { listOfferingUniversities } from "@/server/services/admissions/awarding-universities";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
 import {
@@ -338,6 +339,20 @@ async function AdmissionsApplicationDetailStream({
     () => null,
   );
 
+  let ownerStaffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
+  let currentOwnerName: string | null = null;
+  if (ctx.canAssignLeads) {
+    try {
+      ownerStaffOptions = await listAssignableLeadStaff();
+      const owner = ownerStaffOptions.find(
+        (row) => row.id === (application.assigned_to_user_id ?? ""),
+      );
+      currentOwnerName = owner?.full_name ?? null;
+    } catch {
+      ownerStaffOptions = [];
+    }
+  }
+
   const roleLabel =
     ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" || ctx.admissionsRole === "SUPER_ADMIN"
       ? "Global Super Admin"
@@ -406,6 +421,14 @@ async function AdmissionsApplicationDetailStream({
       offeringUniversities={offeringUniversities}
       canChangeAwardingUniversity={ctx.canManageSetup}
       documentRecoveryEnabled={isDocumentRecoveryEnabled()}
+      canAssignOwner={ctx.canAssignLeads}
+      ownerStaffOptions={ownerStaffOptions.map((row) => ({
+        id: row.id,
+        full_name: row.full_name,
+        email: row.email,
+        role_code: row.role_code,
+      }))}
+      currentOwnerName={currentOwnerName}
     />
   );
 }

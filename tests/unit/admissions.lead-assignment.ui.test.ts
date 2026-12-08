@@ -72,7 +72,7 @@ describe("admissions lead assignment UI contracts", () => {
     expect(leadsWorkspace).toContain("Assignment History");
     expect(leadsWorkspace).toContain("Assign {unassignedIds.length} Unassigned");
     expect(leadsWorkspace).toContain("Reassign {assignedIds.length} Assigned");
-    expect(leadsWorkspace).toContain('lead.assigned_to_user_id ? "Reassign" : "Assign"');
+    expect(leadsWorkspace).toContain('lead.assigned_to_name ? "Reassign" : "Assign"');
     // Desk Actions column no longer has Assign text; Assigned column uses a pencil.
     expect(deskTable).toContain('lead.assigned_to_name ? "Reassign lead" : "Assign lead"');
     expect(deskTable).toContain("Pencil");

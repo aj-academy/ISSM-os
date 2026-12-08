@@ -187,6 +187,8 @@ async function linkLeadToSelfApplyApplication(input: {
   const service = createServiceRoleClient();
   // Preserve acquisition source/owner/status. Link IDs only when still unlinked.
   // Do not force CONVERTED — staff conversion remains authoritative for status.
+  // Stamping converted_application_id fires admissions_leads_sync_application_owner,
+  // which copies the current lead assignee onto the application (no direct owner UPDATE).
   const { error } = await service
     .from("admission_leads")
     .update({
