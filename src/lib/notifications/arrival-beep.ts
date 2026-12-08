@@ -15,6 +15,9 @@ export const NOTIFICATION_RING_SECONDS =
   NOTIFICATION_ARRIVAL_BEEP_COUNT * NOTIFICATION_SPACELINE_MOTIF_SECONDS +
   (NOTIFICATION_ARRIVAL_BEEP_COUNT - 1) * NOTIFICATION_SPACELINE_REPEAT_GAP_SECONDS;
 
+export const NOTIFICATION_SOUND_MUTE_STORAGE_KEY = "issm.notifications.soundMuted";
+export const NOTIFICATION_SOUND_MUTE_EVENT = "issm-notification-sound-mute";
+
 /**
  * Spaceline-inspired bright ascending chime.
  * C6 → E6 → G6 → C7 with a soft trailing G6.
@@ -26,7 +29,9 @@ const PEAK_GAIN = 0.13;
 const TRAIL_GAIN_SCALE = 0.4;
 
 let sharedContext: AudioContext | null = null;
+let masterGain: GainNode | null = null;
 let queue: Promise<void> = Promise.resolve();
+let playGeneration = 0;
 
 function audioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -34,8 +39,18 @@ function audioContext(): AudioContext | null {
   if (!Ctor) return null;
   if (!sharedContext || sharedContext.state === "closed") {
     sharedContext = new Ctor();
+    masterGain = null;
   }
   return sharedContext;
+}
+
+function destinationGain(ctx: AudioContext): GainNode {
+  if (!masterGain || masterGain.context !== ctx) {
+    masterGain = ctx.createGain();
+    masterGain.gain.value = 1;
+    masterGain.connect(ctx.destination);
+  }
+  return masterGain;
 }
 
 function playSpacelineNote(
@@ -49,6 +64,7 @@ function playSpacelineNote(
   const softHarmonic = ctx.createOscillator();
   const gain = ctx.createGain();
   const harmonicGain = ctx.createGain();
+  const output = destinationGain(ctx);
 
   // Bright digital chime character (Spaceline-like).
   fundamental.type = "sine";
@@ -66,8 +82,8 @@ function playSpacelineNote(
 
   fundamental.connect(gain);
   softHarmonic.connect(harmonicGain);
-  gain.connect(ctx.destination);
-  harmonicGain.connect(ctx.destination);
+  gain.connect(output);
+  harmonicGain.connect(output);
 
   fundamental.start(when);
   softHarmonic.start(when);
@@ -91,15 +107,87 @@ function scheduleSpacelineMotif(ctx: AudioContext, start: number) {
   });
 }
 
-/** Spaceline motif twice for a single notification. Later arrivals wait so themes do not overlap. */
-export function playNotificationArrivalBeeps(): void {
+export function isNotificationSoundMuted(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(NOTIFICATION_SOUND_MUTE_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function emitMuteChange(muted: boolean) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(NOTIFICATION_SOUND_MUTE_EVENT, { detail: { muted } }),
+  );
+}
+
+/** Stop any in-flight Spaceline playback immediately. */
+export function stopNotificationArrivalBeeps(): void {
+  playGeneration += 1;
+  queue = Promise.resolve();
+  if (masterGain) {
+    try {
+      masterGain.gain.cancelScheduledValues(0);
+      masterGain.gain.value = 0;
+    } catch {
+      // ignore
+    }
+  }
+  if (sharedContext && sharedContext.state !== "closed") {
+    void sharedContext.close().catch(() => undefined);
+  }
+  sharedContext = null;
+  masterGain = null;
+}
+
+export function setNotificationSoundMuted(muted: boolean): void {
+  if (typeof window !== "undefined") {
+    try {
+      if (muted) {
+        window.localStorage.setItem(NOTIFICATION_SOUND_MUTE_STORAGE_KEY, "1");
+      } else {
+        window.localStorage.removeItem(NOTIFICATION_SOUND_MUTE_STORAGE_KEY);
+      }
+    } catch {
+      // ignore quota / private mode
+    }
+  }
+  if (muted) stopNotificationArrivalBeeps();
+  emitMuteChange(muted);
+}
+
+/** Toggle mute. Returns the new muted state. */
+export function toggleNotificationSoundMuted(): boolean {
+  const next = !isNotificationSoundMuted();
+  setNotificationSoundMuted(next);
+  return next;
+}
+
+/**
+ * Spaceline motif twice for a single notification. Later arrivals wait so themes do not overlap.
+ * Skipped when muted unless `{ force: true }` (settings demo while testing).
+ */
+export function playNotificationArrivalBeeps(options?: { force?: boolean }): void {
+  if (!options?.force && isNotificationSoundMuted()) return;
   const ctx = audioContext();
   if (!ctx) return;
+  const generation = playGeneration;
+  if (masterGain) {
+    try {
+      masterGain.gain.value = 1;
+    } catch {
+      // ignore
+    }
+  }
   queue = queue
     .then(async () => {
+      if (generation !== playGeneration) return;
       if (ctx.state === "suspended") {
         await ctx.resume().catch(() => undefined);
       }
+      if (generation !== playGeneration) return;
       if (ctx.state !== "running") return;
       const firstStart = ctx.currentTime + 0.03;
       for (let play = 0; play < NOTIFICATION_ARRIVAL_BEEP_COUNT; play += 1) {

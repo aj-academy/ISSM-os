@@ -32,13 +32,11 @@ import { businessRoundPresentation } from "@/lib/admissions/business-journey";
 import type { AdmissionApplicationStatus } from "@/types/admissions";
 import {
   emptyDeferredBusinessJourney,
-  getBusinessJourneyDashboardAnalytics,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
 import { isCounsellorLeadScoped } from "@/server/services/admissions/lead-access";
 import {
   loadDashboardPrimaryIntelligence,
-  loadDashboardSecondaryIntelligence,
   unavailableDashboardIntelligence,
   type DashboardIntelligence,
 } from "@/server/services/admissions/dashboard-intelligence";
@@ -807,14 +805,21 @@ export async function getSourcePerformanceReport(
     ),
   ];
   const sourceCodeById = new Map<string, string>();
+  const sourceNameByCode = new Map<string, string>();
+  const sourceCategoryByCode = new Map<string, string>();
   if (sourceIds.length > 0) {
     const { data: sources } = await supabase
       .from("admission_lead_sources")
-      .select("id, code")
+      .select("id, code, name, category")
       .eq("institution_id", institutionId)
       .in("id", sourceIds);
     for (const row of sources ?? []) {
-      sourceCodeById.set(row.id as string, row.code as string);
+      const code = row.code as string;
+      sourceCodeById.set(row.id as string, code);
+      const name = typeof row.name === "string" ? row.name.trim() : "";
+      if (name) sourceNameByCode.set(code, name);
+      const category = typeof row.category === "string" ? row.category.trim().toUpperCase() : "";
+      if (category) sourceCategoryByCode.set(code, category);
     }
   }
 
@@ -968,8 +973,14 @@ export async function getSourcePerformanceReport(
       };
       const selected = stats.applicationIds.filter((id) => selectedAppIds.has(id)).length;
       const confirmed = stats.applicationIds.filter((id) => confirmedAppIds.has(id)).length;
+      const label = sourceNameByCode.get(source) ?? source;
+      const category = sourceCategoryByCode.get(source) ?? null;
       return {
         source,
+        label,
+        category,
+        kind:
+          category === "VENDOR" || category === "PARTNER" ? "VENDOR" : "INTEGRATION",
         leads: stats.leads,
         touchpoints: touchpointsBySource.get(source) ?? 0,
         vendorSubmissions: vendorTouchpointsBySource.get(source) ?? 0,
@@ -2629,6 +2640,8 @@ export async function getDashboardPrimaryAnalytics(
     totalLeads,
     applications: applicationsCount,
     confirmed: confirmedCount,
+    selected: selected ?? 0,
+    offers: offersIssued ?? 0,
     scope: resolvedScope,
   });
 
@@ -2680,6 +2693,222 @@ export async function getDashboardPrimaryAnalytics(
 }
 
 /**
+ * Enabled / connected integrations with display names for the Lead Source pie.
+ * Lead counts are filled later from the source performance report.
+ */
+async function loadDashboardIntegrationSourceRows(
+  institutionId: string,
+): Promise<AdmissionsReportRow[]> {
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+
+  const { data, error } = await supabase
+    .from("admission_integrations")
+    .select("id, provider, display_name, enabled, status, config")
+    .eq("institution_id", institutionId)
+    .order("display_name", { ascending: true })
+    .limit(40);
+  if (error) {
+    logger.warn("Dashboard integration pie load failed", { code: error.code ?? "UNKNOWN" });
+    return [];
+  }
+
+  return (data ?? [])
+    .filter((row) => {
+      const provider = String(row.provider ?? "").toUpperCase();
+      if (provider === "VENDOR_PORTAL") return false;
+      const enabled = Boolean(row.enabled);
+      const status = String(row.status ?? "").toUpperCase();
+      return enabled || status === "CONNECTED";
+    })
+    .map((row) => {
+      const provider = String(row.provider ?? "").trim().toUpperCase();
+      const config = (row.config ?? null) as { default_source?: unknown } | null;
+      const defaultSource =
+        typeof config?.default_source === "string" ? config.default_source.trim().toUpperCase() : "";
+      const source = defaultSource || provider || "INTEGRATION";
+      const label =
+        String(row.display_name ?? "").trim() || provider || "Integration";
+      return {
+        source,
+        label,
+        kind: "INTEGRATION",
+        category: "INTEGRATION",
+        integrationId: String(row.id),
+        leads: 0,
+        applications: 0,
+        confirmedAdmissions: 0,
+      };
+    });
+}
+
+/**
+ * ACTIVE vendors with display names + intake lead counts in the performance window.
+ * Powers the Command Center Lead Source pie so vendors appear by name (including 0).
+ */
+async function loadDashboardVendorSourceRows(
+  institutionId: string,
+  dateRange: AdmissionsResolvedDateRange,
+): Promise<AdmissionsReportRow[]> {
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+
+  const { data: vendors, error } = await supabase
+    .from("admission_vendors")
+    .select("id, name, code, status")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .order("name", { ascending: true })
+    .limit(50);
+  if (error) {
+    logger.warn("Dashboard vendor pie load failed", { code: error.code ?? "UNKNOWN" });
+    return [];
+  }
+  if (!vendors?.length) return [];
+
+  const vendorIds = vendors.map((row) => String(row.id));
+  const counts = new Map<string, number>();
+  for (const id of vendorIds) counts.set(id, 0);
+
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data: events, error: eventsError } = await supabase
+      .from("admission_integration_intake_events")
+      .select("vendor_id")
+      .eq("institution_id", institutionId)
+      .in("vendor_id", vendorIds)
+      .gte("received_at", dateRange.fromIso)
+      .lte("received_at", dateRange.toIso)
+      .order("received_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (eventsError) {
+      logger.warn("Dashboard vendor intake count failed", {
+        code: eventsError.code ?? "UNKNOWN",
+      });
+      break;
+    }
+    const page = events ?? [];
+    for (const event of page) {
+      const vendorId = String(event.vendor_id ?? "");
+      if (!vendorId || !counts.has(vendorId)) continue;
+      counts.set(vendorId, (counts.get(vendorId) ?? 0) + 1);
+    }
+    if (page.length < pageSize) break;
+  }
+
+  return vendors.map((row) => {
+    const vendorId = String(row.id);
+    const name = String(row.name ?? "").trim();
+    const code = String(row.code ?? "").trim();
+    const label = name || code || "Vendor";
+    return {
+      source: code || label,
+      label,
+      vendorId,
+      category: "VENDOR",
+      kind: "VENDOR",
+      leads: counts.get(vendorId) ?? 0,
+      applications: 0,
+      confirmedAdmissions: 0,
+    };
+  });
+}
+
+/**
+ * Lead Source pie = named integrations + ACTIVE vendors.
+ * Connected integrations keep display names; vendor rows keep vendor names.
+ * Catalogue source rows fill lead counts and add any non-vendor sources with activity.
+ */
+function resolveDashboardTopSources(
+  vendorRows: AdmissionsReportRow[],
+  sourceRows: AdmissionsReportRow[],
+  integrationRows: AdmissionsReportRow[],
+): AdmissionsReportRow[] {
+  const sourceByCode = new Map<string, AdmissionsReportRow>();
+  for (const row of sourceRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (code) sourceByCode.set(code, row);
+  }
+
+  const vendorByCode = new Map<string, AdmissionsReportRow>();
+  for (const row of vendorRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (code) vendorByCode.set(code, row);
+  }
+
+  const integrationsByCode = new Map<string, AdmissionsReportRow>();
+  for (const row of integrationRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (!code || vendorByCode.has(code)) continue;
+    const matched = sourceByCode.get(code);
+    integrationsByCode.set(code, {
+      ...row,
+      source: code,
+      label: String(row.label ?? matched?.label ?? code),
+      kind: "INTEGRATION",
+      category: "INTEGRATION",
+      leads: Number(matched?.leads ?? row.leads ?? 0),
+      touchpoints: Number(matched?.touchpoints ?? 0),
+      applications: Number(matched?.applications ?? 0),
+      confirmedAdmissions: Number(matched?.confirmedAdmissions ?? 0),
+    });
+  }
+
+  // Non-vendor catalogue sources with activity that are not already an integration row.
+  for (const row of sourceRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (!code || integrationsByCode.has(code) || vendorByCode.has(code)) continue;
+    const category = String(row.category ?? "")
+      .trim()
+      .toUpperCase();
+    const kind = String(row.kind ?? "").trim().toUpperCase();
+    if (category === "VENDOR" || category === "PARTNER" || kind === "VENDOR") continue;
+    const leads = Number(row.leads ?? 0);
+    const touchpoints = Number(row.touchpoints ?? 0);
+    if (leads <= 0 && touchpoints <= 0) continue;
+    integrationsByCode.set(code, {
+      ...row,
+      source: code,
+      label: String(row.label ?? row.source ?? code),
+      kind: "INTEGRATION",
+      category: category || "OTHER",
+    });
+  }
+
+  const integrations: AdmissionsReportRow[] = [...integrationsByCode.values()];
+  const vendors: AdmissionsReportRow[] = vendorRows.map((row) => ({
+    ...row,
+    label: String(row.label ?? row.source ?? "Vendor"),
+    kind: "VENDOR",
+    category: "VENDOR",
+  }));
+
+  const byLeadsThenLabel = (a: AdmissionsReportRow, b: AdmissionsReportRow) =>
+    Number(b.leads ?? 0) - Number(a.leads ?? 0) ||
+    String(a.label ?? "").localeCompare(String(b.label ?? ""));
+
+  const merged = [...integrations, ...vendors].sort(byLeadsThenLabel);
+
+  // Cap chart labels for readability while always keeping vendors.
+  if (merged.length <= 12) return merged;
+  const keptVendors = merged.filter((row) => String(row.kind) === "VENDOR");
+  const keptIntegrations = merged
+    .filter((row) => String(row.kind) !== "VENDOR")
+    .slice(0, Math.max(0, 12 - keptVendors.length));
+  return [...keptIntegrations, ...keptVendors].sort(byLeadsThenLabel);
+}
+
+/**
  * Priority-2 analytics: Business Journey (funnel / process queue / journey KPIs),
  * growth trend, stage aging, and top programme/source/counsellor.
  * Safe to stream after primary KPIs are visible.
@@ -2698,64 +2927,60 @@ export async function getDashboardSecondaryAnalytics(
     counsellorLeadOwnerId,
   } = await resolveDashboardContext(rawFilters, scope);
 
-  // Rankings + journey first; secondary intelligence (lead trend pages/counts) after so
-  // it does not stampede admission_leads alongside programme/source/counsellor reports.
-  const [programmeReport, sourceReport, counsellorReport, businessJourneyBase] =
-    await Promise.all([
-      getProgrammePerformanceReport(rawFilters),
-      getSourcePerformanceReport(rawFilters),
-      getCounsellorPerformanceReport(rawFilters),
-      getBusinessJourneyDashboardAnalytics({ scope: resolvedScope }),
-    ]);
+  // Source + team rankings only. Programme / Business Journey / aging / automation
+  // dashboard cards were removed — skip those population scans for load.
+  const [sourceReport, counsellorReport, vendorRows, integrationRows] = await Promise.all([
+    getSourcePerformanceReport(rawFilters).catch((error: unknown) => {
+      logger.warn("Dashboard source report failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
+    getCounsellorPerformanceReport(rawFilters).catch((error: unknown) => {
+      logger.warn("Dashboard counsellor report failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
+    loadDashboardVendorSourceRows(institutionId, performanceDateRange),
+    loadDashboardIntegrationSourceRows(institutionId),
+  ]);
 
-  const charts = await loadDashboardSecondaryIntelligence({
-    institutionId,
-    timeZone,
-    datePreset: parsedFilters.datePreset,
-    customFrom: parsedFilters.from ?? null,
-    customTo: parsedFilters.to ?? null,
-    scope: resolvedScope,
-    counsellorLeadOwnerId,
-    actorUserId: ctx.session.user.id,
-    canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
-  }).catch((error: unknown) => {
-    logger.warn("Admissions dashboard secondary intelligence load failed", {
-      code: error instanceof Error ? error.name : "UNKNOWN",
-    });
-    return null;
-  });
+  void ctx;
+  void timeZone;
+  void counsellorLeadOwnerId;
 
-  const emptyAging = unavailableDashboardIntelligence(
+  const unavailable = unavailableDashboardIntelligence(
     performanceDateRange.label,
-    "Secondary analytics unavailable.",
-  ).stageAging;
-
-  const confirmationPending =
-    businessJourneyBase.processQueue.find((row) => row.key === "ROUND_5_CONFIRMATION")?.value ?? 0;
-  const leadRisk = (charts?.leadRisk ?? []).map((item) =>
-    item.key === "pending_confirmation"
-      ? {
-          ...item,
-          count: confirmationPending,
-          severity: (confirmationPending > 0 ? "warning" : "info") as typeof item.severity,
-        }
-      : item,
+    "Secondary analytics trimmed for dashboard load.",
   );
+
+  const topCounsellors = (counsellorReport?.rows ?? []).slice(0, 5);
 
   return {
     performance: {
-      dateRangeLabel: programmeReport.dateRangeLabel || performanceDateRange.label,
-      topProgrammes: programmeReport.rows.slice(0, 5),
-      topSources: sourceReport.rows.slice(0, 5),
-      topCounsellors: counsellorReport.rows.slice(0, 5),
+      dateRangeLabel:
+        sourceReport?.dateRangeLabel ||
+        counsellorReport?.dateRangeLabel ||
+        performanceDateRange.label,
+      topProgrammes: [],
+      topSources: resolveDashboardTopSources(
+        vendorRows,
+        sourceReport?.rows ?? [],
+        integrationRows,
+      ),
+      topCounsellors,
     },
-    growthTrend: charts?.growthTrend ?? {
-      ...unavailableDashboardIntelligence(performanceDateRange.label, "Growth unavailable.").growthTrend,
-    },
-    stageAging: charts?.stageAging ?? emptyAging,
-    leadRisk,
-    communicationHealth: charts?.communicationHealth ?? null,
-    businessJourney: businessJourneyBase,
+    growthTrend: unavailable.growthTrend,
+    stageAging: unavailable.stageAging,
+    leadRisk: [],
+    communicationHealth: null,
+    businessJourney: emptyDeferredBusinessJourney({
+      totalLeads: 0,
+      applications: 0,
+      confirmed: 0,
+      scope: resolvedScope,
+    }),
   };
 }
 
@@ -2774,10 +2999,12 @@ export async function getDashboardAnalytics(
   return {
     ...primary,
     businessJourney: {
-      ...secondary.businessJourney,
+      ...primary.businessJourney,
       overview: {
-        ...secondary.businessJourney.overview,
+        ...primary.businessJourney.overview,
         totalLeads: primary.kpis.totalLeads,
+        applications: primary.kpis.applications,
+        confirmed: primary.kpis.confirmedAdmissions,
       },
     },
     performance: secondary.performance,
@@ -2785,8 +3012,8 @@ export async function getDashboardAnalytics(
       ...primary.intelligence,
       growthTrend: secondary.growthTrend,
       stageAging: secondary.stageAging,
-      leadRisk: secondary.leadRisk.length > 0 ? secondary.leadRisk : primary.intelligence.leadRisk,
-      communicationHealth: secondary.communicationHealth,
+      leadRisk: primary.intelligence.leadRisk,
+      communicationHealth: null,
     },
   };
 }

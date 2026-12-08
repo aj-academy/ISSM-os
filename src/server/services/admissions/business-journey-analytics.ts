@@ -52,24 +52,46 @@ export function emptyDeferredBusinessJourney(input: {
   totalLeads: number;
   applications: number;
   confirmed: number;
+  /** Optional stock KPIs so the Command Center funnel still renders without a full journey scan. */
+  selected?: number;
+  offers?: number;
   scope?: AdmissionsPopulationScope | null;
 }): BusinessJourneyDashboardAnalytics {
   const applications = Math.max(0, input.applications);
   const confirmed = Math.max(0, input.confirmed);
+  const selected = Math.max(0, input.selected ?? 0);
+  const offers = Math.max(0, input.offers ?? 0);
+  const scope = normalizeScope(input.scope);
+
+  // Light KPI ladder (monotonic) — keeps the funnel card usable without Business Journey scans.
+  const round4 = Math.max(offers, confirmed);
+  const round3 = Math.max(selected, round4);
+  const round2 = Math.max(round3, Math.min(applications, round3 || applications));
+  const round1 = Math.max(applications, round2);
+  const funnelCounts = {
+    applications,
+    ROUND_1_MET: round1,
+    ROUND_2_INTERVIEW: round2,
+    ROUND_3_COUNSELLING: round3,
+    ROUND_4_FEES: round4,
+    ROUND_5_CONFIRMATION: Math.max(confirmed, Math.min(round4, confirmed || round4)),
+    CONFIRMED: confirmed,
+  };
+
   return {
     overview: {
       totalLeads: Math.max(0, input.totalLeads),
       applications,
-      inAdmissionRounds: 0,
-      activeInJourney: 0,
-      readyToConfirm: 0,
+      inAdmissionRounds: Math.max(0, applications - confirmed),
+      activeInJourney: Math.max(0, applications - confirmed),
+      readyToConfirm: Math.max(0, round4 - confirmed),
       confirmed,
       conversionPercent:
         applications > 0 ? Math.round((confirmed / applications) * 1000) / 10 : null,
     },
     seatHealth: computeSeatCapacityHealth({ capacities: [], confirmed }),
-    scope: normalizeScope(input.scope),
-    funnel: [],
+    scope,
+    funnel: buildBusinessFunnelStages(funnelCounts, scope),
     processQueue: [],
   };
 }

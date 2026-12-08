@@ -66,10 +66,10 @@ export function AdmissionsStatCard({
   const body = (
     <div
       className={cn(
-        "flex h-full min-h-[5.25rem] flex-col rounded-2xl border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)]",
+        "flex h-full min-h-[5.25rem] flex-col rounded-[2px] border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)]",
         toneBorder,
         href &&
-          "transition hover:-translate-y-0.5 hover:border-[var(--issm-navy)]/30 hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)]",
+          "transition hover:border-[var(--issm-navy)]/30 hover:shadow-[0_6px_16px_rgba(15,23,42,0.06)]",
         className,
       )}
     >

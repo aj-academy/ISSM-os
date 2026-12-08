@@ -2,9 +2,15 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, RefreshCw, Settings, Volume2 } from "lucide-react";
+import { Bell, CheckCheck, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
 import { useAdmissionsNotifications } from "@/components/notifications/admissions-notification-provider";
-import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
+import {
+  NOTIFICATION_SOUND_MUTE_EVENT,
+  NOTIFICATION_SOUND_MUTE_STORAGE_KEY,
+  isNotificationSoundMuted,
+  playNotificationArrivalBeeps,
+  toggleNotificationSoundMuted,
+} from "@/lib/notifications/arrival-beep";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationPriorityV1 } from "@/types/notifications";
 import { IssmLoader } from "@/components/ux/issm-loader";
@@ -24,8 +30,31 @@ function priorityBadgeClass(priority: NotificationPriorityV1): string {
 export function AdmissionsNotificationBell() {
   const ctx = useAdmissionsNotifications();
   const [open, setOpen] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
+
+  useEffect(() => {
+    setSoundMuted(isNotificationSoundMuted());
+    function onMuteChange(event: Event) {
+      const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
+      if (typeof detail?.muted === "boolean") {
+        setSoundMuted(detail.muted);
+        return;
+      }
+      setSoundMuted(isNotificationSoundMuted());
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key && event.key !== NOTIFICATION_SOUND_MUTE_STORAGE_KEY) return;
+      setSoundMuted(isNotificationSoundMuted());
+    }
+    window.addEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -107,13 +136,27 @@ export function AdmissionsNotificationBell() {
               ) : null}
               <button
                 type="button"
-                onClick={() => playNotificationArrivalBeeps()}
-                className="issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-navy)]"
-                aria-label="Play notification sound"
-                title="Play notification sound"
+                onClick={() => {
+                  const muted = toggleNotificationSoundMuted();
+                  setSoundMuted(muted);
+                  if (!muted) playNotificationArrivalBeeps();
+                }}
+                className={cn(
+                  "issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--issm-bg)]",
+                  soundMuted
+                    ? "text-[var(--issm-danger)] hover:text-[var(--issm-danger)]"
+                    : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
+                )}
+                aria-label={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
+                aria-pressed={soundMuted}
+                title={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
                 data-testid="notification-sound-demo-bell"
               >
-                <Volume2 className="h-3.5 w-3.5" aria-hidden />
+                {soundMuted ? (
+                  <VolumeX className="h-3.5 w-3.5" aria-hidden />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden />
+                )}
               </button>
               <Link
                 href="/admissions/settings/notifications"

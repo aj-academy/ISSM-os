@@ -52,12 +52,22 @@ describe("notification arrival", () => {
     expect(settings).toContain("playNotificationArrivalBeeps");
     expect(settings).toContain("notification-sound-demo");
     expect(settings).toContain("Play notification sound");
+    expect(settings).toContain("notification-sound-mute");
+    expect(settings).toContain("setNotificationSoundMuted");
     expect(settings).toContain("Spaceline");
     const bell = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/admissions-notification-bell.tsx"),
       "utf8",
     );
-    expect(bell).toContain("playNotificationArrivalBeeps");
+    expect(bell).toContain("toggleNotificationSoundMuted");
     expect(bell).toContain("notification-sound-demo-bell");
+    expect(bell).toContain("Mute notification sound");
+    const beep = readFileSync(
+      path.resolve(process.cwd(), "src/lib/notifications/arrival-beep.ts"),
+      "utf8",
+    );
+    expect(beep).toContain("isNotificationSoundMuted");
+    expect(beep).toContain("stopNotificationArrivalBeeps");
+    expect(beep).toContain("NOTIFICATION_SOUND_MUTE_STORAGE_KEY");
   });
 });

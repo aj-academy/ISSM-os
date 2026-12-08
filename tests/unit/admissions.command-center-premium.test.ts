@@ -19,15 +19,13 @@ describe("admissions Command Center premium redesign", () => {
     expect(commandCenter).toContain("Needs attention");
   });
 
-  it("surfaces Needs Attention before advanced analytics and exposes View queue", () => {
+  it("surfaces Needs Attention cards and exposes View queue", () => {
     expect(commandCenter).toContain("needs-attention-card");
     expect(commandCenter).toContain("View queue");
     expect(commandCenter).toContain("AdmissionsKpiGrid");
     expect(commandCenter).toContain("AdmissionsStatCard");
-    const needsIdx = commandCenter.indexOf("Needs attention");
-    const advancedIdx = commandCenter.indexOf("Advanced analytics");
-    expect(needsIdx).toBeGreaterThan(0);
-    expect(advancedIdx).toBeGreaterThan(needsIdx);
+    expect(commandCenter).toContain("Needs attention");
+    expect(commandCenter).not.toContain("Advanced analytics");
   });
 
   it("does not render a fabricated Target achievement KPI", () => {
