@@ -2934,18 +2934,22 @@ function resolveDashboardTopSources(
     Number(b.leads ?? 0) - Number(a.leads ?? 0) ||
     String(a.label ?? "").localeCompare(String(b.label ?? ""));
 
-  const integrations = [...integrationsByCode.values()].sort(byLeadsThenLabel);
-  const vendors = [...vendorRows]
-    .map((row) => ({
-      ...row,
-      label: String(row.label ?? row.source ?? "Vendor"),
-      kind: "VENDOR",
-      category: "VENDOR",
-    }))
+  const integrations: AdmissionsReportRow[] = [...integrationsByCode.values()].sort(
+    byLeadsThenLabel,
+  );
+  const vendors: AdmissionsReportRow[] = vendorRows
+    .map((row) => {
+      const next: AdmissionsReportRow = { ...row };
+      next.label = String(row.label ?? row.source ?? "Vendor");
+      next.kind = "VENDOR";
+      next.category = "VENDOR";
+      return next;
+    })
     .sort(byLeadsThenLabel);
 
   // Prefer rows with leads; keep a balanced mix of integrations + vendors (max 10).
-  const withLeads = [...integrations, ...vendors].filter((row) => Number(row.leads ?? 0) > 0);
+  const combined: AdmissionsReportRow[] = [...integrations, ...vendors];
+  const withLeads = combined.filter((row) => Number(row["leads"] ?? 0) > 0);
   if (withLeads.length > 0) {
     const leadIntegrations = withLeads
       .filter((row) => String(row.kind) === "INTEGRATION")
@@ -2955,10 +2959,7 @@ function resolveDashboardTopSources(
   }
 
   // All zeros: show a readable sample (common integrations + top vendors by name).
-  return [
-    ...integrations.slice(0, 4),
-    ...vendors.slice(0, 4),
-  ].sort(byLeadsThenLabel);
+  return [...integrations.slice(0, 4), ...vendors.slice(0, 4)].sort(byLeadsThenLabel);
 }
 
 /**
