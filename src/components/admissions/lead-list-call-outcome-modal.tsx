@@ -1,0 +1,334 @@
+"use client";
+
+import { useEffect, useId, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  AdmissionsField,
+  AdmissionsModal,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
+import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { logCallAction } from "@/server/actions/admissions-crm";
+import { changeLeadStatusAction } from "@/server/actions/admissions-leads";
+import {
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOMES,
+  ADMISSION_LEAD_STATUS_LABELS,
+  ADMISSION_LEAD_STATUSES,
+  ADMISSION_LEAD_TRANSITIONS,
+  type AdmissionLeadStatus,
+} from "@/types/admissions";
+import { cn } from "@/lib/utils";
+
+const POST_CALL_STORAGE_KEY = "issm.leadPostCall.v1";
+
+export const LEAD_CALL_PRIORITIES = ["HOT", "WARM", "COLD"] as const;
+export type LeadCallPriority = (typeof LEAD_CALL_PRIORITIES)[number];
+
+export const LEAD_CALL_PRIORITY_LABELS: Record<LeadCallPriority, string> = {
+  HOT: "Hot",
+  WARM: "Warm",
+  COLD: "Cold",
+};
+
+export type LeadPostCallPending = {
+  leadId: string;
+  institutionId: string;
+  leadLabel: string;
+  leadStatus: AdmissionLeadStatus;
+  mobile: string;
+  startedAt: number;
+};
+
+function createClientRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `call-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function writeLeadPostCallPending(pending: LeadPostCallPending) {
+  try {
+    sessionStorage.setItem(POST_CALL_STORAGE_KEY, JSON.stringify(pending));
+  } catch {
+    // Private mode / quota — modal still works via in-memory parent state.
+  }
+}
+
+export function readLeadPostCallPending(): LeadPostCallPending | null {
+  try {
+    const raw = sessionStorage.getItem(POST_CALL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LeadPostCallPending;
+    if (!parsed?.leadId || !parsed.institutionId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLeadPostCallPending() {
+  try {
+    sessionStorage.removeItem(POST_CALL_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function statusOptionsFor(current: AdmissionLeadStatus): AdmissionLeadStatus[] {
+  const allowed = ADMISSION_LEAD_TRANSITIONS[current] ?? [];
+  const set = new Set<AdmissionLeadStatus>([current, ...allowed]);
+  return ADMISSION_LEAD_STATUSES.filter((status) => set.has(status) && status !== "CONVERTED");
+}
+
+/** Single Lead Desk host — opens after returning from the phone dialer. */
+export function LeadListPostCallHost({ onSaved }: { onSaved?: () => void }) {
+  const [pending, setPending] = useState<LeadPostCallPending | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    function maybeOpen() {
+      if (document.visibilityState !== "visible") return;
+      const stored = readLeadPostCallPending();
+      if (!stored) return;
+      if (Date.now() - stored.startedAt < 700) return;
+      setPending(stored);
+      setOpen(true);
+    }
+
+    const stored = readLeadPostCallPending();
+    if (stored && Date.now() - stored.startedAt >= 700) {
+      setPending(stored);
+      setOpen(true);
+    }
+
+    document.addEventListener("visibilitychange", maybeOpen);
+    window.addEventListener("focus", maybeOpen);
+    return () => {
+      document.removeEventListener("visibilitychange", maybeOpen);
+      window.removeEventListener("focus", maybeOpen);
+    };
+  }, []);
+
+  return (
+    <LeadListCallOutcomeModal
+      pending={pending}
+      open={open}
+      onClose={() => {
+        setOpen(false);
+        clearLeadPostCallPending();
+        setPending(null);
+      }}
+      onSaved={onSaved}
+    />
+  );
+}
+
+export function LeadListCallOutcomeModal({
+  pending,
+  open,
+  onClose,
+  onSaved,
+}: {
+  pending: LeadPostCallPending | null;
+  open: boolean;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
+  const formId = useId();
+  const { report } = useGuardedMutation();
+  const [pendingSave, startSave] = useTransition();
+  const [outcome, setOutcome] = useState<(typeof ADMISSION_LEAD_CALL_OUTCOMES)[number] | "">(
+    "",
+  );
+  const [notes, setNotes] = useState("");
+  const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>("CONTACTED");
+  const [priority, setPriority] = useState<LeadCallPriority | "">("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !pending) return;
+    setOutcome("");
+    setNotes("");
+    setLeadStatus(pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus);
+    setPriority("");
+    setError(null);
+  }, [open, pending]);
+
+  if (!open || !pending) return null;
+
+  const statusChoices = statusOptionsFor(
+    pending.leadStatus === "CONVERTED" ? "CONTACTED" : pending.leadStatus,
+  );
+
+  function dismiss() {
+    clearLeadPostCallPending();
+    onClose();
+  }
+
+  function save() {
+    if (!pending) return;
+    if (!outcome) {
+      setError("Select a call outcome.");
+      return;
+    }
+    setError(null);
+    startSave(async () => {
+      const remarkParts: string[] = [];
+      if (priority) remarkParts.push(`Priority: ${LEAD_CALL_PRIORITY_LABELS[priority]}.`);
+      if (notes.trim()) remarkParts.push(notes.trim());
+      // CALLBACK_REQUESTED requires follow-up in schema — map to ATTEMPTED with note when no due date UI.
+      const persistOutcome =
+        outcome === "CALLBACK_REQUESTED" ? "ATTEMPTED" : outcome;
+      if (outcome === "CALLBACK_REQUESTED") {
+        remarkParts.unshift("Call back requested.");
+      }
+
+      const callForm = new FormData();
+      callForm.set("institutionId", pending.institutionId);
+      callForm.set("leadId", pending.leadId);
+      callForm.set("outcome", persistOutcome);
+      callForm.set("clientManaged", "true");
+      callForm.set("clientRequestId", createClientRequestId());
+      if (remarkParts.length > 0) callForm.set("remarks", remarkParts.join(" "));
+
+      const callResult = await logCallAction(callForm);
+      if (!callResult.ok) {
+        setError(callResult.message || "Could not save call outcome.");
+        report({ ok: false, message: callResult.message || "Could not save call outcome." });
+        return;
+      }
+
+      if (leadStatus !== pending.leadStatus && pending.leadStatus !== "CONVERTED") {
+        const statusForm = new FormData();
+        statusForm.set("institutionId", pending.institutionId);
+        statusForm.set("id", pending.leadId);
+        statusForm.set("status", leadStatus);
+        statusForm.set("clientManaged", "true");
+        statusForm.set("clientRequestId", createClientRequestId());
+        const statusResult = await changeLeadStatusAction(statusForm);
+        if (!statusResult.ok) {
+          setError(statusResult.message || "Call saved, but lead status could not be updated.");
+          report({
+            ok: false,
+            message: statusResult.message || "Call saved, but lead status could not be updated.",
+          });
+          return;
+        }
+      }
+
+      report({ ok: true, message: callResult.message || "Call logged." });
+      clearLeadPostCallPending();
+      onSaved?.();
+      onClose();
+    });
+  }
+
+  return (
+    <AdmissionsModal
+      open={open}
+      onClose={dismiss}
+      title="Log call outcome"
+      description={pending.leadLabel}
+      size="md"
+      footer={
+        <>
+          <Button type="button" variant="outline" size="sm" onClick={dismiss} disabled={pendingSave}>
+            Later
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            disabled={pendingSave}
+            loading={pendingSave}
+          >
+            Save call outcome
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="grid gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <AdmissionsField id="lead-list-call-outcome" label="Call outcome" required>
+          <select
+            id="lead-list-call-outcome"
+            required
+            value={outcome}
+            onChange={(event) =>
+              setOutcome(event.target.value as (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number] | "")
+            }
+            className={cn(
+              admissionsControlClassName,
+              !outcome && "border-[var(--issm-amber-border)]",
+            )}
+          >
+            <option value="">Select outcome…</option>
+            {ADMISSION_LEAD_CALL_OUTCOMES.map((value) => (
+              <option key={value} value={value}>
+                {ADMISSION_LEAD_CALL_OUTCOME_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+
+        <AdmissionsField id="lead-list-call-notes" label="Notes">
+          <textarea
+            id="lead-list-call-notes"
+            rows={3}
+            maxLength={1000}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            className={admissionsTextareaClassName}
+            placeholder="What was discussed?"
+          />
+        </AdmissionsField>
+
+        <AdmissionsField id="lead-list-call-status" label="Lead status">
+          <select
+            id="lead-list-call-status"
+            value={leadStatus}
+            onChange={(event) => setLeadStatus(event.target.value as AdmissionLeadStatus)}
+            className={admissionsControlClassName}
+            disabled={pending.leadStatus === "CONVERTED"}
+          >
+            {statusChoices.map((value) => (
+              <option key={value} value={value}>
+                {ADMISSION_LEAD_STATUS_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+
+        <AdmissionsField id="lead-list-call-priority" label="Priority">
+          <select
+            id="lead-list-call-priority"
+            value={priority}
+            onChange={(event) => setPriority(event.target.value as LeadCallPriority | "")}
+            className={admissionsControlClassName}
+          >
+            <option value="">Not set</option>
+            {LEAD_CALL_PRIORITIES.map((value) => (
+              <option key={value} value={value}>
+                {LEAD_CALL_PRIORITY_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </AdmissionsField>
+
+        {error ? (
+          <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </AdmissionsModal>
+  );
+}

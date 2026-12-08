@@ -59,6 +59,7 @@ import {
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
 import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
+import { LeadListPostCallHost } from "@/components/admissions/lead-list-call-outcome-modal";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
@@ -944,12 +945,24 @@ function AdmissionsLeadsWorkspaceView({
     publishQueueRef.current?.({ counts: rememberedQueueCounts, unavailable: false });
   }, []);
 
-  // One badge request per mount. Do not refetch when the counts context updates.
+  // Badge KPIs follow desk filters (date/status/source/…) but ignore the active queue chip.
+  const queueBadgeFilterKey = useMemo(
+    () => deskFiltersCacheKey({ ...appliedFilters, queue: "ALL" }),
+    [appliedFilters],
+  );
+
   useEffect(() => {
     if (!configured || loadError) return;
     let cancelled = false;
     void (async () => {
-      const meta = await fetchLeadDeskBootstrapClient({ countsOnly: true });
+      const meta = await fetchLeadDeskBootstrapClient({
+        ...buildDeskListInput(appliedFilters, 1, livePageSize, {
+          skipAttribution: true,
+          skipCount: true,
+        }),
+        queue: "ALL",
+        countsOnly: true,
+      });
       if (cancelled || !meta.ok || !meta.queueCounts || meta.queueCountsUnavailable) return;
       rememberedQueueCounts = meta.queueCounts;
       publishQueueRef.current?.({ counts: meta.queueCounts, unavailable: false });
@@ -957,7 +970,9 @@ function AdmissionsLeadsWorkspaceView({
     return () => {
       cancelled = true;
     };
-  }, [configured, loadError]);
+    // livePageSize only affects request shape; badge totals do not depend on page size.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by queueBadgeFilterKey
+  }, [configured, loadError, queueBadgeFilterKey]);
 
   // Debounced mobile/search draft → silent list fetch (no RSC).
   useEffect(() => {
@@ -2123,6 +2138,7 @@ function AdmissionsLeadsWorkspaceView({
               }
               queueCountsUnavailable={effectiveQueueUnavailable}
               activeQueue={appliedFilters.queue}
+              filtersActive={hasExtraLeadFilters}
               searchParams={{
                 ...(appliedFilters.search ? { q: appliedFilters.search } : {}),
                 ...(appliedFilters.status && appliedFilters.status !== "ALL"
@@ -2450,6 +2466,8 @@ function AdmissionsLeadsWorkspaceView({
                         leadId={lead.id}
                         mobile={lead.mobile}
                         email={lead.email}
+                        leadLabel={`${name} · ${lead.lead_number}`}
+                        leadStatus={lead.status}
                         layout="icons"
                         onWhatsAppCompose={() => {
                           setComposeLead(lead);
@@ -2625,6 +2643,15 @@ function AdmissionsLeadsWorkspaceView({
           institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
+      <LeadListPostCallHost
+        onSaved={() => {
+          void loadDeskPage(appliedFilters, livePage, livePageSize, {
+            clearCache: true,
+            showPending: false,
+          });
+        }}
+      />
+
       <LeadDeleteDialog
         open={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}

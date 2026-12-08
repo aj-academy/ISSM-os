@@ -36,8 +36,17 @@ export async function POST(request: Request) {
     const { requireAdmissionsUser } = await import("@/server/authz/admissions");
 
     const ctx = await requireAdmissionsUser();
+    const {
+      createMode: _createMode,
+      skipCatalogues: _skipCatalogues,
+      skipList: _skipList,
+      countsOnly: _countsOnly,
+      skipCounts: _skipCounts,
+      ...listFields
+    } = body;
+
     if (countsOnly) {
-      const queueCounts = await countLeadQueues(null, { ctx });
+      const queueCounts = await countLeadQueues(null, { ctx, filters: listFields });
       return NextResponse.json(
         {
           ok: true,
@@ -56,13 +65,6 @@ export async function POST(request: Request) {
     }
     const institutionId = ctx.session.user.institution_id;
     const supabase = await createAuthenticatedServerClient();
-
-    const {
-      createMode: _createMode,
-      skipCatalogues: _skipCatalogues,
-      skipList: _skipList,
-      ...listFields
-    } = body;
 
     // Full list window (optional) vs tiny COUNT window when rows already came from desk-page.
     const listInput = skipList
@@ -89,7 +91,9 @@ export async function POST(request: Request) {
       offeringsOutcome,
     ] = await Promise.allSettled([
       listLeads(listInput, undefined, { countOnly: skipList }),
-      skipCounts ? Promise.resolve(null) : countLeadQueues(null, { ctx }),
+      skipCounts
+        ? Promise.resolve(null)
+        : countLeadQueues(null, { ctx, filters: listFields }),
       skipCatalogues
         ? Promise.resolve([])
         : listAssignableLeadStaff({ includeWorkloadCounts: false }),

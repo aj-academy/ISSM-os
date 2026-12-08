@@ -34,6 +34,16 @@ describe("WhatsApp sales vs automation product alignment", () => {
     expect(desk).not.toMatch(/href=\{`\/admissions\/leads\/\$\{lead\.id\}#lead-calls`\}/);
     expect(contacts).toContain("whatsappHref");
     expect(contacts).toContain("telHref");
+    expect(contacts).toContain("writeLeadPostCallPending");
+    expect(desk).toContain("LeadListPostCallHost");
+    const postCall = read("src/components/admissions/lead-list-call-outcome-modal.tsx");
+    expect(postCall).toContain('label="Call outcome"');
+    expect(postCall).toContain('label="Notes"');
+    expect(postCall).toContain('label="Lead status"');
+    expect(postCall).toContain('label="Priority"');
+    expect(postCall).not.toContain("Primary objection");
+    expect(postCall).not.toContain("Schedule follow-up");
+    expect(postCall).not.toContain("Lead stage");
   });
 
   it("Lead Profile external WhatsApp is labeled Open WhatsApp and inbox is Lead Ops only", () => {
