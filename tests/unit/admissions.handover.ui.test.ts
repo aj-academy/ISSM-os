@@ -19,6 +19,8 @@ const settingsPath = "src/app/(protected)/admissions/settings/page.tsx";
 const applicationDetailPath = "src/components/admissions/application-detail.tsx";
 const applicationPagePath =
   "src/app/(protected)/admissions/applications/[applicationId]/page.tsx";
+const applicationTabLoaderPath =
+  "src/server/services/admissions/application-detail-tab.ts";
 
 describe("admissions student handover UI contracts", () => {
   it("ships student handover panel with readiness and action", () => {
@@ -50,6 +52,7 @@ describe("admissions student handover UI contracts", () => {
     const detail = read(detailPagePath);
     const applicationDetail = read(applicationDetailPath);
     const applicationPage = read(applicationPagePath);
+    const applicationTabLoader = read(applicationTabLoaderPath);
 
     expect(workspace).toContain("Handover completed");
     expect(workspace).toContain("Not handed over");
@@ -59,7 +62,6 @@ describe("admissions student handover UI contracts", () => {
     expect(applicationDetail).toContain("ApplicationStudentHandoverPanel");
     expect(applicationDetail).toContain("handoverPanel");
     expect(applicationPage).toContain("deferTabPanels");
-    const tabService = read("src/server/services/admissions/application-detail-tab.ts");
-    expect(tabService).toContain("getApplicationHandoverPanel");
+    expect(applicationTabLoader).toContain("getApplicationHandoverPanel");
   });
 });

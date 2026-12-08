@@ -672,14 +672,13 @@ export function AdmissionsApplicationDetail({
 
   useEffect(() => {
     if (!deferTabPanels) return;
-    let cancelled = false;
+    let active = true;
     // Defer so loadTab's loading setState is not synchronous inside the effect.
-    const handle = window.setTimeout(() => {
-      if (!cancelled) void loadTab(activeTab);
-    }, 0);
+    queueMicrotask(() => {
+      if (active) void loadTab(activeTab);
+    });
     return () => {
-      cancelled = true;
-      window.clearTimeout(handle);
+      active = false;
     };
   }, [activeTab, deferTabPanels, loadTab]);
 

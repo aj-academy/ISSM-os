@@ -83,7 +83,10 @@ describe("admissions hydration datetime", () => {
       "src/app/(protected)/admissions/integrations/history/page.tsx",
     ]) {
       const source = read(file);
-      expect(source, file).toMatch(/getInstitutionTimezone\(/);
+      expect(source, file).toContain("ctx.session.user.institution_id");
+      expect(source, file).toMatch(
+        /getInstitutionTimezone\((?:ctx\.session\.user\.institution_id|institutionId)\)/,
+      );
       expect(source, file).toContain("timeZone={timeZone}");
       expect(source, file).not.toMatch(/params\.(timeZone|timezone)/);
     }
