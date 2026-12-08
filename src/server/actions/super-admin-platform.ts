@@ -136,12 +136,15 @@ export async function reassignUserCampusAction(input: {
 export async function syncUserCampusMembershipsAction(input: {
   userId: string;
   campusIds: string[];
+  module?: string;
 }): Promise<SuperAdminActionResult> {
   try {
+    const module = input.module && isOsModule(input.module) ? input.module : "ACADEMICS";
     await syncUserCampusMemberships({
       userId: input.userId,
       campusIds: input.campusIds,
       mode: "replace",
+      module,
     });
     revalidateSuperAdmin();
     return { ok: true, data: undefined };

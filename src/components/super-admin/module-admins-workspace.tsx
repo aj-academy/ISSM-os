@@ -603,7 +603,11 @@ export function SuperAdminModuleAdminsWorkspace({
                     startTransition(async () => {
                     const result = await syncUserCampusMembershipsAction({
                       userId: reassignTarget.user_id,
-                      campusIds: reassignCampusIds,
+                      campusIds:
+                        reassignTarget.module === "ACADEMICS"
+                          ? reassignCampusIds
+                          : reassignCampusIds.slice(0, 1),
+                      module: reassignTarget.module,
                     });
                     if (!result.ok) {
                       const message = academicFeedbackMessage(result.message, "Unable to change campus access. Please try again.");
@@ -628,33 +632,59 @@ export function SuperAdminModuleAdminsWorkspace({
               <span className="text-muted-foreground">Current:</span>{" "}
               {reassignTarget.campus_name ?? "Campus Not Assigned"}
             </p>
-            <fieldset className="space-y-2">
-              <legend className="mb-1 block text-muted-foreground">Authorized campuses</legend>
-              {campuses.map((campus) => {
-                const checked = reassignCampusIds.includes(campus.id);
-                return (
-                  <label key={campus.id} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      aria-label={campus.name}
-                      checked={checked}
-                      onChange={() => {
-                        setReassignCampusIds((prev) =>
-                          checked
-                            ? prev.filter((id) => id !== campus.id)
-                            : [...prev, campus.id],
-                        );
-                      }}
-                    />
-                    <span>
+            {reassignTarget.module === "ACADEMICS" ? (
+              <fieldset className="space-y-2">
+                <legend className="mb-1 block text-muted-foreground">Authorized campuses</legend>
+                {campuses.map((campus) => {
+                  const checked = reassignCampusIds.includes(campus.id);
+                  return (
+                    <label key={campus.id} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        aria-label={campus.name}
+                        checked={checked}
+                        onChange={() => {
+                          setReassignCampusIds((prev) =>
+                            checked
+                              ? prev.filter((id) => id !== campus.id)
+                              : [...prev, campus.id],
+                          );
+                        }}
+                      />
+                      <span>
+                        {campus.name}
+                        {campus.code ? ` (${campus.code})` : ""}
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ) : (
+              <label className="block">
+                <span className="mb-1 block text-muted-foreground">Campus (single)</span>
+                <select
+                  aria-label="Campus"
+                  value={reassignCampusIds[0] ?? ""}
+                  onChange={(event) =>
+                    setReassignCampusIds(event.target.value ? [event.target.value] : [])
+                  }
+                  className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                >
+                  <option value="">Select a campus</option>
+                  {campuses.map((campus) => (
+                    <option key={campus.id} value={campus.id}>
                       {campus.name}
                       {campus.code ? ` (${campus.code})` : ""}
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-            <p>{CAMPUS_REASSIGN_NOTE}</p>
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <p>
+              {reassignTarget.module === "ACADEMICS"
+                ? CAMPUS_REASSIGN_NOTE
+                : "Admissions and Placements keep a single campus. This reassigns access and does not transfer historical records."}
+            </p>
           </div>
         </AcademicsLargeModal>
       ) : null}

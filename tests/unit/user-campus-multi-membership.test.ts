@@ -28,10 +28,32 @@ describe("user campus multi-membership migration", () => {
     );
   });
 
+  it("avoids unsupported min(uuid) and uses deterministic campus pick", () => {
+    expect(migration).not.toMatch(/min\(\s*access_row\.campus_id\s*\)/);
+    expect(migration).toContain("order by access_row.campus_id");
+    expect(migration).toContain("limit 1");
+  });
+
+  it("patches faculty and handover dependents for membership auth", () => {
+    expect(migration).toContain("faculty_profiles_select_academic_admin_campus");
+    expect(migration).toContain("faculty_profiles_write_academic_admin_campus");
+    expect(migration).toContain("list_faculty_mapping_options");
+    expect(migration).toContain("faculty_is_selectable_for_mapping");
+    expect(migration).toContain("current_app_user_has_campus_access(v_conf.campus_id)");
+  });
+
+  it("hardens revoke with locks, data-class and privileged guards", () => {
+    expect(migration).toContain("for update");
+    expect(migration).toContain("user_id_data_class_visible");
+    expect(migration).toContain("CAMPUS_MODULE_FORBIDDEN");
+    expect(migration).toContain("GSA_CAMPUS_NOT_STORED");
+  });
+
   it("keeps admissions/placements single-campus grant guard", () => {
     expect(migration).toContain("ADMISSIONS");
     expect(migration).toContain("PLACEMENTS");
     expect(migration).toContain("CAMPUS_MISMATCH");
+    expect(migration).toContain("Single-campus reassignment for non-Academics staff");
   });
 });
 

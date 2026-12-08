@@ -1868,32 +1868,48 @@ export async function assignModuleAdmin(input: {
   }
 }
 
-/** Adds one campus membership without removing others. */
-export async function reassignUserCampus(input: { userId: string; campusId: string }) {
+/** Single-campus reassignment (Admissions/Placements) or add for Academics. */
+export async function reassignUserCampus(input: {
+  userId: string;
+  campusId: string;
+  module?: OsModule;
+}) {
+  const module = input.module ?? "ACADEMICS";
   await syncUserCampusMemberships({
     userId: input.userId,
     campusIds: [input.campusId],
-    mode: "add",
+    mode: module === "ACADEMICS" ? "add" : "replace",
+    module,
   });
 }
 
 /**
  * Sync ACTIVE campus memberships for a user.
- * mode=add: grant listed campuses (keep existing).
- * mode=replace: grant listed + revoke extras (must keep ≥1).
+ * Academics: multi-membership allowed (add/replace set).
+ * Admissions/Placements: exactly one campus (replace semantics).
  */
 export async function syncUserCampusMemberships(input: {
   userId: string;
   campusIds: readonly string[];
   mode?: "add" | "replace";
+  module?: OsModule;
 }) {
   const session = await requireGlobalSuperAdmin();
   await assertSameInstitution(session.user.institution_id, input.userId);
-  const desired = [...new Set(input.campusIds.filter(Boolean))];
+  const module = input.module ?? "ACADEMICS";
+  let desired = [...new Set(input.campusIds.filter(Boolean))];
   if (desired.length === 0) {
     throw new AppError("VALIDATION_ERROR", "At least one campus is required.");
   }
-  const mode = input.mode ?? "replace";
+  if (module !== "ACADEMICS") {
+    if (desired.length !== 1) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Admissions and Placements staff may have only one campus.",
+      );
+    }
+  }
+  const mode = module === "ACADEMICS" ? (input.mode ?? "replace") : "replace";
   const supabase = await createAuthenticatedServerClient();
 
   const { data: existingRows, error: existingError } = await supabase

@@ -1,11 +1,19 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { CAMPUS_COOKIE } from "@/lib/campus/view-context";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { listActiveCampuses } from "@/server/services/campuses/access";
 import { isGlobalSuperAdminRole } from "@/types/roles";
+
+function revalidateCampusDependentPaths() {
+  revalidatePath("/academics", "layout");
+  revalidatePath("/coordinator", "layout");
+  revalidatePath("/faculty", "layout");
+  revalidatePath("/super-admin", "layout");
+}
 
 export async function setCampusViewAction(
   campusId: string,
@@ -52,6 +60,7 @@ export async function setCampusViewAction(
       path: "/",
       secure: process.env.NODE_ENV === "production",
     });
+    revalidateCampusDependentPaths();
     return { ok: true };
   } catch (error) {
     if (isAppError(error)) return { ok: false, message: error.safeMessage };

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CAMPUS_QUERY_PARAM, type CampusView } from "@/lib/campus/view-context";
+import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
 import { setCampusViewAction } from "@/server/actions/campus-view";
 
 export function CampusSelectorView({
@@ -80,6 +81,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
         router.replace(next ? `${pathname}?${next}` : pathname);
         return;
       }
+      clearAllSoftDeskCaches();
       router.refresh();
     });
   }, [pathname, requested, router, searchParams, view.selected?.id]);
@@ -95,6 +97,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
         setError(result.message);
         return;
       }
+      clearAllSoftDeskCaches();
       router.push(`${pathname}?${params.toString()}`);
       router.refresh();
     });
