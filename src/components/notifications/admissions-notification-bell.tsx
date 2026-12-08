@@ -8,7 +8,6 @@ import {
   NOTIFICATION_SOUND_MUTE_EVENT,
   NOTIFICATION_SOUND_MUTE_STORAGE_KEY,
   isNotificationSoundMuted,
-  playNotificationArrivalBeeps,
   toggleNotificationSoundMuted,
 } from "@/lib/notifications/arrival-beep";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
@@ -80,8 +79,33 @@ export function AdmissionsNotificationBell() {
 
   const { items, unreadCount, loading, error, refresh, markRead, markAllRead } = ctx;
 
+  function onToggleMute() {
+    const muted = toggleNotificationSoundMuted();
+    setSoundMuted(muted);
+  }
+
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="relative flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        onClick={onToggleMute}
+        className={cn(
+          "issm-adm-focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border bg-[var(--issm-surface)] hover:border-[var(--issm-brand)]",
+          soundMuted
+            ? "border-[var(--issm-danger)]/40 text-[var(--issm-danger)]"
+            : "border-[var(--issm-line)] text-[var(--issm-navy)]",
+        )}
+        aria-label={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
+        aria-pressed={soundMuted}
+        title={soundMuted ? "Sound off — click to unmute" : "Mute notification sound"}
+        data-testid="notification-sound-mute-nav"
+      >
+        {soundMuted ? (
+          <VolumeX className="h-4 w-4" aria-hidden />
+        ) : (
+          <Volume2 className="h-4 w-4" aria-hidden />
+        )}
+      </button>
       <button
         type="button"
         className="issm-adm-focus-ring relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
@@ -134,30 +158,6 @@ export function AdmissionsNotificationBell() {
                   Mark all
                 </button>
               ) : null}
-              <button
-                type="button"
-                onClick={() => {
-                  const muted = toggleNotificationSoundMuted();
-                  setSoundMuted(muted);
-                  if (!muted) playNotificationArrivalBeeps();
-                }}
-                className={cn(
-                  "issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--issm-bg)]",
-                  soundMuted
-                    ? "text-[var(--issm-danger)] hover:text-[var(--issm-danger)]"
-                    : "text-[var(--issm-muted)] hover:text-[var(--issm-navy)]",
-                )}
-                aria-label={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
-                aria-pressed={soundMuted}
-                title={soundMuted ? "Unmute notification sound" : "Mute notification sound"}
-                data-testid="notification-sound-demo-bell"
-              >
-                {soundMuted ? (
-                  <VolumeX className="h-3.5 w-3.5" aria-hidden />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5" aria-hidden />
-                )}
-              </button>
               <Link
                 href="/admissions/settings/notifications"
                 onClick={() => setOpen(false)}

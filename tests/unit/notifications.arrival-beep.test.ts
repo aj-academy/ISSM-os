@@ -60,7 +60,7 @@ describe("notification arrival", () => {
       "utf8",
     );
     expect(bell).toContain("toggleNotificationSoundMuted");
-    expect(bell).toContain("notification-sound-demo-bell");
+    expect(bell).toContain("notification-sound-mute-nav");
     expect(bell).toContain("Mute notification sound");
     const beep = readFileSync(
       path.resolve(process.cwd(), "src/lib/notifications/arrival-beep.ts"),
