@@ -4,8 +4,14 @@ import path from "node:path";
 import { NOTIFICATION_ARRIVAL_BEEP_COUNT } from "@/lib/notifications/arrival-beep";
 
 describe("notification arrival", () => {
-  it("beeps twice for one notification and closes from the popup", () => {
+  it("plays a two-tone chime for one notification and closes from the popup", () => {
     expect(NOTIFICATION_ARRIVAL_BEEP_COUNT).toBe(2);
+    const beep = readFileSync(
+      path.resolve(process.cwd(), "src/lib/notifications/arrival-beep.ts"),
+      "utf8",
+    );
+    expect(beep).toContain("scheduleChime");
+    expect(beep).toContain("triangle");
     const toast = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/notification-arrival-toast.tsx"),
       "utf8",
