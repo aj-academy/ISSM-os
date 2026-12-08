@@ -1467,22 +1467,53 @@ function AdmissionsLeadsWorkspaceView({
   }
 
   const quickQueues = useMemo(() => {
+    const counts = effectiveQueueCounts;
+    const countOf = (key: keyof LeadQueueCounts) =>
+      effectiveQueueUnavailable || !counts ? null : (counts[key] ?? 0);
     const allLabel = canManageLeadOps ? "All" : "My Assigned Leads";
-    const entries: Array<{ key: string; label: string }> = [
-      { key: "ALL", label: allLabel },
+    const entries: Array<{ key: string; label: string; count?: number | null }> = [
+      { key: "ALL", label: allLabel, count: countOf("ALL") },
     ];
     if (canViewUnassignedLeads) {
-      entries.push({ key: "UNASSIGNED", label: "Unassigned Leads" });
+      entries.push({
+        key: "UNASSIGNED",
+        label: "Unassigned Leads",
+        count: countOf("UNASSIGNED"),
+      });
     }
     if (canManageLeadOps) {
-      entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
+      entries.push({
+        key: "ASSIGNED",
+        label: "Assigned Leads",
+        count: countOf("ASSIGNED"),
+      });
     }
-    entries.push({ key: "MY", label: "My Leads" });
+    entries.push({ key: "MY", label: "My Leads", count: countOf("MY") });
+    entries.push({
+      key: "NEEDS_FOLLOW_UP",
+      label: "Needs Follow-up",
+      count: countOf("NEEDS_FOLLOW_UP"),
+    });
+    entries.push({
+      key: "OVERDUE",
+      label: "Overdue",
+      count: countOf("OVERDUE"),
+    });
+    entries.push({
+      key: "CONVERTED",
+      label: "Converted",
+      count: countOf("CONVERTED"),
+    });
     if (canManageLeadOps) {
       entries.push({ key: "HISTORY", label: "Assignment History" });
     }
     return entries;
-  }, [canManageLeadOps, canViewUnassignedLeads]);
+  }, [
+    canManageLeadOps,
+    canViewUnassignedLeads,
+    effectiveQueueCounts,
+    effectiveQueueUnavailable,
+  ]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
