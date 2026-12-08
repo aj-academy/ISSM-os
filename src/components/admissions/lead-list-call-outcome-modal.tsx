@@ -11,11 +11,11 @@ import {
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { logLeadListCallOutcomeAction } from "@/server/actions/admissions-crm";
 import {
-  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
-  ADMISSION_LEAD_CALL_OUTCOMES,
   ADMISSION_LEAD_STATUS_LABELS,
   ADMISSION_LEAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
+  LEAD_LIST_CALL_OUTCOME_OPTIONS,
+  type AdmissionLeadCallOutcome,
   type AdmissionLeadStatus,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 export type LeadPostCallSaved = {
   leadId: string;
   leadStatus?: AdmissionLeadStatus;
+  callOutcome?: AdmissionLeadCallOutcome;
 };
 
 const POST_CALL_STORAGE_KEY = "issm.leadPostCall.v1";
@@ -86,6 +87,10 @@ function statusOptionsFor(current: AdmissionLeadStatus): AdmissionLeadStatus[] {
   return ADMISSION_LEAD_STATUSES.filter((status) => set.has(status) && status !== "CONVERTED");
 }
 
+function defaultFollowupDueAtIso() {
+  return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+}
+
 /** Single Lead Desk host — opens after returning from the phone dialer. */
 export function LeadListPostCallHost({
   onSaved,
@@ -147,9 +152,7 @@ export function LeadListCallOutcomeModal({
   const formId = useId();
   const { report } = useGuardedMutation();
   const [pendingSave, startSave] = useTransition();
-  const [outcome, setOutcome] = useState<(typeof ADMISSION_LEAD_CALL_OUTCOMES)[number] | "">(
-    "",
-  );
+  const [outcome, setOutcome] = useState<AdmissionLeadCallOutcome | "">("");
   const [notes, setNotes] = useState("");
   const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>("CONTACTED");
   const [priority, setPriority] = useState<LeadCallPriority | "">("");
@@ -186,22 +189,28 @@ export function LeadListCallOutcomeModal({
       const remarkParts: string[] = [];
       if (priority) remarkParts.push(`Priority: ${LEAD_CALL_PRIORITY_LABELS[priority]}.`);
       if (notes.trim()) remarkParts.push(notes.trim());
-      // CALLBACK_REQUESTED requires follow-up in schema — map to ATTEMPTED with note when no due date UI.
-      const persistOutcome =
-        outcome === "CALLBACK_REQUESTED" ? "ATTEMPTED" : outcome;
-      if (outcome === "CALLBACK_REQUESTED") {
-        remarkParts.unshift("Call back requested.");
-      }
 
       const form = new FormData();
       form.set("institutionId", pending.institutionId);
       form.set("leadId", pending.leadId);
-      form.set("outcome", persistOutcome);
+      form.set("outcome", outcome);
       form.set("clientManaged", "true");
       form.set("clientRequestId", createClientRequestId());
       form.set("currentStatus", pending.leadStatus);
       form.set("leadStatus", leadStatus);
       if (remarkParts.length > 0) form.set("remarks", remarkParts.join(" "));
+
+      // List modal has no due-date field — schedule +1 day when outcome needs a follow-up.
+      if (outcome === "CALLBACK_REQUESTED" || outcome === "FOLLOW_UP_REQUIRED") {
+        form.set("followupDueAt", defaultFollowupDueAtIso());
+        form.set("createFollowupAfterCall", "true");
+        form.set(
+          "followupSummary",
+          outcome === "CALLBACK_REQUESTED"
+            ? "Call back requested after phone call."
+            : "Follow-up required after phone call.",
+        );
+      }
 
       // One server round-trip (call + optional status). No Next revalidation when clientManaged.
       const result = await logLeadListCallOutcomeAction(form);
@@ -218,6 +227,7 @@ export function LeadListCallOutcomeModal({
       onSaved?.({
         leadId: result.leadId || pending.leadId,
         leadStatus: result.leadStatus ?? leadStatus,
+        callOutcome: result.callOutcome ?? outcome,
       });
     });
   }
@@ -260,7 +270,7 @@ export function LeadListCallOutcomeModal({
             required
             value={outcome}
             onChange={(event) =>
-              setOutcome(event.target.value as (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number] | "")
+              setOutcome(event.target.value as AdmissionLeadCallOutcome | "")
             }
             className={cn(
               admissionsControlClassName,
@@ -268,9 +278,11 @@ export function LeadListCallOutcomeModal({
             )}
           >
             <option value="">Select outcome…</option>
-            {ADMISSION_LEAD_CALL_OUTCOMES.map((value) => (
-              <option key={value} value={value}>
-                {ADMISSION_LEAD_CALL_OUTCOME_LABELS[value]}
+            {LEAD_LIST_CALL_OUTCOME_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.description
+                  ? `${option.label} – ${option.description}`
+                  : option.label}
               </option>
             ))}
           </select>

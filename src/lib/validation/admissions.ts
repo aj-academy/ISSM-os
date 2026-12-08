@@ -2369,7 +2369,9 @@ export const admissionLeadCallLogSchema = z
   .strict()
   .superRefine((value, ctx) => {
     const needsFollowup =
-      value.createFollowupAfterCall || value.outcome === "CALLBACK_REQUESTED";
+      value.createFollowupAfterCall ||
+      value.outcome === "CALLBACK_REQUESTED" ||
+      value.outcome === "FOLLOW_UP_REQUIRED";
     if (needsFollowup && !value.followupDueAt) {
       ctx.addIssue({
         code: "custom",

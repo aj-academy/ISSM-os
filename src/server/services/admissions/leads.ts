@@ -532,6 +532,30 @@ async function hydrateLeadDeskPageRows(
   const usersById = labels.users;
   const sourcesById = labels.sources;
 
+  const leadIds = rawRows
+    .map((row) => (typeof row.id === "string" ? row.id : null))
+    .filter((id): id is string => Boolean(id));
+  const lastCallByLeadId = new Map<string, string>();
+  if (leadIds.length > 0) {
+    const { data: callRows, error: callError } = await supabase
+      .from("admission_lead_calls")
+      .select("lead_id, outcome, called_at")
+      .eq("institution_id", institutionId)
+      .in("lead_id", leadIds)
+      .order("called_at", { ascending: false })
+      .limit(Math.min(leadIds.length * 8, 800));
+    if (callError) {
+      logger.warn("Lead desk last-call hydrate skipped", { code: callError.code });
+    } else {
+      for (const call of callRows ?? []) {
+        const leadId = typeof call.lead_id === "string" ? call.lead_id : "";
+        const outcome = typeof call.outcome === "string" ? call.outcome : "";
+        if (!leadId || !outcome || lastCallByLeadId.has(leadId)) continue;
+        lastCallByLeadId.set(leadId, outcome);
+      }
+    }
+  }
+
   return rawRows.map((row) => {
     const programmeId = typeof row.programme_id === "string" ? row.programme_id : null;
     const assigneeId =
@@ -539,13 +563,19 @@ async function hydrateLeadDeskPageRows(
     const createdById = typeof row.created_by === "string" ? row.created_by : null;
     const sourceId = typeof row.primary_source_id === "string" ? row.primary_source_id : null;
     const createdBy = createdById ? usersById.get(createdById) : null;
-    return mapLeadRow({
+    const leadId = typeof row.id === "string" ? row.id : "";
+    const mapped = mapLeadRow({
       ...row,
       programmes: programmeId ? programmesById.get(programmeId) ?? null : null,
       users: assigneeId ? usersById.get(assigneeId) ?? null : null,
       created_by_user: createdBy ? { full_name: createdBy.full_name } : null,
       admission_lead_sources: sourceId ? sourcesById.get(sourceId) ?? null : null,
     });
+    const lastOutcome = leadId ? lastCallByLeadId.get(leadId) : null;
+    return {
+      ...mapped,
+      last_call_outcome: (lastOutcome as AdmissionLeadListItem["last_call_outcome"]) ?? null,
+    };
   });
 }
 

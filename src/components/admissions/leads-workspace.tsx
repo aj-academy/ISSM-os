@@ -2710,11 +2710,19 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
       <LeadListPostCallHost
         onSaved={(result) => {
-          // Optimistic status paint so the row updates before the silent refresh finishes.
-          if (result.leadStatus) {
+          // Optimistic status + Journey paint before the silent refresh finishes.
+          if (result.leadStatus || result.callOutcome) {
             setLiveLeads((rows) =>
               rows.map((row) =>
-                row.id === result.leadId ? { ...row, status: result.leadStatus! } : row,
+                row.id === result.leadId
+                  ? {
+                      ...row,
+                      ...(result.leadStatus ? { status: result.leadStatus } : null),
+                      ...(result.callOutcome
+                        ? { last_call_outcome: result.callOutcome }
+                        : null),
+                    }
+                  : row,
               ),
             );
           }

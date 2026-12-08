@@ -1,11 +1,19 @@
-import type { AdmissionLeadListItem } from "@/types/admissions";
-import { admissionLeadSourceLabel } from "@/types/admissions";
+import type { AdmissionLeadCallOutcome, AdmissionLeadListItem } from "@/types/admissions";
+import {
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  admissionLeadSourceLabel,
+} from "@/types/admissions";
 
 /**
  * Compact journey label for the Leads list from fields already on the lead row.
- * Full stage stepper remains on Lead Desk / Application detail — do not invent stages here.
+ * Converted leads keep Application/Started; otherwise show latest call outcome when logged.
  */
-export function leadListJourney(lead: Pick<AdmissionLeadListItem, "converted_application_id" | "status">): {
+export function leadListJourney(
+  lead: Pick<
+    AdmissionLeadListItem,
+    "converted_application_id" | "status" | "last_call_outcome"
+  >,
+): {
   label: string;
   href: string | null;
 } {
@@ -13,6 +21,13 @@ export function leadListJourney(lead: Pick<AdmissionLeadListItem, "converted_app
     return {
       label: lead.status === "CONVERTED" ? "Application" : "Started",
       href: `/admissions/applications/${lead.converted_application_id}`,
+    };
+  }
+  const outcome = lead.last_call_outcome;
+  if (outcome && outcome in ADMISSION_LEAD_CALL_OUTCOME_LABELS) {
+    return {
+      label: ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome as AdmissionLeadCallOutcome],
+      href: null,
     };
   }
   return { label: "Not Applied", href: null };

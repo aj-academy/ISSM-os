@@ -89,7 +89,7 @@ export function deriveFirstContactOperationalState(input: {
 }
 
 /** Outcomes that count as successful first contact (not mere attempts). */
-export const SUCCESSFUL_CALL_OUTCOMES = ["CONNECTED"] as const;
+export const SUCCESSFUL_CALL_OUTCOMES = ["CONNECTED", "INTERESTED"] as const;
 
 export function isSuccessfulCallOutcome(outcome: string | null | undefined): boolean {
   return outcome === "CONNECTED";
