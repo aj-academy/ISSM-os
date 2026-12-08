@@ -7,7 +7,7 @@ import {
 } from "@/lib/notifications/arrival-beep";
 
 describe("notification arrival", () => {
-  it("plays a full 3-second ringtone for one notification and closes from the popup", () => {
+  it("plays a melodic 3-second message theme for one notification and closes from the popup", () => {
     expect(NOTIFICATION_ARRIVAL_BEEP_COUNT).toBe(2);
     expect(NOTIFICATION_RING_SECONDS).toBe(3);
     const beep = readFileSync(
@@ -15,7 +15,8 @@ describe("notification arrival", () => {
       "utf8",
     );
     expect(beep).toContain("NOTIFICATION_RING_SECONDS = 3");
-    expect(beep).toContain("scheduleFullRingtone");
+    expect(beep).toContain("scheduleMessageTheme");
+    expect(beep).toContain("THEME_NOTES_HZ");
     const toast = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/notification-arrival-toast.tsx"),
       "utf8",

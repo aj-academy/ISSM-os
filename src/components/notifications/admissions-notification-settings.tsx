@@ -48,7 +48,7 @@ export function AdmissionsNotificationSettings({
   function onPlayNotificationSound() {
     playNotificationArrivalBeeps();
     setSoundDemoPlayed(true);
-    setStatusMessage("Phone-style notification ring played (about 3 seconds).");
+    setStatusMessage("Message notification theme played (about 3 seconds).");
     setErrorMessage(null);
   }
 
@@ -312,9 +312,9 @@ export function AdmissionsNotificationSettings({
           <div>
             <h2 className="m-0 text-sm font-bold text-[var(--issm-navy)]">Notification sound</h2>
             <p className="mt-1 text-xs text-[var(--issm-muted)]">
-              New in-app notifications play a phone-style ring-ring tone for about 3 seconds.
-              Click below to hear the same sound. Browsers may stay silent until you click once on
-              the page.
+              New in-app notifications play a soft melodic message theme for about 3 seconds — not
+              a beep or phone ring. Click below to hear the same sound. Browsers may stay silent
+              until you click once on the page.
             </p>
           </div>
           <Button

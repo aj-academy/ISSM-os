@@ -1,22 +1,21 @@
 /**
- * Full in-app message notification ringtone.
- * Dual-tone phone ring (440 Hz + 480 Hz) with a classic ring-ring cadence
- * for about three seconds — not a short beep.
+ * In-app message notification theme.
+ * Soft melodic motif (not a beep, not a phone ring) lasting about three seconds.
  */
 export const NOTIFICATION_ARRIVAL_BEEP_COUNT = 2;
 
-/** Total ringtone length for one arriving notification. */
+/** Total theme length for one arriving notification. */
 export const NOTIFICATION_RING_SECONDS = 3;
 
-/** North-American telephone ring pair. */
-const RING_A_HZ = 440;
-const RING_B_HZ = 480;
-
-/** Classic double-ring: on, short gap, on, longer pause, then repeat. */
-const BURST_ON_SECONDS = 0.4;
-const BURST_INNER_GAP_SECONDS = 0.2;
-const BURST_OUTER_GAP_SECONDS = 0.55;
-const PEAK_GAIN = 0.18;
+/**
+ * Message theme: warm ascending thirds with a soft echo.
+ * C5 → E5 → G5 → C6 (Hz), then a quiet echo of G5 → E5.
+ */
+const THEME_NOTES_HZ = [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25] as const;
+const NOTE_SECONDS = 0.28;
+const NOTE_STEP_SECONDS = 0.34;
+const PEAK_GAIN = 0.12;
+const ECHO_GAIN_SCALE = 0.45;
 
 let sharedContext: AudioContext | null = null;
 let queue: Promise<void> = Promise.resolve();
@@ -31,66 +30,60 @@ function audioContext(): AudioContext | null {
   return sharedContext;
 }
 
-function scheduleRingBurst(ctx: AudioContext, when: number, duration: number) {
-  const oscA = ctx.createOscillator();
-  const oscB = ctx.createOscillator();
+function playThemeNote(
+  ctx: AudioContext,
+  frequency: number,
+  when: number,
+  duration: number,
+  peakGain: number,
+) {
+  const fundamental = ctx.createOscillator();
+  const softHarmonic = ctx.createOscillator();
   const gain = ctx.createGain();
+  const harmonicGain = ctx.createGain();
 
-  oscA.type = "sine";
-  oscB.type = "sine";
-  oscA.frequency.setValueAtTime(RING_A_HZ, when);
-  oscB.frequency.setValueAtTime(RING_B_HZ, when);
+  fundamental.type = "sine";
+  softHarmonic.type = "triangle";
+  fundamental.frequency.setValueAtTime(frequency, when);
+  softHarmonic.frequency.setValueAtTime(frequency * 2, when);
 
-  // Fast edge so it reads as a phone ring, not a soft chime.
   gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime(PEAK_GAIN, when + 0.015);
-  gain.gain.setValueAtTime(PEAK_GAIN, when + Math.max(0.04, duration - 0.05));
+  gain.gain.exponentialRampToValueAtTime(peakGain, when + 0.04);
   gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
 
-  oscA.connect(gain);
-  oscB.connect(gain);
+  harmonicGain.gain.setValueAtTime(0.0001, when);
+  harmonicGain.gain.exponentialRampToValueAtTime(peakGain * 0.18, when + 0.05);
+  harmonicGain.gain.exponentialRampToValueAtTime(0.0001, when + duration * 0.9);
+
+  fundamental.connect(gain);
+  softHarmonic.connect(harmonicGain);
   gain.connect(ctx.destination);
+  harmonicGain.connect(ctx.destination);
 
-  oscA.start(when);
-  oscB.start(when);
-  oscA.stop(when + duration + 0.02);
-  oscB.stop(when + duration + 0.02);
+  fundamental.start(when);
+  softHarmonic.start(when);
+  fundamental.stop(when + duration + 0.03);
+  softHarmonic.stop(when + duration + 0.03);
 }
 
-/**
- * Phone-style cadence: ring-ring … ring-ring across the ringtone window.
- * Pattern per cycle: ON · short gap · ON · longer gap.
- */
-function scheduleFullRingtone(ctx: AudioContext) {
-  const start = ctx.currentTime + 0.02;
-  const pairSpan =
-    BURST_ON_SECONDS +
-    BURST_INNER_GAP_SECONDS +
-    BURST_ON_SECONDS +
-    BURST_OUTER_GAP_SECONDS;
-  let elapsed = 0;
-
-  while (elapsed < NOTIFICATION_RING_SECONDS) {
-    const firstOn = Math.min(BURST_ON_SECONDS, NOTIFICATION_RING_SECONDS - elapsed);
-    if (firstOn > 0.05) {
-      scheduleRingBurst(ctx, start + elapsed, firstOn);
-    }
-    elapsed += BURST_ON_SECONDS + BURST_INNER_GAP_SECONDS;
-
-    if (elapsed >= NOTIFICATION_RING_SECONDS) break;
-
-    const secondOn = Math.min(BURST_ON_SECONDS, NOTIFICATION_RING_SECONDS - elapsed);
-    if (secondOn > 0.05) {
-      scheduleRingBurst(ctx, start + elapsed, secondOn);
-    }
-    elapsed += BURST_ON_SECONDS + BURST_OUTER_GAP_SECONDS;
-
-    // Safety: avoid a tight spin if constants are ever mis-set.
-    if (pairSpan <= 0) break;
-  }
+/** Soft melodic message theme across the notification window. */
+function scheduleMessageTheme(ctx: AudioContext) {
+  const start = ctx.currentTime + 0.03;
+  THEME_NOTES_HZ.forEach((frequency, index) => {
+    const when = start + index * NOTE_STEP_SECONDS;
+    if (when - start > NOTIFICATION_RING_SECONDS) return;
+    const isEcho = index >= 4;
+    playThemeNote(
+      ctx,
+      frequency,
+      when,
+      NOTE_SECONDS,
+      isEcho ? PEAK_GAIN * ECHO_GAIN_SCALE : PEAK_GAIN,
+    );
+  });
 }
 
-/** Continuous phone-like message ring (~3s). Later arrivals wait so rings do not overlap. */
+/** Melodic message notification theme (~3s). Later arrivals wait so themes do not overlap. */
 export function playNotificationArrivalBeeps(): void {
   const ctx = audioContext();
   if (!ctx) return;
@@ -100,9 +93,9 @@ export function playNotificationArrivalBeeps(): void {
         await ctx.resume().catch(() => undefined);
       }
       if (ctx.state !== "running") return;
-      scheduleFullRingtone(ctx);
+      scheduleMessageTheme(ctx);
       await new Promise((resolve) => {
-        window.setTimeout(resolve, NOTIFICATION_RING_SECONDS * 1000 + 150);
+        window.setTimeout(resolve, NOTIFICATION_RING_SECONDS * 1000 + 120);
       });
     })
     .catch(() => undefined);
