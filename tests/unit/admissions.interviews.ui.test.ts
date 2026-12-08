@@ -14,12 +14,14 @@ const detailWorkspace = read("src/components/admissions/interview-detail-workspa
 const detailPage = read(
   "src/app/(protected)/admissions/applications/[applicationId]/page.tsx",
 );
+const tabLoader = read("src/server/services/admissions/application-detail-tab.ts");
 const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
 const interviewsPage = read("src/app/(protected)/admissions/interviews/page.tsx");
 
 describe("admissions interview UI contracts", () => {
   it("shows interview panel on application detail with schedule lifecycle", () => {
-    expect(detailPage).toContain("getApplicationInterviewPanel");
+    expect(detailPage).toContain("deferTabPanels");
+    expect(tabLoader).toContain("getApplicationInterviewPanel");
     expect(detailPage).toContain("canScheduleInterviews");
     expect(detailPage).toContain("canManageInterviews");
     expect(detail).toContain("ApplicationInterviewPanel");

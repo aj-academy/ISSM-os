@@ -86,6 +86,7 @@ describe("Lead operational notifications (P0 unified)", () => {
                     // Admin list: role_code ADMISSIONS_ADMIN
                     return thenableData(admins.map((user_id) => ({ user_id })));
                   },
+                  in: () => thenableData(admins.map((user_id) => ({ user_id }))),
                   // Some paths stop after 2 eqs (should not for our helpers)
                   then: (resolve: (v: unknown) => unknown) =>
                     Promise.resolve({
@@ -665,6 +666,11 @@ describe("Lead operational notifications (P0 unified)", () => {
                 eq: () => ({
                   eq: () => ({
                     eq: () =>
+                      Promise.resolve({
+                        data: [{ user_id: ADMIN_ID }],
+                        error: null,
+                      }),
+                    in: () =>
                       Promise.resolve({
                         data: [{ user_id: ADMIN_ID }],
                         error: null,

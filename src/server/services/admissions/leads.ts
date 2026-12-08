@@ -477,13 +477,29 @@ async function hydrateLeadDeskPageRows(
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
   ];
+  const sourceCodes = [
+    ...new Set(
+      rawRows
+        .filter((row) => typeof row.primary_source_id !== "string" || !row.primary_source_id)
+        .map((row) =>
+          typeof row.source === "string" ? row.source.trim().toUpperCase() : "",
+        )
+        .filter(
+          (code) =>
+            code.length > 0 &&
+            code !== "MANUAL_IMPORT" &&
+            code !== "OTHER",
+        ),
+    ),
+  ];
 
   const labels = leadLabelBucket(institutionId);
   const missingProgrammeIds = programmeIds.filter((id) => !labels.programmes.has(id));
   const missingUserIds = userIds.filter((id) => !labels.users.has(id));
   const missingSourceIds = sourceIds.filter((id) => !labels.sources.has(id));
+  const missingSourceCodes = sourceCodes.filter((code) => !labels.sourcesByCode.has(code));
 
-  const [programmeResult, userResult, sourceResult] = await Promise.all([
+  const [programmeResult, userResult, sourceResult, sourceByCodeResult] = await Promise.all([
     missingProgrammeIds.length > 0
       ? supabase
           .from("programmes")
@@ -507,6 +523,16 @@ async function hydrateLeadDeskPageRows(
           data: [] as Array<{ id: string; code: string; name: string; category: string }>,
           error: null,
         }),
+    missingSourceCodes.length > 0
+      ? supabase
+          .from("admission_lead_sources")
+          .select("id, code, name, category")
+          .eq("institution_id", institutionId)
+          .in("code", missingSourceCodes)
+      : Promise.resolve({
+          data: [] as Array<{ id: string; code: string; name: string; category: string }>,
+          error: null,
+        }),
   ]);
 
   if (programmeResult.error) {
@@ -518,6 +544,11 @@ async function hydrateLeadDeskPageRows(
   if (sourceResult.error) {
     logger.warn("Lead desk source hydrate skipped", { code: sourceResult.error.code });
   }
+  if (sourceByCodeResult.error) {
+    logger.warn("Lead desk source-by-code hydrate skipped", {
+      code: sourceByCodeResult.error.code,
+    });
+  }
 
   for (const row of programmeResult.data ?? []) {
     labels.programmes.set(row.id, { code: row.code, name: row.name });
@@ -525,12 +556,18 @@ async function hydrateLeadDeskPageRows(
   for (const row of userResult.data ?? []) {
     labels.users.set(row.id, { full_name: row.full_name, email: row.email });
   }
-  for (const row of sourceResult.data ?? []) {
-    labels.sources.set(row.id, { code: row.code, name: row.name, category: row.category });
+  for (const row of [...(sourceResult.data ?? []), ...(sourceByCodeResult.data ?? [])]) {
+    const label = { code: row.code, name: row.name, category: row.category };
+    labels.sources.set(row.id, label);
+    const codeKey = String(row.code ?? "")
+      .trim()
+      .toUpperCase();
+    if (codeKey) labels.sourcesByCode.set(codeKey, label);
   }
   const programmesById = labels.programmes;
   const usersById = labels.users;
   const sourcesById = labels.sources;
+  const sourcesByCode = labels.sourcesByCode;
 
   // Journey call-outcome badges are painted client-side after Log call outcome
   // (no per-page admission_lead_calls hydrate — that made Lead Desk feel slow).
@@ -540,13 +577,19 @@ async function hydrateLeadDeskPageRows(
       typeof row.assigned_to_user_id === "string" ? row.assigned_to_user_id : null;
     const createdById = typeof row.created_by === "string" ? row.created_by : null;
     const sourceId = typeof row.primary_source_id === "string" ? row.primary_source_id : null;
+    const sourceCode =
+      typeof row.source === "string" ? row.source.trim().toUpperCase() : "";
     const createdBy = createdById ? usersById.get(createdById) : null;
+    const sourceLabel =
+      (sourceId ? sourcesById.get(sourceId) : null) ??
+      (sourceCode ? sourcesByCode.get(sourceCode) : null) ??
+      null;
     return mapLeadRow({
       ...row,
       programmes: programmeId ? programmesById.get(programmeId) ?? null : null,
       users: assigneeId ? usersById.get(assigneeId) ?? null : null,
       created_by_user: createdBy ? { full_name: createdBy.full_name } : null,
-      admission_lead_sources: sourceId ? sourcesById.get(sourceId) ?? null : null,
+      admission_lead_sources: sourceLabel,
     });
   });
 }
@@ -562,6 +605,7 @@ const leadLabelCache = new Map<
     programmes: Map<string, ProgrammeLabel>;
     users: Map<string, UserLabel>;
     sources: Map<string, SourceLabel>;
+    sourcesByCode: Map<string, SourceLabel>;
   }
 >();
 
@@ -573,6 +617,7 @@ function leadLabelBucket(institutionId: string) {
     programmes: new Map<string, ProgrammeLabel>(),
     users: new Map<string, UserLabel>(),
     sources: new Map<string, SourceLabel>(),
+    sourcesByCode: new Map<string, SourceLabel>(),
   };
   leadLabelCache.set(institutionId, fresh);
   return fresh;
@@ -838,7 +883,7 @@ export async function listLeads(
   } else if (query.assignedToUserId) {
     applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
   } else if (ownerScope.rejectUnassignedQueue) {
-    // Managers (and other non–unassigned viewers) never see unassigned rows in ALL.
+    // Non–unassigned viewers (counsellors/officers) never see unassigned rows in ALL.
     applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   }
 

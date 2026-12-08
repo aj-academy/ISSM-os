@@ -185,3 +185,14 @@ export async function updateCommunicationTemplate(input: {
   if (!data) throw new AppError("NOT_FOUND", "Template was not found.");
   return asTemplate(data);
 }
+
+/** Soft-delete / restore via `active` — keeps rule FKs intact. */
+export async function setCommunicationTemplateActive(input: {
+  templateId: string;
+  active: boolean;
+}): Promise<AdmissionCommunicationTemplate> {
+  return updateCommunicationTemplate({
+    templateId: input.templateId,
+    active: input.active,
+  });
+}

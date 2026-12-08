@@ -25,6 +25,7 @@ import {
 } from "@/server/services/admissions/communications/rules";
 import {
   createCommunicationTemplate,
+  setCommunicationTemplateActive,
   updateCommunicationTemplate,
 } from "@/server/services/admissions/communications/templates";
 import { resumeStaleImportBatch } from "@/server/services/admissions/communications/import-recovery";
@@ -69,10 +70,15 @@ export async function installDefaultAdmissionsTemplatesAction(
 ): Promise<AdmissionsCommunicationsActionResult> {
   try {
     const institutionId = String(formData.get("institutionId") ?? "");
+    // Templates first (rules depend on them); reminder + event rules in parallel.
     const result = await ensureDefaultAdmissionsTemplates(institutionId);
-    const rules = await ensureDefaultAdmissionsReminderRules(institutionId);
-    const automation = await ensureDefaultAdmissionsAutomationRules(institutionId);
-    revalidateAutomationPaths();
+    const [rules, automation] = await Promise.all([
+      ensureDefaultAdmissionsReminderRules(institutionId),
+      ensureDefaultAdmissionsAutomationRules(institutionId),
+    ]);
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(`${BASE}/rules`);
+    revalidatePath(BASE);
     const templateMessage =
       result.created.length > 0
         ? `Installed ${result.created.length} default template(s). ${result.existing.length} already existed.`
@@ -136,8 +142,31 @@ export async function saveCommunicationTemplateAction(
         active,
       });
     }
-    revalidateAutomationPaths();
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
     return { ok: true, message: "Template saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function setCommunicationTemplateActiveAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const templateId = String(formData.get("templateId") ?? "").trim();
+    const active = String(formData.get("active") ?? "false") === "true";
+    if (!templateId) {
+      return { ok: false, message: "Template is required." };
+    }
+    await setCommunicationTemplateActive({ templateId, active });
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
+    return {
+      ok: true,
+      message: active ? "Template restored." : "Template deleted.",
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

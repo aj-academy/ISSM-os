@@ -1,17 +1,25 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  AdmissionsDataTable,
   AdmissionsEmptyState,
+  AdmissionsErrorState,
+  AdmissionsField,
+  AdmissionsModal,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
 } from "@/components/admissions/ui";
 import {
   installDefaultAdmissionsTemplatesAction,
   saveCommunicationTemplateAction,
+  setCommunicationTemplateActiveAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
 import { ADMISSION_DEFAULT_TEMPLATE_CODES } from "@/lib/admissions/communications/default-templates";
@@ -26,10 +34,14 @@ export function AutomationTemplatesWorkspace({
   canManage: boolean;
   institutionId?: string;
 }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const editing = templates.find((t) => t.id === editingId) ?? null;
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<AdmissionCommunicationTemplate | null>(null);
+
   const installedCodes = new Set(templates.map((t) => t.code).filter(Boolean));
-  const missingDefaults = ADMISSION_DEFAULT_TEMPLATE_CODES.filter((code) => !installedCodes.has(code));
+  const missingDefaults = ADMISSION_DEFAULT_TEMPLATE_CODES.filter(
+    (code) => !installedCodes.has(code),
+  );
+  const activeCount = templates.filter((t) => t.active).length;
 
   const [installResult, installAction, installPending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) =>
@@ -37,161 +49,287 @@ export function AutomationTemplatesWorkspace({
     null,
   );
 
-  const [result, action, pending] = useActionState(
+  const [saveResult, saveAction, savePending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
       const res = await saveCommunicationTemplateAction(formData);
-      if (res.ok) setEditingId(null);
+      if (res.ok) {
+        setModalOpen(false);
+        setEditing(null);
+      }
       return res;
     },
     null,
   );
+
+  const [statusResult, statusAction, statusPending] = useActionState(
+    async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) =>
+      setCommunicationTemplateActiveAction(formData),
+    null,
+  );
+
   useActionResultToast(installResult);
-  useActionResultToast(result);
+  useActionResultToast(saveResult);
+  useActionResultToast(statusResult);
+
+  function openCreate() {
+    setEditing(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(template: AdmissionCommunicationTemplate) {
+    setEditing(template);
+    setModalOpen(true);
+  }
+
+  function closeModal() {
+    setModalOpen(false);
+    setEditing(null);
+  }
 
   return (
     <div className="space-y-5">
       {canManage ? (
         <AdmissionsSectionCard
-          title="Default templates and reminder rules"
+          title="Defaults"
           description={
-            (missingDefaults.length === 0
-              ? "All default admissions templates are installed."
-              : `${missingDefaults.length} of ${ADMISSION_DEFAULT_TEMPLATE_CODES.length} default templates are not installed yet. Existing templates are never overwritten.`) +
-            " Also installs the default MET and interview reminder rules (24 hours and 2 hours before) if missing."
+            missingDefaults.length === 0
+              ? "Default email templates and MET / interview reminder rules are ready."
+              : `${missingDefaults.length} default template(s) still missing. Existing items are never overwritten.`
+          }
+          actions={
+            <form data-issm-confirm="update" action={installAction}>
+              <input type="hidden" name="institutionId" value={institutionId ?? ""} />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={installPending}
+                loading={installPending}
+                loadingLabel="Installing…"
+              >
+                {missingDefaults.length === 0 ? "Re-check defaults" : "Install defaults"}
+              </Button>
+            </form>
           }
         >
-          <form data-issm-confirm="update" action={installAction} className="flex flex-wrap items-center gap-3">
-            <input type="hidden" name="institutionId" value={institutionId ?? ""} />
-            <Button type="submit" disabled={installPending} loading={installPending} loadingLabel="Installing…">
-              Install defaults
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            Installs missing templates plus MET / interview reminders (24h and 2h).{" "}
+            <Link href="/admissions/automation/rules" className="font-semibold text-[var(--issm-navy)]">
+              Manage reminder rules
+            </Link>
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+
+      <AdmissionsSectionCard
+        title="Templates"
+        description={`${activeCount} active · ${templates.length} total`}
+        actions={
+          canManage ? (
+            <Button type="button" size="sm" onClick={openCreate}>
+              + New template
             </Button>
-            {installResult ? (
-              <p className={`text-sm ${installResult.ok ? "text-green-700" : "text-red-700"}`}>
-                {installResult.message}
-              </p>
-            ) : null}
-          </form>
-        </AdmissionsSectionCard>
-      ) : null}
+          ) : null
+        }
+      >
+        {statusResult && !statusResult.ok ? (
+          <AdmissionsErrorState description={statusResult.message} />
+        ) : null}
 
-      {canManage ? (
-        <AdmissionsSectionCard
-          title={editing ? `Edit ${editing.name}` : "New template"}
-          description="Use {{variable}} placeholders from the allowlist only."
-        >
-          <form data-issm-confirm="save" action={action} className="grid gap-3">
-            {editing ? <input type="hidden" name="templateId" value={editing.id} /> : null}
-            <div className="grid gap-3 md:grid-cols-2">
-              <label className="text-sm">
-                Name
-                <Input name="name" required defaultValue={editing?.name ?? ""} className="mt-1" />
-              </label>
-              {!editing ? (
-                <label className="text-sm">
-                  Channel
-                  <select name="channel" required className="mt-1 w-full rounded-md border px-3 py-2 text-sm">
-                    <option value="EMAIL">Email</option>
-                    <option value="WHATSAPP">WhatsApp</option>
-                  </select>
-                </label>
-              ) : (
-                <input type="hidden" name="channel" value={editing.channel} />
-              )}
-            </div>
-            <label className="text-sm">
-              Subject (email)
-              <Input name="subject" defaultValue={editing?.subject ?? ""} className="mt-1" />
-            </label>
-            <label className="text-sm">
-              Body text
-              <textarea
-                name="bodyText"
-                rows={4}
-                defaultValue={editing?.body_text ?? ""}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
-              />
-            </label>
-            <label className="text-sm">
-              Body HTML (email)
-              <textarea
-                name="bodyHtml"
-                rows={3}
-                defaultValue={editing?.body_html ?? ""}
-                className="mt-1 w-full rounded-md border px-3 py-2 text-sm"
-              />
-            </label>
-            <div className="grid gap-3 md:grid-cols-2">
-              <label className="text-sm">
-                WhatsApp template name
-                <Input
-                  name="whatsappTemplateName"
-                  defaultValue={editing?.whatsapp_template_name ?? ""}
-                  className="mt-1"
-                />
-              </label>
-              <label className="text-sm">
-                WhatsApp language
-                <Input
-                  name="whatsappLanguage"
-                  defaultValue={editing?.whatsapp_language ?? "en"}
-                  className="mt-1"
-                />
-              </label>
-            </div>
-            <input type="hidden" name="active" value="true" />
-            <div className="flex gap-2">
-              <Button type="submit" disabled={pending} loading={pending} loadingLabel="Saving…">
-                Save template
-              </Button>
-              {editing ? (
-                <Button type="button" variant="outline" onClick={() => setEditingId(null)}>
-                  Cancel
-                </Button>
-              ) : null}
-            </div>
-          </form>
-          {result ? (
-            <p className={`mt-2 text-sm ${result.ok ? "text-green-700" : "text-red-700"}`}>{result.message}</p>
-          ) : null}
-        </AdmissionsSectionCard>
-      ) : null}
-
-      <AdmissionsSectionCard title="Templates" description={`${templates.length} template(s)`}>
         {templates.length === 0 ? (
-          <AdmissionsEmptyState title="No templates" description="Create an email or WhatsApp template first." />
+          <AdmissionsEmptyState
+            title="No templates yet"
+            description={
+              canManage
+                ? "Install defaults or create an email / WhatsApp template."
+                : "Ask an Admissions manager to install templates."
+            }
+          />
         ) : (
-          <ul className="divide-y divide-[var(--issm-border)]">
-            {templates.map((template) => (
-              <li key={template.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div>
-                  <p className="m-0 font-medium">
-                    {template.name}
-                    {template.code ? (
-                      <span className="ml-2 font-mono text-xs text-[var(--issm-muted)]">{template.code}</span>
-                    ) : null}
-                  </p>
-                  <p className="m-0 text-[var(--issm-muted)]">
-                    {template.channel}
-                    {template.whatsapp_template_name ? ` · ${template.whatsapp_template_name}` : ""}
-                    {template.subject ? ` · ${template.subject}` : ""}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <AdmissionsStatusBadge
-                    label={template.active ? "Active" : "Inactive"}
-                    tone={template.active ? "success" : "neutral"}
-                  />
+          <AdmissionsDataTable>
+            <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
+              <tr>
+                <th className="px-2 py-2 font-semibold">Template</th>
+                <th className="px-2 py-2 font-semibold">Channel</th>
+                <th className="px-2 py-2 font-semibold">Status</th>
+                {canManage ? <th className="px-2 py-2 font-semibold">Actions</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {templates.map((template) => (
+                <tr key={template.id} className="border-b border-[var(--issm-line)]">
+                  <td className="px-2 py-3 align-top">
+                    <p className="m-0 font-semibold text-[var(--issm-ink)]">{template.name}</p>
+                    <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+                      {template.code ? (
+                        <span className="font-mono">{template.code}</span>
+                      ) : (
+                        "Custom"
+                      )}
+                      {template.subject ? ` · ${template.subject}` : ""}
+                      {template.whatsapp_template_name
+                        ? ` · ${template.whatsapp_template_name}`
+                        : ""}
+                    </p>
+                  </td>
+                  <td className="px-2 py-3 align-top text-sm">{template.channel}</td>
+                  <td className="px-2 py-3 align-top">
+                    <AdmissionsStatusBadge
+                      label={template.active ? "Active" : "Deleted"}
+                      tone={template.active ? "success" : "neutral"}
+                    />
+                  </td>
                   {canManage ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => setEditingId(template.id)}>
-                      Edit
-                    </Button>
+                    <td className="px-2 py-3 align-top">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEdit(template)}
+                        >
+                          Edit
+                        </Button>
+                        <form data-issm-confirm="delete" action={statusAction}>
+                          <input type="hidden" name="templateId" value={template.id} />
+                          <input
+                            type="hidden"
+                            name="active"
+                            value={template.active ? "false" : "true"}
+                          />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            variant="ghost"
+                            disabled={statusPending}
+                          >
+                            {template.active ? "Delete" : "Restore"}
+                          </Button>
+                        </form>
+                      </div>
+                    </td>
                   ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+                </tr>
+              ))}
+            </tbody>
+          </AdmissionsDataTable>
         )}
       </AdmissionsSectionCard>
+
+      <AdmissionsModal
+        open={modalOpen}
+        onClose={closeModal}
+        title={editing ? "Edit template" : "New template"}
+        description="Use {{variable}} placeholders from the allowlist only."
+        size="lg"
+        footer={
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={closeModal} disabled={savePending}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="automation-template-form"
+              size="sm"
+              disabled={savePending}
+              loading={savePending}
+              loadingLabel="Saving…"
+            >
+              {editing ? "Save changes" : "Create template"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          data-issm-confirm="save"
+          id="automation-template-form"
+          action={saveAction}
+          className="grid gap-3"
+        >
+          {editing ? <input type="hidden" name="templateId" value={editing.id} /> : null}
+          <div className="grid gap-3 md:grid-cols-2">
+            <AdmissionsField id="template-name" label="Name" required>
+              <Input
+                id="template-name"
+                name="name"
+                required
+                defaultValue={editing?.name ?? ""}
+                key={`name-${editing?.id ?? "new"}`}
+              />
+            </AdmissionsField>
+            {!editing ? (
+              <AdmissionsField id="template-channel" label="Channel" required>
+                <select
+                  id="template-channel"
+                  name="channel"
+                  required
+                  className={admissionsControlClassName}
+                  defaultValue="EMAIL"
+                >
+                  <option value="EMAIL">Email</option>
+                  <option value="WHATSAPP">WhatsApp</option>
+                </select>
+              </AdmissionsField>
+            ) : (
+              <input type="hidden" name="channel" value={editing.channel} />
+            )}
+          </div>
+          <AdmissionsField id="template-subject" label="Subject (email)">
+            <Input
+              id="template-subject"
+              name="subject"
+              defaultValue={editing?.subject ?? ""}
+              key={`subject-${editing?.id ?? "new"}`}
+            />
+          </AdmissionsField>
+          <AdmissionsField id="template-body-text" label="Body text">
+            <textarea
+              id="template-body-text"
+              name="bodyText"
+              rows={4}
+              defaultValue={editing?.body_text ?? ""}
+              className={admissionsTextareaClassName}
+              key={`body-${editing?.id ?? "new"}`}
+            />
+          </AdmissionsField>
+          {/* Keep existing HTML when editing; do not show Body HTML in the modal. */}
+          {editing?.body_html ? (
+            <input type="hidden" name="bodyHtml" value={editing.body_html} />
+          ) : null}
+          <div className="grid gap-3 md:grid-cols-2">
+            <AdmissionsField id="template-wa-name" label="WhatsApp template name">
+              <Input
+                id="template-wa-name"
+                name="whatsappTemplateName"
+                defaultValue={editing?.whatsapp_template_name ?? ""}
+                key={`wa-name-${editing?.id ?? "new"}`}
+              />
+            </AdmissionsField>
+            <AdmissionsField id="template-wa-lang" label="WhatsApp language">
+              <Input
+                id="template-wa-lang"
+                name="whatsappLanguage"
+                defaultValue={editing?.whatsapp_language ?? "en"}
+                key={`wa-lang-${editing?.id ?? "new"}`}
+              />
+            </AdmissionsField>
+          </div>
+          <AdmissionsField id="template-active" label="Status">
+            <select
+              id="template-active"
+              name="active"
+              className={admissionsControlClassName}
+              defaultValue={editing?.active === false ? "false" : "true"}
+              key={`active-${editing?.id ?? "new"}`}
+            >
+              <option value="true">Active</option>
+              <option value="false">Inactive</option>
+            </select>
+          </AdmissionsField>
+          {saveResult && !saveResult.ok ? (
+            <AdmissionsErrorState description={saveResult.message} />
+          ) : null}
+        </form>
+      </AdmissionsModal>
     </div>
   );
 }

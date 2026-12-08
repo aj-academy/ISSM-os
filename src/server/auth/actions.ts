@@ -2,6 +2,7 @@
 
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError, isAppError, toSafeClientError } from "@/lib/errors/app-error";
@@ -95,6 +96,29 @@ function parseLoginModule(
   return parseOsModule(raw);
 }
 
+/**
+ * Schedule AUTH_LOGIN audit persistence after the redirect response starts using
+ * Next.js `after()` (serverless `waitUntil`) so the audit RPC reliably settles
+ * without adding latency to login or ever failing authentication.
+ */
+function scheduleLoginAudit(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+): void {
+  const run = async () => {
+    try {
+      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    } catch {
+      // recordAuthAuditEvent already logs; never reject post-response audit.
+    }
+  };
+  try {
+    after(run);
+  } catch {
+    // Outside a Next.js request scope (e.g., direct unit tests), fall back cleanly.
+    void run();
+  }
+}
+
 export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
     return { ok: false, message: "Authentication is not configured." };
@@ -156,8 +180,8 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       return safeModuleAccessFailure();
     }
 
-    // Don't block redirect on audit write latency.
-    void recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    // Persist AUTH_LOGIN reliably post-response without blocking redirect latency.
+    scheduleLoginAudit(supabase);
     redirect(decision.path);
   } catch (error) {
     if (isLoginNavigationRedirect(error)) {
@@ -167,7 +191,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       await supabase.auth.signOut({ scope: "local" });
       await clearSessionPolicyCookies();
     } else {
-      void recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+      scheduleLoginAudit(supabase);
     }
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };

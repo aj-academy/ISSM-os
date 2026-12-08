@@ -68,36 +68,75 @@ export type LeadListSourceExtras = {
   additionalLabels: string[];
 };
 
+const IMPORT_OR_CHANNEL_LABELS = new Set([
+  "excel import",
+  "csv import",
+  "bulk import",
+  "manual entry",
+  "manual import",
+  "—",
+]);
+
+function isUsableSourceDisplayName(value: string, methodLabel: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || /^other$/i.test(trimmed)) return false;
+  if (IMPORT_OR_CHANNEL_LABELS.has(trimmed.toLowerCase())) return false;
+  if (methodLabel && trimmed.toLowerCase() === methodLabel.toLowerCase()) return false;
+  return true;
+}
+
 /**
  * Single Source badge for Lead Desk list/cards.
- * Website + ISSM Website collapses to one label; other/manual paths show Manual Entry.
+ * Prefer the import/catalogue source name the user chose; creation channel is fallback only.
  */
 export function leadListSourceName(
   lead: Pick<
     AdmissionLeadListItem,
-    "source" | "source_vendor_label" | "creation_method_label" | "creation_method_code"
+    | "source"
+    | "source_vendor_label"
+    | "creation_method_label"
+    | "creation_method_code"
+    | "primary_source_name"
   >,
 ): string {
   const code = (lead.creation_method_code ?? "").trim().toUpperCase();
   const method = (lead.creation_method_label ?? "").trim();
+  const primaryName = (lead.primary_source_name ?? "").trim();
   const vendor = (lead.source_vendor_label ?? "").trim();
   const sourceCode = (lead.source ?? "").trim().toUpperCase();
   const catalogue = admissionLeadSourceLabel(lead.source);
-  const blob = `${vendor} ${method} ${catalogue} ${sourceCode}`.toLowerCase();
+  const blob = `${primaryName} ${vendor} ${method} ${catalogue} ${sourceCode}`.toLowerCase();
 
   if (code === "WEBSITE" || sourceCode === "WEBSITE" || blob.includes("website")) {
-    if (method.toLowerCase().includes("issm") || vendor.toLowerCase().includes("issm")) {
+    if (
+      method.toLowerCase().includes("issm") ||
+      vendor.toLowerCase().includes("issm") ||
+      primaryName.toLowerCase().includes("issm")
+    ) {
       return "ISSM Website";
     }
-    return method || vendor || "Website";
+    return primaryName || vendor || method || "Website";
+  }
+
+  for (const candidate of [primaryName, vendor, catalogue]) {
+    if (isUsableSourceDisplayName(candidate, method)) {
+      if (sourceCode === "MANUAL_IMPORT" && candidate === catalogue) continue;
+      return candidate;
+    }
+  }
+
+  if (
+    sourceCode &&
+    sourceCode !== "MANUAL_IMPORT" &&
+    sourceCode !== "OTHER" &&
+    catalogue &&
+    catalogue !== "—"
+  ) {
+    return catalogue;
   }
 
   if (code && code !== "MANUAL_ENTRY" && code !== "UNKNOWN" && method) {
     return method;
-  }
-
-  if (vendor && vendor !== catalogue && !/^other$/i.test(vendor) && vendor !== "—") {
-    return vendor;
   }
 
   return "Manual Entry";

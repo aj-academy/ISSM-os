@@ -6,7 +6,11 @@ import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DiscussionInterestSelect } from "@/components/admissions/discussion-interest-select";
 import { Button } from "@/components/ui/button";
-import { AdmissionsField, AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import { discussionInterestLabel } from "@/lib/admissions/discussion-notes";
 import {
   saveCounsellorDiscussionAction,
@@ -22,13 +26,16 @@ export function ApplicationCounsellorPanel({
   institutionId,
   panel,
   canManage,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationCounsellorPanel;
   canManage: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const discussion = panel.discussion;
@@ -40,7 +47,7 @@ export function ApplicationCounsellorPanel({
       if (next.ok) {
         setError(null);
         setMessage(next.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(next.message);
@@ -86,7 +93,7 @@ export function ApplicationCounsellorPanel({
               name="remarks"
               rows={3}
               defaultValue={discussion?.remarks ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+              className={admissionsTextareaClassName}
             />
           </AdmissionsField>
           <div className="flex flex-wrap gap-2 sm:col-span-2">

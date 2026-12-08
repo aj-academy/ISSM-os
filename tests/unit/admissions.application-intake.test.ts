@@ -119,7 +119,8 @@ describe("admissions application intake orchestration", () => {
     // Operations redesign: health + reached funnel + workload; intake under menu.
     expect(workspace).toContain("Reached funnel");
     expect(workspace).toContain("Current workload");
-    expect(workspace).toContain("Active in journey");
+    expect(workspace).toContain('label: "Active"');
+    expect(workspace).toContain("applications-insights-toggle");
     expect(workspace).toContain("Intake");
     // Online Forms moved to admissions sidebar on main; do not assert `${BASE}/forms` here.
     // Dedicated coverage: admissions.application-forms.nav.test.ts / applications.ui.test.ts.
