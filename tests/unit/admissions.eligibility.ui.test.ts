@@ -17,9 +17,9 @@ const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
 describe("admissions eligibility + assessment UI contracts", () => {
   it("shows eligibility and assessment panels on application detail", () => {
     expect(detailPage).toContain("deferTabPanels");
+    expect(detailPage).toContain("canReviewEligibility");
     expect(tabLoader).toContain("getEligibilityReview");
     expect(tabLoader).toContain("getApplicationAssessmentPanel");
-    expect(detailPage).toContain("canReviewEligibility");
     expect(detail).toContain("ApplicationEligibilityPanel");
     expect(detail).toContain("ApplicationAssessmentPanel");
     expect(eligibility).toContain("Start eligibility review");

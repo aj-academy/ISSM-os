@@ -116,7 +116,7 @@ describe("receipt claim concurrency, stale reclaim and attempt cap", () => {
     expect(h.receipts.get(receipt.id)!.attempt_number).toBe(1);
   });
 
-  it("a 2-minute-old PROCESSING claim is not reclaimable; one past the stale window is", async () => {
+  it("a 2-minute-old PROCESSING claim is not reclaimable; one past the 180s stale window is", async () => {
     let now = new Date(T0);
     const h = createIntakeHarness({ now: () => now });
     const receipt = await recordMetaReceipt(h);
@@ -129,7 +129,7 @@ describe("receipt claim concurrency, stale reclaim and attempt cap", () => {
       "IN_FLIGHT",
     );
 
-    now = new Date(T0 + 10 * 60_000 + 1_000);
+    now = new Date(T0 + 3 * 60_000 + 1_000);
     const reclaimed = await h.engine.claim(h.receipts.get(receipt.id)!, {});
     expect(reclaimed?.attempt_number).toBe(2);
     expect(await h.engine.claim(h.receipts.get(receipt.id)!, {})).toBeNull();

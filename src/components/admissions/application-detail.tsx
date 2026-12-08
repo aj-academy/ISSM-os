@@ -674,6 +674,7 @@ export function AdmissionsApplicationDetail({
   useEffect(() => {
     if (!deferTabPanels) return;
     let active = true;
+    // Defer so loadTab's loading setState is not synchronous inside the effect.
     queueMicrotask(() => {
       if (active) void loadTab(activeTab);
     });
@@ -737,8 +738,6 @@ export function AdmissionsApplicationDetail({
       void loadTab(prefetch);
     }, 400);
     return () => window.clearTimeout(handle);
-    // Prefetch only when the next-action tab id changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional narrow deps
   }, [activeTab, businessJourney.nextAction?.tabId, deferTabPanels, loadTab, loadedTabs]);
 
   const stages = businessJourney.rounds;

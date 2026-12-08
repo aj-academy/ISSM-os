@@ -21,9 +21,9 @@ const interviewsPage = read("src/app/(protected)/admissions/interviews/page.tsx"
 describe("admissions interview UI contracts", () => {
   it("shows interview panel on application detail with schedule lifecycle", () => {
     expect(detailPage).toContain("deferTabPanels");
-    expect(tabLoader).toContain("getApplicationInterviewPanel");
     expect(detailPage).toContain("canScheduleInterviews");
     expect(detailPage).toContain("canManageInterviews");
+    expect(tabLoader).toContain("getApplicationInterviewPanel");
     expect(detail).toContain("ApplicationInterviewPanel");
     expect(panel).toContain("Schedule interview");
     expect(panel).toContain("ADMISSION_INTERVIEW_STATUS_LABELS");

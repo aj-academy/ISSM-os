@@ -286,6 +286,11 @@ export type IntakeEngineDeps = {
 export type IntakeProcessOptions = {
   /** Operator-initiated: not bound by the automatic attempt cap. */
   manual?: boolean;
+  /**
+   * Request-path deferred recovery pass. Must not schedule another deferred
+   * retry, so a transient failure cannot recurse through `after()`.
+   */
+  deferred?: boolean;
 };
 
 type ValidatedPayload = {

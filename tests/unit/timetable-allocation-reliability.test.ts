@@ -380,7 +380,10 @@ describe("Timetable allocation reliability", () => {
   });
 
   it("closes room concurrency, assignment remapping race, symmetric rescheduled DRAFT checks, statement lock ordering, and full rollback", () => {
-    const sql = read("supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql");
+    const sql = read("supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql").replace(
+      /\r\n/g,
+      "\n",
+    );
     const forwardSql = sql.split("-- COMPLETE SELF-CONTAINED ROLLBACK PROCEDURE")[0] ?? "";
     const rollbackSql = sql.slice(forwardSql.length);
 

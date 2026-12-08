@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/env/server";
 import { processPendingIntakeReceipts } from "@/server/services/admissions/lead-intake";
-import { processVendorAcknowledgementQueue } from "@/server/services/admissions/vendor-acknowledgements";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Bounded automatic pass for:
- *  1) Admissions intake receipts (RECEIVED / retryable failures / stale PROCESSING)
- *  2) Vendor acknowledgement email queue (QUEUED / stale PROCESSING)
+ * Bounded automatic pass for admissions intake receipts only:
+ * RECEIVED (> 60 s), FAILED / PROVIDER_ERROR / RATE_LIMITED below the attempt
+ * cap, and stale PROCESSING claims.
+ *
+ * Vendor acknowledgement email sending is intentionally NOT invoked here so
+ * enabling intake recovery cannot trigger outbound vendor emails. Use
+ * `/api/internal/admissions-vendor-ack-worker` for that queue (gated separately).
  *
  * Auth: CRON_SECRET bearer only.
- * Acknowledgement failures never roll back intake outcomes.
  */
 export async function POST(request: Request) {
   if (!isCronAuthorized(request.headers.get("authorization"))) {
@@ -19,39 +21,17 @@ export async function POST(request: Request) {
   }
   try {
     const intake = await processPendingIntakeReceipts({ limit: 25 });
-    let acknowledgements: Awaited<ReturnType<typeof processVendorAcknowledgementQueue>>;
-    try {
-      acknowledgements = await processVendorAcknowledgementQueue({ limit: 25 });
-    } catch {
-      acknowledgements = {
-        ok: false,
+    return NextResponse.json({
+      ok: true,
+      intake,
+      acknowledgements: {
+        ok: true,
         processed: 0,
         sent: 0,
         failed: 0,
         skipped: 0,
-        message: "Vendor acknowledgement worker failed.",
-      };
-    }
-
-    let batchFinalize: { scanned: number; queued: number } = { scanned: 0, queued: 0 };
-    let ackBacklog: { institutions: number } = { institutions: 0 };
-    try {
-      const {
-        finalizePendingVendorBatchAcknowledgements,
-        scanVendorAckBacklogAndAlert,
-      } = await import("@/server/services/admissions/vendor-acknowledgements");
-      batchFinalize = await finalizePendingVendorBatchAcknowledgements({ limit: 25 });
-      ackBacklog = await scanVendorAckBacklogAndAlert();
-    } catch {
-      // Best-effort operational passes; intake + ack workers already ran.
-    }
-
-    return NextResponse.json({
-      ok: true,
-      intake,
-      acknowledgements,
-      batchFinalize,
-      ackBacklog,
+        message: "Vendor acknowledgement skipped on intake-only worker.",
+      },
     });
   } catch {
     return NextResponse.json({ ok: false }, { status: 503 });

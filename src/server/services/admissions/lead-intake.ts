@@ -8,6 +8,7 @@ import {
   ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS,
   ADMISSION_INTAKE_PROCESSING_STALE_SECONDS,
   describeIntakeReceiptDisposition,
+  isAutoRetryableIntakeResult,
 } from "@/lib/admissions/intake-policy";
 import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
@@ -560,12 +561,69 @@ export async function getAdmissionIntakeReceipt(institutionId: string, eventId: 
  * idempotency key return the stored outcome, and retryable outcomes are
  * re-attempted on the same receipt.
  */
+/**
+ * One bounded automatic reclaim after a transient sync-path failure.
+ * Awaited on the request path (durable for that invocation) — not Next.js
+ * `after()` and not dependent on GitHub Actions cadence.
+ * Claim fencing + idempotency keys keep retries from creating a second lead.
+ */
+export async function reclaimRetryableIntakeReceipt(input: {
+  institutionId: string;
+  eventId: string;
+  delayMs?: number;
+}): Promise<AdmissionLeadIntakeResult | null> {
+  try {
+    await new Promise((resolve) => setTimeout(resolve, input.delayMs ?? 750));
+    requireConfigured();
+    const store = createSupabaseIntakeStore(createServiceRoleClient());
+    const receipt = await store.getReceipt(input.institutionId, input.eventId);
+    if (!receipt) return null;
+    const disposition = describeIntakeReceiptDisposition(receipt, { manual: false });
+    if (disposition !== "CLAIMABLE") return null;
+    return reprocessReceipt(receipt, { manual: false, deferred: true });
+  } catch (error) {
+    logger.warn("Inline intake reclaim failed", {
+      eventId: input.eventId,
+      message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+    });
+    return null;
+  }
+}
+
+/** @deprecated Use reclaimRetryableIntakeReceipt — kept name alias for older tests. */
+export async function scheduleDeferredIntakeRetry(input: {
+  institutionId: string;
+  eventId: string;
+}): Promise<void> {
+  await reclaimRetryableIntakeReceipt(input);
+}
+
 export async function processAdmissionLeadIntake(
   payload: AdmissionLeadIntakePayload,
   options: IntakeProcessOptions = {},
 ): Promise<AdmissionLeadIntakeResult> {
-  const result = await getAdmissionIntakeEngine().process(payload, options);
+  let result = await getAdmissionIntakeEngine().process(payload, options);
+
+  // Sync-path recovery: one awaited reclaim when the first attempt left a
+  // retryable receipt. Durable for this request; skipped for operator retries
+  // and for the reclaim pass itself so we never recurse.
+  if (
+    !options.manual &&
+    !options.deferred &&
+    result.intakeEventId &&
+    result.retryEligible === true &&
+    isAutoRetryableIntakeResult(result.result)
+  ) {
+    const recovered = await reclaimRetryableIntakeReceipt({
+      institutionId: payload.institutionId,
+      eventId: result.intakeEventId,
+    });
+    if (recovered) result = recovered;
+  }
+
   // Acknowledgement is decoupled from lead finalization — never rolls back intake.
+  // Queued only for the final outcome after reclaim, so a recovered CREATED does
+  // not miss ack and a transient FAILED does not enqueue outbound mail early.
   try {
     const { maybeQueueVendorAckAfterIntake } = await import(
       "@/server/services/admissions/vendor-acknowledgements"
