@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import {
   CAMPUS_COOKIE,
   resolveAssignedCampusIndicator,
+  resolveAuthorizedOperationalCampusId,
   resolveCampusView,
   type CampusOption,
   type CampusView,
@@ -86,12 +87,31 @@ export async function loadSuperAdminCampusView(
   return view;
 }
 
+async function loadAuthorizedCampusIdsForActor(): Promise<string[]> {
+  const session = await requireActiveUser();
+  if (Array.isArray(session.activeCampusIds) && session.activeCampusIds.length > 0) {
+    return session.activeCampusIds.filter(Boolean);
+  }
+  const { loadActiveCampusAccessRowsForUser } = await import(
+    "@/server/services/campuses/session-campus-prefetch"
+  );
+  const prefetched = await loadActiveCampusAccessRowsForUser(session.user.id);
+  if (prefetched.errorCode) {
+    logger.error("Failed to resolve actor campus memberships", { code: prefetched.errorCode });
+    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
+  }
+  return prefetched.rows
+    .filter((row) => row.institution_id === session.user.institution_id)
+    .map((row) => row.campus_id)
+    .filter(Boolean);
+}
+
 /**
- * Campus copied onto users created by this actor.
- * Request campus ids are ignored. Global Super Admin must already have an
- * explicit validated selection. A normal actor uses their single ACTIVE row.
+ * Request-scoped operational campus (React cache).
+ * Authorization = ACTIVE membership set. Selection = cookie ∩ memberships.
+ * Never shared across HTTP requests or users.
  */
-export async function resolveActorCampusId(): Promise<string> {
+export const resolveActorCampusId = cache(async (): Promise<string> => {
   const session = await requireActiveUser();
   if (isGlobalSuperAdminRole(session.roles)) {
     const view = await loadSuperAdminCampusView();
@@ -104,28 +124,28 @@ export async function resolveActorCampusId(): Promise<string> {
     return view.selected.id;
   }
 
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("user_campus_access")
-    .select("campus_id")
-    .eq("user_id", session.user.id)
-    .eq("institution_id", session.user.institution_id)
-    .eq("status", "ACTIVE");
+  const authorized = await loadAuthorizedCampusIdsForActor();
+  if (authorized.length === 0) {
+    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
+  }
+  if (authorized.length === 1) {
+    return authorized[0]!;
+  }
 
-  if (error) {
-    logger.error("Failed to resolve actor campus", { code: error.code });
-    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
+  const cookieStore = await cookies();
+  const cookieCampusId = cookieStore.get(CAMPUS_COOKIE)?.value ?? null;
+  const selected = resolveAuthorizedOperationalCampusId({
+    authorizedCampusIds: authorized,
+    cookieCampusId,
+  });
+  if (!selected) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select an authorized campus before continuing.",
+    );
   }
-  const rows = data ?? [];
-  if (rows.length > 1) {
-    throw new AppError("FORBIDDEN", "Campus access is ambiguous and cannot be used.");
-  }
-  const campusId = rows[0]?.campus_id;
-  if (!campusId) {
-    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
-  }
-  return campusId as string;
-}
+  return selected;
+});
 
 async function loadCampusOptionById(
   campusId: string,
@@ -144,22 +164,39 @@ async function loadCampusOptionById(
 }
 
 /**
- * Read-only label for the caller's one ACTIVE user_campus_access row.
- * Global Super Admin is excluded so the cookie switcher is not reused.
+ * Staff campus chrome: indicator for one membership; selector for multi-membership.
+ * Global Super Admin is excluded (uses loadSuperAdminCampusView).
  */
 export async function loadStaffCampusIndicator(): Promise<CampusView | null> {
   const session = await requireActiveUser();
   if (isGlobalSuperAdminRole(session.roles)) return null;
-  let campusId: string;
+
+  let authorized: string[];
   try {
-    campusId = await resolveActorCampusId();
+    authorized = await loadAuthorizedCampusIdsForActor();
   } catch (error) {
     if (isAppError(error)) return null;
     throw error;
   }
-  return resolveAssignedCampusIndicator(
-    await loadCampusOptionById(campusId, session.user.institution_id),
+  if (authorized.length === 0) return null;
+
+  if (authorized.length === 1) {
+    return resolveAssignedCampusIndicator(
+      await loadCampusOptionById(authorized[0]!, session.user.institution_id),
+    );
+  }
+
+  const campuses = (await listActiveCampuses()).filter((campus) =>
+    authorized.includes(campus.id),
   );
+  const cookieStore = await cookies();
+  const cookieCampusId = cookieStore.get(CAMPUS_COOKIE)?.value ?? null;
+  return resolveCampusView({
+    isGlobalSuperAdmin: false,
+    allowStaffSelector: true,
+    campuses,
+    cookieCampusId,
+  });
 }
 
 /**
@@ -186,8 +223,8 @@ export async function loadStudentCampusIndicator(): Promise<CampusView | null> {
 
 /**
  * Dashboard campus chrome (request-scoped).
- * Global Super Admin keeps the cookie selector. Students use their profile campus.
- * Every other role gets the read-only staff assignment. Campus is not an awarding university.
+ * Global Super Admin and multi-campus staff use the cookie selector.
+ * Single-campus staff get a read-only indicator. Students use profile campus.
  */
 export const loadDashboardCampusView = cache(
   async (roleLabel: string): Promise<CampusView | null> => {
@@ -231,6 +268,12 @@ function mapCampusGrantError(message: string | undefined) {
   }
   if (message?.includes("FORBIDDEN_SELF_ASSIGN")) {
     throw new AppError("VALIDATION_ERROR", "You cannot change your own campus assignment.");
+  }
+  if (message?.includes("CAMPUS_LAST_MEMBERSHIP")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "At least one campus membership must remain active.",
+    );
   }
   throw new AppError("VALIDATION_ERROR", "Campus could not be assigned to this user.");
 }

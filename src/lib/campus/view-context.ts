@@ -24,17 +24,22 @@ export type CampusView = {
 };
 
 /**
- * Operational view for Global Super Admin only.
+ * Operational campus selector for Global Super Admin or multi-campus staff.
  * Does not select the first campus when nothing valid is stored.
- * Normal users receive null so a campus switcher is not shown.
+ * Single-campus staff use the indicator helper instead.
  */
 export function resolveCampusView(input: {
   isGlobalSuperAdmin: boolean;
   campuses: CampusOption[];
   requestedCampusId?: string | null;
   cookieCampusId?: string | null;
+  /**
+   * When true, non-GSA callers may also receive a selector (multi-campus staff).
+   * Campuses must already be filtered to the authorized set by the caller.
+   */
+  allowStaffSelector?: boolean;
 }): CampusView | null {
-  if (!input.isGlobalSuperAdmin) return null;
+  if (!input.isGlobalSuperAdmin && !input.allowStaffSelector) return null;
   const active = input.campuses
     .filter((campus) => campus.status === "ACTIVE")
     .sort(
@@ -95,7 +100,7 @@ export function assertOperationalCampusId(campusId: string | null | undefined): 
 /**
  * Staff campus visibility. A missing campus fails closed for ordinary staff.
  * Global Super Admin may see unassigned records. A person may see their own row.
- * More than one granted campus fails closed.
+ * Authorization uses the full ACTIVE membership set.
  */
 export function campusAccessAllowed(input: {
   isGlobalSuperAdmin: boolean;
@@ -106,6 +111,26 @@ export function campusAccessAllowed(input: {
   if (input.isGlobalSuperAdmin) return true;
   if (input.isSelf) return true;
   if (input.rowCampusId == null) return false;
-  if (input.grantedCampusIds.length !== 1) return false;
-  return input.grantedCampusIds[0] === input.rowCampusId;
+  if (input.grantedCampusIds.length === 0) return false;
+  return input.grantedCampusIds.includes(input.rowCampusId);
+}
+
+/** Pick an authorized operational campus from cookie/request; never invent one. */
+export function resolveAuthorizedOperationalCampusId(input: {
+  authorizedCampusIds: readonly string[];
+  requestedCampusId?: string | null;
+  cookieCampusId?: string | null;
+}): string | null {
+  const authorized = new Set(input.authorizedCampusIds.filter(Boolean));
+  if (authorized.size === 0) return null;
+  if (input.requestedCampusId && authorized.has(input.requestedCampusId)) {
+    return input.requestedCampusId;
+  }
+  if (input.cookieCampusId && authorized.has(input.cookieCampusId)) {
+    return input.cookieCampusId;
+  }
+  if (authorized.size === 1) {
+    return input.authorizedCampusIds.find((id) => authorized.has(id)) ?? null;
+  }
+  return null;
 }

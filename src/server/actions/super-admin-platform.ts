@@ -11,6 +11,7 @@ import {
   listPlatformUsers,
   revokeModuleAccess,
   reassignUserCampus,
+  syncUserCampusMemberships,
   revokeModuleAdmin,
   setPlatformUserStatus,
   type ModuleAdminRow,
@@ -125,6 +126,23 @@ export async function reassignUserCampusAction(input: {
 }): Promise<SuperAdminActionResult> {
   try {
     await reassignUserCampus(input);
+    revalidateSuperAdmin();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function syncUserCampusMembershipsAction(input: {
+  userId: string;
+  campusIds: string[];
+}): Promise<SuperAdminActionResult> {
+  try {
+    await syncUserCampusMemberships({
+      userId: input.userId,
+      campusIds: input.campusIds,
+      mode: "replace",
+    });
     revalidateSuperAdmin();
     return { ok: true, data: undefined };
   } catch (error) {
