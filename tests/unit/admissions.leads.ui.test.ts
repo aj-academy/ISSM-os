@@ -62,7 +62,7 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("PanelRightOpen");
     expect(contactActions).toContain("WhatsAppBrandIcon");
     expect(contactActions).toContain("Mail");
-    expect(contactActions).toContain("Smartphone");
+    expect(contactActions).toContain("Phone");
     expect(contactActions).toContain("tel:");
     expect(workspace).toContain("LeadListContactActions");
     expect(workspace).toContain("LeadRowMoreMenu");
