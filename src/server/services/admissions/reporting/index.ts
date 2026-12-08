@@ -2947,19 +2947,16 @@ function resolveDashboardTopSources(
     })
     .sort(byLeadsThenLabel);
 
-  // Prefer rows with leads; keep a balanced mix of integrations + vendors (max 10).
+  // Only show sources/vendors that actually have leads in the selected range.
   const combined: AdmissionsReportRow[] = [...integrations, ...vendors];
   const withLeads = combined.filter((row) => Number(row["leads"] ?? 0) > 0);
-  if (withLeads.length > 0) {
-    const leadIntegrations = withLeads
-      .filter((row) => String(row.kind) === "INTEGRATION")
-      .slice(0, 5);
-    const leadVendors = withLeads.filter((row) => String(row.kind) === "VENDOR").slice(0, 5);
-    return [...leadIntegrations, ...leadVendors].sort(byLeadsThenLabel);
-  }
+  if (withLeads.length === 0) return [];
 
-  // All zeros: show a readable sample (common integrations + top vendors by name).
-  return [...integrations.slice(0, 4), ...vendors.slice(0, 4)].sort(byLeadsThenLabel);
+  const leadIntegrations = withLeads
+    .filter((row) => String(row.kind) === "INTEGRATION")
+    .slice(0, 5);
+  const leadVendors = withLeads.filter((row) => String(row.kind) === "VENDOR").slice(0, 5);
+  return [...leadIntegrations, ...leadVendors].sort(byLeadsThenLabel);
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   type NotificationPriority,
 } from "@/lib/notifications/v1-config";
 import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
+import { enrichNewLeadNotificationBodies } from "@/server/services/notifications/enrich-new-lead-bodies";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -190,7 +191,7 @@ export async function listOwnNotificationsPaginated(options: {
   }
 
   const total = listRes.count ?? 0;
-  const items: NotificationItemV1[] = (listRes.data ?? []).map((row) => ({
+  const mapped: NotificationItemV1[] = (listRes.data ?? []).map((row) => ({
     id: String(row.id),
     title: String(row.title),
     bodyText: String(row.body_text),
@@ -204,6 +205,11 @@ export async function listOwnNotificationsPaginated(options: {
     readAt: row.read_at ? String(row.read_at) : null,
     createdAt: String(row.created_at),
   }));
+
+  const items = await enrichNewLeadNotificationBodies(
+    session.user.institution_id,
+    mapped,
+  );
 
   return {
     enabled: true,

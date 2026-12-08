@@ -231,7 +231,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
     switch (event.event_type) {
       case "LEAD_CREATED": {
         const leadId = typeof payload.lead_id === "string" ? payload.lead_id : event.aggregate_id;
-        const { data: lead } = await selectWithOptionalScopeCol<Record<string, unknown>>(
+        let leadLookup = await selectWithOptionalScopeCol<Record<string, unknown>>(
           (cols) =>
             service
               .from("admission_leads")
@@ -241,6 +241,22 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .maybeSingle(),
           "id, lead_number, source, external_provider, external_form_or_campaign, primary_source_id, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
         );
+        if (
+          leadLookup.error &&
+          String(leadLookup.error.message ?? "").includes("primary_source_id")
+        ) {
+          leadLookup = await selectWithOptionalScopeCol<Record<string, unknown>>(
+            (cols) =>
+              service
+                .from("admission_leads")
+                .select(cols)
+                .eq("id", leadId)
+                .eq("institution_id", instId)
+                .maybeSingle(),
+            "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
+          );
+        }
+        const lead = leadLookup.data;
         if (!lead || lead.deleted_at) return null;
 
         const externalProvider = String(lead.external_provider ?? "").toUpperCase();

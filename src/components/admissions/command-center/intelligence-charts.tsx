@@ -633,36 +633,42 @@ export function SourceConversionChart({
     return <DashboardDataState />;
   }
 
-  const hasLeads = rows.some((row) => Number(row.leads ?? 0) > 0);
+  const items = rows
+    .map((row) => {
+      const source = String(row.source ?? "OTHER").trim() || "OTHER";
+      const kind = String(row.kind ?? "").trim().toUpperCase();
+      const label =
+        String(row.label ?? "").trim() ||
+        String(row.source ?? "").trim() ||
+        "OTHER";
+      const vendorId = typeof row.vendorId === "string" ? row.vendorId : "";
+      const integrationId =
+        typeof row.integrationId === "string" ? row.integrationId : "";
+      const key =
+        kind === "VENDOR"
+          ? `vendor:${vendorId || source}`
+          : `integration:${integrationId || source}`;
+      return {
+        key,
+        label,
+        value: Number(row.leads ?? 0),
+        href: hrefForSource(source, row),
+      };
+    })
+    .filter((item) => item.value > 0);
+
+  if (items.length === 0) {
+    return <DashboardDataState />;
+  }
 
   return (
     <DistributionPieChart
       compact={compact}
-      includeZeros={!hasLeads}
+      includeZeros={false}
       subtitle={`Integrations & vendors · ${dateRangeLabel}`}
       totalLabel="leads"
       ariaLabel="Lead source pie chart"
-      items={rows.map((row) => {
-        const source = String(row.source ?? "OTHER").trim() || "OTHER";
-        const kind = String(row.kind ?? "").trim().toUpperCase();
-        const label =
-          String(row.label ?? "").trim() ||
-          String(row.source ?? "").trim() ||
-          "OTHER";
-        const vendorId = typeof row.vendorId === "string" ? row.vendorId : "";
-        const integrationId =
-          typeof row.integrationId === "string" ? row.integrationId : "";
-        const key =
-          kind === "VENDOR"
-            ? `vendor:${vendorId || source}`
-            : `integration:${integrationId || source}`;
-        return {
-          key,
-          label,
-          value: Number(row.leads ?? 0),
-          href: hrefForSource(source, row),
-        };
-      })}
+      items={items}
     />
   );
 }
