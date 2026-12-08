@@ -504,6 +504,18 @@ export type AdmissionApplicationListItem = AdmissionApplication & {
   business_round_status?: string | null;
 };
 
+export type AdmissionApplicationFeePaymentSummary = {
+  status: "PAID";
+  gateway: string | null;
+  gateway_status_code: string | null;
+  amount_paid: string | null;
+  currency: string;
+  payment_reference: string | null;
+  bank_ref_no: string | null;
+  application_ref: string | null;
+  paid_at: string | null;
+};
+
 export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
   applicant_date_of_birth: string | null;
   applicant_alternate_mobile: string | null;
@@ -512,6 +524,7 @@ export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
   intake_id: string;
   cycle_id: string;
   programme_id: string;
+  application_fee_payment?: AdmissionApplicationFeePaymentSummary | null;
 };
 
 export type AdmissionApplicantListItem = AdmissionApplicant & {

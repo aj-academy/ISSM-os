@@ -202,6 +202,13 @@ async function hydrateReplayReceipt(
   };
 }
 
+/** Only paid website intake requires a durable receipt to report success. */
+function throwWebsiteReceiptError(channel: AdmissionApplicationIntakeChannel): void {
+  if (channel === "EXTERNAL_WEBSITE") {
+    throw new AppError("INTERNAL_ERROR", "Unable to verify or persist website application receipt.");
+  }
+}
+
 async function findExistingReceipt(input: {
   institutionId: string;
   channel: AdmissionApplicationIntakeChannel;
@@ -210,13 +217,14 @@ async function findExistingReceipt(input: {
 }): Promise<ProcessAdmissionApplicationIntakeResult | null> {
   const service = createServiceRoleClient();
   if (input.idempotencyKey) {
-    const { data } = await service
+    const { data, error } = await service
       .from("admission_application_intake_receipts")
       .select("id, result, reason, applicant_id, application_id, payload")
       .eq("institution_id", input.institutionId)
       .eq("channel", input.channel)
       .eq("idempotency_key", input.idempotencyKey)
       .maybeSingle();
+    if (error) throwWebsiteReceiptError(input.channel);
     if (data?.application_id) {
       return hydrateReplayReceipt(input.institutionId, {
         id: data.id as string,
@@ -229,13 +237,14 @@ async function findExistingReceipt(input: {
     }
   }
   if (input.externalSubmissionId) {
-    const { data } = await service
+    const { data, error } = await service
       .from("admission_application_intake_receipts")
       .select("id, result, reason, applicant_id, application_id, payload")
       .eq("institution_id", input.institutionId)
       .eq("channel", input.channel)
       .eq("external_submission_id", input.externalSubmissionId)
       .maybeSingle();
+    if (error) throwWebsiteReceiptError(input.channel);
     if (data?.application_id) {
       return hydrateReplayReceipt(input.institutionId, {
         id: data.id as string,
@@ -287,32 +296,35 @@ export async function saveAdmissionApplicationIntakeReceipt(
     let existing: { id: string; result: string } | null = null;
 
     if (input.receiptId) {
-      const { data } = await service
+      const { data, error } = await service
         .from("admission_application_intake_receipts")
         .select("id, result")
         .eq("id", input.receiptId)
         .eq("institution_id", input.institutionId)
         .maybeSingle();
+      if (error) throwWebsiteReceiptError(input.channel);
       existing = (data as { id: string; result: string } | null) ?? null;
     }
     if (!existing && input.idempotencyKey) {
-      const { data } = await service
+      const { data, error } = await service
         .from("admission_application_intake_receipts")
         .select("id, result")
         .eq("institution_id", input.institutionId)
         .eq("channel", input.channel)
         .eq("idempotency_key", input.idempotencyKey)
         .maybeSingle();
+      if (error) throwWebsiteReceiptError(input.channel);
       existing = (data as { id: string; result: string } | null) ?? null;
     }
     if (!existing && input.externalSubmissionId) {
-      const { data } = await service
+      const { data, error } = await service
         .from("admission_application_intake_receipts")
         .select("id, result")
         .eq("institution_id", input.institutionId)
         .eq("channel", input.channel)
         .eq("external_submission_id", input.externalSubmissionId)
         .maybeSingle();
+      if (error) throwWebsiteReceiptError(input.channel);
       existing = (data as { id: string; result: string } | null) ?? null;
     }
 
@@ -336,15 +348,16 @@ export async function saveAdmissionApplicationIntakeReceipt(
         patch.resolved_at = new Date().toISOString();
         patch.resolved_by = input.actorUserId ?? null;
       }
-      await service
+      const { error: updateError } = await service
         .from("admission_application_intake_receipts")
         .update(patch)
         .eq("id", existing.id)
         .eq("institution_id", input.institutionId);
+      if (updateError) throwWebsiteReceiptError(input.channel);
       return existing.id;
     }
 
-    const { data: inserted } = await service
+    const { data: inserted, error: insertError } = await service
       .from("admission_application_intake_receipts")
       .insert({
         institution_id: input.institutionId,
@@ -361,8 +374,12 @@ export async function saveAdmissionApplicationIntakeReceipt(
       })
       .select("id")
       .maybeSingle();
+    if (insertError || !inserted?.id) throwWebsiteReceiptError(input.channel);
     return (inserted?.id as string | undefined) ?? null;
   } catch {
+    if (input.channel === "EXTERNAL_WEBSITE") {
+      throw new AppError("INTERNAL_ERROR", "Unable to persist website application receipt. Retry with the same submission reference.");
+    }
     return null;
   }
 }

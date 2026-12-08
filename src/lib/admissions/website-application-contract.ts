@@ -186,3 +186,109 @@ export function evaluateWebsiteApplicationPayment(
     applicationRef,
   };
 }
+
+export type AwardingUniversityOption = {
+  id: string;
+  code: string;
+  name: string;
+};
+
+export type AwardingUniversityMatchResult =
+  | { ok: true; awardingUniversityId: string | null }
+  | { ok: false; result: "FAILED_MAPPING" | "AMBIGUOUS"; reason: string };
+
+function normalizeUniversityToken(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Extracts optional awarding university preference from website application payloads
+ * (Application.php / camsuccess.php `preferred_university` or `location2`).
+ * Blank or literal `"null"` returns `null` (valid optional selection).
+ */
+export function extractWebsiteAwardingUniversityPreference(
+  payload: Record<string, unknown>,
+): string | null {
+  const candidates = [
+    payload.preferred_university,
+    payload.awarding_university_code,
+    payload.awarding_university,
+    payload.location2,
+  ];
+  for (const raw of candidates) {
+    if (raw === null || raw === undefined) continue;
+    const trimmed = String(raw).trim();
+    if (!trimmed || trimmed.toLowerCase() === "null") continue;
+    return trimmed;
+  }
+  return null;
+}
+
+/**
+ * Resolves an optional website university preference (e.g. "Alagappa", "Malaysia")
+ * against the offering's active linked awarding universities.
+ * - Blank preference → `{ ok: true, awardingUniversityId: null }` (never auto-assigned).
+ * - Unknown non-blank preference → fails closed (`FAILED_MAPPING`, `UNKNOWN_AWARDING_UNIVERSITY`).
+ */
+export function resolveWebsiteAwardingUniversityOption(
+  preference: string | null | undefined,
+  options: ReadonlyArray<AwardingUniversityOption>,
+): AwardingUniversityMatchResult {
+  const raw = String(preference ?? "").trim();
+  if (!raw || raw.toLowerCase() === "null") {
+    return { ok: true, awardingUniversityId: null };
+  }
+  const needle = normalizeUniversityToken(raw);
+  if (!needle) {
+    return { ok: true, awardingUniversityId: null };
+  }
+
+  const byCode = options.filter((o) => normalizeUniversityToken(o.code) === needle);
+  if (byCode.length === 1) {
+    return { ok: true, awardingUniversityId: byCode[0].id };
+  }
+  if (byCode.length > 1) {
+    return { ok: false, result: "AMBIGUOUS", reason: "AMBIGUOUS_AWARDING_UNIVERSITY" };
+  }
+
+  const byName = options.filter((o) => normalizeUniversityToken(o.name) === needle);
+  if (byName.length === 1) {
+    return { ok: true, awardingUniversityId: byName[0].id };
+  }
+  if (byName.length > 1) {
+    return { ok: false, result: "AMBIGUOUS", reason: "AMBIGUOUS_AWARDING_UNIVERSITY" };
+  }
+
+  const byContains = options.filter((o) => {
+    const codeNorm = normalizeUniversityToken(o.code);
+    const nameNorm = normalizeUniversityToken(o.name);
+    return (
+      (codeNorm.length > 0 && (codeNorm.includes(needle) || needle.includes(codeNorm))) ||
+      (nameNorm.length > 0 && nameNorm.includes(needle))
+    );
+  });
+  if (byContains.length === 1) {
+    return { ok: true, awardingUniversityId: byContains[0].id };
+  }
+  if (byContains.length > 1) {
+    return { ok: false, result: "AMBIGUOUS", reason: "AMBIGUOUS_AWARDING_UNIVERSITY" };
+  }
+
+  return { ok: false, result: "FAILED_MAPPING", reason: "UNKNOWN_AWARDING_UNIVERSITY" };
+}
+
+export function formatApplicationFeeAmount(
+  amountPaid: string | null | undefined,
+  currency = "INR",
+): string | null {
+  const raw = String(amountPaid ?? "").trim();
+  if (!raw) return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return raw;
+  const isWhole = Math.abs(num - Math.round(num)) < 1e-9;
+  const formatted = num.toLocaleString("en-IN", {
+    minimumFractionDigits: isWhole ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return currency.toUpperCase() === "INR" ? `₹${formatted}` : `${currency.toUpperCase()} ${formatted}`;
+}
