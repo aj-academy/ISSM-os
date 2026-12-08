@@ -61,7 +61,7 @@ describe("admissions applications UI contracts", () => {
 
   it("wires protected routes and navigation", () => {
     expect(listPage).toContain("guardAdmissionsStaffRoute");
-    expect(detailPage).toContain("getApplication");
+    expect(detailPage).toContain("loadApplicationDetailShellJourney");
     expect(applicantPage).toContain("listApplicationsForApplicant");
     expect(nav).toContain('href: "/admissions/applications"');
     expect(nav).toContain('label: "Applications"');

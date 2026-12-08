@@ -73,6 +73,7 @@ export function ApplicationMetPanel({
   canSend,
   applicationReady,
   applicantLabel,
+  onRefresh,
 }: {
   applicationId: string;
   tests: MetPublishedTestOption[];
@@ -84,6 +85,7 @@ export function ApplicationMetPanel({
   applicationReady: boolean;
   /** Compact identity line for drawer/header context. */
   applicantLabel?: string;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
@@ -113,7 +115,7 @@ export function ApplicationMetPanel({
   const needsRetestReason =
     Boolean(selected) && usedAttempts >= Number(selected?.attempts_allowed ?? 1);
 
-  const refresh = () => router.refresh();
+  const refresh = onRefresh ?? (() => router.refresh());
 
   const onSend = (formData: FormData) => {
     if (submitLock || pending) return;
