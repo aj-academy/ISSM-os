@@ -172,7 +172,8 @@ describe("admissions premium Lead Desk", () => {
     expect(dateBar).toContain("Quick");
     expect(dateBar).toContain("End");
     expect(dateBar).toContain("Go");
-    expect(dateBar).toContain('data-testid="lead-desk-date-range"');
+    expect(dateBar).toContain('testId = "lead-desk-date-range"');
+    expect(dateBar).toContain("data-testid={testId}");
     const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
     expect(listPage).toContain('?? "LAST_30_DAYS"');
     expect(listPage).toContain("skipAttribution: true");

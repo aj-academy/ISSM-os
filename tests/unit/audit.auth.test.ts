@@ -19,7 +19,10 @@ describe("auth audit reliability", () => {
   });
 
   it("records login and logout through the session RPC, not a privileged REST insert", () => {
-    expect(auth).toContain('void recordAuthAuditEvent(supabase, "AUTH_LOGIN")');
+    expect(auth).toContain('import { after } from "next/server"');
+    expect(auth).toContain("after(run)");
+    expect(auth).toContain('await recordAuthAuditEvent(supabase, "AUTH_LOGIN")');
+    expect(auth).toContain("scheduleLoginAudit(supabase)");
     expect(auth).toContain('await recordAuthAuditEvent(supabase, "AUTH_LOGOUT")');
     expect(auth).toContain('await supabase.auth.signOut({ scope: "local" })');
     expect(auth).toContain('await supabase.auth.signOut({ scope: "global" })');
@@ -42,7 +45,8 @@ describe("auth audit reliability", () => {
     );
     expect(logout).toMatch(/\} catch \{[\s\S]*\}\s*[\s\S]*await supabase\.auth\.signOut\(\{ scope \}\)/);
     expect(logout).toContain('options?.scope === "global" ? "global" : "local"');
-    expect(auth).toContain('void recordAuthAuditEvent(supabase, "AUTH_LOGIN")');
+    expect(auth).toContain("scheduleLoginAudit(supabase)");
+    expect(auth).not.toContain('void recordAuthAuditEvent(supabase, "AUTH_LOGIN")');
   });
 
   it("keeps the privileged Authorization header for secret-key REST calls", () => {
