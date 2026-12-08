@@ -11,11 +11,13 @@ type LeadVisibilityCtx = Pick<
 /**
  * Canonical lead portfolio isolation.
  *
- * - Unassigned leads: Super Admin / Admissions Admin only (`canViewUnassignedLeads`).
- * - Assigned leads: those admins institution-wide; everyone else only when assignee matches.
- * - Managers / officers / reviewers do NOT receive institution-wide assigned portfolio browse.
+ * - Unassigned leads: Super Admin / Admissions Admin / Admissions Manager
+ *   (`canViewUnassignedLeads`).
+ * - Assigned leads: those portfolio roles institution-wide; everyone else only
+ *   when assignee matches.
+ * - Officers / reviewers do NOT receive institution-wide assigned portfolio browse.
  * - Imported-by / created-by never grants visibility.
- * Fail closed: missing/unknown assignment never grants access for non-admins.
+ * Fail closed: missing/unknown assignment never grants access for non-portfolio roles.
  */
 export function canAccessAssignedLead(
   ctx: LeadVisibilityCtx,
@@ -41,7 +43,7 @@ function mustForcePortfolioScope(ctx: LeadVisibilityCtx): boolean {
   return !ctx.canViewUnassignedLeads;
 }
 
-/** Force non-admin list scope onto the current assignee. */
+/** Force non-portfolio list scope onto the current assignee. */
 export function resolveCounsellorListOwnerFilter(
   ctx: LeadVisibilityCtx,
   requestedAssignedToUserId?: string | null,

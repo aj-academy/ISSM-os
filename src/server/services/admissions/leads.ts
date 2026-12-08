@@ -883,7 +883,7 @@ export async function listLeads(
   } else if (query.assignedToUserId) {
     applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
   } else if (ownerScope.rejectUnassignedQueue) {
-    // Managers (and other non–unassigned viewers) never see unassigned rows in ALL.
+    // Non–unassigned viewers (counsellors/officers) never see unassigned rows in ALL.
     applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   }
 
