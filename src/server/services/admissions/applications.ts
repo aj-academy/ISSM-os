@@ -819,6 +819,67 @@ export async function getApplication(applicationId: string) {
   const cycle = one(intake?.admission_cycles ?? null);
   const programme = one(offering?.programmes ?? null);
 
+  let applicationFeePayment: AdmissionApplicationDetail["application_fee_payment"] = null;
+  try {
+    const { data: paidEvent } = await supabase
+      .from("admission_domain_events")
+      .select("payload, created_at")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .eq("aggregate_id", applicationId)
+      .eq("event_type", "APPLICATION_FEE_PAID")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (paidEvent && paidEvent.payload && typeof paidEvent.payload === "object") {
+      const p = paidEvent.payload as Record<string, unknown>;
+      applicationFeePayment = {
+        status: "PAID",
+        gateway: typeof p.gateway === "string" ? p.gateway : null,
+        gateway_status_code:
+          typeof p.gateway_status_code === "string" ? p.gateway_status_code : null,
+        amount_paid: typeof p.amount_paid === "string" ? p.amount_paid : null,
+        currency: typeof p.currency === "string" && p.currency ? p.currency : "INR",
+        payment_reference:
+          typeof p.payment_reference === "string" ? p.payment_reference : null,
+        bank_ref_no: typeof p.bank_ref_no === "string" ? p.bank_ref_no : null,
+        application_ref: typeof p.application_ref === "string" ? p.application_ref : null,
+        paid_at: typeof paidEvent.created_at === "string" ? paidEvent.created_at : null,
+      };
+    } else {
+      const { data: receiptRow } = await supabase
+        .from("admission_application_intake_receipts")
+        .select("payload, created_at")
+        .eq("institution_id", ctx.session.user.institution_id)
+        .eq("application_id", applicationId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const raw = (receiptRow?.payload ?? null) as Record<string, unknown> | null;
+      const pm =
+        raw && raw._payment && typeof raw._payment === "object"
+          ? (raw._payment as Record<string, unknown>)
+          : null;
+      if (pm && pm.verified === true && pm.status === "PAID") {
+        applicationFeePayment = {
+          status: "PAID",
+          gateway: typeof pm.gateway === "string" ? pm.gateway : null,
+          gateway_status_code:
+            typeof pm.gateway_status_code === "string" ? pm.gateway_status_code : null,
+          amount_paid: typeof pm.amount_paid === "string" ? pm.amount_paid : null,
+          currency: typeof pm.currency === "string" && pm.currency ? pm.currency : "INR",
+          payment_reference:
+            typeof pm.payment_reference === "string" ? pm.payment_reference : null,
+          bank_ref_no: typeof pm.bank_ref_no === "string" ? pm.bank_ref_no : null,
+          application_ref: typeof pm.application_ref === "string" ? pm.application_ref : null,
+          paid_at:
+            typeof receiptRow?.created_at === "string" ? receiptRow.created_at : null,
+        };
+      }
+    }
+  } catch {
+    // best-effort: never block application detail if payment event lookup fails
+  }
+
   const detail: AdmissionApplicationDetail = {
     ...base,
     applicant_date_of_birth: applicant?.date_of_birth ?? null,
@@ -828,6 +889,7 @@ export async function getApplication(applicationId: string) {
     intake_id: intake?.id ?? "",
     cycle_id: cycle?.id ?? "",
     programme_id: programme?.id ?? "",
+    application_fee_payment: applicationFeePayment,
   };
   return detail;
 }

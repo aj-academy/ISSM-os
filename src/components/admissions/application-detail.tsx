@@ -32,6 +32,7 @@ import {
 } from "@/components/admissions/application-workflow-overlay";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
 import { assessmentResultsFromApplication } from "@/lib/admissions/assessment-results-summary";
+import { formatApplicationFeeAmount } from "@/lib/admissions/website-application-contract";
 import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
 import {
   stageEvidenceFromPanels,
@@ -574,6 +575,45 @@ export function AdmissionsApplicationDetail({
             </dt>
             <dd className="m-0">{formatDateTime(application.submitted_at)}</dd>
           </div>
+          {application.application_fee_payment ? (
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Application Fee
+              </dt>
+              <dd className="m-0 flex flex-wrap items-center gap-2 font-semibold">
+                <AdmissionsStatusBadge
+                  label={
+                    formatApplicationFeeAmount(
+                      application.application_fee_payment.amount_paid,
+                      application.application_fee_payment.currency,
+                    )
+                      ? `PAID ${formatApplicationFeeAmount(
+                          application.application_fee_payment.amount_paid,
+                          application.application_fee_payment.currency,
+                        )}`
+                      : "PAID"
+                  }
+                  tone="success"
+                />
+                {application.application_fee_payment.gateway ||
+                application.application_fee_payment.gateway_status_code ? (
+                  <span className="text-xs font-normal text-[var(--issm-muted)]">
+                    {[
+                      application.application_fee_payment.gateway,
+                      application.application_fee_payment.gateway_status_code,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  </span>
+                ) : null}
+                {application.application_fee_payment.payment_reference ? (
+                  <span className="font-mono text-xs font-normal text-[var(--issm-muted)]">
+                    Ref: {application.application_fee_payment.payment_reference}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </AdmissionsSectionCard>
       {canManageApplications ? (

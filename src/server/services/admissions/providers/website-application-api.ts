@@ -8,8 +8,12 @@ import {
 import {
   DEFAULT_WEBSITE_APPLICATION_MAPPINGS,
   evaluateWebsiteApplicationPayment,
+  extractWebsiteAwardingUniversityPreference,
   mergeWithDefaultApplicationMappings,
+  resolveWebsiteAwardingUniversityOption,
+  type AwardingUniversityOption,
 } from "@/lib/admissions/website-application-contract";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   loadFieldMappingsForIntake,
   loadIntegrationForWebhook,
@@ -60,6 +64,38 @@ function statusForFailure(result: "INVALID" | "FAILED_MAPPING" | "AMBIGUOUS"): n
   if (result === "AMBIGUOUS") return 409;
   if (result === "FAILED_MAPPING") return 422;
   return 400;
+}
+
+async function listActiveOfferingUniversities(
+  institutionId: string,
+  offeringId: string,
+): Promise<AwardingUniversityOption[]> {
+  const service = createServiceRoleClient();
+  const { data: mappings } = await service
+    .from("admission_program_offering_universities")
+    .select("awarding_university_id")
+    .eq("institution_id", institutionId)
+    .eq("admission_program_offering_id", offeringId)
+    .eq("status", "ACTIVE");
+  const ids = [
+    ...new Set(
+      (mappings ?? [])
+        .map((row) => String(row.awarding_university_id ?? "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (ids.length === 0) return [];
+  const { data: universities } = await service
+    .from("admission_awarding_universities")
+    .select("id, code, name")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .in("id", ids);
+  return (universities ?? []).map((u) => ({
+    id: String(u.id),
+    code: String(u.code ?? ""),
+    name: String(u.name ?? ""),
+  }));
 }
 
 export async function processWebsiteApplicationApi(input: {
@@ -187,6 +223,29 @@ export async function processWebsiteApplicationApi(input: {
     };
   }
 
+  const universityPreference = extractWebsiteAwardingUniversityPreference(input.payload);
+  let awardingUniversityId: string | null = null;
+  if (universityPreference !== null) {
+    const offeringUniversities = await listActiveOfferingUniversities(
+      input.institutionId,
+      resolution.offeringId,
+    );
+    const universityMatch = resolveWebsiteAwardingUniversityOption(
+      universityPreference,
+      offeringUniversities,
+    );
+    if (!universityMatch.ok) {
+      await recordFailure(universityMatch.result, universityMatch.reason);
+      return {
+        ok: false,
+        result: universityMatch.result,
+        reason: universityMatch.reason,
+        status: statusForFailure(universityMatch.result),
+      };
+    }
+    awardingUniversityId = universityMatch.awardingUniversityId;
+  }
+
   const result = await processAdmissionApplicationIntake({
     institutionId: input.institutionId,
     channel: "EXTERNAL_WEBSITE",
@@ -196,6 +255,7 @@ export async function processWebsiteApplicationApi(input: {
     mobile,
     dateOfBirth,
     admissionProgramOfferingId: resolution.offeringId,
+    awardingUniversityId,
     externalSubmissionId,
     idempotencyKey,
     payload: input.payload,
