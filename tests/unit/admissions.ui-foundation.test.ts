@@ -388,7 +388,8 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("isCounsellor");
     expect(commandCenter).toContain("isReviewer");
     expect(commandCenter).toContain("isPanel");
-    expect(commandCenter).toContain("ClickableSurface");
+    expect(commandCenter).toContain("AnalyticsCard");
+    expect(commandCenter).toContain("BarChart");
     expect(commandCenter).toContain("AdmissionsErrorState");
     expect(commandCenter).toContain("AdmissionsStatCard");
     expect(commandCenter).toContain("AdmissionsKpiGrid");

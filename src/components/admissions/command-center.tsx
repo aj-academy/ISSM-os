@@ -23,9 +23,6 @@ import { DashboardHeader } from "@/components/admissions/command-center/dashboar
 import {
   AnalyticsCard,
   BarChart,
-  ClickableSurface,
-  DashboardSection,
-  NavChevron,
 } from "@/components/admissions/command-center/dashboard-primitives";
 import { ExecutiveKPICard } from "@/components/admissions/command-center/executive-kpi-card";
 import {

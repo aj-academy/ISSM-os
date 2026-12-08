@@ -82,7 +82,7 @@ describe("integration hub catalog", () => {
     expect(getIntegrationHubProvider("CAREERS360")?.collegeVisible).toBe(false);
     expect(getIntegrationHubProvider("WHATSAPP_BUSINESS")?.collegeVisible).toBe(false);
     expect(getIntegrationHubProvider("COLLEGEDUNIA")?.implemented).toBe(true);
-    expect(getIntegrationHubProvider("COLLEGEDUNIA")?.liveAvailable).toBe(false);
+    expect(getIntegrationHubProvider("COLLEGEDUNIA")?.liveAvailable).toBe(true);
     expect(getIntegrationHubProvider("COLLEGEDUNIA")?.providerContractRequired).toBe(false);
     expect(getIntegrationHubProvider("COLLEGEDEKHO")?.comingSoon).toBe(true);
     expect(providerKeyToSlug("GOOGLE_SHEETS")).toBe("google-sheets");
@@ -153,22 +153,42 @@ describe("integration hub status derivation", () => {
     expect(summary.label).toBe("Test Mode");
   });
 
-  it("does not present Collegedunia as live Connected even when enabled", () => {
+  it("derives Collegedunia health from actual enabled Production status", () => {
     const def = getIntegrationHubProvider("COLLEGEDUNIA")!;
-    expect(def.liveAvailable).toBe(false);
-    const empty = deriveHubCardStatus(def, []);
-    expect(empty.status).not.toBe("CONNECTED");
+    expect(def.liveAvailable).toBe(true);
+    expect(deriveHubCardStatus(def, []).status).toBe("NOT_CONNECTED");
 
-    const enabled = deriveHubCardStatus(def, [
+    const connected = deriveHubCardStatus(def, [
       fakeConnection({
         provider: "COLLEGEDUNIA",
         status: "CONNECTED",
         enabled: true,
         secrets_configured: true,
+        received_count: 302,
+        created_count: 299,
+        last_success_at: "2026-12-04T05:49:19.806Z",
       }),
     ]);
-    expect(enabled.status).not.toBe("CONNECTED");
-    expect(enabled.label).toBe("Test Mode");
+    expect(connected.status).toBe("CONNECTED");
+    expect(connected.label).toBe("Connected");
+    expect(connected.receivedCount).toBe(302);
+    expect(connected.createdCount).toBe(299);
+
+    const disabled = deriveHubCardStatus(def, [
+      fakeConnection({ provider: "COLLEGEDUNIA", enabled: false, status: "DISABLED" }),
+    ]);
+    expect(disabled.status).toBe("DISABLED");
+
+    const failedAfterSuccess = deriveHubCardStatus(def, [
+      fakeConnection({
+        provider: "COLLEGEDUNIA",
+        status: "CONNECTED",
+        enabled: true,
+        last_success_at: "2026-12-04T05:49:19.806Z",
+        last_failure_at: "2026-12-05T05:49:19.806Z",
+      }),
+    ]);
+    expect(failedAfterSuccess.status).toBe("NEEDS_ATTENTION");
   });
 });
 
@@ -257,7 +277,9 @@ describe("integration hub UI + service wiring", () => {
     expect(detailUi).toContain("Vendor acknowledgement");
     expect(detailUi).toContain("Connection Healthy");
     expect(detailUi).toContain("Live Shiksha API is blocked pending official specification");
-    expect(detailUi).toContain("Partner endpoint (proposed)");
+    expect(detailUi).toContain("Partner endpoint");
+    expect(detailUi).toContain("Live Collegedunia MBA lead intake.");
+    expect(guideUi).toContain("Collegedunia sends MBA enquiries to ISSM");
     expect(detailUi).toContain("createPortalConnectionAction");
     expect(detailUi).toContain("saveProgrammeMappingAction");
     expect(detailUi).toContain("/api/public/admissions/partners/collegedunia/");

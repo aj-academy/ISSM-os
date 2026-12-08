@@ -342,7 +342,8 @@ describe("migration + UI contracts", () => {
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
     const subnav = readFileSync("src/components/admissions/lead-desk-subnav.tsx", "utf8");
     expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');
-    expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
+    expect(workspace).toContain("canViewUnassignedLeads");
+    expect(workspace).toContain('key: "UNASSIGNED"');
     expect(workspace).toContain("LeadDeskSubnav");
     expect(workspace).toContain("canManageLeadOps={canManageLeadOps}");
     expect(subnav).toContain('href: "/admissions/leads/inactive"');
