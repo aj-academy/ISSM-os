@@ -46,7 +46,8 @@ describe("WhatsApp sales vs automation product alignment", () => {
     );
     expect(profile).toContain("canManageLeadOps && whatsappInboxSummary");
     expect(profile).toContain("WhatsAppManualComposer");
-    expect(profile).toMatch(/canManageLeadOps \? \(\s*<WhatsAppManualComposer/);
+    expect(profile).toContain("canManageLeadOps");
+    expect(profile).toContain("templateWhatsAppOpen");
     expect(profile).not.toContain("Open wa.me");
   });
 

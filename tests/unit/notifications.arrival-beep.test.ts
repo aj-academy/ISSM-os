@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { NOTIFICATION_ARRIVAL_BEEP_COUNT } from "@/lib/notifications/arrival-beep";
+import {
+  NOTIFICATION_ARRIVAL_BEEP_COUNT,
+  NOTIFICATION_RING_SECONDS,
+} from "@/lib/notifications/arrival-beep";
 
 describe("notification arrival", () => {
-  it("beeps twice for one notification and closes from the popup", () => {
+  it("plays a full 3-second ringtone for one notification and closes from the popup", () => {
     expect(NOTIFICATION_ARRIVAL_BEEP_COUNT).toBe(2);
+    expect(NOTIFICATION_RING_SECONDS).toBe(3);
+    const beep = readFileSync(
+      path.resolve(process.cwd(), "src/lib/notifications/arrival-beep.ts"),
+      "utf8",
+    );
+    expect(beep).toContain("NOTIFICATION_RING_SECONDS = 3");
+    expect(beep).toContain("scheduleFullRingtone");
     const toast = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/notification-arrival-toast.tsx"),
       "utf8",
@@ -22,5 +32,21 @@ describe("notification arrival", () => {
       "utf8",
     );
     expect(layout).toContain("AdmissionsNotificationProvider");
+  });
+
+  it("offers a click demo for the notification sound", () => {
+    const settings = readFileSync(
+      path.resolve(process.cwd(), "src/components/notifications/admissions-notification-settings.tsx"),
+      "utf8",
+    );
+    expect(settings).toContain("playNotificationArrivalBeeps");
+    expect(settings).toContain("notification-sound-demo");
+    expect(settings).toContain("Play notification sound");
+    const bell = readFileSync(
+      path.resolve(process.cwd(), "src/components/notifications/admissions-notification-bell.tsx"),
+      "utf8",
+    );
+    expect(bell).toContain("playNotificationArrivalBeeps");
+    expect(bell).toContain("notification-sound-demo-bell");
   });
 });

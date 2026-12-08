@@ -18,7 +18,6 @@ import {
   MessageCircle,
   MoreHorizontal,
   Phone,
-  StickyNote,
 } from "lucide-react";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
@@ -1820,6 +1819,7 @@ export function LeadCrmWorkspace({
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [whatsAppComposerOpen, setWhatsAppComposerOpen] = useState(false);
+  const [templateWhatsAppOpen, setTemplateWhatsAppOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { report } = useGuardedMutation();
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
@@ -2055,6 +2055,46 @@ export function LeadCrmWorkspace({
       onSelect: () => setDeleteOpen(true),
     });
   }
+  if (canManageLeadOps) {
+    moreItems.push({
+      key: "cloud-api",
+      label: "Cloud API inbox",
+      href: whatsappInboxSummary?.conversationId
+        ? `/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`
+        : "/admissions/whatsapp",
+    });
+  }
+  if (canSendStudentRecordEmail && hasEmail) {
+    moreItems.push({
+      key: "email-template",
+      label: "Email",
+      onSelect: () => {
+        setEmailComposerKey((value) => value + 1);
+        setEmailComposerOpen(true);
+      },
+    });
+  }
+  if (canWriteCustomEmailContent) {
+    moreItems.push({
+      key: "email-custom",
+      label: "Custom email",
+      onSelect: () => setCustomEmailOpen(true),
+    });
+  }
+  if (!canSendStudentRecordEmail && hasEmail) {
+    moreItems.push({
+      key: "open-email",
+      label: "Open Email",
+      href: `mailto:${lead.email}`,
+    });
+  }
+  if (canManageLeads) {
+    moreItems.push({
+      key: "note",
+      label: "Add Note",
+      onSelect: () => setModal({ kind: "note" }),
+    });
+  }
   moreItems.push({
     key: "compose-whatsapp",
     label: "WhatsApp message",
@@ -2072,6 +2112,12 @@ export function LeadCrmWorkspace({
 
   const sheetBtn =
     "flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold no-underline";
+  const mobileDisplay = lead.mobile?.trim()
+    ? lead.mobile
+    : "Restricted / not available";
+  const emailDisplay = lead.email?.trim()
+    ? lead.email
+    : "Restricted / not available";
 
   return (
     <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:pb-0">
@@ -2080,8 +2126,8 @@ export function LeadCrmWorkspace({
       {/* ------------------------------------------------------------------ */}
       <header className="min-w-0 overflow-hidden rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)] sm:p-4">
         <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="min-w-0 flex-1 space-y-2.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
               <h1 className="m-0 min-w-0 break-words text-lg font-bold text-[var(--issm-ink)] sm:text-xl">
                 {admissionLeadDisplayName(lead)}
               </h1>
@@ -2104,19 +2150,20 @@ export function LeadCrmWorkspace({
                   </button>
                 ) : null}
               </span>
-              <AdmissionsStatusBadge
-                label={journey.label}
-                tone={journey.label === "Not Applied" ? "neutral" : "success"}
-              />
             </div>
-            <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--issm-ink)]">
+              <span className="min-w-0 break-all font-semibold">{mobileDisplay}</span>
+              <span className="text-[var(--issm-line)]" aria-hidden>
+                ·
+              </span>
+              <span className="min-w-0 break-all font-medium text-[var(--issm-muted)]">
+                {emailDisplay}
+              </span>
+            </p>
+            <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-3">
               <MetaItem label="Owner">{lead.assigned_to_name ?? "Unassigned"}</MetaItem>
-              <MetaItem label="Added / uploaded by">{lead.added_by_label ?? "—"}</MetaItem>
               <MetaItem label="Programme">{programmeLabel}</MetaItem>
-              <MetaItem label="Mobile">{lead.mobile?.trim() ? lead.mobile : "Restricted / not available"}</MetaItem>
-              <MetaItem label="Email">{lead.email?.trim() ? lead.email : "Restricted / not available"}</MetaItem>
               <MetaItem label="Primary source">{lead.source_vendor_label ?? primarySourceLabel}</MetaItem>
-              <MetaItem label="Creation method">{lead.creation_method_label ?? "—"}</MetaItem>
             </div>
           </div>
 
@@ -2165,66 +2212,6 @@ export function LeadCrmWorkspace({
                   WhatsApp
                 </span>
               )}
-              {canManageLeadOps && whatsappInboxSummary?.conversationId ? (
-                <Link
-                  href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  title="Optional Lead Ops Cloud API inbox"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden />
-                  Cloud API inbox
-                </Link>
-              ) : canManageLeadOps ? (
-                <Link
-                  href="/admissions/whatsapp"
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  title="Optional Lead Ops Cloud API inbox"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden />
-                  Cloud API inbox
-                </Link>
-              ) : null}
-              {canSendStudentRecordEmail && hasEmail ? (
-                <button
-                  type="button"
-                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
-                  onClick={() => {
-                    setEmailComposerKey((value) => value + 1);
-                    setEmailComposerOpen(true);
-                  }}
-                  title="Queue an approved template email from this lead record"
-                >
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Email
-                </button>
-              ) : null}
-              {canWriteCustomEmailContent ? (
-                <button
-                  type="button"
-                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
-                  onClick={() => setCustomEmailOpen(true)}
-                  title="Compose a custom email (explicit Send)"
-                >
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Custom
-                </button>
-              ) : null}
-              {!canSendStudentRecordEmail && hasEmail ? (
-                <a
-                  href={`mailto:${lead.email}`}
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  onClick={() => logChannel("EMAIL")}
-                  title="Opens email client — not marked sent by CRM"
-                >
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Open Email
-                </a>
-              ) : (
-                <span aria-disabled title="No email on lead" className={cn(quickBtn, quickBtnDisabled)}>
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Open Email
-                </span>
-              )}
               {canAddFollowup ? (
                 <button
                   type="button"
@@ -2236,18 +2223,6 @@ export function LeadCrmWorkspace({
                 </button>
               ) : null}
             </div>
-            {canManageLeads ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-10 gap-1.5"
-                onClick={() => setModal({ kind: "note" })}
-              >
-                <StickyNote className="h-4 w-4" aria-hidden />
-                Add Note
-              </Button>
-            ) : null}
             <MoreMenu items={moreItems} />
           </div>
         </div>
@@ -2311,12 +2286,9 @@ export function LeadCrmWorkspace({
               {/* ------------------------- Activity ------------------------- */}
               {tab === "activity" ? (
                 <div className="space-y-4">
-                  <TabHeading
-                    title="Activity timeline"
-                    description="Assignment, follow-up, call, task, intake and source activity, newest first."
-                  />
-                  <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <TabHeading title="Activity timeline" />
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {DATE_PRESETS.map((preset) => (
                         <Chip
                           key={preset.id}
@@ -2355,7 +2327,7 @@ export function LeadCrmWorkspace({
                         </span>
                       ) : null}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {ACTIVITY_KINDS.map((kind) => (
                         <Chip
                           key={kind}
@@ -2716,15 +2688,40 @@ export function LeadCrmWorkspace({
           </section>
 
           {canManageLeadOps ? (
-            <WhatsAppManualComposer
-              leadId={lead.id}
-              leadName={admissionLeadDisplayName(lead) || lead.lead_number}
-              mobile={lead.mobile}
-              templates={whatsappTemplates}
-              consentStatus={whatsappConsentStatus}
-              recentJobs={communicationJobs}
-              canManage={canManageLeadOps}
-            />
+            <div className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]">
+              <button
+                type="button"
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
+                aria-expanded={templateWhatsAppOpen}
+                onClick={() => setTemplateWhatsAppOpen((open) => !open)}
+              >
+                <span>
+                  <span className="block text-sm font-bold text-[var(--issm-ink)]">
+                    WhatsApp message
+                  </span>
+                  <span className="block text-xs text-[var(--issm-muted)]">
+                    Queue an approved template. Never sends from the browser.
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-[var(--issm-brand)]">
+                  {templateWhatsAppOpen ? "Hide" : "Open"}
+                </span>
+              </button>
+              {templateWhatsAppOpen ? (
+                <div className="border-t border-[var(--issm-line)] p-4">
+                  <WhatsAppManualComposer
+                    leadId={lead.id}
+                    leadName={admissionLeadDisplayName(lead) || lead.lead_number}
+                    mobile={lead.mobile}
+                    templates={whatsappTemplates}
+                    consentStatus={whatsappConsentStatus}
+                    recentJobs={communicationJobs}
+                    canManage={canManageLeadOps}
+                    embedded
+                  />
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           {canManageLeadOps || canViewCommunicationHistory ? (
@@ -2772,66 +2769,75 @@ export function LeadCrmWorkspace({
           </AdmissionsSectionCard>
 
           {canManageLeadOps && whatsappInboxSummary ? (
-            <AdmissionsSectionCard
-              title="Cloud API conversation"
-              description="Optional Lead Ops ISSM inbox — not personal counsellor WhatsApp."
-            >
-              <dl className="m-0 divide-y divide-[var(--issm-line)]">
-                <InfoRow
-                  label="Status"
-                  value={whatsappInboxSummary.status ?? "No conversation yet"}
-                />
-                <InfoRow
-                  label="Last student message"
-                  value={whatsappInboxSummary.lastMessagePreview ?? "—"}
-                />
-                <InfoRow
-                  label="Last student reply"
-                  value={
-                    whatsappInboxSummary.lastInboundAt
-                      ? formatDateTime(whatsappInboxSummary.lastInboundAt, timeZone)
-                      : "—"
-                  }
-                />
-                <InfoRow
-                  label="Assigned counsellor"
-                  value={whatsappInboxSummary.assignedCounsellorName ?? "Unassigned"}
-                />
-                <InfoRow
-                  label="Last outbound status"
-                  value={whatsappInboxSummary.lastOutboundDeliveryStatus ?? "—"}
-                />
-                <InfoRow
-                  label="Consent"
-                  value={
-                    whatsappInboxSummary.consentStatus ??
-                    whatsappConsentStatus ??
-                    "UNKNOWN"
-                  }
-                />
-                <InfoRow
-                  label="CS window"
-                  value={
-                    whatsappInboxSummary.windowOpen
-                      ? `Open until ${formatDateTime(
-                          whatsappInboxSummary.serviceWindowExpiresAt,
-                          timeZone,
-                        )}`
-                      : "Closed — templates only"
-                  }
-                />
-              </dl>
+            <AdmissionsSectionCard title="Cloud API conversation">
               {whatsappInboxSummary.conversationId ? (
-                <div className="mt-3">
-                  <Button asChild size="sm" className="min-h-10">
-                    <Link
-                      href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
-                    >
-                      Open Cloud API conversation
-                    </Link>
+                <>
+                  <dl className="m-0 divide-y divide-[var(--issm-line)]">
+                    <InfoRow
+                      label="Status"
+                      value={whatsappInboxSummary.status ?? "Open"}
+                    />
+                    <InfoRow
+                      label="Last student message"
+                      value={whatsappInboxSummary.lastMessagePreview ?? "—"}
+                    />
+                    <InfoRow
+                      label="Last student reply"
+                      value={
+                        whatsappInboxSummary.lastInboundAt
+                          ? formatDateTime(whatsappInboxSummary.lastInboundAt, timeZone)
+                          : "—"
+                      }
+                    />
+                    <InfoRow
+                      label="Assigned counsellor"
+                      value={whatsappInboxSummary.assignedCounsellorName ?? "Unassigned"}
+                    />
+                    <InfoRow
+                      label="Consent"
+                      value={
+                        whatsappInboxSummary.consentStatus ??
+                        whatsappConsentStatus ??
+                        "UNKNOWN"
+                      }
+                    />
+                    <InfoRow
+                      label="CS window"
+                      value={
+                        whatsappInboxSummary.windowOpen
+                          ? `Open until ${formatDateTime(
+                              whatsappInboxSummary.serviceWindowExpiresAt,
+                              timeZone,
+                            )}`
+                          : "Closed — templates only"
+                      }
+                    />
+                  </dl>
+                  <div className="mt-3">
+                    <Button asChild size="sm" className="min-h-10">
+                      <Link
+                        href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                      >
+                        Open Cloud API conversation
+                      </Link>
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <p className="m-0 text-sm text-[var(--issm-muted)]">No conversation yet.</p>
+                  <p className="m-0 text-xs text-[var(--issm-muted)]">
+                    Consent:{" "}
+                    {whatsappInboxSummary.consentStatus ??
+                      whatsappConsentStatus ??
+                      "UNKNOWN"}{" "}
+                    · Templates only until a student replies.
+                  </p>
+                  <Button asChild size="sm" variant="outline" className="min-h-10">
+                    <Link href="/admissions/whatsapp">Cloud API inbox</Link>
                   </Button>
                 </div>
-              ) : null}
+              )}
             </AdmissionsSectionCard>
           ) : null}
 
@@ -2971,7 +2977,6 @@ export function LeadCrmWorkspace({
               </div>
             ) : (
               <div className="space-y-2">
-                <AdmissionsStatusBadge label="No follow-up scheduled" tone="neutral" />
                 <p className="m-0 text-sm text-[var(--issm-muted)]">No follow-up scheduled.</p>
                 {canAddFollowup ? (
                   <Button
@@ -3002,35 +3007,44 @@ export function LeadCrmWorkspace({
           />
 
           <AdmissionsSectionCard title="Application">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <AdmissionsStatusBadge
-                label={journey.label}
-                tone={journey.label === "Not Applied" ? "neutral" : "success"}
+            <dl className="m-0 divide-y divide-[var(--issm-line)]">
+              <InfoRow
+                label="Application"
+                value={
+                  <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                    <AdmissionsStatusBadge
+                      label={journey.label}
+                      tone={journey.label === "Not Applied" ? "neutral" : "success"}
+                    />
+                    {lead.converted_application_id ? (
+                      <Link
+                        href={`/admissions/applications/${lead.converted_application_id}`}
+                        className="text-sm font-semibold text-[var(--issm-brand)]"
+                      >
+                        Open
+                      </Link>
+                    ) : canConvertLead ? (
+                      <button
+                        type="button"
+                        className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--issm-brand)]"
+                        onClick={() => setModal({ kind: "convert" })}
+                      >
+                        Convert
+                      </button>
+                    ) : null}
+                  </span>
+                }
               />
-              {lead.converted_application_id ? (
-                <Link
-                  href={`/admissions/applications/${lead.converted_application_id}`}
-                  className="text-sm font-semibold text-[var(--issm-brand)]"
-                >
-                  Open Application
-                </Link>
-              ) : canConvertLead ? (
-                <button
-                  type="button"
-                  className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--issm-brand)]"
-                  onClick={() => setModal({ kind: "convert" })}
-                >
-                  Convert
-                </button>
-              ) : null}
-            </div>
-          </AdmissionsSectionCard>
-
-          <AdmissionsSectionCard title="Admission Outcome">
-            <AdmissionsStatusBadge
-              label={lead.status === "CONVERTED" ? "Confirmed" : "Not Confirmed"}
-              tone={lead.status === "CONVERTED" ? "success" : "neutral"}
-            />
+              <InfoRow
+                label="Admission Outcome"
+                value={
+                  <AdmissionsStatusBadge
+                    label={lead.status === "CONVERTED" ? "Confirmed" : "Not Confirmed"}
+                    tone={lead.status === "CONVERTED" ? "success" : "neutral"}
+                  />
+                }
+              />
+            </dl>
           </AdmissionsSectionCard>
         </aside>
       </div>
@@ -3090,18 +3104,7 @@ export function LeadCrmWorkspace({
             <Mail className="h-5 w-5" aria-hidden />
             Email
           </button>
-        ) : null}
-        {canWriteCustomEmailContent ? (
-          <button
-            type="button"
-            className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
-            onClick={() => setCustomEmailOpen(true)}
-          >
-            <Mail className="h-5 w-5" aria-hidden />
-            Custom
-          </button>
-        ) : null}
-        {!canSendStudentRecordEmail && hasEmail ? (
+        ) : hasEmail ? (
           <a
             href={`mailto:${lead.email}`}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
@@ -3111,12 +3114,7 @@ export function LeadCrmWorkspace({
             <Mail className="h-5 w-5" aria-hidden />
             Open Email
           </a>
-        ) : (
-          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
-            <Mail className="h-5 w-5" aria-hidden />
-            Open Email
-          </span>
-        )}
+        ) : null}
         {canAddFollowup ? (
           <button
             type="button"
