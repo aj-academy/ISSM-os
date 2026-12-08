@@ -329,6 +329,8 @@ function buildActivityEntries({
   sourceAttributions,
   communicationJobs = [],
   timeZone = null,
+  intakeReceivedAt = null,
+  leadCreatedAt = null,
 }: {
   assignmentEvents: AdmissionLeadAssignmentEvent[];
   followups: AdmissionLeadFollowupRecord[];
@@ -338,13 +340,30 @@ function buildActivityEntries({
   sourceAttributions: AdmissionLeadSourceAttributionView[];
   communicationJobs?: AdmissionCommunicationJob[];
   timeZone?: string | null;
+  /** Original partner/intake receipt time — display only; does not rewrite CRM rows. */
+  intakeReceivedAt?: string | null;
+  leadCreatedAt?: string | null;
 }): ActivityEntry[] {
   const noteFollowupIds = new Set(
     crmEvents
       .filter((event) => event.event_type === "NOTE_ADDED" && event.followup_id)
       .map((event) => event.followup_id as string),
   );
+  const hasStoredLeadReceived = crmEvents.some((event) => event.event_type === "LEAD_RECEIVED");
+  const lifecycleItems: ActivityEntry[] = [];
+  if (intakeReceivedAt && !hasStoredLeadReceived) {
+    lifecycleItems.push({
+      id: "lifecycle-lead-received",
+      kind: "crm",
+      title: "Lead received",
+      detail: undefined,
+      meta: formatDateTime(intakeReceivedAt, timeZone),
+      tone: "neutral",
+      time: intakeReceivedAt,
+    });
+  }
   const timelineItems: ActivityEntry[] = [
+    ...lifecycleItems,
     ...assignmentEvents.map((event) => ({
       id: `assign-${event.id}`,
       kind: "assignment" as const,
@@ -452,12 +471,20 @@ function buildActivityEntries({
           event.event_type === "NOTE_ADDED" && event.remarks
             ? event.remarks.replace(/^Note:\s*/, "")
             : event.remarks;
+        // Display-only: "Lead received" uses original intake time when known.
+        // Stored performed_at is left unchanged for auditing.
+        const displayTime =
+          event.event_type === "LEAD_RECEIVED" && intakeReceivedAt
+            ? intakeReceivedAt
+            : event.event_type === "LEAD_CREATED_FROM_INTEGRATION" && leadCreatedAt
+              ? leadCreatedAt
+              : event.performed_at;
         return {
           id: `crm-event-${event.id}`,
           kind: "crm" as const,
           title: CRM_TIMELINE_TITLES[event.event_type]!,
           detail: statusDetail ?? noteDetail ?? undefined,
-          meta: `${formatDateTime(event.performed_at, timeZone)}${
+          meta: `${formatDateTime(displayTime, timeZone)}${
             event.performed_by_name ? ` · ${event.performed_by_name}` : ""
           }`,
           tone:
@@ -467,7 +494,7 @@ function buildActivityEntries({
             event.event_type === "WHATSAPP_OPENED"
               ? ("warning" as const)
               : ("neutral" as const),
-          time: event.performed_at,
+          time: displayTime,
         };
       }),
     ...communicationJobs.map((job) => ({
@@ -1932,8 +1959,21 @@ export function LeadCrmWorkspace({
         sourceAttributions,
         communicationJobs,
         timeZone,
+        intakeReceivedAt: lead.intake_received_at,
+        leadCreatedAt: lead.created_at,
       }),
-    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions, communicationJobs, timeZone],
+    [
+      assignmentEvents,
+      followups,
+      calls,
+      tasks,
+      crmEvents,
+      sourceAttributions,
+      communicationJobs,
+      timeZone,
+      lead.intake_received_at,
+      lead.created_at,
+    ],
   );
 
   const filteredActivity = useMemo(() => {
@@ -2849,6 +2889,8 @@ export function LeadCrmWorkspace({
                 label="Received"
                 value={formatDateTime(lead.intake_received_at ?? lead.created_at, timeZone)}
               />
+              <InfoRow label="Created" value={formatDateTime(lead.created_at, timeZone)} />
+              <InfoRow label="Updated" value={formatDateTime(lead.updated_at, timeZone)} />
               <InfoRow label="Added / uploaded by" value={lead.added_by_label ?? "Not recorded"} />
               <InfoRow label="Creation method" value={lead.creation_method_label ?? "Not recorded"} />
               <InfoRow
@@ -2860,7 +2902,6 @@ export function LeadCrmWorkspace({
                 label="Form / Campaign"
                 value={lead.external_form_or_campaign ?? "Not recorded"}
               />
-              <InfoRow label="Updated" value={formatDateTime(lead.updated_at, timeZone)} />
             </dl>
             {lead.enquiry_summary ? (
               <p className="m-0 mt-2 rounded-md bg-[var(--issm-bg)] px-3 py-2 text-sm text-[var(--issm-ink)]">

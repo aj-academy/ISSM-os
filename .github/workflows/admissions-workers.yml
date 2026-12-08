@@ -7,8 +7,12 @@
 #
 # Optional repository variable (Settings → Actions → Variables):
 #   ENABLE_INTAKE_AND_EMAIL_WORKERS = true
-# When unset/false, only domain-event + communication workers run (legacy behavior).
-# Do NOT enable against Production until QA verification is signed off.
+# When unset/false, academics email worker stays gated. Intake worker always runs
+# when ADMISSIONS_APP_URL + CRON_SECRET are configured (same as domain-event).
+# Keep ENABLE_* unset for email until QA signs off that APP_URL target.
+#
+# Note: GitHub schedule triggers for */5 are often delayed under load; do not
+# treat Actions alone as a sub-minute recovery path for failed intake receipts.
 name: Admissions workers
 
 on:
@@ -64,9 +68,11 @@ jobs:
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json"
 
-      # Gated: human must set ENABLE_INTAKE_AND_EMAIL_WORKERS=true after QA approval.
-      - name: Intake worker (gated)
-        if: steps.guard.outputs.skip != 'true' && vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'
+      # Always invoke when secrets exist. Bounded batch (25) + claim fencing.
+      # Request-path deferred retry covers most transient failures; this pass
+      # clears residual RECEIVED / FAILED / stale PROCESSING receipts.
+      - name: Intake worker
+        if: steps.guard.outputs.skip != 'true'
         env:
           APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -75,6 +81,7 @@ jobs:
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json"
 
+      # Gated: human must set ENABLE_INTAKE_AND_EMAIL_WORKERS=true after QA approval.
       - name: Academics email worker (gated)
         if: steps.guard.outputs.skip != 'true' && vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'
         env:

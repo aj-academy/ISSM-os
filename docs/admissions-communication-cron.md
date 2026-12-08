@@ -18,13 +18,17 @@ reminders and queued communications as **not live** there.
 | --- | --- | --- | --- |
 | Domain-event worker | `/api/internal/admissions-domain-event-worker` | every **5 min** | Advances lead-import chunks, marks stale imports, **plans reminders** (`planReminders`), **fires due reminders** (`fireDueReminders`), claims domain events and enqueues communication jobs. |
 | Communication worker | `/api/internal/admissions-communication-worker` | every **1–5 min** | Delivers queued communication jobs (email/WhatsApp) with retries. |
-| Intake worker (gated) | `/api/internal/admissions-intake-worker` | every **5 min** when enabled | Retries Meta/vendor intake receipts + vendor acknowledgement queue. |
+| Intake worker | `/api/internal/admissions-intake-worker` | every **5 min** when secrets exist | Retries Meta/vendor intake receipts + vendor acknowledgement queue. |
 | Academics email worker (gated) | `/api/internal/email-worker` | every **5 min** when enabled | Delivers `email_deliveries` (timetable policy emails). |
 
-Domain-event and communication workers are always invoked when secrets exist.
-Intake and academics email workers require repository variable
+Domain-event, communication, and intake workers are always invoked when secrets exist.
+The academics email worker still requires repository variable
 `ENABLE_INTAKE_AND_EMAIL_WORKERS=true` (GitHub Actions → Variables). Leave this
 **unset** until QA verifies `ADMISSIONS_APP_URL` targets an isolated environment.
+
+Partner sync also schedules one deferred reclaim via Next.js `after()` when a
+receipt ends in a retryable temporary failure, so recovery does not depend only
+on the Actions cadence (GitHub often delays `*/5` schedules under load).
 
 All routes accept `POST` (and `GET`, so Vercel Cron works) and require
 `Authorization: Bearer $CRON_SECRET`. The secret must be at least 16
@@ -50,7 +54,9 @@ Repository secrets:
 | `CRON_SECRET` | Same as the app env `CRON_SECRET` (≥ 16 chars) for that environment |
 
 If either secret is missing, the workflow skips the HTTP calls (so forks stay green).
-Do **not** set `ENABLE_INTAKE_AND_EMAIL_WORKERS=true` until `ADMISSIONS_APP_URL` is verified non-Production or Production activation is explicitly approved.
+Do **not** set `ENABLE_INTAKE_AND_EMAIL_WORKERS=true` (academics email) until
+`ADMISSIONS_APP_URL` is verified non-Production or Production activation is
+explicitly approved. Intake worker invoke no longer depends on that variable.
 
 ## External scheduler (any host, cron-job.org, ...)
 

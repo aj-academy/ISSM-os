@@ -536,6 +536,7 @@ function SubmissionsTable({
                 <th className="px-3 py-2 font-semibold">Receipt</th>
                 <th className="px-3 py-2 font-semibold">Candidate</th>
                 <th className="px-3 py-2 font-semibold">Received</th>
+                <th className="px-3 py-2 font-semibold">Processed</th>
                 <th className="px-3 py-2 font-semibold">Status</th>
                 <th className="px-3 py-2 font-semibold">External ref</th>
                 <th className="px-3 py-2 font-semibold">Campaign</th>
@@ -550,6 +551,9 @@ function SubmissionsTable({
                     <td className="px-3 py-2">{candidateFromEvent(event)}</td>
                     <td className="px-3 py-2 text-[var(--issm-muted)]">
                       {formatDateTime(event.received_at)}
+                    </td>
+                    <td className="px-3 py-2 text-[var(--issm-muted)]">
+                      {formatDateTime(event.processed_at)}
                     </td>
                     <td className="px-3 py-2">
                       <AdmissionsStatusBadge

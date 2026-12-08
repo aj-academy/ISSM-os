@@ -29,8 +29,12 @@ import type {
 
 /** Automatic attempts per receipt before it becomes PERMANENT_FAILURE. */
 export const ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS = 5;
-/** A PROCESSING receipt older than this is considered abandoned (crash). */
-export const ADMISSION_INTAKE_PROCESSING_STALE_SECONDS = 600;
+/**
+ * A PROCESSING receipt older than this is considered abandoned (crash).
+ * Kept short enough that deferred request-path recovery and the intake worker
+ * can reclaim stuck claims without waiting ten minutes for partner redelivery.
+ */
+export const ADMISSION_INTAKE_PROCESSING_STALE_SECONDS = 180;
 /** Outbound provider request timeout. */
 export const ADMISSION_INTAKE_PROVIDER_TIMEOUT_MS = 10_000;
 

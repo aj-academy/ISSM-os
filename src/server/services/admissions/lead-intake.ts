@@ -8,6 +8,7 @@ import {
   ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS,
   ADMISSION_INTAKE_PROCESSING_STALE_SECONDS,
   describeIntakeReceiptDisposition,
+  isAutoRetryableIntakeResult,
 } from "@/lib/admissions/intake-policy";
 import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
@@ -560,6 +561,41 @@ export async function getAdmissionIntakeReceipt(institutionId: string, eventId: 
  * idempotency key return the stored outcome, and retryable outcomes are
  * re-attempted on the same receipt.
  */
+/**
+ * One bounded automatic reclaim after a transient sync-path failure.
+ * Uses Next.js `after()` so the partner HTTP response is not delayed.
+ * Claim fencing + idempotency keys keep retries from creating a second lead.
+ */
+export async function scheduleDeferredIntakeRetry(input: {
+  institutionId: string;
+  eventId: string;
+}): Promise<void> {
+  const work = async () => {
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      requireConfigured();
+      const store = createSupabaseIntakeStore(createServiceRoleClient());
+      const receipt = await store.getReceipt(input.institutionId, input.eventId);
+      if (!receipt) return;
+      const disposition = describeIntakeReceiptDisposition(receipt, { manual: false });
+      if (disposition !== "CLAIMABLE") return;
+      await reprocessReceipt(receipt, { manual: false, deferred: true });
+    } catch (error) {
+      logger.warn("Deferred intake retry failed", {
+        eventId: input.eventId,
+        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+      });
+    }
+  };
+
+  try {
+    const { after } = await import("next/server");
+    after(work);
+  } catch {
+    // Outside a Next request (unit tests / scripts): skip; worker still recovers.
+  }
+}
+
 export async function processAdmissionLeadIntake(
   payload: AdmissionLeadIntakePayload,
   options: IntakeProcessOptions = {},
@@ -621,6 +657,21 @@ export async function processAdmissionLeadIntake(
     } catch {
       // Never block or roll back intake receipts because notifications failed.
     }
+  }
+  // Sync-path recovery: one deferred reclaim when the first attempt left a
+  // retryable receipt. Skipped for operator retries and for the deferred pass
+  // itself so we never recurse through after().
+  if (
+    !options.manual &&
+    !options.deferred &&
+    result.intakeEventId &&
+    result.retryEligible === true &&
+    isAutoRetryableIntakeResult(result.result)
+  ) {
+    await scheduleDeferredIntakeRetry({
+      institutionId: payload.institutionId,
+      eventId: result.intakeEventId,
+    });
   }
   return result;
 }
