@@ -18,17 +18,18 @@ reminders and queued communications as **not live** there.
 | --- | --- | --- | --- |
 | Domain-event worker | `/api/internal/admissions-domain-event-worker` | every **5 min** | Advances lead-import chunks, marks stale imports, **plans reminders** (`planReminders`), **fires due reminders** (`fireDueReminders`), claims domain events and enqueues communication jobs. |
 | Communication worker | `/api/internal/admissions-communication-worker` | every **1–5 min** | Delivers queued communication jobs (email/WhatsApp) with retries. |
-| Intake worker | `/api/internal/admissions-intake-worker` | every **5 min** when secrets exist | Retries Meta/vendor intake receipts + vendor acknowledgement queue. |
+| Intake worker | `/api/internal/admissions-intake-worker` | every **5 min** when secrets exist | Retries Meta/vendor intake receipts only (no outbound email). |
+| Vendor acknowledgement worker (gated) | `/api/internal/admissions-vendor-ack-worker` | every **5 min** when enabled | Sends queued vendor acknowledgement emails + batch finalize. |
 | Academics email worker (gated) | `/api/internal/email-worker` | every **5 min** when enabled | Delivers `email_deliveries` (timetable policy emails). |
 
 Domain-event, communication, and intake workers are always invoked when secrets exist.
-The academics email worker still requires repository variable
+Vendor acknowledgement and academics email workers require repository variable
 `ENABLE_INTAKE_AND_EMAIL_WORKERS=true` (GitHub Actions → Variables). Leave this
 **unset** until QA verifies `ADMISSIONS_APP_URL` targets an isolated environment.
 
-Partner sync also schedules one deferred reclaim via Next.js `after()` when a
-receipt ends in a retryable temporary failure, so recovery does not depend only
-on the Actions cadence (GitHub often delays `*/5` schedules under load).
+Partner sync also performs one **awaited** reclaim on the request path when a
+receipt ends in a retryable temporary failure, so recovery does not depend on
+GitHub Actions cadence or non-durable `after()` callbacks.
 
 All routes accept `POST` (and `GET`, so Vercel Cron works) and require
 `Authorization: Bearer $CRON_SECRET`. The secret must be at least 16

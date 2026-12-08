@@ -78,6 +78,8 @@ describe("Lead operational notifications (P0 unified)", () => {
             select: () => ({
               eq: (_c1: string, v1: string) => ({
                 eq: (_c2: string, v2: string) => ({
+                  // Staff recipient roles: ...eq(institution).eq(status).in(role_code, [...])
+                  in: () => thenableData(admins.map((user_id) => ({ user_id }))),
                   eq: (_c3: string, v3: string) => {
                     // Owner eligibility: ...eq(user_id).eq(status)
                     if (v2 === OWNER_B || v3 === OWNER_B || v1 === OWNER_B) {
@@ -664,6 +666,11 @@ describe("Lead operational notifications (P0 unified)", () => {
               select: () => ({
                 eq: () => ({
                   eq: () => ({
+                    in: () =>
+                      Promise.resolve({
+                        data: [{ user_id: ADMIN_ID }],
+                        error: null,
+                      }),
                     eq: () =>
                       Promise.resolve({
                         data: [{ user_id: ADMIN_ID }],

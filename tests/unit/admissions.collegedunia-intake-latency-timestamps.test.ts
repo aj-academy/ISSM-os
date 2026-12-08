@@ -36,10 +36,10 @@ describe("Collegedunia intake latency + timestamp presentation", () => {
     ).toBe("CLAIMABLE");
   });
 
-  it("schedules one deferred reclaim for retryable sync failures without recursion", () => {
+  it("awaits one durable reclaim for retryable sync failures without recursion", () => {
     const source = read("src/server/services/admissions/lead-intake.ts");
-    expect(source).toContain("scheduleDeferredIntakeRetry");
-    expect(source).toContain("after(work)");
+    expect(source).toContain("reclaimRetryableIntakeReceipt");
+    expect(source).not.toContain("after(work)");
     expect(source).toContain("deferred: true");
     expect(source).toContain("!options.deferred");
     expect(source).toContain("isAutoRetryableIntakeResult(result.result)");
@@ -47,10 +47,11 @@ describe("Collegedunia intake latency + timestamp presentation", () => {
     expect(isAutoRetryableIntakeResult("CREATED")).toBe(false);
   });
 
-  it("ungates the intake worker while keeping academics email gated", () => {
+  it("ungates intake-only recovery while keeping vendor email workers gated", () => {
     const workflow = read(".github/workflows/admissions-workers.yml");
     expect(workflow).toContain("name: Intake worker");
     expect(workflow).not.toContain("name: Intake worker (gated)");
+    expect(workflow).toContain("name: Vendor acknowledgement worker (gated)");
     expect(workflow).toContain("name: Academics email worker (gated)");
     const intakeIf = workflow
       .split(/\r?\n/)
@@ -60,6 +61,12 @@ describe("Collegedunia intake latency + timestamp presentation", () => {
     expect(intakeIf).toContain("steps.guard.outputs.skip != 'true'");
     expect(intakeIf).not.toContain("ENABLE_INTAKE_AND_EMAIL_WORKERS");
     expect(workflow).toContain("vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'");
+
+    const intakeRoute = read("src/app/api/internal/admissions-intake-worker/route.ts");
+    expect(intakeRoute).toContain("processPendingIntakeReceipts");
+    expect(intakeRoute).not.toContain("processVendorAcknowledgementQueue");
+    const ackRoute = read("src/app/api/internal/admissions-vendor-ack-worker/route.ts");
+    expect(ackRoute).toContain("processVendorAcknowledgementQueue");
   });
 
   it("shows Received and Processed separately in Integration History and Health", () => {

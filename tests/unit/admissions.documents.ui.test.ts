@@ -10,13 +10,15 @@ const panel = read("src/components/admissions/application-documents-panel.tsx");
 const setup = read("src/components/admissions/documents-setup-panel.tsx");
 const detail = read("src/components/admissions/application-detail.tsx");
 const detailPage = read("src/app/(protected)/admissions/applications/[applicationId]/page.tsx");
+const tabService = read("src/server/services/admissions/application-detail-tab.ts");
 const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
 
 describe("admissions documents UI contracts", () => {
   it("shows checklist, secure download and verification actions on application detail", () => {
-    expect(detailPage).toContain("getApplicationDocumentChecklist");
+    expect(detailPage).toContain("deferTabPanels");
     expect(detailPage).toContain("canUploadDocuments");
     expect(detailPage).toContain("canVerifyDocuments");
+    expect(tabService).toContain("getApplicationDocumentChecklist");
     expect(detail).toContain("ApplicationDocumentsPanel");
     expect(panel).toContain("View / Download");
     expect(panel).toContain("Verify");

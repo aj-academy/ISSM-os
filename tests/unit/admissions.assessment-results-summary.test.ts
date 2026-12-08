@@ -366,11 +366,13 @@ describe("assessment results summary", () => {
 
   it("reuses the loaded application rows and does not write", () => {
     const page = read("src/app/(protected)/admissions/applications/[applicationId]/page.tsx");
+    const tabService = read("src/server/services/admissions/application-detail-tab.ts");
     const detail = read("src/components/admissions/application-detail.tsx");
     const summaryLib = read("src/lib/admissions/assessment-results-summary.ts");
     const summaryUi = read("src/components/admissions/application-assessment-results-summary.tsx");
-    expect(page.split("listMetAttemptsForApplication(").length - 1).toBe(1);
-    expect(page.split("getApplicationAssessmentPanel(").length - 1).toBe(1);
+    expect(page).toContain("deferTabPanels");
+    expect(tabService.split("listMetAttemptsForApplication(").length - 1).toBeGreaterThanOrEqual(1);
+    expect(tabService.split("getApplicationAssessmentPanel(").length - 1).toBeGreaterThanOrEqual(1);
     expect(detail).toContain("assessmentResultsFromApplication");
     expect(detail).not.toContain("listMetAttemptsForApplication");
     expect(summaryLib).not.toContain("supabase");

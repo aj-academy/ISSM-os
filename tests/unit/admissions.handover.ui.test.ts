@@ -58,6 +58,8 @@ describe("admissions student handover UI contracts", () => {
     expect(detail).toContain("ApplicationStudentHandoverPanel");
     expect(applicationDetail).toContain("ApplicationStudentHandoverPanel");
     expect(applicationDetail).toContain("handoverPanel");
-    expect(applicationPage).toContain("getApplicationHandoverPanel");
+    expect(applicationPage).toContain("deferTabPanels");
+    const tabService = read("src/server/services/admissions/application-detail-tab.ts");
+    expect(tabService).toContain("getApplicationHandoverPanel");
   });
 });

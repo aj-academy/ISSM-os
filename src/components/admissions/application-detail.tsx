@@ -464,7 +464,9 @@ export function AdmissionsApplicationDetail({
   const [tabLoading, setTabLoading] = useState<ApplicationDetailTabId | null>(null);
   const tabAbortRef = useRef<AbortController | null>(null);
   const loadedTabsRef = useRef(loadedTabs);
-  loadedTabsRef.current = loadedTabs;
+  useEffect(() => {
+    loadedTabsRef.current = loadedTabs;
+  }, [loadedTabs]);
 
   const [documentChecklist, setDocumentChecklist] = useState(documentChecklistProp);
   const [documentCompleteness, setDocumentCompleteness] = useState(documentCompletenessProp);
@@ -670,7 +672,15 @@ export function AdmissionsApplicationDetail({
 
   useEffect(() => {
     if (!deferTabPanels) return;
-    void loadTab(activeTab);
+    let cancelled = false;
+    // Defer so loadTab's loading setState is not synchronous inside the effect.
+    const handle = window.setTimeout(() => {
+      if (!cancelled) void loadTab(activeTab);
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
   }, [activeTab, deferTabPanels, loadTab]);
 
   const stageEvidence = stageEvidenceFromPanels({
@@ -728,8 +738,6 @@ export function AdmissionsApplicationDetail({
       void loadTab(prefetch);
     }, 400);
     return () => window.clearTimeout(handle);
-    // Prefetch only when the next-action tab id changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional narrow deps
   }, [activeTab, businessJourney.nextAction?.tabId, deferTabPanels, loadTab, loadedTabs]);
 
   const stages = businessJourney.rounds;

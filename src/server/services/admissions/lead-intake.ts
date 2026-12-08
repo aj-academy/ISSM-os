@@ -563,45 +563,67 @@ export async function getAdmissionIntakeReceipt(institutionId: string, eventId: 
  */
 /**
  * One bounded automatic reclaim after a transient sync-path failure.
- * Uses Next.js `after()` so the partner HTTP response is not delayed.
+ * Awaited on the request path (durable for that invocation) — not Next.js
+ * `after()` and not dependent on GitHub Actions cadence.
  * Claim fencing + idempotency keys keep retries from creating a second lead.
  */
+export async function reclaimRetryableIntakeReceipt(input: {
+  institutionId: string;
+  eventId: string;
+  delayMs?: number;
+}): Promise<AdmissionLeadIntakeResult | null> {
+  try {
+    await new Promise((resolve) => setTimeout(resolve, input.delayMs ?? 750));
+    requireConfigured();
+    const store = createSupabaseIntakeStore(createServiceRoleClient());
+    const receipt = await store.getReceipt(input.institutionId, input.eventId);
+    if (!receipt) return null;
+    const disposition = describeIntakeReceiptDisposition(receipt, { manual: false });
+    if (disposition !== "CLAIMABLE") return null;
+    return reprocessReceipt(receipt, { manual: false, deferred: true });
+  } catch (error) {
+    logger.warn("Inline intake reclaim failed", {
+      eventId: input.eventId,
+      message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+    });
+    return null;
+  }
+}
+
+/** @deprecated Use reclaimRetryableIntakeReceipt — kept name alias for older tests. */
 export async function scheduleDeferredIntakeRetry(input: {
   institutionId: string;
   eventId: string;
 }): Promise<void> {
-  const work = async () => {
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      requireConfigured();
-      const store = createSupabaseIntakeStore(createServiceRoleClient());
-      const receipt = await store.getReceipt(input.institutionId, input.eventId);
-      if (!receipt) return;
-      const disposition = describeIntakeReceiptDisposition(receipt, { manual: false });
-      if (disposition !== "CLAIMABLE") return;
-      await reprocessReceipt(receipt, { manual: false, deferred: true });
-    } catch (error) {
-      logger.warn("Deferred intake retry failed", {
-        eventId: input.eventId,
-        message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
-      });
-    }
-  };
-
-  try {
-    const { after } = await import("next/server");
-    after(work);
-  } catch {
-    // Outside a Next request (unit tests / scripts): skip; worker still recovers.
-  }
+  await reclaimRetryableIntakeReceipt(input);
 }
 
 export async function processAdmissionLeadIntake(
   payload: AdmissionLeadIntakePayload,
   options: IntakeProcessOptions = {},
 ): Promise<AdmissionLeadIntakeResult> {
-  const result = await getAdmissionIntakeEngine().process(payload, options);
+  let result = await getAdmissionIntakeEngine().process(payload, options);
+
+  // Sync-path recovery: one awaited reclaim when the first attempt left a
+  // retryable receipt. Durable for this request; skipped for operator retries
+  // and for the reclaim pass itself so we never recurse.
+  if (
+    !options.manual &&
+    !options.deferred &&
+    result.intakeEventId &&
+    result.retryEligible === true &&
+    isAutoRetryableIntakeResult(result.result)
+  ) {
+    const recovered = await reclaimRetryableIntakeReceipt({
+      institutionId: payload.institutionId,
+      eventId: result.intakeEventId,
+    });
+    if (recovered) result = recovered;
+  }
+
   // Acknowledgement is decoupled from lead finalization — never rolls back intake.
+  // Queued only for the final outcome after reclaim, so a recovered CREATED does
+  // not miss ack and a transient FAILED does not enqueue outbound mail early.
   try {
     const { maybeQueueVendorAckAfterIntake } = await import(
       "@/server/services/admissions/vendor-acknowledgements"
@@ -657,21 +679,6 @@ export async function processAdmissionLeadIntake(
     } catch {
       // Never block or roll back intake receipts because notifications failed.
     }
-  }
-  // Sync-path recovery: one deferred reclaim when the first attempt left a
-  // retryable receipt. Skipped for operator retries and for the deferred pass
-  // itself so we never recurse through after().
-  if (
-    !options.manual &&
-    !options.deferred &&
-    result.intakeEventId &&
-    result.retryEligible === true &&
-    isAutoRetryableIntakeResult(result.result)
-  ) {
-    await scheduleDeferredIntakeRetry({
-      institutionId: payload.institutionId,
-      eventId: result.intakeEventId,
-    });
   }
   return result;
 }

@@ -125,7 +125,8 @@ describe("vendor acknowledgement wiring", () => {
   it("queues ack after intake finalization without rolling back leads", () => {
     const intake = read("src/server/services/admissions/lead-intake.ts");
     const ack = read("src/server/services/admissions/vendor-acknowledgements.ts");
-    const worker = read("src/app/api/internal/admissions-intake-worker/route.ts");
+    const intakeWorker = read("src/app/api/internal/admissions-intake-worker/route.ts");
+    const ackWorker = read("src/app/api/internal/admissions-vendor-ack-worker/route.ts");
     expect(intake).toContain("maybeQueueVendorAckAfterIntake");
     expect(intake).toContain("Vendor acknowledgement queue skipped after intake");
     expect(ack).toContain("queueVendorAcknowledgementSafe");
@@ -134,8 +135,9 @@ describe("vendor acknowledgement wiring", () => {
     expect(ack).toContain("ignoreDuplicates: true");
     expect(ack).toContain("admissions_claim_vendor_acknowledgements");
     expect(ack).toContain("processVendorAcknowledgementQueue");
-    expect(worker).toContain("processVendorAcknowledgementQueue");
-    expect(worker).toContain("isCronAuthorized");
+    expect(intakeWorker).not.toContain("processVendorAcknowledgementQueue");
+    expect(ackWorker).toContain("processVendorAcknowledgementQueue");
+    expect(ackWorker).toContain("isCronAuthorized");
     expect(ack).not.toContain("throw new Error"); // soft-fail helpers
   });
 

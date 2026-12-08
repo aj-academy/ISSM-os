@@ -68,9 +68,8 @@ jobs:
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json"
 
-      # Always invoke when secrets exist. Bounded batch (25) + claim fencing.
-      # Request-path deferred retry covers most transient failures; this pass
-      # clears residual RECEIVED / FAILED / stale PROCESSING receipts.
+      # Intake-only reclaim (no vendor email send). Primary recovery is the awaited
+      # request-path reclaim; this clears residual backlog when Actions eventually runs.
       - name: Intake worker
         if: steps.guard.outputs.skip != 'true'
         env:
@@ -81,7 +80,18 @@ jobs:
             -H "Authorization: Bearer ${CRON_SECRET}" \
             -H "Content-Type: application/json"
 
-      # Gated: human must set ENABLE_INTAKE_AND_EMAIL_WORKERS=true after QA approval.
+      # Gated: vendor acknowledgement emails + academics email. Keep unset until QA
+      # verifies ADMISSIONS_APP_URL and outbound mail is intentional.
+      - name: Vendor acknowledgement worker (gated)
+        if: steps.guard.outputs.skip != 'true' && vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'
+        env:
+          APP_URL: ${{ secrets.ADMISSIONS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${APP_URL%/}/api/internal/admissions-vendor-ack-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
+
       - name: Academics email worker (gated)
         if: steps.guard.outputs.skip != 'true' && vars.ENABLE_INTAKE_AND_EMAIL_WORKERS == 'true'
         env:
