@@ -130,8 +130,11 @@ export async function resolveExternalRealLeadScopeId(
   }
 }
 
-export async function resolveAdmissionsAdminRecipientIds(
+type AdmissionsStaffRecipientRole = "ADMISSIONS_ADMIN" | "ADMISSIONS_MANAGER";
+
+async function resolveAdmissionsStaffRecipientIds(
   institutionId: string,
+  staffRoles: readonly AdmissionsStaffRecipientRole[],
   options: {
     service?: ServiceClient;
     excludeUserIds?: readonly string[];
@@ -146,7 +149,7 @@ export async function resolveAdmissionsAdminRecipientIds(
     .select("user_id")
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
-    .eq("role_code", "ADMISSIONS_ADMIN");
+    .in("role_code", [...staffRoles]);
   for (const row of staffRows ?? []) {
     userIds.add(String(row.user_id));
   }
@@ -226,6 +229,41 @@ export async function resolveAdmissionsAdminRecipientIds(
     }
   }
   return filteredIds.filter((id) => matched.has(id));
+}
+
+/**
+ * Sensitive / Admin-inbox recipients: ADMISSIONS_ADMIN + MODULE_ADMIN + GSA.
+ * Do not use for Manager operational portfolio alerts.
+ */
+export async function resolveAdmissionsAdminRecipientIds(
+  institutionId: string,
+  options: {
+    service?: ServiceClient;
+    excludeUserIds?: readonly string[];
+    requiredDataClass?: "REAL" | "TEST";
+  } = {},
+): Promise<string[]> {
+  return resolveAdmissionsStaffRecipientIds(institutionId, ["ADMISSIONS_ADMIN"], options);
+}
+
+/**
+ * Operational portfolio recipients: Admin + Manager (+ MODULE_ADMIN + GSA).
+ * Use for external lead, application submission/status, and assign fan-out.
+ * Keep deletion / system-config alerts on resolveAdmissionsAdminRecipientIds.
+ */
+export async function resolveAdmissionsPortfolioRecipientIds(
+  institutionId: string,
+  options: {
+    service?: ServiceClient;
+    excludeUserIds?: readonly string[];
+    requiredDataClass?: "REAL" | "TEST";
+  } = {},
+): Promise<string[]> {
+  return resolveAdmissionsStaffRecipientIds(
+    institutionId,
+    ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER"],
+    options,
+  );
 }
 
 const NON_OPERATIONAL_LEAD_NOTIFICATION_ROLES = new Set([
@@ -475,14 +513,14 @@ export async function notifyDuplicateLeadDetected(
       }
     }
 
-    const adminIds = await resolveAdmissionsAdminRecipientIds(input.institutionId, {
+    const portfolioIds = await resolveAdmissionsPortfolioRecipientIds(input.institutionId, {
       service,
-      // Avoid redundant self-alert when the submitting admin is also an admin recipient.
+      // Avoid redundant self-alert when the submitting admin/manager is also a recipient.
       excludeUserIds: actorUserId ? [actorUserId] : [],
       requiredDataClass: requiredAdminDataClass,
     });
 
-    const recipientIds = new Set<string>(adminIds);
+    const recipientIds = new Set<string>(portfolioIds);
     if (!ambiguous && ownerId) {
       // Scenario H: counsellor submits own lead — still notify admin; skip self owner push.
       if (!actorUserId || ownerId !== actorUserId) {

@@ -188,9 +188,9 @@ async function resolveLeadCounsellorForApplication(
 }
 
 /**
- * Portfolio application alerts: Admissions Admin (+ GSA/module admin) and the
- * current eligible assigned counsellor only. Unassigned apps never fan out to
- * managers/reviewers/counsellors.
+ * Portfolio application alerts: Admissions Admin + Manager (+ GSA/module admin)
+ * and the current eligible assigned counsellor only. Unassigned apps fan out to
+ * portfolio admins/managers, not reviewers/counsellors.
  */
 async function resolveApplicationPortfolioRecipients(
   service: ServiceClient,
@@ -203,19 +203,18 @@ async function resolveApplicationPortfolioRecipients(
   assignedToUserId: string | null;
 }> {
   const ownership = await resolveLeadCounsellorForApplication(service, institutionId, applicationId);
-  const { resolveAdmissionsAdminRecipientIds, resolveEligibleLeadOwnerRecipientId } = await import(
-    "@/server/services/notifications/lead-operational-notifications"
-  );
+  const { resolveAdmissionsPortfolioRecipientIds, resolveEligibleLeadOwnerRecipientId } =
+    await import("@/server/services/notifications/lead-operational-notifications");
 
-  const [adminIds, eligibleOwnerId] = await Promise.all([
-    resolveAdmissionsAdminRecipientIds(institutionId, { service }),
+  const [portfolioIds, eligibleOwnerId] = await Promise.all([
+    resolveAdmissionsPortfolioRecipientIds(institutionId, { service }),
     ownership.assignedToUserId
       ? resolveEligibleLeadOwnerRecipientId(institutionId, ownership.assignedToUserId, { service })
       : Promise.resolve(null),
   ]);
 
   const recipients = [
-    ...new Set([...adminIds, ...(eligibleOwnerId ? [eligibleOwnerId] : [])]),
+    ...new Set([...portfolioIds, ...(eligibleOwnerId ? [eligibleOwnerId] : [])]),
   ];
 
   return {
@@ -320,7 +319,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
 
         const {
           isTrustedExternalRealLeadOrigin,
-          resolveAdmissionsAdminRecipientIds,
+          resolveAdmissionsPortfolioRecipientIds,
           resolveExternalRealLeadScopeId,
         } = await import("@/server/services/notifications/lead-operational-notifications");
         const createdBy =
@@ -392,9 +391,9 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           }
         }
 
-        const recipients = await resolveAdmissionsAdminRecipientIds(instId, {
+        const recipients = await resolveAdmissionsPortfolioRecipientIds(instId, {
           service,
-          // The creating admin may be the only designated inbox recipient.
+          // The creating admin/manager may be the only designated inbox recipient.
           excludeUserIds: createdBy && formOrCampaign !== "STAFF_MANUAL" ? [createdBy] : [],
           requiredDataClass: requiredAdminDataClass,
         });

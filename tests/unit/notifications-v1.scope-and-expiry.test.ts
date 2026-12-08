@@ -603,6 +603,13 @@ describe("Notifications V1 expired notification filtering & pagination", () => {
 
     vi.doMock("@/lib/env/public", () => ({
       isPublicSupabaseConfigured: () => true,
+      getPublicEnv: () => ({
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      }),
+    }));
+    vi.doMock("@/server/services/notifications/enrich-new-lead-bodies", () => ({
+      enrichNewLeadNotificationBodies: async <T>(_institutionId: string, items: T[]) => items,
     }));
     vi.doMock("@/server/authz/require-user", () => ({
       requireActiveUser: async () => ({

@@ -11,11 +11,12 @@ type ApplicationVisibilityCtx = Pick<
 /**
  * Canonical application portfolio isolation.
  *
- * - Unassigned: Global Super Admin / Admissions Admin only (`canViewUnassignedLeads`).
- * - Assigned: those admins institution-wide, otherwise only the current assignee.
- * - Managers, reviewers, coordinators, auditors do NOT receive institution-wide portfolio browse.
+ * - Unassigned: Global Super Admin / Admissions Admin / Admissions Manager
+ *   (`canViewUnassignedLeads`).
+ * - Assigned: those portfolio roles institution-wide, otherwise only the current assignee.
+ * - Reviewers, coordinators, auditors do NOT receive institution-wide portfolio browse.
  * - Created-by never grants visibility.
- * Fail closed when ownership is missing/unknown for non-admins.
+ * Fail closed when ownership is missing/unknown for non-portfolio roles.
  */
 export function canAccessAssignedApplication(
   ctx: ApplicationVisibilityCtx,
@@ -40,7 +41,7 @@ function mustForceApplicationPortfolioScope(ctx: ApplicationVisibilityCtx): bool
   return !ctx.canViewUnassignedLeads;
 }
 
-/** Force non-admin list scope onto the current assignee. */
+/** Force non-portfolio list scope onto the current assignee. */
 export function resolveApplicationListOwnerFilter(
   ctx: ApplicationVisibilityCtx,
   requestedAssignedToUserId?: string | null,

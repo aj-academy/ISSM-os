@@ -29,15 +29,13 @@ function priorityBadgeClass(priority: NotificationPriorityV1): string {
 export function AdmissionsNotificationBell() {
   const ctx = useAdmissionsNotifications();
   const [open, setOpen] = useState(false);
-  const [soundMuted, setSoundMuted] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(() =>
+    typeof window === "undefined" ? false : isNotificationSoundMuted(),
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
   useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (active) setSoundMuted(isNotificationSoundMuted());
-    });
     function onMuteChange(event: Event) {
       const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
       if (typeof detail?.muted === "boolean") {
@@ -53,7 +51,6 @@ export function AdmissionsNotificationBell() {
     window.addEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
     window.addEventListener("storage", onStorage);
     return () => {
-      active = false;
       window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
       window.removeEventListener("storage", onStorage);
     };

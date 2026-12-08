@@ -880,12 +880,12 @@ export async function testIntegrationConnection(integrationId: string): Promise<
         message: "Collegedunia API key is not configured.",
       };
     }
-    // Do not auto-enable or claim live partner verification — contract is PROPOSED.
+    // Checking local credentials is not a partner-delivery check. Never auto-enable here.
     return {
       ok: true,
       liveVerified: false,
       message:
-        "API key is saved. Partner contract is still PROPOSED. Keep the connection disabled until QA tests and Collegedunia confirmation are complete.",
+        "API key is saved. This local check does not send a lead. Verify actual Collegedunia submissions in Integration Health and History.",
     };
   }
 

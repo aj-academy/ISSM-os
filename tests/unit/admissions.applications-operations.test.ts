@@ -83,7 +83,8 @@ describe("applications operations query / funnel contracts", () => {
     expect(workspace).toContain("Current workload");
     expect(workspace).toContain("Intake");
     expect(workspace).toContain("Filters");
-    expect(workspace).toContain("Active in journey");
+    expect(workspace).toContain('label: "Active"');
+    expect(workspace).toContain("applications-insights-toggle");
     expect(workspace).not.toContain("External website");
     expect(workspace).not.toContain("Documents Pending");
     expect(workspace).not.toContain("getApplicationsCommandMetrics");

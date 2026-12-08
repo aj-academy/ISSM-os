@@ -106,9 +106,9 @@ describe("Admissions RBAC Corrections - Task 2: Lead Assign / Reassign Access Co
       ).toBe(true);
     });
 
-    it("DENY: forbids Admissions Manager", () => {
-      expect(canAssignLeads([], true, [], "ADMISSIONS_MANAGER")).toBe(false);
-      expect(canReassignLeads([], true, [], "ADMISSIONS_MANAGER")).toBe(false);
+    it("ALLOW: permits Admissions Manager", () => {
+      expect(canAssignLeads([], true, [], "ADMISSIONS_MANAGER")).toBe(true);
+      expect(canReassignLeads([], true, [], "ADMISSIONS_MANAGER")).toBe(true);
     });
 
     it("DENY: forbids Admissions Counsellor", () => {
@@ -150,12 +150,12 @@ describe("Admissions RBAC Corrections - Task 2: Lead Assign / Reassign Access Co
     it("DENY: throws 403 AppError when canAssign / canReassign is false", () => {
       expect(() => assertCanAssignLeads(false)).toThrow(AppError);
       expect(() => assertCanAssignLeads(false)).toThrowError(
-        /Only a Super Admin or Admissions Admin can assign leads/i,
+        /Only a Super Admin, Admissions Admin, or Admissions Manager can assign leads/i,
       );
 
       expect(() => assertCanReassignLeads(false)).toThrow(AppError);
       expect(() => assertCanReassignLeads(false)).toThrowError(
-        /Only a Super Admin or Admissions Admin can reassign leads/i,
+        /Only a Super Admin, Admissions Admin, or Admissions Manager can reassign leads/i,
       );
     });
   });
@@ -220,9 +220,9 @@ describe("Admissions RBAC Corrections - Task 5: QA Verification Matrix", () => {
       moduleRoles: [],
       staffRole: "ADMISSIONS_MANAGER",
       expectedDeletionRequests: false,
-      expectedAssign: false,
-      expectedReassign: false,
-      expectedBulkAssign: false,
+      expectedAssign: true,
+      expectedReassign: true,
+      expectedBulkAssign: true,
     },
     {
       role: "Admissions Officer",

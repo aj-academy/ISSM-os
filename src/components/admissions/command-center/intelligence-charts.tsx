@@ -447,36 +447,41 @@ export function DistributionPieChart({
   const labelGap = 8;
   const labelMinGap = compact ? 28 : 32;
 
-  const rawSlices = parsed.reduce<
-    Array<{
-      item: (typeof parsed)[number];
-      startCursor: number;
-      share: number;
-      inPie: boolean;
-      index: number;
-    }>
-  >((acc, item, index) => {
-    const prev = acc[acc.length - 1];
-    const startCursor = prev ? prev.startCursor + prev.share : 0;
+  const rawSlices: Array<{
+    key: string;
+    label: string;
+    value: number;
+    href: string;
+    color: string;
+    startAngle: number;
+    endAngle: number;
+    midAngle: number;
+    percent: number;
+    rim: { x: number; y: number };
+    elbowPreferred: { x: number; y: number };
+    drawSlice: boolean;
+    side: PieLabelSide;
+  }> = [];
+  let cursor = 0;
+  for (let index = 0; index < parsed.length; index += 1) {
+    const item = parsed[index]!;
+    const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
     const inPie = equalShare || item.value > 0;
     const share = !inPie
       ? 0
       : equalShare
         ? 1 / pieBasis.length
         : item.value / total;
-    acc.push({ item, startCursor, share, inPie, index });
-    return acc;
-  }, []).map(({ item, startCursor, share, inPie, index }) => {
-    const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
-    const startAngle = startCursor * 360;
-    const endAngle = (startCursor + share) * 360;
+    const startAngle = cursor * 360;
+    const endAngle = (cursor + share) * 360;
+    if (inPie) cursor += share;
     const midAngle = (startAngle + endAngle) / 2;
     const rim = polarToCartesian(cx, cy, leaderInner, midAngle);
     const elbowPreferred = polarToCartesian(cx, cy, leaderOuter, midAngle);
     const percent = equalShare
       ? Math.round((1000 / pieBasis.length)) / 10
       : Math.round((item.value / Math.max(total, 1)) * 1000) / 10;
-    return {
+    rawSlices.push({
       ...item,
       color,
       startAngle,
@@ -487,8 +492,8 @@ export function DistributionPieChart({
       elbowPreferred,
       drawSlice: inPie && share > 0,
       side: (midAngle <= 180 ? "right" : "left") as PieLabelSide,
-    };
-  });
+    });
+  }
 
   const labelYs = resolveLabelPositions(
     rawSlices

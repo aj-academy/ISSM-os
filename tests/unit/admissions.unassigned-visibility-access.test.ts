@@ -6,7 +6,7 @@ import {
 } from "@/lib/admissions/access";
 
 describe("unassigned lead visibility capability matrix", () => {
-  it("grants unassigned visibility to Admissions Admin and GSA only", () => {
+  it("grants unassigned visibility to Admissions Admin, Manager, and GSA", () => {
     expect(
       canViewUnassignedAdmissionsLeads([], true, [], "ADMISSIONS_ADMIN"),
     ).toBe(true);
@@ -15,7 +15,7 @@ describe("unassigned lead visibility capability matrix", () => {
     ).toBe(true);
     expect(
       canViewUnassignedAdmissionsLeads([], true, [], "ADMISSIONS_MANAGER"),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canViewUnassignedAdmissionsLeads([], true, [], "COUNSELLOR"),
     ).toBe(false);
@@ -24,13 +24,13 @@ describe("unassigned lead visibility capability matrix", () => {
     ).toBe(false);
   });
 
-  it("keeps Managers on lead-ops without assign or unassigned visibility", () => {
+  it("gives Managers lead-ops plus assign and unassigned visibility", () => {
     expect(canManageAdmissionsLeadOps([], true, [], "ADMISSIONS_MANAGER")).toBe(true);
     expect(
       canAssignOrReassignAdmissionsLeads([], true, [], "ADMISSIONS_MANAGER"),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canViewUnassignedAdmissionsLeads([], true, [], "ADMISSIONS_MANAGER"),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

@@ -54,6 +54,10 @@ async function ApplicationsWorkspaceLoader({
 }) {
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
+  const datePresetParam = first(params.datePreset);
+  const fromParam = first(params.from);
+  const toParam = first(params.to);
+  const explicitDateWindow = Boolean(datePresetParam || fromParam || toParam);
   const query = admissionsApplicationsListQuerySchema.parse({
     page: first(params.page),
     pageSize: first(params.pageSize),
@@ -70,6 +74,15 @@ async function ApplicationsWorkspaceLoader({
   });
   const applicantSearch = (first(params.applicantSearch) ?? "").trim().slice(0, 80);
   const initialMode = first(params.mode) === "new" ? "new" : "list";
+  const datePreset =
+    datePresetParam &&
+    ["ALL", "TODAY", "YESTERDAY", "LAST_7_DAYS", "LAST_30_DAYS", "THIS_MONTH", "LAST_MONTH", "LAST_2_MONTHS", "LAST_3_MONTHS", "CUSTOM"].includes(
+      datePresetParam,
+    )
+      ? datePresetParam
+      : explicitDateWindow
+        ? "CUSTOM"
+        : "LAST_30_DAYS";
 
   let loadError: string | undefined;
   let applications = {
@@ -101,16 +114,21 @@ async function ApplicationsWorkspaceLoader({
     try {
       const institutionId = ctx.session.user.institution_id;
       const commandFilters = parseCommandCenterFilters(params);
-      const explicitDateWindow = Boolean(
-        first(params.datePreset) || first(params.from) || first(params.to),
-      );
       let submittedWindow: { submittedFrom?: string; submittedTo?: string } = {};
-      if (explicitDateWindow && commandFilters.datePreset !== "ALL") {
-        const timeZone = await getInstitutionTimezone(institutionId).catch(() => null);
+      timeZone = await getInstitutionTimezone(institutionId).catch(() => null);
+      // Default desk window = last 30 days (Lead Desk pattern). ALL skips the bound.
+      const effectivePreset =
+        datePreset === "CUSTOM" && commandFilters.datePreset !== "ALL"
+          ? commandFilters.datePreset
+          : datePreset;
+      if (effectivePreset !== "ALL") {
         const range = resolveInstitutionDateRange({
-          preset: commandFilters.datePreset,
-          customFrom: commandFilters.from,
-          customTo: commandFilters.to,
+          preset:
+            effectivePreset === "CUSTOM"
+              ? "CUSTOM"
+              : (effectivePreset as Parameters<typeof resolveInstitutionDateRange>[0]["preset"]),
+          customFrom: fromParam ?? commandFilters.from,
+          customTo: toParam ?? commandFilters.to,
           timeZone,
         });
         if (range.fromIso && range.toIso) {
@@ -141,7 +159,6 @@ async function ApplicationsWorkspaceLoader({
         offeringUnivRows,
         awardingUnivRows,
         campus,
-        tz,
       ] = await Promise.all([
         listApplications(
           { ...query, ...submittedWindow },
@@ -178,9 +195,6 @@ async function ApplicationsWorkspaceLoader({
         needsCreateChrome
           ? getOperationalCampus().catch(() => null)
           : Promise.resolve(null),
-        needsCreateChrome
-          ? getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null)
-          : Promise.resolve(null),
       ]);
 
       applications = apps;
@@ -196,7 +210,6 @@ async function ApplicationsWorkspaceLoader({
         code: row.code,
       }));
       campusLabel = campus?.name ?? "";
-      timeZone = tz;
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -242,6 +255,9 @@ async function ApplicationsWorkspaceLoader({
         reachedRound: query.reachedRound,
         roundStatus: query.roundStatus,
         applicantSearch,
+        datePreset,
+        from: fromParam ?? "",
+        to: toParam ?? "",
       }}
       cycles={cycles}
       intakes={intakes}
@@ -259,7 +275,7 @@ async function ApplicationsWorkspaceLoader({
       scopeLabel={scopeLabel}
       analytics={drillJourney}
       analyticsScope={scope}
-      deferAnalytics={!drillJourney}
+      deferAnalytics={false}
       deferFilterChrome={initialMode !== "new" && !applicantSearch}
       initialMode={initialMode}
       timeZone={timeZone}

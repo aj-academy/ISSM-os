@@ -102,4 +102,7 @@
 20261207120000_admissions_application_ownership_isolation.sql
 20261207180000_admissions_ownership_admin_assignee_hardening.sql
 20261207183000_admissions_lead_select_portfolio_admin_only.sql
+# Manager operational portfolio parity with Admin (visibility + assign/reassign).
+# NIKHILESH authorized controlled Production apply after QA validation.
+20261208180000_admissions_manager_portfolio_parity.sql
 

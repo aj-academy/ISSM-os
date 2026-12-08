@@ -291,16 +291,10 @@ export function AutomationTemplatesWorkspace({
               key={`body-${editing?.id ?? "new"}`}
             />
           </AdmissionsField>
-          <AdmissionsField id="template-body-html" label="Body HTML (email)">
-            <textarea
-              id="template-body-html"
-              name="bodyHtml"
-              rows={3}
-              defaultValue={editing?.body_html ?? ""}
-              className={admissionsTextareaClassName}
-              key={`html-${editing?.id ?? "new"}`}
-            />
-          </AdmissionsField>
+          {/* Keep existing HTML when editing; do not show Body HTML in the modal. */}
+          {editing?.body_html ? (
+            <input type="hidden" name="bodyHtml" value={editing.body_html} />
+          ) : null}
           <div className="grid gap-3 md:grid-cols-2">
             <AdmissionsField id="template-wa-name" label="WhatsApp template name">
               <Input
