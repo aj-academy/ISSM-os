@@ -11,11 +11,13 @@ Workspace: `E:\ISSM-NIKHILESH-ACADEMICS`
 
 ## Implementation
 
-- Migration: `supabase/migrations/20261208180000_user_campus_multi_membership.sql`
+- Migration: `supabase/migrations/20261209120000_user_campus_multi_membership.sql`
+  - Version `20261209120000` avoids colliding with `20261208180000_admissions_manager_portfolio_parity.sql`
   - Multiple ACTIVE `user_campus_access` rows per user (unique per user+campus)
   - Membership auth via `current_app_user_has_campus_access`
   - `grant_user_campus_access` adds; `revoke_user_campus_access` removes (keeps ≥1)
   - Admissions/Placements non-GSA still refuse extra campuses (`CAMPUS_MISMATCH`)
+  - Correlated same-campus `user_role_scopes_academic_admin_campus` policy (`USING` + `WITH CHECK`), effective-window expiry enforcement, faculty mapping campus/data-class hardening, and SoftDesk cache epoch/scope isolation
 - App: multi-campus staff reuse campus selector cookie; single-campus unchanged
 - GSA: multi-select campus membership sync on Module Admins
 

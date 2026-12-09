@@ -121,6 +121,20 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
     });
   }
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const actorCampusId = await resolveActorCampusId();
+  const supabase = await createAuthenticatedServerClient();
+  const { data: sectionRow, error: sectionError } = await supabase
+    .from("sections")
+    .select("campus_id")
+    .eq("id", parsed.data.sectionId)
+    .maybeSingle();
+  if (sectionError) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!sectionRow || sectionRow.campus_id !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "That section belongs to another campus.");
+  }
+
   await assertCoordinatorAcademicScope({
     programmeId: parsed.data.programmeId,
     batchId: parsed.data.batchId,
@@ -128,9 +142,8 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
     sectionId: parsed.data.sectionId,
   });
 
-  await assertFacultySelectableForMapping(parsed.data.facultyProfileId);
+  await assertFacultySelectableForMapping(parsed.data.facultyProfileId, actorCampusId);
 
-  const supabase = await createAuthenticatedServerClient();
   const refs = await loadPlacementRefs({
     ...parsed.data,
     subjectId: parsed.data.subjectId,

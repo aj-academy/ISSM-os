@@ -37,8 +37,11 @@ export async function listFacultyMappingOptions(): Promise<FacultyMappingOption[
   }));
 }
 
-export async function assertFacultySelectableForMapping(facultyProfileId: string) {
-  const campusId = await resolveActorCampusId();
+export async function assertFacultySelectableForMapping(
+  facultyProfileId: string,
+  campusIdOverride?: string | null,
+) {
+  const campusId = campusIdOverride?.trim() || (await resolveActorCampusId());
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("faculty_is_selectable_for_mapping", {
     p_faculty_profile_id: facultyProfileId,

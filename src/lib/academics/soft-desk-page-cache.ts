@@ -22,15 +22,17 @@ export type SoftDeskPageEntry<TRow> = {
 
 export type SoftDeskAuthStamp = {
   userId: string;
+  sessionId?: string;
   institutionId: string;
   campusId: string;
   role: string;
+  rolesSignature?: string;
   module: string;
   dataClass: string;
 };
 
 export type SoftDeskAuthContext = {
-  /** Opaque session-bound key (userId + campusId + role + dataClass + …). */
+  /** Opaque session-bound key (userId + sessionId + institutionId + campusId + role + module + dataClass). */
   authKey: string;
   resource: string;
 };
@@ -48,13 +50,17 @@ function filterKey(parts: Record<string, string | number | boolean | null | unde
     .join("&");
 }
 
-/** Build opaque authKey from server-stamped identity parts. */
+/** Build opaque authKey from server-stamped identity parts across all 7 isolation dimensions. */
 export function buildSoftDeskAuthKey(stamp: SoftDeskAuthStamp): string {
+  const rolePart = stamp.rolesSignature
+    ? `${stamp.role || "role"}(${stamp.rolesSignature})`
+    : stamp.role || "role";
   return [
     stamp.userId || "anon",
+    stamp.sessionId || "nosess",
     stamp.institutionId || "inst",
     stamp.campusId || "campus",
-    stamp.role || "role",
+    rolePart,
     stamp.module || "ACADEMICS",
     stamp.dataClass || "UNKNOWN",
   ].join(":");
@@ -83,6 +89,7 @@ export class SoftDeskPageCache<TRow> {
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private authBound: string | null = null;
+  private generation = 0;
 
   constructor(options?: { ttlMs?: number; maxEntries?: number }) {
     this.ttlMs = options?.ttlMs ?? DEFAULT_TTL_MS;
@@ -90,25 +97,39 @@ export class SoftDeskPageCache<TRow> {
     registry.add(this as SoftDeskPageCache<unknown>);
   }
 
-  /** Bind/clear when campus, role, or user stamp changes. */
-  bindAuthKey(authKey: string) {
-    const next = assertSoftDeskAuthKey(authKey);
-    if (this.authBound && this.authBound !== next) {
-      this.clear();
-    }
-    this.authBound = next;
-  }
-
-  get(key: string): SoftDeskPageEntry<TRow> | null {
-    // Refuse stamped keys when this instance is still unbound / placeholder-bound.
+  private isKeyAllowedForBoundAuth(key: string): boolean {
     if (
       this.authBound === PLACEHOLDER_AUTH &&
       !key.startsWith(`${PLACEHOLDER_AUTH}|`) &&
       key.includes("|")
     ) {
-      return null;
+      return false;
     }
-    if (this.authBound && this.authBound !== PLACEHOLDER_AUTH && !key.startsWith(`${this.authBound}|`)) {
+    if (
+      this.authBound &&
+      this.authBound !== PLACEHOLDER_AUTH &&
+      !key.startsWith(`${this.authBound}|`)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Bind/clear when user, session, campus, role, module, or data-class stamp changes. */
+  bindAuthKey(authKey: string) {
+    const next = assertSoftDeskAuthKey(authKey);
+    if (this.authBound !== next) {
+      if (this.authBound) {
+        this.clear();
+      } else {
+        this.generation += 1;
+      }
+    }
+    this.authBound = next;
+  }
+
+  get(key: string): SoftDeskPageEntry<TRow> | null {
+    if (!this.isKeyAllowedForBoundAuth(key)) {
       return null;
     }
     const hit = this.map.get(key);
@@ -121,6 +142,9 @@ export class SoftDeskPageCache<TRow> {
   }
 
   set(key: string, entry: Omit<SoftDeskPageEntry<TRow>, "fetchedAt">) {
+    if (!this.isKeyAllowedForBoundAuth(key)) {
+      return;
+    }
     this.map.set(key, { ...entry, fetchedAt: Date.now() });
     while (this.map.size > this.maxEntries) {
       const oldest = this.map.keys().next().value;
@@ -130,6 +154,7 @@ export class SoftDeskPageCache<TRow> {
   }
 
   clear() {
+    this.generation += 1;
     this.map.clear();
     this.inflight.clear();
   }
@@ -139,19 +164,31 @@ export class SoftDeskPageCache<TRow> {
     registry.delete(this as SoftDeskPageCache<unknown>);
   }
 
-  /** Deduped in-flight fetch; returns null when aborted or loader returns null. */
+  /** Deduped in-flight fetch; returns null when aborted, invalidated mid-flight, or loader returns null. */
   async load(
     key: string,
     loader: () => Promise<Omit<SoftDeskPageEntry<TRow>, "fetchedAt"> | null>,
   ): Promise<SoftDeskPageEntry<TRow> | null> {
+    if (!this.isKeyAllowedForBoundAuth(key)) {
+      return null;
+    }
     const cached = this.get(key);
     if (cached) return cached;
     const existing = this.inflight.get(key);
     if (existing) return existing;
+    const startGen = this.generation;
+    const startAuth = this.authBound;
     const promise = (async () => {
       try {
         const value = await loader();
         if (!value) return null;
+        if (
+          this.generation !== startGen ||
+          this.authBound !== startAuth ||
+          !this.isKeyAllowedForBoundAuth(key)
+        ) {
+          return null;
+        }
         this.set(key, value);
         return this.get(key);
       } finally {
