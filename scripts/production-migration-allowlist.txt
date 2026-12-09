@@ -109,4 +109,7 @@
 20261208161500_service_role_awarding_universities_select_grants.sql
 # PR #412 durable website application payment/intake receipt storage (already present in Prod).
 20261208183000_service_role_website_application_receipts.sql
+# WhatsApp Template Manager V1 — additive template fields + marketing consent.
+# NIKHILESH authorized controlled Production apply after QA validation (2026-12-09/10).
+20261209180000_admissions_whatsapp_template_manager_v1.sql
 
