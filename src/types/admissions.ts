@@ -546,6 +546,25 @@ export type AdmissionApplicationsListQuery = {
   roundStatus: string;
 };
 
+/** First-letter caps per word (e.g. "nikhilesh b" → "Nikhilesh B"). */
+export function admissionPersonNameTitleCase(value: string): string {
+  return value
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) =>
+      word
+        .split(/([-'])/)
+        .map((segment) => {
+          if (segment === "-" || segment === "'") return segment;
+          if (!segment) return segment;
+          return segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase();
+        })
+        .join(""),
+    )
+    .join(" ");
+}
+
 export function admissionApplicantDisplayName(row: {
   first_name: string;
   middle_name?: string | null;
@@ -557,6 +576,7 @@ export function admissionApplicantDisplayName(row: {
   return [row.first_name, row.middle_name, lastPart]
     .map((part) => part?.trim())
     .filter(Boolean)
+    .map((part) => admissionPersonNameTitleCase(part as string))
     .join(" ");
 }
 

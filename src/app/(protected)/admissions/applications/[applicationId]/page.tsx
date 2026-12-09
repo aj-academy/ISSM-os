@@ -20,6 +20,8 @@ import { buildSourceAttributionView } from "@/lib/admissions/source-attribution"
 import { canManageAdmissionStages, canWaiveAdmissionR1 } from "@/lib/admissions/access";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { loadApplicationDetailShellJourney } from "@/server/services/admissions/application-detail-tab";
+import { listLeadSources } from "@/server/services/admissions/lead-sources";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 
 export const dynamic = "force-dynamic";
 
@@ -46,18 +48,26 @@ async function AdmissionsApplicationDetailStream({
     throw error;
   }
 
-  const loadSourceAttribution = async () => {
+  const loadSourceAttribution = async (): Promise<{
+    attribution: ReturnType<typeof buildSourceAttributionView>;
+    primarySourceId: string;
+  }> => {
     try {
       const linkedLead = await getLeadByConvertedApplicationId(applicationId);
-      if (!linkedLead) return buildSourceAttributionView({ lead: null });
+      if (!linkedLead) {
+        return { attribution: buildSourceAttributionView({ lead: null }), primarySourceId: "" };
+      }
       const intakeReceipts = await listIntakeReceiptsForLead(linkedLead.id);
-      return buildSourceAttributionView({ lead: linkedLead, intakeReceipts });
+      return {
+        attribution: buildSourceAttributionView({ lead: linkedLead, intakeReceipts }),
+        primarySourceId: linkedLead.primary_source_id ?? "",
+      };
     } catch {
-      return buildSourceAttributionView({ lead: null });
+      return { attribution: buildSourceAttributionView({ lead: null }), primarySourceId: "" };
     }
   };
 
-  const [campus, sourceAttribution, openOfferings, institutionTimeZone, mappedUniversities, ownerStaff] =
+  const [campus, sourceBundle, openOfferings, institutionTimeZone, mappedUniversities, ownerStaff, leadSources] =
     await Promise.all([
       getOperationalCampus().catch(() => null),
       loadSourceAttribution(),
@@ -69,7 +79,12 @@ async function AdmissionsApplicationDetailStream({
       ctx.canAssignLeads
         ? listAssignableLeadStaff().catch(() => [])
         : Promise.resolve([] as Awaited<ReturnType<typeof listAssignableLeadStaff>>),
+      ctx.canManageLeadSources
+        ? listLeadSources({ activeOnly: true }).catch(() => [] as AdmissionLeadSourceOption[])
+        : Promise.resolve([] as AdmissionLeadSourceOption[]),
     ]);
+  const sourceAttribution = sourceBundle.attribution;
+  const currentPrimarySourceId = sourceBundle.primarySourceId;
 
   const offeringUniversities = mappedUniversities.map((row) => ({
     id: row.awarding_university_id,
@@ -120,6 +135,9 @@ async function AdmissionsApplicationDetailStream({
         admissionsRole: ctx.admissionsRole,
       })}
       sourceAttribution={sourceAttribution}
+      canChangePrimarySource={ctx.canManageLeadSources && Boolean(sourceAttribution.leadId)}
+      leadSourceOptions={leadSources}
+      currentPrimarySourceId={currentPrimarySourceId}
       roleLabel={roleLabel}
       institutionTimeZone={institutionTimeZone}
       offeringUniversities={offeringUniversities}

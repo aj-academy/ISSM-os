@@ -11,6 +11,8 @@ import {
 } from "react";
 import Link from "next/link";
 import { Check, Copy, PanelRightOpen, Pencil } from "lucide-react";
+import { ChangePrimarySourceEditor } from "@/components/admissions/change-primary-source-editor";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -202,9 +204,18 @@ export type LeadDeskDataTableProps = {
   canSelectLeads: boolean;
   canAssignLeads: boolean;
   canManageLeads: boolean;
+  canManageLeadSources?: boolean;
   institutionId: string;
   selectedLeadIds: Set<string>;
   sourceExtrasByLeadId: Record<string, LeadListSourceExtras>;
+  activeSources?: AdmissionLeadSourceOption[];
+  /** Instant Source column text after pencil save (before refresh lands). */
+  sourceOverrides?: Record<string, { sourceId: string; sourceName: string }>;
+  onPrimarySourceChanged?: (payload: {
+    leadId: string;
+    sourceId: string;
+    sourceName: string;
+  }) => void;
   onToggleLead: (leadId: string) => void;
   /** Select the first `count` selectable leads in the current date-range filters (may fetch beyond the page). */
   onSelectByCount: (count: number) => void | Promise<void>;
@@ -240,9 +251,13 @@ export function LeadDeskDataTable({
   canSelectLeads,
   canAssignLeads,
   canManageLeads,
+  canManageLeadSources = false,
   institutionId,
   selectedLeadIds,
   sourceExtrasByLeadId,
+  activeSources = [],
+  sourceOverrides = {},
+  onPrimarySourceChanged,
   onToggleLead,
   onSelectByCount,
   onClearSelection,
@@ -559,8 +574,11 @@ export function LeadDeskDataTable({
           const fu = followUpLabel(lead.next_follow_up_at, timeZone);
           const name = admissionLeadDisplayName(lead);
           const journey = leadListJourney(lead);
-          const sourceName = leadListSourceName(lead);
+          const sourceOverride = sourceOverrides[lead.id];
+          const sourceName = sourceOverride?.sourceName ?? leadListSourceName(lead);
           const sourceView = formatLeadListSource(sourceName, sourceExtrasByLeadId[lead.id]);
+          const currentSourceId =
+            sourceOverride?.sourceId ?? lead.primary_source_id ?? "";
           const addedBy = (lead.added_by_label ?? "").trim();
           return (
             <>
@@ -595,7 +613,7 @@ export function LeadDeskDataTable({
               <td className="hidden max-w-[7rem] truncate text-[11px] lg:table-cell">
                 {lead.programme_code ?? ""}
               </td>
-              <td className="hidden max-w-[9rem] text-[11px] lg:table-cell" title={sourceView.title}>
+              <td className="hidden max-w-[11rem] text-[11px] lg:table-cell" title={sourceView.title}>
                 <span className="inline-flex max-w-full items-center gap-1">
                   <span className="truncate rounded bg-[var(--issm-bg)] px-1.5 py-0.5 font-medium text-[var(--issm-ink)]">
                     {sourceView.primary}
@@ -604,6 +622,18 @@ export function LeadDeskDataTable({
                     <span className="shrink-0 rounded bg-[var(--issm-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--issm-muted)]">
                       {sourceView.badge}
                     </span>
+                  ) : null}
+                  {canManageLeadSources ? (
+                    <ChangePrimarySourceEditor
+                      leadId={lead.id}
+                      institutionId={institutionId}
+                      sources={activeSources}
+                      currentSourceId={currentSourceId}
+                      currentLabel={sourceView.primary}
+                      compact
+                      refreshOnSuccess={false}
+                      onSuccess={onPrimarySourceChanged}
+                    />
                   ) : null}
                 </span>
               </td>

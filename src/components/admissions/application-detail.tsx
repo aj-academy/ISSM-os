@@ -113,6 +113,7 @@ import {
 } from "@/lib/admissions/business-journey";
 import { blockersFromStages } from "@/lib/admissions/application-next-action";
 import type { SourceAttributionView } from "@/lib/admissions/source-attribution";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -361,6 +362,9 @@ export function AdmissionsApplicationDetail({
   canManageStages = false,
   stageEvents: stageEventsProp = [],
   sourceAttribution,
+  canChangePrimarySource = false,
+  leadSourceOptions = [],
+  currentPrimarySourceId = "",
   timelineItems: timelineItemsProp = [],
   roleLabel,
   offeringUniversities = [],
@@ -424,6 +428,9 @@ export function AdmissionsApplicationDetail({
   canManageStages?: boolean;
   stageEvents?: StageExceptionEvent[];
   sourceAttribution: SourceAttributionView;
+  canChangePrimarySource?: boolean;
+  leadSourceOptions?: AdmissionLeadSourceOption[];
+  currentPrimarySourceId?: string;
   timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
   canAssignOwner?: boolean;
@@ -1603,7 +1610,14 @@ export function AdmissionsApplicationDetail({
         </div>
       ) : null}
 
-      <SourceAttributionPanel attribution={sourceAttribution} summaryOnly />
+      <SourceAttributionPanel
+        attribution={sourceAttribution}
+        summaryOnly
+        canChangePrimary={canChangePrimarySource}
+        institutionId={institutionId}
+        sourceOptions={leadSourceOptions}
+        currentPrimarySourceId={currentPrimarySourceId}
+      />
 
       <ApplicationWorkflowOverlay
         kind={workflowOverlay}

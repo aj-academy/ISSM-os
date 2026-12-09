@@ -64,6 +64,8 @@ describe("admissions lead source attribution architecture", () => {
     expect(service).toContain("const isPrimary = !primaryExisting");
     expect(service).toContain("changeLeadPrimarySource");
     expect(service).toContain("LEAD_PRIMARY_SOURCE_CHANGED");
+    expect(service).toContain("listLeadPrimarySourceChanges");
+    expect(service).toContain("Never rewrite primary");
   });
 
   it("preserves legacy admission_leads.source column for reporting", () => {

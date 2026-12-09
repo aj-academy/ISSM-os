@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
+import {
+  buildRankedSources,
+  buildSourceIntelligenceView,
+} from "@/lib/admissions/source-intelligence";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -80,15 +83,109 @@ describe("source intelligence dimensions", () => {
         },
       ],
       closingSourceLabel: "Vendor Alpha",
+      primaryChanges: [
+        {
+          id: "c1",
+          fromLabel: "Meta Ads",
+          toLabel: "Vendor Alpha",
+          reason: "Manual correction",
+          changedBy: "Admin User",
+          changedAt: "2026-09-01T09:00:00.000Z",
+        },
+      ],
     });
 
     expect(view.primarySourceLabel).toBe("Meta Ads");
-    // Latest Source ignores APPLICATION channel rows.
     expect(view.latestTouchpointLabel).toBe("Referral");
     expect(view.closingSourceLabel).toBe("Vendor Alpha");
     expect(view.applicationChannelLabel).toBe("Website");
     expect(view.touchpointCount).toBe(4);
     expect(view.enrollmentAttributionLabel).toBe("Meta Ads");
+    expect(view.rankedSources.map((row) => row.rankLabel)).toEqual([
+      "Primary",
+      "Secondary",
+      "Tertiary",
+    ]);
+    expect(view.rankedSources.map((row) => row.label)).toEqual([
+      "Meta Ads",
+      "Vendor Alpha",
+      "Referral",
+    ]);
+    expect(view.primaryChanges[0]?.changedBy).toBe("Admin User");
+  });
+
+  it("keeps first-added as Primary until a manual change flips is_primary", () => {
+    const beforeChange = buildRankedSources([
+      {
+        id: "a1",
+        institution_id: "inst",
+        lead_id: "lead-1",
+        source_id: "src-social",
+        origin: "MANUAL",
+        is_primary: true,
+        first_seen_at: "2026-12-03T15:19:00.000Z",
+        last_seen_at: "2026-12-03T15:19:00.000Z",
+        import_batch_id: null,
+        form_or_campaign: null,
+        captured_by_name: "User One",
+        source_code: "SOCIAL_MEDIA",
+        source_name: "Social media",
+      },
+      {
+        id: "a2",
+        institution_id: "inst",
+        lead_id: "lead-1",
+        source_id: "src-cd",
+        origin: "OTHER",
+        is_primary: false,
+        first_seen_at: "2026-12-09T10:02:00.000Z",
+        last_seen_at: "2026-12-09T10:02:00.000Z",
+        import_batch_id: null,
+        form_or_campaign: null,
+        captured_by_name: "User Two",
+        source_code: "COLLEGEDUNIA",
+        source_name: "Collegedunia",
+      },
+    ]);
+    expect(beforeChange.map((row) => row.label)).toEqual(["Social media", "Collegedunia"]);
+
+    const afterManualChange = buildRankedSources([
+      {
+        id: "a1",
+        institution_id: "inst",
+        lead_id: "lead-1",
+        source_id: "src-social",
+        origin: "MANUAL",
+        is_primary: false,
+        first_seen_at: "2026-12-03T15:19:00.000Z",
+        last_seen_at: "2026-12-03T15:19:00.000Z",
+        import_batch_id: null,
+        form_or_campaign: null,
+        captured_by_name: "User One",
+        source_code: "SOCIAL_MEDIA",
+        source_name: "Social media",
+      },
+      {
+        id: "a2",
+        institution_id: "inst",
+        lead_id: "lead-1",
+        source_id: "src-cd",
+        origin: "OTHER",
+        is_primary: true,
+        first_seen_at: "2026-12-09T10:02:00.000Z",
+        last_seen_at: "2026-12-09T10:02:00.000Z",
+        import_batch_id: null,
+        form_or_campaign: null,
+        captured_by_name: "Admin User",
+        source_code: "COLLEGEDUNIA",
+        source_name: "Collegedunia",
+      },
+    ]);
+    expect(afterManualChange.map((row) => row.label)).toEqual([
+      "Collegedunia",
+      "Social media",
+    ]);
+    expect(afterManualChange[0]?.addedBy).toBe("Admin User");
   });
 
   it("wires Lead Desk Source Intelligence and Duplicate Inbox surfaces", () => {
@@ -102,11 +199,13 @@ describe("source intelligence dimensions", () => {
     const nav = read("src/lib/navigation/module-links.ts");
 
     expect(detail).toContain("SourceIntelligenceCard");
-    expect(card).toContain("First source");
-    expect(card).toContain("Latest source");
+    expect(card).toContain("Source ranks");
+    expect(card).toContain("Primary");
+    expect(card).toContain("Added ");
+    expect(card).toContain("Primary source changes");
     expect(card).toContain("Closing Source");
-    expect(card).toContain("Source history");
-    expect(card).toContain("View Details");
+    expect(card).toContain("rankedSources");
+    expect(card).toContain("View details");
     expect(inbox).not.toContain("Duplicate / Existing Lead Submissions");
     expect(inbox).not.toContain(
       "Vendor, import and integration submissions that matched an existing canonical lead.",

@@ -281,6 +281,9 @@ export async function recordLeadSourceAttribution(input: {
         import_batch_id: input.importBatchId ?? null,
         intake_event_id: input.intakeEventId ?? null,
         external_reference: input.externalReference ?? null,
+        ...(input.capturedByUserId
+          ? { captured_by_user_id: input.capturedByUserId }
+          : {}),
       })
       .eq("id", existing.id)
       .eq("institution_id", input.institutionId);
@@ -288,6 +291,7 @@ export async function recordLeadSourceAttribution(input: {
       logger.error("recordLeadSourceAttribution touch failed", { code: touchError.code });
       throw new AppError("INTERNAL_ERROR");
     }
+    // Duplicate / re-add: touch history only. Never rewrite primary.
     return { attributionId: existing.id as string, isPrimary: Boolean(existing.is_primary), created: false };
   }
 
@@ -360,16 +364,42 @@ export async function listLeadSourceAttributions(leadId: string) {
   const { data, error } = await supabase
     .from("admission_lead_source_attributions")
     .select(
-      "id, institution_id, lead_id, source_id, origin, is_primary, first_seen_at, last_seen_at, import_batch_id, form_or_campaign, admission_lead_sources ( code, name )",
+      "id, institution_id, lead_id, source_id, origin, is_primary, first_seen_at, last_seen_at, import_batch_id, form_or_campaign, captured_by_user_id, admission_lead_sources ( code, name )",
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .eq("lead_id", leadId)
     .order("first_seen_at", { ascending: true });
   if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []).map((row) => {
+
+  const rows = data ?? [];
+  const capturerIds = [
+    ...new Set(
+      rows
+        .map((row) =>
+          typeof row.captured_by_user_id === "string" ? row.captured_by_user_id : null,
+        )
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const capturerNameById = new Map<string, string>();
+  if (capturerIds.length > 0) {
+    const { data: users } = await supabase
+      .from("users")
+      .select("id, full_name")
+      .in("id", capturerIds);
+    for (const user of users ?? []) {
+      if (typeof user.id === "string" && typeof user.full_name === "string") {
+        capturerNameById.set(user.id, user.full_name);
+      }
+    }
+  }
+
+  return rows.map((row) => {
     const source = Array.isArray(row.admission_lead_sources)
       ? row.admission_lead_sources[0]
       : row.admission_lead_sources;
+    const capturerId =
+      typeof row.captured_by_user_id === "string" ? row.captured_by_user_id : null;
     return {
       id: row.id as string,
       institution_id: row.institution_id as string,
@@ -381,12 +411,108 @@ export async function listLeadSourceAttributions(leadId: string) {
       last_seen_at: row.last_seen_at as string,
       import_batch_id: (row.import_batch_id as string | null) ?? null,
       form_or_campaign: (row.form_or_campaign as string | null) ?? null,
+      captured_by_user_id: capturerId,
+      captured_by_name: capturerId ? (capturerNameById.get(capturerId) ?? null) : null,
       source_code: (source as { code?: string } | null)?.code ?? null,
       source_name: (source as { name?: string } | null)?.name ?? null,
     };
   });
 }
 
+export type LeadPrimarySourceChangeView = {
+  id: string;
+  old_source_id: string | null;
+  new_source_id: string;
+  old_source_name: string | null;
+  new_source_name: string | null;
+  reason: string;
+  changed_by: string | null;
+  changed_by_name: string | null;
+  changed_at: string;
+};
+
+export async function listLeadPrimarySourceChanges(
+  leadId: string,
+): Promise<LeadPrimarySourceChangeView[]> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_lead_primary_source_changes")
+    .select("id, old_source_id, new_source_id, reason, changed_by, changed_at")
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("lead_id", leadId)
+    .order("changed_at", { ascending: false });
+  if (error) throw new AppError("INTERNAL_ERROR");
+
+  const rows = data ?? [];
+  const sourceIds = [
+    ...new Set(
+      rows.flatMap((row) =>
+        [row.old_source_id, row.new_source_id].filter(
+          (id): id is string => typeof id === "string" && Boolean(id),
+        ),
+      ),
+    ),
+  ];
+  const userIds = [
+    ...new Set(
+      rows
+        .map((row) => (typeof row.changed_by === "string" ? row.changed_by : null))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+
+  const sourceNameById = new Map<string, string>();
+  if (sourceIds.length > 0) {
+    const { data: sources } = await supabase
+      .from("admission_lead_sources")
+      .select("id, name")
+      .eq("institution_id", ctx.session.user.institution_id)
+      .in("id", sourceIds);
+    for (const source of sources ?? []) {
+      if (typeof source.id === "string" && typeof source.name === "string") {
+        sourceNameById.set(source.id, source.name);
+      }
+    }
+  }
+
+  const userNameById = new Map<string, string>();
+  if (userIds.length > 0) {
+    const { data: users } = await supabase
+      .from("users")
+      .select("id, full_name")
+      .in("id", userIds);
+    for (const user of users ?? []) {
+      if (typeof user.id === "string" && typeof user.full_name === "string") {
+        userNameById.set(user.id, user.full_name);
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const oldId = typeof row.old_source_id === "string" ? row.old_source_id : null;
+    const newId = row.new_source_id as string;
+    const changedBy = typeof row.changed_by === "string" ? row.changed_by : null;
+    return {
+      id: row.id as string,
+      old_source_id: oldId,
+      new_source_id: newId,
+      old_source_name: oldId ? (sourceNameById.get(oldId) ?? null) : null,
+      new_source_name: sourceNameById.get(newId) ?? null,
+      reason: row.reason as string,
+      changed_by: changedBy,
+      changed_by_name: changedBy ? (userNameById.get(changedBy) ?? null) : null,
+      changed_at: row.changed_at as string,
+    };
+  });
+}
+
+/**
+ * Manual primary-source change (Lead Desk / admin pencil).
+ * Updates list Source immediately; previous sources remain in Source Intelligence as Secondary+.
+ * Duplicate re-adds must use recordLeadSourceAttribution only (never this).
+ */
 export async function changeLeadPrimarySource(input: {
   leadId: string;
   newSourceId: string;
@@ -419,7 +545,12 @@ export async function changeLeadPrimarySource(input: {
 
   const oldSourceId = (lead.primary_source_id as string | null) ?? null;
   if (oldSourceId === newSource.id) {
-    return { leadId: lead.id as string, sourceId: newSource.id };
+    return {
+      leadId: lead.id as string,
+      sourceId: newSource.id,
+      sourceName: newSource.name,
+      sourceCode: newSource.code,
+    };
   }
 
   await recordLeadSourceAttribution({
@@ -476,11 +607,17 @@ export async function changeLeadPrimarySource(input: {
       old_source_id: oldSourceId,
       new_source_id: newSource.id,
       new_source_code: newSource.code,
+      new_source_name: newSource.name,
       reason,
     },
   });
 
-  return { leadId: input.leadId, sourceId: newSource.id };
+  return {
+    leadId: input.leadId,
+    sourceId: newSource.id,
+    sourceName: newSource.name,
+    sourceCode: newSource.code,
+  };
 }
 
 /**

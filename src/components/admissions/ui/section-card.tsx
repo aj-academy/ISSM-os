@@ -28,8 +28,8 @@ export function AdmissionsSectionCard({
     <section
       className={cn(
         inset
-          ? "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/60"
-          : "rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]",
+          ? "rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/60"
+          : "rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]",
         className,
       )}
     >

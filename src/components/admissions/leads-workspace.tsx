@@ -30,6 +30,7 @@ import {
 } from "@/components/admissions/lead-desk-date-range-bar";
 import { LeadDeskSubnav } from "@/components/admissions/lead-desk-subnav";
 import { LeadQueueSummaryCards } from "@/components/admissions/lead-queue-cards";
+import { ChangePrimarySourceEditor } from "@/components/admissions/change-primary-source-editor";
 import type { AdmissionDateRangePreset } from "@/lib/admissions/date-range-presets";
 import {
   AdmissionsBackButton,
@@ -379,6 +380,7 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeads,
   canManageLeadOps = false,
   canAssignLeads = false,
+  canManageLeadSources = false,
   canViewUnassignedLeads = false,
   activeSources: activeSourcesProp = [],
   sourceExtrasByLeadId = {},
@@ -452,6 +454,8 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeadOps?: boolean;
   /** Assign / reassign ownership — Admin + GSA only (not Manager). */
   canAssignLeads?: boolean;
+  /** Pencil edit primary source — Global Super Admin / Admissions Admin. */
+  canManageLeadSources?: boolean;
   /** Unassigned queue visibility — Admin + GSA only (not Manager). */
   canViewUnassignedLeads?: boolean;
   configured: boolean;
@@ -524,6 +528,9 @@ function AdmissionsLeadsWorkspaceView({
   const [appliedFilters, setAppliedFilters] = useState(filters);
   // Page windows are fetched client-side (no RSC). Keep rows visible; cache neighbors.
   const [liveLeads, setLiveLeads] = useState(leads);
+  const [sourceOverrides, setSourceOverrides] = useState<
+    Record<string, { sourceId: string; sourceName: string }>
+  >({});
   const [livePage, setLivePage] = useState(page);
   const [livePageSize, setLivePageSize] = useState(pageSize);
   const [liveListTotal, setLiveListTotal] = useState(total);
@@ -2268,9 +2275,33 @@ function AdmissionsLeadsWorkspaceView({
                 canSelectLeads={canSelectLeads}
                 canAssignLeads={canAssignLeads}
                 canManageLeads={canManageLeads}
+                canManageLeadSources={canManageLeadSources}
                 institutionId={institutionId}
                 selectedLeadIds={selectedLeadIds}
                 sourceExtrasByLeadId={sourceExtrasByLeadId}
+                activeSources={activeSources}
+                sourceOverrides={sourceOverrides}
+                onPrimarySourceChanged={(payload) => {
+                  setSourceOverrides((prev) => ({
+                    ...prev,
+                    [payload.leadId]: {
+                      sourceId: payload.sourceId,
+                      sourceName: payload.sourceName,
+                    },
+                  }));
+                  setLiveLeads((prev) =>
+                    prev.map((row) =>
+                      row.id === payload.leadId
+                        ? {
+                            ...row,
+                            primary_source_id: payload.sourceId,
+                            primary_source_name: payload.sourceName,
+                          }
+                        : row,
+                    ),
+                  );
+                  router.refresh();
+                }}
                 onToggleLead={toggleLead}
                 onSelectByCount={selectByCount}
                 onClearSelection={clearLeadSelection}
@@ -2442,8 +2473,9 @@ function AdmissionsLeadsWorkspaceView({
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
+                const sourceOverride = sourceOverrides[lead.id];
                 const sourceView = formatLeadListSource(
-                  leadListSourceName(lead),
+                  sourceOverride?.sourceName ?? leadListSourceName(lead),
                   sourceExtrasByLeadId[lead.id],
                 );
                 return (
@@ -2500,9 +2532,48 @@ function AdmissionsLeadsWorkspaceView({
                             : lead.programme_name}
                         </p>
                       ) : null}
-                      <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
-                        Source: {sourceView.primary}
-                        {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                      <p
+                        className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]"
+                        title={sourceView.title}
+                      >
+                        <span>
+                          Source: {sourceView.primary}
+                          {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                        </span>
+                        {canManageLeadSources ? (
+                          <ChangePrimarySourceEditor
+                            leadId={lead.id}
+                            institutionId={institutionId}
+                            sources={activeSources}
+                            currentSourceId={
+                              sourceOverride?.sourceId ?? lead.primary_source_id ?? ""
+                            }
+                            currentLabel={sourceView.primary}
+                            compact
+                            refreshOnSuccess={false}
+                            onSuccess={(payload) => {
+                              setSourceOverrides((prev) => ({
+                                ...prev,
+                                [payload.leadId]: {
+                                  sourceId: payload.sourceId,
+                                  sourceName: payload.sourceName,
+                                },
+                              }));
+                              setLiveLeads((prev) =>
+                                prev.map((row) =>
+                                  row.id === payload.leadId
+                                    ? {
+                                        ...row,
+                                        primary_source_id: payload.sourceId,
+                                        primary_source_name: payload.sourceName,
+                                      }
+                                    : row,
+                                ),
+                              );
+                              router.refresh();
+                            }}
+                          />
+                        ) : null}
                       </p>
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
                         Added by: {lead.added_by_label ?? ""}

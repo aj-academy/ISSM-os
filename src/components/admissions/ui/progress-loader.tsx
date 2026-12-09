@@ -5,10 +5,10 @@ import { cn } from "@/lib/utils";
 
 /**
  * Progress loader for Admissions dashboard + bulk upload.
- * Use determinate `value` (0–100) for realtime import progress; omit for indeterminate page load.
+ * Brand tone uses the segmented bar; sits in the content area (no card chrome).
  */
 export function AdmissionsProgressLoader({
-  label = "Loading…",
+  label = "Loading",
   detail,
   value,
   fullScreen = false,
@@ -21,7 +21,7 @@ export function AdmissionsProgressLoader({
   /** When set, shows realtime percent fill. When omitted, plays an indeterminate sweep. */
   value?: number;
   fullScreen?: boolean;
-  /** Dashboard uses brand/pink; import flows keep green. */
+  /** Dashboard uses brand segmented bar; import flows keep green. */
   tone?: "green" | "brand";
   align?: "center" | "start";
   className?: string;
@@ -30,8 +30,14 @@ export function AdmissionsProgressLoader({
   const dashboard = tone === "brand";
   const tracking = useSteppedLoadPercent(dashboard && !determinate);
   const clamped = determinate ? Math.max(0, Math.min(100, value)) : tracking;
-  const percentLabel = determinate || dashboard ? `${Math.round(clamped)}%` : undefined;
+  const percentRounded = Math.round(clamped);
+  const percentLabel = determinate || dashboard ? `${percentRounded} %` : undefined;
   const centered = align !== "start";
+  const loadingCaption = dashboard
+    ? `LOADING ${percentRounded} %`
+    : percentLabel
+      ? `${label} ${percentLabel}`
+      : label;
 
   return (
     <div
@@ -52,21 +58,8 @@ export function AdmissionsProgressLoader({
       role="status"
       aria-live="polite"
       aria-busy="true"
-      aria-label={percentLabel ? `${label} ${percentLabel}` : label}
+      aria-label={loadingCaption}
     >
-      <p className="m-0 text-[length:var(--issm-adm-body)] font-semibold text-[var(--issm-ink)]">
-        {label}
-        {percentLabel ? (
-          <span
-            className={cn(
-              "ml-2 tabular-nums",
-              tone === "brand" ? "text-[var(--issm-brand)]" : "text-[var(--issm-green,#12805c)]",
-            )}
-          >
-            {percentLabel}
-          </span>
-        ) : null}
-      </p>
       <div
         className={cn(
           "issm-adm-progress-track w-full",
@@ -78,9 +71,8 @@ export function AdmissionsProgressLoader({
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={determinate || dashboard ? Math.round(clamped) : undefined}
+        aria-valuenow={determinate || dashboard ? percentRounded : undefined}
       >
-        {dashboard ? <span className="issm-adm-progress-ticks" aria-hidden /> : null}
         {determinate || dashboard ? (
           <div
             className="issm-adm-progress-fill"
@@ -94,6 +86,18 @@ export function AdmissionsProgressLoader({
           />
         )}
       </div>
+
+      {dashboard ? (
+        <p className="issm-adm-progress-pixel-label">{`LOADING ${percentRounded} %`}</p>
+      ) : (
+        <p className="m-0 text-[length:var(--issm-adm-body)] font-semibold text-[var(--issm-ink)]">
+          {label}
+          {percentLabel ? (
+            <span className="ml-2 tabular-nums text-[var(--issm-green,#12805c)]">{percentLabel}</span>
+          ) : null}
+        </p>
+      )}
+
       {detail ? (
         <p className="m-0 max-w-sm text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)]">
           {detail}

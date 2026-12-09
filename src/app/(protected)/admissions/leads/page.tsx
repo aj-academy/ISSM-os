@@ -345,6 +345,7 @@ async function AdmissionsLeadsWorkspaceLoader({
       canManageLeads={ctx.canManageLeads}
       canManageLeadOps={ctx.canManageLeadOps}
       canAssignLeads={ctx.canAssignLeads}
+      canManageLeadSources={ctx.canManageLeadSources}
       canViewUnassignedLeads={ctx.canViewUnassignedLeads}
       activeSources={[]}
       sourceExtrasByLeadId={sourceExtrasByLeadId}

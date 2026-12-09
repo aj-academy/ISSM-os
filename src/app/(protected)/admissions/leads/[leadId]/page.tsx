@@ -29,6 +29,7 @@ import {
   listIntakeReceiptsForLead,
 } from "@/server/services/admissions/crm-events";
 import {
+  listLeadPrimarySourceChanges,
   listLeadSourceAttributions,
   listLeadSources,
 } from "@/server/services/admissions/lead-sources";
@@ -70,6 +71,7 @@ async function AdmissionsLeadDetailStream({
     >
   > = null;
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
+  let primarySourceChanges: Awaited<ReturnType<typeof listLeadPrimarySourceChanges>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
   let timeZone: string | null = null;
   let whatsAppProviderConfigured = false;
@@ -128,6 +130,7 @@ async function AdmissionsLeadDetailStream({
       receiptRows,
       attributionRows,
       catalogueSources,
+      primaryChangeRows,
       zone,
       whatsAppCapability,
       commHistoryRows,
@@ -152,6 +155,7 @@ async function AdmissionsLeadDetailStream({
       ctx.canManageLeadSources
         ? listLeadSources({ activeOnly: false }).catch(() => [])
         : Promise.resolve([]),
+      listLeadPrimarySourceChanges(leadId).catch(() => []),
       getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
       getWhatsAppComposerCapability().catch(() => ({
         channelEnabled: false,
@@ -198,6 +202,7 @@ async function AdmissionsLeadDetailStream({
     offeringUniversities = offeringUnivRows;
     intakeReceipts = receiptRows;
     sourceAttributions = attributionRows;
+    primarySourceChanges = primaryChangeRows;
     activeSources = catalogueSources;
     timeZone = zone;
     whatsAppProviderConfigured = whatsAppCapability.providerConfigured;
@@ -247,6 +252,14 @@ async function AdmissionsLeadDetailStream({
       crmEvents={crmEvents}
       intakeReceipts={intakeReceipts}
       sourceAttributions={sourceAttributions}
+      primarySourceChanges={primarySourceChanges.map((row) => ({
+        id: row.id,
+        fromLabel: row.old_source_name,
+        toLabel: row.new_source_name,
+        reason: row.reason,
+        changedBy: row.changed_by_name,
+        changedAt: row.changed_at,
+      }))}
       activeSources={activeSources}
       communicationJobs={communicationJobs}
       whatsappTemplates={whatsappTemplates}
