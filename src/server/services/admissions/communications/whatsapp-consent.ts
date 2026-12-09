@@ -24,8 +24,17 @@ export type AdmissionWhatsAppConsent = {
   evidence: string | null;
   consented_at: string | null;
   opted_out_at: string | null;
+  /** Separate marketing opt-in. MARKETING templates require GRANTED. */
+  marketing_status?: WhatsAppConsentStatus | null;
+  marketing_consented_at?: string | null;
+  marketing_opted_out_at?: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type WhatsAppConsentBundle = {
+  status: WhatsAppConsentStatus | null;
+  marketingStatus: WhatsAppConsentStatus | null;
 };
 
 function requireConfigured() {
@@ -48,27 +57,42 @@ function normalizeSource(value: string): WhatsAppConsentSource {
   throw new AppError("VALIDATION_ERROR", "Invalid WhatsApp consent source.");
 }
 
+function asConsentStatus(value: unknown): WhatsAppConsentStatus | null {
+  if (typeof value !== "string") return null;
+  if (!WHATSAPP_CONSENT_STATUSES.includes(value as WhatsAppConsentStatus)) return null;
+  return value as WhatsAppConsentStatus;
+}
+
 /** Service-role read for workers — never expose secrets; returns null when unset. */
 export async function loadWhatsAppConsentStatus(input: {
   institutionId: string;
   leadId: string | null | undefined;
 }): Promise<WhatsAppConsentStatus | null> {
-  if (!input.leadId) return null;
+  const bundle = await loadWhatsAppConsentBundle(input);
+  return bundle.status;
+}
+
+/** Service + marketing consent for send gates. */
+export async function loadWhatsAppConsentBundle(input: {
+  institutionId: string;
+  leadId: string | null | undefined;
+}): Promise<WhatsAppConsentBundle> {
+  if (!input.leadId) return { status: null, marketingStatus: null };
   const service = createServiceRoleClient();
   const { data, error } = await service
     .from("admission_whatsapp_consent")
-    .select("status")
+    .select("status, marketing_status")
     .eq("institution_id", input.institutionId)
     .eq("lead_id", input.leadId)
     .maybeSingle();
   if (error) {
-    logger.error("loadWhatsAppConsentStatus failed", { code: error.code });
+    logger.error("loadWhatsAppConsentBundle failed", { code: error.code });
     throw new Error(`WHATSAPP_CONSENT_LOAD_FAILED:${error.code ?? "UNKNOWN"}`);
   }
-  const status = data?.status;
-  if (typeof status !== "string") return null;
-  if (!WHATSAPP_CONSENT_STATUSES.includes(status as WhatsAppConsentStatus)) return null;
-  return status as WhatsAppConsentStatus;
+  return {
+    status: asConsentStatus(data?.status),
+    marketingStatus: asConsentStatus(data?.marketing_status) ?? "UNKNOWN",
+  };
 }
 
 export async function getWhatsAppConsentForLead(
@@ -102,6 +126,8 @@ export async function upsertWhatsAppConsent(input: {
   status: WhatsAppConsentStatus | string;
   source: WhatsAppConsentSource | string;
   evidence?: string | null;
+  /** Optional explicit marketing consent. STOP/service OPTED_OUT always forces marketing OPTED_OUT. */
+  marketingStatus?: WhatsAppConsentStatus | string | null;
 }): Promise<AdmissionWhatsAppConsent> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
@@ -115,6 +141,12 @@ export async function upsertWhatsAppConsent(input: {
     typeof input.evidence === "string" && input.evidence.trim()
       ? input.evidence.trim().slice(0, 2000)
       : null;
+  const marketingStatus =
+    status === "OPTED_OUT"
+      ? ("OPTED_OUT" as const)
+      : input.marketingStatus != null && String(input.marketingStatus).trim()
+        ? normalizeStatus(String(input.marketingStatus))
+        : null;
 
   const supabase = await createAuthenticatedServerClient();
   const { data: lead, error: leadError } = await supabase
@@ -130,7 +162,7 @@ export async function upsertWhatsAppConsent(input: {
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
 
   const now = new Date().toISOString();
-  const row = {
+  const row: Record<string, unknown> = {
     institution_id: institutionId,
     lead_id: input.leadId,
     status,
@@ -142,6 +174,11 @@ export async function upsertWhatsAppConsent(input: {
     updated_at: now,
     created_by: ctx.session.user.id,
   };
+  if (marketingStatus) {
+    row.marketing_status = marketingStatus;
+    row.marketing_consented_at = marketingStatus === "GRANTED" ? now : null;
+    row.marketing_opted_out_at = marketingStatus === "OPTED_OUT" ? now : null;
+  }
 
   const { data, error } = await supabase
     .from("admission_whatsapp_consent")
@@ -213,6 +250,9 @@ export async function recordKeywordWhatsAppOptOut(input: {
     evidence: (input.evidence ?? "STOP").slice(0, 2000),
     consented_at: null,
     opted_out_at: now,
+    marketing_status: "OPTED_OUT" as const,
+    marketing_consented_at: null,
+    marketing_opted_out_at: now,
     updated_at: now,
     created_by: null,
     updated_by: null,

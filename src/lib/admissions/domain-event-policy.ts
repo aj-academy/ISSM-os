@@ -268,6 +268,12 @@ export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
   "status",
   "event_type",
   "support_email",
+  "fee_deadline",
+  "support_phone",
+  "class_schedule",
+  "event_date",
+  "event_time",
+  "event_location",
 ] as const;
 export type AdmissionTemplateVariable = (typeof ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST)[number];
 

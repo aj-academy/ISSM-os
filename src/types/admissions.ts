@@ -3355,6 +3355,18 @@ export type AdmissionCommunicationTemplate = {
   whatsapp_language: string | null;
   variable_map: Record<string, string>;
   version: number;
+  /** CRM product category for Template Manager filtering. */
+  product_category?: string | null;
+  /** Meta WhatsApp category: MARKETING | UTILITY | AUTHENTICATION. */
+  meta_category?: string | null;
+  /** Lifecycle status. APPROVED only after provider confirmation/sync. */
+  meta_status?: string | null;
+  usage_notes?: string | null;
+  audience_notes?: string | null;
+  primary_language?: string | null;
+  meta_template_id?: string | null;
+  meta_last_synced_at?: string | null;
+  meta_rejection_reason?: string | null;
   created_at: string;
   updated_at: string;
 };
