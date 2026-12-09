@@ -808,8 +808,10 @@ export function AdmissionsCommandCenter({
                       {
                         label: "Duplicates",
                         value: Number(
-                          intelligence?.leadRisk?.find((item) => /duplicate/i.test(item.label))
-                            ?.count ?? 0,
+                          intelligence?.leadRisk?.find(
+                            (item) =>
+                              item.key === "duplicates" || /duplicate/i.test(item.label),
+                          )?.count ?? 0,
                         ),
                         color: "#c93656",
                         href: linkTo("/admissions/duplicates"),

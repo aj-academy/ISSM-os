@@ -209,7 +209,7 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
       return {
         ok: true,
         message:
-          "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Opening the existing record.",
+          "This lead already exists. Recorded in Duplicate Inbox and opening the existing lead.",
         id: existingId,
         outcome: "EXISTING_LEAD",
         existingLeadId: result.existingLeadId,

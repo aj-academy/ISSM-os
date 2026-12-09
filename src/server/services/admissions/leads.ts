@@ -2159,23 +2159,36 @@ async function recordStaffManualDuplicateAttempt(params: {
   actorUserId: string;
   actorEmail: string | null | undefined;
   sourceCode: string | null;
+  sourceId?: string | null;
   reason: string | null;
+  incomingFirstName?: string | null;
+  incomingLastName?: string | null;
+  incomingMobile?: string | null;
+  incomingEmail?: string | null;
 }) {
   try {
     const { recordDuplicateSubmission } = await import(
       "@/server/services/admissions/lead-duplicate-inbox"
     );
+    const reason = params.reason ?? "DUPLICATE";
     await recordDuplicateSubmission({
       institutionId: params.institutionId,
       duplicateType: "OTHER",
       status: "AUTO_MATCHED",
-      matchReason: `STAFF_MANUAL_DUPLICATE:${params.reason ?? "DUPLICATE"}`,
+      matchReason:
+        reason === "DUPLICATE_RESTRICTED"
+          ? "Staff re-entry matched an existing lead (restricted view)."
+          : "Staff re-entry matched an existing lead.",
       sourceCode: params.sourceCode,
-      vendorLabel: `STAFF:${params.actorUserId}${params.actorEmail ? `:${params.actorEmail}` : ""}`,
+      sourceId: params.sourceId ?? null,
+      vendorLabel: "Staff manual",
       existingLeadId: params.existingLeadId,
       actorUserId: params.actorUserId,
       origin: "INTERNAL",
-      // Minimal PII: no name/email/mobile of the attempted enquiry.
+      incomingFirstName: params.incomingFirstName ?? null,
+      incomingLastName: params.incomingLastName ?? null,
+      incomingMobile: params.incomingMobile ?? null,
+      incomingEmail: params.incomingEmail ?? null,
     });
   } catch {
     // Audit must not block the duplicate response.
@@ -2336,7 +2349,12 @@ export async function createLead(
         actorUserId: ctx.session.user.id,
         actorEmail: ctx.session.user.email,
         sourceCode: data.source,
+        sourceId: catalogueSourceId,
         reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+        incomingFirstName: data.firstName,
+        incomingLastName: data.lastName,
+        incomingMobile: data.mobile,
+        incomingEmail: data.email,
       });
       return {
         outcome: "EXISTING_LEAD",
@@ -2353,7 +2371,12 @@ export async function createLead(
         actorUserId: ctx.session.user.id,
         actorEmail: ctx.session.user.email,
         sourceCode: data.source,
+        sourceId: catalogueSourceId,
         reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+        incomingFirstName: data.firstName,
+        incomingLastName: data.lastName,
+        incomingMobile: data.mobile,
+        incomingEmail: data.email,
       });
       return {
         outcome: "EXISTING_LEAD",
@@ -2385,7 +2408,12 @@ export async function createLead(
       actorUserId: ctx.session.user.id,
       actorEmail: ctx.session.user.email,
       sourceCode: data.source,
+      sourceId: catalogueSourceId,
       reason: payload.reason ?? "DUPLICATE",
+      incomingFirstName: data.firstName,
+      incomingLastName: data.lastName,
+      incomingMobile: data.mobile,
+      incomingEmail: data.email,
     });
     return {
       outcome: "EXISTING_LEAD",

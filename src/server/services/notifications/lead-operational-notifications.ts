@@ -619,7 +619,8 @@ export async function notifyDuplicateLeadDetected(
           recipientUserIds: adminRecipients,
           title: "Duplicate Lead Detected",
           bodyText: body,
-          ctaPath: `/admissions/leads/${lead.id}`,
+          // Admins land on Duplicate Inbox so the notified row is visible in the table.
+          ctaPath: "/admissions/duplicates",
           targetType: "ADMISSION_LEAD",
           targetId: lead.id,
           dedupeKey: `dup-admin:${operationKey}`,

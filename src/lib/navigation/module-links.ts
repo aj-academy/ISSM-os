@@ -115,7 +115,8 @@ export function getAdmissionsNavLinks(
     isOps ||
     profile === "auditor" ||
     (profile === "limited" && roleLabel !== "Vendor User");
-  const showDuplicateInbox = profile === "admin" || profile === "manager";
+  // Admin / Manager / Counsellor — list is scoped server-side (admin=all, others=own).
+  const showDuplicateInbox = isOps;
   const showMyWork = isOps;
   const showApplications = isProcess;
   const showInterviews =

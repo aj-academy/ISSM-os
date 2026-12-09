@@ -55,10 +55,11 @@ async function DuplicatesStream({ searchParams }: { searchParams: SearchParams }
   let pageSize = pageSizeRequested;
 
   // First paint: list only. KPI badges load via /api/.../queue-counts (no 6× COUNT on SSR).
+  // GSA / Admissions Admin see all rows; other admissions lead staff see only self-recorded.
   if (configured) {
     try {
-      if (!ctx.canManageLeadOps && !ctx.canManageLeadSources) {
-        loadError = "Duplicate Inbox is available to Admissions ops managers and source managers.";
+      if (!ctx.canManageLeads) {
+        loadError = "Duplicate Inbox is available to Admissions staff with lead access.";
       } else {
         const listed = await listDuplicateInbox({
           page,
@@ -78,6 +79,8 @@ async function DuplicatesStream({ searchParams }: { searchParams: SearchParams }
     }
   }
 
+  const canResolveDuplicates = ctx.canManageLeadOps || ctx.canManageLeadSources;
+
   return (
     <DuplicateInboxWorkspace
       rows={rows}
@@ -95,6 +98,7 @@ async function DuplicatesStream({ searchParams }: { searchParams: SearchParams }
       }}
       queueCountsUnavailable
       bootstrapQueueCounts
+      canResolveDuplicates={canResolveDuplicates}
       loadError={loadError}
       configured={configured}
     />
