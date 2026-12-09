@@ -374,6 +374,58 @@ begin
     return;
   end if;
 
+  -- Prevent mixed-module identities from acquiring multiple campuses.
+  if v_other_count > 0 and (
+    exists (
+      select 1
+      from public.admissions_staff_memberships membership
+      where membership.user_id = p_user_id
+        and membership.status = 'ACTIVE'
+    )
+    or exists (
+      select 1
+      from public.user_module_roles module_role
+      join public.modules module on module.id = module_role.module_id
+      where module_role.user_id = p_user_id
+        and module_role.status = 'ACTIVE'
+        and module.code in ('ADMISSIONS', 'PLACEMENTS')
+    )
+    or exists (
+      select 1
+      from public.user_roles user_role
+      join public.roles role on role.id = user_role.role_id
+      where user_role.user_id = p_user_id
+        and user_role.status = 'ACTIVE'
+        and role.code = 'PLACEMENT_COORDINATOR'
+    )
+  ) and (
+    exists (
+      select 1
+      from public.user_roles user_role
+      join public.roles role on role.id = user_role.role_id
+      where user_role.user_id = p_user_id
+        and user_role.status = 'ACTIVE'
+        and role.code in ('FACULTY', 'FACULTY_COORDINATOR')
+    )
+    or exists (
+      select 1
+      from public.user_module_roles module_role
+      join public.modules module on module.id = module_role.module_id
+      where module_role.user_id = p_user_id
+        and module_role.status = 'ACTIVE'
+        and module.code = 'ACADEMICS'
+    )
+    or exists (
+      select 1
+      from public.faculty_profiles fp
+      where fp.user_id = p_user_id
+        and fp.institution_id = v_institution_id
+        and fp.status = 'ACTIVE'
+    )
+  ) then
+    raise exception 'CAMPUS_MISMATCH';
+  end if;
+
   -- Multi-membership only for Academics-capable targets.
   -- Admissions/Placements stay single-campus (GSA reassigns by closing others).
   if not (
