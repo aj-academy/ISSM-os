@@ -550,11 +550,15 @@ describe("Faculty list, create and detail views", () => {
       createElement(AssessmentListView, { ...listProps, canCreate: true, ops: "upcoming" }),
     );
     expect(ready).toContain("No assessments are available for your assigned subjects.");
-    expect(ready).toContain("Create Assessment");
+    expect(ready).toContain('id="tab-create"');
+    const centerSource = read("src/components/academic-assessments/academic-assessment-center-workspace.tsx");
+    expect(centerSource).toContain("canCreate ? (");
+    expect(centerSource).toContain("<AcademicCreateWizard");
+    expect(centerSource).toContain('title="View only"');
     const blocked = render(
       createElement(AssessmentListView, { ...listProps, canCreate: false, ops: "upcoming" }),
     );
-    expect(blocked).not.toContain("Create Assessment");
+    expect(blocked).not.toContain("AcademicCreateWizard");
   });
 
   it("FVIEW-04 access problems replace the workspace with a notice", () => {

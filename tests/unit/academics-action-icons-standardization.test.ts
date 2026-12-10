@@ -33,11 +33,11 @@ describe("Academics Action column icon standardization", () => {
     "src/components/academic/campus-transfer-queue.tsx",
     "src/components/academic/academics-admissions-handover-workspace.tsx",
     "src/components/academic/student-academic-record-view.tsx",
-    "src/components/attendance/coordinator-attendance-corrections-queue.tsx",
+    "src/components/attendance/attendance-desk-data-tables.tsx",
     "src/components/attendance/faculty-attendance-marking-workspace.tsx",
     "src/components/academic-marks/marks-hub-view.tsx",
-    "src/app/(protected)/faculty/classes/page.tsx",
-    "src/app/(protected)/coordinator/enrolments/page.tsx",
+    "src/components/academics/desk/faculty-classes-desk-table.tsx",
+    "src/components/academics/desk/coordinator-enrolments-desk.tsx",
   ];
 
   it("converts previously text-based Academics Action columns to AcademicIconAction/Link", () => {

@@ -8,6 +8,8 @@ import type { StaffTimetableOption } from "@/lib/timetable/staff-history";
 import { requireTimetableManager } from "@/server/authz/timetable-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
+import { resolveSetupCampus } from "@/server/services/academic-mapping/campus-setup";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { hasAnyRole, isGlobalSuperAdminRole, isModuleAdminRole } from "@/types/roles";
 
 export async function listTimetableAssignmentOptions(scope?: { sectionId?: string }) {
@@ -17,12 +19,28 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
       assignments: [],
       allAssignments: [],
       staffOptions: [] as StaffTimetableOption[],
+      campusName: null as string | null,
+      isAdmin: false,
       truncated: false,
     };
   }
   const session = await requireTimetableManager();
   const supabase = await createAuthenticatedServerClient();
-  const masters = await listAcademicSelectOptions();
+  const isAdmin =
+    isGlobalSuperAdminRole(session.roles) ||
+    isModuleAdminRole(session.roles) ||
+    hasAnyRole(session.roles, ["SUPER_ADMIN"]);
+  let actorCampusId: string | null = null;
+  try {
+    actorCampusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    actorCampusId = null;
+  }
+  const [masters, setupCampus] = await Promise.all([
+    listAcademicSelectOptions(actorCampusId),
+    resolveSetupCampus().catch(() => null),
+  ]);
+  const campusName = setupCampus?.name ?? null;
   const faculty = masters.faculty;
 
   const rawRows: Array<{
@@ -36,18 +54,25 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
     subjects: { name?: string; code?: string } | null;
   }> = [];
   let truncated = false;
+  const assignmentSelect = actorCampusId
+    ? "id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code), sections!inner(campus_id)"
+    : "id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)";
   for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
     const from = (page - 1) * MAX_PAGE_SIZE;
-    const { data: pageRows, error } = await supabase
+    let req = supabase
       .from("faculty_assignments")
-      .select("id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)")
+      .select(assignmentSelect)
       .eq("status", "ACTIVE")
       .order("id", { ascending: true })
       .range(from, from + MAX_PAGE_SIZE - 1);
+    if (actorCampusId) {
+      req = req.eq("sections.campus_id", actorCampusId);
+    }
+    const { data: pageRows, error } = await req;
     if (error) {
       throw new AppError("INTERNAL_ERROR");
     }
-    rawRows.push(...((pageRows ?? []) as typeof rawRows));
+    rawRows.push(...((pageRows ?? []) as unknown as typeof rawRows));
     const decision = shouldContinueBoundedRead({
       page,
       pageCap: SCHEDULING_READ_PAGE_CAP,
@@ -64,15 +89,19 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
     ? rawRows.filter((row) => row.section_id === scope.sectionId)
     : rawRows;
   if (truncated && scope?.sectionId) {
-    const { data: targeted, error: targetedError } = await supabase
+    let targetedReq = supabase
       .from("faculty_assignments")
-      .select("id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)")
+      .select(assignmentSelect)
       .eq("status", "ACTIVE")
       .eq("section_id", scope.sectionId)
       .order("id", { ascending: true })
       .limit(MAX_PAGE_SIZE);
+    if (actorCampusId) {
+      targetedReq = targetedReq.eq("sections.campus_id", actorCampusId);
+    }
+    const { data: targeted, error: targetedError } = await targetedReq;
     if (targetedError) throw new AppError("INTERNAL_ERROR");
-    sectionRows = (targeted ?? []) as typeof rawRows;
+    sectionRows = (targeted ?? []) as unknown as typeof rawRows;
   }
 
   const facultyNames = new Map(faculty.map((row) => [row.id, row.label]));
@@ -136,10 +165,6 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
 
   // Admins (non-coordinator-only) may also inspect campus faculty without current assignments;
   // Coordinators strictly see only faculty within their RLS-scoped assignments.
-  const isAdmin =
-    isGlobalSuperAdminRole(session.roles) ||
-    isModuleAdminRole(session.roles) ||
-    hasAnyRole(session.roles, ["SUPER_ADMIN"]);
   if (isAdmin) {
     for (const f of faculty) {
       if (!staffMap.has(f.id)) {
@@ -170,5 +195,7 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
     assignments,
     allAssignments,
     staffOptions,
+    campusName,
+    isAdmin,
   };
 }

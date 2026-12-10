@@ -15,6 +15,7 @@ export function AcademicBackLink({
   return (
     <Link
       href={href}
+      prefetch={false}
       aria-label={label === "Back" ? "Back" : label}
       className={cn(
         "academic-back-link inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-[var(--issm-muted)] transition-colors hover:bg-accent hover:text-[var(--issm-ink)]",

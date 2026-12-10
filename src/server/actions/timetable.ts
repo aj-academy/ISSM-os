@@ -5,6 +5,7 @@ import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { archiveTimetableEntry, createTimetableDraft, publishTimetableEntry, updateTimetableEntry } from "@/server/services/timetable/entries";
 import { saveTimetableDraftBatch, validateTimetableDraftBatch } from "@/server/services/timetable/draft-batch";
+import { saveTimetableSlotWithAssignment } from "@/server/services/timetable/integrated-slot";
 import type { WeeklyDraftIssue } from "@/lib/timetable/weekly-draft";
 import { cancelTimetableOccurrence, rescheduleTimetableOccurrence } from "@/server/services/timetable/exceptions";
 
@@ -15,6 +16,10 @@ export type TimetableActionResult =
 export type TimetableBatchActionResult =
   | { ok: true; message: string; issues: WeeklyDraftIssue[] }
   | { ok: false; message: string; issues: WeeklyDraftIssue[] };
+
+export type IntegratedTimetableSlotResult =
+  | { ok: true; message: string; reusedAssignment: boolean; assignmentId?: string }
+  | { ok: false; message: string; missingAtomicRpc?: boolean };
 
 function formObject(formData: FormData) {
   return Object.fromEntries(formData.entries());
@@ -76,6 +81,34 @@ export async function saveTimetableDraftBatchAction(input: unknown): Promise<Tim
       logger.error("Timetable batch save failed");
     }
     return { ok: false, message: safe.message, issues: [] };
+  }
+}
+
+export async function saveIntegratedTimetableSlotAction(
+  input: unknown,
+): Promise<IntegratedTimetableSlotResult> {
+  try {
+    const result = await saveTimetableSlotWithAssignment(input);
+    for (const path of PATHS) revalidatePath(path);
+    revalidatePath("/academics/admin/academic");
+    return {
+      ok: true,
+      message: result.reusedAssignment
+        ? "Existing teaching assignment reused and timetable period saved."
+        : "Teaching assignment and timetable period saved together.",
+      reusedAssignment: result.reusedAssignment,
+      assignmentId: result.assignmentId,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Integrated timetable slot action failed");
+    }
+    return {
+      ok: false,
+      message: safe.message,
+      missingAtomicRpc: safe.fieldErrors?.missingAtomicRpc === "true",
+    };
   }
 }
 

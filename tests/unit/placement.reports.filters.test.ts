@@ -470,6 +470,13 @@ vi.mock("@/server/authz/modules", () => ({
 vi.mock("@/server/services/timetable/timezone", () => ({
   getInstitutionTimezone: async () => "Asia/Kolkata",
 }));
+vi.mock("@/server/services/placement/campus-scope", () => ({
+  resolvePlacementSelectedCampusContext: async () => ({
+    campusId: "campus-alu",
+    campusCode: "ALU",
+  }),
+  loadCampusScopedIdentityIds: async () => new Set<string>(),
+}));
 vi.mock("@/server/db/authenticated-client", () => ({
   createAuthenticatedServerClient: async () => ({
     from(table: string) {

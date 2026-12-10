@@ -1,5 +1,8 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { StudentComplianceWorkspace } from "@/components/academic-document-compliance/student-compliance-workspace";
+import { academicsPath } from "@/lib/modules/paths";
 import { parseComplianceChecklistQuery } from "@/lib/academic/document-compliance-query";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadStudentCompliancePage } from "@/server/services/academic-document-compliance/workspace";
 
@@ -15,12 +18,22 @@ export default async function StudentDocumentsPage({
   const session = await guardRoleRoute(["STUDENT"]);
   const params = await searchParams;
   const checklistQuery = parseComplianceChecklistQuery(params);
-  const data = await loadStudentCompliancePage({
-    session,
-    listBasePath: LIST_BASE,
-    searchParams: params,
-    checklistQuery,
-  });
+  const [data, deskAuth] = await Promise.all([
+    loadStudentCompliancePage({
+      session,
+      listBasePath: LIST_BASE,
+      searchParams: params,
+      checklistQuery,
+    }),
+    resolveSoftDeskAuthStamp(session, { role: "STUDENT" }),
+  ]);
 
-  return <StudentComplianceWorkspace {...data} />;
+  return (
+    <AcademicsDeskPageChrome
+      title="Documents"
+      backFallbackHref={academicsPath("/academics/student")}
+    >
+      <StudentComplianceWorkspace {...data} deskAuthKey={deskAuth.authKey} />
+    </AcademicsDeskPageChrome>
+  );
 }

@@ -1,7 +1,7 @@
-import {
-  AcademicIconActions,
-  AcademicIconLink,
-} from "@/components/academic/academic-icon-action";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
+import { FacultyClassesDeskTable } from "@/components/academics/desk/faculty-classes-desk-table";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -23,56 +23,28 @@ export default async function FacultyClassesPage() {
     }
   }
 
-  return (
-    <>
+  const deskRows = rows.map((row) => ({
+    id: String(row.id),
+    subject: nameOf(row.subjects),
+    classLabel: `${nameOf(row.programmes)} · ${nameOf(row.batches)} · ${nameOf(row.semesters)} · ${nameOf(row.sections)}`,
+  }));
 
+  return (
+    <AcademicsDeskPageChrome
+      title="Classes"
+      backFallbackHref={academicsPath("/academics/faculty")}
+    >
       <div className="space-y-3">
+        <AcademicsDeskKpiChips
+          items={[{ key: "classes", label: "Classes", value: configured ? deskRows.length : null }]}
+          unavailable={!configured}
+          ariaLabel="Class counts"
+        />
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
-        {configured && rows.length === 0 && !loadError ? (
-          <p className="py-6 text-muted-foreground">No active class assignments yet.</p>
-        ) : null}
-        {rows.length > 0 ? (
-          <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-            <table className="academic-table min-w-[640px]">
-              <thead>
-                <tr>
-                  <th>Subject</th>
-                  <th>Class</th>
-                  <th className="academic-col-actions w-[120px]">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const subject = nameOf(row.subjects);
-                  return (
-                    <tr key={String(row.id)}>
-                      <td>{subject}</td>
-                      <td className="max-w-[360px] truncate">
-                        {nameOf(row.programmes)} · {nameOf(row.batches)} · {nameOf(row.semesters)} ·{" "}
-                        {nameOf(row.sections)}
-                      </td>
-                      <td className="academic-col-actions">
-                        <AcademicIconActions>
-                          <AcademicIconLink
-                            label={`Open class ${subject}`}
-                            icon="open"
-                            href={`/academics/faculty/classes/${String(row.id)}`}
-                            data-action="OPEN"
-                            data-record-id={String(row.id)}
-                          />
-                        </AcademicIconActions>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
+        {configured && !loadError ? <FacultyClassesDeskTable rows={deskRows} /> : null}
       </div>
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }
 

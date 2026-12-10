@@ -1,4 +1,7 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { AttendanceWorkspace } from "@/components/placement/attendance-workspace";
+import { adminPlacementSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseAttendanceRosterQuery } from "@/lib/placement/attendance-query";
@@ -57,6 +60,12 @@ export default async function PlacementAttendancePage({
   }
 
   return (
+    <AcademicsDeskPageChrome
+      title="Drive Attendance"
+      backFallbackHref={academicsPath("/academics/admin/placement/drives")}
+      subnavItems={adminPlacementSubnav()}
+      subnavAriaLabel="Placement"
+    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Mark Placement Drive attendance for REGISTERED students. This is separate from Academic
@@ -80,5 +89,6 @@ export default async function PlacementAttendancePage({
           </p>
         )}
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

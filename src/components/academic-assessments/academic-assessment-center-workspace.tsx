@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { FileSpreadsheet, ListChecks } from "lucide-react";
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";
@@ -40,6 +40,10 @@ import {
   type AssessmentListItem,
   type AssessmentWorkspaceRole,
 } from "@/lib/academic/assessment-ui";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+} from "@/lib/academics/soft-desk-page-cache";
 import { ISSM_DATA_TABLE_PAGE_SIZES, type IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
 import {
@@ -113,6 +117,7 @@ export function AcademicAssessmentCenterWorkspace({
   facultyAssignments,
   ops: opsProp = "all",
   nowIso,
+  deskAuthKey = "session",
 }: {
   role: AssessmentWorkspaceRole;
   basePath: string;
@@ -125,12 +130,69 @@ export function AcademicAssessmentCenterWorkspace({
   facultyAssignments?: readonly FacultyAssessmentAssignment[];
   ops?: AssessmentOpsView | string;
   nowIso: string;
+  deskAuthKey?: string;
 }) {
   const [query, setQuery] = useState("");
+  const [liveList, setLiveList] = useState(list);
+  const [liveFilters, setLiveFilters] = useState(filters);
+  const [liveFilterError, setLiveFilterError] = useState(filterError);
+  const [softPending, setSoftPending] = useState(false);
+  type CachedAssessmentPage = {
+    list: AssessmentListResult;
+    filters: AssessmentListFilters;
+    filterError: string | null;
+  };
+  const pageCacheRef = useRef(new SoftDeskPageCache<CachedAssessmentPage>({ ttlMs: 120_000, maxEntries: 32 }));
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const abortRef = useRef<AbortController | null>(null);
+  const fetchGenRef = useRef(0);
+  const [serverSnap, setServerSnap] = useState({ list, filters, filterError });
+  const serverPropsChanged =
+    list !== serverSnap.list ||
+    filters !== serverSnap.filters ||
+    filterError !== serverSnap.filterError;
+  if (serverPropsChanged) {
+    setServerSnap({ list, filters, filterError });
+    setLiveList(list);
+    setLiveFilters(filters);
+    setLiveFilterError(filterError);
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(deskAuthKey);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      cache.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: `academics-assessments-${role.toLowerCase()}` },
+      serverSnap.filters as unknown as Record<string, string | number | boolean | null | undefined>,
+    );
+    cache.set(key, {
+      rows: [
+        {
+          list: serverSnap.list,
+          filters: serverSnap.filters,
+          filterError: serverSnap.filterError,
+        },
+      ],
+      total: serverSnap.list.total,
+      totalExact: true,
+    });
+  }, [deskAuthKey, role, serverSnap]);
   const ops = parseAssessmentOpsView(opsProp);
   const baseItems = useMemo(
-    () => (ops === "all" ? list.items : filterAssessmentsByOpsView(list.items, ops, nowIso, timeZone)),
-    [list.items, nowIso, ops, timeZone],
+    () =>
+      ops === "all"
+        ? liveList.items
+        : filterAssessmentsByOpsView(liveList.items, ops, nowIso, timeZone),
+    [liveList.items, nowIso, ops, timeZone],
   );
 
   const filteredLibrary = useMemo(() => {
@@ -143,13 +205,86 @@ export function AcademicAssessmentCenterWorkspace({
     );
   }, [baseItems, query]);
 
+  async function softApplyFilters(next: AssessmentListFilters) {
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: `academics-assessments-${role.toLowerCase()}` },
+      next as unknown as Record<string, string | number | boolean | null | undefined>,
+    );
+    const cached = pageCacheRef.current.get(key);
+    if (cached && cached.rows[0]) {
+      setLiveFilters(cached.rows[0].filters);
+      setLiveFilterError(cached.rows[0].filterError);
+      setLiveList(cached.rows[0].list);
+      return;
+    }
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setSoftPending(true);
+    try {
+      const entry = await pageCacheRef.current.load(key, async () => {
+        const res = await fetch("/api/academics/assessments/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role, ...next }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          message?: string;
+          rows?: AssessmentListItem[];
+          total?: number;
+          summary?: AssessmentListResult["summary"];
+          filters?: AssessmentListFilters;
+          filterError?: string | null;
+        };
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.message || "Assessments could not be loaded.");
+        }
+        const resolvedRows = json.rows ?? [];
+        const resolvedTotal = Number(json.total ?? 0);
+        const resolvedList: AssessmentListResult = {
+          ...liveList,
+          items: resolvedRows,
+          total: resolvedTotal,
+          summary: json.summary ?? liveList.summary,
+          page: next.page,
+          pageCount: Math.max(1, Math.ceil(resolvedTotal / Math.max(1, resolvedRows.length || 25))),
+        };
+        return {
+          rows: [
+            {
+              list: resolvedList,
+              filters: json.filters ?? next,
+              filterError: json.filterError ?? null,
+            },
+          ],
+          total: resolvedTotal,
+          totalExact: true,
+        };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry?.rows[0]) return;
+      setLiveFilters(entry.rows[0].filters);
+      setLiveFilterError(entry.rows[0].filterError);
+      setLiveList(entry.rows[0].list);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      setLiveFilterError("Assessments could not be loaded.");
+    } finally {
+      if (gen === fetchGenRef.current) setSoftPending(false);
+    }
+  }
+
   const scheduledRows = useMemo(
-    () => list.items.filter((item) => item.status === "SCHEDULED"),
-    [list.items],
+    () => liveList.items.filter((item) => item.status === "SCHEDULED"),
+    [liveList.items],
   );
   const completedRows = useMemo(
-    () => list.items.filter((item) => item.status === "COMPLETED"),
-    [list.items],
+    () => liveList.items.filter((item) => item.status === "COMPLETED"),
+    [liveList.items],
   );
   const publishedCount = useMemo(
     () => completedRows.filter((item) => Boolean(item.resultsPublishedAt)).length,
@@ -261,22 +396,22 @@ export function AcademicAssessmentCenterWorkspace({
           label: "Overview",
           content: (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <AdmissionsStatCard label="Total assessments" value={list.summary.total} />
+              <AdmissionsStatCard label="Total assessments" value={liveList.summary.total} />
               <AdmissionsStatCard
                 label="Scheduled assessments"
-                value={list.summary.scheduled}
+                value={liveList.summary.scheduled}
                 tone="brand"
               />
-              <AdmissionsStatCard label="Draft assessments" value={list.summary.draft} />
-              <AdmissionsStatCard label="Upcoming assessments" value={list.summary.upcoming} />
+              <AdmissionsStatCard label="Draft assessments" value={liveList.summary.draft} />
+              <AdmissionsStatCard label="Upcoming assessments" value={liveList.summary.upcoming} />
               <AdmissionsStatCard
                 label="Completion pending"
-                value={list.summary.completionPending}
+                value={liveList.summary.completionPending}
                 tone="warning"
               />
               <AdmissionsStatCard
                 label="Completed assessments"
-                value={list.summary.completed}
+                value={liveList.summary.completed}
                 tone="success"
               />
               <AdmissionsStatCard
@@ -286,7 +421,7 @@ export function AcademicAssessmentCenterWorkspace({
               />
               <AdmissionsStatCard
                 label="Cancelled assessments"
-                value={list.summary.cancelled}
+                value={liveList.summary.cancelled}
                 tone="danger"
               />
             </div>
@@ -305,13 +440,19 @@ export function AcademicAssessmentCenterWorkspace({
               />
               <AssessmentFilters
                 basePath={basePath}
-                filters={filters}
+                filters={liveFilters}
                 options={scopeOptions}
                 scopeFields={role === "FACULTY" ? FACULTY_FILTER_FIELDS : undefined}
+                onSoftApply={softApplyFilters}
               />
-              {filterError ? (
+              {liveFilterError ? (
                 <p role="alert" className="text-sm text-red-700">
-                  {filterError}
+                  {liveFilterError}
+                </p>
+              ) : null}
+              {softPending ? (
+                <p className="text-[12px] text-[var(--issm-muted)]" role="status">
+                  Updating assessments…
                 </p>
               ) : null}
               {filteredLibrary.length === 0 ? (
@@ -327,6 +468,7 @@ export function AcademicAssessmentCenterWorkspace({
                 <AdmissionsSectionCard title="Assessment library" count={filteredLibrary.length}>
                   <IssmDataTable
                     tableId={`academics-assessment-library-${role.toLowerCase()}`}
+                    className="lead-desk-datatable"
                     mode="client"
                     columnSort={false}
                     rows={filteredLibrary}
@@ -409,6 +551,7 @@ export function AcademicAssessmentCenterWorkspace({
               <AdmissionsSectionCard title="Scheduled assessments" count={scheduledRows.length}>
                 <IssmDataTable
                   tableId={`academics-assessment-scheduled-${role.toLowerCase()}`}
+                  className="lead-desk-datatable"
                   mode="client"
                   columnSort={false}
                   rows={scheduledRows}
@@ -479,6 +622,7 @@ export function AcademicAssessmentCenterWorkspace({
               <AdmissionsSectionCard title="Results" count={completedRows.length}>
                 <IssmDataTable
                   tableId={`academics-assessment-results-${role.toLowerCase()}`}
+                  className="lead-desk-datatable"
                   mode="client"
                   columnSort={false}
                   rows={completedRows}
@@ -549,9 +693,9 @@ export function AcademicAssessmentCenterWorkspace({
               }
             >
               <ul className="m-0 list-disc space-y-1 pl-5 text-sm">
-                <li>{list.summary.scheduled} scheduled assessments</li>
-                <li>{list.summary.completed} completed assessments</li>
-                <li>{list.summary.completionPending} completion pending</li>
+                <li>{liveList.summary.scheduled} scheduled assessments</li>
+                <li>{liveList.summary.completed} completed assessments</li>
+                <li>{liveList.summary.completionPending} completion pending</li>
                 <li>{publishedCount} published assessment results</li>
               </ul>
             </AdmissionsSectionCard>

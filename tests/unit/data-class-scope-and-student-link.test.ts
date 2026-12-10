@@ -43,7 +43,7 @@ describe("privileged service-role operational scope guards", () => {
       path.resolve(process.cwd(), "src/server/services/placement/offer-letters.ts"),
       "utf8",
     );
-    expect(offerLetters).toContain("select(\"id, institution_id, status, scope_id\")");
+    expect(offerLetters).toContain("select(\"id, institution_id, campus_id, status, scope_id\")");
     expect(offerLetters).toContain("...(offerScopeId ? { scope_id: offerScopeId } : {})");
   });
 

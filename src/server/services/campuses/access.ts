@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import {
   CAMPUS_COOKIE,
   resolveAssignedCampusIndicator,
+  resolveAuthorizedOperationalCampusId,
   resolveCampusView,
   type CampusOption,
   type CampusView,
@@ -12,7 +13,7 @@ import {
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { requireActiveUser, requireGlobalSuperAdmin } from "@/server/authz/require-user";
+import { requireActiveUser, requireGlobalSuperAdmin, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { isGlobalSuperAdminRole } from "@/types/roles";
 
@@ -32,7 +33,7 @@ function mapCampus(row: {
   };
 }
 
-export async function listActiveCampuses(): Promise<CampusOption[]> {
+export const listActiveCampuses = cache(async (): Promise<CampusOption[]> => {
   if (!isPublicSupabaseConfigured()) return [];
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
@@ -47,7 +48,7 @@ export async function listActiveCampuses(): Promise<CampusOption[]> {
     throw new AppError("INTERNAL_ERROR", "Campuses could not be loaded.");
   }
   return (data ?? []).map((row) => mapCampus(row));
-}
+});
 
 export async function listInstitutionCampuses(): Promise<CampusOption[]> {
   const session = await requireGlobalSuperAdmin();
@@ -86,13 +87,34 @@ export async function loadSuperAdminCampusView(
   return view;
 }
 
+async function loadAuthorizedCampusIdsForSession(session: SessionUser): Promise<string[]> {
+  if (Array.isArray(session.activeCampusIds) && session.activeCampusIds.length > 0) {
+    return session.activeCampusIds.filter(Boolean);
+  }
+  const { loadActiveCampusAccessRowsForUser } = await import(
+    "@/server/services/campuses/session-campus-prefetch"
+  );
+  const prefetched = await loadActiveCampusAccessRowsForUser(session.user.id);
+  if (prefetched.errorCode) {
+    logger.error("Failed to resolve actor campus memberships", { code: prefetched.errorCode });
+    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
+  }
+  return prefetched.rows
+    .filter((row) => row.institution_id === session.user.institution_id)
+    .map((row) => row.campus_id)
+    .filter(Boolean);
+}
+
+async function loadAuthorizedCampusIdsForActor(): Promise<string[]> {
+  return loadAuthorizedCampusIdsForSession(await requireActiveUser());
+}
+
 /**
- * Campus copied onto users created by this actor.
- * Request campus ids are ignored. Global Super Admin must already have an
- * explicit validated selection. A normal actor uses their single ACTIVE row.
+ * Operational campus resolver reusing an already-validated SessionUser.
+ * Avoids a duplicate requireActiveUser() round-trip in Route Handlers where React cache() is not shared.
+ * Authorization = ACTIVE membership set. Selection = cookie ∩ memberships.
  */
-export async function resolveActorCampusId(): Promise<string> {
-  const session = await requireActiveUser();
+export async function resolveActorCampusIdForSession(session: SessionUser): Promise<string> {
   if (isGlobalSuperAdminRole(session.roles)) {
     const view = await loadSuperAdminCampusView();
     if (!view?.selected) {
@@ -104,28 +126,38 @@ export async function resolveActorCampusId(): Promise<string> {
     return view.selected.id;
   }
 
-  const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("user_campus_access")
-    .select("campus_id")
-    .eq("user_id", session.user.id)
-    .eq("institution_id", session.user.institution_id)
-    .eq("status", "ACTIVE");
+  const authorized = await loadAuthorizedCampusIdsForSession(session);
+  if (authorized.length === 0) {
+    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
+  }
+  if (authorized.length === 1) {
+    return authorized[0]!;
+  }
 
-  if (error) {
-    logger.error("Failed to resolve actor campus", { code: error.code });
-    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
+  const cookieStore = await cookies();
+  const cookieCampusId = cookieStore.get(CAMPUS_COOKIE)?.value ?? null;
+  const selected = resolveAuthorizedOperationalCampusId({
+    authorizedCampusIds: authorized,
+    cookieCampusId,
+  });
+  if (!selected) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select an authorized campus before continuing.",
+    );
   }
-  const rows = data ?? [];
-  if (rows.length > 1) {
-    throw new AppError("FORBIDDEN", "Campus access is ambiguous and cannot be used.");
-  }
-  const campusId = rows[0]?.campus_id;
-  if (!campusId) {
-    throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
-  }
-  return campusId as string;
+  return selected;
 }
+
+/**
+ * Request-scoped operational campus (React cache).
+ * Authorization = ACTIVE membership set. Selection = cookie ∩ memberships.
+ * Never shared across HTTP requests or users.
+ */
+export const resolveActorCampusId = cache(async (): Promise<string> => {
+  const session = await requireActiveUser();
+  return resolveActorCampusIdForSession(session);
+});
 
 async function loadCampusOptionById(
   campusId: string,
@@ -144,22 +176,39 @@ async function loadCampusOptionById(
 }
 
 /**
- * Read-only label for the caller's one ACTIVE user_campus_access row.
- * Global Super Admin is excluded so the cookie switcher is not reused.
+ * Staff campus chrome: indicator for one membership; selector for multi-membership.
+ * Global Super Admin is excluded (uses loadSuperAdminCampusView).
  */
 export async function loadStaffCampusIndicator(): Promise<CampusView | null> {
   const session = await requireActiveUser();
   if (isGlobalSuperAdminRole(session.roles)) return null;
-  let campusId: string;
+
+  let authorized: string[];
   try {
-    campusId = await resolveActorCampusId();
+    authorized = await loadAuthorizedCampusIdsForActor();
   } catch (error) {
     if (isAppError(error)) return null;
     throw error;
   }
-  return resolveAssignedCampusIndicator(
-    await loadCampusOptionById(campusId, session.user.institution_id),
+  if (authorized.length === 0) return null;
+
+  if (authorized.length === 1) {
+    return resolveAssignedCampusIndicator(
+      await loadCampusOptionById(authorized[0]!, session.user.institution_id),
+    );
+  }
+
+  const campuses = (await listActiveCampuses()).filter((campus) =>
+    authorized.includes(campus.id),
   );
+  const cookieStore = await cookies();
+  const cookieCampusId = cookieStore.get(CAMPUS_COOKIE)?.value ?? null;
+  return resolveCampusView({
+    isGlobalSuperAdmin: false,
+    allowStaffSelector: true,
+    campuses,
+    cookieCampusId,
+  });
 }
 
 /**
@@ -186,8 +235,8 @@ export async function loadStudentCampusIndicator(): Promise<CampusView | null> {
 
 /**
  * Dashboard campus chrome (request-scoped).
- * Global Super Admin keeps the cookie selector. Students use their profile campus.
- * Every other role gets the read-only staff assignment. Campus is not an awarding university.
+ * Global Super Admin and multi-campus staff use the cookie selector.
+ * Single-campus staff get a read-only indicator. Students use profile campus.
  */
 export const loadDashboardCampusView = cache(
   async (roleLabel: string): Promise<CampusView | null> => {
@@ -231,6 +280,12 @@ function mapCampusGrantError(message: string | undefined) {
   }
   if (message?.includes("FORBIDDEN_SELF_ASSIGN")) {
     throw new AppError("VALIDATION_ERROR", "You cannot change your own campus assignment.");
+  }
+  if (message?.includes("CAMPUS_LAST_MEMBERSHIP")) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "At least one campus membership must remain active.",
+    );
   }
   throw new AppError("VALIDATION_ERROR", "Campus could not be assigned to this user.");
 }

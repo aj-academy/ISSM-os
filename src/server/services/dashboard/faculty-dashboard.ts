@@ -9,6 +9,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { nameOf } from "@/server/services/dashboard/counts";
 import {
   emptyAcademicOpsSnapshot,
@@ -87,33 +88,50 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
     return emptyFacultyDashboard();
   }
   const session = await requireRole(["FACULTY"]);
+  let campusId: string | null = null;
+  if (session.activeCampusIds?.length === 1) {
+    campusId = session.activeCampusIds[0] ?? null;
+  } else if ((session.activeCampusIds?.length ?? 0) > 1) {
+    try {
+      campusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      return emptyFacultyDashboard();
+    }
+  }
   const supabase = await createAuthenticatedServerClient();
-  const { data: profile } = await supabase
-    .from("faculty_profiles")
-    .select("id")
-    .eq("user_id", session.user.id)
-    .maybeSingle();
+  const [{ data: profile }, assigned] = await Promise.all([
+    supabase
+      .from("faculty_profiles")
+      .select("id")
+      .eq("user_id", session.user.id)
+      .maybeSingle(),
+    loadFacultyInterviews(supabase, session.user.institution_id),
+  ]);
   if (!profile) {
-    const assigned = await loadFacultyInterviews(supabase, session.user.institution_id);
     return { ...emptyFacultyDashboard(), ...assigned };
   }
 
-  const { data: classes, error: classError } = await supabase
+  let classesQuery = supabase
     .from("faculty_assignments")
     .select(
-      "id, subject_id, section_id, programme_id, batch_id, semester_id, created_at, subjects(name), programmes(name), batches(name), semesters(name), sections(name)",
+      campusId
+        ? "id, subject_id, section_id, programme_id, batch_id, semester_id, created_at, subjects(name), programmes(name), batches(name), semesters(name), sections!inner(name, campus_id)"
+        : "id, subject_id, section_id, programme_id, batch_id, semester_id, created_at, subjects(name), programmes(name), batches(name), semesters(name), sections(name)",
     )
     .eq("faculty_profile_id", profile.id)
     .eq("status", "ACTIVE")
     .order("created_at", { ascending: false })
     .limit(50);
+  if (campusId) {
+    classesQuery = classesQuery.eq("sections.campus_id", campusId);
+  }
+  const { data: classes, error: classError } = await classesQuery;
 
   if (classError) {
     throw new AppError("INTERNAL_ERROR");
   }
 
   const rows = classes ?? [];
-  const assigned = await loadFacultyInterviews(supabase, session.user.institution_id);
   if (rows.length === 0) {
     return { ...emptyFacultyDashboard(), ...assigned };
   }
@@ -127,8 +145,8 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
         .eq("status", "ACTIVE")
         .or(scopeOrFilter)
         .limit(1000),
-      loadTodaysClassesMetric(session.user.institution_id),
-      loadAcademicOpsSnapshot(supabase, { userId: session.user.id }),
+      loadTodaysClassesMetric(session.user.institution_id, campusId),
+      loadAcademicOpsSnapshot(supabase, { userId: session.user.id, campusId }),
     ]);
   if (studentError) {
     throw new AppError("INTERNAL_ERROR");

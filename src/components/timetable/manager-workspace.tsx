@@ -1,10 +1,13 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { IssmPendingLabel } from "@/components/ux/issm-loader";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { AssignmentForm } from "@/components/academic-mapping/placement-form";
+import { createAssignmentAction } from "@/server/actions/academic-mapping";
 import {
   AcademicIconAction,
   AcademicIconActions,
@@ -38,7 +41,10 @@ import type {
   StaffTimetableHistoryResult,
   StaffTimetableOption,
 } from "@/lib/timetable/staff-history";
-import { saveTimetableDraftBatchAction } from "@/server/actions/timetable";
+import {
+  saveIntegratedTimetableSlotAction,
+  saveTimetableDraftBatchAction,
+} from "@/server/actions/timetable";
 import { loadTimetableHistoryAction } from "@/server/actions/timetable-history";
 import type {
   EffectiveOccurrence,
@@ -102,6 +108,11 @@ export function TimetableManagerWorkspace({
   sections = [],
   academicYears = [],
   specializations = [],
+  subjects = [],
+  batches = [],
+  eligibleFaculty = [],
+  campusName = null,
+  canManageAssignments = false,
   description = "Choose Programme, Academic Year, Section, or Staff to view and manage timetables.",
   lockClassContext = false,
   allowBatchPrepare: _allowBatchPrepare = false,
@@ -142,6 +153,11 @@ export function TimetableManagerWorkspace({
     programmeId?: string;
   }>;
   academicYears?: Array<{ id: string; label: string }>;
+  subjects?: Array<{ id: string; label: string; programmeId?: string; semesterId?: string | null }>;
+  batches?: Array<{ id: string; label: string; programmeId: string; academicYearId: string | null }>;
+  eligibleFaculty?: Array<{ id: string; label: string }>;
+  campusName?: string | null;
+  canManageAssignments?: boolean;
   description?: string;
   specializations?: Array<{ id: string; label: string; programmeId?: string }>;
   lockClassContext?: boolean;
@@ -245,6 +261,50 @@ export function TimetableManagerWorkspace({
     Array<{ id: string; summary: string; actorLabel: string; at: string }>
   >([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [assignFacultyModalOpen, setAssignFacultyModalOpen] = useState(false);
+
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
+  useEffect(() => {
+    const onCampusChanged = () => {
+      setPendingAllocations([]);
+      setSlotPrefill(null);
+      setQueuedSlotPrefill(null);
+      setEditingPending(null);
+      setAssignFacultyModalOpen(false);
+      setSlotGuidance(null);
+      setAssignError(null);
+      setAssignMessage(null);
+      setDraftFilters({
+        baseKey: serverContextKey,
+        programmeId: "",
+        academicYearId: "",
+        sectionId: "",
+        staffId: "",
+      });
+      startTransition(() => {
+        routerRef.current.refresh();
+      });
+    };
+    const onAssignmentSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ ok?: boolean }>).detail;
+      if (detail?.ok) {
+        setAssignFacultyModalOpen(false);
+        startTransition(() => {
+          routerRef.current.refresh();
+        });
+      }
+    };
+    window.addEventListener("issm:campus-changed", onCampusChanged);
+    window.addEventListener("issm:mapping-assignment-saved", onAssignmentSaved);
+    return () => {
+      window.removeEventListener("issm:campus-changed", onCampusChanged);
+      window.removeEventListener("issm:mapping-assignment-saved", onAssignmentSaved);
+    };
+  }, [serverContextKey]);
 
   const yearOptions = useMemo(() => {
     if (!draftProgrammeId) return academicYears;
@@ -287,6 +347,12 @@ export function TimetableManagerWorkspace({
       return true;
     });
   }, [draftAcademicYearId, draftProgrammeId, draftSectionId, staffOptions]);
+
+  const otherCampusStaffOptions = useMemo(() => {
+    if (!canManageAssignments) return [];
+    const matched = new Set(filteredStaffOptions.map((row) => row.id));
+    return staffOptions.filter((row) => !matched.has(row.id));
+  }, [canManageAssignments, filteredStaffOptions, staffOptions]);
 
   const sectionAssignmentCount = useMemo(
     () => assignments.filter((row) => row.sectionId === (appliedSectionId || draftSectionId)).length,
@@ -838,11 +904,33 @@ export function TimetableManagerWorkspace({
                     className={FILTER_SELECT_CLASS}
                   >
                     <option value="">All staff</option>
-                    {filteredStaffOptions.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.label}
-                      </option>
-                    ))}
+                    {filteredStaffOptions.length > 0 && otherCampusStaffOptions.length > 0 ? (
+                      <>
+                        <optgroup label="Assigned in selected scope">
+                          {filteredStaffOptions.map((row) => (
+                            <option key={row.id} value={row.id}>
+                              {row.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Other active campus faculty">
+                          {otherCampusStaffOptions.map((row) => (
+                            <option key={row.id} value={row.id}>
+                              {row.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </>
+                    ) : (
+                      (filteredStaffOptions.length > 0
+                        ? filteredStaffOptions
+                        : otherCampusStaffOptions
+                      ).map((row) => (
+                        <option key={row.id} value={row.id}>
+                          {row.label}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </label>
               </div>
@@ -914,13 +1002,33 @@ export function TimetableManagerWorkspace({
             </p>
           ) : null}
           {appliedSectionId && sectionAssignmentCount === 0 ? (
-            <p
-              className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-950"
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-950"
               role="status"
             >
-              No subject–faculty teaching assignments exist for this section yet. Create Subject +
-              Faculty mappings before allocations can be saved.
-            </p>
+              <p className="m-0">
+                No subject–faculty teaching assignments exist for this section yet. Assign faculty
+                here or click an empty cell to create an assignment with a period.
+              </p>
+              {canManageAssignments ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="compact"
+                    onClick={() => setAssignFacultyModalOpen(true)}
+                    data-action="TIMETABLE_ASSIGN_FACULTY"
+                  >
+                    Assign Faculty
+                  </Button>
+                  <Link
+                    href="/academics/admin/academic?tab=faculty-assignments"
+                    className="text-[12px] font-semibold underline underline-offset-2"
+                  >
+                    Faculty Assignments
+                  </Link>
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           {loadError ? (
@@ -1332,6 +1440,26 @@ export function TimetableManagerWorkspace({
           startTime={editingPending?.startTime ?? activeSlotPrefill!.startTime}
           endTime={editingPending?.endTime ?? activeSlotPrefill!.endTime}
           assignments={sectionAssignments}
+          sectionContext={{
+            campusName,
+            programmeId: appliedSection?.programmeId ?? appliedProgrammeId,
+            programmeLabel: programmes.find(
+              (p) => p.id === (appliedSection?.programmeId ?? appliedProgrammeId),
+            )?.label,
+            academicYearId: appliedSection?.academicYearId ?? appliedAcademicYearId,
+            academicYearLabel: academicYears.find(
+              (y) => y.id === (appliedSection?.academicYearId ?? appliedAcademicYearId),
+            )?.label,
+            batchId: appliedSection?.batchId,
+            semesterId: appliedSection?.semesterId ?? appliedAssignment?.semesterId,
+            semesterLabel: semesters.find(
+              (s) => s.id === (appliedSection?.semesterId ?? appliedAssignment?.semesterId),
+            )?.label,
+            sectionLabel: appliedSection?.label,
+          }}
+          eligibleSubjects={subjects}
+          eligibleFaculty={eligibleFaculty}
+          canCreateAssignment={canManageAssignments}
           initial={editingPending}
           onClose={() => {
             setSlotPrefill(null);
@@ -1339,7 +1467,105 @@ export function TimetableManagerWorkspace({
             setEditingPending(null);
           }}
           onAdd={addOrUpdatePending}
+          onIntegratedSave={async (slotInput) => {
+            const res = await saveIntegratedTimetableSlotAction({
+              sectionId: appliedSectionId,
+              subjectId: slotInput.subjectId,
+              facultyProfileId: slotInput.facultyProfileId,
+              dayOfWeek: slotInput.weekday,
+              slotDate: slotInput.date,
+              startTime: slotInput.startTime,
+              endTime: slotInput.endTime,
+              effectiveFrom: slotInput.effectiveFrom,
+              effectiveTo: slotInput.effectiveTo,
+              createAssignmentIfMissing: slotInput.createAssignmentIfMissing,
+              changeReason: slotInput.changeReason,
+            });
+            if (res.ok) {
+              setAssignMessage(res.message);
+              report({ ok: true, message: res.message }, { success: res.message });
+              softRefresh();
+            }
+            return res;
+          }}
+          onCreateAssignmentFirst={async (assignInput) => {
+            const progId = appliedSection?.programmeId ?? appliedProgrammeId;
+            const batchId = appliedSection?.batchId ?? "";
+            const semId = appliedSection?.semesterId ?? appliedAssignment?.semesterId ?? "";
+            const payload = new FormData();
+            payload.set("facultyProfileId", assignInput.facultyProfileId);
+            payload.set("programmeId", progId);
+            payload.set("batchId", batchId);
+            payload.set("semesterId", semId);
+            payload.set("sectionId", appliedSectionId);
+            payload.set("subjectId", assignInput.subjectId);
+            payload.set("effectiveFrom", assignInput.effectiveFrom);
+            if (assignInput.effectiveTo) payload.set("effectiveTo", assignInput.effectiveTo);
+            if (assignInput.changeReason) payload.set("changeReason", assignInput.changeReason);
+            const res = await createAssignmentAction(payload);
+            if (res.ok) {
+              report({ ok: true, message: res.message }, { success: res.message });
+              softRefresh();
+              return { ok: true, message: res.message, assignmentId: res.assignmentId };
+            }
+            return { ok: false, message: res.message };
+          }}
         />
+      ) : null}
+
+      {assignFacultyModalOpen && canManageAssignments && appliedSectionId ? (
+        <AcademicDialog
+          title="Assign Faculty"
+          size="workspace"
+          onClose={() => setAssignFacultyModalOpen(false)}
+          footer={
+            <>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() => setAssignFacultyModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="compact" form="timetable-assign-faculty-form">
+                Save Assignment
+              </Button>
+            </>
+          }
+        >
+          <AssignmentForm
+            formId="timetable-assign-faculty-form"
+            hideSubmit
+            campusName={campusName}
+            initialContext={{
+              programmeId: appliedSection?.programmeId ?? appliedProgrammeId,
+              academicYearId: appliedSection?.academicYearId ?? appliedAcademicYearId,
+              batchId: appliedSection?.batchId,
+              semesterId: appliedSection?.semesterId ?? appliedAssignment?.semesterId,
+              sectionId: appliedSectionId,
+            }}
+            options={{
+              faculty: eligibleFaculty,
+              programmes,
+              academicYears,
+              batches,
+              semesters: semesters.map((s) => ({
+                id: s.id,
+                label: s.label,
+                programmeId: s.programmeId ?? "",
+              })),
+              sections: sections.map((sec) => ({
+                id: sec.id,
+                label: sec.label,
+                batchId: sec.batchId ?? "",
+                semesterId: sec.semesterId ?? "",
+                academicYearId: sec.academicYearId ?? null,
+              })),
+              subjects,
+            }}
+          />
+        </AcademicDialog>
       ) : null}
 
       {detail && !detail.pending ? (

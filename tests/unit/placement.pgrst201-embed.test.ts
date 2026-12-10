@@ -14,7 +14,7 @@ describe("placement PGRST201 student/registration embed disambiguation", () => {
     expect(attendance).toContain("loadPlacementJourneyStudentDisplays");
     expect(attendance).toContain("currentPlacementJourneyIdentityId");
     expect(attendance).toContain(
-      "placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status)",
+      "placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status, campus_id)",
     );
     expect(attendance).toContain(
       "placement_drive_attendance!placement_drive_attendance_registration_id_fkey(id, status, marked_at, marked_by_user_id, remarks)",

@@ -46,7 +46,7 @@ describe("admissions lead CRM workspace UI contract", () => {
     expect(workspace).toContain("canManageLeadSources");
     expect(workspace).toContain('kind: "primary-source"');
     expect(workspace).toContain("PrimarySourceModal");
-    expect(workspace).toContain("Change primary acquisition source");
+    expect(workspace).toContain("Change primary source"); expect(workspace).toContain("changeLeadPrimarySourceAction"); expect(workspace).toContain("canChangePrimary={canManageLeadSources}");
   });
 
   it("provides header quick actions, channel logging and a mobile sticky bar", () => {
@@ -76,7 +76,7 @@ describe("admissions lead CRM workspace UI contract", () => {
     ]) {
       expect(workspace).toContain(source);
     }
-    expect(workspace).toContain("Clear all");
+    expect(workspace).toContain("Clear filters"); expect(workspace).toMatch(/function clearFilters\(\)[\s\S]*?setDatePreset\("all"\)[\s\S]*?setKindFilter\(\[\]\)[\s\S]*?resetPaging\(\)/);
     expect(workspace).toContain("Load more");
     expect(workspace).toContain("ACTIVITY_PAGE_SIZE = 30");
   });

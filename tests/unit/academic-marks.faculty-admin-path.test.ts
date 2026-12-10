@@ -72,7 +72,8 @@ describe("Faculty → Admin marks path (mocked / source contracts)", () => {
     const center = read(
       "src/components/academic-assessments/academic-assessment-center-workspace.tsx",
     );
-    expect(views).toContain("Assessment Center");
+    expect(views).toContain('data-assessment-center="academic"');
+    expect(views).toContain("AcademicAssessmentCenterWorkspace");
     expect(center).toContain("Assessment library");
     expect(views).toContain("/academics/admin/marks");
     expect(views).toContain("data-nav=\"assessment-marks\"");

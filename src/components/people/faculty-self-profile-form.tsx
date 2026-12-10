@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useRef } from "react";
-import { useRouter } from "next/navigation";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -26,7 +25,6 @@ export function FacultySelfProfileForm({
   initialQualifications?: string | null;
   initialSpecialization?: string | null;
 }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const formRef = useRef<HTMLFormElement>(null);
   const [result, action, pending] = useActionState(
@@ -37,7 +35,7 @@ export function FacultySelfProfileForm({
       const next = await updateOwnFacultyProfileAction(formData);
       if (next.ok) {
         toast.success("Profile updated successfully.");
-        router.refresh();
+        // updateOwnFacultyProfileAction already revalidatePath.
       } else {
         toast.error(
           academicFeedbackMessage(next.message, "Unable to save changes. Please try again."),

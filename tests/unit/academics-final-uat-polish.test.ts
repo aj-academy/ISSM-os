@@ -22,16 +22,18 @@ describe("Academics final UAT polish", () => {
   });
 
   it("Create Assessment quick actions land on /new", () => {
-    // Admin dashboard was decluttered; creation stays on Assessments workspace + Faculty priority.
+    // Admin dashboard was decluttered; creation stays on Assessments workspace + desk subnav + Faculty priority.
     expect(read("src/app/(protected)/academics/admin/page.tsx")).not.toContain(
       'href="/academics/admin/assessments/new"',
     );
     expect(read("src/app/(protected)/faculty/page.tsx")).toContain(
       'href="/academics/faculty/assessments/new"',
     );
-    const views = read("src/components/academic-assessments/assessment-views.tsx");
-    expect(views).toContain("Create Assessment");
-    expect(views).toContain("createHref");
+    const deskNav = read("src/lib/academics/role-desk-nav.ts");
+    expect(deskNav).toContain("Create Assessment");
+    expect(deskNav).toContain("/assessments/new");
+    const center = read("src/components/academic-assessments/academic-assessment-center-workspace.tsx");
+    expect(center).toContain("<AcademicCreateWizard");
   });
 
   it("marks empty state offers Open assessments CTA", () => {

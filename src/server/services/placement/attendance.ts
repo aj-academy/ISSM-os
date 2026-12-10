@@ -25,6 +25,7 @@ import {
   journeyProfileLabel,
   loadPlacementJourneyStudentDisplays,
 } from "@/server/services/placement/journey-student-display";
+import { resolvePlacementSelectedCampusContext } from "@/server/services/placement/campus-scope";
 import {
   type PlacementAttendanceListItem,
   type PlacementAttendanceRosterItem,
@@ -251,6 +252,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
   assertCanViewPlacementAttendance(session.roles);
   assertUuid(query.driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
   const from = attendanceListOffset(query);
 
   // Marked filters page from attendance rows (REGISTERED enforced via registration join).
@@ -258,7 +260,7 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
     let markedRequest = supabase
       .from("placement_drive_attendance")
       .select(
-        "id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status)",
+        "id, student_id, registration_id, status, marked_at, marked_by_user_id, remarks, placement_registrations!placement_drive_attendance_registration_id_fkey!inner(status, campus_id)",
         { count: "exact" },
       )
       .eq("institution_id", session.user.institution_id)
@@ -268,6 +270,10 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
       .order("marked_at", { ascending: false })
       .order("id", { ascending: true })
       .range(from, from + query.pageSize - 1);
+
+    if (campusId) {
+      markedRequest = markedRequest.eq("placement_registrations.campus_id", campusId);
+    }
 
     if (query.search) {
       const term = sanitizeSearchTerm(query.search);
@@ -323,6 +329,9 @@ export async function listPlacementDriveAttendanceRoster(query: AttendanceRoster
     .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
 
+  if (campusId) {
+    request = request.eq("campus_id", campusId);
+  }
   if (query.filter === "UNMARKED") {
     request = request.is("placement_drive_attendance", null);
   }
@@ -396,7 +405,8 @@ export async function summarizePlacementDriveAttendance(
   assertCanViewPlacementAttendance(session.roles);
   assertUuid(driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
+  let request = supabase
     .from("placement_registrations")
     .select(
       "student_id, placement_drive_attendance!placement_drive_attendance_registration_id_fkey(status)",
@@ -405,6 +415,10 @@ export async function summarizePlacementDriveAttendance(
     .eq("drive_id", driveId)
     .eq("status", "REGISTERED")
     .limit(2000);
+  if (campusId) {
+    request = request.eq("campus_id", campusId);
+  }
+  const { data, error } = await request;
   if (error) {
     logger.error("Placement attendance summary failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");

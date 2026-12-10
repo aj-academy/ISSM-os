@@ -1,8 +1,12 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AttendanceOversightSessionsDeskTable } from "@/components/attendance/attendance-desk-data-tables";
 import { AttendanceReportsWorkspace } from "@/components/attendance/attendance-reports-workspace";
+import { academicsPath } from "@/lib/modules/paths";
 import { CoordinatorAttendanceWorkspace } from "@/components/attendance/coordinator-attendance-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import {
   listAttendanceCorrectionsForReview,
   listCollegeLeaveForDate,
@@ -25,6 +29,7 @@ export default async function CoordinatorAttendancePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
+  const deskAuthPromise = resolveSoftDeskAuthStamp(session, { role: "FACULTY_COORDINATOR" });
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -92,8 +97,14 @@ export default async function CoordinatorAttendancePage({
     />
   );
 
+  const deskAuth = await deskAuthPromise;
+
   return (
-    <div className="space-y-3">
+    <AcademicsDeskPageChrome
+      title="Attendance"
+      backFallbackHref={academicsPath("/academics/coordinator")}
+    >
+      <div className="space-y-3">
       {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
       {loadError ? <p className="text-destructive">{loadError}</p> : null}
       {configured && today && tab === "ops" ? (
@@ -112,6 +123,7 @@ export default async function CoordinatorAttendancePage({
             total={0}
             page={1}
             pageCount={1}
+            deskAuthKey={deskAuth.authKey}
             overviewPanel={opsWorkspace}
           />
         ) : (
@@ -121,9 +133,9 @@ export default async function CoordinatorAttendancePage({
                 {reportError} Pending corrections below are still available.
               </p>
             ) : null}
-            <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">
+            <h2 className="text-[18px] font-semibold text-[var(--issm-ink)]">
               Pending attendance corrections
-            </h1>
+            </h2>
             {opsWorkspace}
           </div>
         )
@@ -148,48 +160,21 @@ export default async function CoordinatorAttendancePage({
           emptyMessage={report.emptyMessage}
           total={report.total}
           page={report.page}
+          pageSize={report.filter.pageSize}
           pageCount={report.pageCount}
           exportKind={tabToExportKind(tab)}
           noDataCount={report.noDataCount}
           errorMessage={report.filterError}
+          deskAuthKey={deskAuth.authKey}
           overviewPanel={
             tab === "overview" ? (
-              <div className="space-y-2">
-                <h2 className="text-[13px] font-semibold">Today&apos;s sessions</h2>
+              <div className="space-y-3">
                 {oversightRows.length === 0 ? (
                   <p className="text-[13px] text-[var(--issm-muted)]">
                     No attendance sessions or College Leave for today.
                   </p>
                 ) : (
-                  <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-                    <table className="academic-table min-w-[640px]">
-                      <thead>
-                        <tr>
-                          <th>Programme</th>
-                          <th>Section</th>
-                          <th>Subject / Slot</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {oversightRows.map((row, index) => (
-                          <tr key={`${row.sessionId ?? "leave"}:${index}`}>
-                            <td>{row.programmeName}</td>
-                            <td>{row.sectionName}</td>
-                            <td>
-                              {row.subjectName ??
-                                (row.dailySlot === "AFTERNOON"
-                                  ? "Afternoon"
-                                  : row.dailySlot === "MORNING"
-                                    ? "Morning"
-                                    : "—")}
-                            </td>
-                            <td>{row.displayStatus}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <AttendanceOversightSessionsDeskTable rows={oversightRows} variant="compact" />
                 )}
                 <p className="text-[12px] text-[var(--issm-muted)]">
                   Pending corrections: {correctionRows.length}. Open the Pending review tab to
@@ -205,6 +190,7 @@ export default async function CoordinatorAttendancePage({
           {reportError ?? "Attendance reports could not be loaded."}
         </p>
       ) : null}
-    </div>
+      </div>
+    </AcademicsDeskPageChrome>
   );
 }

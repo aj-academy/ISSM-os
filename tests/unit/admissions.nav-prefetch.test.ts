@@ -32,7 +32,7 @@ describe("Admissions navigation prefetch + soft pending", () => {
     expect(mobile).toContain("onMouseEnter");
     expect(mobile).toContain("prefetchAdmissionsHref");
     expect(shellNav).toContain("prefetch={false}");
-    expect(shellNav).toContain("onMouseEnter={warmRoute}");
+    expect(shellNav).toContain('onMouseEnter={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}'); expect(shellNav).toContain('onFocus={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}');
     expect(shellNav).toContain("onPointerDown={warmRoute}");
     expect(shellNav).toContain("router.prefetch(href)");
   });

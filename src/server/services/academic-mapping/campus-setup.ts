@@ -18,7 +18,8 @@ import {
   canReadAcademicMasters,
 } from "@/server/authz/academic-masters";
 import { hasAnyRole, type RoleCode } from "@/types/roles";
-import { requireActiveUser } from "@/server/authz/require-user";
+import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { MasterOptionsPayload } from "@/server/services/academic-masters/list";
@@ -194,6 +195,29 @@ async function requireReader() {
   assertCanReadCampusSetup(session.roles);
   const campus = await resolveSetupCampus();
   return { session, campus };
+}
+
+/**
+ * List-path campus id only — skips `campuses` row fetch used for chrome labels.
+ * Session-stamped single ACTIVE campus preferred (0ms); otherwise resolveActorCampusId.
+ */
+async function requireReaderCampusId(prefetchedSession?: SessionUser) {
+  configuredOrThrow();
+  const session = prefetchedSession ?? (await requireActiveUser());
+  assertCanReadCampusSetup(session.roles);
+  let campusId: string | null = null;
+  if (session.activeCampusIds?.length === 1) {
+    campusId = session.activeCampusIds[0] ?? null;
+  } else {
+    campusId = await resolveActorCampusId();
+  }
+  if (!campusId) {
+    throw new AppError("FORBIDDEN", "Your campus assignment is required before listing sections.");
+  }
+  return {
+    session,
+    campus: { id: campusId, code: "", name: "" } satisfies SetupCampus,
+  };
 }
 
 async function requireManager(clientCampusId?: string | null) {
@@ -661,18 +685,41 @@ export async function scopeSetupMasterOptions(
   };
 }
 
-export async function listCampusSections(query: ListQuery): Promise<{
+export type CampusSectionsListTimings = {
+  authMs: number;
+  sectionsMs: number;
+  teacherMs: number;
+  enrolmentCountMs: number;
+  teacherNamesMs: number;
+  totalMs: number;
+};
+
+export async function listCampusSections(
+  query: ListQuery,
+  options?: { debugTiming?: boolean; expectedCampusId?: unknown; session?: SessionUser },
+): Promise<{
   items: Record<string, string | number | null>[];
   total: number;
   teachers: Record<string, { facultyName: string; effectiveFrom: string }>;
+  timings?: CampusSectionsListTimings;
 }> {
-  const { session, campus } = await requireReader();
+  const wall0 = Date.now();
+  const tAuth = Date.now();
+  const { session, campus } = await requireReaderCampusId(options?.session);
+  if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
+  }
+  const authMs = Date.now() - tAuth;
   const supabase = await createAuthenticatedServerClient();
   const from = listOffset(query);
   const to = from + query.pageSize - 1;
+  // List UI needs identity + label columns only (not SELECT *).
+  const SECTION_LIST_COLUMNS =
+    "id, institution_id, campus_id, batch_id, semester_id, name, code, status, updated_at, created_at";
+  const tSections = Date.now();
   let request = supabase
     .from("sections")
-    .select("*", { count: "exact" })
+    .select(SECTION_LIST_COLUMNS, { count: "exact" })
     .eq("institution_id", session.user.institution_id)
     .eq("campus_id", campus.id)
     .order("updated_at", { ascending: false })
@@ -685,7 +732,40 @@ export async function listCampusSections(query: ListQuery): Promise<{
     if (filters) request = request.or(filters);
   }
   const { data, error, count } = await request;
+  const sectionsMs = Date.now() - tSections;
   if (error) {
+    if (error.code === "PGRST103" || /range not satisfiable/i.test(error.message ?? "")) {
+      let totalOut: number;
+      if (typeof count === "number") {
+        totalOut = count;
+      } else {
+        let recount = supabase
+          .from("sections")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", session.user.institution_id)
+          .eq("campus_id", campus.id);
+        if (query.status !== "ALL") recount = recount.eq("status", query.status);
+        const { count: headCount } = await recount;
+        totalOut = headCount ?? 0;
+      }
+      return {
+        items: [],
+        total: totalOut,
+        teachers: {},
+        ...(options?.debugTiming
+          ? {
+              timings: {
+                authMs,
+                sectionsMs,
+                teacherMs: 0,
+                enrolmentCountMs: 0,
+                teacherNamesMs: 0,
+                totalMs: Date.now() - wall0,
+              },
+            }
+          : {}),
+      };
+    }
     logger.error("Campus section list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Sections could not be loaded.");
   }
@@ -694,25 +774,93 @@ export async function listCampusSections(query: ListQuery): Promise<{
   );
   const sectionIds = items.map((row) => String(row.id));
   const teachers: Record<string, { facultyName: string; effectiveFrom: string }> = {};
+  const studentCountBySection = new Map<string, number>();
+  let teacherMs = 0;
+  let enrolmentCountMs = 0;
+  let teacherNamesMs = 0;
   if (sectionIds.length > 0) {
-    const { data: assignments, error: teacherError } = await supabase
-      .from("section_class_teacher_assignments")
-      .select("section_id, faculty_user_id, effective_from, status")
-      .eq("status", "ACTIVE")
-      .in("section_id", sectionIds);
-    if (teacherError) {
-      logger.error("Section class teacher list failed", { code: teacherError.code });
+    const tSide = Date.now();
+    const [teacherResult, enrolResult] = await Promise.all([
+      supabase
+        .from("section_class_teacher_assignments")
+        .select(
+          "section_id, faculty_user_id, effective_from, status, users!section_class_teacher_assignments_faculty_user_id_fkey(full_name)",
+        )
+        .eq("status", "ACTIVE")
+        .in("section_id", sectionIds),
+      // Page-local counts only. Semantics unchanged: ACTIVE enrolments for listed section ids.
+      // Limit retained as a safety cap; page size is typically ≤25 sections.
+      supabase
+        .from("student_academic_enrolments")
+        .select("section_id")
+        .eq("institution_id", session.user.institution_id)
+        .eq("status", "ACTIVE")
+        .in("section_id", sectionIds)
+        .limit(5000),
+    ]);
+    const sideMs = Date.now() - tSide;
+    teacherMs = sideMs;
+    enrolmentCountMs = sideMs;
+    if (teacherResult.error) {
+      logger.error("Section class teacher list failed", { code: teacherResult.error.code });
       throw new AppError("INTERNAL_ERROR", "Class teachers could not be loaded.");
     }
-    const names = await loadUserNames([
-      ...new Set((assignments ?? []).map((row) => row.faculty_user_id as string)),
-    ]);
-    for (const row of assignments ?? []) {
-      teachers[row.section_id as string] = {
-        facultyName: names.get(row.faculty_user_id as string) ?? "Faculty",
-        effectiveFrom: row.effective_from as string,
+    if (!enrolResult.error) {
+      for (const row of enrolResult.data ?? []) {
+        const sectionId = String(row.section_id ?? "");
+        if (!sectionId) continue;
+        studentCountBySection.set(sectionId, (studentCountBySection.get(sectionId) ?? 0) + 1);
+      }
+    }
+    const teacherRows = (teacherResult.data ?? []) as Array<{
+      section_id: string;
+      faculty_user_id: string;
+      effective_from: string;
+      users?: { full_name?: string | null } | Array<{ full_name?: string | null }> | null;
+    }>;
+    const tNames = Date.now();
+    const missingNameUserIds = [
+      ...new Set(
+        teacherRows
+          .filter((row) => {
+            const rel = Array.isArray(row.users) ? row.users[0] : row.users;
+            return !rel?.full_name;
+          })
+          .map((row) => row.faculty_user_id)
+          .filter(Boolean),
+      ),
+    ];
+    const fallbackNames =
+      missingNameUserIds.length > 0 ? await loadUserNames(missingNameUserIds) : new Map<string, string>();
+    teacherNamesMs = Date.now() - tNames;
+    for (const row of teacherRows) {
+      const rel = Array.isArray(row.users) ? row.users[0] : row.users;
+      const resolvedName = rel?.full_name || fallbackNames.get(row.faculty_user_id) || "Faculty";
+      teachers[row.section_id] = {
+        facultyName: resolvedName,
+        effectiveFrom: row.effective_from,
       };
     }
   }
-  return { items, total: count ?? items.length, teachers };
+  const itemsWithCounts = items.map((row) => ({
+    ...row,
+    student_count: studentCountBySection.get(String(row.id)) ?? 0,
+  }));
+  return {
+    items: itemsWithCounts,
+    total: count ?? itemsWithCounts.length,
+    teachers,
+    ...(options?.debugTiming
+      ? {
+          timings: {
+            authMs,
+            sectionsMs,
+            teacherMs,
+            enrolmentCountMs,
+            teacherNamesMs,
+            totalMs: Date.now() - wall0,
+          },
+        }
+      : {}),
+  };
 }

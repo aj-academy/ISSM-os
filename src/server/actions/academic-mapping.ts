@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createInitialEnrolment, progressStudentEnrolment } from "@/server/services/academic-mapping/enrolments";
-import { createFacultyAssignment, endFacultyAssignment } from "@/server/services/academic-mapping/assignments";
+import {
+  createFacultyAssignment,
+  endFacultyAssignment,
+  reactivateFacultyAssignment,
+  updateFacultyAssignment,
+} from "@/server/services/academic-mapping/assignments";
 import { applyPendingImportMapping } from "@/server/services/academic-mapping/pending-mapping";
 import {
   assignFacultyCoordinatorToExistingUser,
@@ -23,14 +28,20 @@ import {
   assignSectionClassTeacher,
   createAcademicHouse,
   getSectionClassTeacherDetail,
+  listCampusAcademicsFaculty,
   setAcademicHouseStatus,
   updateAcademicHouse,
 } from "@/server/services/academic-mapping/campus-setup";
 import type { AcademicsStaffScopeInput } from "@/types/academics-staff";
-import type { SectionClassTeacherDetail } from "@/types/academic-campus-setup";
+import type { CampusFacultyOption, SectionClassTeacherDetail } from "@/types/academic-campus-setup";
 
 export type MappingActionResult =
-  | { ok: true; message: string; outcome?: "INVITATION_CREATED" | "ACCESS_ASSIGNED" }
+  | {
+      ok: true;
+      message: string;
+      assignmentId?: string;
+      outcome?: "INVITATION_CREATED" | "ACCESS_ASSIGNED";
+    }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 function formObject(formData: FormData) {
@@ -65,29 +76,51 @@ export async function progressEnrolmentAction(formData: FormData) {
   );
 }
 
-export async function createAssignmentAction(formData: FormData) {
-  return run(
-    "Faculty assignment created.",
-    [
-      "/academics/admin/mappings",
-      "/academics/coordinator/mappings",
-      "/academics/admin/scheduling",
-      "/academics/coordinator/scheduling",
-    ],
-    () => createFacultyAssignment(formObject(formData), String(formData.get("institutionId") ?? "")),
+const ASSIGNMENT_REVALIDATE_PATHS = [
+  "/academics/admin/academic",
+  "/academics/admin/timetable",
+  "/academics/admin/mappings",
+  "/academics/coordinator/mappings",
+  "/academics/admin/scheduling",
+  "/academics/coordinator/scheduling",
+];
+
+export async function createAssignmentAction(formData: FormData): Promise<MappingActionResult> {
+  try {
+    const created = await createFacultyAssignment(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    for (const path of ASSIGNMENT_REVALIDATE_PATHS) revalidatePath(path);
+    return {
+      ok: true,
+      message: "Faculty assignment created.",
+      assignmentId: created.id,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Academic mapping action failed", { label: "Faculty assignment created." });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function updateAssignmentAction(formData: FormData) {
+  return run("Faculty assignment updated.", ASSIGNMENT_REVALIDATE_PATHS, () =>
+    updateFacultyAssignment(formObject(formData)),
   );
 }
 
 export async function endAssignmentAction(formData: FormData) {
-  return run(
-    "Faculty assignment ended.",
-    [
-      "/academics/admin/mappings",
-      "/academics/coordinator/mappings",
-      "/academics/admin/scheduling",
-      "/academics/coordinator/scheduling",
-    ],
-    () => endFacultyAssignment(formObject(formData)),
+  return run("Faculty assignment ended.", ASSIGNMENT_REVALIDATE_PATHS, () =>
+    endFacultyAssignment(formObject(formData)),
+  );
+}
+
+export async function reactivateAssignmentAction(formData: FormData) {
+  return run("Faculty assignment reactivated.", ASSIGNMENT_REVALIDATE_PATHS, () =>
+    reactivateFacultyAssignment(formObject(formData)),
   );
 }
 
@@ -308,6 +341,22 @@ export async function loadSectionClassTeacherAction(
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Class teacher detail failed");
+    }
+    return { ok: false, message: safe.message };
+  }
+}
+
+/** On-demand faculty options for class-teacher assign (not loaded on sections table nav). */
+export async function loadCampusAcademicsFacultyAction(): Promise<
+  { ok: true; faculty: CampusFacultyOption[] } | { ok: false; message: string }
+> {
+  try {
+    const faculty = await listCampusAcademicsFaculty();
+    return { ok: true, faculty };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Campus academics faculty list failed");
     }
     return { ok: false, message: safe.message };
   }

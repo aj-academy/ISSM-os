@@ -1,5 +1,7 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { Button } from "@/components/ui/button";
 import {
   MARKS_REPORT_KIND_LABELS,
@@ -12,10 +14,14 @@ import {
 } from "@/lib/academic/marks-reports";
 import {
   markEntryStatusLabel,
-  marksBasePathForRole,
   type MarksEligibleAssessmentRow,
   type MarksWorkspaceRole,
 } from "@/lib/academic/marks-ui";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  softReplaceUrl,
+} from "@/lib/academics/soft-desk-page-cache";
 import { ACADEMIC_ASSESSMENT_TYPE_LABELS } from "@/types/academic-assessments";
 import type { AcademicAssessmentType } from "@/types/academic-assessments";
 
@@ -31,6 +37,25 @@ function hrefFor(role: MarksWorkspaceRole, kind: MarksReportKind, assessmentId: 
   return `${base}?${params.toString()}`;
 }
 
+function isPlainLeftClick(event: React.MouseEvent<HTMLAnchorElement>) {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
+type CachedMarksReport = {
+  kind: MarksReportKind;
+  assessmentId: string | null;
+  rows: MarksReportSheetRow[];
+  summary: MarksClassSummary;
+  csv: string;
+  loadError: string | null;
+};
+
 export function MarksReportsWorkspace({
   role,
   configured,
@@ -41,6 +66,7 @@ export function MarksReportsWorkspace({
   rows,
   summary,
   csv,
+  deskAuthKey = "session",
 }: {
   role: MarksWorkspaceRole;
   configured: boolean;
@@ -51,8 +77,165 @@ export function MarksReportsWorkspace({
   rows: MarksReportSheetRow[];
   summary: MarksClassSummary;
   csv: string;
+  deskAuthKey?: string;
 }) {
-  const backHref = marksBasePathForRole(role);
+  const [liveKind, setLiveKind] = useState(kind);
+  const [liveAssessmentId, setLiveAssessmentId] = useState(assessmentId);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState(assessmentId ?? "");
+  const [liveRows, setLiveRows] = useState(rows);
+  const [liveSummary, setLiveSummary] = useState(summary);
+  const [liveCsv, setLiveCsv] = useState(csv);
+  const [liveError, setLiveError] = useState(loadError);
+  const [softPending, setSoftPending] = useState(false);
+
+  const pageCacheRef = useRef(
+    new SoftDeskPageCache<CachedMarksReport>({ ttlMs: 120_000, maxEntries: 32 }),
+  );
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const abortRef = useRef<AbortController | null>(null);
+  const fetchGenRef = useRef(0);
+
+  const [serverSnap, setServerSnap] = useState({
+    kind,
+    assessmentId,
+    rows,
+    summary,
+    csv,
+    loadError,
+  });
+  if (
+    kind !== serverSnap.kind ||
+    assessmentId !== serverSnap.assessmentId ||
+    rows !== serverSnap.rows ||
+    summary !== serverSnap.summary ||
+    csv !== serverSnap.csv ||
+    loadError !== serverSnap.loadError
+  ) {
+    setServerSnap({ kind, assessmentId, rows, summary, csv, loadError });
+    setLiveKind(kind);
+    setLiveAssessmentId(assessmentId);
+    setSelectedAssessmentId(assessmentId ?? "");
+    setLiveRows(rows);
+    setLiveSummary(summary);
+    setLiveCsv(csv);
+    setLiveError(loadError);
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(deskAuthKey);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      cache.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: `academics-marks-reports-${role.toLowerCase()}` },
+      { kind: serverSnap.kind, assessmentId: serverSnap.assessmentId ?? "" },
+    );
+    cache.set(key, {
+      rows: [
+        {
+          kind: serverSnap.kind,
+          assessmentId: serverSnap.assessmentId,
+          rows: serverSnap.rows,
+          summary: serverSnap.summary,
+          csv: serverSnap.csv,
+          loadError: serverSnap.loadError,
+        },
+      ],
+      total: serverSnap.rows.length,
+      totalExact: true,
+    });
+  }, [deskAuthKey, role, serverSnap]);
+
+  async function loadMarksReportSoft(
+    nextKind: MarksReportKind,
+    nextAssessmentId: string | null,
+  ) {
+    const cleanAssessmentId = nextAssessmentId?.trim() || null;
+    softReplaceUrl(hrefFor(role, nextKind, cleanAssessmentId));
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: `academics-marks-reports-${role.toLowerCase()}` },
+      { kind: nextKind, assessmentId: cleanAssessmentId ?? "" },
+    );
+    const cached = pageCacheRef.current.get(key);
+    if (cached?.rows[0]) {
+      setLiveKind(cached.rows[0].kind);
+      setLiveAssessmentId(cached.rows[0].assessmentId);
+      setSelectedAssessmentId(cached.rows[0].assessmentId ?? "");
+      setLiveRows(cached.rows[0].rows);
+      setLiveSummary(cached.rows[0].summary);
+      setLiveCsv(cached.rows[0].csv);
+      setLiveError(cached.rows[0].loadError);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setSoftPending(true);
+    try {
+      const entry = await pageCacheRef.current.load(key, async () => {
+        const res = await fetch("/api/academics/marks/reports/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role,
+            kind: nextKind,
+            assessmentId: cleanAssessmentId ?? "",
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          message?: string;
+          kind?: MarksReportKind;
+          assessmentId?: string | null;
+          rows?: MarksReportSheetRow[];
+          summary?: MarksClassSummary;
+          csv?: string;
+          loadError?: string | null;
+        };
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.message || "Marks reports could not be loaded.");
+        }
+        const resolved: CachedMarksReport = {
+          kind: json.kind ?? nextKind,
+          assessmentId: json.assessmentId ?? cleanAssessmentId,
+          rows: json.rows ?? [],
+          summary: json.summary ?? liveSummary,
+          csv: json.csv ?? "",
+          loadError: json.loadError ?? null,
+        };
+        return {
+          rows: [resolved],
+          total: resolved.rows.length,
+          totalExact: true,
+        };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry?.rows[0]) return;
+      setLiveKind(entry.rows[0].kind);
+      setLiveAssessmentId(entry.rows[0].assessmentId);
+      setSelectedAssessmentId(entry.rows[0].assessmentId ?? "");
+      setLiveRows(entry.rows[0].rows);
+      setLiveSummary(entry.rows[0].summary);
+      setLiveCsv(entry.rows[0].csv);
+      setLiveError(entry.rows[0].loadError);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      setLiveError("Marks reports could not be loaded.");
+    } finally {
+      if (gen === fetchGenRef.current) setSoftPending(false);
+    }
+  }
 
   if (!configured) {
     return (
@@ -64,12 +247,11 @@ export function MarksReportsWorkspace({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <AcademicBackLink href={backHref} label="Back to Marks" />
-        {rows.length > 0 ? (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {liveRows.length > 0 ? (
           <Button asChild size="compact" variant="outline">
             <a
-              href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`}
+              href={`data:text/csv;charset=utf-8,${encodeURIComponent(liveCsv)}`}
               download="marks-report.csv"
               data-export="csv"
             >
@@ -82,12 +264,18 @@ export function MarksReportsWorkspace({
       <nav aria-label="Marks report kinds">
         <ul className="flex flex-wrap gap-1 border-b border-[var(--issm-line)]">
           {MARKS_REPORT_KINDS.map((reportKind) => {
-            const current = kind === reportKind;
+            const current = liveKind === reportKind;
+            const href = hrefFor(role, reportKind, liveAssessmentId);
             return (
               <li key={reportKind}>
                 <Link
-                  href={hrefFor(role, reportKind, assessmentId)}
+                  href={href}
                   aria-current={current ? "page" : undefined}
+                  onClick={(event) => {
+                    if (!isPlainLeftClick(event)) return;
+                    event.preventDefault();
+                    void loadMarksReportSoft(reportKind, liveAssessmentId);
+                  }}
                   className={`inline-flex items-center border-b-2 px-3 py-2 text-[13px] font-semibold ${
                     current
                       ? "border-[var(--issm-ink)] text-[var(--issm-ink)]"
@@ -102,15 +290,23 @@ export function MarksReportsWorkspace({
         </ul>
       </nav>
 
-      <form method="get" className="issm-stack rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
-        <input type="hidden" name="kind" value={kind} />
+      <form
+        method="get"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void loadMarksReportSoft(liveKind, selectedAssessmentId || null);
+        }}
+        className="issm-stack rounded-md border border-[var(--issm-line)] bg-white px-3 py-3"
+      >
+        <input type="hidden" name="kind" value={liveKind} />
         <label className="text-[12px] font-semibold text-[var(--issm-muted)]" htmlFor="assessmentId">
           Assessment filter
         </label>
         <select
           id="assessmentId"
           name="assessmentId"
-          defaultValue={assessmentId ?? ""}
+          value={selectedAssessmentId}
+          onChange={(event) => setSelectedAssessmentId(event.target.value)}
           className="h-9 min-w-[220px] rounded-md border border-input bg-white px-2 text-[13px]"
         >
           <option value="">All completed assessments</option>
@@ -120,27 +316,33 @@ export function MarksReportsWorkspace({
             </option>
           ))}
         </select>
-        <Button type="submit" size="compact">
+        <Button type="submit" size="compact" disabled={softPending}>
           Apply
         </Button>
       </form>
 
-      {loadError ? (
-        <p role="alert" className="text-[13px] text-destructive">
-          {loadError}
+      {softPending ? (
+        <p className="text-[12px] text-[var(--issm-muted)]" role="status">
+          Updating marks report…
         </p>
       ) : null}
 
-      {kind === "class_summary" ? (
+      {liveError ? (
+        <p role="alert" className="text-[13px] text-destructive">
+          {liveError}
+        </p>
+      ) : null}
+
+      {liveKind === "class_summary" ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            ["Total roster", summary.totalRoster],
-            ["Present (numeric)", summary.presentNumeric],
-            ["Absent", summary.absent],
-            ["Withheld", summary.withheld],
-            ["Average", summary.average ?? "—"],
-            ["Highest", summary.highest ?? "—"],
-            ["Lowest", summary.lowest ?? "—"],
+            ["Total roster", liveSummary.totalRoster],
+            ["Present (numeric)", liveSummary.presentNumeric],
+            ["Absent", liveSummary.absent],
+            ["Withheld", liveSummary.withheld],
+            ["Average", liveSummary.average ?? "—"],
+            ["Highest", liveSummary.highest ?? "—"],
+            ["Lowest", liveSummary.lowest ?? "—"],
           ].map(([label, value]) => (
             <div key={String(label)} className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
               <p className="text-[12px] font-semibold text-[var(--issm-muted)]">{label}</p>
@@ -150,7 +352,7 @@ export function MarksReportsWorkspace({
         </div>
       ) : null}
 
-      {rows.length === 0 && !loadError ? (
+      {liveRows.length === 0 && !liveError ? (
         <div
           data-empty-state="none"
           className="rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]"
@@ -173,7 +375,7 @@ export function MarksReportsWorkspace({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {liveRows.map((row) => (
                 <tr
                   key={`${row.assessmentId}-${row.studentProfileId}`}
                   className="border-t border-[var(--issm-line)]"

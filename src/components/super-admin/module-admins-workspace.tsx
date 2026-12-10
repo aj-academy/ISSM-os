@@ -33,10 +33,11 @@ import type {
   PlatformUserDirectoryRow,
 } from "@/server/services/global-admin/platform-access";
 import type { CampusOption } from "@/lib/campus/view-context";
-import { reassignUserCampusAction } from "@/server/actions/super-admin-platform";
+import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
+import { syncUserCampusMembershipsAction } from "@/server/actions/super-admin-platform";
 
 const CAMPUS_REASSIGN_NOTE =
-  "This changes the USER'S ACCESS. It does NOT transfer students or historical records.";
+  "Select every campus this user may access. This changes USER ACCESS only. It does NOT transfer students or historical records.";
 
 type AssignStep = 1 | 2 | 3;
 
@@ -67,7 +68,7 @@ export function SuperAdminModuleAdminsWorkspace({
   const [successModule, setSuccessModule] = useState<OsModule | null>(null);
   const [viewTarget, setViewTarget] = useState<ModuleAdminRow | null>(null);
   const [reassignTarget, setReassignTarget] = useState<ModuleAdminRow | null>(null);
-  const [reassignCampusId, setReassignCampusId] = useState("");
+  const [reassignCampusIds, setReassignCampusIds] = useState<string[]>([]);
 
   const byModule = useMemo(() => {
     const map: Record<OsModule, ModuleAdminRow[]> = {
@@ -316,7 +317,13 @@ export function SuperAdminModuleAdminsWorkspace({
                           icon="manage"
                           onClick={() => {
                             setReassignTarget(row);
-                            setReassignCampusId("");
+                            setReassignCampusIds(
+                              row.campus_ids?.length
+                                ? [...row.campus_ids]
+                                : row.campus_id
+                                  ? [row.campus_id]
+                                  : [],
+                            );
                           }}
                         />
                         <SuperAdminIconAction
@@ -573,7 +580,7 @@ export function SuperAdminModuleAdminsWorkspace({
 
       {reassignTarget ? (
         <AcademicsLargeModal
-          title="Change campus access"
+          title="Manage campus access"
           subtitle={reassignTarget.full_name}
           onClose={() => setReassignTarget(null)}
           error={error}
@@ -585,19 +592,24 @@ export function SuperAdminModuleAdminsWorkspace({
               <Button
                 type="button"
                 size="compact"
-                disabled={pending || !reassignCampusId}
+                disabled={pending || reassignCampusIds.length === 0}
                 onClick={() => {
                   void (async () => {
                     if (pending) return;
                     const accepted = await ask("UPDATE", {
-                      title: "Change campus access?",
-                      message: "Are you sure you want to update this information?",
+                      title: "Update campus access?",
+                      message: "Save the selected campus memberships for this user?",
                     });
                     if (!accepted) return;
                     startTransition(async () => {
-                    const result = await reassignUserCampusAction({
+                    const result = await syncUserCampusMembershipsAction({
                       userId: reassignTarget.user_id,
-                      campusId: reassignCampusId,
+                      campusIds:
+                        reassignTarget.module === "ACADEMICS" ||
+                        reassignTarget.module === "PLACEMENTS"
+                          ? reassignCampusIds
+                          : reassignCampusIds.slice(0, 1),
+                      module: reassignTarget.module,
                     });
                     if (!result.ok) {
                       const message = academicFeedbackMessage(result.message, "Unable to change campus access. Please try again.");
@@ -606,42 +618,76 @@ export function SuperAdminModuleAdminsWorkspace({
                       return;
                     }
                     setReassignTarget(null);
+                    clearAllSoftDeskCaches();
                     toast.success("Campus access updated.");
                     refresh();
                   });
                   })();
                 }}
               >
-                Change campus
+                Save campuses
               </Button>
             </>
           }
         >
           <div className="space-y-3 text-sm">
             <p>
-              <span className="text-muted-foreground">Old:</span>{" "}
+              <span className="text-muted-foreground">Current:</span>{" "}
               {reassignTarget.campus_name ?? "Campus Not Assigned"}
             </p>
-            <label className="block">
-              <span className="mb-1 block text-muted-foreground">New</span>
-              <select
-                aria-label="New campus"
-                value={reassignCampusId}
-                onChange={(event) => setReassignCampusId(event.target.value)}
-                className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
-              >
-                <option value="">Select a campus</option>
-                {campuses.map((campus) => (
-                  <option key={campus.id} value={campus.id}>
-                    {campus.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {reassignTarget.module === "ACADEMICS" || reassignTarget.module === "PLACEMENTS" ? (
+              <fieldset className="space-y-2">
+                <legend className="mb-1 block text-muted-foreground">Authorized campuses</legend>
+                {campuses.map((campus) => {
+                  const checked = reassignCampusIds.includes(campus.id);
+                  return (
+                    <label key={campus.id} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        aria-label={campus.name}
+                        checked={checked}
+                        onChange={() => {
+                          setReassignCampusIds((prev) =>
+                            checked
+                              ? prev.filter((id) => id !== campus.id)
+                              : [...prev, campus.id],
+                          );
+                        }}
+                      />
+                      <span>
+                        {campus.name}
+                        {campus.code ? ` (${campus.code})` : ""}
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ) : (
+              <label className="block">
+                <span className="mb-1 block text-muted-foreground">Campus (single)</span>
+                <select
+                  aria-label="Campus"
+                  value={reassignCampusIds[0] ?? ""}
+                  onChange={(event) =>
+                    setReassignCampusIds(event.target.value ? [event.target.value] : [])
+                  }
+                  className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                >
+                  <option value="">Select a campus</option>
+                  {campuses.map((campus) => (
+                    <option key={campus.id} value={campus.id}>
+                      {campus.name}
+                      {campus.code ? ` (${campus.code})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <p>
-              New: {campuses.find((campus) => campus.id === reassignCampusId)?.name ?? "—"}
+              {reassignTarget.module === "ACADEMICS" || reassignTarget.module === "PLACEMENTS"
+                ? CAMPUS_REASSIGN_NOTE
+                : "Admissions and mixed-module users keep a single campus. This reassigns access and does not transfer historical records."}
             </p>
-            <p>{CAMPUS_REASSIGN_NOTE}</p>
           </div>
         </AcademicsLargeModal>
       ) : null}

@@ -8,6 +8,7 @@ function read(file: string) {
 
 describe("Academic Admin dashboard + masters UI contracts", () => {
   const dashboard = read("src/app/(protected)/academics/admin/page.tsx");
+  const dashboardDesk = read("src/components/dashboard/admin-dashboard-desk.tsx");
   const shell = read("src/components/layout/issm-app-shell.tsx");
   const workspace = read("src/components/academic/academic-workspace.tsx");
   const todays = read("src/components/dashboard/todays-classes-panel.tsx");
@@ -15,12 +16,13 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
   it("dashboard suppresses Admin Dashboard title and includes People tiles", () => {
     const layout = read("src/app/(protected)/academics/admin/layout.tsx");
     expect(layout).toContain("suppressPageTitle");
-    expect(dashboard).toContain("Academic Structure");
-    expect(dashboard).toContain("Overview");
-    expect(dashboard).toContain("Active Enrolments");
-    expect(dashboard).toContain("Pending Mappings");
-    expect(dashboard).toContain('href: "/academics/admin/academic?tab=programmes"');
-    expect(dashboard).toContain("DashboardMetricBars");
+    expect(dashboard).toContain("AdminDashboardDesk");
+    expect(dashboardDesk).toContain("Academic Structure");
+    expect(dashboardDesk).toContain("Overview");
+    expect(dashboardDesk).toContain("Active enrolments");
+    expect(dashboardDesk).toContain("Pending mappings");
+    expect(dashboardDesk).toContain('href: "/academics/admin/academic?tab=programmes"');
+    expect(dashboardDesk).toContain("DashboardMetricBars");
   });
 
   it("academic-admin chrome removes sidebar product title text", () => {

@@ -32,6 +32,10 @@ import {
   journeyProfileLabel,
   loadPlacementJourneyStudentDisplays,
 } from "@/server/services/placement/journey-student-display";
+import {
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   type PlacementAssessment,
@@ -353,24 +357,40 @@ export async function listPlacementAssessmentParticipants(assessmentId: string) 
   const session = await requireAssessmentManager();
   assertUuid(assessmentId, "Assessment was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("placement_assessment_participants")
-    .select(
-      "id, institution_id, assessment_id, drive_id, student_id, source, created_at, created_by",
-    )
-    .eq("institution_id", session.user.institution_id)
-    .eq("assessment_id", assessmentId)
-    .order("created_at", { ascending: true });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase
+      .from("placement_assessment_participants")
+      .select(
+        "id, institution_id, assessment_id, drive_id, student_id, source, created_at, created_by",
+      )
+      .eq("institution_id", session.user.institution_id)
+      .eq("assessment_id", assessmentId)
+      .order("created_at", { ascending: true }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement assessment participants list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const rawRows = data ?? [];
+  const allowedIds =
+    campusId && campusCode && rawRows.length > 0
+      ? await loadCampusScopedIdentityIds(
+          supabase,
+          session.user.institution_id,
+          { campusId, campusCode },
+          String(rawRows[0]?.drive_id ?? "") || undefined,
+        )
+      : null;
+  const scopedRows = allowedIds
+    ? rawRows.filter((row) => allowedIds.has(String(row.student_id)))
+    : rawRows;
   const displays = await loadPlacementJourneyStudentDisplays(
     supabase,
     session.user.institution_id,
-    (data ?? []).map((row) => String(row.student_id)),
+    scopedRows.map((row) => String(row.student_id)),
   );
-  return (data ?? []).map((row) => {
+  return scopedRows.map((row) => {
     const student = journeyProfileLabel(displays.get(String(row.student_id)));
     return {
       id: String(row.id),
@@ -418,24 +438,38 @@ export async function listPlacementAssessmentResults(assessmentId: string) {
   const session = await requireAssessmentManager();
   assertUuid(assessmentId, "Assessment was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("placement_assessment_results")
-    .select(
-      "id, institution_id, assessment_id, participant_id, student_id, score, outcome, entered_by, entered_at, updated_by, updated_at, correction_reason",
-    )
-    .eq("institution_id", session.user.institution_id)
-    .eq("assessment_id", assessmentId)
-    .order("updated_at", { ascending: false });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase
+      .from("placement_assessment_results")
+      .select(
+        "id, institution_id, assessment_id, participant_id, student_id, score, outcome, entered_by, entered_at, updated_by, updated_at, correction_reason",
+      )
+      .eq("institution_id", session.user.institution_id)
+      .eq("assessment_id", assessmentId)
+      .order("updated_at", { ascending: false }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement assessment results list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const rawRows = data ?? [];
+  const allowedIds =
+    campusId && campusCode && rawRows.length > 0
+      ? await loadCampusScopedIdentityIds(supabase, session.user.institution_id, {
+          campusId,
+          campusCode,
+        })
+      : null;
+  const scopedRows = allowedIds
+    ? rawRows.filter((row) => allowedIds.has(String(row.student_id)))
+    : rawRows;
   const displays = await loadPlacementJourneyStudentDisplays(
     supabase,
     session.user.institution_id,
-    (data ?? []).map((row) => String(row.student_id)),
+    scopedRows.map((row) => String(row.student_id)),
   );
-  return (data ?? []).map((row) =>
+  return scopedRows.map((row) =>
     mapResult({
       ...(row as Record<string, unknown>),
       student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
@@ -463,11 +497,15 @@ export async function bulkImportPlacementAssessmentResults(
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const { data: participants, error: participantsError } = await supabase
-    .from("placement_assessment_participants")
-    .select("student_id")
-    .eq("institution_id", session.user.institution_id)
-    .eq("assessment_id", assessmentId);
+  const [{ data: participants, error: participantsError }, { campusId, campusCode }] =
+    await Promise.all([
+      supabase
+        .from("placement_assessment_participants")
+        .select("student_id, drive_id")
+        .eq("institution_id", session.user.institution_id)
+        .eq("assessment_id", assessmentId),
+      resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+    ]);
   if (participantsError) {
     logger.error("Placement assessment import participant lookup failed", {
       code: participantsError.code,
@@ -475,14 +513,28 @@ export async function bulkImportPlacementAssessmentResults(
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const rawParticipants = participants ?? [];
+  const allowedIds =
+    campusId && campusCode && rawParticipants.length > 0
+      ? await loadCampusScopedIdentityIds(
+          supabase,
+          session.user.institution_id,
+          { campusId, campusCode },
+          String(rawParticipants[0]?.drive_id ?? "") || undefined,
+        )
+      : null;
+  const scopedParticipants = allowedIds
+    ? rawParticipants.filter((row) => allowedIds.has(String(row.student_id)))
+    : rawParticipants;
+
   const displays = await loadPlacementJourneyStudentDisplays(
     supabase,
     session.user.institution_id,
-    (participants ?? []).map((row) => String(row.student_id)),
+    scopedParticipants.map((row) => String(row.student_id)),
   );
   const registerToStudentId = new Map<string, string>();
   const participantStudentIds = new Set<string>();
-  for (const row of participants ?? []) {
+  for (const row of scopedParticipants) {
     participantStudentIds.add(String(row.student_id));
     const profile = journeyProfileLabel(displays.get(String(row.student_id)));
     const register = String(profile?.register_number ?? "")

@@ -1,5 +1,5 @@
-import { DashboardLoading } from "@/components/dashboard/dashboard-status";
+import { AcademicsRouteLoading } from "@/components/academics/desk/academics-route-loading";
 
 export default function Loading() {
-  return <DashboardLoading label="Loading..." />;
+  return <AcademicsRouteLoading title="Coordinator" />;
 }

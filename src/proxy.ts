@@ -55,8 +55,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // /api/health stays outside session refresh so the connectivity probe is one cheap request.
+  // /api/health stays light; /api/academics/* enforces canonical getUser + RLS in each route handler.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/health|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|api/health|api/academics/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

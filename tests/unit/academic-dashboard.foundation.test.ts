@@ -26,9 +26,11 @@ describe("Academics dashboard foundation ops", () => {
 
   it("wires role dashboards to AcademicOpsPanel with real-route links", () => {
     const admin = read("src/app/(protected)/academics/admin/page.tsx");
-    expect(admin).toContain("AcademicOpsPanel");
-    expect(admin).toContain('href="/academics/admin/students"');
-    expect(admin).toContain("Active Enrolments");
+    const adminDesk = read("src/components/dashboard/admin-dashboard-desk.tsx");
+    expect(admin).toContain("AdminDashboardDesk");
+    expect(adminDesk).toContain("AcademicOpsPanel");
+    expect(adminDesk).toContain('href="/academics/admin/students"');
+    expect(adminDesk).toContain("Active enrolments");
 
     const coordinator = read("src/app/(protected)/coordinator/page.tsx");
     expect(coordinator).toContain("AcademicOpsPanel");

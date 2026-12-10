@@ -17,9 +17,10 @@ import {
 import { loadCoordinatorScopes } from "@/server/authz/academic-access";
 import { anyScopeMatches } from "@/lib/academic/scope";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { getAttendanceThresholdPercent } from "@/server/services/attendance/settings";
 import { ATTENDANCE_STATUS_LABELS, type AttendanceStatus } from "@/types/attendance";
-import { hasAnyRole } from "@/types/roles";
+import { hasAnyRole, isGlobalSuperAdminRole } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -116,6 +117,17 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
   const scopes = await scopeGuard(session);
   const supabase = await createAuthenticatedServerClient();
 
+  let campusId: string | null = null;
+  if (isGlobalSuperAdminRole(session.roles)) {
+    campusId = (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  } else if ((session.activeCampusIds?.length ?? 0) > 1) {
+    try {
+      campusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      campusId = null;
+    }
+  }
+
   let query = supabase
     .from("academic_attendance_entries")
     .select(
@@ -137,7 +149,7 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
         programmes(name),
         batches(name),
         semesters(name),
-        sections!inner(name),
+        sections!inner(name, campus_id),
         subjects(name)
       )
     `,
@@ -147,6 +159,10 @@ async function loadPeriodEntries(filter: AttendanceReportFilter) {
     .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
     .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
     .limit(20_000);
+
+  if (campusId) {
+    query = query.eq("academic_attendance_sessions.sections.campus_id", campusId);
+  }
 
   if (filter.programmeId) query = query.eq("academic_attendance_sessions.programme_id", filter.programmeId);
   if (filter.batchId) query = query.eq("academic_attendance_sessions.batch_id", filter.batchId);

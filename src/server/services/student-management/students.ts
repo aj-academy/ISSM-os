@@ -6,10 +6,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { sanitizeSearchTerm } from "@/lib/search";
-import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { studentInputSchema, studentStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsStudent } from "@/server/authz/people";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -37,44 +37,414 @@ function requireConfigured() {
   }
 }
 
-export async function listStudents(query: ListQuery) {
-  requireConfigured();
-  const session = await requireAcademicAdmin();
-  const supabase = await createAuthenticatedServerClient();
-  const campusId = isGlobalSuperAdminRole(session.roles)
-    ? (await loadSuperAdminCampusView())?.selected?.id ?? null
-    : await resolveActorCampusId();
-  if (!campusId) return { items: [], total: 0 };
-  const from = listOffset(query);
-  let request = supabase
-    .from("student_profiles")
-    .select(
-      "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
-      { count: "exact" },
-    )
-    .eq("institution_id", session.user.institution_id)
-    .eq("current_campus_id", campusId)
-    .order("updated_at", { ascending: false })
-    .range(from, from + query.pageSize - 1);
+const PAGE_BOUNDARY_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-  if (query.status !== "ALL") {
-    request = request.eq("status", query.status);
+function sanitizePageBoundaryId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return PAGE_BOUNDARY_ID_RE.test(trimmed) ? trimmed : null;
+}
+
+export type ListStudentsOptions = {
+  /**
+   * When false, return page rows without waiting on exact count.
+   * Prefer for Next/Previous when the client already holds an exact total for the same filters.
+   */
+  includeCount?: boolean;
+  /** Client-held exact total for unchanged search/status (never cross-user). */
+  knownTotal?: number;
+  knownTotalExact?: boolean;
+  /**
+   * Authorized page-boundary cursor: last student id of the previous page.
+   * Used only when pageBoundaryPage === query.page and id is a UUID.
+   * Never trusted for authorization or campus — only for keyset positioning.
+   */
+  pageBoundaryAfterId?: string | null;
+  /** Expected 1-based page when applying pageBoundaryAfterId. */
+  pageBoundaryPage?: number;
+  /** Nearest earlier cached boundary id for jumping across unvisited pages. */
+  nearestBoundaryAfterId?: string | null;
+  /** Row offset already covered by nearestBoundaryAfterId (must be < from). */
+  nearestBoundarySkipped?: number;
+  /** QA/local only: attach phase timings (ms) to the result. */
+  debugTiming?: boolean;
+  /** Optional SoftDesk active campus expectation to detect cross-session revocation. */
+  expectedCampusId?: unknown;
+};
+
+export type ListStudentsTimings = {
+  authMs: number;
+  supabaseClientMs: number;
+  campusResolveMs: number;
+  campusSource: "session" | "resolver" | "gsa" | "none";
+  keysetSkipMs: number;
+  keysetSkipBatches: number;
+  listFetchMs: number;
+  countMs: number;
+  countSource: string | null;
+  transformMs: number;
+  totalMs: number;
+};
+
+export async function listStudents(query: ListQuery, options: ListStudentsOptions = {}) {
+  requireConfigured();
+  const wall0 = Date.now();
+  const debugTiming = options.debugTiming === true;
+  const timings: ListStudentsTimings = {
+    authMs: 0,
+    supabaseClientMs: 0,
+    campusResolveMs: 0,
+    campusSource: "none",
+    keysetSkipMs: 0,
+    keysetSkipBatches: 0,
+    listFetchMs: 0,
+    countMs: 0,
+    countSource: null,
+    transformMs: 0,
+    totalMs: 0,
+  };
+
+  let t0 = Date.now();
+  const session = await requireAcademicAdmin();
+  if (options.expectedCampusId !== undefined && options.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
   }
+  timings.authMs = Date.now() - t0;
+
+  t0 = Date.now();
+  const supabase = await createAuthenticatedServerClient();
+  timings.supabaseClientMs = Date.now() - t0;
+
+  t0 = Date.now();
+  let campusId: string | null = null;
+  if (isGlobalSuperAdminRole(session.roles)) {
+    campusId = (await loadSuperAdminCampusView())?.selected?.id ?? null;
+    timings.campusSource = "gsa";
+  } else if (session.activeCampusIds?.length === 1) {
+    campusId = session.activeCampusIds[0] ?? null;
+    timings.campusSource = "session";
+  } else {
+    campusId = await resolveActorCampusId();
+    timings.campusSource = "resolver";
+  }
+  timings.campusResolveMs = Date.now() - t0;
+  if (!campusId) {
+    timings.totalMs = Date.now() - wall0;
+    return debugTiming
+      ? { items: [], total: 0, timings }
+      : { items: [], total: 0 };
+  }
+
+  const includeCount = options.includeCount !== false;
+  const knownExact =
+    options.knownTotalExact === true &&
+    typeof options.knownTotal === "number" &&
+    Number.isFinite(options.knownTotal) &&
+    options.knownTotal >= 0
+      ? Math.trunc(options.knownTotal)
+      : null;
+
+  const {
+    countCampusStudentsDetailedCached,
+    isPostgrestTimeout,
+  } = await import("@/server/services/people/campus-scoped-counts");
+
+  const from = listOffset(query);
+  // Order by id + keyset (not updated_at / high offsets): MODULE_ADMIN RLS 57014
+  // on order(updated_at) and on range offsets ≥ ~200.
+  let searchEq: { column: "register_number" | "official_email"; value: string } | null = null;
+  /**
+   * Contains name search (`ILIKE %term%`) — requires authorized pg_trgm GIN index on QA.
+   * Without that index, MODULE_ADMIN RLS still times out at ~1.8k+ students.
+   */
+  let searchNameContains: string | null = null;
   if (query.search) {
     const term = sanitizeSearchTerm(query.search);
-    const filters = postgrestIlikeOr(
-      ["register_number", "full_name", "official_email"],
-      term,
-    );
-    if (filters) request = request.or(filters);
+    // Prefer equality for register/email; name uses contains (not prefix-only).
+    if (term.includes("@")) {
+      searchEq = { column: "official_email", value: term.toLowerCase() };
+    } else if (/^[A-Za-z0-9][A-Za-z0-9._-]*\d[A-Za-z0-9._-]*$/.test(term) || /^PERF3K-/i.test(term)) {
+      // Register-like tokens (contain a digit or PERF3K- prefix), not plain name words.
+      searchEq = { column: "register_number", value: term.toUpperCase() };
+    } else if (/^[A-Za-z][A-Za-z .'-]{0,80}$/.test(term)) {
+      searchNameContains = term;
+    } else {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Search by register number, official email, or student name.",
+      );
+    }
   }
 
-  const { data, error, count } = await request;
+  const buildStudentQuery = (columns: string) => {
+    let request = supabase
+      .from("student_profiles")
+      .select(columns)
+      .eq("institution_id", session.user.institution_id)
+      .eq("current_campus_id", campusId);
+    if (query.status !== "ALL") {
+      request = request.eq("status", query.status);
+    }
+    if (searchEq) {
+      request = request.eq(searchEq.column, searchEq.value);
+    }
+    if (searchNameContains) {
+      request = request.ilike("full_name", `%${searchNameContains}%`);
+    }
+    return request;
+  };
+
+  // Position via: (1) exact prior page cursor, (2) direct .range() for shallow jumps (<=500 rows),
+  // or (3) keyset walk (250/batch, resuming from nearest client boundary if available).
+  let lastId: string | null = null;
+  let skipped = 0;
+  const skipBatch = 250;
+  const skipStarted = Date.now();
+  let skipBatches = 0;
+  const boundaryAfterId = sanitizePageBoundaryId(options.pageBoundaryAfterId);
+  const boundaryPage =
+    typeof options.pageBoundaryPage === "number" && Number.isFinite(options.pageBoundaryPage)
+      ? Math.trunc(options.pageBoundaryPage)
+      : null;
+  const canUseBoundary =
+    from > 0 &&
+    boundaryAfterId != null &&
+    boundaryPage != null &&
+    boundaryPage === query.page;
+
+  const nearestBoundaryId = sanitizePageBoundaryId(options.nearestBoundaryAfterId);
+  const nearestSkippedRaw =
+    typeof options.nearestBoundarySkipped === "number" &&
+    Number.isFinite(options.nearestBoundarySkipped)
+      ? Math.trunc(options.nearestBoundarySkipped)
+      : 0;
+
+  let data: unknown[] | null = null;
+  let error: { code?: string; message?: string } | null = null;
+
+  const fetchKeysetSkippedPage = async () => {
+    lastId = null;
+    skipped = 0;
+    if (nearestBoundaryId && nearestSkippedRaw > 0 && nearestSkippedRaw < from) {
+      lastId = nearestBoundaryId;
+      skipped = nearestSkippedRaw;
+    }
+    while (skipped < from) {
+      skipBatches += 1;
+      const take = Math.min(skipBatch, from - skipped);
+      let skipRequest = buildStudentQuery("id").order("id", { ascending: true }).limit(take);
+      if (lastId) skipRequest = skipRequest.gt("id", lastId);
+      const { data: skippedRows, error: skipError } = await skipRequest;
+      if (skipError) {
+        logger.error("Student list keyset skip failed", { code: skipError.code });
+        if (isPostgrestTimeout(skipError)) {
+          throw new AppError(
+            "INTERNAL_ERROR",
+            "Student list timed out while paging. Try page 1 or an exact register search.",
+          );
+        }
+        throw new AppError("INTERNAL_ERROR");
+      }
+      const rows = (skippedRows ?? []) as unknown as Array<{ id: string }>;
+      if (rows.length === 0) {
+        timings.keysetSkipMs = Date.now() - skipStarted;
+        timings.keysetSkipBatches = skipBatches;
+        timings.totalMs = Date.now() - wall0;
+        const empty = {
+          items: [] as StudentProfile[],
+          total: skipped,
+          countIncomplete: false as const,
+          pageBoundaryId: null as string | null,
+        };
+        return { earlyEmpty: debugTiming ? { ...empty, timings } : empty };
+      }
+      skipped += rows.length;
+      lastId = String(rows[rows.length - 1]?.id ?? "");
+      if (!lastId || rows.length < take) break;
+    }
+    timings.keysetSkipMs = Date.now() - skipStarted;
+    timings.keysetSkipBatches = skipBatches;
+
+    let pageRequest = buildStudentQuery(
+      "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
+    )
+      .order("id", { ascending: true })
+      .limit(query.pageSize);
+    if (lastId) pageRequest = pageRequest.gt("id", lastId);
+
+    const listStarted = Date.now();
+    const res = await pageRequest;
+    timings.listFetchMs = Date.now() - listStarted;
+    return { res };
+  };
+
+  if (canUseBoundary && boundaryAfterId) {
+    lastId = boundaryAfterId;
+    timings.keysetSkipMs = Date.now() - skipStarted;
+    timings.keysetSkipBatches = 0;
+    const listStarted = Date.now();
+    const res = await buildStudentQuery(
+      "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
+    )
+      .order("id", { ascending: true })
+      .gt("id", lastId)
+      .limit(query.pageSize);
+    timings.listFetchMs = Date.now() - listStarted;
+    data = res.data as unknown[] | null;
+    error = res.error;
+  } else if (from > 0 && from <= 500 && !(nearestBoundaryId && nearestSkippedRaw >= from - skipBatch)) {
+    // Shallow jump (Pages 2–21 at 25/page): single deterministic range query avoids N sequential keyset RTTs.
+    timings.keysetSkipMs = 0;
+    timings.keysetSkipBatches = 0;
+    const listStarted = Date.now();
+    const rangeRes = await buildStudentQuery(
+      "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
+    )
+      .order("id", { ascending: true })
+      .range(from, from + query.pageSize - 1);
+    timings.listFetchMs = Date.now() - listStarted;
+    if (rangeRes.error && isPostgrestTimeout(rangeRes.error)) {
+      const fallback = await fetchKeysetSkippedPage();
+      if ("earlyEmpty" in fallback && fallback.earlyEmpty) return fallback.earlyEmpty;
+      data = (fallback.res?.data as unknown[] | null) ?? null;
+      error = fallback.res?.error ?? null;
+    } else {
+      data = (rangeRes.data as unknown[] | null) ?? null;
+      error = rangeRes.error;
+    }
+  } else if (from === 0) {
+    timings.keysetSkipMs = 0;
+    timings.keysetSkipBatches = 0;
+    const listStarted = Date.now();
+    const res = await buildStudentQuery(
+      "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
+    )
+      .order("id", { ascending: true })
+      .limit(query.pageSize);
+    timings.listFetchMs = Date.now() - listStarted;
+    data = (res.data as unknown[] | null) ?? null;
+    error = res.error;
+  } else {
+    const walked = await fetchKeysetSkippedPage();
+    if ("earlyEmpty" in walked && walked.earlyEmpty) return walked.earlyEmpty;
+    data = (walked.res?.data as unknown[] | null) ?? null;
+    error = walked.res?.error ?? null;
+  }
   if (error) {
     logger.error("Student list failed", { code: error.code });
+    if (isPostgrestTimeout(error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        searchNameContains
+          ? "Name search timed out. Authorize QA pg_trgm name index, or search by exact register/email."
+          : "Student list timed out. Try a more specific register number or email search.",
+      );
+    }
     throw new AppError("INTERNAL_ERROR");
   }
-  return { items: (data ?? []) as StudentProfile[], total: count ?? 0 };
+
+  const transformStarted = Date.now();
+  const items = (data ?? []) as unknown as StudentProfile[];
+  const pageBoundaryId =
+    items.length > 0 ? sanitizePageBoundaryId(String(items[items.length - 1]?.id ?? "")) : null;
+  const provisionalTotal =
+    from + items.length + (items.length >= query.pageSize ? query.pageSize : 0);
+  timings.transformMs = Date.now() - transformStarted;
+
+  const finish = <T extends Record<string, unknown>>(result: T) => {
+    timings.totalMs = Date.now() - wall0;
+    const withBoundary = { ...result, pageBoundaryId };
+    return debugTiming ? { ...withBoundary, timings } : withBoundary;
+  };
+
+  // Pagination with an unchanged filter set: reuse client exact total; do not re-RPC.
+  if (!includeCount) {
+    if (knownExact != null) {
+      timings.countSource = "client_known_exact";
+      return finish({ items, total: knownExact, countIncomplete: false as const });
+    }
+    timings.countSource = "provisional";
+    return finish({
+      items,
+      total: provisionalTotal,
+      countIncomplete: true as const,
+      countErrorMessage: "Exact total pending; page rows are authoritative.",
+    });
+  }
+
+  try {
+    const countStarted = Date.now();
+    // Name contains: single head count under RLS (post-InitPlan). Avoid multi-page keyset walks.
+    const counted = searchNameContains
+      ? await (async () => {
+          let request = supabase
+            .from("student_profiles")
+            .select("id", { count: "exact", head: true })
+            .eq("institution_id", session.user.institution_id)
+            .eq("current_campus_id", campusId)
+            .ilike("full_name", `%${searchNameContains}%`);
+          if (query.status !== "ALL") {
+            request = request.eq("status", query.status);
+          }
+          const { count: headCount, error: headError } = await request;
+          if (headError) {
+            if (isPostgrestTimeout(headError)) {
+              throw new AppError(
+                "INTERNAL_ERROR",
+                "Name search total timed out. Try a more specific name, register number, or email.",
+              );
+            }
+            throw new AppError("INTERNAL_ERROR", "Student total could not be loaded.");
+          }
+          return {
+            total: headCount ?? 0,
+            complete: true as const,
+            source: "eq_head" as const,
+          };
+        })()
+      : await countCampusStudentsDetailedCached(supabase, {
+          actorUserId: session.user.id,
+          institutionId: session.user.institution_id,
+          campusId,
+          status: query.status,
+          searchEq,
+        });
+    timings.countMs = Date.now() - countStarted;
+    timings.countSource = counted.source;
+    if (!counted.complete) {
+      return finish({
+        items,
+        total: Math.max(provisionalTotal, counted.total),
+        countIncomplete: true as const,
+        countErrorMessage:
+          counted.source === "unavailable"
+            ? "Exact student total is unavailable; page rows are still authoritative."
+            : "Exact student total did not finish; pagination total is provisional, not final.",
+      });
+    }
+    return finish({ items, total: counted.total, countIncomplete: false as const });
+  } catch (countError) {
+    // Page rows succeeded — never report a successful empty total of 0.
+    logger.error("Student list count failed", {
+      code: countError instanceof AppError ? countError.code : "UNKNOWN",
+    });
+    if (items.length === 0) {
+      throw countError instanceof AppError
+        ? countError
+        : new AppError("INTERNAL_ERROR", "Student total could not be loaded.");
+    }
+    timings.countSource = "error_provisional";
+    return finish({
+      items,
+      total: provisionalTotal,
+      countIncomplete: true as const,
+      countErrorMessage:
+        countError instanceof AppError
+          ? countError.safeMessage
+          : "Student records loaded but the exact total timed out.",
+    });
+  }
 }
 
 export { getOwnStudentProfile } from "@/server/services/student-management/own-student-profile";
@@ -769,6 +1139,13 @@ export async function setStudentStatus(input: unknown) {
     userId: data.user_id,
     institutionId: session.user.institution_id,
     status: userStatusForStudent(parsed.data.status),
+  });
+  const { invalidateCampusStudentCountCache } = await import(
+    "@/server/services/people/campus-scoped-counts"
+  );
+  invalidateCampusStudentCountCache({
+    actorUserId: session.user.id,
+    institutionId: session.user.institution_id,
   });
   await writeAuditLog({
     institutionId: session.user.institution_id,

@@ -276,10 +276,12 @@ describe("student attendance read bounds", () => {
   const daily = calculation.slice(calculation.indexOf("export async function listStudentDailyPresence"));
 
   it("renders an empty state and authorizes the student on the server", () => {
+    const desk = read("src/components/attendance/student-attendance-desk.tsx");
     expect(page).toContain('guardRoleRoute(["STUDENT"])');
-    expect(page).toContain("No conducted period attendance yet.");
-    expect(page).toContain("No daily presence records yet.");
-    expect(page).toContain("No attendance history yet.");
+    expect(page).toContain("StudentAttendanceDesk");
+    expect(desk).toContain("No conducted period attendance yet.");
+    expect(desk).toContain("No daily presence records yet.");
+    expect(desk).toContain("No attendance history yet.");
     expect(page).toContain('from "@/server/services/attendance/calculation"');
     expect(page).not.toMatch(/from "@\/server\/services\/attendance";/);
     expect(page).toContain('from "@/server/services/student-management/own-student-profile"');

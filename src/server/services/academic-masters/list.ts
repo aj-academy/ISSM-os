@@ -6,9 +6,26 @@ import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { assertCanReadAcademicMasters } from "@/server/authz/academic-masters";
-import { requireActiveUser } from "@/server/authz/require-user";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
+import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/server/services/campuses/access";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
+
+async function resolveMasterCampusFilterId(session: SessionUser): Promise<string | null> {
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  }
+  if (session.activeCampusIds?.length === 1) {
+    return session.activeCampusIds[0] ?? null;
+  }
+  try {
+    return await resolveActorCampusIdForSession(session);
+  } catch {
+    return null;
+  }
+}
 
 export type MasterListResult<T> = {
   items: T[];
@@ -37,18 +54,27 @@ const SEARCH_COLUMNS: Record<AcademicTab, string[]> = {
   specializations: ["name", "code"],
 };
 
-export async function listAcademicMasters<T>(tab: AcademicTab, query: ListQuery) {
+export async function listAcademicMasters<T>(
+  tab: AcademicTab,
+  query: ListQuery,
+  options?: { expectedCampusId?: unknown; session?: SessionUser },
+) {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
 
-  const session = await requireActiveUser();
+  const session = options?.session ?? (await requireActiveUser());
   assertCanReadAcademicMasters(session.roles);
+  if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
+  }
 
   const supabase = await createAuthenticatedServerClient();
   const table = TABLE_BY_TAB[tab];
   const from = listOffset(query);
   const to = from + query.pageSize - 1;
+  const campusScopedTab = tab === "batches" || tab === "sections";
+  const masterCampusId = campusScopedTab ? await resolveMasterCampusFilterId(session) : null;
 
   let request = supabase
     .from(table)
@@ -57,6 +83,9 @@ export async function listAcademicMasters<T>(tab: AcademicTab, query: ListQuery)
     .order("updated_at", { ascending: false })
     .range(from, to);
 
+  if (masterCampusId) {
+    request = request.eq("campus_id", masterCampusId);
+  }
   if (query.status !== "ALL") {
     request = request.eq("status", query.status);
   }
@@ -68,6 +97,28 @@ export async function listAcademicMasters<T>(tab: AcademicTab, query: ListQuery)
 
   const { data, error, count } = await request;
   if (error) {
+    // Past-last-page offsets return PGRST103; treat as empty window with known total when present.
+    if (error.code === "PGRST103" || /range not satisfiable/i.test(error.message ?? "")) {
+      let totalOut: number;
+      if (typeof count === "number") {
+        totalOut = count;
+      } else {
+        let recount = supabase
+          .from(table)
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", session.user.institution_id);
+        if (masterCampusId) recount = recount.eq("campus_id", masterCampusId);
+        if (query.status !== "ALL") recount = recount.eq("status", query.status);
+        const { count: headCount } = await recount;
+        totalOut = headCount ?? 0;
+      }
+      return {
+        items: [] as T[],
+        total: totalOut,
+        page: query.page,
+        pageSize: query.pageSize,
+      } satisfies MasterListResult<T>;
+    }
     logger.error("Academic master list failed", { tab, code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
@@ -94,7 +145,22 @@ export type MasterOptionsPayload = {
   syllabusSubjectIds: string[];
 };
 
-export async function listMasterOptions(): Promise<MasterOptionsPayload> {
+export type ListMasterOptionsFlags = {
+  /**
+   * When false (default for Setup list/pagination), skip scanning up to 5k
+   * student_academic_enrolments rows. Section student counts belong on the
+   * page list path (ids on the current page only).
+   */
+  includeSectionEnrolmentCounts?: boolean;
+};
+
+/**
+ * Dropdown / label options for Setup.
+ * List and soft-pagination paths must NOT request enrolment counts.
+ */
+export async function listMasterOptions(
+  flags: ListMasterOptionsFlags = {},
+): Promise<MasterOptionsPayload> {
   if (!isPublicSupabaseConfigured()) {
     return {
       programmes: [],
@@ -111,62 +177,73 @@ export async function listMasterOptions(): Promise<MasterOptionsPayload> {
   assertCanReadAcademicMasters(session.roles);
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
+  const includeSectionEnrolmentCounts = flags.includeSectionEnrolmentCounts === true;
 
-  const [programmes, years, batches, semesters, sections, specializations, enrolCounts, syllabusRows] =
-    await Promise.all([
-      supabase
-        .from("programmes")
-        .select("id, name, code")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .order("name")
-        .limit(200),
-      supabase
-        .from("academic_years")
-        .select("id, name, code, starts_on, ends_on")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .order("starts_on", { ascending: false })
-        .limit(200),
-      supabase
-        .from("batches")
-        .select("id, name, code, programme_id, academic_year_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .order("name")
-        .limit(200),
-      supabase
-        .from("semesters")
-        .select("id, name, programme_id, sequence_no")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .order("sequence_no")
-        .limit(200),
-      supabase
-        .from("sections")
-        .select("id, name, batch_id, semester_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .limit(500),
-      supabase
-        .from("specializations")
-        .select("id, name, code, programme_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .limit(200),
-      supabase
-        .from("student_academic_enrolments")
-        .select("section_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .limit(5000),
-      supabase
-        .from("academic_subject_syllabi")
-        .select("subject_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .limit(2000),
-    ]);
+  const [
+    programmes,
+    years,
+    batches,
+    semesters,
+    sections,
+    specializations,
+    enrolCounts,
+    syllabusRows,
+  ] = await Promise.all([
+    supabase
+      .from("programmes")
+      .select("id, name, code")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("name")
+      .limit(200),
+    supabase
+      .from("academic_years")
+      .select("id, name, code, starts_on, ends_on")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("starts_on", { ascending: false })
+      .limit(200),
+    supabase
+      .from("batches")
+      .select("id, name, code, programme_id, academic_year_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("name")
+      .limit(200),
+    supabase
+      .from("semesters")
+      .select("id, name, programme_id, sequence_no")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("sequence_no")
+      .limit(200),
+    supabase
+      .from("sections")
+      .select("id, name, batch_id, semester_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .limit(500),
+    supabase
+      .from("specializations")
+      .select("id, name, code, programme_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .limit(200),
+    includeSectionEnrolmentCounts
+      ? supabase
+          .from("student_academic_enrolments")
+          .select("section_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .limit(5000)
+      : Promise.resolve({ data: [] as Array<{ section_id: string }>, error: null }),
+    supabase
+      .from("academic_subject_syllabi")
+      .select("subject_id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .limit(2000),
+  ]);
 
   if (programmes.error || years.error || batches.error || semesters.error) {
     logger.error("Academic master options failed");
@@ -222,5 +299,152 @@ export async function listMasterOptions(): Promise<MasterOptionsPayload> {
       programmeId: row.programme_id,
     })),
     syllabusSubjectIds: [...syllabusBySubject],
+  };
+}
+
+/**
+ * Tab-scoped display options for Setup list chrome.
+ * Loads only masters needed to label the current table — never scans enrolments.
+ * Create/edit dialogs that need the full option set call listMasterOptions().
+ */
+export async function listSetupDisplayOptions(
+  tab: AcademicTab,
+  options?: { session?: SessionUser },
+): Promise<MasterOptionsPayload> {
+  const empty: MasterOptionsPayload = {
+    programmes: [],
+    academicYears: [],
+    batches: [],
+    semesters: [],
+    sections: [],
+    specializations: [],
+    syllabusSubjectIds: [],
+  };
+  if (!isPublicSupabaseConfigured()) return empty;
+  if (tab === "programmes") return empty;
+
+  const session = options?.session ?? (await requireActiveUser());
+  assertCanReadAcademicMasters(session.roles);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+
+  const needProgrammes =
+    tab === "academic-years" ||
+    tab === "batches" ||
+    tab === "semesters" ||
+    tab === "sections" ||
+    tab === "subjects" ||
+    tab === "specializations";
+  const needYears =
+    tab === "academic-years" || tab === "batches" || tab === "semesters" || tab === "sections";
+  const needBatches =
+    tab === "academic-years" || tab === "batches" || tab === "semesters" || tab === "sections";
+  const needSemesters = tab === "sections" || tab === "subjects";
+  const needSyllabus = tab === "subjects";
+  const needSpecializations = tab === "specializations";
+  // Sections labels only need this-campus cohorts — avoid a second scopeSetupMasterOptions hop.
+  const campusScopedBatches = tab === "sections";
+  const actorCampusId = campusScopedBatches ? await resolveMasterCampusFilterId(session) : null;
+
+  const [programmes, years, batches, semesters, specializations, syllabusRows] = await Promise.all([
+    needProgrammes
+      ? supabase
+          .from("programmes")
+          .select("id, name, code")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .order("name")
+          .limit(200)
+      : Promise.resolve({ data: [], error: null }),
+    needYears
+      ? supabase
+          .from("academic_years")
+          .select("id, name, code, starts_on, ends_on")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .order("starts_on", { ascending: false })
+          .limit(200)
+      : Promise.resolve({ data: [], error: null }),
+    needBatches
+      ? (() => {
+          let request = supabase
+            .from("batches")
+            .select("id, name, code, programme_id, academic_year_id")
+            .eq("institution_id", institutionId)
+            .eq("status", "ACTIVE")
+            .order("name")
+            .limit(200);
+          if (actorCampusId) request = request.eq("campus_id", actorCampusId);
+          return request;
+        })()
+      : Promise.resolve({ data: [], error: null }),
+    needSemesters
+      ? supabase
+          .from("semesters")
+          .select("id, name, programme_id, sequence_no")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .order("sequence_no")
+          .limit(200)
+      : Promise.resolve({ data: [], error: null }),
+    needSpecializations
+      ? supabase
+          .from("specializations")
+          .select("id, name, code, programme_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .limit(200)
+      : Promise.resolve({ data: [], error: null }),
+    needSyllabus
+      ? supabase
+          .from("academic_subject_syllabi")
+          .select("subject_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .limit(2000)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (programmes.error || years.error || batches.error || semesters.error) {
+    logger.error("Setup display options failed", { tab });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  return {
+    programmes: (programmes.data ?? []).map((row) => ({
+      id: row.id as string,
+      label: `${row.code} — ${row.name}`,
+      code: row.code as string,
+    })),
+    academicYears: (years.data ?? []).map((row) => ({
+      id: row.id as string,
+      label: `${row.code} — ${row.name}`,
+      code: row.code as string,
+      startsOn: row.starts_on as string,
+      endsOn: row.ends_on as string,
+    })),
+    batches: (batches.data ?? []).map((row) => ({
+      id: row.id as string,
+      label: row.name as string,
+      code: (row.code as string | null) ?? null,
+      programmeId: row.programme_id as string,
+      academicYearId: (row.academic_year_id as string | null) ?? null,
+    })),
+    semesters: (semesters.data ?? []).map((row) => ({
+      id: row.id as string,
+      label: row.name as string,
+      programmeId: row.programme_id as string,
+      sequenceNo: row.sequence_no as number,
+    })),
+    sections: [],
+    specializations: (specializations.data ?? []).map((row) => ({
+      id: row.id as string,
+      label: row.name as string,
+      code: row.code as string | undefined,
+      programmeId: row.programme_id as string,
+    })),
+    syllabusSubjectIds: syllabusRows.error
+      ? []
+      : (syllabusRows.data ?? []).map((row) => row.subject_id as string),
   };
 }
