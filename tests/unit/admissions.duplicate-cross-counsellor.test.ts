@@ -71,7 +71,9 @@ describe("institution-wide lead duplicate detection (cross-counsellor)", () => {
       "supabase/migrations/20261209120000_admissions_duplicate_inbox_recorded_by_scope.sql",
     );
     expect(inbox).toContain("recorded_by: input.actorUserId ?? null");
-    expect(inbox).toContain('query = query.eq("recorded_by", ctx.session.user.id)');
+    expect(inbox).toContain('query.eq("recorded_by", actorUserId)');
+    expect(inbox).toContain("isMissingRecordedByColumnError");
+    expect(inbox).toContain('buildQuery("vendor_label")');
     expect(inbox).toContain("canManageLeadSources");
     expect(inbox).toContain("canManageLeads");
     expect(page).toContain("canManageLeads");
