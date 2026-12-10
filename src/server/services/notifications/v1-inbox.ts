@@ -320,7 +320,7 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
   }
   const { data: notif, error } = await supabase
     .from("notifications")
-    .select("id, cta_path, target_type, target_id, read_at, expires_at")
+    .select("id, cta_path, target_type, target_id, event_type, read_at, expires_at")
     .eq("id", notificationId)
     .eq("user_id", ctx.session.user.id)
     .eq("institution_id", ctx.session.user.institution_id)
@@ -340,6 +340,22 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
   const fallback = "/admissions/notifications?notice=access-changed";
   const targetType = notif.target_type ? String(notif.target_type) : null;
   const targetId = notif.target_id ? String(notif.target_id) : null;
+  const eventType = notif.event_type ? String(notif.event_type) : null;
+  const safeCta = isSafeRelativeAppPath(notif.cta_path)
+    ? String(notif.cta_path)
+    : "/admissions/notifications";
+
+  // Owner import summaries must open Lead Desk for the named leads — never the AUTOMATION ops gate.
+  if (eventType === "IMPORT_LEAD_SUMMARY") {
+    const importOpen = await resolveImportLeadSummaryOpenTarget({
+      ctx,
+      supabase,
+      ctaPath: safeCta,
+      targetId,
+      fallback,
+    });
+    return importOpen;
+  }
 
   if (targetType === "ADMISSION_LEAD" && targetId) {
     const { data: lead } = await supabase
@@ -390,10 +406,154 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
     }
   }
 
-  const safePath = isSafeRelativeAppPath(notif.cta_path)
-    ? notif.cta_path
-    : "/admissions/notifications";
-  return { allowed: true, targetPath: safePath };
+  return { allowed: true, targetPath: safeCta };
+}
+
+function parseLeadIdsFromDeskCta(ctaPath: string): string[] {
+  try {
+    const url = new URL(ctaPath, "https://issm.local");
+    if (!url.pathname.startsWith("/admissions/leads")) return [];
+    const raw = url.searchParams.get("ids") ?? "";
+    return raw
+      .split(",")
+      .map((value) => value.trim())
+      .filter((value) => UUID_RE.test(value));
+  } catch {
+    return [];
+  }
+}
+
+async function recoverImportSummaryLeadIdsForOwner(input: {
+  institutionId: string;
+  batchId: string;
+  ownerUserId: string;
+}): Promise<string[]> {
+  try {
+    const service = createServiceRoleClient();
+    const { data: rows } = await service
+      .from("admission_lead_import_rows")
+      .select("status, created_lead_id")
+      .eq("batch_id", input.batchId)
+      .eq("institution_id", input.institutionId)
+      .in("status", ["ACCEPTED", "SKIPPED", "DUPLICATE"]);
+
+    const candidateIds = Array.from(
+      new Set(
+        (rows ?? [])
+          .map((row) => (row.created_lead_id ? String(row.created_lead_id) : ""))
+          .filter((id) => UUID_RE.test(id)),
+      ),
+    );
+    if (candidateIds.length === 0) return [];
+
+    const owned: string[] = [];
+    const CHUNK = 200;
+    for (let i = 0; i < candidateIds.length; i += CHUNK) {
+      const slice = candidateIds.slice(i, i + CHUNK);
+      const { data: leads } = await service
+        .from("admission_leads")
+        .select("id")
+        .eq("institution_id", input.institutionId)
+        .eq("assigned_to_user_id", input.ownerUserId)
+        .is("deleted_at", null)
+        .in("id", slice);
+      for (const lead of leads ?? []) {
+        if (lead.id) owned.push(String(lead.id));
+      }
+    }
+    return Array.from(new Set(owned));
+  } catch {
+    return [];
+  }
+}
+
+async function filterLeadIdsAssignedToUser(input: {
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+  institutionId: string;
+  userId: string;
+  leadIds: string[];
+}): Promise<string[]> {
+  if (input.leadIds.length === 0) return [];
+  const owned: string[] = [];
+  const CHUNK = 200;
+  for (let i = 0; i < input.leadIds.length; i += CHUNK) {
+    const slice = input.leadIds.slice(i, i + CHUNK);
+    const { data: leads } = await input.supabase
+      .from("admission_leads")
+      .select("id")
+      .eq("institution_id", input.institutionId)
+      .eq("assigned_to_user_id", input.userId)
+      .is("deleted_at", null)
+      .in("id", slice);
+    for (const lead of leads ?? []) {
+      if (lead.id) owned.push(String(lead.id));
+    }
+  }
+  return Array.from(new Set(owned));
+}
+
+async function resolveImportLeadSummaryOpenTarget(input: {
+  ctx: Awaited<ReturnType<typeof requireAdmissionsUser>>;
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+  ctaPath: string;
+  targetId: string | null;
+  fallback: string;
+}): Promise<{ allowed: boolean; targetPath: string }> {
+  const { buildImportOwnerLeadDeskCta } = await import(
+    "@/server/services/notifications/lead-operational-notifications"
+  );
+  const isOps =
+    input.ctx.canManageLeadOps || input.ctx.canManageSetup || input.ctx.canManageTeam;
+
+  // Admin summary → import batch detail (ops only).
+  if (input.ctaPath.startsWith("/admissions/imports/")) {
+    if (!isOps) return { allowed: false, targetPath: input.fallback };
+    return { allowed: true, targetPath: input.ctaPath };
+  }
+
+  let leadIds = parseLeadIdsFromDeskCta(input.ctaPath);
+
+  // Legacy owner rows used AUTOMATION + bare /admissions/leads + batch target_id.
+  if (
+    leadIds.length === 0 &&
+    input.targetId &&
+    UUID_RE.test(input.targetId) &&
+    (input.ctaPath === "/admissions/leads" || input.ctaPath.startsWith("/admissions/leads?"))
+  ) {
+    leadIds = await recoverImportSummaryLeadIdsForOwner({
+      institutionId: input.ctx.session.user.institution_id,
+      batchId: input.targetId,
+      ownerUserId: input.ctx.session.user.id,
+    });
+  }
+
+  if (leadIds.length === 0) {
+    // No recoverable leads — still allow Lead Desk MY for owner CTAs that already point there.
+    if (
+      (input.ctaPath === "/admissions/leads" || input.ctaPath.startsWith("/admissions/leads?")) &&
+      (isOps || input.ctx.canManageLeads)
+    ) {
+      return {
+        allowed: true,
+        targetPath: "/admissions/leads?queue=MY&createdPreset=ALL",
+      };
+    }
+    return { allowed: false, targetPath: input.fallback };
+  }
+
+  if (!isOps) {
+    leadIds = await filterLeadIdsAssignedToUser({
+      supabase: input.supabase,
+      institutionId: input.ctx.session.user.institution_id,
+      userId: input.ctx.session.user.id,
+      leadIds,
+    });
+    if (leadIds.length === 0) {
+      return { allowed: false, targetPath: input.fallback };
+    }
+  }
+
+  return { allowed: true, targetPath: buildImportOwnerLeadDeskCta(leadIds) };
 }
 
 export async function listOwnNotificationPreferences(): Promise<NotificationPreferenceRow[]> {

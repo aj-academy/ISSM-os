@@ -260,6 +260,8 @@ type LeadDeskWorkspaceFilters = {
   importPreset: string;
   importFrom: string;
   importTo: string;
+  /** Comma-separated lead ids from notification Open / deep links. */
+  ids?: string;
 };
 
 function deskFiltersCacheKey(next: LeadDeskWorkspaceFilters) {
@@ -289,6 +291,7 @@ function deskFiltersCacheKey(next: LeadDeskWorkspaceFilters) {
     importPreset: next.importPreset,
     importFrom: next.importFrom,
     importTo: next.importTo,
+    ids: next.ids ?? "",
   });
 }
 
@@ -330,6 +333,7 @@ function buildDeskListInput(
     importPreset: nextFilters.importPreset,
     importFrom: nextFilters.importFrom,
     importTo: nextFilters.importTo,
+    ...(nextFilters.ids ? { ids: nextFilters.ids } : {}),
     ...(options?.cursor
       ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
       : {}),
@@ -717,6 +721,7 @@ function AdmissionsLeadsWorkspaceView({
     }
     if (merged.importFrom) params.set("importFrom", merged.importFrom);
     if (merged.importTo) params.set("importTo", merged.importTo);
+    if (merged.ids) params.set("ids", merged.ids);
     if (next.draftMobile) params.set("draftMobile", next.draftMobile);
     if (next.draftEmail) params.set("draftEmail", next.draftEmail);
     const nextPageSize = next.pageSize ?? livePageSize;
@@ -776,6 +781,7 @@ function AdmissionsLeadsWorkspaceView({
     }
     if (merged.importFrom) params.set("importFrom", merged.importFrom);
     if (merged.importTo) params.set("importTo", merged.importTo);
+    if (merged.ids) params.set("ids", merged.ids);
     if (nextPageSize && nextPageSize !== LEAD_DESK_DEFAULT_PAGE_SIZE) {
       params.set("pageSize", String(nextPageSize));
     }
@@ -1836,6 +1842,7 @@ function AdmissionsLeadsWorkspaceView({
               importPreset: "ALL",
               importFrom: "",
               importTo: "",
+              ids: "",
               queue: appliedFilters.queue === "HISTORY" ? "ALL" : appliedFilters.queue,
             },
             1,
@@ -1850,6 +1857,8 @@ function AdmissionsLeadsWorkspaceView({
             {
               ...appliedFilters,
               ...draft,
+              // Leaving a notification focus set after Apply would hide unrelated leads.
+              ids: "",
             },
             1,
             livePageSize,

@@ -106,6 +106,7 @@ async function AdmissionsLeadsWorkspaceLoader({
     importPreset: first(params.importPreset),
     importFrom: first(params.importFrom),
     importTo: first(params.importTo),
+    ids: first(params.ids),
   });
   if (!ctx.canManageLeadOps) {
     const queue = (query.queue ?? "").trim();
@@ -168,10 +169,21 @@ async function AdmissionsLeadsWorkspaceLoader({
           }
         : null;
 
+      const focusLeadIds = query.focusLeadIds ?? [];
+      if (!drillOpts && focusLeadIds.length > 0) {
+        drillOpts = {
+          leadIds: focusLeadIds,
+          suppressCreated: true,
+        };
+      }
+
       // First open returns the shell. The client loads page 1. History, a deep-linked
       // desk, and the duplicate check still run here because the client does not.
       const openedFromDashboard = Boolean(
-        first(params.createdPreset) || first(params.queue) || first(params.search),
+        first(params.createdPreset) ||
+          first(params.queue) ||
+          first(params.search) ||
+          first(params.ids),
       );
       const deferListToClient =
         !openedFromDashboard &&
@@ -315,6 +327,7 @@ async function AdmissionsLeadsWorkspaceLoader({
     importPreset: query.importPreset,
     importFrom: query.importFrom,
     importTo: query.importTo,
+    ids: (query.focusLeadIds ?? []).join(","),
   };
 
   return (

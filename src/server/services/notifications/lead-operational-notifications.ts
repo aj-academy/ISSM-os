@@ -648,8 +648,27 @@ export type ImportBatchNotifySummary = {
   existingByOwner: Record<string, number>;
   /** ownerUserId → newly created+assigned lead count during this batch. */
   newAssignedByOwner?: Record<string, number>;
+  /** ownerUserId → existing lead ids re-submitted in this batch. */
+  existingLeadIdsByOwner?: Record<string, string[]>;
+  /** ownerUserId → newly created lead ids assigned in this batch. */
+  newAssignedLeadIdsByOwner?: Record<string, string[]>;
   failedRows?: number;
 };
+
+const IMPORT_SUMMARY_CTA_LEAD_ID_CAP = 80;
+
+/** Lead Desk deep link for the leads named in an owner import summary. */
+export function buildImportOwnerLeadDeskCta(leadIds: string[]): string {
+  const unique = Array.from(
+    new Set(leadIds.map((id) => String(id ?? "").trim()).filter(Boolean)),
+  ).slice(0, IMPORT_SUMMARY_CTA_LEAD_ID_CAP);
+  const params = new URLSearchParams();
+  params.set("queue", "MY");
+  params.set("createdPreset", "ALL");
+  if (unique.length > 0) params.set("ids", unique.join(","));
+  if (unique.length === 1) params.set("desk", unique[0]!);
+  return `/admissions/leads?${params.toString()}`;
+}
 
 /**
  * One consolidated admin summary + per-counsellor summaries for a finished import batch.
@@ -705,17 +724,42 @@ export async function notifyImportBatchLeadSummary(
       created += result.createdNotificationCount;
     }
 
-    const ownerCounts = new Map<string, { existing: number; assignedNew: number }>();
+    const ownerCounts = new Map<
+      string,
+      { existing: number; assignedNew: number; leadIds: string[] }
+    >();
     for (const [ownerId, count] of Object.entries(input.existingByOwner)) {
       if (!ownerId || count <= 0) continue;
-      const cur = ownerCounts.get(ownerId) ?? { existing: 0, assignedNew: 0 };
+      const cur = ownerCounts.get(ownerId) ?? { existing: 0, assignedNew: 0, leadIds: [] };
       cur.existing += count;
       ownerCounts.set(ownerId, cur);
     }
     for (const [ownerId, count] of Object.entries(input.newAssignedByOwner ?? {})) {
       if (!ownerId || count <= 0) continue;
-      const cur = ownerCounts.get(ownerId) ?? { existing: 0, assignedNew: 0 };
+      const cur = ownerCounts.get(ownerId) ?? { existing: 0, assignedNew: 0, leadIds: [] };
       cur.assignedNew += count;
+      ownerCounts.set(ownerId, cur);
+    }
+    for (const [ownerId, leadIds] of Object.entries(input.existingLeadIdsByOwner ?? {})) {
+      if (!ownerId || !leadIds?.length) continue;
+      const cur = ownerCounts.get(ownerId) ?? {
+        existing: leadIds.length,
+        assignedNew: 0,
+        leadIds: [],
+      };
+      cur.leadIds.push(...leadIds);
+      if (cur.existing <= 0) cur.existing = leadIds.length;
+      ownerCounts.set(ownerId, cur);
+    }
+    for (const [ownerId, leadIds] of Object.entries(input.newAssignedLeadIdsByOwner ?? {})) {
+      if (!ownerId || !leadIds?.length) continue;
+      const cur = ownerCounts.get(ownerId) ?? {
+        existing: 0,
+        assignedNew: leadIds.length,
+        leadIds: [],
+      };
+      cur.leadIds.push(...leadIds);
+      if (cur.assignedNew <= 0) cur.assignedNew = leadIds.length;
       ownerCounts.set(ownerId, cur);
     }
 
@@ -740,6 +784,14 @@ export async function notifyImportBatchLeadSummary(
       }
       parts.push("Open Lead Desk to review.");
 
+      const ownerLeadIds = Array.from(
+        new Set(counts.leadIds.map((id) => String(id ?? "").trim()).filter(Boolean)),
+      );
+      const ctaPath = buildImportOwnerLeadDeskCta(ownerLeadIds);
+      // Prefer a lead target so counsellors are not blocked by the AUTOMATION ops gate.
+      // Multi-lead CTAs still carry all ids; open resolves ownership against the set.
+      const primaryLeadId = ownerLeadIds[0] ?? null;
+
       const result = await dispatchNotificationEvent(
         {
           institutionId: input.institutionId,
@@ -750,9 +802,9 @@ export async function notifyImportBatchLeadSummary(
           recipientUserIds: [eligible],
           title: "Lead Import Summary",
           bodyText: parts.join(" "),
-          ctaPath: "/admissions/leads",
-          targetType: "AUTOMATION",
-          targetId: input.batchId,
+          ctaPath,
+          targetType: primaryLeadId ? "ADMISSION_LEAD" : "AUTOMATION",
+          targetId: primaryLeadId ?? input.batchId,
           actorUserId: input.uploadedByUserId ?? null,
           dedupeKey: `import-owner:${input.batchId}:${eligible}`,
           priority: "NORMAL",
@@ -841,12 +893,16 @@ export async function buildImportBatchNotifySummaryFromRows(
   }
 
   const existingByOwner: Record<string, number> = {};
+  const existingLeadIdsByOwner: Record<string, string[]> = {};
   for (const [owner, set] of existingByOwnerLeadIds) {
     existingByOwner[owner] = set.size;
+    existingLeadIdsByOwner[owner] = [...set];
   }
   const newAssignedByOwner: Record<string, number> = {};
+  const newAssignedLeadIdsByOwner: Record<string, string[]> = {};
   for (const [owner, set] of newAssignedLeadIds) {
     newAssignedByOwner[owner] = set.size;
+    newAssignedLeadIdsByOwner[owner] = [...set];
   }
 
   return {
@@ -858,6 +914,8 @@ export async function buildImportBatchNotifySummaryFromRows(
     existingUniqueLeads: options.existingUniqueLeads || existingLeadIds.size,
     existingByOwner,
     newAssignedByOwner,
+    existingLeadIdsByOwner,
+    newAssignedLeadIdsByOwner,
     failedRows: options.failedRows,
   };
 }

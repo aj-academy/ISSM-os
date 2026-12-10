@@ -930,6 +930,8 @@ export const admissionsLeadsListQuerySchema = z
     skipAttribution: z.unknown().optional(),
     /** Page-size / Next flips: skip exact COUNT when client already has an authoritative total. */
     skipCount: z.unknown().optional(),
+    /** Focus Lead Desk on these lead ids (import-summary Open, etc.). */
+    ids: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
@@ -1100,6 +1102,7 @@ export const admissionsLeadsListQuerySchema = z
         input.skipCount === true ||
         input.skipCount === "true" ||
         input.skipCount === "1",
+      focusLeadIds: parseUuidFilterList(input.ids).values.slice(0, 100),
     };
   });
 

@@ -859,8 +859,22 @@ export async function listLeads(
 
   if (access) applyBoth((q) => applyLeadReadAccess(q, access));
 
-  if (drillDownLeadIds !== null && drillDownLeadIds.length > 0) {
-    applyBoth((q) => q.in("id", drillDownLeadIds));
+  const focusLeadIds =
+    Array.isArray(query.focusLeadIds) && query.focusLeadIds.length > 0
+      ? Array.from(
+          new Set(
+            query.focusLeadIds.filter(
+              (id): id is string => typeof id === "string" && id.trim().length > 0,
+            ),
+          ),
+        )
+      : null;
+  const pinnedLeadIds =
+    drillDownLeadIds !== null && drillDownLeadIds.length > 0
+      ? drillDownLeadIds
+      : focusLeadIds;
+  if (pinnedLeadIds !== null && pinnedLeadIds.length > 0) {
+    applyBoth((q) => q.in("id", pinnedLeadIds));
   }
 
   const ownerScope = resolveCounsellorListOwnerFilter(
@@ -1000,15 +1014,17 @@ export async function listLeads(
   }
 
   const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
-  const createdRange = drillDown?.suppressCreated
-    ? { from: null, to: null }
-    : resolveDateRangePreset(
-        query.createdPreset,
-        query.createdFrom,
-        query.createdTo,
-        new Date(),
-        timeZone,
-      );
+  // Pinned ids (notification Open / command-center) must not be clipped by created_at presets.
+  const createdRange =
+    drillDown?.suppressCreated || (pinnedLeadIds !== null && pinnedLeadIds.length > 0)
+      ? { from: null, to: null }
+      : resolveDateRangePreset(
+          query.createdPreset,
+          query.createdFrom,
+          query.createdTo,
+          new Date(),
+          timeZone,
+        );
   if (createdRange.from) applyBoth((q) => q.gte("created_at", createdRange.from));
   if (createdRange.to) applyBoth((q) => q.lte("created_at", createdRange.to));
 

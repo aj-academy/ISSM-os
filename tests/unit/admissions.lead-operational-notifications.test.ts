@@ -369,6 +369,7 @@ describe("Lead operational notifications (P0 unified)", () => {
     const { notifyImportBatchLeadSummary } = await import(
       "@/server/services/notifications/lead-operational-notifications"
     );
+    const ownerLeadId = "11111111-1111-4111-8111-111111111111";
     const result = await notifyImportBatchLeadSummary({
       institutionId: INST_ID,
       batchId: BATCH_ID,
@@ -377,6 +378,7 @@ describe("Lead operational notifications (P0 unified)", () => {
       acceptedNewLeads: 850,
       existingUniqueLeads: 150,
       existingByOwner: { [OWNER_B]: 70 },
+      existingLeadIdsByOwner: { [OWNER_B]: [ownerLeadId] },
       newAssignedByOwner: {},
       failedRows: 0,
     });
@@ -395,8 +397,13 @@ describe("Lead operational notifications (P0 unified)", () => {
     expect(owner).toMatchObject({
       eventType: "IMPORT_LEAD_SUMMARY",
       dedupeKey: `import-owner:${BATCH_ID}:${OWNER_B}`,
+      targetType: "ADMISSION_LEAD",
+      targetId: ownerLeadId,
     });
     expect(String(owner?.bodyText)).toContain("70 existing");
+    expect(String(owner?.ctaPath)).toContain(`ids=${ownerLeadId}`);
+    expect(String(owner?.ctaPath)).toContain("createdPreset=ALL");
+    expect(String(owner?.ctaPath)).not.toBe("/admissions/leads");
   });
 
   it("notifies the Admissions Admin inbox when the creating admin is the only recipient", async () => {

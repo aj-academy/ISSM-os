@@ -108,6 +108,7 @@ export function leadDeskHasExtraFilters(filters: {
   importPreset?: string | null;
   importFrom?: string | null;
   importTo?: string | null;
+  ids?: string | null;
 }): boolean {
   return Boolean(
     (filters.search ?? "").trim() ||
@@ -133,7 +134,8 @@ export function leadDeskHasExtraFilters(filters: {
       (filters.creationMethod && filters.creationMethod !== "ALL") ||
       (filters.importPreset && filters.importPreset !== "ALL") ||
       filters.importFrom ||
-      filters.importTo,
+      filters.importTo ||
+      (filters.ids ?? "").trim(),
   );
 }
 
