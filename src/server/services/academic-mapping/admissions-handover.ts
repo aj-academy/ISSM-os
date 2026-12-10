@@ -16,6 +16,7 @@ import {
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -505,9 +506,13 @@ export async function listAcademicsAdmissionsHandovers(input: {
   page?: number;
   pageSize?: number;
   campusId?: string | null;
+  expectedCampusId?: unknown;
 }): Promise<AcademicsAdmissionHandoverListResult> {
   requireConfigured();
-  await requireAcademicAdmin();
+  const session = await requireAcademicAdmin();
+  if (input.expectedCampusId !== undefined && input.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, input.expectedCampusId);
+  }
   const actorCampusId = await resolveActorCampusId();
   void input.campusId;
   const page = Math.max(1, input.page ?? 1);

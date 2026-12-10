@@ -74,10 +74,12 @@ describe("ATT-CORR Attendance correction workflow", () => {
     expect(coordPage).toContain("Attendance");
     expect(coordPage).toContain("CoordinatorAttendanceWorkspace");
     expect(coordPage).toContain('guardRoleRoute(["FACULTY_COORDINATOR"])');
-    expect(coordQueue).toContain('data-action="APPROVE"');
-    expect(coordQueue).toContain('data-action="REJECT"');
-    expect(coordQueue).toContain("Approve correction");
-    expect(coordQueue).toContain("Reject correction");
+    const deskTables = read("src/components/attendance/attendance-desk-data-tables.tsx");
+    expect(coordQueue).toContain("CoordinatorAttendanceCorrectionsDeskTable");
+    expect(deskTables).toContain('data-action="APPROVE"');
+    expect(deskTables).toContain('data-action="REJECT"');
+    expect(deskTables).toContain("Approve correction");
+    expect(deskTables).toContain("Reject correction");
     expect(correctionWorkspace).toContain("listAttendanceCorrectionsForReview");
   });
 

@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import {
   Ban,
   Eye,
+  Pencil,
   Power,
   Shield,
   ShieldCheck,
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 const ICONS = {
   view: Eye,
+  edit: Pencil,
   access: Shield,
   admin: ShieldCheck,
   manage: UserCog,

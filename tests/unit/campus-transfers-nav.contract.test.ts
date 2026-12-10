@@ -15,13 +15,12 @@ describe("campus transfers nav", () => {
   const queue = read("src/components/academic/campus-transfer-queue.tsx");
   const surface = `${page}\n${modal}\n${queue}`;
 
-  it("adds a Campus Transfers tab between Fetch from Admissions and Bulk Import", () => {
-    expect(nav).toContain('href: "/academics/admin/students/transfers"');
+  it("adds a Campus Transfers tab between Confirmed Admissions Intake and Import Students", () => {
+    expect(nav).toContain('"/academics/admin/students/transfers"');
     expect(nav).toContain('label: "Campus Transfers"');
-    expect(nav).toContain('key: "transfers"');
-    const handover = nav.indexOf('key: "handover"');
-    const transfers = nav.indexOf('key: "transfers"');
-    const bulkImport = nav.indexOf('key: "import"');
+    const handover = nav.indexOf('label: "Confirmed Admissions Intake"');
+    const transfers = nav.indexOf('label: "Campus Transfers"');
+    const bulkImport = nav.indexOf('label: "Import Students"');
     expect(transfers).toBeGreaterThan(handover);
     expect(bulkImport).toBeGreaterThan(transfers);
   });

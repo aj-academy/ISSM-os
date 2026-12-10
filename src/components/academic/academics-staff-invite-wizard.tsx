@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
@@ -49,7 +48,6 @@ function selectClassName() {
 }
 
 export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSelectOptions }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
@@ -201,7 +199,7 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
       }
       toast.success(result.message);
       close();
-      router.refresh();
+      // inviteAcademicsStaffAction already revalidatePath.
     });
   }
 

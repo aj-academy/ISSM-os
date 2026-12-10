@@ -3,10 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
-import {
-  AcademicIconAction,
-  AcademicIconActions,
-} from "@/components/academic/academic-icon-action";
+import { CoordinatorAttendanceCorrectionsDeskTable } from "@/components/attendance/attendance-desk-data-tables";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +13,6 @@ import {
 import {
   ATTENDANCE_STATUS_LABELS,
   type AttendanceCorrectionListItem,
-  type AttendanceStatus,
 } from "@/types/attendance";
 
 type Props = {
@@ -96,59 +92,11 @@ export function CoordinatorAttendanceCorrectionsQueue({ rows }: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="academic-table-wrap scrollbar-hidden">
-        <table className="academic-table min-w-[880px]">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Student</th>
-              <th>Change</th>
-              <th>Reason</th>
-              <th>Context</th>
-              <th className="academic-col-actions w-[180px]">Review</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{row.attendanceDate}</td>
-                <td>
-                  {row.registerNumber} · {row.studentName}
-                </td>
-                <td>
-                  {ATTENDANCE_STATUS_LABELS[row.originalStatus as AttendanceStatus]} →{" "}
-                  {ATTENDANCE_STATUS_LABELS[row.requestedStatus as AttendanceStatus]}
-                </td>
-                <td className="max-w-[220px] truncate" title={row.reason}>
-                  {row.reason}
-                </td>
-                <td className="max-w-[220px] truncate">
-                  {row.programmeName} · {row.sectionName}
-                  {row.dailySlot ? ` · ${row.dailySlot === "MORNING" ? "Morning" : "Afternoon"}` : ""}
-                </td>
-                <td className="academic-col-actions">
-                  <AcademicIconActions>
-                    <AcademicIconAction
-                      label={`Approve correction for ${row.studentName}`}
-                      icon="approve"
-                      data-action="APPROVE"
-                      data-record-id={row.id}
-                      onClick={() => openReview(row, "approve")}
-                    />
-                    <AcademicIconAction
-                      label={`Reject correction for ${row.studentName}`}
-                      icon="reject"
-                      data-action="REJECT"
-                      data-record-id={row.id}
-                      onClick={() => openReview(row, "reject")}
-                    />
-                  </AcademicIconActions>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <CoordinatorAttendanceCorrectionsDeskTable
+        rows={rows}
+        onApprove={(row) => openReview(row, "approve")}
+        onReject={(row) => openReview(row, "reject")}
+      />
 
       {active && mode ? (
         <AcademicDialog

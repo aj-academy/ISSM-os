@@ -13,7 +13,7 @@ import {
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { requireActiveUser, requireGlobalSuperAdmin } from "@/server/authz/require-user";
+import { requireActiveUser, requireGlobalSuperAdmin, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { isGlobalSuperAdminRole } from "@/types/roles";
 
@@ -33,7 +33,7 @@ function mapCampus(row: {
   };
 }
 
-export async function listActiveCampuses(): Promise<CampusOption[]> {
+export const listActiveCampuses = cache(async (): Promise<CampusOption[]> => {
   if (!isPublicSupabaseConfigured()) return [];
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
@@ -48,7 +48,7 @@ export async function listActiveCampuses(): Promise<CampusOption[]> {
     throw new AppError("INTERNAL_ERROR", "Campuses could not be loaded.");
   }
   return (data ?? []).map((row) => mapCampus(row));
-}
+});
 
 export async function listInstitutionCampuses(): Promise<CampusOption[]> {
   const session = await requireGlobalSuperAdmin();
@@ -87,8 +87,7 @@ export async function loadSuperAdminCampusView(
   return view;
 }
 
-async function loadAuthorizedCampusIdsForActor(): Promise<string[]> {
-  const session = await requireActiveUser();
+async function loadAuthorizedCampusIdsForSession(session: SessionUser): Promise<string[]> {
   if (Array.isArray(session.activeCampusIds) && session.activeCampusIds.length > 0) {
     return session.activeCampusIds.filter(Boolean);
   }
@@ -106,13 +105,16 @@ async function loadAuthorizedCampusIdsForActor(): Promise<string[]> {
     .filter(Boolean);
 }
 
+async function loadAuthorizedCampusIdsForActor(): Promise<string[]> {
+  return loadAuthorizedCampusIdsForSession(await requireActiveUser());
+}
+
 /**
- * Request-scoped operational campus (React cache).
+ * Operational campus resolver reusing an already-validated SessionUser.
+ * Avoids a duplicate requireActiveUser() round-trip in Route Handlers where React cache() is not shared.
  * Authorization = ACTIVE membership set. Selection = cookie ∩ memberships.
- * Never shared across HTTP requests or users.
  */
-export const resolveActorCampusId = cache(async (): Promise<string> => {
-  const session = await requireActiveUser();
+export async function resolveActorCampusIdForSession(session: SessionUser): Promise<string> {
   if (isGlobalSuperAdminRole(session.roles)) {
     const view = await loadSuperAdminCampusView();
     if (!view?.selected) {
@@ -124,7 +126,7 @@ export const resolveActorCampusId = cache(async (): Promise<string> => {
     return view.selected.id;
   }
 
-  const authorized = await loadAuthorizedCampusIdsForActor();
+  const authorized = await loadAuthorizedCampusIdsForSession(session);
   if (authorized.length === 0) {
     throw new AppError("FORBIDDEN", "Your campus assignment is required before creating users.");
   }
@@ -145,6 +147,16 @@ export const resolveActorCampusId = cache(async (): Promise<string> => {
     );
   }
   return selected;
+}
+
+/**
+ * Request-scoped operational campus (React cache).
+ * Authorization = ACTIVE membership set. Selection = cookie ∩ memberships.
+ * Never shared across HTTP requests or users.
+ */
+export const resolveActorCampusId = cache(async (): Promise<string> => {
+  const session = await requireActiveUser();
+  return resolveActorCampusIdForSession(session);
 });
 
 async function loadCampusOptionById(

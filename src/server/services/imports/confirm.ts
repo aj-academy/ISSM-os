@@ -12,6 +12,25 @@ import { createFaculty } from "@/server/services/faculty-management/faculty";
 import { createStudent } from "@/server/services/student-management/students";
 
 const PROCESS_BATCH_SIZE = 20;
+const CONFIRM_LOCK_TTL_MS = 90_000;
+const activeConfirmJobs = new Map<string, number>();
+
+async function countJobRowsByStatus(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  jobId: string,
+  status: string,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from("import_job_rows")
+    .select("id", { count: "exact", head: true })
+    .eq("job_id", jobId)
+    .eq("status", status);
+  if (error) {
+    logger.error("Import row status count failed", { jobId, status, code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Import progress could not be verified.");
+  }
+  return count ?? 0;
+}
 
 export async function confirmImportJob(jobId: string) {
   if (!isPublicSupabaseConfigured()) {
@@ -37,85 +56,103 @@ export async function confirmImportJob(jobId: string) {
     throw new AppError("CONFLICT", "This import cannot be confirmed in its current state.");
   }
 
-  if (job.status !== "IMPORTING") {
-    await supabase
-      .from("import_jobs")
-      .update({ status: "IMPORTING" })
-      .eq("id", jobId)
-      .eq("institution_id", session.user.institution_id);
-    await writeAuditLog({
-      institutionId: session.user.institution_id,
-      actorUserId: session.user.id,
-      actorRole: "SUPER_ADMIN",
-      action: "IMPORT_CONFIRMED",
-      entityType: "IMPORT_JOB",
-      entityId: jobId,
-    });
+  const lockedAt = activeConfirmJobs.get(jobId);
+  if (lockedAt && Date.now() - lockedAt < CONFIRM_LOCK_TTL_MS) {
+    throw new AppError("CONFLICT", "This import is already being processed. Wait a moment and retry.");
   }
+  activeConfirmJobs.set(jobId, Date.now());
 
-  const { data: rows } = await supabase
-    .from("import_job_rows")
-    .select("id, status, normalized_payload")
-    .eq("job_id", jobId)
-    .eq("status", "VALID")
-    .order("row_number")
-    .limit(PROCESS_BATCH_SIZE);
+  try {
+    if (job.status !== "IMPORTING") {
+      await supabase
+        .from("import_jobs")
+        .update({ status: "IMPORTING" })
+        .eq("id", jobId)
+        .eq("institution_id", session.user.institution_id)
+        .eq("status", job.status);
+      await writeAuditLog({
+        institutionId: session.user.institution_id,
+        actorUserId: session.user.id,
+        actorRole: "SUPER_ADMIN",
+        action: "IMPORT_CONFIRMED",
+        entityType: "IMPORT_JOB",
+        entityId: jobId,
+      });
+    }
 
-  for (const row of rows ?? []) {
-    const identity = (row.normalized_payload as { identity?: Record<string, unknown> }).identity ?? {};
-    try {
-      if (job.type === "STUDENT") {
-        await createStudent(identity);
-      } else {
-        await createFaculty(identity);
-      }
-      await supabase.from("import_job_rows").update({ status: "IMPORTED" }).eq("id", row.id);
-    } catch (error) {
-      if (error instanceof AppError && error.code === "CONFLICT") {
+    const { data: rows } = await supabase
+      .from("import_job_rows")
+      .select("id, status, normalized_payload")
+      .eq("job_id", jobId)
+      .eq("status", "VALID")
+      .order("row_number")
+      .limit(PROCESS_BATCH_SIZE);
+
+    for (const row of rows ?? []) {
+      const identity = (row.normalized_payload as { identity?: Record<string, unknown> }).identity ?? {};
+      try {
+        if (job.type === "STUDENT") {
+          await createStudent(identity);
+        } else {
+          await createFaculty(identity);
+        }
         await supabase
           .from("import_job_rows")
-          .update({ status: "SKIPPED_DUPLICATE", errors: [error.safeMessage] })
-          .eq("id", row.id);
-      } else {
-        logger.error("Import row failed", { jobId, rowId: row.id });
-        await supabase
-          .from("import_job_rows")
-          .update({ status: "FAILED", errors: ["Row could not be imported."] })
-          .eq("id", row.id);
+          .update({ status: "IMPORTED" })
+          .eq("id", row.id)
+          .eq("status", "VALID");
+      } catch (error) {
+        if (error instanceof AppError && error.code === "CONFLICT") {
+          await supabase
+            .from("import_job_rows")
+            .update({ status: "SKIPPED_DUPLICATE", errors: [error.safeMessage] })
+            .eq("id", row.id)
+            .eq("status", "VALID");
+        } else {
+          logger.error("Import row failed", { jobId, rowId: row.id });
+          await supabase
+            .from("import_job_rows")
+            .update({ status: "FAILED", errors: ["Row could not be imported."] })
+            .eq("id", row.id)
+            .eq("status", "VALID");
+        }
       }
     }
+
+    const [imported, skipped, failed, remaining] = await Promise.all([
+      countJobRowsByStatus(supabase, jobId, "IMPORTED"),
+      countJobRowsByStatus(supabase, jobId, "SKIPPED_DUPLICATE"),
+      countJobRowsByStatus(supabase, jobId, "FAILED"),
+      countJobRowsByStatus(supabase, jobId, "VALID"),
+    ]);
+    const nextStatus = remaining > 0 ? "IMPORTING" : imported === 0 && failed > 0 ? "FAILED" : "COMPLETED";
+
+    const { data: updated } = await supabase
+      .from("import_jobs")
+      .update({
+        status: nextStatus,
+        imported_rows: imported,
+        skipped_rows: skipped,
+        failed_rows: failed,
+      })
+      .eq("id", jobId)
+      .select("*")
+      .single();
+
+    if (nextStatus !== "IMPORTING") {
+      await writeAuditLog({
+        institutionId: session.user.institution_id,
+        actorUserId: session.user.id,
+        actorRole: "SUPER_ADMIN",
+        action: nextStatus === "COMPLETED" ? "IMPORT_COMPLETED" : "IMPORT_FAILED",
+        entityType: "IMPORT_JOB",
+        entityId: jobId,
+        after: { imported, skipped, failed },
+      });
+    }
+
+    return { ...updated, remaining };
+  } finally {
+    activeConfirmJobs.delete(jobId);
   }
-
-  const { data: allRows } = await supabase.from("import_job_rows").select("status").eq("job_id", jobId);
-  const imported = (allRows ?? []).filter((row) => row.status === "IMPORTED").length;
-  const skipped = (allRows ?? []).filter((row) => row.status === "SKIPPED_DUPLICATE").length;
-  const failed = (allRows ?? []).filter((row) => row.status === "FAILED").length;
-  const remaining = (allRows ?? []).filter((row) => row.status === "VALID").length;
-  const nextStatus = remaining > 0 ? "IMPORTING" : imported === 0 && failed > 0 ? "FAILED" : "COMPLETED";
-
-  const { data: updated } = await supabase
-    .from("import_jobs")
-    .update({
-      status: nextStatus,
-      imported_rows: imported,
-      skipped_rows: skipped,
-      failed_rows: failed,
-    })
-    .eq("id", jobId)
-    .select("*")
-    .single();
-
-  if (nextStatus !== "IMPORTING") {
-    await writeAuditLog({
-      institutionId: session.user.institution_id,
-      actorUserId: session.user.id,
-      actorRole: "SUPER_ADMIN",
-      action: nextStatus === "COMPLETED" ? "IMPORT_COMPLETED" : "IMPORT_FAILED",
-      entityType: "IMPORT_JOB",
-      entityId: jobId,
-      after: { imported, skipped, failed },
-    });
-  }
-
-  return { ...updated, remaining };
 }

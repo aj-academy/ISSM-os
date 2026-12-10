@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { StudentSelfProfileForm } from "@/components/people/student-self-profile-form";
+import { academicsPath } from "@/lib/modules/paths";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computeStudentProfileCompletion } from "@/lib/academic/student-profile-completion";
 import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
@@ -51,7 +53,11 @@ export default async function StudentOwnProfilePage() {
     : null;
 
   return (
-    <div className="space-y-4">
+    <AcademicsDeskPageChrome
+      title="Profile"
+      backFallbackHref={academicsPath("/academics/student")}
+    >
+      <div className="space-y-4">
       {completion ? (
         <Card>
           <CardHeader className="space-y-1 p-4 pb-2">
@@ -166,7 +172,8 @@ export default async function StudentOwnProfilePage() {
           </table>
         </div>
       ) : null}
-    </div>
+      </div>
+    </AcademicsDeskPageChrome>
   );
 }
 

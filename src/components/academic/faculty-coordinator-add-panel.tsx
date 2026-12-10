@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
@@ -15,7 +14,6 @@ import {
 type Candidate = { id: string; full_name: string; email: string };
 
 export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candidate[] }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
@@ -71,7 +69,7 @@ export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candida
       }
       toast.success("Faculty Coordinator added successfully.");
       close();
-      router.refresh();
+      // Coordinator provision/assign actions already revalidatePath.
     });
   }
 

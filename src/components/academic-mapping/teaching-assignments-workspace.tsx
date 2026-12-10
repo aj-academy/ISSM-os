@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SubjectAllocationGrid } from "@/components/academic-scheduling/subject-allocation-grid";
 import { EndAssignmentButton } from "@/components/academic-mapping/end-assignment-button";
@@ -13,6 +13,11 @@ import {
   TableHeaderFilter,
 } from "@/components/data-table";
 import { Button } from "@/components/ui/button";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  softReplaceUrl,
+} from "@/lib/academics/soft-desk-page-cache";
 import {
   assignmentStatusLabel,
   assignmentTypeLabel,
@@ -49,6 +54,7 @@ export function TeachingAssignmentsWorkspace({
   embedded = false,
   classContext,
   allocationSubjects,
+  deskAuthKey = "session",
 }: {
   basePath:
     | "/academics/admin/mappings"
@@ -90,12 +96,53 @@ export function TeachingAssignmentsWorkspace({
   classContext?: AcademicSchedulingContext;
   /** Subjects for the selected class, loaded with bounded continuation. */
   allocationSubjects?: Array<{ id: string; label: string; programmeId?: string; semesterId?: string | null }>;
+  deskAuthKey?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
+  const [liveItems, setLiveItems] = useState(items);
+  const [liveTotal, setLiveTotal] = useState(total);
+  const [liveQuery, setLiveQuery] = useState(query);
+  const [jsonPending, setJsonPending] = useState(false);
+  const pageCacheRef = useRef(
+    new SoftDeskPageCache<TeachingAssignmentRow>({ ttlMs: 120_000, maxEntries: 32 }),
+  );
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const abortRef = useRef<AbortController | null>(null);
+  const fetchGenRef = useRef(0);
+  const [serverSnap, setServerSnap] = useState({ items, total, query });
+  if (items !== serverSnap.items || total !== serverSnap.total || query !== serverSnap.query) {
+    setServerSnap({ items, total, query });
+    setLiveItems(items);
+    setLiveTotal(total);
+    setLiveQuery(query);
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(deskAuthKey);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      cache.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: "academics-teaching-assignments" },
+      serverSnap.query,
+    );
+    cache.set(key, {
+      rows: serverSnap.items,
+      total: serverSnap.total,
+      totalExact: true,
+    });
+  }, [deskAuthKey, serverSnap]);
+  const totalPages = Math.max(1, Math.ceil(liveTotal / liveQuery.pageSize));
 
   const hrefFor = useCallback(
     (patch: Record<string, string | undefined>) => {
@@ -109,13 +156,127 @@ export function TeachingAssignmentsWorkspace({
     [pathname, searchParams],
   );
 
+  const loadAssignmentsJson = useCallback(
+    async (patch: Record<string, string | undefined>) => {
+      const next = {
+        page: Number(patch.page ?? liveQuery.page) || 1,
+        pageSize: Number(patch.pageSize ?? liveQuery.pageSize) || liveQuery.pageSize,
+        search: patch.search ?? liveQuery.search,
+        status: (patch.status ?? liveQuery.status) as "ACTIVE" | "ENDED" | "ALL",
+        assignmentType: (patch.assignmentType ?? liveQuery.assignmentType) as
+          | "SUBJECT"
+          | "CLASS_TEACHER"
+          | "ALL",
+        programmeId: patch.programmeId !== undefined ? patch.programmeId || undefined : liveQuery.programmeId,
+        batchId: patch.batchId !== undefined ? patch.batchId || undefined : liveQuery.batchId,
+        semesterId:
+          patch.semesterId !== undefined ? patch.semesterId || undefined : liveQuery.semesterId,
+        sectionId: patch.sectionId !== undefined ? patch.sectionId || undefined : liveQuery.sectionId,
+        subjectId: patch.subjectId !== undefined ? patch.subjectId || undefined : liveQuery.subjectId,
+        facultyProfileId:
+          patch.facultyProfileId !== undefined
+            ? patch.facultyProfileId || undefined
+            : liveQuery.facultyProfileId,
+        academicYearId:
+          patch.academicYearId !== undefined
+            ? patch.academicYearId || undefined
+            : liveQuery.academicYearId,
+      };
+      softReplaceUrl(
+        hrefFor({
+          page: String(next.page),
+          pageSize: String(next.pageSize),
+          search: next.search || undefined,
+          status: next.status,
+          assignmentType: next.assignmentType,
+          programmeId: next.programmeId,
+          batchId: next.batchId,
+          semesterId: next.semesterId,
+          sectionId: next.sectionId,
+          subjectId: next.subjectId,
+          facultyProfileId: next.facultyProfileId,
+          academicYearId: next.academicYearId,
+        }),
+      );
+
+      const key = buildSoftDeskPageKey(
+        { authKey: deskAuthKey, resource: "academics-teaching-assignments" },
+        next,
+      );
+      const cached = pageCacheRef.current.get(key);
+      if (cached) {
+        setLiveItems(cached.rows);
+        setLiveTotal(cached.total);
+        setLiveQuery(next);
+        return;
+      }
+
+      abortRef.current?.abort();
+      const abort = new AbortController();
+      abortRef.current = abort;
+      const gen = ++fetchGenRef.current;
+      setJsonPending(true);
+      try {
+        const entry = await pageCacheRef.current.load(key, async () => {
+          const res = await fetch("/api/academics/mappings/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(next),
+            signal: abort.signal,
+            cache: "no-store",
+          });
+          const json = (await res.json()) as {
+            ok?: boolean;
+            message?: string;
+            rows?: TeachingAssignmentRow[];
+            total?: number;
+          };
+          if (!res.ok || json.ok === false) {
+            throw new Error(json.message || "Assignments could not be loaded.");
+          }
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        });
+        if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+        setLiveItems(entry.rows);
+        setLiveTotal(entry.total);
+        setLiveQuery(next);
+        void pageCacheRef.current.load(
+          buildSoftDeskPageKey(
+            { authKey: deskAuthKey, resource: "academics-teaching-assignments" },
+            { ...next, page: next.page + 1 },
+          ),
+          async () => {
+            const res = await fetch("/api/academics/mappings/page", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...next, page: next.page + 1 }),
+              cache: "no-store",
+            });
+            const json = (await res.json()) as {
+              ok?: boolean;
+              rows?: TeachingAssignmentRow[];
+              total?: number;
+            };
+            if (!res.ok || json.ok === false) return null;
+            return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+          },
+        );
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (gen !== fetchGenRef.current) return;
+        startTransition(() => router.push(hrefFor(patch)));
+      } finally {
+        if (gen === fetchGenRef.current) setJsonPending(false);
+      }
+    },
+    [deskAuthKey, hrefFor, liveQuery, router],
+  );
+
   const updateParams = useCallback(
     (patch: Record<string, string | undefined>) => {
-      startTransition(() => {
-        router.push(hrefFor(patch));
-      });
+      void loadAssignmentsJson(patch);
     },
-    [hrefFor, router],
+    [loadAssignmentsJson],
   );
 
   const programmeOptions = useMemo(
@@ -195,7 +356,7 @@ export function TeachingAssignmentsWorkspace({
               key={option.value}
               type="button"
               size="compact"
-              variant={query.assignmentType === option.value ? "default" : "outline"}
+              variant={liveQuery.assignmentType === option.value ? "default" : "outline"}
               onClick={() =>
                 updateParams({ assignmentType: option.value, page: "1" })
               }
@@ -214,7 +375,7 @@ export function TeachingAssignmentsWorkspace({
 
       <DataTableShell
         hasError={Boolean(loadError)}
-        isEmpty={configured && !loadError && items.length === 0}
+        isEmpty={configured && !loadError && liveItems.length === 0 && !jsonPending}
         error={
           loadError ? (
             <div className="rounded-md border border-destructive/30 p-4">
@@ -231,8 +392,8 @@ export function TeachingAssignmentsWorkspace({
         toolbar={
           <div className="issm-stack">
             <DataTableSearch
-              value={query.search}
-              loading={pending}
+              value={liveQuery.search}
+              loading={pending || jsonPending}
               label="Search assignments"
               placeholder="Faculty, subject, programme, section…"
               className="min-w-[14rem] flex-1"
@@ -241,7 +402,7 @@ export function TeachingAssignmentsWorkspace({
             <label className="grid gap-1 text-[12px]">
               <span className="text-muted-foreground">Programme</span>
               <select
-                value={query.programmeId ?? ""}
+                value={liveQuery.programmeId ?? ""}
                 className="h-[34px] min-w-[10rem] rounded-md border border-input bg-background px-2 text-[13px]"
                 onChange={(event) =>
                   updateParams({
@@ -264,7 +425,7 @@ export function TeachingAssignmentsWorkspace({
             <label className="grid gap-1 text-[12px]">
               <span className="text-muted-foreground">Academic year</span>
               <select
-                value={query.academicYearId ?? ""}
+                value={liveQuery.academicYearId ?? ""}
                 className="h-[34px] min-w-[10rem] rounded-md border border-input bg-background px-2 text-[13px]"
                 onChange={(event) =>
                   updateParams({
@@ -286,14 +447,13 @@ export function TeachingAssignmentsWorkspace({
         }
         footer={
           <DataTablePagination
-            page={query.page}
+            page={liveQuery.page}
             totalPages={totalPages}
-            total={total}
-            pageSize={query.pageSize}
-            pending={pending}
-            previousHref={hrefFor({ page: String(Math.max(1, query.page - 1)) })}
-            nextHref={hrefFor({ page: String(query.page + 1) })}
-            getPageSizeHref={(size) => hrefFor({ pageSize: String(size), page: "1" })}
+            total={liveTotal}
+            pageSize={liveQuery.pageSize}
+            pending={pending || jsonPending}
+            onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
+            onPageSizeChange={(size) => updateParams({ pageSize: String(size), page: "1" })}
           />
         }
       >
@@ -313,7 +473,7 @@ export function TeachingAssignmentsWorkspace({
                   <th className="px-3 py-2.5 font-semibold">
                     <TableHeaderFilter
                       label="Type"
-                      value={query.assignmentType}
+                      value={liveQuery.assignmentType}
                       options={typeOptions.filter((row) => row.value)}
                       onChange={(value) => updateParams({ assignmentType: value, page: "1" })}
                     />
@@ -321,7 +481,7 @@ export function TeachingAssignmentsWorkspace({
                   <th className="px-3 py-2.5 font-semibold">
                     <TableHeaderFilter
                       label="Status"
-                      value={query.status}
+                      value={liveQuery.status}
                       options={statusOptions}
                       onChange={(value) => updateParams({ status: value, page: "1" })}
                     />
@@ -332,7 +492,7 @@ export function TeachingAssignmentsWorkspace({
                 </tr>
               </thead>
               <tbody>
-                {items.map((row) => (
+                {liveItems.map((row) => (
                   <tr
                     key={row.id}
                     className="border-b border-[var(--issm-line)]/70 last:border-b-0"

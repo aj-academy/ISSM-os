@@ -1,11 +1,14 @@
 import "server-only";
 
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { readAccessTokenClaims } from "@/lib/auth/session-policy-token";
 import {
   classifySessionProbeError,
   isTransientSessionFailure,
 } from "@/lib/auth/session-validation";
+import { resolveStoredDataClass } from "@/lib/identity/data-class";
 import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, isOsModule } from "@/lib/modules/catalog";
@@ -24,7 +27,83 @@ export type SessionUser = {
   user: AppUser;
   roles: RoleCode[];
   moduleRoles: ModuleRoleAssignment[];
+  /**
+   * ACTIVE user_campus_access campus ids for this actor, loaded with identity.
+   * Request-scoped only — never treated as a client-supplied claim.
+   */
+  activeCampusIds?: string[];
+  /** Verified-request users.data_class loaded alongside identity. */
+  dataClass?: string;
+  /** ACTIVE user_module_access module codes loaded alongside identity. */
+  authorizedModules?: OsModule[];
 };
+
+const SPECULATIVE_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function decodeSupabaseAuthCookieValue(raw: string): string | null {
+  const attempts = [raw];
+  if (raw.includes("%")) {
+    try {
+      attempts.push(decodeURIComponent(raw));
+    } catch {
+      // Ignore malformed URI sequences.
+    }
+  }
+  for (const candidate of attempts) {
+    const body = candidate.startsWith("base64-")
+      ? Buffer.from(candidate.slice("base64-".length), "base64url").toString("utf8")
+      : candidate;
+    try {
+      const parsed = JSON.parse(body) as { access_token?: unknown };
+      if (typeof parsed?.access_token === "string" && parsed.access_token.trim()) {
+        return parsed.access_token.trim();
+      }
+    } catch {
+      // Not JSON yet.
+    }
+  }
+  return null;
+}
+
+/**
+ * Unverified speculative cookie sub hint used strictly to overlap initial DB lookups
+ * with supabase.auth.getUser(). Never trusted for authorization or returned if sub differs.
+ */
+async function readSpeculativeUserIdFromCookies(): Promise<string | null> {
+  try {
+    const store = await cookies();
+    const all = store.getAll();
+    const chunksByBase = new Map<string, Array<{ index: number; value: string }>>();
+    for (const c of all) {
+      if (!c.name.startsWith("sb-") || !c.name.includes("-auth-token")) continue;
+      const chunkMatch = /^(.*-auth-token)\.(\d+)$/.exec(c.name);
+      if (chunkMatch) {
+        const base = chunkMatch[1]!;
+        const list = chunksByBase.get(base) ?? [];
+        list.push({ index: Number(chunkMatch[2]), value: c.value });
+        chunksByBase.set(base, list);
+      } else if (c.name.endsWith("-auth-token")) {
+        chunksByBase.set(c.name, [{ index: 0, value: c.value }]);
+      }
+    }
+    for (const chunks of chunksByBase.values()) {
+      const joined = chunks
+        .sort((a, b) => a.index - b.index)
+        .map((c) => c.value)
+        .join("");
+      const token = decodeSupabaseAuthCookieValue(joined);
+      if (!token) continue;
+      const claims = readAccessTokenClaims(token);
+      if (claims.userId && SPECULATIVE_UUID_RE.test(claims.userId)) {
+        return claims.userId;
+      }
+    }
+  } catch {
+    // Non-Next request context (e.g. unit tests) — fall back sequentially.
+  }
+  return null;
+}
 
 type UserRoleRow = {
   status: string;
@@ -94,11 +173,100 @@ function mergeSessionRoles(
  * Not persisted across requests; never shared between users.
  */
 export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => {
-  const supabase = await createAuthenticatedServerClient();
-  const {
-    data: { user: authUser },
-    error,
-  } = await supabase.auth.getUser().catch((error: unknown) => ({ data: { user: null }, error }));
+  const [supabase, speculativeUserId] = await Promise.all([
+    createAuthenticatedServerClient(),
+    readSpeculativeUserIdFromCookies(),
+  ]);
+
+  const isExpiredJwtError = (err: { code?: string | null; message?: string | null } | null | undefined) =>
+    Boolean(err && (err.code === "PGRST303" || /jwt expired/i.test(err.message ?? "")));
+
+  const loadIdentityRecords = async (userId: string) => {
+    const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
+    const { loadActiveCampusAccessRowsForUser } = await import(
+      "@/server/services/campuses/session-campus-prefetch"
+    );
+    const loadModuleAccess = () => {
+      try {
+        return Promise.resolve(
+          supabase
+            .from("user_module_access")
+            .select("module")
+            .eq("user_id", userId)
+            .eq("status", "ACTIVE"),
+        ).catch(() => null);
+      } catch {
+        return Promise.resolve(null);
+      }
+    };
+    return Promise.all([
+      supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", userId),
+      supabase
+        .from("user_module_roles")
+        .select("status, modules!inner(code, status), roles!inner(code)")
+        .eq("user_id", userId),
+      withBoundedRetry(
+        async () => {
+          const { data, error: userError } = await supabase
+            .from("users")
+            .select(
+              "id, institution_id, email, full_name, phone, status, disabled_at, last_login_at, created_at, updated_at, data_class",
+            )
+            .eq("id", userId)
+            .maybeSingle();
+          if (userError) {
+            const code = userError.code ?? "";
+            const message = userError.message ?? "";
+            if (isExpiredJwtError(userError)) {
+              throw new AppError("UNAUTHENTICATED", undefined, { cause: userError });
+            }
+            if (
+              code === "57014" ||
+              /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
+            ) {
+              throw Object.assign(new Error(message || code || "user_load_transient"), { code });
+            }
+            logger.error("Failed to load application user", {
+              userId,
+              code,
+            });
+            throw new AppError("INTERNAL_ERROR", undefined, { cause: userError });
+          }
+          return data as Record<string, unknown> | null;
+        },
+        { attempts: 3, baseDelayMs: 200 },
+      ).catch((error: unknown) => {
+        if (error instanceof AppError) throw error;
+        const code = error && typeof error === "object" && "code" in error ? error.code : "UNKNOWN";
+        logger.error("Failed to load application user", { code });
+        throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+      }),
+      // Overlap campus-access and module-access RTTs with identity loads.
+      loadActiveCampusAccessRowsForUser(userId),
+      loadModuleAccess(),
+    ]);
+  };
+
+  type IdentityParts = Awaited<ReturnType<typeof loadIdentityRecords>>;
+  const getUserPromise = supabase.auth
+    .getUser()
+    .catch((error: unknown) => ({ data: { user: null }, error }));
+  const speculativePromise: Promise<
+    { ok: true; value: IdentityParts } | { ok: false; error: unknown } | null
+  > = speculativeUserId
+    ? loadIdentityRecords(speculativeUserId).then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+    : Promise.resolve(null);
+
+  const [
+    {
+      data: { user: authUser },
+      error,
+    },
+    speculativeOutcome,
+  ] = await Promise.all([getUserPromise, speculativePromise]);
 
   if (error) {
     const status = classifySessionProbeError(error);
@@ -131,77 +299,42 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     );
   }
 
-  const isExpiredJwtError = (err: { code?: string | null; message?: string | null } | null | undefined) =>
-    Boolean(err && (err.code === "PGRST303" || /jwt expired/i.test(err.message ?? "")));
-
-  const loadIdentityRecords = async () => {
-    const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
-    return Promise.all([
-      supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", authUser.id),
-      supabase
-        .from("user_module_roles")
-        .select("status, modules!inner(code, status), roles!inner(code)")
-        .eq("user_id", authUser.id),
-      withBoundedRetry(
-        async () => {
-          const { data, error: userError } = await supabase
-            .from("users")
-            .select(
-              "id, institution_id, email, full_name, phone, status, disabled_at, last_login_at, created_at, updated_at",
-            )
-            .eq("id", authUser.id)
-            .maybeSingle();
-          if (userError) {
-            const code = userError.code ?? "";
-            const message = userError.message ?? "";
-            if (isExpiredJwtError(userError)) {
-              throw new AppError("UNAUTHENTICATED", undefined, { cause: userError });
-            }
-            if (
-              code === "57014" ||
-              /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
-            ) {
-              throw Object.assign(new Error(message || code || "user_load_transient"), { code });
-            }
-            logger.error("Failed to load application user", {
-              userId: authUser.id,
-              code,
-            });
-            throw new AppError("INTERNAL_ERROR", undefined, { cause: userError });
-          }
-          return data as Record<string, unknown> | null;
-        },
-        { attempts: 3, baseDelayMs: 200 },
-      ).catch((error: unknown) => {
-        if (error instanceof AppError) throw error;
-        const code = error && typeof error === "object" && "code" in error ? error.code : "UNKNOWN";
-        logger.error("Failed to load application user", { code });
-        throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
-      }),
-    ]);
+  const resolveIdentityParts = async (): Promise<IdentityParts> => {
+    if (speculativeUserId && speculativeUserId === authUser.id && speculativeOutcome) {
+      if (speculativeOutcome.ok) {
+        return speculativeOutcome.value;
+      }
+      throw speculativeOutcome.error;
+    }
+    return loadIdentityRecords(authUser.id);
   };
 
-  let [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, appUser] =
-    await loadIdentityRecords().catch(async (error: unknown) => {
-      if (!isAppError(error) || error.code !== "UNAUTHENTICATED") throw error;
-      // PGRST303 ("JWT expired") on DB lookup after getUser(): refresh session once.
-      const { data: refreshed, error: refreshError } = await supabase.auth
-        .refreshSession()
-        .catch((err: unknown) => ({ data: { session: null }, error: err }));
-      if (refreshError) {
-        const status = classifySessionProbeError(refreshError);
-        if (isTransientSessionFailure(status)) {
-          throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", {
+  let identityParts = await resolveIdentityParts().catch(async (error: unknown) => {
+    if (!isAppError(error) || error.code !== "UNAUTHENTICATED") throw error;
+    // PGRST303 ("JWT expired") on DB lookup after getUser(): refresh session once.
+    const { data: refreshed, error: refreshError } = await supabase.auth
+      .refreshSession()
+      .catch((err: unknown) => ({ data: { session: null }, error: err }));
+    if (refreshError) {
+      const status = classifySessionProbeError(refreshError);
+      if (isTransientSessionFailure(status)) {
+        throw new AppError(
+          "INTERNAL_ERROR",
+          "Authentication service temporarily unavailable. Please retry.",
+          {
             cause: refreshError,
-          });
-        }
-        throw new AppError("UNAUTHENTICATED", undefined, { cause: refreshError });
+          },
+        );
       }
-      if (!refreshed?.session) {
-        throw error;
-      }
-      return loadIdentityRecords();
-    });
+      throw new AppError("UNAUTHENTICATED", undefined, { cause: refreshError });
+    }
+    if (!refreshed?.session) {
+      throw error;
+    }
+    return loadIdentityRecords(authUser.id);
+  });
+  let [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, appUser] =
+    identityParts;
 
   if (isExpiredJwtError(roleError) || isExpiredJwtError(moduleRoleError)) {
     const { data: refreshed, error: refreshError } = await supabase.auth
@@ -210,17 +343,22 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     if (refreshError) {
       const status = classifySessionProbeError(refreshError);
       if (isTransientSessionFailure(status)) {
-        throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", {
-          cause: refreshError,
-        });
+        throw new AppError(
+          "INTERNAL_ERROR",
+          "Authentication service temporarily unavailable. Please retry.",
+          {
+            cause: refreshError,
+          },
+        );
       }
       throw new AppError("UNAUTHENTICATED", undefined, { cause: refreshError });
     }
     if (!refreshed?.session) {
       throw new AppError("UNAUTHENTICATED", undefined, { cause: roleError ?? moduleRoleError });
     }
+    identityParts = await loadIdentityRecords(authUser.id);
     [{ data: roleRows, error: roleError }, { data: moduleRoleRows, error: moduleRoleError }, appUser] =
-      await loadIdentityRecords();
+      identityParts;
   }
 
   if (!appUser) {
@@ -295,10 +433,40 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     });
   }
 
+  const campusPrefetch = identityParts[3] as
+    | { rows: Array<{ campus_id: string; institution_id: string }>; errorCode: string | null }
+    | undefined;
+  const activeCampusIds =
+    campusPrefetch && !campusPrefetch.errorCode
+      ? [
+          ...new Set(
+            campusPrefetch.rows
+              .filter((row) => row.institution_id === (appUser as AppUser).institution_id)
+              .map((row) => row.campus_id)
+              .filter(Boolean),
+          ),
+        ]
+      : undefined;
+
+  const moduleAccessRes = identityParts[4] as
+    | { data?: { module?: string }[] | null; error?: unknown }
+    | null
+    | undefined;
+  const authorizedModules =
+    moduleAccessRes && !moduleAccessRes.error && Array.isArray(moduleAccessRes.data)
+      ? moduleAccessRes.data
+          .map((row) => String(row?.module ?? ""))
+          .filter(isOsModule)
+      : undefined;
+  const dataClassRaw = (appUser as { data_class?: string | null }).data_class;
+
   return {
     user: appUser as AppUser,
     roles,
     moduleRoles,
+    activeCampusIds,
+    ...(dataClassRaw !== undefined ? { dataClass: resolveStoredDataClass(dataClassRaw) } : {}),
+    ...(authorizedModules ? { authorizedModules } : {}),
   };
 });
 
@@ -335,7 +503,8 @@ export async function requireCanonicalGlobalSuperAdmin(): Promise<SessionUser> {
   return session;
 }
 
-export async function requireModuleAdmin(moduleCode: OsModule | string): Promise<SessionUser> {
+/** Request-scoped: layout + page + list services share one module-admin check. */
+export const requireModuleAdmin = cache(async (moduleCode: OsModule | string): Promise<SessionUser> => {
   const session = await requireActiveUser();
   const code = String(moduleCode).toUpperCase();
   if (isGlobalSuperAdminRole(session.roles)) {
@@ -354,7 +523,7 @@ export async function requireModuleAdmin(moduleCode: OsModule | string): Promise
     }
   }
   throw new AppError("FORBIDDEN", "You do not have access.");
-}
+});
 
 /** @deprecated Prefer requireAcademicAdmin / requireModuleAdmin('ACADEMICS'). */
 export async function requireAcademicAdmin(): Promise<SessionUser> {

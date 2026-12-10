@@ -1,4 +1,7 @@
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
+import { FacultyClassRosterDeskTable } from "@/components/academics/desk/faculty-class-roster-desk-table";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -15,8 +18,10 @@ export default async function FacultyClassStudentsPage({
   const { assignmentId } = await params;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
-  let students: Array<{ student_profiles?: { register_number?: string; full_name?: string } | null }> =
-    [];
+  let students: Array<{
+    student_profile_id?: string;
+    student_profiles?: { id?: string; register_number?: string; full_name?: string } | null;
+  }> = [];
 
   if (configured) {
     try {
@@ -27,38 +32,29 @@ export default async function FacultyClassStudentsPage({
     }
   }
 
-  return (
-    <>
+  const deskRows = students.map((row, index) => ({
+    id:
+      String(row.student_profile_id ?? row.student_profiles?.id ?? "") ||
+      `row-${index}-${row.student_profiles?.register_number ?? "unknown"}`,
+    registerNumber: row.student_profiles?.register_number ?? "—",
+    fullName: row.student_profiles?.full_name ?? "—",
+  }));
 
+  return (
+    <AcademicsDeskPageChrome
+      title="Class detail"
+      backFallbackHref={academicsPath("/academics/faculty/classes")}
+    >
       <div className="space-y-3">
-        <AcademicBackLink href="/academics/faculty/classes" />
+        <AcademicsDeskKpiChips
+          items={[{ key: "students", label: "Students", value: configured ? deskRows.length : null }]}
+          unavailable={!configured}
+          ariaLabel="Class roster counts"
+        />
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
-        {configured && students.length === 0 && !loadError ? (
-          <p className="py-6 text-muted-foreground">No students are enrolled in this class yet.</p>
-        ) : null}
-        {students.length > 0 ? (
-          <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-            <table className="academic-table min-w-[480px]">
-              <thead>
-                <tr>
-                  <th>Register no.</th>
-                  <th>Name</th>
-                </tr>
-              </thead>
-              <tbody>
-                {students.map((row, index) => (
-                  <tr key={index}>
-                    <td>{row.student_profiles?.register_number ?? "—"}</td>
-                    <td>{row.student_profiles?.full_name ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
+        {configured && !loadError ? <FacultyClassRosterDeskTable rows={deskRows} /> : null}
       </div>
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

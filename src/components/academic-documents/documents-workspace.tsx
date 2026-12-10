@@ -1,7 +1,7 @@
 "use client";
 import { formatDisplayDate } from "@/lib/datetime/display-format";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -20,6 +20,11 @@ import {
   documentsListHref,
   type DocumentsListQuery,
 } from "@/lib/academic/documents-list-query";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  softReplaceUrl,
+} from "@/lib/academics/soft-desk-page-cache";
 import { isLocalDemoRecordId, LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
@@ -68,34 +73,213 @@ export function DocumentsWorkspace(
     embedded?: boolean;
     /** Hide library chrome when a parent ComplianceHub is showing a non-repository tab. */
     hideLibraryChrome?: boolean;
+    deskAuthKey?: string;
   },
 ) {
   const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const demoPreview = Boolean(data.demoPreview);
-  const group: DocumentLibraryGroup = data.group ?? "ALL";
-  const listQuery: DocumentsListQuery = {
+  const deskAuthKey = data.deskAuthKey ?? "session";
+  const [liveItems, setLiveItems] = useState(data.items);
+  const [liveTotal, setLiveTotal] = useState(data.total);
+  const [liveQuery, setLiveQuery] = useState<DocumentsListQuery>({
     page: data.page,
     pageSize: data.pageSize,
     q: data.q,
     category: data.category,
-    group,
+    group: data.group ?? "ALL",
     status: data.status,
     ownerType: data.ownerType,
     ownerKey: data.ownerKey,
     sort: data.sort ?? "uploaded_desc",
-  };
+  });
+  const [jsonPending, setJsonPending] = useState(false);
+  const pageCacheRef = useRef(new SoftDeskPageCache<DocumentRow>({ ttlMs: 120_000, maxEntries: 32 }));
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const abortRef = useRef<AbortController | null>(null);
+  const fetchGenRef = useRef(0);
+  const [serverSnap, setServerSnap] = useState({
+    items: data.items,
+    total: data.total,
+    page: data.page,
+    pageSize: data.pageSize,
+    q: data.q,
+    category: data.category,
+    group: data.group,
+    status: data.status,
+    ownerType: data.ownerType,
+    ownerKey: data.ownerKey,
+    sort: data.sort,
+  });
+  if (
+    data.items !== serverSnap.items ||
+    data.total !== serverSnap.total ||
+    data.page !== serverSnap.page ||
+    data.pageSize !== serverSnap.pageSize ||
+    data.q !== serverSnap.q ||
+    data.category !== serverSnap.category ||
+    data.group !== serverSnap.group ||
+    data.status !== serverSnap.status ||
+    data.ownerType !== serverSnap.ownerType ||
+    data.ownerKey !== serverSnap.ownerKey ||
+    data.sort !== serverSnap.sort
+  ) {
+    setServerSnap({
+      items: data.items,
+      total: data.total,
+      page: data.page,
+      pageSize: data.pageSize,
+      q: data.q,
+      category: data.category,
+      group: data.group,
+      status: data.status,
+      ownerType: data.ownerType,
+      ownerKey: data.ownerKey,
+      sort: data.sort,
+    });
+    setLiveItems(data.items);
+    setLiveTotal(data.total);
+    setLiveQuery({
+      page: data.page,
+      pageSize: data.pageSize,
+      q: data.q,
+      category: data.category,
+      group: data.group ?? "ALL",
+      status: data.status,
+      ownerType: data.ownerType,
+      ownerKey: data.ownerKey,
+      sort: data.sort ?? "uploaded_desc",
+    });
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(deskAuthKey);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      cache.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    const initialQuery: DocumentsListQuery = {
+      page: serverSnap.page,
+      pageSize: serverSnap.pageSize,
+      q: serverSnap.q,
+      category: serverSnap.category,
+      group: serverSnap.group ?? "ALL",
+      status: serverSnap.status,
+      ownerType: serverSnap.ownerType,
+      ownerKey: serverSnap.ownerKey,
+      sort: serverSnap.sort ?? "uploaded_desc",
+    };
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: "academics-documents-library" },
+      initialQuery,
+    );
+    cache.set(key, {
+      rows: serverSnap.items,
+      total: serverSnap.total,
+      totalExact: true,
+    });
+  }, [deskAuthKey, serverSnap]);
+  const group: DocumentLibraryGroup = liveQuery.group ?? "ALL";
+  const listQuery = liveQuery;
   const hasListFilters =
-    Boolean(data.q) ||
-    data.category !== "ALL" ||
+    Boolean(liveQuery.q) ||
+    liveQuery.category !== "ALL" ||
     group !== "ALL" ||
-    data.status !== "ALL" ||
-    data.ownerType !== "ALL" ||
-    Boolean(data.ownerKey);
+    liveQuery.status !== "ALL" ||
+    liveQuery.ownerType !== "ALL" ||
+    Boolean(liveQuery.ownerKey);
 
   function hrefFor(patch: Partial<DocumentsListQuery>) {
-    return documentsListHref(data.listBasePath, listQuery, patch);
+    return documentsListHref(data.listBasePath, liveQuery, patch);
+  }
+
+  async function loadDocumentsJson(patch: Partial<DocumentsListQuery>) {
+    const next: DocumentsListQuery = { ...liveQuery, ...patch };
+    softReplaceUrl(documentsListHref(data.listBasePath, liveQuery, patch));
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: "academics-documents-library" },
+      next,
+    );
+    const cached = pageCacheRef.current.get(key);
+    if (cached) {
+      setLiveItems(cached.rows);
+      setLiveTotal(cached.total);
+      setLiveQuery(next);
+      return;
+    }
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setJsonPending(true);
+    try {
+      const entry = await pageCacheRef.current.load(key, async () => {
+        const res = await fetch("/api/academics/documents/library/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role: data.role,
+            listBasePath: data.listBasePath,
+            ...next,
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          message?: string;
+          rows?: DocumentRow[];
+          total?: number;
+        };
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.message || "Documents could not be loaded.");
+        }
+        return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+      setLiveItems(entry.rows);
+      setLiveTotal(entry.total);
+      setLiveQuery(next);
+      void pageCacheRef.current.load(
+        buildSoftDeskPageKey(
+          { authKey: deskAuthKey, resource: "academics-documents-library" },
+          { ...next, page: next.page + 1 },
+        ),
+        async () => {
+          const res = await fetch("/api/academics/documents/library/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              role: data.role,
+              listBasePath: data.listBasePath,
+              ...next,
+              page: next.page + 1,
+            }),
+            cache: "no-store",
+          });
+          const json = (await res.json()) as {
+            ok?: boolean;
+            rows?: DocumentRow[];
+            total?: number;
+          };
+          if (!res.ok || json.ok === false) return null;
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        },
+      );
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      startTransition(() => router.push(hrefFor(patch)));
+    } finally {
+      if (gen === fetchGenRef.current) setJsonPending(false);
+    }
   }
 
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -151,14 +335,10 @@ export function DocumentsWorkspace(
     search: string;
     sort: IssmDataTableSortState;
   }) {
-    startTransition(() => {
-      router.push(
-        hrefFor({
-          page: next.page,
-          pageSize: next.pageSize,
-          q: next.search,
-        }),
-      );
+    void loadDocumentsJson({
+      page: next.page,
+      pageSize: next.pageSize,
+      q: next.search,
     });
   }
 
@@ -238,13 +418,11 @@ export function DocumentsWorkspace(
                       : "border-[var(--issm-line)] bg-white text-[var(--issm-muted)] hover:border-[var(--issm-brand)]",
                   )}
                   onClick={() =>
-                    router.push(
-                      hrefFor({
-                        group: key,
-                        category: "ALL",
-                        page: 1,
-                      }),
-                    )
+                    void loadDocumentsJson({
+                      group: key,
+                      category: "ALL",
+                      page: 1,
+                    })
                   }
                 >
                   {DOCUMENT_LIBRARY_GROUP_LABELS[key]}
@@ -258,12 +436,10 @@ export function DocumentsWorkspace(
               className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-2 text-[13px]"
               value={listQuery.sort}
               onChange={(event) =>
-                router.push(
-                  hrefFor({
-                    sort: event.target.value as DocumentsListQuery["sort"],
-                    page: 1,
-                  }),
-                )
+                void loadDocumentsJson({
+                  sort: event.target.value as DocumentsListQuery["sort"],
+                  page: 1,
+                })
               }
             >
               <option value="uploaded_desc">Newest first</option>
@@ -276,16 +452,19 @@ export function DocumentsWorkspace(
       {!data.loadError ? (
         <IssmDataTable
           tableId="academic-documents-library"
+          className="lead-desk-datatable"
           mode="server"
-          rows={data.items}
+          columnSort={false}
+          preserveDataOnLoading
+          rows={liveItems}
           columns={columns}
           getRowKey={(row) => row.id}
-          serverTotal={data.total}
-          serverPage={data.page}
-          serverPageSize={data.pageSize}
-          serverSearch={data.q}
+          serverTotal={liveTotal}
+          serverPage={liveQuery.page}
+          serverPageSize={liveQuery.pageSize}
+          serverSearch={liveQuery.q}
           onServerQueryChange={onServerQueryChange}
-          loading={pending}
+          loading={pending || jsonPending}
           searchPlaceholder="Search name or file"
           emptyMessage={
             hasListFilters

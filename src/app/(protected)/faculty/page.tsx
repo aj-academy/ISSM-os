@@ -1,3 +1,4 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bars";
@@ -27,7 +28,7 @@ export default async function FacultyDashboardPage() {
     : null;
 
   return (
-    <div className="space-y-5">
+    <AcademicsDeskPageChrome title="Faculty Dashboard" showBack={false} className="space-y-5">
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
       {data ? (
@@ -165,6 +166,6 @@ export default async function FacultyDashboardPage() {
           </section>
         </>
       ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }

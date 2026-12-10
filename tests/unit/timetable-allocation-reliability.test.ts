@@ -6,7 +6,7 @@ import { validateWeeklyDraftBatch } from "@/lib/timetable/weekly-draft";
 import { isMissingDraftBatchRpcError } from "@/server/services/timetable/draft-batch";
 
 function read(file: string) {
-  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+  return readFileSync(path.resolve(process.cwd(), file), "utf8").replace(/\r\n/g, "\n");
 }
 
 vi.mock("server-only", () => ({}));

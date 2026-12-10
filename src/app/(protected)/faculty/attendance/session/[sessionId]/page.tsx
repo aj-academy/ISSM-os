@@ -1,4 +1,6 @@
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { academicsPath } from "@/lib/modules/paths";
 import { FacultyAttendanceMarkingWorkspace } from "@/components/attendance/faculty-attendance-marking-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -70,8 +72,10 @@ export default async function FacultyAttendanceSessionPage({
     : "Attendance";
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      title="Attendance Session"
+      backFallbackHref={academicsPath("/academics/faculty/attendance")}
+    >
       <div className="space-y-3">
         <AcademicBackLink href="/academics/faculty/attendance" label="Back to Attendance" />
         {subtitle ? <p className="text-[13px] text-[var(--issm-muted)]">{subtitle}</p> : null}
@@ -89,7 +93,6 @@ export default async function FacultyAttendanceSessionPage({
           />
         ) : null}
       </div>
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

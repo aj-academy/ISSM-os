@@ -31,18 +31,21 @@ import {
   userStatusLabel,
   DIRECTORY_ROLE_FILTERS,
 } from "@/lib/super-admin/role-labels";
+import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
+import { resolveUserCampusEditPolicy } from "@/lib/super-admin/campus-membership-policy";
 import {
   getPlatformUserDetailAction,
   grantModuleAccessAction,
   revokeModuleAccessAction,
   setPlatformUserStatusAction,
+  syncUserCampusMembershipsAction,
 } from "@/server/actions/super-admin-platform";
 import type { PlatformUserDetail, PlatformUserDirectoryRow } from "@/server/services/global-admin/platform-access";
 import type { CampusOption } from "@/lib/campus/view-context";
 
 const USERS_ACCESS_TABLE_ID = "users-access-table";
 
-type Panel = "view" | "access" | "status" | null;
+type Panel = "view" | "edit" | "access" | "status" | null;
 
 function platformRolesSummary(roles: string[]) {
   if (roles.length === 0) return "";
@@ -108,6 +111,7 @@ export function SuperAdminUsersWorkspace({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
+  const [editCampusIds, setEditCampusIds] = useState<string[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [queryDraft, setQueryDraft] = useState<{ qs: string; base: string } | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,6 +136,7 @@ export function SuperAdminUsersWorkspace({
   const roleFilter = activeParams.get("role") ?? "ALL";
   const pageRow = users.find((row) => row.id === selectedId) ?? null;
   const selected = pageRow ?? (selectedRow?.id === selectedId ? selectedRow : null);
+  const editPolicy = selected ? resolveUserCampusEditPolicy(detail ?? selected) : null;
 
   const columns = useMemo<IssmDataTableColumn<PlatformUserDirectoryRow>[]>(
     () => [
@@ -252,8 +257,16 @@ export function SuperAdminUsersWorkspace({
   }
 
   function openPanel(next: Panel, userId: string) {
+    const targetRow = users.find((row) => row.id === userId) ?? null;
     setSelectedId(userId);
-    setSelectedRow(users.find((row) => row.id === userId) ?? null);
+    setSelectedRow(targetRow);
+    setEditCampusIds(
+      targetRow?.campus_ids?.length
+        ? targetRow.campus_ids
+        : targetRow?.campus_id
+          ? [targetRow.campus_id]
+          : [],
+    );
     setPanel(next);
     setError(null);
     setDetail(null);
@@ -265,6 +278,13 @@ export function SuperAdminUsersWorkspace({
         return;
       }
       setDetail(result.data);
+      setEditCampusIds(
+        result.data.campus_ids?.length
+          ? result.data.campus_ids
+          : result.data.campus_id
+            ? [result.data.campus_id]
+            : [],
+      );
     });
   }
 
@@ -273,6 +293,7 @@ export function SuperAdminUsersWorkspace({
     setSelectedId(null);
     setSelectedRow(null);
     setDetail(null);
+    setEditCampusIds([]);
     setError(null);
     setConfirmRevoke(null);
   }
@@ -318,6 +339,7 @@ export function SuperAdminUsersWorkspace({
         result = null;
       }
       if (!publishResult(result, "Changes saved successfully.")) return;
+      clearAllSoftDeskCaches();
       const detailResult = await getPlatformUserDetailAction(selectedId);
       if (detailResult.ok) setDetail(detailResult.data);
       refresh();
@@ -335,8 +357,31 @@ export function SuperAdminUsersWorkspace({
       }
       setConfirmRevoke(null);
       if (!publishResult(result, "Changes saved successfully.")) return;
+      clearAllSoftDeskCaches();
       const detailResult = await getPlatformUserDetailAction(selectedId);
       if (detailResult.ok) setDetail(detailResult.data);
+      refresh();
+    });
+  }
+
+  async function saveCampuses() {
+    if (!selectedId || !editPolicy?.editable || editCampusIds.length === 0) return;
+    const accepted = await confirm({ action: "UPDATE" });
+    if (!accepted) return;
+    startTransition(async () => {
+      let result: { ok: boolean; message?: string | null } | null = null;
+      try {
+        result = await syncUserCampusMembershipsAction({
+          userId: selectedId,
+          campusIds: editPolicy.mode === "multi" ? editCampusIds : editCampusIds.slice(0, 1),
+          module: editPolicy.module,
+        });
+      } catch {
+        result = null;
+      }
+      if (!publishResult(result, "Campus memberships updated.")) return;
+      clearAllSoftDeskCaches();
+      closePanel();
       refresh();
     });
   }
@@ -449,6 +494,14 @@ export function SuperAdminUsersWorkspace({
                     data-action="VIEW"
                     onClick={() => openPanel("view", row.id)}
                   />
+                  {resolveUserCampusEditPolicy(row).editable ? (
+                    <SuperAdminIconAction
+                      label="Edit user"
+                      icon="edit"
+                      data-action="EDIT"
+                      onClick={() => openPanel("edit", row.id)}
+                    />
+                  ) : null}
                   <SuperAdminIconAction
                     label="Manage access"
                     icon="access"
@@ -482,9 +535,11 @@ export function SuperAdminUsersWorkspace({
           title={
             panel === "view"
               ? selected.full_name
-              : panel === "access"
-                ? `Manage access — ${selected.full_name}`
-                : `${selected.status === "ACTIVE" ? "Deactivate" : "Activate"} — ${selected.full_name}`
+              : panel === "edit"
+                ? `Edit user — ${selected.full_name}`
+                : panel === "access"
+                  ? `Manage access — ${selected.full_name}`
+                  : `${selected.status === "ACTIVE" ? "Deactivate" : "Activate"} — ${selected.full_name}`
           }
           subtitle={selected.email}
           onClose={closePanel}
@@ -515,6 +570,25 @@ export function SuperAdminUsersWorkspace({
                       : "Activate user"}
                 </Button>
               </>
+            ) : panel === "edit" ? (
+              <>
+                <Button type="button" size="compact" variant="outline" onClick={closePanel} disabled={pending}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="compact"
+                  disabled={
+                    pending ||
+                    loadingDetail ||
+                    !editPolicy?.editable ||
+                    editCampusIds.length === 0
+                  }
+                  onClick={() => void saveCampuses()}
+                >
+                  {pending ? "Saving..." : "Save campuses"}
+                </Button>
+              </>
             ) : (
               <Button type="button" size="compact" variant="outline" onClick={closePanel}>
                 Close
@@ -522,7 +596,98 @@ export function SuperAdminUsersWorkspace({
             )
           }
         >
-          {detail ? (
+          {panel === "edit" && detail && editPolicy ? (
+            <div className="space-y-5 text-sm">
+              <section className="space-y-2 rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface-muted,white)] p-3">
+                <h3 className="font-semibold">Identity &amp; Roles (preserved)</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <p>
+                    <span className="text-muted-foreground">Name:</span> {detail.full_name}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Email:</span> {detail.email}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Platform Role:</span>{" "}
+                    {platformRolesSummary(detail.platform_roles) || "—"}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Module Access:</span>{" "}
+                    {moduleAccessSummary(detail.module_access) || "—"}
+                  </p>
+                  <p className="sm:col-span-2">
+                    <span className="text-muted-foreground">Module Roles:</span>{" "}
+                    {moduleRolesSummary(detail) || "—"}
+                  </p>
+                  <p className="sm:col-span-2">
+                    <span className="text-muted-foreground">Current Campuses:</span>{" "}
+                    {campusSummary(detail)}
+                  </p>
+                </div>
+              </section>
+
+              {editPolicy.editable && editPolicy.mode === "multi" ? (
+                <fieldset className="space-y-2">
+                  <legend className="mb-1 block font-medium text-[var(--issm-ink)]">
+                    Authorized campuses
+                  </legend>
+                  {campuses
+                    .filter((campus) => campus.status === "ACTIVE")
+                    .map((campus) => {
+                      const checked = editCampusIds.includes(campus.id);
+                      return (
+                        <label key={campus.id} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            aria-label={campus.name}
+                            checked={checked}
+                            onChange={() => {
+                              setEditCampusIds((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== campus.id)
+                                  : [...prev, campus.id],
+                              );
+                            }}
+                          />
+                          <span>
+                            {campus.name}
+                            {campus.code ? ` (${campus.code})` : ""}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </fieldset>
+              ) : editPolicy.editable ? (
+                <label className="block">
+                  <span className="mb-1 block font-medium text-[var(--issm-ink)]">
+                    Campus (single)
+                  </span>
+                  <select
+                    aria-label="Campus"
+                    value={editCampusIds[0] ?? ""}
+                    onChange={(event) =>
+                      setEditCampusIds(event.target.value ? [event.target.value] : [])
+                    }
+                    className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
+                  >
+                    <option value="">Select a campus</option>
+                    {campuses
+                      .filter((campus) => campus.status === "ACTIVE")
+                      .map((campus) => (
+                        <option key={campus.id} value={campus.id}>
+                          {campus.name}
+                          {campus.code ? ` (${campus.code})` : ""}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ) : null}
+
+              <p className="text-xs text-muted-foreground">
+                {editPolicy.editable ? editPolicy.note : editPolicy.reason}
+              </p>
+            </div>
+          ) : detail ? (
             <div className="space-y-6 text-sm">
               <section className="space-y-3">
                 <h3 className="font-semibold">Profile</h3>
@@ -546,6 +711,11 @@ export function SuperAdminUsersWorkspace({
                     <span className="text-muted-foreground">Institution</span>
                     <br />
                     {detail.institution_name ?? "—"}
+                  </p>
+                  <p className="sm:col-span-2">
+                    <span className="text-muted-foreground">Campuses</span>
+                    <br />
+                    {campusSummary(detail)}
                   </p>
                 </div>
               </section>

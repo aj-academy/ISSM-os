@@ -2,7 +2,6 @@
 import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRightLeft, Building2, CalendarDays, User } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
@@ -71,7 +70,6 @@ export function TransferCampusModal({
   targets: TransferCampusTarget[];
   onClose: () => void;
 }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [toCampusId, setToCampusId] = useState("");
@@ -108,7 +106,7 @@ export function TransferCampusModal({
         return;
       }
       toast.success("Campus transfer started.");
-      router.refresh();
+      // campus-transfer action already revalidatePath.
       onClose();
     });
   }

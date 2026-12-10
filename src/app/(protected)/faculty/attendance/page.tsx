@@ -1,4 +1,6 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { FacultyAttendanceLanding } from "@/components/attendance/faculty-attendance-landing";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -76,8 +78,10 @@ export default async function FacultyAttendancePage({
   }
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      title="Attendance"
+      backFallbackHref={academicsPath("/academics/faculty")}
+    >
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {configured ? (
@@ -92,7 +96,6 @@ export default async function FacultyAttendancePage({
           />
         ) : null}
       </div>
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

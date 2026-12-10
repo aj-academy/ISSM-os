@@ -6,7 +6,14 @@ import Link from "next/link";
 
 import { useRouter } from "next/navigation";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
+
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  FacultyAttendanceSummaryBySubjectDeskTable,
+  FacultyTwiceDailySessionsDeskTable,
+} from "@/components/attendance/attendance-desk-data-tables";
 
 import {
   AcademicIconAction,
@@ -119,6 +126,23 @@ export function FacultyAttendanceLanding({
   const [notConductedTarget, setNotConductedTarget] = useState<FacultyPeriodClassOption | null>(null);
 
   // Actionable sessions (not yet submitted) first, then by start time.
+  const twiceDailyDeskRows = useMemo(
+    () =>
+      twiceDaily.map((row) => ({
+        key: row.classTeacherAssignmentId ?? row.facultyAssignmentId ?? row.sectionId,
+        label: row.label,
+        subjectName: row.subjectName,
+        statusLabel: displayConductOrLifecycle({
+          lifecycleStatus: row.sessionStatus,
+          conductStatus: row.conductStatus,
+          collegeLeave: row.collegeLeave,
+        }),
+        collegeLeave: row.collegeLeave,
+        source: row,
+      })),
+    [twiceDaily],
+  );
+
   const orderedPeriodClasses = [...periodClasses].sort((a, b) => {
     const rank = (row: FacultyPeriodClassOption) => {
       if (row.collegeLeave) return 3;
@@ -251,44 +275,30 @@ export function FacultyAttendanceLanding({
 
     <div className="space-y-3">
 
-      <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Attendance</h1>
-
       {summary ? (
-        <div className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
-          <p className="text-[12px] font-semibold text-[var(--issm-muted)]">My classes attendance</p>
-          <div className="flex flex-wrap gap-4 text-[13px]">
-            <span>Assigned classes: {summary.assignedClasses}</span>
-            <span>Sessions conducted: {summary.sessionsConducted}</span>
-            <span>Sessions submitted: {summary.sessionsSubmitted}</span>
-            <span>Draft: {summary.sessionsDraft}</span>
+        <AdmissionsSectionCard
+          title="My classes attendance"
+          description="Rolling summary for the last 30 institution-local days."
+        >
+          <div className="space-y-3">
+            <AcademicsDeskKpiChips
+              ariaLabel="Faculty attendance summary"
+              items={[
+                { key: "assigned", label: "Assigned classes", value: summary.assignedClasses, active: true },
+                { key: "conducted", label: "Sessions conducted", value: summary.sessionsConducted },
+                { key: "submitted", label: "Sessions submitted", value: summary.sessionsSubmitted },
+                { key: "draft", label: "Draft", value: summary.sessionsDraft },
+              ]}
+            />
+            {summary.bySubject.length > 0 ? (
+              <FacultyAttendanceSummaryBySubjectDeskTable rows={summary.bySubject} />
+            ) : null}
           </div>
-          {summary.bySubject.length > 0 ? (
-            <div className="academic-table-wrap scrollbar-hidden">
-              <table className="academic-table min-w-[480px]">
-                <thead>
-                  <tr>
-                    <th>Subject</th>
-                    <th>Section</th>
-                    <th>Conducted</th>
-                    <th>Submitted</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.bySubject.map((row) => (
-                    <tr key={`${row.subjectName}:${row.sectionLabel}`}>
-                      <td>{row.subjectName}</td>
-                      <td>{row.sectionLabel}</td>
-                      <td>{row.conducted}</td>
-                      <td>{row.submitted}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </div>
+        </AdmissionsSectionCard>
       ) : null}
 
+      <AdmissionsSectionCard title="Mark attendance">
+      <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
 
         <div className="space-y-1">
@@ -543,99 +553,41 @@ export function FacultyAttendanceLanding({
 
       ) : (
 
-        <div className="academic-table-wrap scrollbar-hidden">
-
-          <table className="academic-table min-w-[640px]">
-
-            <thead>
-
-              <tr>
-
-                <th>Section</th>
-
-                <th>Subject</th>
-
-                <th>Status</th>
-
-                <th className="academic-col-actions w-[120px]">Actions</th>
-
-              </tr>
-
-            </thead>
-
-            <tbody>
-
-              {twiceDaily.map((row) => {
-
-                const displayStatus = displayConductOrLifecycle({
-
-                  lifecycleStatus: row.sessionStatus,
-
-                  conductStatus: row.conductStatus,
-
-                  collegeLeave: row.collegeLeave,
-
-                });
-
-                return (
-
-                  <tr key={row.classTeacherAssignmentId ?? row.facultyAssignmentId ?? row.sectionId}>
-
-                    <td>{row.label}</td>
-
-                    <td>{row.subjectName}</td>
-
-                    <td>
-
-                      {row.collegeLeave ? "College Leave / Attendance not required" : displayStatus}
-
-                    </td>
-
-                    <td className="academic-col-actions">
-
-                      {row.collegeLeave ? (
-
-                        "—"
-
-                      ) : row.sessionId ? (
-
-                        <AcademicIconLink
-                          label={`Open attendance for ${row.subjectName}`}
-                          icon="open"
-                          href={`/academics/faculty/attendance/session/${row.sessionId}`}
-                          data-action="OPEN"
-                          data-record-id={row.sessionId}
-                        />
-
-                      ) : (
-
-                        <AcademicIconAction
-                          label={`Start attendance for ${row.subjectName}`}
-                          icon="setup"
-                          data-action="START"
-                          disabled={pending}
-                          onClick={() => openTwiceDaily(row)}
-                        />
-
-                      )}
-
-                    </td>
-
-                  </tr>
-
-                );
-
-              })}
-
-            </tbody>
-
-          </table>
-
-        </div>
+        <FacultyTwiceDailySessionsDeskTable
+          rows={twiceDailyDeskRows}
+          renderStatus={(deskRow) =>
+            deskRow.collegeLeave
+              ? "College Leave / Attendance not required"
+              : deskRow.statusLabel
+          }
+          renderOpenAction={(deskRow) => {
+            const row = deskRow.source;
+            return row.sessionId ? (
+              <AcademicIconLink
+                label={`Open attendance for ${row.subjectName}`}
+                icon="open"
+                href={`/academics/faculty/attendance/session/${row.sessionId}`}
+                data-action="OPEN"
+                data-record-id={row.sessionId}
+              />
+            ) : (
+              <AcademicIconAction
+                label={`Start attendance for ${row.subjectName}`}
+                icon="setup"
+                data-action="START"
+                disabled={pending}
+                onClick={() => openTwiceDaily(row)}
+              />
+            );
+          }}
+        />
 
       )}
 
 
+
+      </div>
+      </AdmissionsSectionCard>
 
       {notConductedTarget ? (
 

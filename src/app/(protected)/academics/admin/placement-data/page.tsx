@@ -1,5 +1,8 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
 import { PlacementAcademicReadinessTable } from "@/components/academic/placement-academic-readiness-table";
+import { adminPlacementSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -29,37 +32,38 @@ export default async function PlacementDataPage() {
   const readyCount = rows.filter((row) => row.placementDataStatus === "Ready").length;
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Placement Data</h1>
-        <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+    <AcademicsDeskPageChrome
+      title="Placement Data"
+      backFallbackHref={academicsPath("/academics/admin")}
+      subnavItems={adminPlacementSubnav()}
+      subnavAriaLabel="Placement"
+    >
+      <div className="space-y-4">
+        <p className="m-0 text-[13px] text-[var(--issm-muted)]">
           Academics is the source of truth. This page shows which student academic records are complete
           for the Placement module to read — it does not copy students into a second database.
         </p>
-      </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Academic readiness for Placement</CardTitle>
-          <CardDescription>
-            {configured
-              ? `${readyCount} of ${rows.length} active enrolments are complete.`
-              : "Connect Supabase to review readiness."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {!configured ? (
-            <p className="text-sm text-muted-foreground">Database is not configured.</p>
-          ) : null}
-          {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
-          {configured && !loadError && rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No active student enrolments yet. Assign programme, batch, semester and section first.
-            </p>
-          ) : null}
-          {rows.length > 0 ? <PlacementAcademicReadinessTable rows={rows} /> : null}
-        </CardContent>
-      </Card>
-    </div>
+        <AcademicsDeskKpiChips
+          items={[
+            { key: "ready", label: "Ready", value: configured ? readyCount : null },
+            { key: "total", label: "Enrolments", value: configured ? rows.length : null },
+          ]}
+          unavailable={!configured}
+          ariaLabel="Placement readiness counts"
+        />
+
+        {!configured ? (
+          <p className="text-sm text-muted-foreground">Database is not configured.</p>
+        ) : null}
+        {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
+        {configured && !loadError && rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No active student enrolments yet. Assign programme, batch, semester and section first.
+          </p>
+        ) : null}
+        {rows.length > 0 ? <PlacementAcademicReadinessTable rows={rows} /> : null}
+      </div>
+    </AcademicsDeskPageChrome>
   );
 }

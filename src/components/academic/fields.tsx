@@ -1,25 +1,31 @@
 import type { ReactNode } from "react";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import {
+  AcademicsFormField,
+  academicsControlClassName,
+} from "@/components/academics/desk/academics-form-field";
 import { cn } from "@/lib/utils";
 
+/**
+ * Academics form fields — Admissions label/control chrome via AcademicsFormField.
+ */
 export function Field({
   label,
   name,
   error,
+  required,
   children,
 }: {
   label: string;
   name: string;
   error?: string;
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
-      <Label htmlFor={name}>{label}</Label>
+    <AcademicsFormField id={name} label={label} error={error} required={required}>
       {children}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-    </div>
+    </AcademicsFormField>
   );
 }
 
@@ -32,6 +38,7 @@ export function SelectField({
   allowEmpty = true,
   emptyLabel = "Select…",
   onChange,
+  required,
 }: {
   name: string;
   label: string;
@@ -41,17 +48,16 @@ export function SelectField({
   allowEmpty?: boolean;
   emptyLabel?: string;
   onChange?: (value: string) => void;
+  required?: boolean;
 }) {
   return (
-    <Field label={label} name={name} error={error}>
+    <Field label={label} name={name} error={error} required={required}>
       <select
         id={name}
         name={name}
         defaultValue={defaultValue ?? ""}
         onChange={onChange ? (event) => onChange(event.target.value) : undefined}
-        className={cn(
-          "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        )}
+        className={cn(academicsControlClassName)}
       >
         {allowEmpty ? <option value="">{emptyLabel}</option> : null}
         {options.map((option) => (
@@ -90,7 +96,7 @@ export function TextField({
   autoComplete?: string;
 }) {
   return (
-    <Field label={label} name={name} error={error}>
+    <Field label={label} name={name} error={error} required={required}>
       <Input
         id={name}
         name={name}
@@ -99,6 +105,9 @@ export function TextField({
         maxLength={maxLength}
         readOnly={readOnly}
         autoComplete={autoComplete}
+        className={cn(
+          "h-[var(--issm-adm-control-h,2.5rem)] rounded-[var(--issm-radius-control,2px)] shadow-none",
+        )}
         {...(value !== undefined
           ? {
               value,

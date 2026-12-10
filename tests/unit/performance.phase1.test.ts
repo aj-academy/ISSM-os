@@ -105,7 +105,7 @@ describe("Performance Phase 1 — query shape regressions", () => {
   it("placement report facts load companies and drives in parallel", () => {
     const src = read("src/server/services/placement/reports.ts");
     expect(src).toMatch(
-      /const \[companies, drives\] = await Promise\.all\(\[\s*loadCompanies/,
+      /const \[\{ campusId, campusCode \}, companies, drives\] = await Promise\.all\(\[\s*resolvePlacementSelectedCampusContext[\s\S]*loadCompanies\(supabase, institutionId\),\s*loadDrives\(supabase, institutionId, filters\),/,
     );
   });
 });
@@ -137,7 +137,10 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
     expect(
       read("src/app/(protected)/super-admin/loading.tsx"),
     ).toContain("aria-busy");
-    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain("IssmLoader");
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain("AcademicsRouteLoading");
+    expect(read("src/components/academics/desk/academics-route-loading.tsx")).toContain(
+      "AdmissionsProgressLoader",
+    );
     expect(read("src/components/layout/ops-page-skeleton.tsx")).not.toContain("issm-adm-skeleton");
   });
 });

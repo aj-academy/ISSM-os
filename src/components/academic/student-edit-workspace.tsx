@@ -3,7 +3,6 @@ import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import {
   AcademicConfirmDialog,
@@ -90,7 +89,6 @@ export function StudentEditDialog({
   onClose: () => void;
   onSaved?: () => void;
 }) {
-  const router = useRouter();
   const [tab, setTab] = useState<StudentEditorTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,10 +136,10 @@ export function StudentEditDialog({
       } else {
         void load();
       }
-      router.refresh();
+      // Mutation server actions already revalidatePath; avoid duplicate full RSC refresh.
       onSaved?.();
     },
-    [load, onSaved, router],
+    [load, onSaved],
   );
 
   const student = context?.student;

@@ -7,12 +7,14 @@ import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { FacultyMappingOption } from "@/types/dashboard";
 
-export async function listFacultyMappingOptions(): Promise<FacultyMappingOption[]> {
+export async function listFacultyMappingOptions(
+  campusIdOverride?: string | null,
+): Promise<FacultyMappingOption[]> {
   if (!isPublicSupabaseConfigured()) {
     return [];
   }
   await requireMappingManager();
-  const campusId = await resolveActorCampusId();
+  const campusId = campusIdOverride?.trim() || (await resolveActorCampusId());
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_faculty_mapping_options", {
     p_campus_id: campusId,

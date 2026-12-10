@@ -1,5 +1,6 @@
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -27,8 +28,11 @@ export default async function FacultyProfileAdminPage({
   }
 
   return (
+    <AcademicsDeskPageChrome
+      title={faculty?.full_name ?? "Faculty profile"}
+      backFallbackHref={academicsPath("/academics/admin/faculty")}
+    >
       <div className="space-y-4">
-        <AcademicBackLink href="/academics/admin/faculty" />
         {!configured ? (
           <Card>
             <CardHeader>
@@ -52,15 +56,36 @@ export default async function FacultyProfileAdminPage({
               <CardDescription>{faculty.status === "ACTIVE" ? "Active" : "Inactive"}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-              <p><span className="text-muted-foreground">Employee ID</span><br />{faculty.employee_id}</p>
-              <p><span className="text-muted-foreground">Official email</span><br />{faculty.official_email}</p>
-              <p><span className="text-muted-foreground">Phone</span><br />{faculty.phone ?? "—"}</p>
-              <p><span className="text-muted-foreground">Department</span><br />{faculty.department ?? "—"}</p>
-              <p><span className="text-muted-foreground">Designation</span><br />{faculty.designation ?? "—"}</p>
+              <p>
+                <span className="text-muted-foreground">Employee ID</span>
+                <br />
+                {faculty.employee_id}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Official email</span>
+                <br />
+                {faculty.official_email}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Phone</span>
+                <br />
+                {faculty.phone ?? "—"}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Department</span>
+                <br />
+                {faculty.department ?? "—"}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Designation</span>
+                <br />
+                {faculty.designation ?? "—"}
+              </p>
               <p className="sm:col-span-2 text-muted-foreground">Class mapping not assigned yet.</p>
             </CardContent>
           </Card>
         ) : null}
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

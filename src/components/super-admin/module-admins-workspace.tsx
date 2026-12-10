@@ -33,6 +33,7 @@ import type {
   PlatformUserDirectoryRow,
 } from "@/server/services/global-admin/platform-access";
 import type { CampusOption } from "@/lib/campus/view-context";
+import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
 import { syncUserCampusMembershipsAction } from "@/server/actions/super-admin-platform";
 
 const CAMPUS_REASSIGN_NOTE =
@@ -604,7 +605,8 @@ export function SuperAdminModuleAdminsWorkspace({
                     const result = await syncUserCampusMembershipsAction({
                       userId: reassignTarget.user_id,
                       campusIds:
-                        reassignTarget.module === "ACADEMICS"
+                        reassignTarget.module === "ACADEMICS" ||
+                        reassignTarget.module === "PLACEMENTS"
                           ? reassignCampusIds
                           : reassignCampusIds.slice(0, 1),
                       module: reassignTarget.module,
@@ -616,6 +618,7 @@ export function SuperAdminModuleAdminsWorkspace({
                       return;
                     }
                     setReassignTarget(null);
+                    clearAllSoftDeskCaches();
                     toast.success("Campus access updated.");
                     refresh();
                   });
@@ -632,7 +635,7 @@ export function SuperAdminModuleAdminsWorkspace({
               <span className="text-muted-foreground">Current:</span>{" "}
               {reassignTarget.campus_name ?? "Campus Not Assigned"}
             </p>
-            {reassignTarget.module === "ACADEMICS" ? (
+            {reassignTarget.module === "ACADEMICS" || reassignTarget.module === "PLACEMENTS" ? (
               <fieldset className="space-y-2">
                 <legend className="mb-1 block text-muted-foreground">Authorized campuses</legend>
                 {campuses.map((campus) => {
@@ -681,9 +684,9 @@ export function SuperAdminModuleAdminsWorkspace({
               </label>
             )}
             <p>
-              {reassignTarget.module === "ACADEMICS"
+              {reassignTarget.module === "ACADEMICS" || reassignTarget.module === "PLACEMENTS"
                 ? CAMPUS_REASSIGN_NOTE
-                : "Admissions and Placements keep a single campus. This reassigns access and does not transfer historical records."}
+                : "Admissions and mixed-module users keep a single campus. This reassigns access and does not transfer historical records."}
             </p>
           </div>
         </AcademicsLargeModal>

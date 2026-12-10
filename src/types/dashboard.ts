@@ -59,6 +59,8 @@ export type AcademicOpsSummaryDto = {
 
 export type SuperAdminDashboardDto = {
   activeStudents: number;
+  /** When true, Students KPI must not be shown as a verified exact total. */
+  activeStudentsCountIncomplete?: boolean;
   activeFaculty: number;
   activeProgrammes: number;
   activeEnrolments: number;

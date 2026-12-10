@@ -35,35 +35,80 @@ export const enrolmentInputSchema = z.object({
 
 export const progressInputSchema = enrolmentInputSchema;
 
-export const assignmentInputSchema = z.object({
-  facultyProfileId: uuidField,
-  subjectId: uuidField,
-  programmeId: uuidField,
-  batchId: uuidField,
-  semesterId: uuidField,
-  sectionId: uuidField,
-  effectiveFrom: z.string().min(1, "Effective date is required."),
-  changeReason: z
-    .string()
-    .optional()
-    .nullable()
-    .transform((value) => {
-      const next = value?.trim() ?? "";
-      return next.length === 0 ? null : next;
-    }),
-});
+const optionalDateString = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = value?.trim() ?? "";
+    return next.length === 0 ? null : next;
+  });
+
+const optionalReasonString = z
+  .string()
+  .optional()
+  .nullable()
+  .transform((value) => {
+    const next = value?.trim() ?? "";
+    return next.length === 0 ? null : next;
+  });
+
+export const assignmentInputSchema = z
+  .object({
+    facultyProfileId: uuidField,
+    subjectId: uuidField,
+    programmeId: uuidField,
+    batchId: uuidField,
+    semesterId: uuidField,
+    sectionId: uuidField,
+    effectiveFrom: z.string().min(1, "Effective start date is required."),
+    effectiveTo: optionalDateString,
+    changeReason: optionalReasonString,
+  })
+  .superRefine((value, ctx) => {
+    if (value.effectiveTo && value.effectiveTo < value.effectiveFrom) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["effectiveTo"],
+        message: "Effective end date cannot be before effective start date.",
+      });
+    }
+  });
+
+export const updateAssignmentSchema = z
+  .object({
+    id: uuidField,
+    effectiveFrom: z.string().min(1, "Effective start date is required."),
+    effectiveTo: optionalDateString,
+    changeReason: optionalReasonString,
+  })
+  .superRefine((value, ctx) => {
+    if (value.effectiveTo && value.effectiveTo < value.effectiveFrom) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["effectiveTo"],
+        message: "Effective end date cannot be before effective start date.",
+      });
+    }
+  });
 
 export const endAssignmentSchema = z.object({
   id: uuidField,
   effectiveTo: z.string().min(1, "End date is required."),
-  changeReason: z
+  changeReason: optionalReasonString,
+});
+
+export const reactivateAssignmentSchema = z.object({
+  id: uuidField,
+  effectiveFrom: z
     .string()
     .optional()
     .nullable()
     .transform((value) => {
       const next = value?.trim() ?? "";
-      return next.length === 0 ? null : next;
+      return next.length === 0 ? undefined : next;
     }),
+  changeReason: optionalReasonString,
 });
 
 export const coordinatorScopeInputSchema = z

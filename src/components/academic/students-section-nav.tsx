@@ -1,49 +1,59 @@
-import Link from "next/link";
-import { cn } from "@/lib/utils";
+"use client";
 
-const TABS = [
-  { href: "/academics/admin/students", label: "All Students", key: "all" },
-  {
-    href: "/academics/admin/students/handover",
-    label: "Confirmed Admissions Intake",
-    key: "handover",
-  },
-  {
-    href: "/academics/admin/students/transfers",
-    label: "Campus Transfers",
-    key: "transfers",
-  },
-  {
-    href: "/academics/admin/students/import",
-    label: "Bulk Import",
-    key: "import",
-  },
-] as const;
+import {
+  AcademicsDeskSubnav,
+  type AcademicsDeskSubnavItem,
+} from "@/components/academics/desk/academics-desk-subnav";
+
+const TAB_HREFS = {
+  all: "/academics/admin/students",
+  handover: "/academics/admin/students/handover",
+  transfers: "/academics/admin/students/transfers",
+  import: "/academics/admin/students/import",
+} as const;
 
 export function StudentsSectionNav({
   active,
+  onAddStudent,
+  canAdd = false,
 }: {
-  active: (typeof TABS)[number]["key"];
+  active: keyof typeof TAB_HREFS;
+  /** Opens existing Add Student modal/flow when provided. */
+  onAddStudent?: () => void;
+  canAdd?: boolean;
 }) {
-  return (
-    <div className="flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-0">
-      {TABS.map((tab) => {
-        const isActive = tab.key === active;
-        return (
-          <Link
-            key={tab.key}
-            href={tab.href}
-            className={cn(
-              "cursor-pointer rounded-t-md px-3 py-2 text-[13px] font-medium transition-colors",
-              isActive
-                ? "border border-b-0 border-[var(--issm-line)] bg-white text-[var(--issm-ink)]"
-                : "text-[var(--issm-muted)] hover:text-[var(--issm-ink)]",
-            )}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
-    </div>
-  );
+  const items: AcademicsDeskSubnavItem[] = [
+    {
+      kind: "action",
+      label: "Add Student",
+      show: Boolean(canAdd && onAddStudent),
+      onClick: onAddStudent,
+    },
+    {
+      kind: "link",
+      href: TAB_HREFS.all,
+      label: "List Students",
+      exact: true,
+    },
+    {
+      kind: "link",
+      href: TAB_HREFS.handover,
+      label: "Confirmed Admissions Intake",
+    },
+    {
+      kind: "link",
+      href: TAB_HREFS.transfers,
+      label: "Campus Transfers",
+    },
+    {
+      kind: "link",
+      href: TAB_HREFS.import,
+      label: "Import Students",
+    },
+  ];
+
+  // Keep `active` for call-site compatibility; path-based active state is authoritative.
+  void active;
+
+  return <AcademicsDeskSubnav items={items} ariaLabel="Students" />;
 }

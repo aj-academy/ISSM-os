@@ -37,16 +37,43 @@ export type SoftDeskAuthContext = {
   resource: string;
 };
 
-const MAX_ENTRIES_PER_RESOURCE = 24;
-const DEFAULT_TTL_MS = 60_000;
+const MAX_ENTRIES_PER_RESOURCE = 32;
+export const SOFT_DESK_DEFAULT_TTL_MS = 60_000;
 const PLACEHOLDER_AUTH = "session";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const registry = new Set<SoftDeskPageCache<unknown>>();
+const clearListeners = new Set<() => void>();
+
+/** Extract validated single campus UUID from a stamped authKey (segment 4). */
+export function parseCampusIdFromSoftDeskAuthKey(
+  authKey: string | null | undefined,
+): string | null {
+  const trimmed = String(authKey ?? "").trim();
+  if (!trimmed || trimmed === PLACEHOLDER_AUTH) return null;
+  const parts = trimmed.split(":");
+  if (parts.length < 4) return null;
+  const candidate = parts[3]?.trim() ?? "";
+  return UUID_RE.test(candidate) ? candidate : null;
+}
+
+/** Subscribe to global SoftDesk cache clears (e.g. campus switch or revocation). */
+export function subscribeSoftDeskCacheClear(listener: () => void): () => void {
+  clearListeners.add(listener);
+  return () => {
+    clearListeners.delete(listener);
+  };
+}
 
 function filterKey(parts: Record<string, string | number | boolean | null | undefined>): string {
   return Object.keys(parts)
     .sort()
-    .map((k) => `${k}=${parts[k] ?? ""}`)
+    .map((k) => {
+      const raw = parts[k];
+      const normalized = typeof raw === "string" ? raw.trim() : (raw ?? "");
+      return `${k}=${normalized}`;
+    })
     .join("&");
 }
 
@@ -83,6 +110,26 @@ export function assertSoftDeskAuthKey(authKey: string | null | undefined): strin
   return key;
 }
 
+/**
+ * Replace the campus segment (index 3) of a buildSoftDeskAuthKey string,
+ * preserving userId, sessionId, institutionId, rolePart, module, and dataClass.
+ */
+export function withSoftDeskAuthCampus(authKey: string, campusId: string): string {
+  if (!authKey || authKey === PLACEHOLDER_AUTH) return authKey;
+  const parts = authKey.split(":");
+  if (parts.length < 7) return authKey;
+  const next = [...parts];
+  next[3] = campusId || "campus";
+  return next.join(":");
+}
+
+function nonCampusAuthSignature(authKey: string | null): string | null {
+  if (!authKey || authKey === PLACEHOLDER_AUTH) return null;
+  const parts = authKey.split(":");
+  if (parts.length < 7) return null;
+  return [parts[0], parts[1], parts[2], parts[4], parts[5], parts[6]].join(":");
+}
+
 export class SoftDeskPageCache<TRow> {
   private readonly map = new Map<string, SoftDeskPageEntry<TRow>>();
   private readonly inflight = new Map<string, Promise<SoftDeskPageEntry<TRow> | null>>();
@@ -92,7 +139,7 @@ export class SoftDeskPageCache<TRow> {
   private generation = 0;
 
   constructor(options?: { ttlMs?: number; maxEntries?: number }) {
-    this.ttlMs = options?.ttlMs ?? DEFAULT_TTL_MS;
+    this.ttlMs = options?.ttlMs ?? SOFT_DESK_DEFAULT_TTL_MS;
     this.maxEntries = options?.maxEntries ?? MAX_ENTRIES_PER_RESOURCE;
     registry.add(this as SoftDeskPageCache<unknown>);
   }
@@ -115,12 +162,24 @@ export class SoftDeskPageCache<TRow> {
     return true;
   }
 
-  /** Bind/clear when user, session, campus, role, module, or data-class stamp changes. */
+  /**
+   * Bind auth identity. If only campusId changed for the same verified identity
+   * (user/session/institution/role/module/dataClass), retain campus-partitioned entries
+   * (hidden behind isKeyAllowedForBoundAuth) while invalidating in-flight loads.
+   * Any non-campus identity change wipes the cache completely.
+   */
   bindAuthKey(authKey: string) {
     const next = assertSoftDeskAuthKey(authKey);
     if (this.authBound !== next) {
       if (this.authBound) {
-        this.clear();
+        const prevSig = nonCampusAuthSignature(this.authBound);
+        const nextSig = nonCampusAuthSignature(next);
+        if (prevSig !== null && prevSig === nextSig) {
+          this.generation += 1;
+          this.inflight.clear();
+        } else {
+          this.clear();
+        }
       } else {
         this.generation += 1;
       }
@@ -162,6 +221,10 @@ export class SoftDeskPageCache<TRow> {
   dispose() {
     this.clear();
     registry.delete(this as SoftDeskPageCache<unknown>);
+  }
+
+  isInflight(key: string): boolean {
+    return this.inflight.has(key);
   }
 
   /** Deduped in-flight fetch; returns null when aborted, invalidated mid-flight, or loader returns null. */
@@ -208,6 +271,13 @@ export class SoftDeskPageCache<TRow> {
 export function clearAllSoftDeskCaches() {
   for (const cache of registry) {
     cache.clear();
+  }
+  for (const listener of clearListeners) {
+    try {
+      listener();
+    } catch {
+      // One subscriber error must not prevent other workspaces from aborting in-flight work.
+    }
   }
 }
 

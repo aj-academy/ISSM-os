@@ -63,8 +63,10 @@ describe("Coordinator faculty visibility and Teaching Assignments clarity", () =
   });
 
   it("shows programme, batch, semester, and section on Coordinator students", () => {
-    expect(enrolments).toContain("Programme / Batch / Semester / Section");
-    expect(enrolments).toContain("nameOf(row.semesters)");
+    const enrolmentsDesk = read("src/components/academics/desk/coordinator-enrolments-desk.tsx");
+    expect(enrolments).toContain("CoordinatorEnrolmentsDesk");
+    expect(enrolmentsDesk).toContain("Programme / Batch / Semester / Section");
+    expect(enrolmentsDesk).toContain("nameOf(row.semesters)");
     expect(enrolments).toContain("listScopedEnrolments");
   });
 

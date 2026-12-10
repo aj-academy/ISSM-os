@@ -1,18 +1,10 @@
 "use client";
 
-import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
-import {
-  AcademicIconAction,
-  AcademicIconActions,
-} from "@/components/academic/academic-icon-action";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { AcademicIconAction } from "@/components/academic/academic-icon-action";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -26,10 +18,35 @@ import {
   StudentEditDialog,
   type StudentEditorTab,
 } from "@/components/academic/student-edit-workspace";
+import {
+  AcademicsDeskFilterBar,
+  AcademicsDeskInlineField,
+  academicsDeskSelectClass,
+} from "@/components/academics/desk/academics-desk-filter-bar";
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicsOperationProgress } from "@/components/academics/desk/academics-operation-progress";
+import { type AcademicsDeskSubnavItem } from "@/components/academics/desk/academics-desk-subnav";
+import { PeopleDeskDataTable } from "@/components/academics/desk/people-desk-data-table";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
 import { Button } from "@/components/ui/button";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  parseCampusIdFromSoftDeskAuthKey,
+  softReplaceUrl,
+  subscribeSoftDeskCacheClear,
+  withSoftDeskAuthCampus,
+} from "@/lib/academics/soft-desk-page-cache";
+import {
+  isSoftDeskCacheWithinAuthContract,
+  markSoftDeskAuthRevoked,
+  markSoftDeskAuthVerified,
+  validateSoftDeskAuthScope,
+} from "@/lib/academics/soft-desk-auth-revalidator";
 import {
   createFacultyAction,
   setFacultyStatusAction,
@@ -54,14 +71,16 @@ type Row = Record<string, string | number | null>;
 
 export function PeopleWorkspace({
   kind,
-  rows,
-  total,
-  page,
-  pageSize,
-  search,
-  status,
+  rows: initialRows,
+  total: initialTotal,
+  page: initialPage,
+  pageSize: initialPageSize,
+  search: initialSearch,
+  status: initialStatus,
   configured,
-  loadError,
+  loadError: initialLoadError,
+  listWarning: initialListWarning,
+  deskAuthKey = "session",
 }: {
   kind: Kind;
   rows: Row[];
@@ -72,11 +91,289 @@ export function PeopleWorkspace({
   status: string;
   configured: boolean;
   loadError?: string;
+  listWarning?: string;
+  /** Server-stamped SoftDesk identity (user/campus/role/module/dataClass). */
+  deskAuthKey?: string;
 }) {
-  const router = useRouter();
   const [mode, setMode] = useState<"list" | "create" | "edit">("list");
   const [editing, setEditing] = useState<Row | null>(null);
   const [editInitialTab, setEditInitialTab] = useState<StudentEditorTab>("basic");
+  const [rows, setRows] = useState(initialRows);
+  const [total, setTotal] = useState(initialTotal);
+  const [page, setPage] = useState(initialPage);
+  const [pageSize, setPageSize] = useState(initialPageSize);
+  const [search, setSearch] = useState(initialSearch);
+  const [status, setStatus] = useState(initialStatus);
+  const [loadError, setLoadError] = useState(initialLoadError);
+  const [listWarning, setListWarning] = useState(initialListWarning);
+  const [totalExact, setTotalExact] = useState(!initialListWarning);
+  const [jsonPending, setJsonPending] = useState(false);
+  const fetchGenRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const countAbortRef = useRef<AbortController | null>(null);
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  const clearedCountBackoffRef = useRef(false);
+  /** Last row id by page for sequential keyset Next/Previous (students only). */
+  const pageBoundaryByPageRef = useRef<Map<number, string>>(new Map());
+  const router = useRouter();
+  const routerRef = useRef(router);
+  const [effectiveAuthKey, setEffectiveAuthKey] = useState(deskAuthKey);
+  const [syncedDeskAuthKey, setSyncedDeskAuthKey] = useState(deskAuthKey);
+  if (deskAuthKey !== syncedDeskAuthKey) {
+    setSyncedDeskAuthKey(deskAuthKey);
+    setEffectiveAuthKey(deskAuthKey);
+    setJsonPending(false);
+  }
+  const propAuthKeyRef = useRef(deskAuthKey);
+  const activeAuthRef = useRef(effectiveAuthKey);
+  const unauthorizedHandlerRef = useRef<(message: string) => void>(() => {});
+  const campusSwitchHandlerRef = useRef<(campusId?: string) => void>(() => {});
+  const pageCacheRef = useRef(new SoftDeskPageCache<Row>({ ttlMs: 120_000, maxEntries: 32 }));
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    routerRef.current = router;
+    propAuthKeyRef.current = deskAuthKey;
+    activeAuthRef.current = effectiveAuthKey;
+    unauthorizedHandlerRef.current = (message: string) => {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      countAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+      pageBoundaryByPageRef.current = new Map();
+      markSoftDeskAuthRevoked(effectiveAuthKey);
+      setRows([]);
+      setTotal(0);
+      setJsonPending(false);
+      setLoadError(message);
+      routerRef.current.refresh();
+    };
+  }, [router, effectiveAuthKey, deskAuthKey]);
+  useEffect(() => {
+    const onCampusChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ campusId?: string }>).detail;
+      campusSwitchHandlerRef.current(detail?.campusId);
+    };
+    window.addEventListener("issm:campus-changed", onCampusChanged);
+    const unsub = subscribeSoftDeskCacheClear(() => {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      countAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+      pageBoundaryByPageRef.current = new Map();
+      setJsonPending(false);
+    });
+    return () => {
+      window.removeEventListener("issm:campus-changed", onCampusChanged);
+      unsub();
+    };
+  }, []);
+  useEffect(() => {
+    if (!configured || !deskAuthKey || deskAuthKey === "session") return;
+    const triggerCheck = () => {
+      if (document.visibilityState === "hidden") return;
+      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 1000 }).then((check) => {
+        if (!check.ok && activeAuthRef.current === deskAuthKey) {
+          unauthorizedHandlerRef.current(check.message);
+        }
+      });
+    };
+    window.addEventListener("focus", triggerCheck);
+    document.addEventListener("visibilitychange", triggerCheck);
+    return () => {
+      window.removeEventListener("focus", triggerCheck);
+      document.removeEventListener("visibilitychange", triggerCheck);
+    };
+  }, [configured, deskAuthKey]);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const [serverSnap, setServerSnap] = useState({
+    rows: initialRows,
+    total: initialTotal,
+    page: initialPage,
+    pageSize: initialPageSize,
+    search: initialSearch,
+    status: initialStatus,
+    loadError: initialLoadError,
+    listWarning: initialListWarning,
+  });
+  // Sync from RSC props during render when the server snapshot changes (hard navigation).
+  if (
+    initialRows !== serverSnap.rows ||
+    initialTotal !== serverSnap.total ||
+    initialPage !== serverSnap.page ||
+    initialPageSize !== serverSnap.pageSize ||
+    initialSearch !== serverSnap.search ||
+    initialStatus !== serverSnap.status ||
+    initialLoadError !== serverSnap.loadError ||
+    initialListWarning !== serverSnap.listWarning
+  ) {
+    setServerSnap({
+      rows: initialRows,
+      total: initialTotal,
+      page: initialPage,
+      pageSize: initialPageSize,
+      search: initialSearch,
+      status: initialStatus,
+      loadError: initialLoadError,
+      listWarning: initialListWarning,
+    });
+    setRows(initialRows);
+    setTotal(initialTotal);
+    setPage(initialPage);
+    setPageSize(initialPageSize);
+    setSearch(initialSearch);
+    setStatus(initialStatus);
+    setLoadError(initialLoadError);
+    setListWarning(initialListWarning);
+    setTotalExact(!initialListWarning);
+    setJsonPending(false);
+    // Boundary cursors are rebuilt on the next soft page fetch (avoid ref writes during render).
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(activeAuthRef.current);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      countAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+      pageBoundaryByPageRef.current = new Map();
+    }
+    hydratedSnapRef.current = serverSnap;
+    if (!configured || serverSnap.loadError || activeAuthRef.current !== deskAuthKey) return;
+    markSoftDeskAuthVerified(deskAuthKey);
+
+    const resource = kind === "students" ? "academics-students" : "academics-faculty";
+    const normSearch = serverSnap.search.trim();
+    const initialKey = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource },
+      {
+        page: serverSnap.page,
+        pageSize: serverSnap.pageSize,
+        search: normSearch,
+        status: serverSnap.status,
+      },
+    );
+    const lastId =
+      kind === "students" && serverSnap.rows.length > 0
+        ? String(serverSnap.rows[serverSnap.rows.length - 1]?.id ?? "")
+        : "";
+    if (lastId) {
+      pageBoundaryByPageRef.current.set(serverSnap.page, lastId);
+    }
+    cache.set(initialKey, {
+      rows: serverSnap.rows,
+      total: serverSnap.total,
+      totalExact: !serverSnap.listWarning,
+      pageBoundaryId: lastId || null,
+    });
+
+    if (serverSnap.total <= serverSnap.page * serverSnap.pageSize) return;
+    const nextPage = serverSnap.page + 1;
+    const nextKey = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource },
+      {
+        page: nextPage,
+        pageSize: serverSnap.pageSize,
+        search: normSearch,
+        status: serverSnap.status,
+      },
+    );
+    if (cache.get(nextKey) || cache.isInflight(nextKey)) return;
+
+    const timer = window.setTimeout(() => {
+      if (cache.get(nextKey) || cache.isInflight(nextKey)) return;
+      prefetchAbortRef.current?.abort();
+      const abort = new AbortController();
+      prefetchAbortRef.current = abort;
+      if (kind === "students") {
+        const priorBoundary = pageBoundaryByPageRef.current.get(serverSnap.page);
+        const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(deskAuthKey);
+        void cache.load(nextKey, async () => {
+          const res = await fetch("/api/academics/admin/students/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              page: nextPage,
+              pageSize: serverSnap.pageSize,
+              search: normSearch,
+              status: serverSnap.status,
+              includeCount: false,
+              knownTotal: serverSnap.total,
+              knownTotalExact: !serverSnap.listWarning,
+              pageBoundaryAfterId: priorBoundary ?? null,
+              pageBoundaryPage: priorBoundary ? nextPage : undefined,
+              expectedCampusId,
+            }),
+            signal: abort.signal,
+            cache: "no-store",
+          });
+          const json = (await res.json()) as PageJson;
+          if (res.status === 401 || res.status === 403) {
+            if (activeAuthRef.current === deskAuthKey) {
+              unauthorizedHandlerRef.current(
+                json.message || "Your campus access has changed. Refreshing workspace.",
+              );
+            }
+            return null;
+          }
+          if (!res.ok || !json.ok) return null;
+          markSoftDeskAuthVerified(deskAuthKey);
+          const nextRows = json.rows ?? [];
+          const boundary =
+            typeof json.pageBoundaryId === "string" && json.pageBoundaryId
+              ? json.pageBoundaryId
+              : nextRows.length > 0
+                ? String(nextRows[nextRows.length - 1]?.id ?? "")
+                : "";
+          if (boundary) pageBoundaryByPageRef.current.set(nextPage, boundary);
+          return {
+            rows: nextRows,
+            total: Number(json.total ?? serverSnap.total),
+            totalExact: !serverSnap.listWarning,
+            pageBoundaryId: boundary || null,
+          };
+        });
+      } else {
+        const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(deskAuthKey);
+        void cache.load(nextKey, async () => {
+          const res = await fetch("/api/academics/admin/faculty/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              page: nextPage,
+              pageSize: serverSnap.pageSize,
+              search: normSearch,
+              status: serverSnap.status,
+              expectedCampusId,
+            }),
+            signal: abort.signal,
+            cache: "no-store",
+          });
+          const json = (await res.json()) as { ok?: boolean; message?: string; rows?: Row[]; total?: number };
+          if (res.status === 401 || res.status === 403) {
+            if (activeAuthRef.current === deskAuthKey) {
+              unauthorizedHandlerRef.current(
+                json.message || "Your campus access has changed. Refreshing workspace.",
+              );
+            }
+            return null;
+          }
+          if (!res.ok || json.ok === false) return null;
+          markSoftDeskAuthVerified(deskAuthKey);
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        });
+      }
+    }, 150);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [configured, deskAuthKey, kind, serverSnap]);
   const selectionScope = `${kind}|${page}|${search}|${status}`;
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
     scope: selectionScope,
@@ -93,12 +390,115 @@ export function PeopleWorkspace({
   } | null>(null);
   const [bulkPending, startBulk] = useTransition();
   const { ask, report } = useGuardedMutation();
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const base = kind === "students" ? "/academics/admin/students" : "/academics/admin/faculty";
-  const title = kind === "students" ? "Students" : "Faculty";
+  const title = kind === "students" ? "Student Desk" : "Faculty Desk";
   const statuses = kind === "students" ? STUDENT_STATUSES : FACULTY_STATUSES;
   const rowIds = useMemo(() => rows.map((row) => String(row.id)), [rows]);
   const allSelected = rowIds.length > 0 && rowIds.every((id) => selected.includes(id));
+  const countsUnavailable = Boolean(listWarning);
+  const kpiItems = useMemo(() => {
+    if (kind === "students") {
+      return [
+        {
+          key: "TOTAL",
+          label: "Total Students",
+          value: total,
+          hint: countsUnavailable ? "Provisional until exact count succeeds" : "Current filter total",
+          active: status === "ALL",
+        },
+        {
+          key: "ACTIVE",
+          label: "Active",
+          value: status === "ACTIVE" ? total : status === "ALL" || status === "INACTIVE" ? null : total,
+          hint: status === "ACTIVE" ? "Active students in view" : "Select Active status to count",
+          active: status === "ACTIVE",
+        },
+        {
+          key: "INACTIVE",
+          label: "Inactive",
+          value: status === "INACTIVE" ? total : null,
+          hint: status === "INACTIVE" ? "Inactive students in view" : "Select Inactive status to count",
+          active: status === "INACTIVE",
+        },
+      ];
+    }
+    return [
+      {
+        key: "TOTAL",
+        label: "Total Faculty",
+        value: total,
+        active: status === "ALL",
+      },
+      {
+        key: "ACTIVE",
+        label: "Active",
+        value: status === "ACTIVE" ? total : null,
+        active: status === "ACTIVE",
+      },
+      {
+        key: "INACTIVE",
+        label: "Inactive",
+        value: status === "INACTIVE" ? total : null,
+        active: status === "INACTIVE",
+      },
+    ];
+  }, [kind, total, status, countsUnavailable]);
+
+  function openCreate() {
+    setEditing(null);
+    setMode("create");
+  }
+
+  const deskSubnavItems: AcademicsDeskSubnavItem[] =
+    kind === "students"
+      ? [
+          {
+            kind: "action",
+            label: "Add Student",
+            show: configured,
+            onClick: openCreate,
+          },
+          {
+            kind: "link",
+            href: "/academics/admin/students",
+            label: "List Students",
+            exact: true,
+          },
+          {
+            kind: "link",
+            href: "/academics/admin/students/handover",
+            label: "Confirmed Admissions Intake",
+          },
+          {
+            kind: "link",
+            href: "/academics/admin/students/transfers",
+            label: "Campus Transfers",
+          },
+          {
+            kind: "link",
+            href: "/academics/admin/students/import",
+            label: "Import Students",
+          },
+        ]
+      : [
+          {
+            kind: "action",
+            label: "Add Faculty",
+            show: configured,
+            onClick: openCreate,
+          },
+          {
+            kind: "link",
+            href: "/academics/admin/faculty",
+            label: "List Faculty",
+            exact: true,
+          },
+          {
+            kind: "link",
+            href: "/academics/admin/faculty/import",
+            label: "Import Faculty",
+          },
+        ];
 
   function hrefFor(next: {
     page?: number;
@@ -117,6 +517,563 @@ export function PeopleWorkspace({
       params.set("status", nextStatus);
     }
     return `${base}?${params.toString()}`;
+  }
+
+  type PageJson = {
+    ok: boolean;
+    message?: string;
+    rows?: Row[];
+    total?: number;
+    countIncomplete?: boolean;
+    countErrorMessage?: string | null;
+    totalExact?: boolean;
+    pageBoundaryId?: string | null;
+  };
+
+  function studentsCacheAuth(authOverride?: string) {
+    return { authKey: authOverride ?? effectiveAuthKey, resource: "academics-students" };
+  }
+
+  function applyStudentPage(
+    nextPage: number,
+    nextSize: number,
+    nextSearch: string,
+    nextStatus: string,
+    nextRows: Row[],
+    nextTotal: number,
+    exact: boolean,
+    boundary: string,
+    warning?: string,
+  ) {
+    setLoadError(undefined);
+    setRows(nextRows);
+    setPage(nextPage);
+    setPageSize(nextSize);
+    setSearch(nextSearch);
+    setStatus(nextStatus);
+    if (boundary) pageBoundaryByPageRef.current.set(nextPage, boundary);
+    setTotal(nextTotal);
+    setTotalExact(exact);
+    setListWarning(warning);
+  }
+
+  function prefetchStudentsPage(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    status: string;
+    knownTotal?: number;
+    knownTotalExact?: boolean;
+  }) {
+    if (next.page < 2) return;
+    if (typeof next.knownTotal === "number" && next.knownTotal >= 0 && (next.page - 1) * next.pageSize >= next.knownTotal) {
+      return;
+    }
+    const key = buildSoftDeskPageKey(studentsCacheAuth(), {
+      page: next.page,
+      pageSize: next.pageSize,
+      search: next.search,
+      status: next.status,
+    });
+    if (pageCacheRef.current.get(key) || pageCacheRef.current.isInflight(key)) return;
+    prefetchAbortRef.current?.abort();
+    const abort = new AbortController();
+    prefetchAbortRef.current = abort;
+    const priorBoundary = pageBoundaryByPageRef.current.get(next.page - 1);
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(deskAuthKey);
+    void pageCacheRef.current.load(key, async () => {
+      const res = await fetch("/api/academics/admin/students/page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page: next.page,
+          pageSize: next.pageSize,
+          search: next.search,
+          status: next.status,
+          includeCount: false,
+          knownTotal: next.knownTotal,
+          knownTotalExact: next.knownTotalExact,
+          pageBoundaryAfterId: priorBoundary ?? null,
+          pageBoundaryPage: priorBoundary ? next.page : undefined,
+          expectedCampusId,
+        }),
+        signal: abort.signal,
+        cache: "no-store",
+      });
+      const json = (await res.json()) as PageJson;
+      if (res.status === 401 || res.status === 403) {
+        if (activeAuthRef.current === deskAuthKey) {
+          unauthorizedHandlerRef.current(
+            json.message || "Your campus access has changed. Refreshing workspace.",
+          );
+        }
+        return null;
+      }
+      if (!res.ok || !json.ok) return null;
+      const nextRows = json.rows ?? [];
+      const boundary =
+        typeof json.pageBoundaryId === "string" && json.pageBoundaryId
+          ? json.pageBoundaryId
+          : nextRows.length > 0
+            ? String(nextRows[nextRows.length - 1]?.id ?? "")
+            : "";
+      if (boundary) pageBoundaryByPageRef.current.set(next.page, boundary);
+      return {
+        rows: nextRows,
+        total: Number(json.total ?? next.knownTotal ?? 0),
+        totalExact: Boolean(next.knownTotalExact),
+        pageBoundaryId: boundary || null,
+      };
+    });
+  }
+
+  async function loadStudentsJson(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: string;
+    authOverride?: string;
+    campusSwitch?: boolean;
+  }) {
+    const useAuthKey = next.authOverride ?? effectiveAuthKey;
+    const nextPage = next.page ?? page;
+    const nextSize = next.pageSize ?? pageSize;
+    const nextSearch = (next.search ?? search).trim();
+    const nextStatus = next.status ?? status;
+    const filtersChanged =
+      Boolean(next.campusSwitch) || nextSearch !== search || nextStatus !== status || nextSize !== pageSize;
+    const reuseExactTotal = !filtersChanged && totalExact && total >= 0;
+    if (filtersChanged) {
+      pageBoundaryByPageRef.current = new Map();
+    }
+    softReplaceUrl(
+      hrefFor({
+        page: nextPage,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      }),
+    );
+
+    const cacheKey = buildSoftDeskPageKey(studentsCacheAuth(useAuthKey), {
+      page: nextPage,
+      pageSize: nextSize,
+      search: nextSearch,
+      status: nextStatus,
+    });
+    const cached =
+      next.campusSwitch || isSoftDeskCacheWithinAuthContract(useAuthKey)
+        ? pageCacheRef.current.get(cacheKey)
+        : null;
+    if (cached) {
+      setJsonPending(false);
+      applyStudentPage(
+        nextPage,
+        nextSize,
+        nextSearch,
+        nextStatus,
+        cached.rows,
+        reuseExactTotal ? total : cached.total,
+        reuseExactTotal || Boolean(cached.totalExact),
+        cached.pageBoundaryId ?? "",
+        reuseExactTotal ? undefined : cached.totalExact ? undefined : listWarning,
+      );
+      prefetchStudentsPage({
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+        knownTotal: reuseExactTotal ? total : cached.total,
+        knownTotalExact: reuseExactTotal || Boolean(cached.totalExact),
+      });
+      void validateSoftDeskAuthScope(useAuthKey, { force: true }).then((check) => {
+        if (!check.ok && activeAuthRef.current === useAuthKey) {
+          unauthorizedHandlerRef.current(check.message);
+        }
+      });
+      return;
+    }
+
+    abortRef.current?.abort();
+    countAbortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setJsonPending(true);
+    const resetCountBackoff = !clearedCountBackoffRef.current;
+    if (resetCountBackoff) clearedCountBackoffRef.current = true;
+
+    const priorBoundary =
+      nextPage > 1 ? pageBoundaryByPageRef.current.get(nextPage - 1) : undefined;
+    let nearestBoundaryAfterId: string | null = null;
+    let nearestBoundarySkipped: number | undefined;
+    if (nextPage > 1 && !priorBoundary) {
+      let bestPage = 0;
+      for (const [p, id] of pageBoundaryByPageRef.current.entries()) {
+        if (p < nextPage - 1 && p > bestPage && id) {
+          bestPage = p;
+          nearestBoundaryAfterId = id;
+        }
+      }
+      if (bestPage > 0 && nearestBoundaryAfterId) {
+        nearestBoundarySkipped = bestPage * nextSize;
+      }
+    }
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(useAuthKey);
+
+    try {
+      const entry = await pageCacheRef.current.load(cacheKey, async () => {
+        const res = await fetch("/api/academics/admin/students/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: nextPage,
+            pageSize: nextSize,
+            search: nextSearch,
+            status: nextStatus,
+            includeCount: Boolean(next.campusSwitch),
+            knownTotal: reuseExactTotal ? total : undefined,
+            knownTotalExact: reuseExactTotal,
+            pageBoundaryAfterId: priorBoundary ?? null,
+            pageBoundaryPage: priorBoundary ? nextPage : undefined,
+            nearestBoundaryAfterId,
+            nearestBoundarySkipped,
+            resetCountBackoff,
+            expectedCampusId,
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as PageJson;
+        if (res.status === 401 || res.status === 403) {
+          if (activeAuthRef.current === useAuthKey) {
+            unauthorizedHandlerRef.current(
+              json.message || "Your campus access has changed. Refreshing workspace.",
+            );
+          }
+          return null;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.message || "Students could not be loaded.");
+        }
+        markSoftDeskAuthVerified(deskAuthKey);
+        const nextRows = json.rows ?? [];
+        const boundary =
+          typeof json.pageBoundaryId === "string" && json.pageBoundaryId
+            ? json.pageBoundaryId
+            : nextRows.length > 0
+              ? String(nextRows[nextRows.length - 1]?.id ?? "")
+              : "";
+        return {
+          rows: nextRows,
+          total: Number(json.total ?? (reuseExactTotal ? total : 0)),
+          totalExact: reuseExactTotal,
+          pageBoundaryId: boundary || null,
+        };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+      applyStudentPage(
+        nextPage,
+        nextSize,
+        nextSearch,
+        nextStatus,
+        entry.rows,
+        reuseExactTotal ? total : entry.total,
+        reuseExactTotal,
+        entry.pageBoundaryId ?? "",
+        reuseExactTotal ? undefined : filtersChanged ? "Exact total loading…" : listWarning,
+      );
+      prefetchStudentsPage({
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+        knownTotal: reuseExactTotal ? total : entry.total,
+        knownTotalExact: reuseExactTotal,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      setLoadError(error instanceof Error ? error.message : "Students could not be loaded.");
+      return;
+    } finally {
+      if (gen === fetchGenRef.current) setJsonPending(false);
+    }
+
+    // Recount only when filters/search change — not on ordinary Next/Previous.
+    if (!filtersChanged || gen !== fetchGenRef.current) return;
+    const countAbort = new AbortController();
+    countAbortRef.current = countAbort;
+    try {
+      const countRes = await fetch("/api/academics/admin/students/page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          page: nextPage,
+          pageSize: nextSize,
+          search: nextSearch,
+          status: nextStatus,
+          includeCount: true,
+          expectedCampusId,
+        }),
+        signal: countAbort.signal,
+      });
+      const countJson = (await countRes.json()) as PageJson;
+      if (countRes.status === 401 || countRes.status === 403) {
+        if (activeAuthRef.current === deskAuthKey) {
+          unauthorizedHandlerRef.current(
+            countJson.message || "Your campus access has changed. Refreshing workspace.",
+          );
+        }
+        return;
+      }
+      if (gen !== fetchGenRef.current || countAbort.signal.aborted) return;
+      if (!countRes.ok || !countJson.ok) return;
+      setRows(countJson.rows ?? []);
+      setTotal(Number(countJson.total ?? 0));
+      const exact = countJson.totalExact === true || countJson.countIncomplete === false;
+      setTotalExact(exact);
+      setListWarning(
+        exact
+          ? undefined
+          : countJson.countErrorMessage ||
+              "Exact student total is provisional until count succeeds.",
+      );
+      pageCacheRef.current.set(cacheKey, {
+        rows: countJson.rows ?? [],
+        total: Number(countJson.total ?? 0),
+        totalExact: exact,
+        pageBoundaryId: pageBoundaryByPageRef.current.get(nextPage) ?? null,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+  }
+
+  async function loadFacultyJson(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: string;
+    authOverride?: string;
+    campusSwitch?: boolean;
+  }) {
+    const useAuthKey = next.authOverride ?? effectiveAuthKey;
+    const nextPage = next.page ?? page;
+    const nextSize = next.pageSize ?? pageSize;
+    const nextSearch = (next.search ?? search).trim();
+    const nextStatus = next.status ?? status;
+    softReplaceUrl(
+      hrefFor({
+        page: nextPage,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      }),
+    );
+
+    const auth = { authKey: useAuthKey, resource: "academics-faculty" };
+    const cacheKey = buildSoftDeskPageKey(auth, {
+      page: nextPage,
+      pageSize: nextSize,
+      search: nextSearch,
+      status: nextStatus,
+    });
+    const cached =
+      next.campusSwitch || isSoftDeskCacheWithinAuthContract(useAuthKey)
+        ? pageCacheRef.current.get(cacheKey)
+        : null;
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(useAuthKey);
+    if (cached) {
+      setJsonPending(false);
+      setLoadError(undefined);
+      setRows(cached.rows);
+      setTotal(cached.total);
+      setTotalExact(true);
+      setListWarning(undefined);
+      setPage(nextPage);
+      setPageSize(nextSize);
+      setSearch(nextSearch);
+      setStatus(nextStatus);
+      const nextKey = buildSoftDeskPageKey(auth, {
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      });
+      if (
+        nextPage * nextSize < cached.total &&
+        !pageCacheRef.current.get(nextKey) &&
+        !pageCacheRef.current.isInflight(nextKey)
+      ) {
+        void pageCacheRef.current.load(nextKey, async () => {
+          const res = await fetch("/api/academics/admin/faculty/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              page: nextPage + 1,
+              pageSize: nextSize,
+              search: nextSearch,
+              status: nextStatus,
+              expectedCampusId,
+            }),
+            cache: "no-store",
+          });
+          const json = (await res.json()) as { ok?: boolean; message?: string; rows?: Row[]; total?: number };
+          if (res.status === 401 || res.status === 403) {
+            if (activeAuthRef.current === useAuthKey) {
+              unauthorizedHandlerRef.current(
+                json.message || "Your campus access has changed. Refreshing workspace.",
+              );
+            }
+            return null;
+          }
+          if (!res.ok || json.ok === false) return null;
+          markSoftDeskAuthVerified(useAuthKey);
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        });
+      }
+      void validateSoftDeskAuthScope(useAuthKey, { force: true }).then((check) => {
+        if (!check.ok && activeAuthRef.current === useAuthKey) {
+          unauthorizedHandlerRef.current(check.message);
+        }
+      });
+      return;
+    }
+
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setJsonPending(true);
+
+    try {
+      const entry = await pageCacheRef.current.load(cacheKey, async () => {
+        const res = await fetch("/api/academics/admin/faculty/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: nextPage,
+            pageSize: nextSize,
+            search: nextSearch,
+            status: nextStatus,
+            expectedCampusId,
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok: boolean;
+          message?: string;
+          rows?: Row[];
+          total?: number;
+        };
+        if (res.status === 401 || res.status === 403) {
+          if (activeAuthRef.current === useAuthKey) {
+            unauthorizedHandlerRef.current(
+              json.message || "Your campus access has changed. Refreshing workspace.",
+            );
+          }
+          return null;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.message || "Faculty could not be loaded.");
+        }
+        markSoftDeskAuthVerified(useAuthKey);
+        return {
+          rows: json.rows ?? [],
+          total: Number(json.total ?? 0),
+          totalExact: true,
+        };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+      setLoadError(undefined);
+      setRows(entry.rows);
+      setTotal(entry.total);
+      setTotalExact(true);
+      setListWarning(undefined);
+      setPage(nextPage);
+      setPageSize(nextSize);
+      setSearch(nextSearch);
+      setStatus(nextStatus);
+      const nextKey = buildSoftDeskPageKey(auth, {
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      });
+      if (
+        nextPage * nextSize < entry.total &&
+        !pageCacheRef.current.get(nextKey) &&
+        !pageCacheRef.current.isInflight(nextKey)
+      ) {
+        void pageCacheRef.current.load(nextKey, async () => {
+          const res = await fetch("/api/academics/admin/faculty/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              page: nextPage + 1,
+              pageSize: nextSize,
+              search: nextSearch,
+              status: nextStatus,
+              expectedCampusId,
+            }),
+            cache: "no-store",
+          });
+          const json = (await res.json()) as { ok?: boolean; message?: string; rows?: Row[]; total?: number };
+          if (res.status === 401 || res.status === 403) {
+            if (activeAuthRef.current === useAuthKey) {
+              unauthorizedHandlerRef.current(
+                json.message || "Your campus access has changed. Refreshing workspace.",
+              );
+            }
+            return null;
+          }
+          if (!res.ok || json.ok === false) return null;
+          markSoftDeskAuthVerified(useAuthKey);
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        });
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      setLoadError(error instanceof Error ? error.message : "Faculty could not be loaded.");
+    } finally {
+      if (gen === fetchGenRef.current) setJsonPending(false);
+    }
+  }
+
+  useEffect(() => {
+    campusSwitchHandlerRef.current = (campusId?: string) => {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      countAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+      pageBoundaryByPageRef.current = new Map();
+      const baseAuth = propAuthKeyRef.current;
+      const nextAuthKey = campusId ? withSoftDeskAuthCampus(baseAuth, campusId) : baseAuth;
+      pageCacheRef.current.bindAuthKey(nextAuthKey);
+      activeAuthRef.current = nextAuthKey;
+      setEffectiveAuthKey(nextAuthKey);
+      if (kind === "students") {
+        void loadStudentsJson({ page: 1, authOverride: nextAuthKey, campusSwitch: true });
+      } else {
+        void loadFacultyJson({ page: 1, authOverride: nextAuthKey, campusSwitch: true });
+      }
+    };
+  });
+
+  function navigateList(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: string;
+  }) {
+    if (kind === "students") {
+      void loadStudentsJson(next);
+      return;
+    }
+    void loadFacultyJson(next);
   }
 
   function setSelectedIds(ids: string[]) {
@@ -165,7 +1122,9 @@ export function PeopleWorkspace({
         { partial, error: "Unable to update the selected records. Please try again." },
       );
       setSelectedIds([]);
-      router.refresh();
+      pageCacheRef.current.clear();
+      // setStudentStatusAction / setFacultyStatusAction already revalidatePath —
+      // avoid a second full RSC refresh (duplicate auth/list traffic).
     });
   }
 
@@ -176,12 +1135,23 @@ export function PeopleWorkspace({
   }
 
   return (
-    <div className="space-y-3">
+    <AcademicsDeskPageChrome
+      title={title}
+      showBack
+      backFallbackHref="/academics/admin"
+      subnavItems={deskSubnavItems}
+      subnavAriaLabel={kind === "students" ? "Students" : "Faculty"}
+    >
+      <AcademicsOperationProgress
+        active={jsonPending || bulkPending}
+        label={jsonPending ? "Loading records…" : "Updating selection…"}
+      />
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
           <p className="font-semibold text-[var(--issm-ink)]">Database is not configured</p>
           <p className="mt-1 text-muted-foreground">
-            Connect a development Supabase project before entering {title.toLowerCase()} data.
+            Connect a development Supabase project before entering{" "}
+            {kind === "students" ? "student" : "faculty"} data.
           </p>
         </div>
       ) : null}
@@ -193,25 +1163,35 @@ export function PeopleWorkspace({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button asChild size="compact" variant="outline">
-          <Link href={`${base}/import`}>Bulk Upload</Link>
-        </Button>
-        {configured ? (
-          <Button
-            size="compact"
-            onClick={() => {
-              setEditing(null);
-              setMode("create");
-            }}
-          >
-            Add {kind === "students" ? "Student" : "Faculty"}
-          </Button>
-        ) : null}
-      </div>
+      <AcademicsDeskFilterBar
+        busy={jsonPending}
+        onGo={() => navigateList({ page: 1 })}
+        fields={
+          <AcademicsDeskInlineField label="Status" className="sm:max-w-[16rem]">
+            <select
+              className={academicsDeskSelectClass}
+              value={status}
+              disabled={jsonPending}
+              onChange={(event) => navigateList({ page: 1, status: event.target.value })}
+              aria-label="Status filter"
+            >
+              {statuses.map((item) => (
+                <option key={item} value={item}>
+                  {kind === "students"
+                    ? STUDENT_STATUS_LABELS[item as StudentStatus]
+                    : item === "ACTIVE"
+                      ? "Active"
+                      : "Inactive"}
+                </option>
+              ))}
+              <option value="ALL">All statuses</option>
+            </select>
+          </AcademicsDeskInlineField>
+        }
+      />
 
       {selected.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2 text-[13px]">
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2 text-[13px] shadow-lg">
           <p className="font-semibold text-[var(--issm-ink)]">{selected.length} selected</p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -239,162 +1219,77 @@ export function PeopleWorkspace({
         </div>
       ) : null}
 
-      <div className="space-y-3">
-        <DataTableSearch
-          key={search}
-          value={search}
-          label={
-            kind === "students"
-              ? "Search students"
-              : "Search faculty"
-          }
-          placeholder={
-            kind === "students"
-              ? "Register number, name, or email"
-              : "Employee ID, name, or email"
-          }
-          onChange={(next) => router.push(hrefFor({ page: 1, search: next }))}
-          className="max-w-lg"
-        />
+      <AdmissionsSectionCard
+        title={kind === "students" ? "Students" : "Faculty"}
+        className={jsonPending ? "opacity-60" : undefined}
+      >
+        <div className="space-y-3">
+          <AcademicsDeskKpiChips
+            items={kpiItems}
+            unavailable={countsUnavailable}
+            ariaLabel={`${kind} summary counts`}
+          />
 
-        {configured && rows.length === 0 && !loadError && !search && status === "ACTIVE" ? (
-          <p className="py-6 text-muted-foreground">No {title.toLowerCase()} have been added yet.</p>
-        ) : null}
-        {configured && rows.length === 0 && !loadError && (search || status !== "ACTIVE") ? (
-          <p className="py-6 text-muted-foreground">No records match this filter.</p>
-        ) : null}
+          {listWarning ? (
+            <p className="rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              {listWarning}
+            </p>
+          ) : null}
 
-        {rows.length > 0 ? (
-          <div className="issm-table-wrap scrollbar-hidden">
-            <table>
-              <thead>
-                <tr>
-                  <th className="w-[40px]">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all on this page"
-                      checked={allSelected}
-                      onChange={(event) => toggleAll(event.target.checked)}
-                    />
-                  </th>
-                  <th className="w-[140px]">
-                    {kind === "students" ? "Register no." : "Employee ID"}
-                  </th>
-                  <th>Name</th>
-                  <th>Official email</th>
-                  <th className="w-[110px]">
-                    <TableHeaderFilter
-                      label="Status"
-                      value={status}
-                      allValue="ACTIVE"
-                      options={[
-                        ...statuses.map((item) => ({
-                          value: item,
-                          label:
-                            kind === "students"
-                              ? STUDENT_STATUS_LABELS[item as StudentStatus]
-                              : item === "ACTIVE"
-                                ? "Active"
-                                : "Inactive",
-                        })),
-                        { value: "ALL", label: "All statuses" },
-                      ]}
-                      onChange={(value) => router.push(hrefFor({ page: 1, status: value }))}
-                    />
-                  </th>
-                  <th className="academic-col-actions w-[300px]">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => {
-                  const id = String(row.id);
-                  return (
-                    <tr key={id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${String(row.full_name)}`}
-                          checked={selected.includes(id)}
-                          onChange={(event) => toggleOne(id, event.target.checked)}
-                        />
-                      </td>
-                      <td>{String(kind === "students" ? row.register_number : row.employee_id)}</td>
-                      <td>{String(row.full_name)}</td>
-                      <td className="max-w-[240px] truncate">{String(row.official_email)}</td>
-                      <td>{String(row.status)}</td>
-                      <td className="academic-col-actions">
-                        <AcademicIconActions>
-                          <AcademicIconAction
-                            label={`View ${String(row.full_name)}`}
-                            icon="view"
-                            data-action="VIEW"
-                            data-record-id={id}
-                            onClick={() => setViewId(id)}
-                          />
-                          {kind === "students" ? (
-                            <AcademicIconAction
-                              label={`Academic record for ${String(row.full_name)}`}
-                              icon="academic"
-                              data-action="ACADEMIC"
-                              data-record-id={id}
-                              onClick={() => setAcademicId(id)}
-                            />
-                          ) : null}
-                          <AcademicIconAction
-                            label={`Edit ${String(row.full_name)}`}
-                            icon="edit"
-                            data-action="EDIT"
-                            data-record-id={id}
-                            onClick={() => {
-                              setEditing(row);
-                              setEditInitialTab("basic");
-                              setMode("edit");
-                            }}
-                          />
-                          {kind === "students" ? (
-                            <AcademicIconAction
-                              label={`Documents for ${String(row.full_name)}`}
-                              icon="documents"
-                              data-action="DOCUMENTS"
-                              data-record-id={id}
-                              onClick={() => {
-                                setEditing(row);
-                                setEditInitialTab("documents");
-                                setMode("edit");
-                              }}
-                            />
-                          ) : null}
-                          {String(row.status) === "ACTIVE" ? (
-                            <AcademicIconAction
-                              label={`Delete ${String(row.full_name)}`}
-                              icon="delete"
-                              variant="ghost"
-                              data-action="DELETE"
-                              data-record-id={id}
-                              onClick={() => setConfirmDelete(row)}
-                            />
-                          ) : (
-                            <StatusButton kind={kind} id={id} current={String(row.status)} />
-                          )}
-                        </AcademicIconActions>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
+          <PeopleDeskDataTable
+            kind={kind}
+            rows={rows}
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            search={search}
+            status={status}
+            pending={jsonPending}
+            selectedIds={selected}
+            allSelected={allSelected}
+            onToggleAll={toggleAll}
+            onToggleOne={toggleOne}
+            onQueryChange={(query) =>
+              navigateList({
+                page: query.page,
+                pageSize: query.pageSize,
+                search: query.search,
+              })
+            }
+            onEdit={(row) => {
+              setEditing(row);
+              setEditInitialTab("basic");
+              setMode("edit");
+            }}
+            onView={(id) => setViewId(id)}
+            onAcademic={kind === "students" ? (id) => setAcademicId(id) : undefined}
+            onDocuments={
+              kind === "students"
+                ? (row) => {
+                    setEditing(row);
+                    setEditInitialTab("documents");
+                    setMode("edit");
+                  }
+                : undefined
+            }
+            onDelete={(row) => setConfirmDelete(row)}
+            renderInactiveAction={(row) => (
+              <StatusButton kind={kind} id={String(row.id)} current={String(row.status)} />
+            )}
+            toolbarEnd={
+              <Button asChild size="compact" variant="outline" className="h-9 rounded-[2px]">
+                <Link href={`${base}/import`} prefetch={false}>Import</Link>
+              </Button>
+            }
+          />
 
-        <DataTablePagination
-          page={page}
-          totalPages={pageCount}
-          total={total}
-          pageSize={pageSize}
-          getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-          getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
-        />
-      </div>
+          {kind === "students" && listWarning ? (
+            <p className="text-sm text-muted-foreground">
+              Pagination total is provisional for Next/Previous only — not an exact campus count.
+            </p>
+          ) : null}
+        </div>
+      </AdmissionsSectionCard>
 
       {mode !== "list" && kind === "students" && mode === "edit" && editing?.id ? (
         <StudentEditDialog
@@ -403,7 +1298,10 @@ export function PeopleWorkspace({
           initialName={String(editing.full_name ?? "")}
           initialTab={editInitialTab}
           onClose={closeForm}
-          onSaved={() => router.refresh()}
+          onSaved={() => {
+            pageCacheRef.current.clear();
+            // Nested student edit actions revalidatePath; no extra router.refresh.
+          }}
         />
       ) : mode !== "list" ? (
         <PeopleFormDialog
@@ -412,6 +1310,7 @@ export function PeopleWorkspace({
           editing={editing}
           onClose={closeForm}
           onSuccess={(result) => {
+            pageCacheRef.current.clear();
             closeForm();
             if (kind === "students" && result.id && !editing) {
               setCreatedStudent({
@@ -420,7 +1319,7 @@ export function PeopleWorkspace({
                 registerNumber: String(result.registerNumber ?? ""),
               });
             }
-            router.refresh();
+            // create/update people actions already revalidatePath for list routes.
           }}
         />
       ) : null}
@@ -475,8 +1374,9 @@ export function PeopleWorkspace({
                 kind={kind}
                 id={String(confirmDelete.id)}
                 onDone={() => {
+                  pageCacheRef.current.clear();
                   setConfirmDelete(null);
-                  router.refresh();
+                  // Status deactivate action already revalidatePath.
                 }}
               />
             </>
@@ -514,7 +1414,7 @@ export function PeopleWorkspace({
           }}
         />
       ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }
 

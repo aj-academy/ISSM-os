@@ -11,14 +11,14 @@ import { listFacultyMappingOptions } from "@/server/services/academic-mapping/fa
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import type { MasterOption } from "@/types/academic-masters";
 
-export async function listAcademicSelectOptions() {
+export async function listAcademicSelectOptions(campusIdOverride?: string | null) {
   if (!isPublicSupabaseConfigured()) {
     return emptyOptions();
   }
   const session = await requireMappingManager();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
-  const campusId = await resolveActorCampusId();
+  const campusId = campusIdOverride?.trim() || (await resolveActorCampusId());
   const [programmes, years, batches, semesters, sections, subjects, specializations, faculty] =
     await Promise.all([
       supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
@@ -28,7 +28,7 @@ export async function listAcademicSelectOptions() {
       supabase.from("sections").select("id, name, batch_id, semester_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(400),
       supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400),
       supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
-      listFacultyMappingOptions(),
+      listFacultyMappingOptions(campusId),
     ]);
 
   if (
@@ -43,24 +43,34 @@ export async function listAcademicSelectOptions() {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const activeProgrammes = (programmes.data ?? []).filter(
+  const allActiveProgrammes = (programmes.data ?? []).filter(
     (row) => !isProvenDummyProgrammeCode(String(row.code ?? "")),
   );
+  const campusBatchRows = batches.data ?? [];
+  const campusProgrammeIds = new Set(campusBatchRows.map((row) => row.programme_id as string));
+  // Scope operational workflows (Timetable, Assignments, Assessments) to programmes active on the
+  // actor's campus when that campus already has batches, while falling back if none exist yet.
+  const scopedProgrammes =
+    campusProgrammeIds.size > 0
+      ? allActiveProgrammes.filter((row) => campusProgrammeIds.has(row.id))
+      : allActiveProgrammes;
+  const activeProgrammes = scopedProgrammes.length > 0 ? scopedProgrammes : allActiveProgrammes;
   const activeProgrammeIds = new Set(activeProgrammes.map((row) => row.id));
   const batchYearById = new Map(
-    (batches.data ?? []).map((row) => [row.id, row.academic_year_id as string | null]),
+    campusBatchRows.map((row) => [row.id, row.academic_year_id as string | null]),
   );
   const batchProgrammeById = new Map(
-    (batches.data ?? []).map((row) => [row.id, row.programme_id as string]),
+    campusBatchRows.map((row) => [row.id, row.programme_id as string]),
   );
 
   return {
+    campusId,
     programmes: activeProgrammes.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
     academicYears: (years.data ?? []).map((row) => ({
       id: row.id,
       label: `${row.code} — ${row.name}`,
     })),
-    batches: (batches.data ?? [])
+    batches: campusBatchRows
       .filter((row) => activeProgrammeIds.has(row.programme_id))
       .map((row) => ({
         id: row.id,
@@ -81,6 +91,7 @@ export async function listAcademicSelectOptions() {
       label: row.name,
       batchId: row.batch_id,
       semesterId: row.semester_id,
+      campusId: row.campus_id,
       academicYearId: batchYearById.get(row.batch_id) ?? null,
       programmeId: batchProgrammeById.get(row.batch_id) ?? undefined,
     })),
@@ -153,6 +164,7 @@ export async function listSubjectsForSchedulingClass(programmeId: string, semest
 
 function emptyOptions() {
   return {
+    campusId: null as string | null,
     programmes: [] as MasterOption[],
     academicYears: [] as MasterOption[],
     batches: [] as Array<MasterOption & { programmeId: string; academicYearId: string | null }>,
@@ -161,6 +173,7 @@ function emptyOptions() {
       MasterOption & {
         batchId: string;
         semesterId: string;
+        campusId?: string;
         academicYearId: string | null;
         programmeId?: string;
       }

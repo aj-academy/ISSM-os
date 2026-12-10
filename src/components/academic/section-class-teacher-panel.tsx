@@ -2,7 +2,6 @@
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { GraduationCap } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
@@ -10,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   assignSectionClassTeacherAction,
+  loadCampusAcademicsFacultyAction,
   loadSectionClassTeacherAction,
   type MappingActionResult,
 } from "@/server/actions/academic-mapping";
@@ -35,9 +35,10 @@ export function SectionClassTeacherPanel({
   faculty: CampusFacultyOption[];
   onClose: () => void;
 }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const [detail, setDetail] = useState<SectionClassTeacherDetail | null>(null);
+  const [fetchedFaculty, setFetchedFaculty] = useState<CampusFacultyOption[]>([]);
+  const facultyOptions = faculty.length > 0 ? faculty : fetchedFaculty;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadedSectionId, setLoadedSectionId] = useState<string | null>(null);
   const loading = loadedSectionId !== sectionId;
@@ -60,6 +61,22 @@ export function SectionClassTeacherPanel({
     };
   }, [sectionId]);
 
+  useEffect(() => {
+    if (faculty.length > 0 || fetchedFaculty.length > 0) return;
+    let cancelled = false;
+    void loadCampusAcademicsFacultyAction().then((result) => {
+      if (cancelled) return;
+      if (result.ok) {
+        setFetchedFaculty(result.faculty);
+      } else {
+        setLoadError((prev) => prev ?? result.message);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [faculty.length, fetchedFaculty.length]);
+
   const [result, formAction, pending] = useActionState(
     async (_prev: MappingActionResult | null, formData: FormData) => {
       const next = await assignSectionClassTeacherAction(formData);
@@ -67,7 +84,7 @@ export function SectionClassTeacherPanel({
         toast.success("Class teacher updated.");
         const refreshed = await loadSectionClassTeacherAction(sectionId);
         if (refreshed.ok) setDetail(refreshed.detail);
-        router.refresh();
+        // assignSectionClassTeacherAction already revalidatePath; detail reloaded above.
       } else {
         toast.error(academicFeedbackMessage(next.message, "Unable to update the class teacher. Please try again."));
       }
@@ -89,7 +106,12 @@ export function SectionClassTeacherPanel({
           <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
             Close
           </Button>
-          <Button type="submit" size="compact" form="class-teacher-form" disabled={pending || !detail || faculty.length === 0}>
+          <Button
+            type="submit"
+            size="compact"
+            form="class-teacher-form"
+            disabled={pending || !detail || facultyOptions.length === 0}
+          >
             {pending ? "Saving..." : detail?.current ? "Change class teacher" : "Assign class teacher"}
           </Button>
         </>
@@ -118,7 +140,7 @@ export function SectionClassTeacherPanel({
               className="mt-1 h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
             >
               <option value="">Select faculty</option>
-              {faculty.map((person) => (
+              {facultyOptions.map((person) => (
                 <option key={person.userId} value={person.userId}>
                   {person.fullName}
                   {person.employeeId ? ` · ${person.employeeId}` : ""}

@@ -1,4 +1,6 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { academicsPath } from "@/lib/modules/paths";
 import { FacultySelfProfileForm } from "@/components/people/faculty-self-profile-form";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
@@ -22,7 +24,10 @@ export default async function FacultyOwnProfilePage() {
   }
 
   return (
-    <>
+    <AcademicsDeskPageChrome
+      title="Profile"
+      backFallbackHref={academicsPath("/academics/faculty")}
+    >
       <Card>
         <CardHeader className="space-y-1 p-4 pb-2">
           <CardTitle className="text-base">Faculty identity</CardTitle>
@@ -89,6 +94,6 @@ export default async function FacultyOwnProfilePage() {
           />
         </div>
       ) : null}
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

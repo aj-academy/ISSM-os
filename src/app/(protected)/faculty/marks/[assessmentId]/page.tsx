@@ -1,6 +1,9 @@
 import { MarksWorkspaceView } from "@/components/academic-marks/marks-workspace-view";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { FACULTY_MARKS_PATH } from "@/lib/academic/marks-ui";
+import { facultyMarksSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadMarksDetailPage } from "@/server/services/academic-marks/workspace";
 
@@ -16,8 +19,12 @@ export default async function FacultyMarksDetailPage({
   const data = await loadMarksDetailPage(session, "FACULTY", assessmentId);
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      title="Marks"
+      backFallbackHref={academicsPath("/academics/faculty")}
+      subnavItems={facultyMarksSubnav()}
+      subnavAriaLabel="Marks"
+    >
       {data.loadError || !data.assessment ? (
         <div className="space-y-3">
           <AcademicBackLink href={FACULTY_MARKS_PATH} label="Back to Marks" />
@@ -34,7 +41,6 @@ export default async function FacultyMarksDetailPage({
           corrections={data.corrections}
         />
       )}
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

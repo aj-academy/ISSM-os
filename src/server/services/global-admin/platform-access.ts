@@ -12,6 +12,8 @@ import {
 } from "@/lib/academic/staff-invitation-status";
 import { formatAssignedCampusNames } from "@/lib/academic/staff-campus-display";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
+import { resolveUserCampusEditPolicy } from "@/lib/super-admin/campus-membership-policy";
+import { isCampusMembershipCurrentlyEffective } from "@/server/services/campuses/session-campus-prefetch";
 import { summarizePlatformAudit } from "@/lib/super-admin/audit-display";
 import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import { buildIssmServerPageMeta } from "@/lib/datatable/server-page";
@@ -75,6 +77,7 @@ export type PlatformUserDirectoryRow = {
   /** Raw admissions_staff_memberships.role_code values (includes FINANCE_OFFICER). */
   admissions_roles: string[];
   campus_id: string | null;
+  campus_ids: string[];
   campus_name: string | null;
   created_at: string | null;
 };
@@ -455,21 +458,32 @@ async function enrichDirectoryUsers(
   >();
   const { data: campusRows, error: campusError } = await supabase
     .from("user_campus_access")
-    .select("user_id, campus_id, campuses!inner(id, code, name, display_order)")
+    .select("user_id, campus_id, effective_from, effective_to, campuses!inner(id, code, name, display_order)")
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("user_id", userIds);
   if (!campusError) {
+    const nowMs = Date.now();
     for (const row of campusRows ?? []) {
+      if (
+        !isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        )
+      ) {
+        continue;
+      }
       const campus = Array.isArray(row.campuses) ? row.campuses[0] : row.campuses;
       if (!campus?.id) continue;
       const list = campusesByUser.get(row.user_id) ?? [];
-      list.push({
-        id: campus.id as string,
-        code: String((campus as { code?: string }).code ?? ""),
-        name: String((campus as { name?: string }).name ?? ""),
-        displayOrder: Number((campus as { display_order?: number | null }).display_order ?? 0),
-      });
+      if (!list.some((existing) => existing.id === (campus.id as string))) {
+        list.push({
+          id: campus.id as string,
+          code: String((campus as { code?: string }).code ?? ""),
+          name: String((campus as { name?: string }).name ?? ""),
+          displayOrder: Number((campus as { display_order?: number | null }).display_order ?? 0),
+        });
+      }
       campusesByUser.set(row.user_id, list);
     }
   }
@@ -547,6 +561,7 @@ async function enrichDirectoryUsers(
       module_roles: moduleRolesByUser.get(user.id) ?? [],
       admissions_roles: admissionsByUser.get(user.id) ?? [],
       campus_id: campus?.id ?? null,
+      campus_ids: campuses.map((item) => item.id),
       campus_name: campus?.name ?? null,
       created_at: user.created_at ?? null,
     };
@@ -583,7 +598,7 @@ async function personCampusFacts(institutionId: string, userId: string) {
   const [{ data: grants, error: grantError }, { data: student, error: studentError }] = await Promise.all([
     supabase
       .from("user_campus_access")
-      .select("campus_id")
+      .select("campus_id, effective_from, effective_to")
       .eq("institution_id", institutionId)
       .eq("user_id", userId)
       .eq("status", "ACTIVE"),
@@ -601,8 +616,17 @@ async function personCampusFacts(institutionId: string, userId: string) {
     });
     throw new AppError("INTERNAL_ERROR");
   }
+  const nowMs = Date.now();
   return {
-    staffCampusIds: (grants ?? []).map((row) => row.campus_id).filter(Boolean) as string[],
+    staffCampusIds: (grants ?? [])
+      .filter((row) =>
+        isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        ),
+      )
+      .map((row) => row.campus_id)
+      .filter(Boolean) as string[],
     studentCurrentCampusId: student?.current_campus_id ?? null,
   };
 }
@@ -1778,25 +1802,36 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
   if (adminIds.length > 0) {
     const { data: campusRows, error: campusError } = await supabase
       .from("user_campus_access")
-      .select("user_id, campuses!inner(id, code, name, display_order)")
+      .select("user_id, effective_from, effective_to, campuses!inner(id, code, name, display_order)")
       .eq("institution_id", session.user.institution_id)
       .eq("status", "ACTIVE")
       .in("user_id", adminIds);
     if (!campusError) {
+      const nowMs = Date.now();
       const campusesByUser = new Map<
         string,
         Array<{ id: string; code: string; name: string; displayOrder: number }>
       >();
       for (const campusRow of campusRows ?? []) {
+        if (
+          !isCampusMembershipCurrentlyEffective(
+            campusRow as { effective_from?: string | null; effective_to?: string | null },
+            nowMs,
+          )
+        ) {
+          continue;
+        }
         const campus = Array.isArray(campusRow.campuses) ? campusRow.campuses[0] : campusRow.campuses;
         if (!campus?.id) continue;
         const list = campusesByUser.get(campusRow.user_id) ?? [];
-        list.push({
-          id: campus.id as string,
-          code: String((campus as { code?: string }).code ?? ""),
-          name: String((campus as { name?: string }).name ?? ""),
-          displayOrder: Number((campus as { display_order?: number | null }).display_order ?? 0),
-        });
+        if (!list.some((existing) => existing.id === (campus.id as string))) {
+          list.push({
+            id: campus.id as string,
+            code: String((campus as { code?: string }).code ?? ""),
+            name: String((campus as { name?: string }).name ?? ""),
+            displayOrder: Number((campus as { display_order?: number | null }).display_order ?? 0),
+          });
+        }
         campusesByUser.set(campusRow.user_id, list);
       }
       for (const row of rows) {
@@ -1874,12 +1909,12 @@ export async function reassignUserCampus(input: {
   campusId: string;
   module?: OsModule;
 }) {
-  const module = input.module ?? "ACADEMICS";
+  const targetModule = input.module ?? "ACADEMICS";
   await syncUserCampusMemberships({
     userId: input.userId,
     campusIds: [input.campusId],
-    mode: module === "ACADEMICS" ? "add" : "replace",
-    module,
+    mode: targetModule === "ACADEMICS" || targetModule === "PLACEMENTS" ? "add" : "replace",
+    module: targetModule,
   });
 }
 
@@ -1896,25 +1931,102 @@ export async function syncUserCampusMemberships(input: {
 }) {
   const session = await requireGlobalSuperAdmin();
   await assertSameInstitution(session.user.institution_id, input.userId);
-  const module = input.module ?? "ACADEMICS";
-  let desired = [...new Set(input.campusIds.filter(Boolean))];
+  const desired = [...new Set(input.campusIds.filter(Boolean))];
   if (desired.length === 0) {
     throw new AppError("VALIDATION_ERROR", "At least one campus is required.");
   }
-  if (module !== "ACADEMICS") {
-    if (desired.length !== 1) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "Admissions and Placements staff may have only one campus.",
-      );
-    }
-  }
-  const mode = module === "ACADEMICS" ? (input.mode ?? "replace") : "replace";
   const supabase = await createAuthenticatedServerClient();
+
+  const [roleRes, accessRes, moduleRoleRes, admissionsRes, facultyRes] = await Promise.all([
+    supabase
+      .from("user_roles")
+      .select("status, roles!inner(code)")
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("user_module_access")
+      .select("module, status")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("user_module_roles")
+      .select("status, modules!inner(code, status), roles!inner(code)")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("role_code, status")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("faculty_profiles")
+      .select("id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE")
+      .limit(1),
+  ]);
+  if (
+    roleRes.error ||
+    accessRes.error ||
+    moduleRoleRes.error ||
+    admissionsRes.error ||
+    facultyRes.error
+  ) {
+    logger.error("Failed to resolve target user eligibility for campus update", {
+      roles: roleRes.error?.code,
+      access: accessRes.error?.code,
+      moduleRoles: moduleRoleRes.error?.code,
+      admissions: admissionsRes.error?.code,
+      faculty: facultyRes.error?.code,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const platformRoles = asRoleCodes(
+    (roleRes.data ?? []) as Array<{
+      status: string;
+      roles: { code: string } | { code: string }[] | null;
+    }>,
+  );
+  const moduleAccess = (accessRes.data ?? [])
+    .map((row) => String(row.module ?? ""))
+    .filter((code): code is OsModule => isOsModule(code));
+  const moduleRoles: Array<{ module: OsModule; role: string }> = [];
+  for (const row of moduleRoleRes.data ?? []) {
+    const mod = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!mod || mod.status !== "ACTIVE" || !role?.code || !isOsModule(mod.code)) continue;
+    moduleRoles.push({ module: mod.code, role: role.code });
+  }
+  const admissionsRoles = (admissionsRes.data ?? [])
+    .map((row) => (typeof row.role_code === "string" ? row.role_code : ""))
+    .filter(Boolean);
+
+  const policy = resolveUserCampusEditPolicy({
+    platform_roles: platformRoles,
+    module_access: moduleAccess,
+    module_roles: moduleRoles,
+    admissions_roles: admissionsRoles,
+    hasActiveFacultyProfile: (facultyRes.data ?? []).length > 0,
+  });
+  if (!policy.editable) {
+    throw new AppError("VALIDATION_ERROR", policy.reason);
+  }
+  if (policy.mode === "single" && desired.length !== 1) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Admissions and mixed-module staff may have only one campus.",
+    );
+  }
+  const mode = policy.mode === "multi" ? (input.mode ?? "replace") : "replace";
 
   const { data: existingRows, error: existingError } = await supabase
     .from("user_campus_access")
-    .select("campus_id")
+    .select("campus_id, effective_from, effective_to")
     .eq("user_id", input.userId)
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE");
@@ -1922,8 +2034,17 @@ export async function syncUserCampusMemberships(input: {
     logger.error("Failed to load campus memberships", { code: existingError.code });
     throw new AppError("INTERNAL_ERROR");
   }
+  const nowMs = Date.now();
   const existing = new Set(
-    (existingRows ?? []).map((row) => row.campus_id as string).filter(Boolean),
+    (existingRows ?? [])
+      .filter((row) =>
+        isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        ),
+      )
+      .map((row) => row.campus_id as string)
+      .filter(Boolean),
   );
 
   for (const campusId of desired) {
@@ -1943,6 +2064,15 @@ export async function syncUserCampusMemberships(input: {
       }
       if (error.message?.includes("CAMPUS_INACTIVE")) {
         throw new AppError("VALIDATION_ERROR", "Choose an active campus.");
+      }
+      if (error.message?.includes("CAMPUS_MISMATCH")) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Multi-campus access is only allowed for Academics-only or Placements-only staff.",
+        );
+      }
+      if (error.message?.includes("CAMPUS_MODULE_FORBIDDEN")) {
+        throw new AppError("FORBIDDEN", "Campus access cannot be updated for this user.");
       }
       if (error.message?.includes("CAMPUS_NOT_FOUND") || error.message?.includes("FORBIDDEN")) {
         throw new AppError("FORBIDDEN", "That campus is not available in your institution.");

@@ -17,6 +17,7 @@ import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
 export type ResolvePublishedWeekOptions = {
   facultyAssignmentIds?: string[];
   sectionId?: string;
+  campusId?: string | null;
   /** Manager calendar may include drafts for the selected Section. */
   statuses?: Array<"DRAFT" | "PUBLISHED">;
 };
@@ -71,18 +72,23 @@ async function resolveWeekWindow(
   for (const group of idGroups) {
     for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
       const from = (page - 1) * entryPageSize;
+      const selectColumns =
+        options?.campusId && group.length === 0
+          ? "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status, faculty_assignments!inner(sections!inner(campus_id))"
+          : "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status";
       let request = supabase
         .from("timetable_entries")
-        .select(
-          "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status",
-        )
+        .select(selectColumns)
         .in("status", [...statuses])
         .order("id", { ascending: true })
         .range(from, from + entryPageSize - 1);
       if (group.length > 0) request = request.in("faculty_assignment_id", group);
+      else if (options?.campusId) {
+        request = request.eq("faculty_assignments.sections.campus_id", options.campusId);
+      }
       const { data, error } = await request;
       if (error) throw new AppError("INTERNAL_ERROR");
-      entries.push(...((data ?? []) as typeof entries));
+      entries.push(...((data ?? []) as unknown as typeof entries));
       const decision = shouldContinueBoundedRead({
         page,
         pageCap: SCHEDULING_READ_PAGE_CAP,

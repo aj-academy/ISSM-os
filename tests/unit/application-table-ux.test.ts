@@ -125,9 +125,37 @@ describe("application table UX standard", () => {
     }
   });
 
-  it("converted academics desks use DataTablePagination", () => {
+  it("converted academics desks use DataTablePagination or IssmDataTable", () => {
     for (const file of ACADEMICS_CONVERTED) {
       const src = read(file);
+      if (file.endsWith("people-workspace.tsx")) {
+        expect(src, file).toContain("PeopleDeskDataTable");
+        expect(
+          read("src/components/academics/desk/people-desk-data-table.tsx"),
+          file,
+        ).toContain("IssmDataTable");
+        continue;
+      }
+      if (file.endsWith("academics-team-workspace.tsx")) {
+        expect(src, file).toContain("IssmDataTable");
+        continue;
+      }
+      if (file.endsWith("academic-workspace.tsx")) {
+        expect(src, file).toContain("SetupDeskDataTable");
+        expect(
+          read("src/components/academics/desk/setup-desk-data-table.tsx"),
+          file,
+        ).toContain("IssmDataTable");
+        continue;
+      }
+      if (file.endsWith("attendance-reports-workspace.tsx")) {
+        expect(src, file).toContain("AttendanceReportRowsDeskTable");
+        expect(
+          read("src/components/attendance/attendance-desk-data-tables.tsx"),
+          file,
+        ).toContain("IssmDataTable");
+        continue;
+      }
       if (file.endsWith("documents-workspace.tsx")) {
         expect(src, file).toContain("IssmDataTable");
         expect(src, file).toContain("serverPage");

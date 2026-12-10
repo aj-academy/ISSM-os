@@ -2,6 +2,7 @@ import { PeopleWorkspace } from "@/components/people/people-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { listFaculty } from "@/server/services/faculty-management/faculty";
 
@@ -12,7 +13,7 @@ export default async function FacultyPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseListQuery({
     page: params.page,
@@ -25,14 +26,20 @@ export default async function FacultyPage({
   let total = 0;
   let loadError: string | undefined;
 
-  if (configured) {
-    try {
-      const list = await listFaculty(query);
-      rows = list.items as unknown as Record<string, string | number | null>[];
-      total = list.total;
-    } catch (error) {
-      loadError = isAppError(error) ? error.safeMessage : "Faculty could not be loaded.";
-    }
+  const [listOutcome, deskAuth] = await Promise.all([
+    configured
+      ? listFaculty(query).catch((error: unknown) => ({
+          errorMessage: isAppError(error) ? error.safeMessage : "Faculty could not be loaded.",
+        }))
+      : Promise.resolve(null),
+    resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" }),
+  ]);
+
+  if (listOutcome && "errorMessage" in listOutcome) {
+    loadError = listOutcome.errorMessage;
+  } else if (listOutcome) {
+    rows = listOutcome.items as unknown as Record<string, string | number | null>[];
+    total = listOutcome.total;
   }
 
   return (
@@ -46,6 +53,7 @@ export default async function FacultyPage({
         status={query.status}
         configured={configured}
         loadError={loadError}
+        deskAuthKey={deskAuth.authKey}
       />
   );
 }

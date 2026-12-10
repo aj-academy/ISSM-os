@@ -9,10 +9,12 @@ function read(file: string) {
 describe("Academics user-friendly workflow UX", () => {
   it("task-first dashboards expose priority actions + role quick actions", () => {
     const admin = read("src/app/(protected)/academics/admin/page.tsx");
-    expect(admin).toContain('title="Priority actions"');
-    expect(admin).toContain('label="Add Student"');
-    expect(admin).toContain("DashboardMetricBars");
-    expect(admin).toContain('label="Marks"');
+    const adminDesk = read("src/components/dashboard/admin-dashboard-desk.tsx");
+    expect(admin).toContain("AdminDashboardDesk");
+    expect(adminDesk).toContain('title="Priority actions"');
+    expect(adminDesk).toContain('label="Add Student"');
+    expect(adminDesk).toContain("DashboardMetricBars");
+    expect(adminDesk).toContain('label="Marks"');
 
     const coordinator = read("src/app/(protected)/coordinator/page.tsx");
     expect(coordinator).toContain('title="Priority actions"');

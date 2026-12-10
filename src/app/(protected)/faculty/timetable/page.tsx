@@ -1,6 +1,8 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
+import { academicsPath } from "@/lib/modules/paths";
 import { MyTimetableCalendar } from "@/components/timetable/my-timetable-calendar";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import {
@@ -42,24 +44,26 @@ export default async function FacultyTimetablePage({
   }
 
   return (
-    <Card>
-      <CardHeader className="space-y-1 p-4 pb-2">
-        <CardTitle className="text-base">My Timetable</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 p-4 pt-0">
-        {!configured ? <DashboardUnconfigured /> : null}
-        {loadError ? <DashboardError message={loadError} /> : null}
-        {configured && !loadError ? (
-          <MyTimetableCalendar
-            week={week}
-            weekStart={weekStart}
-            selectedDate={selectedDate}
-            basePath="/faculty/timetable"
-            showFaculty={false}
-            allowAttendance
-          />
-        ) : null}
-      </CardContent>
-    </Card>
+    <AcademicsDeskPageChrome
+      title="Timetable"
+      backFallbackHref={academicsPath("/academics/faculty")}
+    >
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          {!configured ? <DashboardUnconfigured /> : null}
+          {loadError ? <DashboardError message={loadError} /> : null}
+          {configured && !loadError ? (
+            <MyTimetableCalendar
+              week={week}
+              weekStart={weekStart}
+              selectedDate={selectedDate}
+              basePath="/faculty/timetable"
+              showFaculty={false}
+              allowAttendance
+            />
+          ) : null}
+        </CardContent>
+      </Card>
+    </AcademicsDeskPageChrome>
   );
 }

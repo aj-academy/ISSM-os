@@ -36,6 +36,13 @@ function revalidateSuperAdmin() {
   revalidatePath("/super-admin/dashboard");
 }
 
+function revalidateCampusDependentLayouts() {
+  revalidatePath("/academics", "layout");
+  revalidatePath("/coordinator", "layout");
+  revalidatePath("/faculty", "layout");
+  revalidatePath("/placements", "layout");
+}
+
 export async function listPlatformUsersAction(): Promise<
   SuperAdminActionResult<PlatformUserDirectoryRow[]>
 > {
@@ -127,6 +134,7 @@ export async function reassignUserCampusAction(input: {
   try {
     await reassignUserCampus(input);
     revalidateSuperAdmin();
+    revalidateCampusDependentLayouts();
     return { ok: true, data: undefined };
   } catch (error) {
     return fail(error);
@@ -139,14 +147,15 @@ export async function syncUserCampusMembershipsAction(input: {
   module?: string;
 }): Promise<SuperAdminActionResult> {
   try {
-    const module = input.module && isOsModule(input.module) ? input.module : "ACADEMICS";
+    const targetModule = input.module && isOsModule(input.module) ? input.module : "ACADEMICS";
     await syncUserCampusMemberships({
       userId: input.userId,
       campusIds: input.campusIds,
       mode: "replace",
-      module,
+      module: targetModule,
     });
     revalidateSuperAdmin();
+    revalidateCampusDependentLayouts();
     return { ok: true, data: undefined };
   } catch (error) {
     return fail(error);

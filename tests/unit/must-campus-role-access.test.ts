@@ -192,13 +192,13 @@ const admissionsInvite = read("src/server/services/admissions/staff-invite.ts");
 const placementInvite = read("src/server/services/placement/team.ts");
 const platform = read("src/server/services/global-admin/platform-access.ts");
 
-let accessRows: { campus_id: string }[] = [];
+let accessRows: { campus_id: string; institution_id: string }[] = [];
 
 describe("MUST campus role access", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     cookieBox.campusId = null;
-    accessRows = [{ campus_id: MUST }];
+    accessRows = [{ campus_id: MUST, institution_id: "inst-1" }];
     from.mockImplementation((table: string) => {
       if (table === "campuses") {
         return queryChain([
@@ -218,7 +218,7 @@ describe("MUST campus role access", () => {
         roles: actor.roles,
         moduleRoles: actor.moduleRoles ?? [],
       });
-      accessRows = [{ campus_id: MUST }];
+      accessRows = [{ campus_id: MUST, institution_id: "inst-1" }];
       const campusId = await resolveActorCampusId();
       expect(campusId, actor.label).toBe(MUST);
       expect(campusId, actor.label).not.toBe(ALU);
@@ -288,9 +288,12 @@ describe("MUST campus role access", () => {
     await expect(resolveActorCampusId()).rejects.toThrow(
       "Your campus assignment is required before creating users.",
     );
-    accessRows = [{ campus_id: MUST }, { campus_id: ALU }];
+    accessRows = [
+      { campus_id: MUST, institution_id: "inst-1" },
+      { campus_id: ALU, institution_id: "inst-1" },
+    ];
     await expect(resolveActorCampusId()).rejects.toThrow(
-      "Campus access is ambiguous and cannot be used.",
+      "Select an authorized campus before continuing.",
     );
     expect(
       campusAccessAllowed({
@@ -299,7 +302,7 @@ describe("MUST campus role access", () => {
         rowCampusId: MUST,
         grantedCampusIds: [MUST, ALU],
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("does not store GLOBAL_SUPER_ADMIN in user_campus_access and does not default them to ALU", async () => {
@@ -308,7 +311,7 @@ describe("MUST campus role access", () => {
       roles: ["GLOBAL_SUPER_ADMIN"],
       moduleRoles: [],
     });
-    accessRows = [{ campus_id: ALU }];
+    accessRows = [{ campus_id: ALU, institution_id: "inst-1" }];
     await expect(resolveActorCampusId()).rejects.toThrow(
       "Select a campus before creating campus-scoped users.",
     );

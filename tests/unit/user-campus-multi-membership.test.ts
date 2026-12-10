@@ -12,6 +12,7 @@ import {
   resolveAuthorizedOperationalCampusId,
   resolveCampusView,
 } from "@/lib/campus/view-context";
+import { resolveUserCampusEditPolicy } from "@/lib/super-admin/campus-membership-policy";
 
 vi.mock("server-only", () => ({}));
 
@@ -319,5 +320,427 @@ describe("SoftDesk cache multi-campus and scope isolation", () => {
     expect(cache.get(mustKey)).toBeNull();
 
     cache.dispose();
+  });
+});
+
+describe("GSA Users multi-campus integration", () => {
+  const usersWorkspace = readFileSync(
+    join(process.cwd(), "src/components/super-admin/users-workspace.tsx"),
+    "utf8",
+  );
+  const moduleAdminsWorkspace = readFileSync(
+    join(process.cwd(), "src/components/super-admin/module-admins-workspace.tsx"),
+    "utf8",
+  );
+  const platformAccess = readFileSync(
+    join(process.cwd(), "src/server/services/global-admin/platform-access.ts"),
+    "utf8",
+  );
+  const superAdminActions = readFileSync(
+    join(process.cwd(), "src/server/actions/super-admin-platform.ts"),
+    "utf8",
+  );
+  const iconAction = readFileSync(
+    join(process.cwd(), "src/components/super-admin/super-admin-icon-action.tsx"),
+    "utf8",
+  );
+
+  it("classifies campus edit eligibility accurately across roles and modules", () => {
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: [],
+        module_access: ["ACADEMICS"],
+        module_roles: [{ module: "ACADEMICS", role: "MODULE_ADMIN" }],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: true, mode: "multi", module: "ACADEMICS" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["FACULTY_COORDINATOR"],
+        module_access: ["ACADEMICS"],
+        module_roles: [],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: true, mode: "multi", module: "ACADEMICS" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["FACULTY"],
+        module_access: ["ACADEMICS"],
+        module_roles: [],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: true, mode: "multi", module: "ACADEMICS" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: [],
+        module_access: ["ADMISSIONS"],
+        module_roles: [],
+        admissions_roles: ["COUNSELLOR"],
+      }),
+    ).toMatchObject({ editable: true, mode: "single", module: "ADMISSIONS" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["PLACEMENT_COORDINATOR"],
+        module_access: ["PLACEMENTS"],
+        module_roles: [],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: true, mode: "multi", module: "PLACEMENTS" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: [],
+        module_access: ["PLACEMENTS"],
+        module_roles: [{ module: "PLACEMENTS", role: "MODULE_ADMIN" }],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: true, mode: "multi", module: "PLACEMENTS" });
+
+    // Mixed Academics + Placements stays restricted to a single campus.
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["FACULTY", "PLACEMENT_COORDINATOR"],
+        module_access: ["ACADEMICS", "PLACEMENTS"],
+        module_roles: [],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: true, mode: "single" });
+
+    // Mixed Admissions + Placements stays restricted to a single campus.
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["PLACEMENT_COORDINATOR"],
+        module_access: ["ADMISSIONS", "PLACEMENTS"],
+        module_roles: [],
+        admissions_roles: ["COUNSELLOR"],
+      }),
+    ).toMatchObject({ editable: true, mode: "single" });
+
+    // Mixed-module users cannot acquire multi-campus access.
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["FACULTY"],
+        module_access: ["ACADEMICS", "ADMISSIONS"],
+        module_roles: [],
+        admissions_roles: ["PANEL_MEMBER"],
+      }),
+    ).toMatchObject({ editable: true, mode: "single" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["GLOBAL_SUPER_ADMIN"],
+        module_access: ["ACADEMICS", "ADMISSIONS", "PLACEMENTS"],
+        module_roles: [],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: false, mode: "none" });
+
+    expect(
+      resolveUserCampusEditPolicy({
+        platform_roles: ["STUDENT"],
+        module_access: ["ACADEMICS"],
+        module_roles: [],
+        admissions_roles: [],
+      }),
+    ).toMatchObject({ editable: false, mode: "none" });
+  });
+
+  it("wires Edit icon, preselected campus checkboxes, single-campus fallback, and cache clearing in Users workspace", () => {
+    expect(iconAction).toContain("edit: Pencil");
+    expect(usersWorkspace).toContain('icon="edit"');
+    expect(usersWorkspace).toContain('data-action="EDIT"');
+    expect(usersWorkspace).toContain("syncUserCampusMembershipsAction");
+    expect(usersWorkspace).toContain("clearAllSoftDeskCaches");
+    expect(usersWorkspace).toContain("resolveUserCampusEditPolicy");
+    expect(usersWorkspace).toContain('type="checkbox"');
+    expect(usersWorkspace).toContain('aria-label="Campus"');
+  });
+
+  it("derives campus_ids, filters effective window, and checks server-side eligibility in platform-access", () => {
+    expect(platformAccess).toContain("campus_ids: string[]");
+    expect(platformAccess).toContain("isCampusMembershipCurrentlyEffective");
+    expect(platformAccess).toContain("resolveUserCampusEditPolicy");
+    expect(platformAccess).toContain("CAMPUS_MISMATCH");
+    expect(platformAccess).toContain(
+      "Multi-campus access is only allowed for Academics-only or Placements-only staff.",
+    );
+    expect(platformAccess).toContain(
+      "Admissions and mixed-module staff may have only one campus.",
+    );
+  });
+
+  it("retains Module Admins campus management and invalidates SoftDesk & RSC caches", () => {
+    expect(moduleAdminsWorkspace).toContain("syncUserCampusMembershipsAction");
+    expect(moduleAdminsWorkspace).toContain("clearAllSoftDeskCaches");
+    expect(superAdminActions).toContain('revalidatePath("/academics", "layout")');
+    expect(superAdminActions).toContain('revalidatePath("/coordinator", "layout")');
+    expect(superAdminActions).toContain('revalidatePath("/faculty", "layout")');
+    expect(superAdminActions).toContain('revalidatePath("/placements", "layout")');
+  });
+});
+
+describe("phase 1 & 2 multi-campus dashboard, desk isolation, and SoftDesk cache partitioning", () => {
+  it("partitions SoftDeskPageCache across campus switches and wipes on non-campus identity changes", async () => {
+    const { SoftDeskPageCache } = await import("@/lib/academics/soft-desk-page-cache");
+    const cache = new SoftDeskPageCache<string>();
+
+    const authAlu = "user-1:sess-1:inst-1:campus-alu:MODULE_ADMIN:ACADEMICS:TEST";
+    const authMust = "user-1:sess-1:inst-1:campus-must:MODULE_ADMIN:ACADEMICS:TEST";
+    const authReal = "user-1:sess-1:inst-1:campus-alu:MODULE_ADMIN:ACADEMICS:REAL";
+    const authOtherUser = "user-2:sess-1:inst-1:campus-alu:MODULE_ADMIN:ACADEMICS:TEST";
+
+    const aluKey = `${authAlu}|overview`;
+    const mustKey = `${authMust}|overview`;
+
+    cache.bindAuthKey(authAlu);
+    cache.set(aluKey, { rows: ["alu-data"], total: 1 });
+    expect(cache.get(aluKey)?.rows).toEqual(["alu-data"]);
+
+    // Switching only the campusId segment retains ALU cache entry while hiding it during MUST view
+    cache.bindAuthKey(authMust);
+    expect(cache.get(aluKey)).toBeNull();
+    cache.set(mustKey, { rows: ["must-data"], total: 1 });
+    expect(cache.get(mustKey)?.rows).toEqual(["must-data"]);
+
+    // Switching back to ALU restores the cached ALU entry
+    cache.bindAuthKey(authAlu);
+    expect(cache.get(aluKey)?.rows).toEqual(["alu-data"]);
+
+    // Changing REAL/TEST classification wipes all cached entries
+    cache.bindAuthKey(authReal);
+    cache.bindAuthKey(authAlu);
+    expect(cache.get(aluKey)).toBeNull();
+
+    // Changing userId also wipes all cached entries
+    cache.set(aluKey, { rows: ["alu-data-2"], total: 1 });
+    cache.bindAuthKey(authOtherUser);
+    cache.bindAuthKey(authAlu);
+    expect(cache.get(aluKey)).toBeNull();
+  });
+
+  it("enforces selected-campus isolation in dashboard, faculty, masters, assessments, attendance, and campus-view API", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const root = process.cwd();
+
+    const dashboardSvc = readFileSync(
+      join(root, "src/server/services/dashboard/super-admin-dashboard.ts"),
+      "utf8"
+    );
+    expect(dashboardSvc).toContain("assertExpectedSoftDeskCampusScope");
+    expect(dashboardSvc).toContain("getCampusFacultyUserIds");
+    expect(dashboardSvc).toContain("countSectionScopedExact");
+    expect(dashboardSvc).toContain("loadAcademicOpsSnapshot");
+    expect(dashboardSvc).toContain("loadTodaysClassesMetric");
+
+    const facultySvc = readFileSync(
+      join(root, "src/server/services/faculty-management/faculty.ts"),
+      "utf8"
+    );
+    expect(facultySvc).toContain("facultyUserIdsOnCampus");
+    expect(facultySvc).toContain("applyFacultySearchFilter");
+    expect(facultySvc).toContain("isCampusMembershipCurrentlyEffective");
+
+    const mastersSvc = readFileSync(
+      join(root, "src/server/services/academic-masters/list.ts"),
+      "utf8"
+    );
+    expect(mastersSvc).toContain("resolveMasterCampusFilterId");
+
+    const campusViewRoute = readFileSync(
+      join(root, "src/app/api/campus-view/route.ts"),
+      "utf8"
+    );
+    expect(campusViewRoute).toContain("activeCampusIds");
+    expect(campusViewRoute).toContain("CAMPUS_COOKIE");
+    expect(campusViewRoute).toContain('status", "ACTIVE"');
+  });
+
+  it("validates Placements multi-campus migration proposal, exact rollback, and service campus scoping", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const root = process.cwd();
+
+    const forwardSql = readFileSync(
+      join(root, "supabase/migrations/20261210120000_placements_multi_campus_membership.sql"),
+      "utf8",
+    );
+    expect(forwardSql).toContain("create or replace function public.grant_user_campus_access(");
+    expect(forwardSql).toContain("create or replace function public.revoke_user_campus_access(");
+    expect(forwardSql).toContain("v_target_is_placements");
+    expect(forwardSql).toContain("and not v_target_is_admissions and not v_target_is_academics");
+    expect(forwardSql).toContain("elsif not v_is_gsa and v_module = 'ADMISSIONS' and v_other_count > 0");
+    expect(forwardSql).toContain("public.is_placements_admin() and v_target_is_placements and not v_target_is_academics");
+    expect(forwardSql).toContain("raise exception 'CAMPUS_LAST_MEMBERSHIP';");
+    expect(forwardSql).toContain("raise exception 'GSA_CAMPUS_NOT_STORED';");
+    expect(forwardSql).toContain("public.user_id_data_class_visible(p_user_id)");
+    expect(forwardSql).not.toMatch(/getClaims/i);
+
+    const rollbackSql = readFileSync(
+      join(root, "docs/performance/evidence/20261210120000_placements_multi_campus_membership_rollback.sql"),
+      "utf8",
+    );
+    expect(rollbackSql).toContain("elsif not v_is_gsa and v_module in ('ADMISSIONS', 'PLACEMENTS') and v_other_count > 0");
+    expect(rollbackSql).toContain("if not v_is_gsa and not public.is_academic_admin() then");
+
+    const scopedServices = [
+      "src/server/services/placement/dashboard-summary.ts",
+      "src/server/services/placement/student-dataset.ts",
+      "src/server/services/placement/candidate-pool.ts",
+      "src/server/services/placement/eligibility.ts",
+      "src/server/services/placement/registrations.ts",
+      "src/server/services/placement/attendance.ts",
+      "src/server/services/placement/assessments.ts",
+      "src/server/services/placement/selection-stages.ts",
+      "src/server/services/placement/drive-round-roster.ts",
+      "src/server/services/placement/interviews.ts",
+      "src/server/services/placement/final-selection.ts",
+      "src/server/services/placement/offers.ts",
+      "src/server/services/placement/offers-joining-roster.ts",
+      "src/server/services/placement/offer-letters.ts",
+      "src/server/services/placement/joinings.ts",
+      "src/server/services/placement/reports.ts",
+    ];
+    for (const rel of scopedServices) {
+      const content = readFileSync(join(root, rel), "utf8");
+      expect(content, `${rel} must use resolvePlacementSelectedCampusContext`).toContain(
+        "resolvePlacementSelectedCampusContext",
+      );
+    }
+
+    // Intentionally shared institutional masters must remain institution-wide.
+    for (const sharedRel of [
+      "src/server/services/placement/companies.ts",
+      "src/server/services/placement/drives.ts",
+      "src/server/services/placement/mentors.ts",
+    ]) {
+      const sharedContent = readFileSync(join(root, sharedRel), "utf8");
+      expect(sharedContent).not.toContain("resolvePlacementSelectedCampusContext");
+    }
+  });
+
+  it("integrates campus_dashboard_overview_counts RPC with safe fallback and preserves optimized student_profiles policies in rollback", async () => {
+    const root = process.cwd();
+    const perfForwardSql = readFileSync(
+      join(root, "supabase/migrations/20261210130000_academics_multi_campus_rls_and_overview_rpc.sql"),
+      "utf8",
+    );
+    expect(perfForwardSql).toContain("create or replace function public.campus_dashboard_overview_counts(");
+    expect(perfForwardSql).toContain("security invoker");
+
+    const perfRollbackSql = readFileSync(
+      join(root, "docs/performance/evidence/20261210130000_academics_multi_campus_rls_and_overview_rpc_rollback.sql"),
+      "utf8",
+    );
+    expect(perfRollbackSql).toContain("(select public.current_app_user_is_active())");
+    expect(perfRollbackSql).toContain("(select auth.uid())");
+    expect(perfRollbackSql).toContain("(select public.current_faculty_profile_id()) is not null");
+    expect(perfRollbackSql).toContain("drop function if exists public.campus_dashboard_overview_counts(uuid);");
+
+    const mockRpc = vi.fn();
+    const mockFrom = vi.fn((table: string) => {
+      if (table === "faculty_profiles") {
+        const chain: Record<string, unknown> = {};
+        chain.select = vi.fn(() => chain);
+        chain.eq = vi.fn(() => chain);
+        chain.then = (resolve: (v: unknown) => unknown) =>
+          Promise.resolve(resolve({ data: [{ user_id: "fac-1" }, { user_id: "fac-2" }], error: null }));
+        return chain;
+      }
+      if (table === "user_campus_access") {
+        const chain: Record<string, unknown> = {};
+        chain.select = vi.fn(() => chain);
+        chain.eq = vi.fn(() => chain);
+        chain.in = vi.fn(() =>
+          Promise.resolve({
+            data: [
+              { user_id: "fac-1", effective_from: "2020-01-01T00:00:00Z", effective_to: null },
+              { user_id: "fac-2", effective_from: "2020-01-01T00:00:00Z", effective_to: null },
+            ],
+            error: null,
+          }),
+        );
+        return chain;
+      }
+      const chain: Record<string, unknown> = {};
+      chain.select = vi.fn(() => chain);
+      chain.eq = vi.fn(() => chain);
+      chain.then = (resolve: (v: unknown) => unknown) =>
+        Promise.resolve(resolve({ count: 77, error: null }));
+      return chain;
+    });
+
+    vi.resetModules();
+    vi.doMock("@/lib/env/public", () => ({ isPublicSupabaseConfigured: () => true }));
+    vi.doMock("@/server/authz/require-user", () => ({
+      requireAcademicAdmin: async () => ({
+        user: { id: "admin-1", institution_id: "inst-1", status: "ACTIVE" },
+        roles: ["MODULE_ADMIN"],
+        moduleRoles: [{ module: "ACADEMICS", role: "MODULE_ADMIN" }],
+        activeCampusIds: ["campus-alu"],
+      }),
+    }));
+    vi.doMock("@/server/db/authenticated-client", () => ({
+      createAuthenticatedServerClient: async () => ({
+        rpc: mockRpc,
+        from: mockFrom,
+      }),
+    }));
+    vi.doMock("@/server/services/academic-masters/hierarchy", () => ({
+      resolveInstitutionId: (inst: string) => inst,
+    }));
+    vi.doMock("@/server/services/campuses/access", () => ({
+      loadSuperAdminCampusView: async () => null,
+      resolveActorCampusIdForSession: async () => "campus-alu",
+    }));
+    vi.doMock("@/server/services/people/campus-scoped-counts", () => ({
+      countCampusStudentsDetailedCached: async () => ({ total: 1800, complete: true, source: "test" }),
+    }));
+    vi.doMock("@/lib/logger/logger", () => ({
+      logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    }));
+
+    const { getSuperAdminDashboardOverview } = await import(
+      "@/server/services/dashboard/super-admin-dashboard"
+    );
+
+    // 1. Happy path uses campus_dashboard_overview_counts RPC directly
+    mockRpc.mockResolvedValueOnce({
+      data: { activeStudents: 1800, activeFaculty: 18, activeEnrolments: 1795 },
+      error: null,
+    });
+    const rpcResult = await getSuperAdminDashboardOverview(undefined, { debugTiming: true });
+    expect(mockRpc).toHaveBeenCalledWith("campus_dashboard_overview_counts", {
+      p_campus_id: "campus-alu",
+    });
+    expect(rpcResult).toMatchObject({
+      activeStudents: 1800,
+      activeStudentsCountIncomplete: false,
+      activeFaculty: 18,
+      activeEnrolments: 1795,
+      campusId: "campus-alu",
+    });
+    expect(rpcResult.timings?.overviewRpcMs).toBeGreaterThanOrEqual(0);
+    expect(mockFrom).not.toHaveBeenCalled();
+
+    // 2. Fallback path when RPC returns an error
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "42883", message: "function does not exist" },
+    });
+    const fallbackResult = await getSuperAdminDashboardOverview();
+    expect(fallbackResult).toMatchObject({
+      activeStudents: 1800,
+      activeStudentsCountIncomplete: false,
+      activeFaculty: 2,
+      activeEnrolments: 77,
+      campusId: "campus-alu",
+    });
+
+    vi.resetModules();
   });
 });

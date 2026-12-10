@@ -5,8 +5,15 @@ import { assertAssignmentHierarchy } from "@/lib/academic/hierarchy";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { assignmentInputSchema, endAssignmentSchema, zodFieldErrors } from "@/lib/validation/academic-mapping";
+import {
+  assignmentInputSchema,
+  endAssignmentSchema,
+  reactivateAssignmentSchema,
+  updateAssignmentSchema,
+  zodFieldErrors,
+} from "@/lib/validation/academic-mapping";
 import { writeAuditLog } from "@/server/audit/write-audit";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import {
   assertCoordinatorAcademicScope,
   getFacultyAssignmentsFromSession,
@@ -25,8 +32,8 @@ import type {
   TeachingAssignmentsListQuery,
 } from "@/lib/teaching-assignments";
 import type { FacultyAssignment, MappingListQuery } from "@/types/academic-mapping";
-import { hasAnyRole } from "@/types/roles";
-import { resolveActorCampusId } from "@/server/services/campuses/access";
+import { hasAnyRole, isGlobalSuperAdminRole, type RoleCode } from "@/types/roles";
+import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 
 const OWN_ASSIGNMENT_LABEL_SELECT =
   "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)";
@@ -121,7 +128,7 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
     });
   }
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
-  const actorCampusId = await resolveActorCampusId();
+  const actorCampusId = await resolveActorCampusIdForSession(session);
   const supabase = await createAuthenticatedServerClient();
   const { data: sectionRow, error: sectionError } = await supabase
     .from("sections")
@@ -162,6 +169,7 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
       section_id: parsed.data.sectionId,
       status: "ACTIVE",
       effective_from: parsed.data.effectiveFrom,
+      effective_to: parsed.data.effectiveTo ?? null,
       change_reason: parsed.data.changeReason,
       created_by: session.user.id,
     })
@@ -220,6 +228,8 @@ export async function endFacultyAssignment(input: unknown) {
       sectionId: before.section_id,
     });
   }
+  const actorCampusId = await resolveActorCampusIdForSession(session);
+  await assertAssignmentCampusOwnership(supabase, before.section_id, session.roles, actorCampusId);
   if (before.status === "ENDED") {
     return before as FacultyAssignment;
   }
@@ -264,6 +274,182 @@ export async function endFacultyAssignment(input: unknown) {
   return data as FacultyAssignment;
 }
 
+async function assertAssignmentCampusOwnership(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  sectionId: string,
+  roles: RoleCode[],
+  actorCampusId: string,
+) {
+  if (isGlobalSuperAdminRole(roles)) return;
+  const { data: sectionRow, error: sectionError } = await supabase
+    .from("sections")
+    .select("campus_id")
+    .eq("id", sectionId)
+    .maybeSingle();
+  if (sectionError) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!sectionRow || sectionRow.campus_id !== actorCampusId) {
+    throw new AppError("FORBIDDEN", "That assignment belongs to another campus.");
+  }
+}
+
+export async function updateFacultyAssignment(input: unknown) {
+  requireConfigured();
+  const session = await requireMappingManager();
+  const parsed = updateAssignmentSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  const actorCampusId = await resolveActorCampusIdForSession(session);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("faculty_assignments")
+    .select("*")
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) {
+    throw new AppError("NOT_FOUND", "Faculty assignment was not found.");
+  }
+  await assertAssignmentCampusOwnership(supabase, before.section_id, session.roles, actorCampusId);
+  if (!hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
+    await assertCoordinatorAcademicScope({
+      programmeId: before.programme_id,
+      batchId: before.batch_id,
+      semesterId: before.semester_id,
+      sectionId: before.section_id,
+    });
+  }
+  if (before.status !== "ACTIVE") {
+    throw new AppError(
+      "CONFLICT",
+      "Ended assignments cannot be edited directly. Reactivate this assignment first.",
+    );
+  }
+  if (parsed.data.effectiveTo) {
+    const { countFuturePublishedForAssignment } = await import(
+      "@/server/services/timetable/entries"
+    );
+    const futureCount = await countFuturePublishedForAssignment(before.id, parsed.data.effectiveTo);
+    if (futureCount > 0) {
+      throw new AppError(
+        "CONFLICT",
+        "This faculty assignment has future published timetable entries. Resolve or archive those entries before setting an earlier end date.",
+      );
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("faculty_assignments")
+    .update({
+      effective_from: parsed.data.effectiveFrom,
+      effective_to: parsed.data.effectiveTo ?? null,
+      change_reason: parsed.data.changeReason,
+    })
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) {
+    logger.error("Assignment update failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : "FACULTY_COORDINATOR",
+    action: "FACULTY_ASSIGNMENT_UPDATED",
+    entityType: "FACULTY_ASSIGNMENT",
+    entityId: parsed.data.id,
+    before: {
+      effective_from: before.effective_from,
+      effective_to: before.effective_to,
+      change_reason: before.change_reason,
+    },
+    after: {
+      effective_from: data.effective_from,
+      effective_to: data.effective_to,
+      change_reason: data.change_reason,
+    },
+    reason: parsed.data.changeReason,
+  });
+  return data as FacultyAssignment;
+}
+
+export async function reactivateFacultyAssignment(input: unknown) {
+  requireConfigured();
+  const session = await requireMappingManager();
+  const parsed = reactivateAssignmentSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: zodFieldErrors(parsed.error),
+    });
+  }
+  const actorCampusId = await resolveActorCampusIdForSession(session);
+  const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("faculty_assignments")
+    .select("*")
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) {
+    throw new AppError("NOT_FOUND", "Faculty assignment was not found.");
+  }
+  await assertAssignmentCampusOwnership(supabase, before.section_id, session.roles, actorCampusId);
+  if (!hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
+    await assertCoordinatorAcademicScope({
+      programmeId: before.programme_id,
+      batchId: before.batch_id,
+      semesterId: before.semester_id,
+      sectionId: before.section_id,
+    });
+  }
+  if (before.status === "ACTIVE") {
+    return before as FacultyAssignment;
+  }
+  await assertFacultySelectableForMapping(before.faculty_profile_id, actorCampusId);
+
+  const { data, error } = await supabase
+    .from("faculty_assignments")
+    .update({
+      status: "ACTIVE",
+      effective_from: parsed.data.effectiveFrom ?? before.effective_from,
+      effective_to: null,
+      ended_by: null,
+      change_reason: parsed.data.changeReason ?? before.change_reason,
+    })
+    .eq("id", parsed.data.id)
+    .eq("institution_id", session.user.institution_id)
+    .select("*")
+    .single();
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError(
+        "CONFLICT",
+        "An active assignment for this faculty, subject, and section already exists.",
+      );
+    }
+    logger.error("Assignment reactivate failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : "FACULTY_COORDINATOR",
+    action: "FACULTY_ASSIGNMENT_REACTIVATED",
+    entityType: "FACULTY_ASSIGNMENT",
+    entityId: parsed.data.id,
+    before: { status: before.status, effective_to: before.effective_to },
+    after: { status: "ACTIVE", effective_to: null },
+    reason: parsed.data.changeReason,
+  });
+  return data as FacultyAssignment;
+}
+
 function nestedName(value: unknown, ...keys: string[]): string {
   let current: unknown = value;
   for (const key of keys) {
@@ -294,6 +480,7 @@ function mapSubjectRow(
     facultyName: facultyLabel,
     effectiveFrom: (row.effective_from as string | null) ?? null,
     effectiveTo: (row.effective_to as string | null) ?? null,
+    changeReason: (row.change_reason as string | null) ?? null,
     sectionId: String(row.section_id ?? "") || null,
     facultyProfileId: String(row.faculty_profile_id ?? "") || null,
     facultyUserId: null,
@@ -308,17 +495,40 @@ function mapSubjectRow(
 
 async function listSubjectTeachingRows(
   query: TeachingAssignmentsListQuery,
+  expectedCampusId?: unknown,
 ): Promise<{ items: TeachingAssignmentRow[]; total: number }> {
   const session = await requireMappingManager();
+  if (expectedCampusId !== undefined && expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, expectedCampusId);
+  }
   const supabase = await createAuthenticatedServerClient();
   const from = (query.page - 1) * query.pageSize;
   const paginate = query.assignmentType === "SUBJECT";
+  let campusId: string | null = null;
+  if (isGlobalSuperAdminRole(session.roles)) {
+    campusId = (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  } else if (session.activeCampusIds?.length === 1) {
+    campusId = session.activeCampusIds[0] ?? null;
+  } else {
+    try {
+      campusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      return { items: [], total: 0 };
+    }
+  }
+
+  const selectColumns = campusId
+    ? SUBJECT_LIST_SELECT.replace("sections(name, campus_id, campuses(name))", "sections!inner(name, campus_id, campuses(name))")
+    : SUBJECT_LIST_SELECT;
 
   let request = supabase
     .from("faculty_assignments")
-    .select(SUBJECT_LIST_SELECT, { count: "exact" })
+    .select(selectColumns, { count: "exact" })
     .eq("institution_id", session.user.institution_id)
     .order("updated_at", { ascending: false });
+  if (campusId) {
+    request = request.eq("sections.campus_id", campusId);
+  }
 
   if (paginate) {
     request = request.range(from, from + query.pageSize - 1);
@@ -342,12 +552,42 @@ async function listSubjectTeachingRows(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const faculty = await listFacultyMappingOptions();
+  const faculty = await listFacultyMappingOptions(campusId);
   const labels = new Map(faculty.map((row) => [row.facultyProfileId, row]));
-  let items = (data ?? []).map((row) => {
+  const rawList = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  const missingFacultyIds = [
+    ...new Set(
+      rawList
+        .map((row) => String(row.faculty_profile_id ?? ""))
+        .filter((id) => id && !labels.has(id)),
+    ),
+  ];
+  if (missingFacultyIds.length > 0) {
+    const { data: fallbackProfiles } = await supabase
+      .from("faculty_profiles")
+      .select("id, employee_id, full_name")
+      .in("id", missingFacultyIds)
+      .limit(missingFacultyIds.length);
+    for (const profile of fallbackProfiles ?? []) {
+      const pid = String(profile.id);
+      labels.set(pid, {
+        facultyProfileId: pid,
+        employeeId: String(profile.employee_id ?? ""),
+        fullName: String(profile.full_name ?? "Faculty"),
+        department: null,
+        designation: null,
+        status: "ACTIVE",
+      });
+    }
+  }
+  let items = rawList.map((row) => {
     const option = labels.get(String(row.faculty_profile_id));
-    const label = option ? `${option.employeeId} — ${option.fullName}` : "Faculty";
-    return mapSubjectRow(row as Record<string, unknown>, label);
+    const label = option
+      ? option.employeeId
+        ? `${option.employeeId} — ${option.fullName}`
+        : option.fullName
+      : "Faculty";
+    return mapSubjectRow(row, label);
   });
 
   if (query.academicYearId) {
@@ -382,7 +622,7 @@ async function listClassTeacherTeachingRows(
 ): Promise<{ items: TeachingAssignmentRow[]; total: number }> {
   const session = await requireMappingManager();
   const supabase = await createAuthenticatedServerClient();
-  const campusId = await resolveActorCampusId();
+  const campusId = await resolveActorCampusIdForSession(session);
   const from = (query.page - 1) * query.pageSize;
   const paginate = query.assignmentType === "CLASS_TEACHER";
   const ctStatus =
@@ -512,18 +752,27 @@ async function listClassTeacherTeachingRows(
 }
 
 /** Unified Teaching Assignments list over existing assignment tables (no new schema). */
-export async function listTeachingAssignments(query: TeachingAssignmentsListQuery): Promise<{
+export async function listTeachingAssignments(
+  query: TeachingAssignmentsListQuery,
+  options?: { expectedCampusId?: unknown },
+): Promise<{
   items: TeachingAssignmentRow[];
   total: number;
 }> {
   requireConfigured();
   const type = query.assignmentType ?? "ALL";
 
-  if (type === "SUBJECT") return listSubjectTeachingRows(query);
-  if (type === "CLASS_TEACHER") return listClassTeacherTeachingRows(query);
+  if (type === "SUBJECT") return listSubjectTeachingRows(query, options?.expectedCampusId);
+  if (type === "CLASS_TEACHER") {
+    if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+      const session = await requireMappingManager();
+      await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
+    }
+    return listClassTeacherTeachingRows(query);
+  }
 
   const [subject, classTeacher] = await Promise.all([
-    listSubjectTeachingRows({ ...query, assignmentType: "ALL" }),
+    listSubjectTeachingRows({ ...query, assignmentType: "ALL" }, options?.expectedCampusId),
     listClassTeacherTeachingRows({ ...query, assignmentType: "ALL" }),
   ]);
   const merged = [...subject.items, ...classTeacher.items].sort((left, right) =>

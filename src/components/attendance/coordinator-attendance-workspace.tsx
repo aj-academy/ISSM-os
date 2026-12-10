@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import { AttendanceOversightSessionsDeskTable } from "@/components/attendance/attendance-desk-data-tables";
 import { CoordinatorAttendanceCorrectionsQueue } from "@/components/attendance/coordinator-attendance-corrections-queue";
 import { Button } from "@/components/ui/button";
 import { declareCollegeLeaveAction } from "@/server/actions/attendance";
@@ -120,64 +122,29 @@ export function CoordinatorAttendanceWorkspace({
       ) : null}
 
       {(hideTabStrip ? initialTab === "corrections" : tab === "corrections") ? (
-        <div className="space-y-2">
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            Review pending post-submit attendance correction requests in your academic scope.
-          </p>
+        <AdmissionsSectionCard
+          title="Pending corrections"
+          description="Review pending post-submit attendance correction requests in your academic scope."
+        >
           <CoordinatorAttendanceCorrectionsQueue rows={correctionRows} />
-        </div>
+        </AdmissionsSectionCard>
       ) : (
         <div className="space-y-4">
-          <div className="space-y-2">
-            <h2 className="text-[13px] font-semibold">Today&apos;s sessions</h2>
-            <p className="text-[12px] text-[var(--issm-muted)]">
-              Sessions and College Leave for {today} (institution-local).
-            </p>
+          <AdmissionsSectionCard
+            title="Today&apos;s sessions"
+            description={`Sessions and College Leave for ${today} (institution-local).`}
+          >
             {oversightRows.length === 0 ? (
               <p className="py-4 text-[13px] text-[var(--issm-muted)]">
                 No attendance sessions or College Leave rows for today.
               </p>
             ) : (
-              <div className="academic-table-wrap scrollbar-hidden">
-                <table className="academic-table min-w-[860px]">
-                  <thead>
-                    <tr>
-                      <th>Programme</th>
-                      <th>Section</th>
-                      <th>Subject / Slot</th>
-                      <th>Present</th>
-                      <th>Absent</th>
-                      <th>OD</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {oversightRows.map((row, index) => (
-                      <tr key={`${row.sessionId ?? "leave"}:${row.sectionName}:${index}`}>
-                        <td>{row.programmeName}</td>
-                        <td>{row.sectionName}</td>
-                        <td>
-                          {row.subjectName ??
-                            (row.dailySlot === "AFTERNOON"
-                              ? "Afternoon"
-                              : row.dailySlot === "MORNING"
-                                ? "Morning"
-                                : "—")}
-                        </td>
-                        <td>{row.sessionId ? row.presentCount : "—"}</td>
-                        <td>{row.sessionId ? row.absentCount : "—"}</td>
-                        <td>{row.sessionId ? row.odCount : "—"}</td>
-                        <td>{row.displayStatus}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <AttendanceOversightSessionsDeskTable rows={oversightRows} variant="full" />
             )}
-          </div>
+          </AdmissionsSectionCard>
 
-          <div className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white p-3">
-            <h2 className="text-[13px] font-semibold">Leave &amp; Non-Teaching Days</h2>
+          <AdmissionsSectionCard title="Leave &amp; Non-Teaching Days">
+            <div className="space-y-2">
             <p className="text-[12px] text-[var(--issm-muted)]">
               Declare College Holiday / College Leave for a section. Faculty can mark No Class or
               Faculty Leave from the timetable. Students are not counted absent on these days.
@@ -241,11 +208,11 @@ export function CoordinatorAttendanceWorkspace({
             <Button type="button" size="row" disabled={pending || sectionOptions.length === 0} onClick={openConfirm}>
               Declare College Leave
             </Button>
-          </div>
+            </div>
+          </AdmissionsSectionCard>
 
           {collegeLeaveRows.length > 0 ? (
-            <div className="space-y-1">
-              <h2 className="text-[13px] font-semibold">College Leave today</h2>
+            <AdmissionsSectionCard title="College Leave today">
               <ul className="space-y-1 text-[13px] text-[var(--issm-muted)]">
                 {collegeLeaveRows.map((row) => (
                   <li key={String(row.id)}>
@@ -253,7 +220,7 @@ export function CoordinatorAttendanceWorkspace({
                   </li>
                 ))}
               </ul>
-            </div>
+            </AdmissionsSectionCard>
           ) : null}
         </div>
       )}

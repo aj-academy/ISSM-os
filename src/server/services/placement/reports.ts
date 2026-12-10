@@ -49,7 +49,12 @@ import { AppError, isAppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { assertCanViewPlacementReports } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
+import type { SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type {
   PlacementAssessmentOutcome,
@@ -224,13 +229,18 @@ async function loadRegistrations(
   supabase: Authed,
   institutionId: string,
   driveIds: string[],
+  campusId?: string | null,
 ): Promise<ReportRegistrationFact[]> {
   if (driveIds.length === 0) return [];
-  const { data, error } = await supabase
+  let request = supabase
     .from("placement_registrations")
     .select("drive_id, student_id, status")
     .eq("institution_id", institutionId)
     .in("drive_id", driveIds);
+  if (campusId) {
+    request = request.eq("campus_id", campusId);
+  }
+  const { data, error } = await request;
   if (error) {
     logger.error("Placement report registrations load failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
@@ -319,15 +329,20 @@ async function loadOffers(
   supabase: Authed,
   institutionId: string,
   driveIds: string[],
+  campusId?: string | null,
 ): Promise<ReportOfferFact[]> {
   if (driveIds.length === 0) return [];
-  const { data, error } = await supabase
+  let request = supabase
     .from("placement_offers")
     .select(
       "id, drive_id, company_id, student_id, status, published_at, offer_date, expected_joining_date",
     )
     .eq("institution_id", institutionId)
     .in("drive_id", driveIds);
+  if (campusId) {
+    request = request.eq("campus_id", campusId);
+  }
+  const { data, error } = await request;
   if (error) {
     logger.error("Placement report offers load failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Placement report could not be loaded.");
@@ -541,16 +556,22 @@ async function loadPlacementJourneyIdentifiers(
 }
 
 async function loadInstitutionFacts(
-  institutionId: string,
+  session: SessionUser,
   filters: PlacementReportFilters,
   options: { includeJourneyDetails: boolean },
 ): Promise<PlacementReportFacts> {
+  const institutionId = session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const [companies, drives] = await Promise.all([
+  const [{ campusId, campusCode }, companies, drives] = await Promise.all([
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
     loadCompanies(supabase, institutionId),
     loadDrives(supabase, institutionId, filters),
   ]);
   const driveIds = drives.map((d) => d.id);
+  const allowedIdentityIds =
+    campusId && campusCode
+      ? await loadCampusScopedIdentityIds(supabase, institutionId, { campusId, campusCode })
+      : null;
 
   const [
     eligibility,
@@ -563,10 +584,10 @@ async function loadInstitutionFacts(
     selectionDecisions,
   ] = await Promise.all([
     loadEligibility(supabase, institutionId, driveIds),
-    loadRegistrations(supabase, institutionId, driveIds),
+    loadRegistrations(supabase, institutionId, driveIds, campusId),
     loadAttendance(supabase, institutionId, driveIds),
     loadFinalSelection(supabase, institutionId, driveIds),
-    loadOffers(supabase, institutionId, driveIds),
+    loadOffers(supabase, institutionId, driveIds, campusId),
     loadJoinings(supabase, institutionId, driveIds),
     options.includeJourneyDetails
       ? loadAssessmentResults(supabase, institutionId, driveIds)
@@ -580,26 +601,51 @@ async function loadInstitutionFacts(
     ? await loadPlacementJourneyIdentifiers(supabase, institutionId, drives, finalSelection.headers)
     : [];
 
+  const campusOfferIds = campusId ? new Set(offers.map((row) => row.id)) : null;
+  const scopedIdentityIds = allowedIdentityIds
+    ? new Set<string>([
+        ...allowedIdentityIds,
+        ...registrations.map((row) => row.student_id),
+        ...offers.map((row) => row.student_id),
+      ])
+    : null;
+
   return {
     companies,
     drives,
     eligibilityGenerations: eligibility.generations,
-    eligibilitySnapshots: eligibility.snapshots,
+    eligibilitySnapshots: scopedIdentityIds
+      ? eligibility.snapshots.filter((row) => scopedIdentityIds.has(row.student_id))
+      : eligibility.snapshots,
     registrations,
-    attendance,
+    attendance: scopedIdentityIds
+      ? attendance.filter((row) => scopedIdentityIds.has(row.student_id))
+      : attendance,
     finalSelectionHeaders: finalSelection.headers,
-    finalSelectionResults: finalSelection.results,
+    finalSelectionResults: scopedIdentityIds
+      ? finalSelection.results.filter((row) => scopedIdentityIds.has(row.student_id))
+      : finalSelection.results,
     offers,
-    joinings,
-    assessmentResults,
-    selectionDecisions,
-    students,
+    joinings: campusOfferIds
+      ? joinings.filter(
+          (row) => campusOfferIds.has(row.offer_id) || scopedIdentityIds!.has(row.student_id),
+        )
+      : joinings,
+    assessmentResults: scopedIdentityIds
+      ? assessmentResults.filter((row) => scopedIdentityIds.has(row.student_id))
+      : assessmentResults,
+    selectionDecisions: scopedIdentityIds
+      ? selectionDecisions.filter((row) => scopedIdentityIds.has(row.student_id))
+      : selectionDecisions,
+    students: scopedIdentityIds
+      ? students.filter((row) => scopedIdentityIds.has(row.id))
+      : students,
   };
 }
 
 export async function getPlacementReportDashboardSummary(): Promise<PlacementReportDashboardSummary> {
   const session = await requireReporter();
-  const facts = await loadInstitutionFacts(session.user.institution_id, parseFilters({}), {
+  const facts = await loadInstitutionFacts(session, parseFilters({}), {
     includeJourneyDetails: false,
   });
   return buildDashboardSummary(facts);
@@ -621,7 +667,7 @@ export async function summarizePlacementReportPeriod(
     offerStatus: "ALL",
     joiningStatus: "ALL",
   };
-  const facts = await loadInstitutionFacts(session.user.institution_id, periodFilters, {
+  const facts = await loadInstitutionFacts(session, periodFilters, {
     includeJourneyDetails: false,
   });
   return summarizePlacementDriveReport(buildDriveReportRows(facts, periodFilters));
@@ -632,7 +678,7 @@ export async function listPlacementCompanyReport(
 ): Promise<PlacementReportPaginated<PlacementCompanyReportRow>> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
-  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+  const facts = await loadInstitutionFacts(session, filters, {
     includeJourneyDetails: false,
   });
   const rows = buildCompanyReportRows(facts, filters);
@@ -644,7 +690,7 @@ export async function listPlacementDriveReport(
 ): Promise<PlacementReportPaginated<PlacementDriveReportRow>> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
-  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+  const facts = await loadInstitutionFacts(session, filters, {
     includeJourneyDetails: false,
   });
   const rows = buildDriveReportRows(facts, filters);
@@ -656,7 +702,7 @@ export async function listPlacementStudentJourneyReport(
 ): Promise<PlacementReportPaginated<PlacementStudentJourneyRow>> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
-  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+  const facts = await loadInstitutionFacts(session, filters, {
     includeJourneyDetails: true,
   });
   const rows = buildStudentJourneyRows(facts, filters);
@@ -672,7 +718,7 @@ export async function collectPlacementCompanyReportRows(
 ): Promise<PlacementCompanyReportRow[]> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
-  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+  const facts = await loadInstitutionFacts(session, filters, {
     includeJourneyDetails: false,
   });
   return buildCompanyReportRows(facts, filters);
@@ -684,7 +730,7 @@ export async function collectPlacementDriveReportRows(
 ): Promise<PlacementDriveReportRow[]> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
-  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+  const facts = await loadInstitutionFacts(session, filters, {
     includeJourneyDetails: false,
   });
   return buildDriveReportRows(facts, filters);
@@ -697,7 +743,7 @@ export async function collectPlacementStudentJourneyReportRows(
 ): Promise<PlacementStudentJourneyRow[]> {
   const session = await requireReporter();
   const filters = await resolveReportDateBounds(parseFilters(input), session.user.institution_id);
-  const facts = await loadInstitutionFacts(session.user.institution_id, filters, {
+  const facts = await loadInstitutionFacts(session, filters, {
     includeJourneyDetails: true,
   });
   return buildStudentJourneyRows(facts, filters, {
@@ -816,12 +862,12 @@ export async function loadPlacementReportsScreen(input: {
 
   const includeJourney = input.report === "students";
   const share = placementReportFactsCanBeShared(listFilters, periodFilters);
-  const listFacts = loadInstitutionFacts(institutionId, listFilters, {
+  const listFacts = loadInstitutionFacts(session, listFilters, {
     includeJourneyDetails: includeJourney,
   });
   const summaryFacts = share
     ? listFacts
-    : loadInstitutionFacts(institutionId, periodFilters, { includeJourneyDetails: false });
+    : loadInstitutionFacts(session, periodFilters, { includeJourneyDetails: false });
   const optionsTask = input.needsOptions
     ? loadFilterOptions(institutionId).catch(() => EMPTY_REPORT_FILTER_OPTIONS)
     : Promise.resolve(EMPTY_REPORT_FILTER_OPTIONS);

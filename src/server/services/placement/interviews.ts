@@ -31,6 +31,10 @@ import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { maybeSendPlacementTransactionalEmail } from "@/server/services/placement/placement-email-notify";
+import {
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { PlacementEmailEventKey } from "@/lib/placement/placement-email-feature";
 import type {
@@ -486,23 +490,40 @@ export async function listPlacementInterviewAppointments(sessionId: string) {
   // Explicit FK hint for session nest only. Human student identifiers come from
   // list_placement_interview_appointment_identifiers (SECURITY DEFINER) — not a
   // student_profiles PostgREST nest (Placement operators lack general profile SELECT).
-  const { data, error } = await supabase
-    .from("placement_interview_appointments")
-    .select(
-      "id, institution_id, drive_id, stage_id, session_id, candidate_id, student_id, scheduled_start_at, scheduled_end_at, sequence_no, status, operational_notes, superseded_by_appointment_id, supersede_reason, overall_rating, technical_rating, communication_rating, problem_solving_rating, domain_rating, strengths, concerns, comments, recommendation, attendance_correction_reason, feedback_correction_reason, created_at, updated_at, created_by, updated_by, placement_interview_sessions!placement_interview_appointments_session_id_fkey(title, starts_at, ends_at, mode, status)",
-    )
-    .eq("institution_id", session.user.institution_id)
-    .eq("session_id", sessionId)
-    .order("scheduled_start_at", { ascending: true });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase
+      .from("placement_interview_appointments")
+      .select(
+        "id, institution_id, drive_id, stage_id, session_id, candidate_id, student_id, scheduled_start_at, scheduled_end_at, sequence_no, status, operational_notes, superseded_by_appointment_id, supersede_reason, overall_rating, technical_rating, communication_rating, problem_solving_rating, domain_rating, strengths, concerns, comments, recommendation, attendance_correction_reason, feedback_correction_reason, created_at, updated_at, created_by, updated_by, placement_interview_sessions!placement_interview_appointments_session_id_fkey(title, starts_at, ends_at, mode, status)",
+      )
+      .eq("institution_id", session.user.institution_id)
+      .eq("session_id", sessionId)
+      .order("scheduled_start_at", { ascending: true }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement interview appointment list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
 
+  const rawRows = data ?? [];
+  const allowedIds =
+    campusId && campusCode && rawRows.length > 0
+      ? await loadCampusScopedIdentityIds(
+          supabase,
+          session.user.institution_id,
+          { campusId, campusCode },
+          String(rawRows[0]?.drive_id ?? "") || undefined,
+        )
+      : null;
+  const scopedRows = allowedIds
+    ? rawRows.filter((row) => allowedIds.has(String(row.student_id)))
+    : rawRows;
+
   const identifiers = await listStaffAppointmentIdentifiers(supabase, sessionId);
   const byAppointmentId = new Map(identifiers.map((row) => [row.appointment_id, row]));
 
-  return (data ?? []).map((row) => {
+  return scopedRows.map((row) => {
     const mapped = mapAppointment(row as Record<string, unknown>);
     const identity = byAppointmentId.get(mapped.id);
     if (!identity) return mapped;
