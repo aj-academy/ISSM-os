@@ -65,16 +65,20 @@ const DUPLICATE_INBOX_LIST_COLUMNS =
 
 type DuplicateInboxActorScopeMode = "recorded_by" | "vendor_label";
 
+type DuplicateInboxActorFilterQuery<T> = {
+  eq: (column: "recorded_by" | "vendor_label", value: string) => T;
+};
+
 /** Prefer recorded_by; fall back to historical STAFF:<uuid> vendor labels when the column is absent. */
-function applyDuplicateInboxActorScope<T extends { eq: Function }>(
+function applyDuplicateInboxActorScope<T extends DuplicateInboxActorFilterQuery<T>>(
   query: T,
   actorUserId: string,
   mode: DuplicateInboxActorScopeMode,
 ): T {
   if (mode === "recorded_by") {
-    return query.eq("recorded_by", actorUserId) as T;
+    return query.eq("recorded_by", actorUserId);
   }
-  return query.eq("vendor_label", `STAFF:${actorUserId}`) as T;
+  return query.eq("vendor_label", `STAFF:${actorUserId}`);
 }
 
 export type DuplicateInboxStatus = "AUTO_MATCHED" | "NEEDS_REVIEW" | "RESOLVED" | "NOT_DUPLICATE";
@@ -535,14 +539,11 @@ export async function countDuplicateInboxQueues() {
   let scopeMode: DuplicateInboxActorScopeMode | null = seeAll ? null : "recorded_by";
   if (scopeMode === "recorded_by") {
     // One probe so schema-lag fallback does not multiply 6 failed round-trips.
-    const probe = applyDuplicateInboxActorScope(
-      supabase
-        .from("admission_lead_duplicate_submissions")
-        .select("id", { count: "estimated", head: true })
-        .eq("institution_id", institutionId),
-      actorUserId,
-      "recorded_by",
-    );
+    const probeBase = supabase
+      .from("admission_lead_duplicate_submissions")
+      .select("id", { count: "estimated", head: true })
+      .eq("institution_id", institutionId);
+    const probe = applyDuplicateInboxActorScope(probeBase, actorUserId, "recorded_by");
     const probed = await probe;
     if (probed.error && isMissingRecordedByColumnError(probed.error)) {
       scopeMode = "vendor_label";

@@ -113,3 +113,9 @@
 # NIKHILESH authorized controlled Production apply after QA validation (2026-12-09/10).
 20261209180000_admissions_whatsapp_template_manager_v1.sql
 
+# PR #416 Academics and Placements multi-campus release.
+# Apply-one only, in listed order.
+# Separate Production write approval and rollback validation required.
+20261210110000_user_campus_multi_membership.sql
+20261210120000_placements_multi_campus_membership.sql
+20261210130000_academics_multi_campus_rls_and_overview_rpc.sql
