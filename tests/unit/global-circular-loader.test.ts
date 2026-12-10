@@ -65,7 +65,7 @@ describe("global circular loader", () => {
   it("keeps the upload percentage bar and does not treat it as a skeleton", () => {
     const dock = read("src/components/ux/upload-progress-dock.tsx");
     expect(dock).toContain('role="progressbar"');
-    expect(dock).toContain("aria-valuenow={task.percent}");
+    expect(dock).toContain("aria-valuenow={percent ?? undefined}"); expect(dock).toContain("aria-valuemin={0}"); expect(dock).toContain("aria-valuemax={100}"); expect(dock).toContain("task.percent");
     expect(dock).not.toContain("issm-adm-skeleton");
   });
 });

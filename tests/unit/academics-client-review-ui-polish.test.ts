@@ -11,7 +11,7 @@ describe("Academics final client-review UI polish", () => {
     const workspace = read("src/components/academic/academic-workspace.tsx");
     expect(workspace).not.toContain("ArchiveDummyProgrammesButton");
     expect(workspace).not.toContain("Client review cleanup");
-    expect(workspace).toContain("ISSM currently offers MBA and PGPM");
+    expect(workspace).toContain("Programmes are shared institution-wide masters"); expect(workspace).toContain("MBA, PGPM"); expect(workspace).toContain("scoped to your active campus");
   });
 
   it("supports collapsible academics sidebar + accordion groups", () => {

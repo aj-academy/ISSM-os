@@ -173,8 +173,8 @@ export function IssmSidebarNav({
         className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
         title={collapsed ? link.label : undefined}
-        onMouseEnter={() => scheduleNavIntent(href, active)}
-        onFocus={() => scheduleNavIntent(href, active)}
+        onMouseEnter={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}
+        onFocus={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}
         onPointerDown={warmRoute}
         onMouseLeave={cancelNavIntent}
         onBlur={cancelNavIntent}

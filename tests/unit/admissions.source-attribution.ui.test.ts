@@ -78,6 +78,6 @@ describe("admissions source attribution parity", () => {
     expect(detail).not.toMatch(/addSourceTouchpoint|saveSourceTouchpoint|Add source touchpoint/i);
     expect(panel).not.toMatch(/addSourceTouchpoint|saveSourceTouchpoint|Add source touchpoint/i);
     expect(panel).toContain("canChangePrimary");
-    expect(panel).toContain("changePrimarySlot");
+    expect(panel).toContain("ChangePrimarySourceEditor"); expect(panel).toContain("canChangePrimary && Boolean(attribution.leadId)"); expect(detail).toContain("canChangePrimary={canChangePrimarySource}"); expect(detailPage).toContain("canChangePrimarySource={ctx.canManageLeadSources"); const service = read("src/server/services/admissions/lead-sources.ts"); expect(service).toMatch(/export async function changeLeadPrimarySource[\s\S]*?assertCanManageAdmissionsLeadSources\(ctx.canManageLeadSources\)/);
   });
 });

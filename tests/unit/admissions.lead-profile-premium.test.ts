@@ -27,8 +27,8 @@ describe("admissions premium Lead Profile", () => {
   });
 
   it("ships First → Latest → Closing source details in Source Intelligence popup", () => {
-    expect(sourceCard).toContain("View Details");
-    expect(sourceCard).toContain("First source");
+    expect(sourceCard).toContain("View details");
+    expect(sourceCard).toContain("Source ranks"); expect(sourceCard).toContain("entry.rankLabel"); expect(sourceCard).toContain("Primary source changes");
     expect(sourceCard).toContain("Latest source");
     expect(sourceCard).toContain("Closing / conversion source");
     expect(sourceCard).toContain("Application channel");
