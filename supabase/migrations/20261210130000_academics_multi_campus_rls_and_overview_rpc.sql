@@ -3,7 +3,7 @@
 -- Developer: NIKHILESH
 -- Version: 20261210130000
 -- Depends on:
---   - 20261209120000_user_campus_multi_membership.sql
+--   - 20261210110000_user_campus_multi_membership.sql
 --   - 20261210120000_placements_multi_campus_membership.sql
 -- Target: QA (wfjfqrhrvfxhtehipnwv) — Production requires explicit approval.
 --

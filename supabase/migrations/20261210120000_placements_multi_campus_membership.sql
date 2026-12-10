@@ -2,7 +2,7 @@
 -- ISSM-OS — Placements Multi-Campus Single-Login Membership Support
 -- Developer: NIKHILESH
 -- Version: 20261210120000 (QA-authorized forward migration; Production requires explicit approval)
--- Targets: QA (wfjfqrhrvfxhtehipnwv) after 20261209120000_user_campus_multi_membership.sql
+-- Targets: QA (wfjfqrhrvfxhtehipnwv) after 20261210110000_user_campus_multi_membership.sql
 -- Production (ulfpefapjpglqrqbmgxp): DO NOT RUN WITHOUT EXPLICIT APPROVAL
 -- =============================================================================
 -- Extends multi-campus membership (grant_user_campus_access / revoke_user_campus_access)

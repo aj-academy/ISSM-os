@@ -2,7 +2,7 @@
 -- ISSM-OS — Rollback for 20261210120000_placements_multi_campus_membership.sql
 -- Developer: NIKHILESH
 -- Restores grant_user_campus_access and revoke_user_campus_access to exact
--- 20261209120000_user_campus_multi_membership.sql definitions.
+-- 20261210110000_user_campus_multi_membership.sql definitions.
 -- DO NOT APPLY WITHOUT OPERATOR APPROVAL.
 -- =============================================================================
 
@@ -47,10 +47,10 @@
 -- -----------------------------------------------------------------------------
 -- SECTION 1: DUAL-CAMPUS PLACEMENTS MEMBERSHIP RECONCILIATION (OPT-IN)
 -- Why this is required when rolling back after dual-campus Placements usage:
---   1. After rollback restores 20261209120000, public.current_app_user_campus_id()
+--   1. After rollback restores 20261210110000, public.current_app_user_campus_id()
 --      returns NULL for any Placements user who still holds >1 active effective campus.
 --   2. Calling public.grant_user_campus_access(user_id, kept_campus_id) will NOT
---      close the extra campus because 20261209120000 returns early when the target
+--      close the extra campus because 20261210110000 returns early when the target
 --      campus is already active (if v_has_target then return; end if;).
 -- Keep this section commented so executing the rollback file never silently drops
 -- a campus without explicit operator selection of Option A or Option B.
@@ -134,7 +134,7 @@
 -- from closed;
 
 -- -----------------------------------------------------------------------------
--- SECTION 2: RESTORE 20261209120000 FUNCTIONS AND GRANTS
+-- SECTION 2: RESTORE 20261210110000 FUNCTIONS AND GRANTS
 -- -----------------------------------------------------------------------------
 
 create or replace function public.grant_user_campus_access(

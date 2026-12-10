@@ -24,7 +24,7 @@ const collidedPath = join(
 );
 const migrationPath = join(
   process.cwd(),
-  "supabase/migrations/20261209120000_user_campus_multi_membership.sql",
+  "supabase/migrations/20261210110000_user_campus_multi_membership.sql",
 );
 const migration = readFileSync(migrationPath, "utf8");
 

@@ -11,8 +11,8 @@ Workspace: `E:\ISSM-NIKHILESH-ACADEMICS`
 
 ## Implementation
 
-- Migration: `supabase/migrations/20261209120000_user_campus_multi_membership.sql`
-  - Version `20261209120000` avoids colliding with `20261208180000_admissions_manager_portfolio_parity.sql`
+- Migration: `supabase/migrations/20261210110000_user_campus_multi_membership.sql`
+  - Version `20261210110000` avoids colliding with `20261208180000_admissions_manager_portfolio_parity.sql`
   - Multiple ACTIVE `user_campus_access` rows per user (unique per user+campus)
   - Membership auth via `current_app_user_has_campus_access`
   - `grant_user_campus_access` adds; `revoke_user_campus_access` removes (keeps ≥1)
