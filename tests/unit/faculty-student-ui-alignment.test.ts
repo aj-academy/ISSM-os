@@ -54,9 +54,11 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
   });
 
   it("FACULTY-UI-06 Faculty strict typography applied", () => {
+    const facultyClassesTable = read("src/components/academics/desk/faculty-classes-desk-table.tsx");
     expect(css).toMatch(/--academic-body-size:\s*13px/);
     expect(css).toMatch(/--academic-table-size:\s*13px/);
-    expect(facultyClasses).toContain("academic-table");
+    expect(facultyClasses).toContain("FacultyClassesDeskTable");
+    expect(facultyClassesTable).toContain("IssmDataTable");
   });
 
   it("FACULTY-UI-07 Faculty duplicate headings removed", () => {

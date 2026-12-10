@@ -109,11 +109,12 @@ describe("academics admissions handover UI contracts", () => {
     "utf8",
   );
 
-  it("exposes Students IA tabs All / Handover / Bulk Import", () => {
-    expect(nav).toContain("All Students");
+  it("exposes Students IA tabs List / Handover / Transfers / Import", () => {
+    expect(nav).toContain("List Students");
     expect(nav).toContain("Confirmed Admissions Intake");
+    expect(nav).toContain("Campus Transfers");
     expect(workspace).toContain("Fetch Confirmed Students");
-    expect(nav).toContain("Bulk Import");
+    expect(nav).toContain("Import Students");
   });
 
   it("keeps Admissions fields read-only and offering mapping non-editable", () => {

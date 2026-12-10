@@ -9,6 +9,7 @@ import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
+import { isCampusMembershipCurrentlyEffective } from "@/server/services/campuses/session-campus-prefetch";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 
 function requireConfigured() {
@@ -50,14 +51,21 @@ async function assertCoordinatorScopeCampus(input: {
   if (roleError) throw new AppError("INTERNAL_ERROR");
   if (!role) throw new AppError("FORBIDDEN", "That coordinator is not on your campus.");
 
-  const { data: access, error: accessError } = await service
+  const { data: accessRows, error: accessError } = await service
     .from("user_campus_access")
-    .select("campus_id")
+    .select("campus_id, effective_from, effective_to")
     .eq("user_id", role.user_id)
-    .eq("status", "ACTIVE")
-    .maybeSingle();
+    .eq("campus_id", input.actorCampusId)
+    .eq("status", "ACTIVE");
   if (accessError) throw new AppError("INTERNAL_ERROR");
-  if (!access || access.campus_id !== input.actorCampusId) {
+  const hasEffectiveCampus = (accessRows ?? []).some(
+    (row) =>
+      row.campus_id === input.actorCampusId &&
+      isCampusMembershipCurrentlyEffective(
+        row as { effective_from?: string | null; effective_to?: string | null },
+      ),
+  );
+  if (!hasEffectiveCampus) {
     throw new AppError("FORBIDDEN", "That coordinator is not on your campus.");
   }
 

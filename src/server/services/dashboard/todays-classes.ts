@@ -8,13 +8,16 @@ export function emptyTodaysClasses(): TodaysClassesMetric {
   return { timezoneConfigured: false, count: null, classes: [] };
 }
 
-export async function loadTodaysClassesMetric(institutionId: string): Promise<TodaysClassesMetric> {
+export async function loadTodaysClassesMetric(
+  institutionId: string,
+  campusId?: string | null,
+): Promise<TodaysClassesMetric> {
   const today = await institutionCivilToday(institutionId);
   if (!today) {
     return emptyTodaysClasses();
   }
   try {
-    const week = await resolvePublishedWeek(today);
+    const week = await resolvePublishedWeek(today, campusId ? { campusId } : undefined);
     const todays = week
       .filter((row) => row.date === today && row.status !== "CANCELLED")
       .sort((a, b) => a.startTime.localeCompare(b.startTime));

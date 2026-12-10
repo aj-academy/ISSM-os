@@ -89,8 +89,8 @@ describe("Unified Academic Scheduling workspace", () => {
     ).toContain("sectionId=sec1");
   });
 
-  it("redirects legacy mappings/scheduling into Timetable", () => {
-    expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain(
+  it("redirects legacy mappings to Setup and scheduling to Timetable", () => {
+    expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain("faculty-assignments"); expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain("/academics/admin/academic"); expect(read("src/app/(protected)/academics/admin/scheduling/page.tsx")).toContain(
       "/academics/admin/timetable",
     );
     expect(read("src/app/(protected)/academics/admin/timetable/page.tsx")).toContain(

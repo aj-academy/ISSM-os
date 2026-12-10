@@ -1,13 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
 import { archiveProvenDummyProgrammesAction } from "@/server/actions/academic-masters";
 
 export function ArchiveDummyProgrammesButton() {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const { ask, report } = useGuardedMutation();
@@ -43,7 +41,7 @@ export function ArchiveDummyProgrammesButton() {
                     error: "Unable to archive development programmes. Please try again.",
                     partial: next.ok && next.message.startsWith("No programmes"),
                   });
-                  if (next.ok) router.refresh();
+                  // archive action revalidatePath — skip duplicate router.refresh.
                 } catch {
                   report(null);
                 }

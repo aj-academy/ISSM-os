@@ -1,4 +1,7 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { TimetableManagerWorkspace } from "@/components/timetable/manager-workspace";
+import { coordinatorTimetableSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadTimetableManagerWorkspace } from "@/server/services/timetable/load-manager-workspace";
@@ -15,7 +18,13 @@ export default async function CoordinatorTimetablePage({
   const masters = data.masters;
 
   return (
-    <div className="space-y-3">
+    <AcademicsDeskPageChrome
+      title="Timetable"
+      backFallbackHref={academicsPath("/academics/coordinator")}
+      subnavItems={coordinatorTimetableSubnav()}
+      subnavAriaLabel="Timetable"
+    >
+      <div className="space-y-3">
       {!data.configured ? <DashboardUnconfigured /> : null}
       {data.loadError ? <DashboardError message={data.loadError} /> : null}
       {data.readLimitNotice ? (
@@ -43,10 +52,16 @@ export default async function CoordinatorTimetablePage({
           semesters={masters?.semesters ?? []}
           sections={masters?.sections ?? []}
           specializations={masters?.specializations ?? []}
+          subjects={masters?.subjects ?? []}
+          batches={masters?.batches ?? []}
+          eligibleFaculty={masters?.faculty ?? []}
+          campusName={data.campusName}
+          canManageAssignments={false}
           description="Choose Programme, Academic Year, Section, or Staff within your scope to view schedules and class history."
           lockClassContext={false}
         />
       ) : null}
-    </div>
+      </div>
+    </AcademicsDeskPageChrome>
   );
 }

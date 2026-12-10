@@ -1,8 +1,11 @@
 import { AssessmentDetailView } from "@/components/academic-assessments/assessment-views";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import {
   COORDINATOR_ASSESSMENTS_PATH,
   parseAssessmentDialogAction,
 } from "@/lib/academic/assessment-ui";
+import { coordinatorAssessmentsSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import {
   academicAssessmentActionHandlers,
 } from "@/server/actions/academic-assessment-handlers";
@@ -25,8 +28,12 @@ export default async function CoordinatorAssessmentDetailPage({
   const data = await loadAssessmentDetailPage(session, id);
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      title="Assessment"
+      backFallbackHref={academicsPath("/academics/coordinator")}
+      subnavItems={coordinatorAssessmentsSubnav()}
+      subnavAriaLabel="Assessments"
+    >
       <AssessmentDetailView
         role="FACULTY_COORDINATOR"
         basePath={COORDINATOR_ASSESSMENTS_PATH}
@@ -38,7 +45,6 @@ export default async function CoordinatorAssessmentDetailPage({
         handlers={academicAssessmentActionHandlers}
         {...data}
       />
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

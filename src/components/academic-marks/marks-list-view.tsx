@@ -9,7 +9,9 @@ import {
 } from "@/components/academic/academic-icon-action";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { MarksWorkspaceView } from "@/components/academic-marks/marks-workspace-view";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import {
   ADMIN_ASSESSMENTS_PATH,
   COORDINATOR_ASSESSMENTS_PATH,
@@ -147,6 +149,38 @@ export function MarksListView({
     });
   }, [filter, items]);
 
+  const columns = useMemo<IssmDataTableColumn<MarksEligibleAssessmentRow>[]>(
+    () => [
+      { key: "title", label: "Assessment", getValue: (item) => item.title },
+      {
+        key: "type",
+        label: "Type",
+        getValue: (item) => typeLabel(item.assessmentType),
+      },
+      { key: "subject", label: "Subject", getValue: (item) => item.subjectLabel },
+      {
+        key: "classSection",
+        label: "Class / Section",
+        getValue: (item) =>
+          `${item.programmeLabel} · ${item.batchLabel} · ${item.semesterLabel} · Section ${item.sectionLabel}`,
+      },
+      { key: "date", label: "Date", getValue: (item) => formatDate(item.startsAt) },
+      { key: "max", label: "Max", getValue: (item) => String(item.maximumMarks) },
+      {
+        key: "marksStatus",
+        label: "Marks status",
+        getValue: (item) => marksListDisplayLabel(marksListDisplayStatus(item.marksStatus)),
+      },
+      {
+        key: "published",
+        label: "Published",
+        getValue: (item) => marksPublishedLabel(item.resultsPublishedAt),
+      },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
   if (!configured) {
     return (
       <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-4 text-[13px] text-[var(--issm-muted)]">
@@ -169,7 +203,6 @@ export function MarksListView({
   if (items.length === 0) {
     return (
       <div className="space-y-3">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Marks</h1>
         <div
           data-empty-state="none"
           className="flex flex-col items-center gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-10 text-center"
@@ -189,12 +222,9 @@ export function MarksListView({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-1">
-          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Marks</h1>
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            Workflow: Draft → Submitted → Locked → Published. Filter by status to find the next action.
-          </p>
-        </div>
+        <p className="m-0 text-[13px] text-[var(--issm-muted)]">
+          Workflow: Draft → Submitted → Locked → Published. Filter by status to find the next action.
+        </p>
         <Button asChild size="compact" variant="outline">
           <Link href={marksReportsPath(role)}>Reports</Link>
         </Button>
@@ -230,61 +260,47 @@ export function MarksListView({
           );
         })}
       </div>
-      {filtered.length === 0 ? (
-        <div className="rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8 text-center text-[13px] text-[var(--issm-muted)]">
-          No assessments match this status. Choose All or another filter.
-        </div>
-      ) : (
-        <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-          <table className="min-w-[960px] w-full border-collapse text-left text-[13px]">
-            <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
-              <tr>
-                <th className="px-3 py-2 font-semibold">Assessment</th>
-                <th className="px-3 py-2 font-semibold">Type</th>
-                <th className="px-3 py-2 font-semibold">Subject</th>
-                <th className="px-3 py-2 font-semibold">Class / Section</th>
-                <th className="px-3 py-2 font-semibold">Date</th>
-                <th className="px-3 py-2 font-semibold">Max</th>
-                <th className="px-3 py-2 font-semibold">Marks status</th>
-                <th className="px-3 py-2 font-semibold">Published</th>
-                <th className="px-3 py-2 font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item) => {
-                const display = marksListDisplayStatus(item.marksStatus);
-                return (
-                  <tr key={item.id} className="border-t border-[var(--issm-line)]">
-                    <td className="px-3 py-2 font-medium text-[var(--issm-ink)]">{item.title}</td>
-                    <td className="px-3 py-2">{typeLabel(item.assessmentType)}</td>
-                    <td className="px-3 py-2">{item.subjectLabel}</td>
-                    <td className="px-3 py-2">
-                      {item.programmeLabel} · {item.batchLabel} · {item.semesterLabel} · Section{" "}
-                      {item.sectionLabel}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{formatDate(item.startsAt)}</td>
-                    <td className="px-3 py-2">{item.maximumMarks}</td>
-                    <td className="px-3 py-2">
-                      <span data-marks-status={display}>{marksListDisplayLabel(display)}</span>
-                    </td>
-                    <td className="px-3 py-2">{marksPublishedLabel(item.resultsPublishedAt)}</td>
-                    <td className="px-3 py-2">
-                      <AcademicIconAction
-                        label={primaryActionLabel(role, display)}
-                        icon={primaryActionIcon(role, display)}
-                        data-action="OPEN_MARKS"
-                        data-record-id={item.id}
-                        variant={display === "NOT_STARTED" || display === "DRAFT" ? "default" : "outline"}
-                        onClick={() => openMarks(item.id)}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <IssmDataTable
+        tableId="academic-marks-list"
+        className="lead-desk-datatable"
+        mode="client"
+        columnSort={false}
+        rows={filtered}
+        columns={columns}
+        getRowKey={(item) => item.id}
+        emptyMessage="No assessments match this status. Choose All or another filter."
+        tableClassName="min-w-[960px]"
+        renderRow={(item) => {
+          const display = marksListDisplayStatus(item.marksStatus);
+          return (
+            <>
+              <td className="px-3 py-2 font-medium text-[var(--issm-ink)]">{item.title}</td>
+              <td className="px-3 py-2">{typeLabel(item.assessmentType)}</td>
+              <td className="px-3 py-2">{item.subjectLabel}</td>
+              <td className="px-3 py-2">
+                {item.programmeLabel} · {item.batchLabel} · {item.semesterLabel} · Section{" "}
+                {item.sectionLabel}
+              </td>
+              <td className="px-3 py-2 whitespace-nowrap">{formatDate(item.startsAt)}</td>
+              <td className="px-3 py-2">{item.maximumMarks}</td>
+              <td className="px-3 py-2">
+                <span data-marks-status={display}>{marksListDisplayLabel(display)}</span>
+              </td>
+              <td className="px-3 py-2">{marksPublishedLabel(item.resultsPublishedAt)}</td>
+              <td className="academic-col-actions px-3 py-2">
+                <AcademicIconAction
+                  label={primaryActionLabel(role, display)}
+                  icon={primaryActionIcon(role, display)}
+                  data-action="OPEN_MARKS"
+                  data-record-id={item.id}
+                  variant={display === "NOT_STARTED" || display === "DRAFT" ? "default" : "outline"}
+                  onClick={() => openMarks(item.id)}
+                />
+              </td>
+            </>
+          );
+        }}
+      />
 
       {openId ? (
         <AcademicsLargeModal

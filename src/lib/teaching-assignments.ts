@@ -17,6 +17,7 @@ export type TeachingAssignmentRow = {
   facultyName: string;
   effectiveFrom: string | null;
   effectiveTo: string | null;
+  changeReason?: string | null;
   /** Subject faculty assignment id, or class-teacher assignment id */
   recordId: string;
   /** For class teacher actions */

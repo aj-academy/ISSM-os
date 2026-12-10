@@ -68,19 +68,23 @@ export async function createImportPreview(type: ImportJobType, file: File) {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const { error: rowError } = await supabase.from("import_job_rows").insert(
-    validated.map((row) => ({
-      job_id: job.id,
-      row_number: row.row_number,
-      raw_payload: row.raw_payload,
-      normalized_payload: row.normalized_payload,
-      status: row.status,
-      errors: row.errors,
-    })),
-  );
-  if (rowError) {
-    logger.error("Import rows create failed", { code: rowError.code });
-    throw new AppError("INTERNAL_ERROR");
+  const rowPayloads = validated.map((row) => ({
+    job_id: job.id,
+    row_number: row.row_number,
+    raw_payload: row.raw_payload,
+    normalized_payload: row.normalized_payload,
+    status: row.status,
+    errors: row.errors,
+  }));
+  const INSERT_CHUNK_SIZE = 500;
+  for (let i = 0; i < rowPayloads.length; i += INSERT_CHUNK_SIZE) {
+    const { error: rowError } = await supabase
+      .from("import_job_rows")
+      .insert(rowPayloads.slice(i, i + INSERT_CHUNK_SIZE));
+    if (rowError) {
+      logger.error("Import rows create failed", { code: rowError.code, chunkStart: i });
+      throw new AppError("INTERNAL_ERROR");
+    }
   }
 
   await writeAuditLog({
@@ -99,21 +103,36 @@ export async function createImportPreview(type: ImportJobType, file: File) {
   };
 }
 
-export async function listImportJobs(type: ImportJobType) {
+export async function listImportJobs(
+  type: ImportJobType,
+  options?: { page?: number; pageSize?: number },
+) {
   if (!isPublicSupabaseConfigured()) {
-    return [];
+    return { items: [], total: 0, page: 1, pageSize: 20 };
   }
   const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const page = Math.max(1, Number(options?.page ?? 1) || 1);
+  const pageSize = Math.min(50, Math.max(5, Number(options?.pageSize ?? 20) || 20));
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  const { data, error, count } = await supabase
     .from("import_jobs")
-    .select("id, type, status, source_filename, total_rows, valid_rows, invalid_rows, imported_rows, failed_rows, skipped_rows, created_at")
+    .select(
+      "id, type, status, source_filename, total_rows, valid_rows, invalid_rows, imported_rows, failed_rows, skipped_rows, created_at",
+      { count: "exact" },
+    )
     .eq("institution_id", session.user.institution_id)
     .eq("type", type)
     .order("created_at", { ascending: false })
-    .limit(20);
+    .range(from, to);
   if (error) throw new AppError("INTERNAL_ERROR");
-  return data ?? [];
+  return {
+    items: data ?? [],
+    total: count ?? (data ?? []).length,
+    page,
+    pageSize,
+  };
 }
 
 export async function getImportJob(jobId: string) {

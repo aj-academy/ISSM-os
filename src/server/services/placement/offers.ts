@@ -27,6 +27,10 @@ import {
   loadOfferSnapshotCampusById,
   loadRegistrationSnapshotCampusByDriveStudent,
 } from "@/server/services/placement/historical-campus-snapshots";
+import {
+  loadCampusRegisteredStudentIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import type {
   PlacementJoiningStatus,
   PlacementNotJoinedReason,
@@ -277,31 +281,53 @@ function mapStudentOffer(row: Record<string, unknown>): PlacementStudentOfferIte
 }
 
 export async function listPlacementOffersForDrive(driveId: string) {
-  await requireOfferManager();
+  const session = await requireOfferManager();
   assertUuid(driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_offers_for_drive", {
-    p_drive_id: driveId,
-  });
+  const [{ data, error }, { campusId }] = await Promise.all([
+    supabase.rpc("list_placement_offers_for_drive", {
+      p_drive_id: driveId,
+    }),
+    resolvePlacementSelectedCampusContext(session, { supabase }),
+  ]);
   if (error) mapOfferRpcError(error);
-  return ((data ?? []) as Record<string, unknown>[]).map(mapOffer);
+  const rows = ((data ?? []) as Record<string, unknown>[]).map(mapOffer);
+  if (!campusId || rows.length === 0) return rows;
+  const scope = await loadCampusRegisteredStudentIds(
+    supabase,
+    session.user.institution_id,
+    campusId,
+    driveId,
+  );
+  return rows.filter((row) => scope.studentIds.has(row.student_id));
 }
 
 export async function listPlacementOfferIdentifiers(driveId: string) {
-  await requireOfferManager();
+  const session = await requireOfferManager();
   assertUuid(driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_offer_identifiers", {
-    p_drive_id: driveId,
-  });
+  const [{ data, error }, { campusId }] = await Promise.all([
+    supabase.rpc("list_placement_offer_identifiers", {
+      p_drive_id: driveId,
+    }),
+    resolvePlacementSelectedCampusContext(session, { supabase }),
+  ]);
   if (error) mapOfferRpcError(error);
-  return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+  const rows = ((data ?? []) as Record<string, unknown>[]).map((row) => ({
     offer_id: String(row.offer_id),
     student_id: String(row.student_id),
     status: row.status as PlacementOfferStatus,
     register_number: String(row.register_number),
     full_name: String(row.full_name),
   })) as PlacementOfferIdentifier[];
+  if (!campusId || rows.length === 0) return rows;
+  const scope = await loadCampusRegisteredStudentIds(
+    supabase,
+    session.user.institution_id,
+    campusId,
+    driveId,
+  );
+  return rows.filter((row) => scope.studentIds.has(row.student_id));
 }
 
 export async function createPlacementOffer(input: unknown) {
@@ -532,9 +558,12 @@ function mapBoardRow(row: Record<string, unknown>): PlacementOffersJoiningBoardR
 export async function listPlacementOffersJoiningBoard(includeDraftCleared = true) {
   const session = await requireOfferManager();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_offers_joining_board", {
-    p_include_draft_cleared: includeDraftCleared,
-  });
+  const [{ data, error }, { campusCode }] = await Promise.all([
+    supabase.rpc("list_placement_offers_joining_board", {
+      p_include_draft_cleared: includeDraftCleared,
+    }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) mapOfferRpcError(error);
   const rows = Array.isArray(data) ? data : [];
   const mapped = (rows as Record<string, unknown>[]).map(mapBoardRow);
@@ -550,12 +579,13 @@ export async function listPlacementOffersJoiningBoard(includeDraftCleared = true
       mapped.map((row) => row.student_id),
     ),
   ]);
-  return mapped.map((row) => ({
+  const withCampus = mapped.map((row) => ({
     ...row,
     campus: row.offer_id
       ? (offers.get(row.offer_id) ?? null)
       : (registrations.get(driveStudentCampusKey(row.drive_id, row.student_id)) ?? null),
   }));
+  return campusCode ? withCampus.filter((row) => row.campus === campusCode) : withCampus;
 }
 
 export { summarizeOffersJoiningBoard } from "@/lib/placement/offers-joining-display";

@@ -11,6 +11,7 @@ import {
   broadcastActiveAuthUser,
   markLocalSignOutInProgress,
 } from "@/lib/auth/active-identity-sync";
+import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +37,7 @@ export function SignOutButton({
       // Local scope only — does not revoke other devices.
       await logoutAction({ scope: "local" });
       broadcastActiveAuthUser(null);
+      clearAllSoftDeskCaches();
       try {
         await clearPwaStateAfterSignOut();
       } finally {
@@ -64,6 +66,7 @@ export function SignOutButton({
       await revokeDevicePushBeforeSignOut();
       await signOutAllDevicesAction();
       broadcastActiveAuthUser(null);
+      clearAllSoftDeskCaches();
       try {
         await clearPwaStateAfterSignOut();
       } finally {

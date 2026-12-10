@@ -1,4 +1,7 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { EligibilityWorkspace } from "@/components/placement/eligibility-workspace";
+import { adminPlacementSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseEligibilityResultQuery } from "@/lib/placement/eligibility-query";
@@ -82,6 +85,12 @@ export default async function PlacementEligibilityPage({
   }
 
   return (
+    <AcademicsDeskPageChrome
+      title="Eligibility"
+      backFallbackHref={academicsPath("/academics/admin/placement/drives")}
+      subnavItems={adminPlacementSubnav()}
+      subnavAriaLabel="Placement"
+    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Configure drive eligibility from canonical Student and Academic enrolment data. Opening
@@ -110,5 +119,6 @@ export default async function PlacementEligibilityPage({
           </p>
         )}
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

@@ -10,7 +10,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   const backLink = read("src/components/academic/academic-back-link.tsx");
   const dialog = read("src/components/academic/academic-dialog.tsx");
   const people = read("src/components/people/people-workspace.tsx");
+  const peopleTable = read("src/components/academics/desk/people-desk-data-table.tsx");
   const masters = read("src/components/academic/academic-workspace.tsx");
+  const setupTable = read("src/components/academics/desk/setup-desk-data-table.tsx");
   const shell = read("src/components/layout/issm-app-shell.tsx");
   const scroll = read("src/components/layout/academics-sidebar-scroll.tsx");
   const globals = read("src/app/globals.css");
@@ -31,22 +33,28 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   const endBtn = read("src/components/academic-mapping/end-assignment-button.tsx");
 
   it("ACADEMIC-UX-01 Back button appears only on nested/detail pages", () => {
-    expect(studentDetail).toContain("AcademicBackLink");
-    expect(facultyDetail).toContain("AcademicBackLink");
-    expect(studentAcademic).toContain("AcademicBackLink");
-    expect(facultyClass).toContain("AcademicBackLink");
-    expect(coordStudent).toContain("AcademicBackLink");
+    expect(studentDetail).toContain("AcademicsDeskPageChrome");
+    expect(studentDetail).toContain("backFallbackHref");
+    expect(facultyDetail).toContain("AcademicsDeskPageChrome");
+    expect(facultyDetail).toContain("backFallbackHref");
+    expect(studentAcademic).toContain("AcademicsDeskPageChrome");
+    expect(studentAcademic).toContain("backFallbackHref");
+    expect(facultyClass).toContain("AcademicsDeskPageChrome");
+    expect(facultyClass).toContain("backFallbackHref");
+    expect(coordStudent).toContain("AcademicsDeskPageChrome");
+    expect(coordStudent).toContain("backFallbackHref");
     expect(importWs).toContain("AcademicBackLink");
+    expect(adminDash).toContain("showBack={false}");
     expect(adminDash).not.toContain("AcademicBackLink");
     expect(studentsPage).not.toContain("AcademicBackLink");
     expect(facultyPage).not.toContain("AcademicBackLink");
   });
 
   it("ACADEMIC-UX-02 Back button goes to correct Academic parent", () => {
-    expect(studentDetail).toContain('href="/academics/admin/students"');
-    expect(facultyDetail).toContain('href="/academics/admin/faculty"');
-    expect(facultyClass).toContain('href="/academics/faculty/classes"');
-    expect(coordStudent).toContain('href="/academics/coordinator/enrolments"');
+    expect(studentDetail).toContain('/academics/admin/students');
+    expect(facultyDetail).toContain('/academics/admin/faculty');
+    expect(facultyClass).toContain('/academics/faculty/classes');
+    expect(coordStudent).toContain('/academics/coordinator/enrolments');
     expect(backLink).toContain("ArrowLeft");
     expect(backLink).toContain('label = "Back"');
   });
@@ -76,13 +84,15 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   });
 
   it("ACADEMIC-UX-06 Bulk upload appears on supported pages", () => {
-    expect(people).toContain("Bulk Upload");
+    expect(people).toContain("Import Students");
+    expect(people).toContain("Import Faculty");
     expect(people).toContain("/import");
     expect(masters).not.toContain("Bulk Upload");
+    expect(masters).not.toContain("Import Students");
   });
 
   it("ACADEMIC-UX-07 Bulk selection works on supported tables", () => {
-    expect(people).toContain('aria-label="Select all on this page"');
+    expect(peopleTable).toContain('aria-label="Select all on this page"');
     expect(people).toContain("selected.length");
     expect(people).toContain("toggleOne");
   });
@@ -112,9 +122,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-11 Actions column aligned right", () => {
     expect(globals).toContain("academic-col-actions");
     expect(globals).toContain("text-align: right");
-    expect(people).toContain("academic-col-actions");
-    expect(masters).toContain("academic-col-actions");
-    expect(people).toContain("AcademicIconActions");
+    expect(peopleTable).toContain("academic-col-actions");
+    expect(setupTable).toContain("academic-col-actions");
+    expect(peopleTable).toContain("AcademicIconActions");
     expect(masters).toContain("AcademicIconActions");
   });
 

@@ -148,12 +148,9 @@ export function MarksHubView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Marks</h1>
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            Physical examination marks entered by faculty. Online assessments stay in Assessment Center.
-          </p>
-        </div>
+        <p className="m-0 text-[13px] text-[var(--issm-muted)]">
+          Physical examination marks entered by faculty. Online assessments stay in Assessment Center.
+        </p>
         <Button asChild size="compact" variant="outline">
           <Link href={marksReportsPath(role)}>Reports</Link>
         </Button>
@@ -251,7 +248,9 @@ export function MarksHubView({
       {!loadError ? (
         <IssmDataTable
           tableId="academic-marks-hub-sheet"
+          className="lead-desk-datatable"
           mode="client"
+          columnSort={false}
           rows={filteredRows}
           columns={columns}
           getRowKey={(row) => row.id}

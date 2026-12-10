@@ -4,6 +4,7 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { writeAuditLog } from "@/server/audit/write-audit";
+import { isCampusMembershipCurrentlyEffective } from "@/server/services/campuses/session-campus-prefetch";
 import { grantInheritedCampusAccess, resolveActorCampusId } from "@/server/services/campuses/access";
 import { requireModuleAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -49,15 +50,25 @@ async function assertCanInheritCampus(userId: string, actorCampusId: string) {
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("user_campus_access")
-    .select("campus_id")
+    .select("campus_id, effective_from, effective_to")
     .eq("user_id", userId)
     .eq("status", "ACTIVE");
   if (error) throw new AppError("INTERNAL_ERROR");
-  const rows = data ?? [];
-  if (rows.length > 1) {
+  const nowMs = Date.now();
+  const rows = (data ?? []).filter((row) =>
+    isCampusMembershipCurrentlyEffective(
+      row as { effective_from?: string | null; effective_to?: string | null },
+      nowMs,
+    ),
+  );
+  const campusIds = [...new Set(rows.map((row) => row.campus_id as string).filter(Boolean))];
+  if (campusIds.includes(actorCampusId)) {
+    return;
+  }
+  if (campusIds.length > 1) {
     throw new AppError("FORBIDDEN", "Campus access is ambiguous and cannot be used.");
   }
-  const campusId = rows[0]?.campus_id as string | undefined;
+  const campusId = campusIds[0];
   if (campusId && campusId !== actorCampusId) {
     throw new AppError("FORBIDDEN", "You cannot assign a user to another campus.");
   }
@@ -79,11 +90,21 @@ async function activeCampusUserIds(actorCampusId: string) {
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("user_campus_access")
-    .select("user_id")
+    .select("user_id, effective_from, effective_to")
     .eq("campus_id", actorCampusId)
     .eq("status", "ACTIVE");
   if (error) throw new AppError("INTERNAL_ERROR");
-  return new Set((data ?? []).map((row) => row.user_id as string));
+  const nowMs = Date.now();
+  return new Set(
+    (data ?? [])
+      .filter((row) =>
+        isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        ),
+      )
+      .map((row) => row.user_id as string),
+  );
 }
 
 async function resolvePlacementIds() {

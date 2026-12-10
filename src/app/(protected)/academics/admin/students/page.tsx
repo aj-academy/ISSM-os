@@ -1,8 +1,8 @@
-import { StudentsSectionNav } from "@/components/academic/students-section-nav";
 import { PeopleWorkspace } from "@/components/people/people-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { listStudents } from "@/server/services/student-management/students";
 
@@ -13,7 +13,7 @@ export default async function StudentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseListQuery({
     page: params.page,
@@ -25,31 +25,50 @@ export default async function StudentsPage({
   let rows: Record<string, string | number | null>[] = [];
   let total = 0;
   let loadError: string | undefined;
+  let listWarning: string | undefined;
 
   if (configured) {
-    try {
-      const list = await listStudents(query);
-      rows = list.items as unknown as Record<string, string | number | null>[];
-      total = list.total;
-    } catch (error) {
-      loadError = isAppError(error) ? error.safeMessage : "Students could not be loaded.";
+    const { resetCampusStudentCountRuntimeState } = await import(
+      "@/server/services/people/campus-scoped-counts"
+    );
+    // Post-RLS QA: clear any stale process-local RPC miss backoff once per request path.
+    resetCampusStudentCountRuntimeState();
+  }
+
+  const [listOutcome, deskAuth] = await Promise.all([
+    configured
+      ? listStudents(query).catch((error: unknown) => ({
+          errorMessage: isAppError(error) ? error.safeMessage : "Students could not be loaded.",
+        }))
+      : Promise.resolve(null),
+    resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" }),
+  ]);
+
+  if (listOutcome && "errorMessage" in listOutcome) {
+    loadError = listOutcome.errorMessage;
+  } else if (listOutcome) {
+    rows = listOutcome.items as unknown as Record<string, string | number | null>[];
+    total = listOutcome.total;
+    if ("countIncomplete" in listOutcome && listOutcome.countIncomplete) {
+      listWarning =
+        ("countErrorMessage" in listOutcome && listOutcome.countErrorMessage) ||
+        "Exact student total timed out; pagination total is provisional.";
     }
   }
 
   return (
-    <div className="space-y-4">
-      <StudentsSectionNav active="all" />
-      <PeopleWorkspace
-        kind="students"
-        rows={rows}
-        total={total}
-        page={query.page}
-        pageSize={query.pageSize}
-        search={query.search}
-        status={query.status}
-        configured={configured}
-        loadError={loadError}
-      />
-    </div>
+    <PeopleWorkspace
+      kind="students"
+      rows={rows}
+      total={total}
+      page={query.page}
+      pageSize={query.pageSize}
+      search={query.search}
+      status={query.status}
+      configured={configured}
+      loadError={loadError}
+      listWarning={listWarning}
+      deskAuthKey={deskAuth.authKey}
+    />
   );
 }

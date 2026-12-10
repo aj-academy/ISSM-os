@@ -6,7 +6,7 @@ import { validateWeeklyDraftBatch } from "@/lib/timetable/weekly-draft";
 import { isMissingDraftBatchRpcError } from "@/server/services/timetable/draft-batch";
 
 function read(file: string) {
-  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+  return readFileSync(path.resolve(process.cwd(), file), "utf8").replace(/\r\n/g, "\n");
 }
 
 vi.mock("server-only", () => ({}));
@@ -101,6 +101,7 @@ describe("Timetable allocation reliability", () => {
     expect(options.sections).toEqual([
       {
         id: "sec-1",
+        campusId: "camp-1",
         label: "Section A",
         batchId: "batch-1",
         semesterId: "sem-1",
@@ -109,6 +110,7 @@ describe("Timetable allocation reliability", () => {
       },
       {
         id: "sec-unmapped",
+        campusId: "camp-1",
         label: "Section B (New)",
         batchId: "batch-1",
         semesterId: "sem-1",

@@ -24,8 +24,13 @@ import {
  */
 export const listAuthorizedModules = cache(async (userId: string): Promise<OsModule[]> => {
   const session = await requireActiveUser().catch(() => null);
-  if (session && session.user.id === userId && isGlobalSuperAdminRole(session.roles)) {
-    return [...OS_MODULES];
+  if (session && session.user.id === userId) {
+    if (isGlobalSuperAdminRole(session.roles)) {
+      return [...OS_MODULES];
+    }
+    if (Array.isArray(session.authorizedModules)) {
+      return session.authorizedModules;
+    }
   }
 
   const supabase = await createAuthenticatedServerClient();

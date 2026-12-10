@@ -9,19 +9,23 @@ import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import { facultyInputSchema, facultyStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsFaculty } from "@/server/authz/people";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import {
   grantInheritedCampusAccess,
-  resolveActorCampusId,
+  loadSuperAdminCampusView,
+  resolveActorCampusIdForSession,
 } from "@/server/services/campuses/access";
+import { isCampusMembershipCurrentlyEffective } from "@/server/services/campuses/session-campus-prefetch";
 import {
   provisionAuthUser,
   syncAppUserStatus,
   userStatusForFaculty,
 } from "@/server/services/user-provisioning/provision";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import type { FacultyProfile } from "@/types/people";
 
 function requireConfigured() {
@@ -30,52 +34,176 @@ function requireConfigured() {
   }
 }
 
-async function facultyUserIdsOnActorCampus(
+/**
+ * Faculty user ids on the requested campus — start from faculty_profiles (dozens),
+ * then intersect currently-effective ACTIVE campus access.
+ */
+async function facultyUserIdsOnCampus(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
+  campusId: string,
+  statusFilter: string,
 ) {
-  const campusId = await resolveActorCampusId();
+  let facultyReq = supabase
+    .from("faculty_profiles")
+    .select("user_id")
+    .eq("institution_id", institutionId);
+  if (statusFilter !== "ALL") {
+    facultyReq = facultyReq.eq("status", statusFilter);
+  }
+  const { data: facultyRows, error: facultyError } = await facultyReq;
+  if (facultyError) {
+    logger.error("Faculty directory failed", { code: facultyError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const facultyIds = [
+    ...new Set((facultyRows ?? []).map((row) => String(row.user_id)).filter(Boolean)),
+  ];
+  if (facultyIds.length === 0) return [] as string[];
+
   const { data, error } = await supabase
     .from("user_campus_access")
-    .select("user_id")
+    .select("user_id, effective_from, effective_to")
     .eq("institution_id", institutionId)
     .eq("campus_id", campusId)
-    .eq("status", "ACTIVE");
+    .eq("status", "ACTIVE")
+    .in("user_id", facultyIds);
   if (error) {
     logger.error("Faculty campus roster failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return [...new Set((data ?? []).map((row) => String(row.user_id)).filter(Boolean))];
+  const nowMs = Date.now();
+  return [
+    ...new Set(
+      (data ?? [])
+        .filter((row) =>
+          isCampusMembershipCurrentlyEffective(
+            row as { effective_from?: string | null; effective_to?: string | null },
+            nowMs,
+          ),
+        )
+        .map((row) => String(row.user_id))
+        .filter(Boolean),
+    ),
+  ];
 }
 
-export async function listFaculty(query: ListQuery) {
+function applyFacultySearchFilter(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  request: any,
+  search: string,
+) {
+  if (!search) return request;
+  const term = sanitizeSearchTerm(search);
+  if (term.includes("@")) {
+    return request.eq("official_email", term.toLowerCase());
+  }
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(term)) {
+    return request.eq("employee_id", term);
+  }
+  const filters = postgrestIlikeOr(["full_name"], term);
+  return filters ? request.or(filters) : request;
+}
+
+export async function listFaculty(
+  query: ListQuery,
+  options?: { expectedCampusId?: unknown },
+) {
   requireConfigured();
   const session = await requireAcademicAdmin();
-  const supabase = await createAuthenticatedServerClient();
-  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
-  if (campusUserIds.length === 0) return { items: [], total: 0 };
-  const from = listOffset(query);
-  let request = supabase
-    .from("faculty_profiles")
-    .select(
-      "id, institution_id, user_id, employee_id, full_name, official_email, phone, department, designation, status, created_at, updated_at",
-      { count: "exact" },
-    )
-    .eq("institution_id", session.user.institution_id)
-    .in("user_id", campusUserIds)
-    .order("updated_at", { ascending: false })
-    .range(from, from + query.pageSize - 1);
-  if (query.status !== "ALL") request = request.eq("status", query.status);
-  if (query.search) {
-    const term = sanitizeSearchTerm(query.search);
-    const filters = postgrestIlikeOr(
-      ["employee_id", "full_name", "official_email"],
-      term,
-    );
-    if (filters) request = request.or(filters);
+  if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
   }
-  const { data, error, count } = await request;
+  const supabase = await createAuthenticatedServerClient();
+  const from = listOffset(query);
+
+  // Single-campus staff: faculty_profiles RLS already scopes to that 1 campus.
+  // Multi-campus staff & GSA with selected campus: intersect strictly with selected campus.
+  let campusUserIds: string[] | null = null;
+  if (isGlobalSuperAdminRole(session.roles)) {
+    const view = await loadSuperAdminCampusView();
+    if (view?.selected?.id) {
+      campusUserIds = await facultyUserIdsOnCampus(
+        supabase,
+        session.user.institution_id,
+        view.selected.id,
+        query.status,
+      );
+      if (campusUserIds.length === 0) return { items: [], total: 0 };
+    }
+  } else if ((session.activeCampusIds?.length ?? 0) !== 1) {
+    let selectedCampusId: string | null = null;
+    try {
+      selectedCampusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      return { items: [], total: 0 };
+    }
+    campusUserIds = await facultyUserIdsOnCampus(
+      supabase,
+      session.user.institution_id,
+      selectedCampusId,
+      query.status,
+    );
+    if (campusUserIds.length === 0) return { items: [], total: 0 };
+  }
+
+  const buildBaseRequest = (withCount: boolean) => {
+    let request = supabase
+      .from("faculty_profiles")
+      .select(
+        "id, institution_id, user_id, employee_id, full_name, official_email, phone, department, designation, status, created_at, updated_at",
+        withCount ? { count: "exact" } : undefined,
+      )
+      .eq("institution_id", session.user.institution_id)
+      .order("id", { ascending: true });
+    if (campusUserIds) {
+      request = request.in("user_id", campusUserIds);
+    }
+    if (query.status !== "ALL") request = request.eq("status", query.status);
+    request = applyFacultySearchFilter(request, query.search);
+    return request;
+  };
+
+  // Page 1 fast path: fetch pageSize + 1 rows without count=exact; if all rows fit
+  // on page 1 (typical small faculty rosters), exact total is rows.length with 0 count cost.
+  if (from === 0) {
+    const { data, error } = await buildBaseRequest(false).limit(query.pageSize + 1);
+    if (error) {
+      logger.error("Faculty list failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const rows = (data ?? []) as FacultyProfile[];
+    if (rows.length <= query.pageSize) {
+      return { items: rows, total: rows.length };
+    }
+    let recount = supabase
+      .from("faculty_profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", session.user.institution_id);
+    if (campusUserIds) recount = recount.in("user_id", campusUserIds);
+    if (query.status !== "ALL") recount = recount.eq("status", query.status);
+    recount = applyFacultySearchFilter(recount, query.search);
+    const { count: headCount } = await recount;
+    return { items: rows.slice(0, query.pageSize), total: headCount ?? rows.length };
+  }
+
+  const { data, error, count } = await buildBaseRequest(true).range(from, from + query.pageSize - 1);
   if (error) {
+    // PostgREST 416 when offset is past the last row — empty page, not a hard failure.
+    if (error.code === "PGRST103" || /range not satisfiable/i.test(error.message ?? "")) {
+      if (typeof count === "number") {
+        return { items: [] as FacultyProfile[], total: count };
+      }
+      let recount = supabase
+        .from("faculty_profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", session.user.institution_id);
+      if (campusUserIds) recount = recount.in("user_id", campusUserIds);
+      if (query.status !== "ALL") recount = recount.eq("status", query.status);
+      recount = applyFacultySearchFilter(recount, query.search);
+      const { count: headCount } = await recount;
+      return { items: [] as FacultyProfile[], total: headCount ?? 0 };
+    }
     logger.error("Faculty list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
@@ -109,7 +237,12 @@ export async function getFacultyById(id: string) {
     .maybeSingle();
   if (error) throw new AppError("INTERNAL_ERROR");
   if (!data) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
-  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  const campusUserIds = await facultyUserIdsOnCampus(
+    supabase,
+    session.user.institution_id,
+    await resolveActorCampusIdForSession(session),
+    "ALL",
+  );
   if (!campusUserIds.includes(String(data.user_id))) {
     throw new AppError("NOT_FOUND", "Faculty profile was not found.");
   }
@@ -217,7 +350,12 @@ export async function updateFaculty(id: string, input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (!before) throw new AppError("NOT_FOUND");
-  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  const campusUserIds = await facultyUserIdsOnCampus(
+    supabase,
+    session.user.institution_id,
+    await resolveActorCampusIdForSession(session),
+    "ALL",
+  );
   if (!campusUserIds.includes(String(before.user_id))) throw new AppError("NOT_FOUND");
   const { data, error } = await supabase
     .from("faculty_profiles")
@@ -383,7 +521,12 @@ export async function setFacultyStatus(input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (!before) throw new AppError("NOT_FOUND");
-  const campusUserIds = await facultyUserIdsOnActorCampus(supabase, session.user.institution_id);
+  const campusUserIds = await facultyUserIdsOnCampus(
+    supabase,
+    session.user.institution_id,
+    await resolveActorCampusIdForSession(session),
+    "ALL",
+  );
   if (!campusUserIds.includes(String(before.user_id))) throw new AppError("NOT_FOUND");
   const { data, error } = await supabase
     .from("faculty_profiles")

@@ -1,4 +1,7 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { CompanyWorkspace } from "@/components/placement/company-workspace";
+import { adminPlacementSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { placementCompanyDirectoryParams } from "@/lib/placement/company-directory";
@@ -34,6 +37,12 @@ export default async function PlacementCompaniesPage({
   }
 
   return (
+    <AcademicsDeskPageChrome
+      title="Companies"
+      backFallbackHref={academicsPath("/academics/admin")}
+      subnavItems={adminPlacementSubnav()}
+      subnavAriaLabel="Placement"
+    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Maintain Placement employer records for this institution. Drives, eligibility, and offers
@@ -51,5 +60,6 @@ export default async function PlacementCompaniesPage({
           loadError={loadError}
         />
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

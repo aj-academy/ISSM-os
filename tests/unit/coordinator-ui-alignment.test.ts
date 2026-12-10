@@ -69,8 +69,10 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   });
 
   it("COORD-UI-07 Coordinator table body = 13px", () => {
+    const enrolmentsDesk = read("src/components/academics/desk/coordinator-enrolments-desk.tsx");
     expect(css).toMatch(/--academic-table-size:\s*13px/);
-    expect(enrolments).toContain("academic-table");
+    expect(enrolments).toContain("CoordinatorEnrolmentsDesk");
+    expect(enrolmentsDesk).toContain("IssmDataTable");
     expect(scheduling).toContain("/academics/coordinator/timetable");
     expect(read("src/app/(protected)/coordinator/timetable/page.tsx")).toContain(
       "TimetableManagerWorkspace",
@@ -85,9 +87,10 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   });
 
   it("COORD-UI-09 Coordinator buttons match compact Admin dimensions", () => {
+    const enrolmentsDesk = read("src/components/academics/desk/coordinator-enrolments-desk.tsx");
     expect(teachingWorkspace).toContain('size="compact"');
-    expect(enrolments).toContain("AcademicIconLink");
-    expect(enrolments).toContain('data-action="VIEW"');
+    expect(enrolmentsDesk).toContain("AcademicIconLink");
+    expect(enrolmentsDesk).toContain('data-action="VIEW"');
     expect(read("src/components/academic/academic-icon-action.tsx")).toContain('size="row"');
     expect(read("src/components/ui/button.tsx")).toContain('compact: "h-8');
     expect(read("src/components/ui/button.tsx")).toContain('row: "h-7');
@@ -105,9 +108,11 @@ describe("Faculty Coordinator UI alignment with Academic Admin", () => {
   });
 
   it("COORD-UI-12 Admin UI unchanged", () => {
+    const peopleTable = read("src/components/academics/desk/people-desk-data-table.tsx");
     expect(adminStudents).toContain('kind="students"');
     expect(people).toContain('size="compact"');
-    expect(people).toContain("issm-table-wrap");
+    expect(people).toContain("PeopleDeskDataTable");
+    expect(peopleTable).toContain("IssmDataTable");
     expect(people).not.toContain("Search and pagination run on the server");
     expect(css).toMatch(/\.issm-shell-academics\s*\{[\s\S]*222px/);
   });

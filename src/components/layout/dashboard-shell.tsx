@@ -26,6 +26,8 @@ export async function DashboardShell({
   institutionLabel,
   institutionShortName,
   breadcrumbs,
+  authorizedModules,
+  campusView: campusViewProp,
   children,
 }: {
   title: string;
@@ -40,6 +42,9 @@ export async function DashboardShell({
   institutionLabel?: string;
   institutionShortName?: string | null;
   breadcrumbs?: IssmBreadcrumb[];
+  /** When provided by a parent layout, skip a second module-access round trip. */
+  authorizedModules?: OsModule[];
+  campusView?: CampusView | null;
   children?: ReactNode;
 }) {
   /**
@@ -60,19 +65,25 @@ export async function DashboardShell({
     );
   }
 
-  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
-  let campusView: CampusView | null = null;
-  try {
-    const session = await requireActiveUser();
-    const [authorized, campus] = await Promise.all([
-      listAuthorizedModules(session.user.id).catch(() => [] as OsModule[]),
-      loadDashboardCampusView(roleLabel).catch(() => null),
-    ]);
-    modules = authorized;
-    campusView = campus;
-  } catch {
-    modules = [];
-    campusView = null;
+  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = authorizedModules ?? [];
+  let campusView: CampusView | null = campusViewProp ?? null;
+  if (authorizedModules === undefined || campusViewProp === undefined) {
+    try {
+      const session = await requireActiveUser();
+      const [authorized, campus] = await Promise.all([
+        authorizedModules === undefined
+          ? listAuthorizedModules(session.user.id).catch(() => [] as OsModule[])
+          : Promise.resolve(authorizedModules),
+        campusViewProp === undefined
+          ? loadDashboardCampusView(roleLabel).catch(() => null)
+          : Promise.resolve(campusViewProp),
+      ]);
+      modules = authorized;
+      campusView = campus;
+    } catch {
+      if (authorizedModules === undefined) modules = [];
+      if (campusViewProp === undefined) campusView = null;
+    }
   }
 
   const retentionEnabled = isRetentionGovernanceEnabled();

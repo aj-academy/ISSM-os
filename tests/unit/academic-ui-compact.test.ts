@@ -10,7 +10,11 @@ describe("Academics strict compact UI contracts", () => {
   const css = read("src/app/globals.css");
   const button = read("src/components/ui/button.tsx");
   const people = read("src/components/people/people-workspace.tsx");
+  const peopleTable = read("src/components/academics/desk/people-desk-data-table.tsx");
   const masters = read("src/components/academic/academic-workspace.tsx");
+  const setupTable = read("src/components/academics/desk/setup-desk-data-table.tsx");
+  const pendingTable = read("src/components/academics/desk/pending-mappings-desk-table.tsx");
+  const enrolmentsDesk = read("src/components/academics/desk/coordinator-enrolments-desk.tsx");
   const pagination = read("src/components/academic/academic-pagination.tsx");
   const mappings = read("src/app/(protected)/academics/admin/mappings/page.tsx");
   const scheduling = read("src/components/academic-scheduling/academic-scheduling-page.tsx");
@@ -42,7 +46,7 @@ describe("Academics strict compact UI contracts", () => {
     expect(button).toContain('row: "h-7');
     expect(button).toContain("text-[12px]");
     expect(iconActions).toContain('size="row"');
-    expect(people).toContain("AcademicIconActions");
+    expect(peopleTable).toContain("AcademicIconActions");
     expect(masters).toContain("AcademicIconActions");
   });
 
@@ -54,15 +58,17 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-05 Search/select controls are compact", () => {
-    expect(people).toContain("DataTableSearch");
-    expect(masters).toContain('className="h-[34px] text-[13px]"');
+    expect(peopleTable).toContain("IssmDataTable");
+    expect(masters).toContain("academicsDeskSelectClass");
     expect(css).toMatch(/\.issm-shell-academics[\s\S]*max-height:\s*36px/);
   });
 
   it("ACADEMIC-COMPACT-06 Duplicate Faculty inner heading removed", () => {
     expect(people).not.toContain('<h2 className="academic-section-title">{title}</h2>');
-    expect(people).toContain("Bulk Upload");
-    expect(people).toContain("Add {kind === \"students\" ? \"Student\" : \"Faculty\"}");
+    expect(people).toContain("Import Students");
+    expect(people).toContain("Import Faculty");
+    expect(people).toContain("Add Student");
+    expect(people).toContain("Add Faculty");
   });
 
   it("ACADEMIC-COMPACT-07 Duplicate Students inner heading removed", () => {
@@ -98,16 +104,20 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-11 Admin operational pages consistent", () => {
-    expect(people).toContain("issm-table-wrap");
-    expect(masters).toContain("academic-table");
+    expect(people).toContain("PeopleDeskDataTable");
+    expect(peopleTable).toContain("IssmDataTable");
+    expect(masters).toContain("SetupDeskDataTable");
+    expect(setupTable).toContain("IssmDataTable");
     expect(scheduling).toContain("TeachingAssignmentsWorkspace");
     expect(mappings).toContain("Compatibility redirect");
-    expect(pending).toContain("academic-table");
+    expect(pending).toContain("PendingMappingsDeskTable");
+    expect(pendingTable).toContain("IssmDataTable");
     expect(pending).not.toContain("Imported students with pending placement");
   });
 
   it("ACADEMIC-COMPACT-12 Coordinator consistent", () => {
-    expect(enrolments).toContain("academic-table");
+    expect(enrolments).toContain("CoordinatorEnrolmentsDesk");
+    expect(enrolmentsDesk).toContain("IssmDataTable");
     expect(enrolments).not.toContain("RLS and server checks");
     expect(enrolments).not.toContain("Students in your academic scope");
   });

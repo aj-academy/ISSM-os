@@ -42,6 +42,7 @@ export function AcademicSchedulingPageView({
     classSubjects,
     readLimitNotice,
     loadError,
+    deskAuthKey,
   } = data;
 
   const allocationSubjects = classSubjects.length > 0 ? classSubjects : subjectsForSchedulingClass(options.subjects, context);
@@ -106,6 +107,7 @@ export function AcademicSchedulingPageView({
             campusFaculty={campusFaculty}
             classContext={context}
             allocationSubjects={allocationSubjects}
+            deskAuthKey={deskAuthKey}
             embedded
           />
           <SchedulingStepActions

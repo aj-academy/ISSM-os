@@ -1,6 +1,7 @@
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -35,11 +36,10 @@ export default async function CoordinatorStudentAcademicPage({
   const current = enrolments.find((row) => row.status === "ACTIVE");
 
   return (
-    <>
-
-      <div className="mb-4">
-        <AcademicBackLink href="/academics/coordinator/enrolments" />
-      </div>
+    <AcademicsDeskPageChrome
+      title={student?.full_name ?? "Student enrolment"}
+      backFallbackHref={academicsPath("/academics/coordinator/enrolments")}
+    >
       {loadError ? (
         <Card>
           <CardHeader>
@@ -59,7 +59,9 @@ export default async function CoordinatorStudentAcademicPage({
           {options ? (
             <Card>
               <CardHeader>
-                <CardTitle>{current ? "Progress inside your scope" : "Assign enrolment inside your scope"}</CardTitle>
+                <CardTitle>
+                  {current ? "Progress inside your scope" : "Assign enrolment inside your scope"}
+                </CardTitle>
               </CardHeader>
               <CardContent>
                 <EnrolmentForm
@@ -72,7 +74,6 @@ export default async function CoordinatorStudentAcademicPage({
           ) : null}
         </div>
       ) : null}
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

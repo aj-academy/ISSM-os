@@ -36,6 +36,26 @@ vi.mock("@/lib/logger/logger", () => ({
 
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 
+function chainableQuery(result: {
+  data?: unknown;
+  error?: unknown;
+  maybeSingle?: () => Promise<{ data: unknown; error: unknown }>;
+}) {
+  const builder: {
+    eq: (..._args: unknown[]) => typeof builder;
+    maybeSingle: () => Promise<{ data: unknown; error: unknown }>;
+    then: (onFulfilled: (value: unknown) => unknown) => Promise<unknown>;
+  } = {
+    eq: () => builder,
+    maybeSingle:
+      result.maybeSingle ??
+      (async () => ({ data: result.data ?? null, error: result.error ?? null })),
+    then: (onFulfilled) =>
+      Promise.resolve({ data: result.data ?? null, error: result.error ?? null }).then(onFulfilled),
+  };
+  return { select: () => builder };
+}
+
 describe("PGRST303 session recovery", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -53,50 +73,38 @@ describe("PGRST303 session recovery", () => {
     let userLookupAttempts = 0;
     mocks.from.mockImplementation((table: string) => {
       if (table === "user_roles") {
-        return {
-          select: () => ({
-            eq: async () => ({
-              data: [{ status: "ACTIVE", roles: { code: "COUNSELLOR" } }],
-              error: null,
-            }),
-          }),
-        };
+        return chainableQuery({
+          data: [{ status: "ACTIVE", roles: { code: "COUNSELLOR" } }],
+          error: null,
+        });
       }
-      if (table === "user_module_roles") {
-        return {
-          select: () => ({
-            eq: async () => ({ data: [], error: null }),
-          }),
-        };
+      if (table === "user_module_roles" || table === "user_campus_access") {
+        return chainableQuery({ data: [], error: null });
       }
       if (table === "users") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => {
-                userLookupAttempts += 1;
-                if (userLookupAttempts === 1) {
-                  return { data: null, error: { code: "PGRST303", message: "JWT expired" } };
-                }
-                return {
-                  data: {
-                    id: "user-1",
-                    institution_id: "inst-1",
-                    email: "user@issm.test",
-                    full_name: "Test User",
-                    phone: null,
-                    status: "ACTIVE",
-                    disabled_at: null,
-                    last_login_at: null,
-                    created_at: "2026-01-01T00:00:00Z",
-                    updated_at: "2026-01-01T00:00:00Z",
-                  },
-                  error: null,
-                };
+        return chainableQuery({
+          maybeSingle: async () => {
+            userLookupAttempts += 1;
+            if (userLookupAttempts === 1) {
+              return { data: null, error: { code: "PGRST303", message: "JWT expired" } };
+            }
+            return {
+              data: {
+                id: "user-1",
+                institution_id: "inst-1",
+                email: "user@issm.test",
+                full_name: "Test User",
+                phone: null,
+                status: "ACTIVE",
+                disabled_at: null,
+                last_login_at: null,
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
               },
-            }),
-          }),
-        };
+              error: null,
+            };
+          },
+        });
       }
       throw new Error(`Unexpected table ${table}`);
     });
@@ -111,22 +119,14 @@ describe("PGRST303 session recovery", () => {
   it("throws UNAUTHENTICATED instead of INTERNAL_ERROR when PGRST303 refresh fails definitively", async () => {
     mocks.from.mockImplementation((table: string) => {
       if (table === "users") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: null,
-                error: { code: "PGRST303", message: "JWT expired" },
-              }),
-            }),
+        return chainableQuery({
+          maybeSingle: async () => ({
+            data: null,
+            error: { code: "PGRST303", message: "JWT expired" },
           }),
-        };
+        });
       }
-      return {
-        select: () => ({
-          eq: async () => ({ data: [], error: null }),
-        }),
-      };
+      return chainableQuery({ data: [], error: null });
     });
     mocks.refreshSession.mockResolvedValue({
       data: { session: null },
@@ -141,22 +141,14 @@ describe("PGRST303 session recovery", () => {
   it("throws transient INTERNAL_ERROR when PGRST303 refresh hits a 504 outage", async () => {
     mocks.from.mockImplementation((table: string) => {
       if (table === "users") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: null,
-                error: { code: "PGRST303", message: "JWT expired" },
-              }),
-            }),
+        return chainableQuery({
+          maybeSingle: async () => ({
+            data: null,
+            error: { code: "PGRST303", message: "JWT expired" },
           }),
-        };
+        });
       }
-      return {
-        select: () => ({
-          eq: async () => ({ data: [], error: null }),
-        }),
-      };
+      return chainableQuery({ data: [], error: null });
     });
     mocks.refreshSession.mockResolvedValue({
       data: { session: null },

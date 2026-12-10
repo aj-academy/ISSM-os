@@ -1,7 +1,7 @@
 "use client";
 import { formatDisplayDate } from "@/lib/datetime/display-format";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AcademicIconAction,
@@ -13,13 +13,15 @@ import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  DataTableShell,
-  TableHeaderFilter,
-} from "@/components/data-table";
+import { TableHeaderFilter } from "@/components/data-table";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import { Button } from "@/components/ui/button";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  softReplaceUrl,
+} from "@/lib/academics/soft-desk-page-cache";
 import {
   complianceRequirementsHref,
   type ComplianceRequirementsQuery,
@@ -53,18 +55,101 @@ function scopeLabel(row: AcademicDocumentRequirement) {
 
 export function RequirementsWorkspace({
   data,
+  deskAuthKey = "session",
 }: {
   data: Pick<
     ComplianceHubPageData,
     "listBasePath" | "requirements" | "options" | "canManageRequirements" | "loadError" | "persistence"
   >;
+  deskAuthKey?: string;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const query = data.requirements.query;
-  const pageCount = Math.max(1, Math.ceil(data.requirements.total / query.pageSize));
+  const [liveRows, setLiveRows] = useState(data.requirements.items);
+  const [liveTotal, setLiveTotal] = useState(data.requirements.total);
+  const [liveQuery, setLiveQuery] = useState(query);
+  const [jsonPending, setJsonPending] = useState(false);
   const searchParams = useSearchParams();
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pageCacheRef = useRef(
+    new SoftDeskPageCache<AcademicDocumentRequirement>({ ttlMs: 120_000, maxEntries: 32 }),
+  );
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const abortRef = useRef<AbortController | null>(null);
+  const fetchGenRef = useRef(0);
+  const [serverSnap, setServerSnap] = useState({
+    items: data.requirements.items,
+    total: data.requirements.total,
+    query,
+  });
+  if (
+    data.requirements.items !== serverSnap.items ||
+    data.requirements.total !== serverSnap.total ||
+    query !== serverSnap.query
+  ) {
+    setServerSnap({ items: data.requirements.items, total: data.requirements.total, query });
+    setLiveRows(data.requirements.items);
+    setLiveTotal(data.requirements.total);
+    setLiveQuery(query);
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(deskAuthKey);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      cache.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    const q = serverSnap.query;
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: "academics-docs-requirements" },
+      {
+        page: q.page,
+        pageSize: q.pageSize,
+        q: q.q,
+        category: q.category,
+        level: q.level,
+        status: q.status,
+        campusId: q.campusId,
+        programmeId: q.programmeId,
+        academicYearId: q.academicYearId,
+      },
+    );
+    cache.set(key, {
+      rows: serverSnap.items,
+      total: serverSnap.total,
+      totalExact: true,
+    });
+  }, [deskAuthKey, serverSnap]);
+
+  const role = data.listBasePath.includes("/coordinator")
+    ? ("FACULTY_COORDINATOR" as const)
+    : ("ACADEMIC_ADMIN" as const);
+
+  function cacheAuth() {
+    return { authKey: deskAuthKey, resource: "academics-docs-requirements" };
+  }
+
+  function queryCacheKey(q: ComplianceRequirementsQuery) {
+    return {
+      page: q.page,
+      pageSize: q.pageSize,
+      q: q.q,
+      category: q.category,
+      level: q.level,
+      status: q.status,
+      campusId: q.campusId,
+      programmeId: q.programmeId,
+      academicYearId: q.academicYearId,
+    };
+  }
   const composeRequested =
     searchParams.get("compose") === "1" && data.canManageRequirements;
   const [editorChoice, setEditor] = useState<
@@ -107,7 +192,66 @@ export function RequirementsWorkspace({
   );
 
   function hrefFor(patch: Partial<ComplianceRequirementsQuery>) {
-    return complianceRequirementsHref(data.listBasePath, query, patch);
+    return complianceRequirementsHref(data.listBasePath, liveQuery, patch);
+  }
+
+  async function fetchRequirementsPage(next: ComplianceRequirementsQuery, signal?: AbortSignal) {
+    const res = await fetch("/api/academics/documents/requirements/page", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, ...next }),
+      signal,
+      cache: "no-store",
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      message?: string;
+      rows?: AcademicDocumentRequirement[];
+      total?: number;
+    };
+    if (!res.ok || json.ok === false) {
+      throw new Error(json.message || "Requirements could not be loaded.");
+    }
+    return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true as const };
+  }
+
+  async function loadRequirementsJson(patch: Partial<ComplianceRequirementsQuery>) {
+    const next: ComplianceRequirementsQuery = { ...liveQuery, ...patch };
+    softReplaceUrl(complianceRequirementsHref(data.listBasePath, liveQuery, patch));
+
+    const key = buildSoftDeskPageKey(cacheAuth(), queryCacheKey(next));
+    const cached = pageCacheRef.current.get(key);
+    if (cached) {
+      setLiveRows(cached.rows);
+      setLiveTotal(cached.total);
+      setLiveQuery(next);
+      void pageCacheRef.current.load(
+        buildSoftDeskPageKey(cacheAuth(), queryCacheKey({ ...next, page: next.page + 1 })),
+        async () => fetchRequirementsPage({ ...next, page: next.page + 1 }),
+      );
+      return;
+    }
+
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setJsonPending(true);
+    try {
+      const entry = await pageCacheRef.current.load(key, async () =>
+        fetchRequirementsPage(next, abort.signal),
+      );
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+      setLiveRows(entry.rows);
+      setLiveTotal(entry.total);
+      setLiveQuery(next);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      startTransition(() => router.push(hrefFor(patch)));
+    } finally {
+      if (gen === fetchGenRef.current) setJsonPending(false);
+    }
   }
 
   function openCreate() {
@@ -124,6 +268,62 @@ export function RequirementsWorkspace({
     setBatchId(row.batchId ?? "");
     setSemesterId(row.semesterId ?? "");
     setEditor(row);
+  }
+
+  const columns = useMemo<IssmDataTableColumn<AcademicDocumentRequirement>[]>(
+    () => [
+      { key: "title", label: "Title", getValue: (row) => row.title },
+      {
+        key: "category",
+        label: "Category",
+        getValue: (row) => ACADEMIC_COMPLIANCE_CATEGORY_LABELS[row.category],
+      },
+      {
+        key: "level",
+        label: "Level",
+        getValue: (row) => ACADEMIC_COMPLIANCE_REQUIREMENT_LEVEL_LABELS[row.requirementLevel],
+      },
+      { key: "scope", label: "Scope", getValue: (row) => scopeLabel(row) },
+      {
+        key: "due",
+        label: "Due",
+        getValue: (row) => (row.dueAt ? formatDisplayDate(row.dueAt) : ""),
+      },
+      {
+        key: "status",
+        label: "Status",
+        getValue: (row) => ACADEMIC_COMPLIANCE_REQUIREMENT_STATUS_LABELS[row.status],
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    };
+  }, []);
+
+  function onServerQueryChange(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const searchChanged = next.search !== liveQuery.q;
+    if (searchChanged) {
+      searchTimer.current = setTimeout(() => {
+        void loadRequirementsJson({ q: next.search, page: 1, pageSize: next.pageSize });
+      }, 300);
+      return;
+    }
+    void loadRequirementsJson({
+      page: next.page,
+      pageSize: next.pageSize,
+      q: next.search,
+    });
   }
 
   return (
@@ -143,145 +343,105 @@ export function RequirementsWorkspace({
         ) : null}
       </div>
 
-      <DataTableShell
-        hasError={Boolean(data.loadError)}
-        isEmpty={!data.loadError && data.requirements.items.length === 0}
-        error={
-          data.loadError ? (
-            <div className="rounded-md border border-destructive/30 bg-white px-3 py-3">
-              <p className="text-[13px] font-semibold text-destructive">Unable to load requirements</p>
-              <p className="mt-1 text-[13px] text-muted-foreground">{data.loadError}</p>
-            </div>
-          ) : null
-        }
-        empty={
-          <p className="py-6 text-[13px] text-muted-foreground" data-empty-state="requirements">
-            No document requirements yet.
-          </p>
-        }
-        toolbar={
-          <DataTableSearch
-            key={query.q}
-            value={query.q}
-            label="Search requirements"
-            placeholder="Title or description"
-            loading={pending}
-            className="max-w-md"
-            onChange={(next) => router.push(hrefFor({ q: next, page: 1 }))}
-          />
-        }
-        footer={
-          <DataTablePagination
-            page={query.page}
-            totalPages={pageCount}
-            total={data.requirements.total}
-            pageSize={query.pageSize}
-            pending={pending}
-            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-            getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
-          />
-        }
-      >
-        <div className="academic-table-wrap issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-          <table className="academic-table w-full min-w-[860px] text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-[var(--issm-line)] bg-white">
-                <th className="px-3 py-2 font-semibold">Title</th>
-                <th className="px-3 py-2 font-semibold">
-                  <TableHeaderFilter
-                    label="Category"
-                    value={query.category}
-                    options={data.options.categories}
-                    onChange={(value) =>
-                      router.push(
-                        hrefFor({
-                          category: value as ComplianceRequirementsQuery["category"],
-                          page: 1,
-                        }),
-                      )
-                    }
-                  />
-                </th>
-                <th className="px-3 py-2 font-semibold">
-                  <TableHeaderFilter
-                    label="Level"
-                    value={query.level}
-                    options={ACADEMIC_COMPLIANCE_REQUIREMENT_LEVELS.map((value) => ({
-                      value,
-                      label: ACADEMIC_COMPLIANCE_REQUIREMENT_LEVEL_LABELS[value],
-                    }))}
-                    onChange={(value) =>
-                      router.push(
-                        hrefFor({
-                          level: value as ComplianceRequirementsQuery["level"],
-                          page: 1,
-                        }),
-                      )
-                    }
-                  />
-                </th>
-                <th className="px-3 py-2 font-semibold">Scope</th>
-                <th className="px-3 py-2 font-semibold">Due</th>
-                <th className="px-3 py-2 font-semibold">
-                  <TableHeaderFilter
-                    label="Status"
-                    value={query.status}
-                    options={ACADEMIC_COMPLIANCE_REQUIREMENT_STATUSES.map((value) => ({
-                      value,
-                      label: ACADEMIC_COMPLIANCE_REQUIREMENT_STATUS_LABELS[value],
-                    }))}
-                    onChange={(value) =>
-                      router.push(
-                        hrefFor({
-                          status: value as ComplianceRequirementsQuery["status"],
-                          page: 1,
-                        }),
-                      )
-                    }
-                  />
-                </th>
-                <th className="px-3 py-2 font-semibold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.requirements.items.map((row) => (
-                <tr key={row.id} className="border-b border-[var(--issm-line)]">
-                  <td className="px-3 py-2">{row.title}</td>
-                  <td className="px-3 py-2">{ACADEMIC_COMPLIANCE_CATEGORY_LABELS[row.category]}</td>
-                  <td className="px-3 py-2">
-                    {ACADEMIC_COMPLIANCE_REQUIREMENT_LEVEL_LABELS[row.requirementLevel]}
-                  </td>
-                  <td className="px-3 py-2">{scopeLabel(row)}</td>
-                  <td className="px-3 py-2">
-                    {row.dueAt ? formatDisplayDate(row.dueAt) : "—"}
-                  </td>
-                  <td className="px-3 py-2">
-                    {ACADEMIC_COMPLIANCE_REQUIREMENT_STATUS_LABELS[row.status]}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <AcademicIconActions>
-                      <AcademicIconAction
-                        label={`Edit ${row.title}`}
-                        icon="edit"
-                        disabled={!data.canManageRequirements || pending}
-                        onClick={() => openEdit(row)}
-                      />
-                      {row.status === "ACTIVE" ? (
-                        <AcademicIconAction
-                          label={`Deactivate ${row.title}`}
-                          icon="archive"
-                          disabled={!data.canManageRequirements || pending}
-                          onClick={() => setDeactivateId(row.id)}
-                        />
-                      ) : null}
-                    </AcademicIconActions>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {data.loadError ? (
+        <div className="rounded-md border border-destructive/30 bg-white px-3 py-3">
+          <p className="text-[13px] font-semibold text-destructive">Unable to load requirements</p>
+          <p className="mt-1 text-[13px] text-muted-foreground">{data.loadError}</p>
         </div>
-      </DataTableShell>
+      ) : (
+        <IssmDataTable
+          tableId="academic-compliance-requirements"
+          className="lead-desk-datatable"
+          mode="server"
+          columnSort={false}
+          preserveDataOnLoading
+          rows={liveRows}
+          columns={columns}
+          getRowKey={(row) => row.id}
+          serverTotal={liveTotal}
+          serverPage={liveQuery.page}
+          serverPageSize={liveQuery.pageSize}
+          serverSearch={liveQuery.q}
+          onServerQueryChange={onServerQueryChange}
+          loading={jsonPending || pending}
+          hasActiveSearch={Boolean(liveQuery.q.trim())}
+          searchPlaceholder="Title or description"
+          emptyMessage="No document requirements yet."
+          noMatchMessage="No requirements match this search or filter."
+          tableClassName="min-w-[860px]"
+          toolbarEnd={
+            <>
+              <TableHeaderFilter
+                label="Category"
+                value={liveQuery.category}
+                options={data.options.categories}
+                onChange={(value) => {
+                  void loadRequirementsJson({
+                    category: value as ComplianceRequirementsQuery["category"],
+                    page: 1,
+                  });
+                }}
+              />
+              <TableHeaderFilter
+                label="Level"
+                value={liveQuery.level}
+                options={ACADEMIC_COMPLIANCE_REQUIREMENT_LEVELS.map((value) => ({
+                  value,
+                  label: ACADEMIC_COMPLIANCE_REQUIREMENT_LEVEL_LABELS[value],
+                }))}
+                onChange={(value) => {
+                  void loadRequirementsJson({
+                    level: value as ComplianceRequirementsQuery["level"],
+                    page: 1,
+                  });
+                }}
+              />
+              <TableHeaderFilter
+                label="Status"
+                value={liveQuery.status}
+                options={ACADEMIC_COMPLIANCE_REQUIREMENT_STATUSES.map((value) => ({
+                  value,
+                  label: ACADEMIC_COMPLIANCE_REQUIREMENT_STATUS_LABELS[value],
+                }))}
+                onChange={(value) => {
+                  void loadRequirementsJson({
+                    status: value as ComplianceRequirementsQuery["status"],
+                    page: 1,
+                  });
+                }}
+              />
+            </>
+          }
+          renderRow={(row) => (
+            <>
+              <td>{row.title}</td>
+              <td>{ACADEMIC_COMPLIANCE_CATEGORY_LABELS[row.category]}</td>
+              <td>{ACADEMIC_COMPLIANCE_REQUIREMENT_LEVEL_LABELS[row.requirementLevel]}</td>
+              <td>{scopeLabel(row)}</td>
+              <td>{row.dueAt ? formatDisplayDate(row.dueAt) : "—"}</td>
+              <td>{ACADEMIC_COMPLIANCE_REQUIREMENT_STATUS_LABELS[row.status]}</td>
+              <td className="academic-col-actions text-right">
+                <AcademicIconActions>
+                  <AcademicIconAction
+                    label={`Edit ${row.title}`}
+                    icon="edit"
+                    disabled={!data.canManageRequirements || pending}
+                    onClick={() => openEdit(row)}
+                  />
+                  {row.status === "ACTIVE" ? (
+                    <AcademicIconAction
+                      label={`Deactivate ${row.title}`}
+                      icon="archive"
+                      disabled={!data.canManageRequirements || pending}
+                      onClick={() => setDeactivateId(row.id)}
+                    />
+                  ) : null}
+                </AcademicIconActions>
+              </td>
+            </>
+          )}
+        />
+      )}
 
       {editor ? (
         <AcademicsLargeModal

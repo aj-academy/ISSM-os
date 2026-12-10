@@ -19,6 +19,7 @@ import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
 import { DEFAULT_INSTITUTION_TIMEZONE, todayCivilDate } from "@/lib/timetable/day-of-week";
 import { parseTimetableContext, parseTimetableQuery, parseWeekStart } from "@/lib/timetable-query";
 import { isAcademicAdminSession } from "@/server/authz/academic-access";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { listCampusAcademicsFaculty } from "@/server/services/academic-mapping/campus-setup";
 import { listTeachingAssignments } from "@/server/services/academic-mapping/assignments";
@@ -39,7 +40,12 @@ export async function loadAcademicSchedulingWorkspace(
   const context = parseAcademicSchedulingContext(searchParams);
   const step = resolveSchedulingStep(requestedStep, context);
   const canManageClassTeacher = isAcademicAdminSession(session);
-  const options = await listAcademicSelectOptions();
+  const [options, deskAuth] = await Promise.all([
+    listAcademicSelectOptions(),
+    resolveSoftDeskAuthStamp(session, {
+      role: canManageClassTeacher ? "MODULE_ADMIN" : "FACULTY_COORDINATOR",
+    }),
+  ]);
   const civilToday = todayCivilDate(DEFAULT_INSTITUTION_TIMEZONE);
   const weekStart = parseWeekStart(searchParams, civilToday) ?? parseWeekStart({}, civilToday)!;
 
@@ -128,6 +134,7 @@ export async function loadAcademicSchedulingWorkspace(
 
   return {
     session,
+    deskAuthKey: deskAuth.authKey,
     configured,
     step,
     context,

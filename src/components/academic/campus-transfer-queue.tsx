@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft } from "lucide-react";
 import {
   CampusTransferSetupModal,
   type CampusTransferSetupLoadResult,
@@ -12,6 +11,8 @@ import {
   AcademicIconActions,
   AcademicIconLink,
 } from "@/components/academic/academic-icon-action";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { formatDisplayDate } from "@/lib/datetime/display-format";
 import type { ReadyCampusTransferRow } from "@/server/services/campuses/transfer";
 
@@ -36,81 +37,91 @@ export function CampusTransferQueue({
   const router = useRouter();
   const [transferId, setTransferId] = useState<string | null>(null);
 
+  const columns = useMemo<IssmDataTableColumn<ReadyCampusTransferRow>[]>(
+    () => [
+      { key: "studentName", label: "Student Name", getValue: (row) => row.studentName },
+      {
+        key: "registerNumber",
+        label: "Register/Admission Number",
+        getValue: (row) => row.registerNumber,
+      },
+      { key: "programmeName", label: "Programme", getValue: (row) => row.programmeName },
+      { key: "fromCampusName", label: "From Campus", getValue: (row) => row.fromCampusName },
+      { key: "toCampusName", label: "To Campus", getValue: (row) => row.toCampusName },
+      {
+        key: "effectiveOn",
+        label: "Effective Date",
+        getValue: (row) => formatCampusDate(row.effectiveOn),
+      },
+      { key: "reason", label: "Reason", getValue: (row) => row.reason },
+      {
+        key: "status",
+        label: "Status",
+        getValue: (row) => (row.status === "COMPLETED" ? "Completed" : "Ready for allocation"),
+      },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
   return (
     <>
-      <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-        <table className="min-w-full text-left text-[13px]">
-          <thead className="bg-[#f7f8fb] text-[12px] text-[var(--issm-muted)]">
-            <tr>
-              <th className="px-3 py-2 font-medium">Student Name</th>
-              <th className="px-3 py-2 font-medium">Register/Admission Number</th>
-              <th className="px-3 py-2 font-medium">Programme</th>
-              <th className="px-3 py-2 font-medium">From Campus</th>
-              <th className="px-3 py-2 font-medium">To Campus</th>
-              <th className="px-3 py-2 font-medium">Effective Date</th>
-              <th className="px-3 py-2 font-medium">Reason</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="px-3 py-10 text-center text-[var(--issm-muted)]">
-                  <ArrowRightLeft className="mx-auto mb-2 h-5 w-5" aria-hidden />
-                  No campus transfers are recorded for this campus.
-                </td>
-              </tr>
-            ) : (
-              rows.map((row) => (
-                <tr key={row.id} className="border-t border-[var(--issm-line)]">
-                  <td className="px-3 py-2 font-medium text-[var(--issm-ink)]">
-                    {display(row.studentName)}
-                  </td>
-                  <td className="px-3 py-2">{display(row.registerNumber)}</td>
-                  <td className="px-3 py-2">{display(row.programmeName)}</td>
-                  <td className="px-3 py-2">{display(row.fromCampusName)}</td>
-                  <td className="px-3 py-2">{display(row.toCampusName)}</td>
-                  <td className="px-3 py-2">{formatCampusDate(row.effectiveOn)}</td>
-                  <td className="max-w-[240px] px-3 py-2">{display(row.reason)}</td>
-                  <td className="px-3 py-2">
-                    {row.status === "COMPLETED" ? (
-                      <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-900">
-                        Completed
-                      </span>
-                    ) : (
-                      <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                        Ready for allocation
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <AcademicIconActions>
-                      {row.status === "COMPLETED" ? (
-                        <AcademicIconLink
-                          label={`View details for ${row.studentName ?? "student"}`}
-                          icon="view"
-                          href={`/academics/admin/students/${row.studentProfileId}`}
-                          data-action="VIEW"
-                          data-record-id={row.id}
-                        />
-                      ) : (
-                        <AcademicIconAction
-                          label={`Set up ${row.studentName ?? "student"} in new campus`}
-                          icon="setup"
-                          data-action="SETUP"
-                          data-record-id={row.id}
-                          onClick={() => setTransferId(row.id)}
-                        />
-                      )}
-                    </AcademicIconActions>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <IssmDataTable
+        tableId="academics-campus-transfer-queue"
+        className="lead-desk-datatable"
+        columnSort={false}
+        rows={rows}
+        columns={columns}
+        getRowKey={(row) => row.id}
+        searchPlaceholder="Search student, programme, campus…"
+        emptyMessage="No campus transfers are recorded for this campus."
+        tableClassName="min-w-[960px]"
+        renderRow={(row) => (
+          <>
+            <td className="px-3 py-2 font-medium text-[var(--issm-ink)]">
+              {display(row.studentName)}
+            </td>
+            <td className="px-3 py-2">{display(row.registerNumber)}</td>
+            <td className="px-3 py-2">{display(row.programmeName)}</td>
+            <td className="px-3 py-2">{display(row.fromCampusName)}</td>
+            <td className="px-3 py-2">{display(row.toCampusName)}</td>
+            <td className="px-3 py-2">{formatCampusDate(row.effectiveOn)}</td>
+            <td className="max-w-[240px] px-3 py-2">{display(row.reason)}</td>
+            <td className="px-3 py-2">
+              {row.status === "COMPLETED" ? (
+                <span className="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-900">
+                  Completed
+                </span>
+              ) : (
+                <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                  Ready for allocation
+                </span>
+              )}
+            </td>
+            <td className="academic-col-actions">
+              <AcademicIconActions>
+                {row.status === "COMPLETED" ? (
+                  <AcademicIconLink
+                    label={`View details for ${row.studentName ?? "student"}`}
+                    icon="view"
+                    href={`/academics/admin/students/${row.studentProfileId}`}
+                    data-action="VIEW"
+                    data-record-id={row.id}
+                  />
+                ) : (
+                  <AcademicIconAction
+                    label={`Set up ${row.studentName ?? "student"} in new campus`}
+                    icon="setup"
+                    data-action="SETUP"
+                    data-record-id={row.id}
+                    onClick={() => setTransferId(row.id)}
+                  />
+                )}
+              </AcademicIconActions>
+            </td>
+          </>
+        )}
+      />
       {transferId ? (
         <CampusTransferSetupModal
           key={transferId}

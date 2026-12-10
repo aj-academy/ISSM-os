@@ -14,6 +14,11 @@ import {
   type StudentEligibleDriveRow,
 } from "@/server/services/placement/registrations";
 import { listStudentOwnPlacementSelectionStatus } from "@/server/services/placement/selection-stages";
+import {
+  loadCampusRegisteredStudentIds,
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import type {
   PlacementCompanyStatus,
   PlacementDriveStatus,
@@ -293,6 +298,44 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
     const session = await requirePlacementOperator();
     const institutionId = session.user.institution_id;
     const supabase = await createAuthenticatedServerClient();
+    const { campusId, campusCode } = await resolvePlacementSelectedCampusContext(session, {
+      requireCode: true,
+      supabase,
+    });
+
+    const isCampusFiltered = Boolean(campusId && campusCode);
+    const campusOfferIds = new Set<string>();
+    let campusRegScope: { registrationIds: Set<string>; studentIds: Set<string> } | null = null;
+    let campusIdentityIds: Set<string> | null = null;
+
+    if (campusId && campusCode) {
+      const [regScope, identityIds, offerIdRows] = await Promise.all([
+        loadCampusRegisteredStudentIds(supabase, institutionId, campusId),
+        loadCampusScopedIdentityIds(supabase, institutionId, { campusId, campusCode }),
+        supabase
+          .from("placement_offers")
+          .select("id")
+          .eq("institution_id", institutionId)
+          .eq("campus_id", campusId)
+          .limit(ROW_LIMIT),
+      ]);
+      if (offerIdRows.error) throw offerIdRows.error;
+      campusRegScope = regScope;
+      campusIdentityIds = identityIds;
+      for (const row of offerIdRows.data ?? []) {
+        if (row.id) campusOfferIds.add(String(row.id));
+      }
+    }
+
+    const regExtra: Record<string, string> = campusId
+      ? { status: "REGISTERED", campus_id: campusId }
+      : { status: "REGISTERED" };
+    const offerBaseExtra: Record<string, string> | undefined = campusId
+      ? { campus_id: campusId }
+      : undefined;
+    const acceptedOfferExtra: Record<string, string> = campusId
+      ? { status: "ACCEPTED", campus_id: campusId }
+      : { status: "ACCEPTED" };
 
     const [
       companyTotal,
@@ -305,15 +348,13 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       drivesCompleted,
       drivesCancelled,
       registeredParticipation,
-      presentParticipation,
-      finalSelectedParticipation,
-      notCleared,
+      presentResult,
+      finalSelectedResult,
+      notClearedResult,
       offersIssued,
       offerLettersReceived,
       acceptedOffers,
-      awaitingJoining,
-      joined,
-      notJoined,
+      joiningStatusResult,
       acceptedStudentRows,
       joinedStudentRows,
       generations,
@@ -336,30 +377,62 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       countExact(supabase, "placement_drives", institutionId, { status: "DRAFT" }),
       countExact(supabase, "placement_drives", institutionId, { status: "COMPLETED" }),
       countExact(supabase, "placement_drives", institutionId, { status: "CANCELLED" }),
-      countExact(supabase, "placement_registrations", institutionId, { status: "REGISTERED" }),
-      countExact(supabase, "placement_drive_attendance", institutionId, { status: "PRESENT" }),
-      countExact(supabase, "placement_final_selection_results", institutionId, {
-        status: "SELECTED",
-      }),
-      countExact(supabase, "placement_final_selection_results", institutionId, {
-        status: "NOT_SELECTED",
-      }),
-      countExact(supabase, "placement_offers", institutionId, undefined, "published_at"),
+      countExact(supabase, "placement_registrations", institutionId, regExtra),
+      isCampusFiltered
+        ? supabase
+            .from("placement_drive_attendance")
+            .select("registration_id, student_id")
+            .eq("institution_id", institutionId)
+            .eq("status", "PRESENT")
+            .limit(ROW_LIMIT)
+        : countExact(supabase, "placement_drive_attendance", institutionId, { status: "PRESENT" }),
+      isCampusFiltered
+        ? supabase
+            .from("placement_final_selection_results")
+            .select("student_id")
+            .eq("institution_id", institutionId)
+            .eq("status", "SELECTED")
+            .limit(ROW_LIMIT)
+        : countExact(supabase, "placement_final_selection_results", institutionId, {
+            status: "SELECTED",
+          }),
+      isCampusFiltered
+        ? supabase
+            .from("placement_final_selection_results")
+            .select("student_id")
+            .eq("institution_id", institutionId)
+            .eq("status", "NOT_SELECTED")
+            .limit(ROW_LIMIT)
+        : countExact(supabase, "placement_final_selection_results", institutionId, {
+            status: "NOT_SELECTED",
+          }),
+      countExact(supabase, "placement_offers", institutionId, offerBaseExtra, "published_at"),
       // Offer letters received — tries offer_letter_received_at first, falls back to 0 on error
-      countExactSafe(supabase, "placement_offers", institutionId, undefined, "offer_letter_received_at"),
-      countExact(supabase, "placement_offers", institutionId, { status: "ACCEPTED" }),
-      countExact(supabase, "placement_joinings", institutionId, { status: "AWAITING_JOINING" }),
-      countExact(supabase, "placement_joinings", institutionId, { status: "JOINED" }),
-      countExact(supabase, "placement_joinings", institutionId, { status: "NOT_JOINED" }),
-      supabase
-        .from("placement_offers")
-        .select("student_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACCEPTED")
-        .limit(ROW_LIMIT),
+      countExactSafe(supabase, "placement_offers", institutionId, offerBaseExtra, "offer_letter_received_at"),
+      countExact(supabase, "placement_offers", institutionId, acceptedOfferExtra),
+      isCampusFiltered
+        ? supabase
+            .from("placement_joinings")
+            .select("offer_id, status")
+            .eq("institution_id", institutionId)
+            .limit(ROW_LIMIT)
+        : Promise.all([
+            countExact(supabase, "placement_joinings", institutionId, { status: "AWAITING_JOINING" }),
+            countExact(supabase, "placement_joinings", institutionId, { status: "JOINED" }),
+            countExact(supabase, "placement_joinings", institutionId, { status: "NOT_JOINED" }),
+          ]),
+      (() => {
+        let req = supabase
+          .from("placement_offers")
+          .select("student_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACCEPTED");
+        if (campusId) req = req.eq("campus_id", campusId);
+        return req.limit(ROW_LIMIT);
+      })(),
       supabase
         .from("placement_joinings")
-        .select("student_id")
+        .select("student_id, offer_id")
         .eq("institution_id", institutionId)
         .eq("status", "JOINED")
         .limit(ROW_LIMIT),
@@ -382,37 +455,88 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
         )
         .eq("institution_id", institutionId)
         .limit(ROW_LIMIT),
-      supabase
-        .from("placement_registrations")
-        .select("drive_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "REGISTERED")
-        .limit(ROW_LIMIT),
+      (() => {
+        let req = supabase
+          .from("placement_registrations")
+          .select("drive_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "REGISTERED");
+        if (campusId) req = req.eq("campus_id", campusId);
+        return req.limit(ROW_LIMIT);
+      })(),
       supabase
         .from("placement_drive_attendance")
-        .select("drive_id")
+        .select("drive_id, registration_id, student_id")
         .eq("institution_id", institutionId)
         .eq("status", "PRESENT")
         .limit(ROW_LIMIT),
       supabase
         .from("placement_final_selection_results")
-        .select("drive_id")
+        .select("drive_id, student_id")
         .eq("institution_id", institutionId)
         .eq("status", "SELECTED")
         .limit(ROW_LIMIT),
       supabase
         .from("placement_joinings")
-        .select("drive_id")
+        .select("drive_id, offer_id")
         .eq("institution_id", institutionId)
         .eq("status", "JOINED")
         .limit(ROW_LIMIT),
-      supabase
-        .from("placement_offers")
-        .select("drive_id")
-        .eq("institution_id", institutionId)
-        .not("published_at", "is", null)
-        .limit(ROW_LIMIT),
+      (() => {
+        let req = supabase
+          .from("placement_offers")
+          .select("drive_id")
+          .eq("institution_id", institutionId)
+          .not("published_at", "is", null);
+        if (campusId) req = req.eq("campus_id", campusId);
+        return req.limit(ROW_LIMIT);
+      })(),
     ]);
+
+    const presentParticipation =
+      typeof presentResult === "number"
+        ? presentResult
+        : (() => {
+            if (presentResult.error) throw presentResult.error;
+            return (presentResult.data ?? []).filter(
+              (row) =>
+                campusRegScope?.registrationIds.has(String(row.registration_id ?? "")) ||
+                campusIdentityIds?.has(String(row.student_id ?? "")),
+            ).length;
+          })();
+    const finalSelectedParticipation =
+      typeof finalSelectedResult === "number"
+        ? finalSelectedResult
+        : (() => {
+            if (finalSelectedResult.error) throw finalSelectedResult.error;
+            return (finalSelectedResult.data ?? []).filter((row) =>
+              campusIdentityIds?.has(String(row.student_id ?? "")),
+            ).length;
+          })();
+    const notCleared =
+      typeof notClearedResult === "number"
+        ? notClearedResult
+        : (() => {
+            if (notClearedResult.error) throw notClearedResult.error;
+            return (notClearedResult.data ?? []).filter((row) =>
+              campusIdentityIds?.has(String(row.student_id ?? "")),
+            ).length;
+          })();
+    const [awaitingJoining, joined, notJoined] = Array.isArray(joiningStatusResult)
+      ? joiningStatusResult
+      : (() => {
+          if (joiningStatusResult.error) throw joiningStatusResult.error;
+          let awaiting = 0;
+          let joinedCount = 0;
+          let notJoinedCount = 0;
+          for (const row of joiningStatusResult.data ?? []) {
+            if (!campusOfferIds.has(String(row.offer_id ?? ""))) continue;
+            if (row.status === "AWAITING_JOINING") awaiting += 1;
+            else if (row.status === "JOINED") joinedCount += 1;
+            else if (row.status === "NOT_JOINED") notJoinedCount += 1;
+          }
+          return [awaiting, joinedCount, notJoinedCount] as const;
+        })();
 
     if (acceptedStudentRows.error) throw acceptedStudentRows.error;
     if (joinedStudentRows.error) throw joinedStudentRows.error;
@@ -436,6 +560,21 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
     const eligibleByDrive = new Map<string, number>();
     const eligibleCounts = await Promise.all(
       [...latestVersionByDrive.entries()].map(async ([driveId, ruleVersion]) => {
+        if (isCampusFiltered) {
+          const { data: snapRows, error: snapErr } = await supabase
+            .from("placement_eligibility_snapshots")
+            .select("student_id")
+            .eq("institution_id", institutionId)
+            .eq("drive_id", driveId)
+            .eq("rule_version", ruleVersion)
+            .eq("eligible", true)
+            .limit(ROW_LIMIT);
+          if (snapErr) throw snapErr;
+          const scopedCount = (snapRows ?? []).filter((row) =>
+            campusIdentityIds?.has(String(row.student_id ?? "")),
+          ).length;
+          return [driveId, scopedCount] as const;
+        }
         const count = await countExact(supabase, "placement_eligibility_snapshots", institutionId, {
           drive_id: driveId,
           rule_version: ruleVersion,
@@ -452,11 +591,30 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
     const registeredByDrive = new Map<string, number>();
     for (const row of registeredRows.data ?? []) bump(registeredByDrive, String(row.drive_id));
     const presentByDrive = new Map<string, number>();
-    for (const row of presentRows.data ?? []) bump(presentByDrive, String(row.drive_id));
+    for (const row of presentRows.data ?? []) {
+      if (
+        isCampusFiltered &&
+        !campusRegScope?.registrationIds.has(String(row.registration_id ?? "")) &&
+        !campusIdentityIds?.has(String(row.student_id ?? ""))
+      ) {
+        continue;
+      }
+      bump(presentByDrive, String(row.drive_id));
+    }
     const finalByDrive = new Map<string, number>();
-    for (const row of finalSelectedRows.data ?? []) bump(finalByDrive, String(row.drive_id));
+    for (const row of finalSelectedRows.data ?? []) {
+      if (isCampusFiltered && !campusIdentityIds?.has(String(row.student_id ?? ""))) {
+        continue;
+      }
+      bump(finalByDrive, String(row.drive_id));
+    }
     const joinedByDrive = new Map<string, number>();
-    for (const row of joinedDriveRows.data ?? []) bump(joinedByDrive, String(row.drive_id));
+    for (const row of joinedDriveRows.data ?? []) {
+      if (isCampusFiltered && !campusOfferIds.has(String(row.offer_id ?? ""))) {
+        continue;
+      }
+      bump(joinedByDrive, String(row.drive_id));
+    }
     const offersByDrive = new Map<string, number>();
     for (const row of issuedOfferRows.data ?? []) bump(offersByDrive, String(row.drive_id));
 
@@ -464,7 +622,9 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
       (acceptedStudentRows.data ?? []).map((row) => String(row.student_id)),
     ).size;
     const uniqueStudentsJoined = new Set(
-      (joinedStudentRows.data ?? []).map((row) => String(row.student_id)),
+      (joinedStudentRows.data ?? [])
+        .filter((row) => !isCampusFiltered || campusOfferIds.has(String(row.offer_id ?? "")))
+        .map((row) => String(row.student_id)),
     ).size;
 
     // pendingResults: registered students without a published final disposition (approx)
@@ -728,14 +888,15 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
     const PLACED_ROWS_LIMIT = 500;
     let placedRows: PlacementOverallPlacedRow[] = [];
     try {
-      const { data: aoOffers, error: aoErr } = await supabase
+      let aoReq = supabase
         .from("placement_offers")
         .select(
           "id, student_id, drive_id, company_id, final_selection_result_id, offer_letter_received_at, offer_letter_reference",
         )
         .eq("institution_id", institutionId)
-        .eq("status", "ACCEPTED")
-        .limit(PLACED_ROWS_LIMIT);
+        .eq("status", "ACCEPTED");
+      if (campusId) aoReq = aoReq.eq("campus_id", campusId);
+      const { data: aoOffers, error: aoErr } = await aoReq.limit(PLACED_ROWS_LIMIT);
 
       if (!aoErr && aoOffers && aoOffers.length > 0) {
         const aoIds = aoOffers.map((o) => String(o.id));

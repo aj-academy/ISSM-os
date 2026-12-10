@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicDiscardChangesDialog } from "@/components/academic/academic-confirm-dialog";
 import { useUnsavedChangesGuard } from "@/components/academic/use-unsaved-changes-guard";
@@ -58,7 +57,6 @@ export function AcademicActionModalHost({
     onSuccess: () => void;
   }) => ReactNode;
 }) {
-  const router = useRouter();
   const [state, setState] = useState<AcademicActionModalState | null>(null);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -86,8 +84,8 @@ export function AcademicActionModalHost({
   const onSuccess = useCallback(() => {
     setDirty(false);
     closeNow();
-    router.refresh();
-  }, [closeNow, router]);
+    // Nested academic actions already revalidatePath for their routes.
+  }, [closeNow]);
 
   const value = useMemo(
     () => ({

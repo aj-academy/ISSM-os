@@ -12,6 +12,7 @@ import {
   loadOfferSnapshotCampusById,
   loadRegistrationSnapshotCampusById,
 } from "@/server/services/placement/historical-campus-snapshots";
+import { resolvePlacementSelectedCampusContext } from "@/server/services/placement/campus-scope";
 import { loadPlacementJourneyStudentDisplays } from "@/server/services/placement/journey-student-display";
 import { listPlacementOffersJoiningBoard } from "@/server/services/placement/offers";
 import type {
@@ -167,6 +168,7 @@ async function listRosterComposed(
 ): Promise<PlacementDriveOutcomeRosterRow[]> {
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
 
   // Load drive + company
   const { data: drive, error: driveError } = await supabase
@@ -193,12 +195,16 @@ async function listRosterComposed(
   }
 
   // Load REGISTERED registrations
-  const { data: registrations, error: regError } = await supabase
+  let regReq = supabase
     .from("placement_registrations")
     .select("id, student_id, campus_code")
     .eq("drive_id", driveId)
     .eq("institution_id", institutionId)
     .eq("status", "REGISTERED");
+  if (campusId) {
+    regReq = regReq.eq("campus_id", campusId);
+  }
+  const { data: registrations, error: regError } = await regReq;
   if (regError) {
     logger.error("Roster composed: registrations load failed", { code: regError.code });
     throw new AppError("INTERNAL_ERROR");
@@ -597,11 +603,15 @@ export async function listPlacementDriveOutcomeRoster(
   }
 
   const rows = Array.isArray(data) ? data : [];
-  return applyRosterSnapshotCampus(
-    supabase,
-    session.user.institution_id,
-    (rows as Record<string, unknown>[]).map(mapRosterRow),
-  );
+  const [{ campusCode }, withCampus] = await Promise.all([
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+    applyRosterSnapshotCampus(
+      supabase,
+      session.user.institution_id,
+      (rows as Record<string, unknown>[]).map(mapRosterRow),
+    ),
+  ]);
+  return campusCode ? withCampus.filter((row) => row.campus === campusCode) : withCampus;
 }
 
 /**

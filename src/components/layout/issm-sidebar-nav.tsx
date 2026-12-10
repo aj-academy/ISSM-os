@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
 import { resolveActiveKey } from "@/lib/navigation/resolve-active-key";
@@ -54,6 +54,31 @@ export function IssmSidebarNav({
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
   const activeKey = resolveActiveKey(links, current, pathname, search);
+  const intentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefetchedAtRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    return () => {
+      if (intentTimerRef.current) clearTimeout(intentTimerRef.current);
+    };
+  }, []);
+  function cancelNavIntent() {
+    if (intentTimerRef.current) {
+      clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
+    }
+  }
+  function scheduleNavIntent(href: string, active: boolean) {
+    if (active || !href.startsWith("/academics")) return;
+    cancelNavIntent();
+    intentTimerRef.current = setTimeout(() => {
+      intentTimerRef.current = null;
+      const now = Date.now();
+      const last = prefetchedAtRef.current.get(href) ?? 0;
+      if (now - last < 30_000) return;
+      prefetchedAtRef.current.set(href, now);
+      router.prefetch(href);
+    }, 120);
+  }
   const hasGroups = links.some((link) => link.group);
   const useLucide = links.some((l) => Boolean(l.icon && l.icon.length > 2));
 
@@ -148,9 +173,11 @@ export function IssmSidebarNav({
         className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
         title={collapsed ? link.label : undefined}
-        onMouseEnter={warmRoute}
-        onFocus={warmRoute}
+        onMouseEnter={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}
+        onFocus={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}
         onPointerDown={warmRoute}
+        onMouseLeave={cancelNavIntent}
+        onBlur={cancelNavIntent}
         onClick={() => onNavigate?.()}
       >
         <span className="issm-nav-ico" aria-hidden>

@@ -3,7 +3,36 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CAMPUS_QUERY_PARAM, type CampusView } from "@/lib/campus/view-context";
-import { setCampusViewAction } from "@/server/actions/campus-view";
+import { clearAllSoftDeskCaches, softReplaceUrl } from "@/lib/academics/soft-desk-page-cache";
+
+export const CAMPUS_CHANGED_EVENT = "issm:campus-changed";
+
+async function postCampusSwitch(
+  campusId: string,
+  signal: AbortSignal,
+): Promise<{ ok: true; campusId: string; campusName?: string } | { ok: false; message: string }> {
+  const response = await fetch("/api/campus-view", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ campusId }),
+    signal,
+    cache: "no-store",
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | { ok?: boolean; campusId?: string; campusName?: string; message?: string }
+    | null;
+  if (!response.ok || !payload?.ok) {
+    return {
+      ok: false,
+      message: payload?.message ?? "Campus view could not be updated.",
+    };
+  }
+  return {
+    ok: true,
+    campusId: payload.campusId ?? campusId,
+    campusName: payload.campusName,
+  };
+}
 
 export function CampusSelectorView({
   view,
@@ -42,6 +71,7 @@ export function CampusSelectorView({
       {view.selected ? (
         <p className="mt-1 text-[11px] font-semibold text-[var(--issm-navy)]" data-testid="campus-viewing-badge">
           Viewing: {view.selected.name}
+          {pending ? " (switching…)" : ""}
         </p>
       ) : (
         <p className="mt-1 text-[10px] text-[var(--issm-muted)]">Choose a campus before campus-sensitive changes.</p>
@@ -62,45 +92,116 @@ export function CampusSelector({ view }: { view: CampusView }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const [switching, setSwitching] = useState(false);
+  const [optimisticCampusId, setOptimisticCampusId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requested = searchParams.get(CAMPUS_QUERY_PARAM);
   const syncedRequest = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const switchSeqRef = useRef(0);
+
+  const effectiveOptimisticId =
+    optimisticCampusId && optimisticCampusId !== view.selected?.id ? optimisticCampusId : null;
 
   useEffect(() => {
     if (!requested || requested === view.selected?.id || syncedRequest.current === requested) return;
     syncedRequest.current = requested;
-    startTransition(async () => {
-      const result = await setCampusViewAction(requested);
-      if (!result.ok) {
-        setError(result.message);
-        const params = new URLSearchParams(searchParams.toString());
-        params.delete(CAMPUS_QUERY_PARAM);
-        const next = params.toString();
-        router.replace(next ? `${pathname}?${next}` : pathname);
-        return;
-      }
-      router.refresh();
-    });
+    const seq = ++switchSeqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSwitching(true);
+    setOptimisticCampusId(requested);
+
+    void postCampusSwitch(requested, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || seq !== switchSeqRef.current) return;
+        setSwitching(false);
+        if (!result.ok) {
+          setOptimisticCampusId(null);
+          clearAllSoftDeskCaches();
+          setError(result.message);
+          const params = new URLSearchParams(searchParams.toString());
+          params.delete(CAMPUS_QUERY_PARAM);
+          const next = params.toString();
+          softReplaceUrl(next ? `${pathname}?${next}` : pathname);
+          startTransition(() => router.refresh());
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent(CAMPUS_CHANGED_EVENT, {
+            detail: { campusId: result.campusId, campusName: result.campusName },
+          }),
+        );
+        startTransition(() => router.refresh());
+      })
+      .catch(() => {
+        if (controller.signal.aborted || seq !== switchSeqRef.current) return;
+        setSwitching(false);
+        setOptimisticCampusId(null);
+      });
   }, [pathname, requested, router, searchParams, view.selected?.id]);
 
   function choose(campusId: string) {
     if (!campusId) return;
+    const seq = ++switchSeqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setError(null);
+    setOptimisticCampusId(campusId);
+    setSwitching(true);
+
     const params = new URLSearchParams(searchParams.toString());
     params.set(CAMPUS_QUERY_PARAM, campusId);
-    startTransition(async () => {
-      setError(null);
-      const result = await setCampusViewAction(campusId);
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      router.push(`${pathname}?${params.toString()}`);
-      router.refresh();
-    });
+    softReplaceUrl(`${pathname}?${params.toString()}`);
+
+    void postCampusSwitch(campusId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || seq !== switchSeqRef.current) return;
+        setSwitching(false);
+        if (!result.ok) {
+          setOptimisticCampusId(null);
+          clearAllSoftDeskCaches();
+          setError(result.message);
+          startTransition(() => router.refresh());
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent(CAMPUS_CHANGED_EVENT, {
+            detail: { campusId: result.campusId, campusName: result.campusName },
+          }),
+        );
+        startTransition(() => router.refresh());
+      })
+      .catch(() => {
+        if (controller.signal.aborted || seq !== switchSeqRef.current) return;
+        setSwitching(false);
+        setOptimisticCampusId(null);
+        setError("Campus switch was interrupted. Please try again.");
+      });
   }
 
-  return <CampusSelectorView view={view} pending={pending} error={error} onChoose={choose} />;
+  const optimisticSelected = effectiveOptimisticId
+    ? view.campuses.find((campus) => campus.id === effectiveOptimisticId) ?? view.selected
+    : view.selected;
+
+  const effectiveView: CampusView = {
+    ...view,
+    selected: optimisticSelected,
+    selectionRequired: optimisticSelected == null,
+  };
+
+  return (
+    <CampusSelectorView
+      view={effectiveView}
+      pending={switching}
+      error={error}
+      onChoose={choose}
+    />
+  );
 }
 
 export function CampusViewingBadge({ name }: { name: string }) {

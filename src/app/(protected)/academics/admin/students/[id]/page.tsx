@@ -1,7 +1,8 @@
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AcademicStudentEmailButton } from "@/components/academic/academic-student-email-button";
 import { StudentProfileDetailView } from "@/components/academic/student-profile-detail-view";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -58,47 +59,49 @@ export default async function StudentProfilePage({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <AcademicBackLink href="/academics/admin/students" />
+    <AcademicsDeskPageChrome
+      title={record?.student.full_name ?? "Student profile"}
+      backFallbackHref={academicsPath("/academics/admin/students")}
+    >
+      <div className="space-y-4">
         {record ? (
-          <span className="text-[12px] text-[var(--issm-muted)]">
+          <p className="m-0 text-[12px] text-[var(--issm-muted)]">
             Current campus:{" "}
             <strong className="font-semibold text-[var(--issm-ink)]">{currentCampusLabel}</strong>
-          </span>
+          </p>
+        ) : null}
+        {!configured ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Database is not configured</CardTitle>
+              <CardDescription>Connect Supabase before viewing live profiles.</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : null}
+        {loadError ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Unable to load profile</CardTitle>
+              <CardDescription>{loadError}</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : null}
+        {record ? (
+          <StudentProfileDetailView
+            record={{ ...record, currentCampusLabel }}
+            transferTargets={transferTargets}
+            emailActionSlot={
+              record.student.user_id ? (
+                <AcademicStudentEmailButton
+                  studentUserId={record.student.user_id}
+                  studentName={record.student.full_name}
+                  suggestedTo={record.student.official_email}
+                />
+              ) : null
+            }
+          />
         ) : null}
       </div>
-      {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>Connect Supabase before viewing live profiles.</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : null}
-      {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load profile</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : null}
-      {record ? (
-        <StudentProfileDetailView
-          record={{ ...record, currentCampusLabel }}
-          transferTargets={transferTargets}
-          emailActionSlot={
-            record.student.user_id ? (
-              <AcademicStudentEmailButton
-                studentUserId={record.student.user_id}
-                studentName={record.student.full_name}
-                suggestedTo={record.student.official_email}
-              />
-            ) : null
-          }
-        />
-      ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }

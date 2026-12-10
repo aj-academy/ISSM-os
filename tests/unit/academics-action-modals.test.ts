@@ -11,6 +11,7 @@ describe("Academics action column large modals", () => {
   const confirm = read("src/components/academic/academic-confirm-dialog.tsx");
   const guard = read("src/components/academic/use-unsaved-changes-guard.ts");
   const people = read("src/components/people/people-workspace.tsx");
+  const peopleTable = read("src/components/academics/desk/people-desk-data-table.tsx");
   const assessments = read("src/components/academic-assessments/assessment-table.tsx");
   const assessmentActions = read("src/components/academic-assessments/assessment-table-actions.tsx");
   const marks = read("src/components/academic-marks/marks-list-view.tsx");
@@ -46,8 +47,9 @@ describe("Academics action column large modals", () => {
     expect(people).toContain("StudentProfileActionModal");
     expect(people).toContain("FacultyProfileActionModal");
     expect(people).toContain("StudentAcademicActionModal");
-    expect(people).toContain('data-action="VIEW"');
+    expect(peopleTable).toContain('data-action="VIEW"');
     expect(people).not.toMatch(/AcademicIconLink/);
+    expect(peopleTable).not.toMatch(/AcademicIconLink/);
     expect(people).toContain('size="workspace"');
   });
 

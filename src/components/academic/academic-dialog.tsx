@@ -17,7 +17,7 @@ const MODAL_SIZE = {
    * Desktop: nearly full viewport; mobile: full screen.
    */
   workspace:
-    "h-[100dvh] w-[100vw] max-h-[100dvh] max-w-[100vw] rounded-none sm:h-[min(94dvh,960px)] sm:w-[min(96vw,1400px)] sm:max-h-[94dvh] sm:max-w-[1400px] sm:rounded-[12px]",
+    "h-[100dvh] w-[100vw] max-h-[100dvh] max-w-[100vw] rounded-none sm:h-[min(94dvh,960px)] sm:w-[min(96vw,1400px)] sm:max-h-[94dvh] sm:max-w-[1400px] sm:rounded-[2px]",
 } as const;
 
 export type AcademicDialogSize = keyof typeof MODAL_SIZE;
@@ -86,7 +86,7 @@ export function AcademicDialog({
       className={cn(
         "academic-dialog m-auto overflow-hidden border border-[var(--issm-line)] bg-white p-0 text-[var(--issm-ink)] shadow-xl",
         "backdrop:bg-[rgba(23,35,58,0.4)]",
-        !isWorkspace && "w-[calc(100vw-1.5rem)] rounded-[12px]",
+        !isWorkspace && "w-[calc(100vw-1.5rem)] rounded-[2px] sm:rounded-[2px]",
         MODAL_SIZE[size],
       )}
     >
@@ -96,13 +96,19 @@ export function AcademicDialog({
           isWorkspace ? "h-full max-h-[inherit]" : "max-h-[inherit]",
         )}
       >
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--issm-line)] px-5 py-4">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--issm-line)] px-5 py-3.5">
           <div className="min-w-0 space-y-1">
-            <h2 id={titleId} className="text-[18px] font-semibold leading-snug">
+            <h2
+              id={titleId}
+              className="text-[length:var(--issm-adm-section,1rem)] font-bold leading-snug text-[var(--issm-ink)] sm:text-lg"
+            >
               {title}
             </h2>
             {subtitle || description ? (
-              <p id={descriptionId} className="text-[13px] text-[var(--issm-muted)]">
+              <p
+                id={descriptionId}
+                className="text-[length:var(--issm-adm-micro,12px)] text-[var(--issm-muted)]"
+              >
                 {subtitle ?? description}
               </p>
             ) : null}
@@ -111,7 +117,7 @@ export function AcademicDialog({
             type="button"
             aria-label="Close"
             onClick={requestClose}
-            className="issm-touch flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[var(--issm-muted)] transition-colors hover:bg-accent hover:text-[var(--issm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="issm-adm-focus-ring issm-touch flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[2px] text-[var(--issm-muted)] transition-colors hover:bg-[var(--issm-brand-soft)]/40 hover:text-[var(--issm-ink)] focus-visible:outline-none"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -140,7 +146,7 @@ export function AcademicDialog({
         </div>
 
         {footer && !loading && !error ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] px-5 py-3">
+          <footer className="issm-adm-sticky-actions flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--issm-line)] bg-[var(--issm-surface)] px-5 py-3">
             {footer}
           </footer>
         ) : null}

@@ -23,6 +23,7 @@ import {
 import { parsePlacementSpreadsheet } from "@/lib/placement/student-spreadsheet";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolvePlacementSelectedCampusContext } from "@/server/services/placement/campus-scope";
 import {
   getPlacementMentorById,
   resolveActiveMentorIdByName,
@@ -184,6 +185,10 @@ async function patchQualificationIds(
   }
   const session = await requirePlacementOperator();
   const supabase = await createAuthenticatedServerClient();
+  const { campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+    supabase,
+  });
   const institutionId = session.user.institution_id;
   const body = { ...patch, updated_by: session.user.id };
   const remaining = new Set(unique);
@@ -194,6 +199,9 @@ async function patchQualificationIds(
       .update(body)
       .eq("institution_id", institutionId)
       .in(column, values);
+    if (campusCode) {
+      request = request.eq("campus", campusCode);
+    }
     if (column === "id") {
       request = request.is("student_id", null);
     }
@@ -205,11 +213,15 @@ async function patchQualificationIds(
   };
 
   await tryUpdate("placement_identity_id", unique);
-  const { data: byIdentity } = await supabase
+  let byIdentityReq = supabase
     .from("placement_student_qualifications")
     .select("placement_identity_id")
     .eq("institution_id", institutionId)
     .in("placement_identity_id", unique);
+  if (campusCode) {
+    byIdentityReq = byIdentityReq.eq("campus", campusCode);
+  }
+  const { data: byIdentity } = await byIdentityReq;
   for (const row of byIdentity ?? []) {
     if (row.placement_identity_id) remaining.delete(String(row.placement_identity_id));
   }
@@ -217,11 +229,15 @@ async function patchQualificationIds(
   if (remaining.size > 0) {
     const leftover = [...remaining];
     await tryUpdate("student_id", leftover);
-    const { data: byStudent } = await supabase
+    let byStudentReq = supabase
       .from("placement_student_qualifications")
       .select("student_id")
       .eq("institution_id", institutionId)
       .in("student_id", leftover);
+    if (campusCode) {
+      byStudentReq = byStudentReq.eq("campus", campusCode);
+    }
+    const { data: byStudent } = await byStudentReq;
     for (const row of byStudent ?? []) {
       if (row.student_id) remaining.delete(String(row.student_id));
     }
@@ -230,12 +246,16 @@ async function patchQualificationIds(
   if (remaining.size > 0) {
     const leftover = [...remaining];
     await tryUpdate("id", leftover);
-    const { data: byOwned } = await supabase
+    let byOwnedReq = supabase
       .from("placement_student_qualifications")
       .select("id")
       .eq("institution_id", institutionId)
       .is("student_id", null)
       .in("id", leftover);
+    if (campusCode) {
+      byOwnedReq = byOwnedReq.eq("campus", campusCode);
+    }
+    const { data: byOwned } = await byOwnedReq;
     for (const row of byOwned ?? []) {
       if (row.id) remaining.delete(String(row.id));
     }
@@ -249,25 +269,37 @@ async function patchQualificationIds(
 }
 
 export async function listPlacementStudentDataset() {
-  const supabase = await client();
-  const { data, error } = await supabase.rpc("list_placement_student_dataset");
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  const supabase = await createAuthenticatedServerClient();
+  const [{ data, error }, { campusCode }] = await Promise.all([
+    supabase.rpc("list_placement_student_dataset"),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement student dataset list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Student data could not be loaded.");
   }
-  const rows = Array.isArray(data) ? data : [];
-  return rows.map((row) => mapDatasetRow(row as Record<string, unknown>));
+  const rows = (Array.isArray(data) ? data : []).map((row) =>
+    mapDatasetRow(row as Record<string, unknown>),
+  );
+  return campusCode ? rows.filter((row) => row.campus === campusCode) : rows;
 }
 
 export async function listPlacementAcademicIdentities(): Promise<AcademicIdentity[]> {
-  const supabase = await client();
-  const { data, error } = await supabase.rpc("list_placement_academic_student_identities");
+  requireConfigured();
+  const session = await requirePlacementOperator();
+  const supabase = await createAuthenticatedServerClient();
+  const [{ data, error }, { campusCode }] = await Promise.all([
+    supabase.rpc("list_placement_academic_student_identities"),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement academic identity list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Academic students could not be loaded.");
   }
   const rows = Array.isArray(data) ? data : [];
-  return rows.map((row) => {
+  const mapped = rows.map((row) => {
     const record = row as Record<string, unknown>;
     const stored = asCampus(record.campus);
     return {
@@ -276,9 +308,12 @@ export async function listPlacementAcademicIdentities(): Promise<AcademicIdentit
       registerNumber: String(record.register_number ?? ""),
       officialEmail: String(record.official_email ?? ""),
       campus: stored,
-      recordKind: record.record_kind === "placement" ? "placement" : "academic",
+      recordKind: (record.record_kind === "placement" ? "placement" : "academic") as
+        | "placement"
+        | "academic",
     };
   });
+  return campusCode ? mapped.filter((row) => row.campus === campusCode) : mapped;
 }
 
 export async function fetchPlacementStudentsFromAcademics() {
@@ -305,6 +340,13 @@ export async function assignPlacementStudentCampus(studentIds: string[], campus:
   }
   const session = await requirePlacementOperator();
   const supabase = await createAuthenticatedServerClient();
+  const { campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+    supabase,
+  });
+  if (campusCode && campus !== campusCode) {
+    throw new AppError("FORBIDDEN", "Switch to that campus before assigning students to it.");
+  }
   const patch = { campus, updated_by: session.user.id };
   const linked = await supabase
     .from("placement_student_qualifications")
@@ -443,6 +485,10 @@ async function updateQualificationByStudentKey(
 ) {
   const session = await requirePlacementOperator();
   const supabase = await createAuthenticatedServerClient();
+  const { campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+    supabase,
+  });
   const institutionId = session.user.institution_id;
   const key = studentKey.trim();
   if (!key) {
@@ -455,6 +501,9 @@ async function updateQualificationByStudentKey(
       .update(patch)
       .eq("institution_id", institutionId)
       .eq(column, key);
+    if (campusCode) {
+      request = request.eq("campus", campusCode);
+    }
     if (column === "id" || options?.placementOwnedOnly) {
       request = request.is("student_id", null);
     }
@@ -589,6 +638,14 @@ async function insertPlacementOwned(
     throw new AppError("VALIDATION_ERROR", normalized.errors[0] ?? "Please check the submitted information.");
   }
   const campus = normalized.campus;
+  const supabase = await createAuthenticatedServerClient();
+  const { campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+    supabase,
+  });
+  if (campusCode && campus !== campusCode) {
+    throw new AppError("FORBIDDEN", "Switch to that campus before adding students to it.");
+  }
   const student = blankConsolidated({
     studentId: "",
     name: normalized.name,
@@ -611,7 +668,6 @@ async function insertPlacementOwned(
     mbaSemester3: normalized.mbaSemester3,
     mbaSemester4: normalized.mbaSemester4,
   });
-  const supabase = await createAuthenticatedServerClient();
   const existingIdentityId = await findOwnedPlacementIdentity(
     supabase,
     session.user.institution_id,
@@ -689,6 +745,13 @@ async function persistPlacementStudent(
   const normalized = await resolveMentorOnNormalized(normalizeQualification(fields));
   if (normalized.errors.length > 0 || !normalized.campus) {
     return { status: "INVALID" as const, studentId: null as string | null };
+  }
+  const session = await requirePlacementOperator();
+  const { campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+  });
+  if (campusCode && normalized.campus !== campusCode) {
+    throw new AppError("VALIDATION_ERROR", "Student campus does not match the selected campus.");
   }
   if (selectedId) {
     const selected = identities.find((identity) => identity.studentId === selectedId);

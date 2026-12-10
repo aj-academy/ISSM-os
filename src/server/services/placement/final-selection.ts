@@ -24,6 +24,10 @@ import {
   loadOfferSnapshotCampusByResultId,
   loadRegistrationSnapshotCampusByDriveStudent,
 } from "@/server/services/placement/historical-campus-snapshots";
+import {
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import type {
   PlacementFinalSelection,
   PlacementFinalSelectionPoolItem,
@@ -211,17 +215,28 @@ export async function listPlacementFinalSelectionResults(finalSelectionId: strin
   const session = await requireFinalSelectionManager();
   assertUuid(finalSelectionId, "Final selection was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("placement_final_selection_results")
-    .select("*")
-    .eq("final_selection_id", finalSelectionId)
-    .eq("institution_id", session.user.institution_id)
-    .order("created_at", { ascending: true });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase
+      .from("placement_final_selection_results")
+      .select("*")
+      .eq("final_selection_id", finalSelectionId)
+      .eq("institution_id", session.user.institution_id)
+      .order("created_at", { ascending: true }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Failed to list final selection results", { message: error.message });
     throw new AppError("INTERNAL_ERROR", "Could not load final selection results.");
   }
-  return ((data ?? []) as Record<string, unknown>[]).map(mapResult);
+  const rows = ((data ?? []) as Record<string, unknown>[]).map(mapResult);
+  if (!campusId || !campusCode || rows.length === 0) return rows;
+  const allowedIds = await loadCampusScopedIdentityIds(
+    supabase,
+    session.user.institution_id,
+    { campusId, campusCode },
+    rows[0]?.drive_id || undefined,
+  );
+  return rows.filter((row) => allowedIds.has(row.student_id));
 }
 
 export async function createOrGetPlacementFinalSelection(driveId: string) {
@@ -347,9 +362,12 @@ export async function listPlacementFinalSelectionPool(finalSelectionId: string) 
   const session = await requireFinalSelectionManager();
   assertUuid(finalSelectionId, "Final selection was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_final_selection_pool", {
-    p_final_selection_id: finalSelectionId,
-  });
+  const [{ data, error }, { campusCode }] = await Promise.all([
+    supabase.rpc("list_placement_final_selection_pool", {
+      p_final_selection_id: finalSelectionId,
+    }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) mapFinalSelectionRpcError(error);
   const mapped = ((data ?? []) as PlacementFinalSelectionPoolItem[]).map((row) => ({
     candidate_id: row.candidate_id ? String(row.candidate_id) : String(row.student_id),
@@ -379,24 +397,28 @@ export async function listPlacementFinalSelectionPool(finalSelectionId: string) 
       mapped.map((row) => row.student_id),
     ),
   ]);
-  return mapped.map((row) => ({
+  const withCampus = mapped.map((row) => ({
     ...row,
     campus:
       row.result_id && offers.has(row.result_id)
         ? (offers.get(row.result_id) ?? null)
         : (registrations.get(driveStudentCampusKey(row.drive_id, row.student_id)) ?? null),
   }));
+  return campusCode ? withCampus.filter((row) => row.campus === campusCode) : withCampus;
 }
 
 export async function listPlacementFinalSelectionResultIdentifiers(finalSelectionId: string) {
-  await requireFinalSelectionManager();
+  const session = await requireFinalSelectionManager();
   assertUuid(finalSelectionId, "Final selection was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_final_selection_result_identifiers", {
-    p_final_selection_id: finalSelectionId,
-  });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase.rpc("list_placement_final_selection_result_identifiers", {
+      p_final_selection_id: finalSelectionId,
+    }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) mapFinalSelectionRpcError(error);
-  return ((data ?? []) as PlacementFinalSelectionResultIdentifier[]).map((row) => ({
+  const rows = ((data ?? []) as PlacementFinalSelectionResultIdentifier[]).map((row) => ({
     result_id: String(row.result_id),
     student_id: String(row.student_id),
     candidate_id: row.candidate_id ? String(row.candidate_id) : null,
@@ -404,6 +426,12 @@ export async function listPlacementFinalSelectionResultIdentifiers(finalSelectio
     register_number: String(row.register_number),
     full_name: String(row.full_name),
   }));
+  if (!campusId || !campusCode || rows.length === 0) return rows;
+  const allowedIds = await loadCampusScopedIdentityIds(supabase, session.user.institution_id, {
+    campusId,
+    campusCode,
+  });
+  return rows.filter((row) => allowedIds.has(row.student_id));
 }
 
 export async function listStudentOwnPlacementFinalSelection() {

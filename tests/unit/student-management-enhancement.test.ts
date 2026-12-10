@@ -164,6 +164,7 @@ describe("student management helpers", () => {
 
 describe("student management enhancement contracts", () => {
   const peopleWorkspace = read("src/components/people/people-workspace.tsx");
+  const peopleDeskTable = read("src/components/academics/desk/people-desk-data-table.tsx");
   const peopleForms = read("src/components/people/people-forms.tsx");
   const editWorkspace = read("src/components/academic/student-edit-workspace.tsx");
   const profileView = read("src/components/academic/student-profile-detail-view.tsx");
@@ -183,7 +184,7 @@ describe("student management enhancement contracts", () => {
       "After save, use Upload Documents to attach files through the existing academic document system.",
     );
     expect(peopleWorkspace).toContain("StudentEditDialog");
-    expect(peopleWorkspace).toContain('data-action="DOCUMENTS"');
+    expect(peopleDeskTable).toContain('data-action="DOCUMENTS"');
     expect(editWorkspace).toContain("1. Basic Information");
     expect(editWorkspace).toContain("2. Academic Information");
     expect(editWorkspace).toContain("3. Documents");

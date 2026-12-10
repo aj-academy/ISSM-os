@@ -58,12 +58,16 @@ export async function loadTimetableManagerWorkspace(
   let staffHistory: StaffTimetableHistoryResult | null = null;
   let readLimitNotice: string | undefined;
   let activeStaffId = context.staffId;
+  let campusName: string | null = null;
+  let isAdmin = false;
 
   if (configured) {
     try {
       const options = await listTimetableAssignmentOptions(
         context.sectionId ? { sectionId: context.sectionId } : undefined,
       );
+      campusName = options.campusName;
+      isAdmin = options.isAdmin;
       const mergedAssignments = new Map(
         options.allAssignments.map((row) => [row.id, row] as const),
       );
@@ -75,8 +79,10 @@ export async function loadTimetableManagerWorkspace(
       staffOptions = options.staffOptions;
 
       // Clear stale/invalid staff selection against the active scope filters.
+      // Admins may inspect any campus-authorized faculty even before that faculty has section mappings.
       const validStaff = staffOptions.find((row) => {
         if (row.id !== activeStaffId) return false;
+        if (options.isAdmin) return true;
         if (context.sectionId && !row.sectionIds.includes(context.sectionId)) return false;
         if (context.academicYearId && !row.academicYearIds.includes(context.academicYearId)) {
           return false;
@@ -160,5 +166,7 @@ export async function loadTimetableManagerWorkspace(
     staffId: activeStaffId,
     staffHistory,
     view: context.view,
+    campusName,
+    isAdmin,
   };
 }

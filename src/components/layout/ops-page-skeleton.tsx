@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { IssmLoader } from "@/components/ux/issm-loader";
+import { AcademicsRouteLoading } from "@/components/academics/desk/academics-route-loading";
 
 /** Turn a route title into the Lead Desk label style. */
 export function circularLoaderLabel(title: string): string {
@@ -12,22 +12,10 @@ export function circularLoaderLabel(title: string): string {
   return `Loading ${withEllipsis}…`;
 }
 
-function RouteCircularLoader({
-  title,
-  className,
-}: {
-  title: string;
-  className?: string;
-}) {
-  return (
-    <IssmLoader
-      variant="section"
-      label={circularLoaderLabel(title)}
-      className={className}
-    />
-  );
-}
-
+/**
+ * Academics ops route skeletons — Admissions brand progress bar
+ * (same lifecycle as AdmissionsProgressLoader on route transitions).
+ */
 export function OpsListPageSkeleton({
   title = "Loading",
   className,
@@ -36,7 +24,7 @@ export function OpsListPageSkeleton({
   rows?: number;
   className?: string;
 }) {
-  return <RouteCircularLoader title={title} className={className} />;
+  return <AcademicsRouteLoading title={title} className={className} />;
 }
 
 export function OpsDashboardSkeleton({
@@ -47,7 +35,7 @@ export function OpsDashboardSkeleton({
   cards?: number;
   className?: string;
 }) {
-  return <RouteCircularLoader title={title} className={className} />;
+  return <AcademicsRouteLoading title={title} className={className} />;
 }
 
 export function OpsReportSkeleton({
@@ -57,7 +45,7 @@ export function OpsReportSkeleton({
   title?: string;
   className?: string;
 }) {
-  return <RouteCircularLoader title={title} className={className} />;
+  return <AcademicsRouteLoading title={title} className={className} />;
 }
 
 export function OpsSkeletonFrame({
@@ -68,5 +56,5 @@ export function OpsSkeletonFrame({
   label?: string;
   className?: string;
 }) {
-  return <RouteCircularLoader title={label} className={className} />;
+  return <AcademicsRouteLoading title={label} className={className} />;
 }

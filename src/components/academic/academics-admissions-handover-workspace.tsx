@@ -1,20 +1,26 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Eye } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import {
   AcademicIconAction,
   AcademicIconActions,
   AcademicIconLink,
 } from "@/components/academic/academic-icon-action";
-import { DataTablePagination, DataTableSearch } from "@/components/data-table";
 import { useAcademicToast } from "@/components/academic/academic-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { StudentsSectionNav } from "@/components/academic/students-section-nav";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  softReplaceUrl,
+} from "@/lib/academics/soft-desk-page-cache";
+import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
   academicsHandoverStatusLabel,
   academicsSetupStatusLabel,
@@ -85,6 +91,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
   workspaceStatus,
   loadError,
   awardingUniversityOptions = [],
+  deskAuthKey = "session",
 }: {
   items: AcademicsAdmissionHandoverListItem[];
   total: number;
@@ -94,11 +101,20 @@ export function AcademicsAdmissionsHandoverWorkspace({
   workspaceStatus: AcademicsHandoverWorkspaceStatus;
   loadError?: string;
   awardingUniversityOptions?: Array<{ id: string; name: string; code: string }>;
+  deskAuthKey?: string;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
+  const [jsonPending, setJsonPending] = useState(false);
+  const [liveItems, setLiveItems] = useState(items);
+  const [liveTotal, setLiveTotal] = useState(total);
+  const [livePage, setLivePage] = useState(page);
+  const [livePageSize, setLivePageSize] = useState(pageSize);
+  const [liveSearch, setLiveSearch] = useState(search);
+  const [liveStatus, setLiveStatus] = useState(workspaceStatus);
+  const [liveError, setLiveError] = useState(loadError);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detail, setDetail] = useState<AcademicsAdmissionHandoverDetail | null>(null);
   const [confirmActivate, setConfirmActivate] = useState(false);
@@ -109,10 +125,104 @@ export function AcademicsAdmissionsHandoverWorkspace({
   const [editUniversityId, setEditUniversityId] = useState("");
   const [editUniversityReason, setEditUniversityReason] = useState("");
   const [editUniversityPending, setEditUniversityPending] = useState(false);
+  const pageCacheRef = useRef(
+    new SoftDeskPageCache<AcademicsAdmissionHandoverListItem>({ ttlMs: 120_000, maxEntries: 32 }),
+  );
+  const hydratedSnapRef = useRef<unknown>(null);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const abortRef = useRef<AbortController | null>(null);
+  const fetchGenRef = useRef(0);
+  const [serverSnap, setServerSnap] = useState({
+    items,
+    total,
+    page,
+    pageSize,
+    search,
+    workspaceStatus,
+    loadError,
+  });
+  if (
+    items !== serverSnap.items ||
+    total !== serverSnap.total ||
+    page !== serverSnap.page ||
+    pageSize !== serverSnap.pageSize ||
+    search !== serverSnap.search ||
+    workspaceStatus !== serverSnap.workspaceStatus ||
+    loadError !== serverSnap.loadError
+  ) {
+    setServerSnap({ items, total, page, pageSize, search, workspaceStatus, loadError });
+    setLiveItems(items);
+    setLiveTotal(total);
+    setLivePage(page);
+    setLivePageSize(pageSize);
+    setLiveSearch(search);
+    setLiveStatus(workspaceStatus);
+    setLiveError(loadError);
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(deskAuthKey);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      cache.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    if (serverSnap.loadError) return;
+    const key = buildSoftDeskPageKey(
+      { authKey: deskAuthKey, resource: "academics-handover" },
+      {
+        page: serverSnap.page,
+        pageSize: serverSnap.pageSize,
+        search: serverSnap.search.trim(),
+        status: serverSnap.workspaceStatus,
+      },
+    );
+    cache.set(key, {
+      rows: serverSnap.items,
+      total: serverSnap.total,
+      totalExact: true,
+    });
+  }, [deskAuthKey, serverSnap]);
 
   const emptyCopy = useMemo(
-    () => TABS.find((tab) => tab.key === workspaceStatus)?.empty ?? "No records found.",
-    [workspaceStatus],
+    () => TABS.find((tab) => tab.key === liveStatus)?.empty ?? "No records found.",
+    [liveStatus],
+  );
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const columns = useMemo<IssmDataTableColumn<AcademicsAdmissionHandoverListItem>[]>(
+    () => [
+      { key: "student", label: "Student", getValue: (row) => row.studentName },
+      { key: "admission", label: "Admission number", getValue: (row) => row.admissionNumber },
+      {
+        key: "application",
+        label: "Application number",
+        getValue: (row) => row.applicationNumber || "",
+      },
+      { key: "campus", label: "Campus", getValue: (row) => row.campusName || "" },
+      { key: "programme", label: "Programme", getValue: (row) => row.programmeName || "" },
+      {
+        key: "university",
+        label: "Awarding university",
+        getValue: (row) => row.awardingUniversityName || "University Not Set",
+      },
+      { key: "admissionDate", label: "Admission date", getValue: (row) => row.admissionDate || "" },
+      {
+        key: "handoverStatus",
+        label: "Handover status",
+        getValue: (row) => academicsHandoverStatusLabel(row.handoverStatus),
+      },
+      {
+        key: "setup",
+        label: "Academic setup",
+        getValue: (row) => academicsSetupStatusLabel(row.workspaceStatus),
+      },
+      { key: "actions", label: "Action", sortable: false, getValue: () => "" },
+    ],
+    [],
   );
   const selectedHouse = detail?.houses.find((house) => house.id === selectedHouseId) ?? null;
   const semesterOptions = detail?.allocation.semesters ?? [];
@@ -129,11 +239,166 @@ export function AcademicsAdmissionsHandoverWorkspace({
     status?: AcademicsHandoverWorkspaceStatus;
   }) {
     const params = new URLSearchParams();
-    params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(next.pageSize ?? pageSize));
-    params.set("search", next.search ?? search);
-    params.set("status", next.status ?? workspaceStatus);
+    params.set("page", String(next.page ?? livePage));
+    params.set("pageSize", String(next.pageSize ?? livePageSize));
+    params.set("search", next.search ?? liveSearch);
+    params.set("status", next.status ?? liveStatus);
     return `/academics/admin/students/handover?${params.toString()}`;
+  }
+
+  function cacheAuth() {
+    return { authKey: deskAuthKey, resource: "academics-handover" };
+  }
+
+  async function prefetchHandoverPage(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    status: AcademicsHandoverWorkspaceStatus;
+  }) {
+    const key = buildSoftDeskPageKey(cacheAuth(), next);
+    if (pageCacheRef.current.get(key) || pageCacheRef.current.isInflight(key)) return;
+    void pageCacheRef.current.load(key, async () => {
+      const res = await fetch("/api/academics/admin/students/handover/page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        rows?: AcademicsAdmissionHandoverListItem[];
+        total?: number;
+      };
+      if (!res.ok || json.ok === false) return null;
+      return {
+        rows: json.rows ?? [],
+        total: Number(json.total ?? 0),
+        totalExact: true,
+      };
+    });
+  }
+
+  async function loadHandoverJson(next: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: AcademicsHandoverWorkspaceStatus;
+  }) {
+    const nextPage = next.page ?? livePage;
+    const nextSize = next.pageSize ?? livePageSize;
+    const nextSearch = (next.search ?? liveSearch).trim();
+    const nextStatus = next.status ?? liveStatus;
+
+    softReplaceUrl(
+      hrefFor({
+        page: nextPage,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      }),
+    );
+
+    const key = buildSoftDeskPageKey(cacheAuth(), {
+      page: nextPage,
+      pageSize: nextSize,
+      search: nextSearch,
+      status: nextStatus,
+    });
+    const cached = pageCacheRef.current.get(key);
+    if (cached) {
+      setLiveItems(cached.rows);
+      setLiveTotal(cached.total);
+      setLivePage(nextPage);
+      setLivePageSize(nextSize);
+      setLiveSearch(nextSearch);
+      setLiveStatus(nextStatus);
+      setLiveError(undefined);
+      void prefetchHandoverPage({
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      });
+      return;
+    }
+
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setJsonPending(true);
+    try {
+      const entry = await pageCacheRef.current.load(key, async () => {
+        const res = await fetch("/api/academics/admin/students/handover/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: nextPage,
+            pageSize: nextSize,
+            search: nextSearch,
+            status: nextStatus,
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          message?: string;
+          rows?: AcademicsAdmissionHandoverListItem[];
+          total?: number;
+        };
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.message || "Handover list could not be loaded.");
+        }
+        return {
+          rows: json.rows ?? [],
+          total: Number(json.total ?? 0),
+          totalExact: true,
+        };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+      setLiveItems(entry.rows);
+      setLiveTotal(entry.total);
+      setLivePage(nextPage);
+      setLivePageSize(nextSize);
+      setLiveSearch(nextSearch);
+      setLiveStatus(nextStatus);
+      setLiveError(undefined);
+      void prefetchHandoverPage({
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      setLiveError(error instanceof Error ? error.message : "Handover list could not be loaded.");
+    } finally {
+      if (gen === fetchGenRef.current) setJsonPending(false);
+    }
+  }
+
+  function onServerQueryChange(next: {
+    page: number;
+    pageSize: number;
+    search: string;
+    sort: IssmDataTableSortState;
+  }) {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const searchChanged = next.search !== liveSearch;
+    if (searchChanged) {
+      searchTimer.current = setTimeout(() => {
+        void loadHandoverJson({ search: next.search, page: 1, pageSize: next.pageSize });
+      }, 300);
+      return;
+    }
+    void loadHandoverJson({
+      page: next.page,
+      pageSize: next.pageSize,
+      search: next.search,
+    });
   }
 
   function openSetup(confirmationId: string) {
@@ -177,23 +442,19 @@ export function AcademicsAdmissionsHandoverWorkspace({
   }
 
   return (
-    <div className="space-y-4">
-      <StudentsSectionNav active="handover" />
-
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
-        <div>
-          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">
-            Confirmed Admissions Intake
-          </h1>
-          <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-            Fetch confirmed Admissions students, then select a batch, semester, and section
-            before enrolment. Fetch does not activate a student. Campus is not the awarding
-            university.
-          </p>
-        </div>
+    <AcademicsDeskPageChrome
+      title="Confirmed Admissions Intake"
+      backFallbackHref="/academics/admin/students"
+      subnav={<StudentsSectionNav active="handover" />}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="m-0 max-w-3xl text-[13px] text-[var(--issm-muted)]">
+          Fetch confirmed Admissions students, then select a batch, semester, and section before
+          enrolment. Fetch does not activate a student. Campus is not the awarding university.
+        </p>
         <Button
           type="button"
-          className="cursor-pointer"
+          className="h-10 cursor-pointer rounded-[2px]"
           loading={pending}
           loadingLabel="Fetch Confirmed Students"
           onClick={() => startTransition(() => router.refresh())}
@@ -204,142 +465,112 @@ export function AcademicsAdmissionsHandoverWorkspace({
 
       <div className="flex flex-wrap gap-1">
         {TABS.map((tab) => {
-          const active = tab.key === workspaceStatus;
+          const active = tab.key === liveStatus;
           return (
-            <Link
+            <button
               key={tab.key}
-              href={hrefFor({ status: tab.key, page: 1 })}
+              type="button"
               className={`cursor-pointer rounded-md px-3 py-1.5 text-[12px] font-medium ${
                 active
                   ? "bg-[var(--issm-ink)] text-white"
                   : "bg-white text-[var(--issm-muted)] ring-1 ring-[var(--issm-line)]"
               }`}
+              onClick={() => {
+                void loadHandoverJson({ status: tab.key, page: 1 });
+              }}
             >
               {tab.label}
-            </Link>
+            </button>
           );
         })}
       </div>
 
-      <DataTableSearch
-        key={search}
-        value={search}
-        label="Search intake"
-        placeholder="Name, admission number, or application number"
-        onChange={(next) => router.push(hrefFor({ search: next, page: 1 }))}
-        loading={pending}
-        className="max-w-lg"
-      />
-
-      {loadError ? (
+      {liveError ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-white px-3 py-3">
-          <p className="text-sm text-destructive">{loadError}</p>
+          <p className="text-sm text-destructive">{liveError}</p>
           <Button
             type="button"
             variant="outline"
             className="cursor-pointer"
-            loading={pending}
+            loading={jsonPending || pending}
             loadingLabel="Retry"
-            onClick={() => startTransition(() => router.refresh())}
+            onClick={() => {
+              void loadHandoverJson({});
+            }}
           >
             Retry
           </Button>
         </div>
       ) : null}
 
-      {loadError ? null : (
-      <>
-      <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-        <table className="min-w-full text-left text-[13px]">
-          <thead className="bg-[#f7f8fb] text-[12px] text-[var(--issm-muted)]">
-            <tr>
-              <th className="px-3 py-2 font-medium">Student</th>
-              <th className="px-3 py-2 font-medium">Admission number</th>
-              <th className="px-3 py-2 font-medium">Application number</th>
-              <th className="px-3 py-2 font-medium">Campus</th>
-              <th className="px-3 py-2 font-medium">Programme</th>
-              <th className="px-3 py-2 font-medium">Awarding university</th>
-              <th className="px-3 py-2 font-medium">Admission date</th>
-              <th className="px-3 py-2 font-medium">Handover status</th>
-              <th className="px-3 py-2 font-medium">Academic setup</th>
-              <th className="px-3 py-2 font-medium">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="px-3 py-8 text-center text-[var(--issm-muted)]">
-                  {emptyCopy}
-                </td>
-              </tr>
-            ) : (
-              items.map((row) => (
-                <tr key={row.confirmationId} className="border-t border-[var(--issm-line)]">
-                  <td className="px-3 py-2 font-medium text-[var(--issm-ink)]">
-                    {row.studentName}
-                  </td>
-                  <td className="px-3 py-2">{row.admissionNumber}</td>
-                  <td className="px-3 py-2">{row.applicationNumber || "—"}</td>
-                  <td className="px-3 py-2">{row.campusName || "—"}</td>
-                  <td className="px-3 py-2">{row.programmeName || "—"}</td>
-                  <td className="px-3 py-2">
-                    {row.awardingUniversityName || "University Not Set"}
-                  </td>
-                  <td className="px-3 py-2">{row.admissionDate || "—"}</td>
-                  <td className="px-3 py-2">
-                    {academicsHandoverStatusLabel(row.handoverStatus)}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${statusBadge(row.workspaceStatus)}`}
-                    >
-                      {academicsSetupStatusLabel(row.workspaceStatus)}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">
-                    <AcademicIconActions>
-                      {row.workspaceStatus === "ACTIVATED" && row.studentProfileId ? (
-                        <AcademicIconLink
-                          label={`View student ${row.studentName}`}
-                          icon="view"
-                          href={`/academics/admin/students/${row.studentProfileId}`}
-                          data-action="VIEW"
-                          data-record-id={row.confirmationId}
-                        />
-                      ) : (
-                        <AcademicIconAction
-                          label={`Set up student ${row.studentName}`}
-                          icon={
-                            row.workspaceStatus === "READY"
-                              ? "setup"
-                              : row.workspaceStatus === "EXCEPTIONS"
-                                ? "warning"
-                                : "view"
-                          }
-                          data-action="SETUP"
-                          data-record-id={row.confirmationId}
-                          onClick={() => openSetup(row.confirmationId)}
-                        />
-                      )}
-                    </AcademicIconActions>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <DataTablePagination
-        page={page}
-        totalPages={Math.max(1, Math.ceil(total / pageSize))}
-        total={total}
-        pageSize={pageSize}
-        pending={pending}
-        getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-        getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
-      />
-      </>
+      {liveError ? null : (
+        <IssmDataTable
+          tableId="academics-admissions-handover"
+          className="lead-desk-datatable"
+          mode="server"
+          columnSort={false}
+          preserveDataOnLoading
+          rows={liveItems}
+          columns={columns}
+          getRowKey={(row) => row.confirmationId}
+          serverTotal={liveTotal}
+          serverPage={livePage}
+          serverPageSize={livePageSize}
+          serverSearch={liveSearch}
+          onServerQueryChange={onServerQueryChange}
+          loading={jsonPending}
+          hasActiveSearch={Boolean(liveSearch.trim())}
+          searchPlaceholder="Name, admission number, or application number"
+          emptyMessage={emptyCopy}
+          noMatchMessage="No intake records match this search."
+          tableClassName="min-w-[960px]"
+          renderRow={(row) => (
+            <>
+              <td className="font-medium text-[var(--issm-ink)]">{row.studentName}</td>
+              <td>{row.admissionNumber}</td>
+              <td>{row.applicationNumber || "—"}</td>
+              <td>{row.campusName || "—"}</td>
+              <td>{row.programmeName || "—"}</td>
+              <td>{row.awardingUniversityName || "University Not Set"}</td>
+              <td>{row.admissionDate || "—"}</td>
+              <td>{academicsHandoverStatusLabel(row.handoverStatus)}</td>
+              <td>
+                <span
+                  className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${statusBadge(row.workspaceStatus)}`}
+                >
+                  {academicsSetupStatusLabel(row.workspaceStatus)}
+                </span>
+              </td>
+              <td>
+                <AcademicIconActions>
+                  {row.workspaceStatus === "ACTIVATED" && row.studentProfileId ? (
+                    <AcademicIconLink
+                      label={`View student ${row.studentName}`}
+                      icon="view"
+                      href={`/academics/admin/students/${row.studentProfileId}`}
+                      data-action="VIEW"
+                      data-record-id={row.confirmationId}
+                    />
+                  ) : (
+                    <AcademicIconAction
+                      label={`Set up student ${row.studentName}`}
+                      icon={
+                        row.workspaceStatus === "READY"
+                          ? "setup"
+                          : row.workspaceStatus === "EXCEPTIONS"
+                            ? "warning"
+                            : "view"
+                      }
+                      data-action="SETUP"
+                      data-record-id={row.confirmationId}
+                      onClick={() => openSetup(row.confirmationId)}
+                    />
+                  )}
+                </AcademicIconActions>
+              </td>
+            </>
+          )}
+        />
       )}
 
       {(detailLoading || detail) && (
@@ -668,18 +899,18 @@ export function AcademicsAdmissionsHandoverWorkspace({
               ) : null}
 
               {detail.workspaceStatus === "ACTIVATED" && detail.studentProfileId ? (
-                <Link
+                <AcademicIconLink
                   href={`/academics/admin/students/${detail.studentProfileId}`}
-                  className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium text-[var(--issm-ink)] underline-offset-2 hover:underline"
-                >
-                  <Eye className="h-4 w-4" />
-                  View Student
-                </Link>
+                  label="View student"
+                  icon="view"
+                  data-action="VIEW"
+                  data-record-id={detail.studentProfileId}
+                />
               ) : null}
             </div>
           ) : null}
         </AcademicsLargeModal>
       )}
-    </div>
+      </AcademicsDeskPageChrome>
   );
 }

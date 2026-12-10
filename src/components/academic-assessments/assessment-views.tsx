@@ -72,6 +72,7 @@ export function AssessmentListView({
   layout: _layoutProp = "list",
   nowIso = new Date().toISOString(),
   monthParam: _monthParam,
+  deskAuthKey = "session",
 }: {
   role: AssessmentWorkspaceRole;
   basePath: string;
@@ -91,9 +92,9 @@ export function AssessmentListView({
   layout?: AssessmentCalendarMode | string;
   nowIso?: string;
   monthParam?: string;
+  deskAuthKey?: string;
 }) {
   const currentHref = assessmentListHref(basePath, filters);
-  const createHref = `${basePath}/new`;
   const marksHref =
     role === "ACADEMIC_ADMIN"
       ? "/academics/admin/marks"
@@ -106,9 +107,6 @@ export function AssessmentListView({
       <header className="space-y-2 border-b border-[var(--issm-line)] pb-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h1 className="text-[20px] font-semibold tracking-tight text-[var(--issm-ink)]">
-              Assessment Center
-            </h1>
             <p className="max-w-2xl text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -126,13 +124,7 @@ export function AssessmentListView({
                 </Button>
               </>
             ) : null}
-            {canCreate && !accessNotice ? (
-              <Button asChild size="compact">
-                <Link href={createHref} data-nav="assessment-create">
-                  Create Assessment
-                </Link>
-              </Button>
-            ) : null}
+            {/* Create lives in AcademicsDeskSubnav — avoid duplicate pink toolbar CTA */}
           </div>
         </div>
       </header>
@@ -154,6 +146,7 @@ export function AssessmentListView({
           facultyAssignments={facultyAssignments}
           ops={opsProp}
           nowIso={nowIso}
+          deskAuthKey={deskAuthKey}
         />
       )}
     </div>

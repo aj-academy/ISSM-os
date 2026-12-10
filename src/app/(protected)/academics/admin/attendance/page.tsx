@@ -1,8 +1,11 @@
-import { AcademicIconLink } from "@/components/academic/academic-icon-action";
+import { AttendanceAdminOpsOverviewPanel } from "@/components/attendance/attendance-desk-data-tables";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { academicsPath } from "@/lib/modules/paths";
 import { AttendanceReportsWorkspace } from "@/components/attendance/attendance-reports-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import {
   listCollegeLeaveForDate,
   listOversightSessionsForDate,
@@ -23,6 +26,7 @@ export default async function AdminAttendancePage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
+  const deskAuthPromise = resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" });
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
@@ -63,7 +67,13 @@ export default async function AdminAttendancePage({
     }
   }
 
+  const deskAuth = await deskAuthPromise;
+
   return (
+    <AcademicsDeskPageChrome
+      title="Attendance"
+      backFallbackHref={academicsPath("/academics/admin")}
+    >
       <div className="space-y-3">
         <p className="text-[13px] text-[var(--issm-muted)]">
           Operational attendance reports for your institution. Locked student attendance is not
@@ -91,121 +101,24 @@ export default async function AdminAttendancePage({
             emptyMessage={report.emptyMessage}
             total={report.total}
             page={report.page}
+            pageSize={report.filter.pageSize}
             pageCount={report.pageCount}
             exportKind={tabToExportKind(tab)}
             noDataCount={report.noDataCount}
             errorMessage={report.filterError}
+            deskAuthKey={deskAuth.authKey}
             overviewPanel={
               tab === "ops" ? (
-                <div className="space-y-3">
-                  <p className="text-[12px] text-[var(--issm-muted)]">
-                    Institution-local today: {today}
-                  </p>
-                  <div className="space-y-2">
-                    <h2 className="text-[13px] font-semibold">Sessions</h2>
-                    {oversightRows.length === 0 ? (
-                      <p className="py-4 text-[13px] text-[var(--issm-muted)]">
-                        No attendance sessions or College Leave for today.
-                      </p>
-                    ) : (
-                      <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-                        <table className="academic-table min-w-[920px]">
-                          <thead>
-                            <tr>
-                              <th>Programme</th>
-                              <th>Section</th>
-                              <th>Subject / Slot</th>
-                              <th>Mode</th>
-                              <th>Present</th>
-                              <th>Absent</th>
-                              <th>OD</th>
-                              <th>Status</th>
-                              <th className="w-[72px]">
-                                <span className="sr-only">Open</span>
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {oversightRows.map((row, index) => (
-                              <tr key={`${row.sessionId ?? "leave"}:${index}`}>
-                                <td>{row.programmeName}</td>
-                                <td>{row.sectionName}</td>
-                                <td>
-                                  {row.subjectName ??
-                                    (row.dailySlot === "AFTERNOON"
-                                      ? "Afternoon"
-                                      : row.dailySlot === "MORNING"
-                                        ? "Morning"
-                                        : "—")}
-                                </td>
-                                <td>
-                                  {row.mode === "TWICE_DAILY" ? "Twice daily" : "Period-wise"}
-                                </td>
-                                <td>{row.sessionId ? row.presentCount : "—"}</td>
-                                <td>{row.sessionId ? row.absentCount : "—"}</td>
-                                <td>{row.sessionId ? row.odCount : "—"}</td>
-                                <td>{row.displayStatus}</td>
-                                <td>
-                                  {row.sessionId ? (
-                                    <AcademicIconLink
-                                      label={`View session ${row.subjectName ?? row.sectionName}`}
-                                      icon="view"
-                                      href={`/academics/admin/attendance?tab=sessions&sessionId=${row.sessionId}`}
-                                      data-action="VIEW"
-                                      data-record-id={row.sessionId}
-                                    />
-                                  ) : (
-                                    "—"
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <h2 className="text-[13px] font-semibold">College Leave</h2>
-                    {collegeLeaveRows.length === 0 ? (
-                      <p className="text-[13px] text-[var(--issm-muted)]">
-                        No College Leave declared today.
-                      </p>
-                    ) : (
-                      <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-                        <table className="academic-table min-w-[560px]">
-                          <thead>
-                            <tr>
-                              <th>Section</th>
-                              <th>Reason</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(collegeLeaveRows as Array<Record<string, unknown>>).map((row) => {
-                              const sections = row.sections as
-                                | { name?: string }
-                                | { name?: string }[]
-                                | null;
-                              const sectionName = Array.isArray(sections)
-                                ? sections[0]?.name
-                                : sections?.name;
-                              return (
-                                <tr key={String(row.id)}>
-                                  <td>{sectionName ?? "—"}</td>
-                                  <td>{String(row.reason ?? "—")}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <AttendanceAdminOpsOverviewPanel
+                  today={today}
+                  oversightRows={oversightRows}
+                  collegeLeaveRows={collegeLeaveRows as Array<Record<string, unknown>>}
+                />
               ) : null
             }
           />
         ) : null}
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

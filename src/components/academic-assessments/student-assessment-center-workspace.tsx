@@ -234,6 +234,7 @@ export function StudentAssessmentCenterWorkspace({
                 <AdmissionsSectionCard title="Scheduled assessments" count={scheduledRows.length}>
                   <IssmDataTable
                     tableId="student-assessment-scheduled"
+                    className="lead-desk-datatable"
                     mode="client"
                     columnSort={false}
                     rows={scheduledRows}
@@ -291,6 +292,7 @@ export function StudentAssessmentCenterWorkspace({
                 <AdmissionsSectionCard title="Results" count={completedRows.length}>
                   <IssmDataTable
                     tableId="student-assessment-results"
+                    className="lead-desk-datatable"
                     mode="client"
                     columnSort={false}
                     rows={completedRows}
@@ -357,6 +359,7 @@ export function StudentAssessmentCenterWorkspace({
                 <AdmissionsSectionCard title="All assessments" count={filtered.length}>
                   <IssmDataTable
                     tableId="student-assessment-all"
+                    className="lead-desk-datatable"
                     mode="client"
                     columnSort={false}
                     rows={filtered}

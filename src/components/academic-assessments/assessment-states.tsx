@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AcademicsRouteLoading } from "@/components/academics/desk/academics-route-loading";
 import { Button } from "@/components/ui/button";
-import { IssmLoader } from "@/components/ux/issm-loader";
 import { canCreateAssessment, type AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
 
 const EMPTY_MESSAGE: Record<AssessmentWorkspaceRole, string> = {
@@ -13,7 +13,7 @@ const EMPTY_MESSAGE: Record<AssessmentWorkspaceRole, string> = {
 export function AssessmentEmptyState({
   role,
   message,
-  createHref = "",
+  createHref: _createHref = "",
   filtered = false,
   canCreate = role ? canCreateAssessment(role) : false,
 }: {
@@ -39,15 +39,10 @@ export function AssessmentEmptyState({
         <p className="text-[13px] text-[var(--issm-muted)]">
           Adjust or clear the filters to see more assessments.
         </p>
-      ) : canCreate && createHref ? (
-        <>
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            Create an assessment to schedule work for your classes.
-          </p>
-          <Button asChild size="compact">
-            <Link href={createHref}>Create Assessment</Link>
-          </Button>
-        </>
+      ) : canCreate ? (
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Use Create Assessment in the action navigation above to schedule work for your classes.
+        </p>
       ) : (
         <p className="text-[13px] text-[var(--issm-muted)]">
           {role === "FACULTY"
@@ -115,5 +110,5 @@ export function AssessmentNotFoundState({ backHref }: { backHref: string }) {
 }
 
 export function AssessmentListSkeleton() {
-  return <IssmLoader variant="section" label="Loading Assessments…" />;
+  return <AcademicsRouteLoading title="Assessments" />;
 }

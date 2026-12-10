@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   AcademicsStaffInviteWizard,
   type StaffInviteSelectOptions,
@@ -10,15 +9,21 @@ import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { useAcademicToast } from "@/components/academic/academic-toast";
 import {
+  AcademicsDeskFilterBar,
+  AcademicsDeskInlineField,
+  academicsDeskSelectClass,
+} from "@/components/academics/desk/academics-desk-filter-bar";
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicsOperationProgress } from "@/components/academics/desk/academics-operation-progress";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
+import {
+  AdmissionsSectionCard,
   AdmissionsStatusBadge,
   type AdmissionsStatusTone,
-} from "@/components/admissions/ui/status-badge";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+} from "@/components/admissions/ui";
+import { ACADEMICS_DESK_PAGE_SIZES } from "@/lib/academics/desk-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import {
   AcademicIconAction,
   AcademicIconActions,
@@ -83,14 +88,10 @@ export function AcademicsTeamWorkspace({
   options: StaffInviteSelectOptions;
   loadError?: string;
 }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
-  const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   const [viewMember, setViewMember] = useState<AcademicsTeamMember | null>(null);
   const [editMember, setEditMember] = useState<AcademicsTeamMember | null>(null);
@@ -106,26 +107,73 @@ export function AcademicsTeamWorkspace({
   const [resendTarget, setResendTarget] = useState<AcademicsTeamMember | null>(null);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return members.filter((row) => {
       if (roleFilter !== "ALL" && row.role !== roleFilter) return false;
       if (statusFilter !== "ALL" && row.invitationLifecycleStatus !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        row.fullName.toLowerCase().includes(q) ||
-        row.email.toLowerCase().includes(q) ||
-        row.campusDisplay.toLowerCase().includes(q)
-      );
+      return true;
     });
-  }, [members, query, roleFilter, statusFilter]);
+  }, [members, roleFilter, statusFilter]);
 
-  const total = filtered.length;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(page, pageCount);
-  const pageRows = useMemo(() => {
-    const from = (safePage - 1) * pageSize;
-    return filtered.slice(from, from + pageSize);
-  }, [filtered, pageSize, safePage]);
+  const teamColumns = useMemo<IssmDataTableColumn<AcademicsTeamMember>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Name",
+        getValue: (row) => row.fullName,
+      },
+      {
+        key: "email",
+        label: "Email",
+        getValue: (row) => row.email,
+      },
+      {
+        key: "role",
+        label: "Role",
+        getValue: (row) => ACADEMICS_STAFF_ROLE_LABELS[row.role],
+      },
+      {
+        key: "campus",
+        label: "Campus",
+        getValue: (row) => row.campusDisplay,
+      },
+      {
+        key: "programme",
+        label: "Programme",
+        getValue: (row) => {
+          const primary = row.scopes[0];
+          if (row.scopes.length > 1) return `${row.scopes.length} assigned scopes`;
+          return (
+            primary?.programmeLabel ??
+            (row.role === "FACULTY" ? "Teaching Assignments" : "—")
+          );
+        },
+      },
+      {
+        key: "semester",
+        label: "Semester",
+        getValue: (row) => row.scopes[0]?.semesterLabel ?? "—",
+      },
+      {
+        key: "section",
+        label: "Section",
+        getValue: (row) => row.scopes[0]?.sectionLabel ?? "—",
+      },
+      {
+        key: "status",
+        label: "Status",
+        getValue: (row) =>
+          `${ACADEMICS_ACCOUNT_STATUS_LABELS[effectiveAccountStatus(row)] ?? "Active"} ${row.invitationLifecycleLabel}`,
+      },
+      {
+        key: "actions",
+        label: "Actions",
+        sortable: false,
+        getValue: () => "",
+        className: "academic-col-actions whitespace-nowrap",
+      },
+    ],
+    [],
+  );
 
   function openEditModal(row: AcademicsTeamMember) {
     setEditMember(row);
@@ -162,7 +210,7 @@ export function AcademicsTeamWorkspace({
       }
       toast.success(result.message);
       closeEditModal();
-      router.refresh();
+      // Staff update action already revalidatePath — avoid duplicate RSC refresh.
     });
   }
 
@@ -198,7 +246,6 @@ export function AcademicsTeamWorkspace({
       }
       toast.success(result.message);
       closeDeleteModal();
-      router.refresh();
     });
   }
 
@@ -216,7 +263,6 @@ export function AcademicsTeamWorkspace({
         return;
       }
       toast.success(result.message);
-      router.refresh();
     });
   }
 
@@ -232,7 +278,6 @@ export function AcademicsTeamWorkspace({
         return;
       }
       toast.success(result.message);
-      router.refresh();
     });
   }
 
@@ -242,18 +287,14 @@ export function AcademicsTeamWorkspace({
   }));
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Staff Invitations</h1>
-            <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-              Invite Academic Coordinators and Faculty by email, then assign programme, academic year,
-              semester and section. Batch is applied automatically from the selected section.
-            </p>
-          </div>
-          <AcademicsStaffInviteWizard options={options} />
-        </div>
+    <AcademicsDeskPageChrome title="Staff Invitations" backFallbackHref="/academics/admin">
+      <AcademicsOperationProgress active={pending} label="Updating staff…" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="m-0 max-w-3xl text-[13px] text-[var(--issm-muted)]">
+          Invite Academic Coordinators and Faculty by email, then assign programme, academic year,
+          semester and section. Batch is applied automatically from the selected section.
+        </p>
+        <AcademicsStaffInviteWizard options={options} />
       </div>
 
       {loadError ? (
@@ -265,92 +306,97 @@ export function AcademicsTeamWorkspace({
 
       {!loadError ? (
         <>
-          <DataTableSearch
-            key={query}
-            value={query}
-            label="Search team"
-            placeholder="Name, email or campus"
-            onChange={(next) => {
-              setQuery(next);
-              setPage(1);
-            }}
-            className="max-w-md"
+          <AcademicsDeskFilterBar
+            fields={
+              <>
+                <AcademicsDeskInlineField label="Role" className="sm:max-w-[16rem]">
+                  <select
+                    className={academicsDeskSelectClass}
+                    value={roleFilter}
+                    onChange={(event) => setRoleFilter(event.target.value)}
+                    aria-label="Role filter"
+                  >
+                    <option value="ALL">All roles</option>
+                    <option value="FACULTY_COORDINATOR">
+                      {ACADEMICS_STAFF_ROLE_LABELS.FACULTY_COORDINATOR}
+                    </option>
+                    <option value="FACULTY">Faculty</option>
+                  </select>
+                </AcademicsDeskInlineField>
+                <AcademicsDeskInlineField label="Status" className="sm:max-w-[18rem]">
+                  <select
+                    className={academicsDeskSelectClass}
+                    value={statusFilter}
+                    onChange={(event) => setStatusFilter(event.target.value)}
+                    aria-label="Invitation status filter"
+                  >
+                    <option value="ALL">All statuses</option>
+                    {statusFilterOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </AcademicsDeskInlineField>
+              </>
+            }
           />
 
-          {filtered.length === 0 ? (
-            <p className="py-6 text-sm text-muted-foreground" data-empty-state>
-              {query || roleFilter !== "ALL" || statusFilter !== "ALL"
-                ? "No team members match this search or filter."
-                : "No team members yet. Use Add User to create an invitation."}
-            </p>
-          ) : null}
+          <AdmissionsSectionCard title="Team" className={pending ? "opacity-60" : undefined}>
+            <div className="space-y-3">
+              <AcademicsDeskKpiChips
+                items={[
+                  { key: "TOTAL", label: "Total", value: members.length, active: roleFilter === "ALL" && statusFilter === "ALL" },
+                  {
+                    key: "FILTERED",
+                    label: "Matching",
+                    value: filtered.length,
+                    active: roleFilter !== "ALL" || statusFilter !== "ALL",
+                  },
+                ]}
+                ariaLabel="Staff invitation counts"
+              />
 
-          {pageRows.length > 0 ? (
-            <div className="issm-table-scroll rounded-md border border-[var(--issm-line)] bg-white">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-[var(--issm-line)] bg-white text-[12px] text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">Name</th>
-                    <th className="px-3 py-2 font-semibold">Email</th>
-                    <th className="px-3 py-2 font-semibold">
-                      <TableHeaderFilter
-                        label="Role"
-                        value={roleFilter}
-                        options={[
-                          {
-                            value: "FACULTY_COORDINATOR",
-                            label: ACADEMICS_STAFF_ROLE_LABELS.FACULTY_COORDINATOR,
-                          },
-                          { value: "FACULTY", label: "Faculty" },
-                        ]}
-                        onChange={(value) => {
-                          setRoleFilter(value);
-                          setPage(1);
-                        }}
-                      />
-                    </th>
-                    <th className="px-3 py-2 font-semibold">Campus</th>
-                    <th className="px-3 py-2 font-semibold">Programme</th>
-                    <th className="px-3 py-2 font-semibold">Semester</th>
-                    <th className="px-3 py-2 font-semibold">Section</th>
-                    <th className="px-3 py-2 font-semibold">
-                      <TableHeaderFilter
-                        label="Status"
-                        value={statusFilter}
-                        options={statusFilterOptions}
-                        onChange={(value) => {
-                          setStatusFilter(value);
-                          setPage(1);
-                        }}
-                      />
-                    </th>
-                    <th className="px-3 py-2 font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageRows.map((row) => {
+              <div className="lead-desk-datatable space-y-2">
+                <IssmDataTable
+                  tableId="academics-staff-invitations"
+                  className="lead-desk-datatable"
+                  mode="client"
+                  columnSort={false}
+                  rows={filtered}
+                  columns={teamColumns}
+                  getRowKey={(row) => `${row.userId}:${row.role}`}
+                  loading={pending}
+                  preserveDataOnLoading
+                  searchPlaceholder="Name, email or campus"
+                  pageSizeOptions={ACADEMICS_DESK_PAGE_SIZES}
+                  defaultPageSize={50}
+                  emptyMessage="No team members yet. Use Add User to create an invitation."
+                  noMatchMessage="No team members match this search or filter."
+                  hasActiveSearch={roleFilter !== "ALL" || statusFilter !== "ALL"}
+                  renderRow={(row) => {
                     const primary = row.scopes[0];
                     const effectiveStatus = effectiveAccountStatus(row);
                     const accountLabel =
                       ACADEMICS_ACCOUNT_STATUS_LABELS[effectiveStatus] ?? "Active";
+                    const programmeLabel =
+                      row.scopes.length > 1
+                        ? `${row.scopes.length} assigned scopes`
+                        : (primary?.programmeLabel ??
+                          (row.role === "FACULTY" ? "Teaching Assignments" : "—"));
                     return (
-                      <tr
-                        key={`${row.userId}:${row.role}`}
-                        className="border-b border-[var(--issm-line)]/70"
-                      >
-                        <td className="px-3 py-2 font-medium">{row.fullName}</td>
-                        <td className="px-3 py-2 text-muted-foreground">{row.email}</td>
-                        <td className="px-3 py-2">{ACADEMICS_STAFF_ROLE_LABELS[row.role]}</td>
-                        <td className="px-3 py-2">{row.campusDisplay}</td>
-                        <td className="px-3 py-2">
-                          {row.scopes.length > 1
-                            ? `${row.scopes.length} assigned scopes`
-                            : (primary?.programmeLabel ??
-                              (row.role === "FACULTY" ? "Teaching Assignments" : "—"))}
+                      <>
+                        <td>
+                          <div className="font-semibold text-[var(--issm-ink)]">{row.fullName}</div>
+                          <div className="text-[11px] text-[var(--issm-muted)]">{row.email}</div>
                         </td>
-                        <td className="px-3 py-2">{primary?.semesterLabel ?? "—"}</td>
-                        <td className="px-3 py-2">{primary?.sectionLabel ?? "—"}</td>
-                        <td className="px-3 py-2">
+                        <td className="text-[var(--issm-muted)]">{row.email}</td>
+                        <td>{ACADEMICS_STAFF_ROLE_LABELS[row.role]}</td>
+                        <td>{row.campusDisplay}</td>
+                        <td>{programmeLabel}</td>
+                        <td>{primary?.semesterLabel ?? "—"}</td>
+                        <td>{primary?.sectionLabel ?? "—"}</td>
+                        <td>
                           <div className="space-y-0.5">
                             <AdmissionsStatusBadge
                               label={accountLabel}
@@ -363,7 +409,7 @@ export function AcademicsTeamWorkspace({
                             </p>
                           </div>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="academic-col-actions">
                           <AcademicIconActions>
                             {row.canEdit ? (
                               <AcademicIconAction
@@ -409,28 +455,13 @@ export function AcademicsTeamWorkspace({
                             ) : null}
                           </AcademicIconActions>
                         </td>
-                      </tr>
+                      </>
                     );
-                  })}
-                </tbody>
-              </table>
+                  }}
+                />
+              </div>
             </div>
-          ) : null}
-
-          {!loadError && filtered.length > 0 ? (
-            <DataTablePagination
-              page={safePage}
-              totalPages={pageCount}
-              total={total}
-              pageSize={pageSize}
-              pending={pending}
-              onPageChange={setPage}
-              onPageSizeChange={(size) => {
-                setPageSize(size);
-                setPage(1);
-              }}
-            />
-          ) : null}
+          </AdmissionsSectionCard>
         </>
       ) : null}
 
@@ -729,6 +760,6 @@ export function AcademicsTeamWorkspace({
           onConfirm={confirmResendInvitation}
         />
       ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }

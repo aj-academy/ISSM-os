@@ -66,6 +66,8 @@ export function PlacementAcademicReadinessTable({ rows }: { rows: PlacementAcade
       <div className="issm-placements-directory">
         <IssmDataTable
           tableId="academic-placement-readiness"
+          className="lead-desk-datatable"
+          columnSort={false}
           rows={sortedRows}
           columns={columns}
           getRowKey={(row) => row.studentProfileId}

@@ -1,7 +1,8 @@
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { StudentAcademicRecordView } from "@/components/academic/student-academic-record-view";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -36,48 +37,52 @@ export default async function StudentAcademicPage({
   }
 
   return (
-    <div className="space-y-6">
-      <AcademicBackLink href={`/academics/admin/students/${id}`} />
-      {!configured ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
-            <CardDescription>Connect Supabase before assigning academic details.</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : null}
-      {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unable to load</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : null}
+    <AcademicsDeskPageChrome
+      title={record?.student.full_name ?? "Academic placement"}
+      backFallbackHref={academicsPath(`/academics/admin/students/${id}`)}
+    >
+      <div className="space-y-6">
+        {!configured ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Database is not configured</CardTitle>
+              <CardDescription>Connect Supabase before assigning academic details.</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : null}
+        {loadError ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Unable to load</CardTitle>
+              <CardDescription>{loadError}</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : null}
 
-      {record ? <StudentAcademicRecordView record={record} /> : null}
+        {record ? <StudentAcademicRecordView record={record} /> : null}
 
-      {configured && record && options ? (
-        <Card>
-          <CardHeader className="p-4 pb-2">
-            <CardTitle className="text-[16px]">
-              {record.currentEnrolment ? "Progress / Update Enrolment" : "Assign Initial Enrolment"}
-            </CardTitle>
-            <CardDescription className="text-[12px]">
-              {record.currentEnrolment
-                ? "Confirm the new programme, batch, semester, and section. The current enrolment is closed, not overwritten."
-                : "Assign programme, batch, semester, and section below from academic masters."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 pt-2">
-            <EnrolmentForm
-              studentProfileId={record.student.id}
-              mode={record.currentEnrolment ? "progress" : "assign"}
-              options={options}
-            />
-          </CardContent>
-        </Card>
-      ) : null}
-    </div>
+        {configured && record && options ? (
+          <Card>
+            <CardHeader className="p-4 pb-2">
+              <CardTitle className="text-[16px]">
+                {record.currentEnrolment ? "Progress / Update Enrolment" : "Assign Initial Enrolment"}
+              </CardTitle>
+              <CardDescription className="text-[12px]">
+                {record.currentEnrolment
+                  ? "Confirm the new programme, batch, semester, and section. The current enrolment is closed, not overwritten."
+                  : "Assign programme, batch, semester, and section below from academic masters."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-4 pt-2">
+              <EnrolmentForm
+                studentProfileId={record.student.id}
+                mode={record.currentEnrolment ? "progress" : "assign"}
+                options={options}
+              />
+            </CardContent>
+          </Card>
+        ) : null}
+      </div>
+    </AcademicsDeskPageChrome>
   );
 }
