@@ -49,8 +49,8 @@ export function IssmSidebarNav({
   /** Only one group stays open, so a fixed sidebar does not need its own scroll. */
   exclusiveGroups?: boolean;
 }) {
-  const pathname = usePathname();
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
   const activeKey = resolveActiveKey(links, current, pathname, search);
@@ -161,6 +161,10 @@ export function IssmSidebarNav({
       );
     }
     const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
+    const warmRoute = () => {
+      // Intent-only warm — Link prefetch={true} on mounted sidebar groups storms RSC.
+      router.prefetch(href);
+    };
     return (
       <Link
         key={`${link.key}-${link.href}`}
@@ -171,6 +175,7 @@ export function IssmSidebarNav({
         title={collapsed ? link.label : undefined}
         onMouseEnter={() => scheduleNavIntent(href, active)}
         onFocus={() => scheduleNavIntent(href, active)}
+        onPointerDown={warmRoute}
         onMouseLeave={cancelNavIntent}
         onBlur={cancelNavIntent}
         onClick={() => onNavigate?.()}

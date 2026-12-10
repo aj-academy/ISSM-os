@@ -209,7 +209,7 @@ export async function createLeadAction(formData: FormData): Promise<AdmissionsLe
       return {
         ok: true,
         message:
-          "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Opening the existing record.",
+          "This lead already exists. Recorded in Duplicate Inbox and opening the existing lead.",
         id: existingId,
         outcome: "EXISTING_LEAD",
         existingLeadId: result.existingLeadId,
@@ -247,17 +247,22 @@ export async function updateLeadAction(formData: FormData) {
 
 export async function changeLeadStatusAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
+  const clientManaged = formData.get("clientManaged") === "true";
   return runCrmLeadAction(
     "Lead status updated.",
     () =>
       changeLeadStatus(
-        admissionsFormPayload(formData, { omit: ["clientManaged", "clientRequestId"] }),
+        admissionsFormPayload(formData, {
+          omit: ["clientManaged", "clientRequestId", "currentStatus", "leadStatus"],
+        }),
         String(formData.get("institutionId") ?? ""),
       ),
     {
       leadPath: id ? `${LEADS_PATH}/${id}` : null,
-      clientManaged: formData.get("clientManaged") === "true",
-      revalidateDashboard: true,
+      clientManaged,
+      // Client-managed desks refresh locally — avoid expensive path revalidation.
+      revalidateLeads: !clientManaged,
+      revalidateDashboard: !clientManaged,
     },
   );
 }

@@ -95,4 +95,21 @@
 20261203203000_admissions_bulk_import_processing_perf.sql
 # PR #383 MBA 2027-2029 optional cycle/intake dates, application window timestamps, and seat capacity.
 20261130230000_admissions_masters_optional_dates_and_capacity.sql
+# PR #411 application ownership isolation + admin assignee hardening + lead select portfolio admin-only
+# (NIKHILESH authorized controlled Production apply 2026-12-08; apply-one only, in this order).
+# Compat helper must precede ownership migrations when Production lacks admissions_operational_row_visible:
+20261207110000_admissions_operational_row_visible_compat.sql
+20261207120000_admissions_application_ownership_isolation.sql
+20261207180000_admissions_ownership_admin_assignee_hardening.sql
+20261207183000_admissions_lead_select_portfolio_admin_only.sql
+# Manager operational portfolio parity with Admin (visibility + assign/reassign).
+# NIKHILESH authorized controlled Production apply after QA validation.
+20261208180000_admissions_manager_portfolio_parity.sql
+# PR #412 least-privilege service_role SELECT grants for website awarding university resolution.
+20261208161500_service_role_awarding_universities_select_grants.sql
+# PR #412 durable website application payment/intake receipt storage (already present in Prod).
+20261208183000_service_role_website_application_receipts.sql
+# WhatsApp Template Manager V1 — additive template fields + marketing consent.
+# NIKHILESH authorized controlled Production apply after QA validation (2026-12-09/10).
+20261209180000_admissions_whatsapp_template_manager_v1.sql
 

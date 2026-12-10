@@ -18,7 +18,6 @@ import {
   MessageCircle,
   MoreHorizontal,
   Phone,
-  StickyNote,
 } from "lucide-react";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
@@ -68,7 +67,10 @@ import {
 } from "@/components/admissions/lead-admission-journey-preview";
 import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
-import { buildSourceIntelligenceView } from "@/lib/admissions/source-intelligence";
+import {
+  buildSourceIntelligenceView,
+  type SourcePrimaryChangeEntry,
+} from "@/lib/admissions/source-intelligence";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
   admissionsTelHref,
@@ -147,6 +149,7 @@ export type LeadCrmWorkspaceProps = {
   crmEvents?: AdmissionLeadCrmEvent[];
   intakeReceipts?: AdmissionLeadIntakeReceiptSummary[];
   sourceAttributions?: AdmissionLeadSourceAttributionView[];
+  primarySourceChanges?: SourcePrimaryChangeEntry[];
   activeSources?: AdmissionLeadSourceOption[];
   communicationJobs?: AdmissionCommunicationJob[];
   canViewCommunicationHistory?: boolean;
@@ -330,6 +333,8 @@ function buildActivityEntries({
   sourceAttributions,
   communicationJobs = [],
   timeZone = null,
+  intakeReceivedAt = null,
+  leadCreatedAt = null,
 }: {
   assignmentEvents: AdmissionLeadAssignmentEvent[];
   followups: AdmissionLeadFollowupRecord[];
@@ -339,13 +344,30 @@ function buildActivityEntries({
   sourceAttributions: AdmissionLeadSourceAttributionView[];
   communicationJobs?: AdmissionCommunicationJob[];
   timeZone?: string | null;
+  /** Original partner/intake receipt time — display only; does not rewrite CRM rows. */
+  intakeReceivedAt?: string | null;
+  leadCreatedAt?: string | null;
 }): ActivityEntry[] {
   const noteFollowupIds = new Set(
     crmEvents
       .filter((event) => event.event_type === "NOTE_ADDED" && event.followup_id)
       .map((event) => event.followup_id as string),
   );
+  const hasStoredLeadReceived = crmEvents.some((event) => event.event_type === "LEAD_RECEIVED");
+  const lifecycleItems: ActivityEntry[] = [];
+  if (intakeReceivedAt && !hasStoredLeadReceived) {
+    lifecycleItems.push({
+      id: "lifecycle-lead-received",
+      kind: "crm",
+      title: "Lead received",
+      detail: undefined,
+      meta: formatDateTime(intakeReceivedAt, timeZone),
+      tone: "neutral",
+      time: intakeReceivedAt,
+    });
+  }
   const timelineItems: ActivityEntry[] = [
+    ...lifecycleItems,
     ...assignmentEvents.map((event) => ({
       id: `assign-${event.id}`,
       kind: "assignment" as const,
@@ -453,12 +475,20 @@ function buildActivityEntries({
           event.event_type === "NOTE_ADDED" && event.remarks
             ? event.remarks.replace(/^Note:\s*/, "")
             : event.remarks;
+        // Display-only: "Lead received" uses original intake time when known.
+        // Stored performed_at is left unchanged for auditing.
+        const displayTime =
+          event.event_type === "LEAD_RECEIVED" && intakeReceivedAt
+            ? intakeReceivedAt
+            : event.event_type === "LEAD_CREATED_FROM_INTEGRATION" && leadCreatedAt
+              ? leadCreatedAt
+              : event.performed_at;
         return {
           id: `crm-event-${event.id}`,
           kind: "crm" as const,
           title: CRM_TIMELINE_TITLES[event.event_type]!,
           detail: statusDetail ?? noteDetail ?? undefined,
-          meta: `${formatDateTime(event.performed_at, timeZone)}${
+          meta: `${formatDateTime(displayTime, timeZone)}${
             event.performed_by_name ? ` · ${event.performed_by_name}` : ""
           }`,
           tone:
@@ -468,7 +498,7 @@ function buildActivityEntries({
             event.event_type === "WHATSAPP_OPENED"
               ? ("warning" as const)
               : ("neutral" as const),
-          time: event.performed_at,
+          time: displayTime,
         };
       }),
     ...communicationJobs.map((job) => ({
@@ -508,11 +538,11 @@ function buildActivityEntries({
 
 function MetaItem({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 overflow-hidden">
+    <div className="min-w-0 overflow-hidden rounded-[var(--issm-radius-control)] bg-[var(--issm-bg)]/70 px-3 py-2">
       <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
         {label}
       </p>
-      <p className="m-0 break-words text-sm font-semibold text-[var(--issm-ink)] [overflow-wrap:anywhere]">
+      <p className="m-0 mt-0.5 break-words text-sm font-semibold text-[var(--issm-ink)] [overflow-wrap:anywhere]">
         {children}
       </p>
     </div>
@@ -594,10 +624,36 @@ function Chip({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-semibold transition-colors",
+        "inline-flex min-h-8 items-center rounded-md px-3 text-xs font-semibold transition-colors",
+        active
+          ? "bg-[var(--issm-brand)] text-white"
+          : "bg-transparent text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-ink)]",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ActivityFilterToggle({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex min-h-8 items-center rounded-md border px-2.5 text-xs font-semibold transition-colors",
         active
           ? "border-[var(--issm-brand)] bg-[var(--issm-brand-soft)] text-[var(--issm-brand)]"
-          : "border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-muted)] hover:bg-[var(--issm-bg)]",
+          : "border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-muted)] hover:border-[var(--issm-ink)]/20 hover:text-[var(--issm-ink)]",
       )}
     >
       {children}
@@ -1730,7 +1786,7 @@ function PrimarySourceModal({
   return (
     <ActionModal
       title="Change primary source"
-      description="First-valid source. Changing primary is audited and does not erase history."
+      description="Updates list Source. Previous sources stay in Source Intelligence. Change is audited with your name and time."
       submitLabel="Update primary source"
       pendingLabel="Saving…"
       size="sm"
@@ -1764,7 +1820,7 @@ function PrimarySourceModal({
           name="reason"
           required
           minLength={3}
-          placeholder="Why is primary attribution changing?"
+          placeholder="Why is primary source changing?"
         />
       </AdmissionsField>
     </ActionModal>
@@ -1798,6 +1854,7 @@ export function LeadCrmWorkspace({
   crmEvents: initialCrmEvents = [],
   intakeReceipts = [],
   sourceAttributions = [],
+  primarySourceChanges = [],
   activeSources = [],
   communicationJobs = [],
   canViewCommunicationHistory = false,
@@ -1820,6 +1877,7 @@ export function LeadCrmWorkspace({
   const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [whatsAppComposerOpen, setWhatsAppComposerOpen] = useState(false);
+  const [templateWhatsAppOpen, setTemplateWhatsAppOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { report } = useGuardedMutation();
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
@@ -1932,8 +1990,21 @@ export function LeadCrmWorkspace({
         sourceAttributions,
         communicationJobs,
         timeZone,
+        intakeReceivedAt: lead.intake_received_at,
+        leadCreatedAt: lead.created_at,
       }),
-    [assignmentEvents, followups, calls, tasks, crmEvents, sourceAttributions, communicationJobs, timeZone],
+    [
+      assignmentEvents,
+      followups,
+      calls,
+      tasks,
+      crmEvents,
+      sourceAttributions,
+      communicationJobs,
+      timeZone,
+      lead.intake_received_at,
+      lead.created_at,
+    ],
   );
 
   const filteredActivity = useMemo(() => {
@@ -2055,6 +2126,46 @@ export function LeadCrmWorkspace({
       onSelect: () => setDeleteOpen(true),
     });
   }
+  if (canManageLeadOps) {
+    moreItems.push({
+      key: "cloud-api",
+      label: "Cloud API inbox",
+      href: whatsappInboxSummary?.conversationId
+        ? `/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`
+        : "/admissions/whatsapp",
+    });
+  }
+  if (canSendStudentRecordEmail && hasEmail) {
+    moreItems.push({
+      key: "email-template",
+      label: "Email",
+      onSelect: () => {
+        setEmailComposerKey((value) => value + 1);
+        setEmailComposerOpen(true);
+      },
+    });
+  }
+  if (canWriteCustomEmailContent) {
+    moreItems.push({
+      key: "email-custom",
+      label: "Custom email",
+      onSelect: () => setCustomEmailOpen(true),
+    });
+  }
+  if (!canSendStudentRecordEmail && hasEmail) {
+    moreItems.push({
+      key: "open-email",
+      label: "Open Email",
+      href: `mailto:${lead.email}`,
+    });
+  }
+  if (canManageLeads) {
+    moreItems.push({
+      key: "note",
+      label: "Add Note",
+      onSelect: () => setModal({ kind: "note" }),
+    });
+  }
   moreItems.push({
     key: "compose-whatsapp",
     label: "WhatsApp message",
@@ -2064,7 +2175,7 @@ export function LeadCrmWorkspace({
   moreItems.push({ key: "back", label: "Back to leads", href: "/admissions/leads" });
 
   const quickBtn =
-    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-semibold no-underline transition-colors min-[1025px]:min-h-10";
+    "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[10px] border px-3 text-sm font-semibold no-underline transition-colors min-[1025px]:min-h-10";
   const quickBtnEnabled =
     "border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-ink)] hover:bg-[var(--issm-bg)]";
   const quickBtnDisabled =
@@ -2072,51 +2183,62 @@ export function LeadCrmWorkspace({
 
   const sheetBtn =
     "flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold no-underline";
+  const mobileDisplay = lead.mobile?.trim()
+    ? lead.mobile
+    : "Restricted / not available";
+  const emailDisplay = lead.email?.trim()
+    ? lead.email
+    : "Restricted / not available";
 
   return (
-    <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:pb-0">
+    <div className="min-w-0 max-w-full space-y-5 overflow-x-hidden pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:pb-0">
       {/* ------------------------------------------------------------------ */}
       {/* Compact header                                                     */}
       {/* ------------------------------------------------------------------ */}
-      <header className="min-w-0 overflow-hidden rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 shadow-[var(--issm-shadow-soft)] sm:p-4">
-        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-4">
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <h1 className="m-0 min-w-0 break-words text-lg font-bold text-[var(--issm-ink)] sm:text-xl">
+      <header className="min-w-0 overflow-hidden rounded-[14px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)] sm:p-5">
+        <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:justify-between lg:gap-5">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div className="min-w-0 space-y-2">
+              <h1 className="m-0 min-w-0 break-words text-xl font-bold tracking-tight text-[var(--issm-brand)] sm:text-2xl">
                 {admissionLeadDisplayName(lead)}
               </h1>
-              <span className="rounded-md bg-[var(--issm-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--issm-muted)]">
-                {lead.lead_number}
-              </span>
-              <span className="inline-flex items-center gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span
+                  className="inline-flex max-w-full items-center rounded-full border border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)] px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[var(--issm-brand-dark)]"
+                  title="Lead ID"
+                >
+                  {lead.lead_number}
+                </span>
                 <AdmissionsStatusBadge
                   domain="lead"
                   value={lead.status}
                   tone={toneForLeadStatus(lead.status)}
+                  className="rounded-full px-2.5 py-1"
                 />
                 {canChangeStatus ? (
                   <button
                     type="button"
-                    className="min-h-8 cursor-pointer rounded-md px-2 text-xs font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
+                    className="min-h-8 cursor-pointer rounded-full px-2.5 text-xs font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
                     onClick={() => setModal({ kind: "status" })}
                   >
                     Change
                   </button>
                 ) : null}
-              </span>
-              <AdmissionsStatusBadge
-                label={journey.label}
-                tone={journey.label === "Not Applied" ? "neutral" : "success"}
-              />
+              </div>
             </div>
-            <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--issm-ink)]">
+              <span className="min-w-0 break-all font-semibold">{mobileDisplay}</span>
+              <span className="text-[var(--issm-muted)]" aria-hidden>
+                ·
+              </span>
+              <span className="min-w-0 break-all font-medium text-[var(--issm-muted)]">
+                {emailDisplay}
+              </span>
+            </p>
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
               <MetaItem label="Owner">{lead.assigned_to_name ?? "Unassigned"}</MetaItem>
-              <MetaItem label="Added / uploaded by">{lead.added_by_label ?? "—"}</MetaItem>
               <MetaItem label="Programme">{programmeLabel}</MetaItem>
-              <MetaItem label="Mobile">{lead.mobile?.trim() ? lead.mobile : "Restricted / not available"}</MetaItem>
-              <MetaItem label="Email">{lead.email?.trim() ? lead.email : "Restricted / not available"}</MetaItem>
               <MetaItem label="Primary source">{lead.source_vendor_label ?? primarySourceLabel}</MetaItem>
-              <MetaItem label="Creation method">{lead.creation_method_label ?? "—"}</MetaItem>
             </div>
           </div>
 
@@ -2165,66 +2287,6 @@ export function LeadCrmWorkspace({
                   WhatsApp
                 </span>
               )}
-              {canManageLeadOps && whatsappInboxSummary?.conversationId ? (
-                <Link
-                  href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  title="Optional Lead Ops Cloud API inbox"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden />
-                  Cloud API inbox
-                </Link>
-              ) : canManageLeadOps ? (
-                <Link
-                  href="/admissions/whatsapp"
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  title="Optional Lead Ops Cloud API inbox"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden />
-                  Cloud API inbox
-                </Link>
-              ) : null}
-              {canSendStudentRecordEmail && hasEmail ? (
-                <button
-                  type="button"
-                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
-                  onClick={() => {
-                    setEmailComposerKey((value) => value + 1);
-                    setEmailComposerOpen(true);
-                  }}
-                  title="Queue an approved template email from this lead record"
-                >
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Email
-                </button>
-              ) : null}
-              {canWriteCustomEmailContent ? (
-                <button
-                  type="button"
-                  className={cn(quickBtn, quickBtnEnabled, "cursor-pointer")}
-                  onClick={() => setCustomEmailOpen(true)}
-                  title="Compose a custom email (explicit Send)"
-                >
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Custom
-                </button>
-              ) : null}
-              {!canSendStudentRecordEmail && hasEmail ? (
-                <a
-                  href={`mailto:${lead.email}`}
-                  className={cn(quickBtn, quickBtnEnabled)}
-                  onClick={() => logChannel("EMAIL")}
-                  title="Opens email client — not marked sent by CRM"
-                >
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Open Email
-                </a>
-              ) : (
-                <span aria-disabled title="No email on lead" className={cn(quickBtn, quickBtnDisabled)}>
-                  <Mail className="h-4 w-4" aria-hidden />
-                  Open Email
-                </span>
-              )}
               {canAddFollowup ? (
                 <button
                   type="button"
@@ -2236,22 +2298,181 @@ export function LeadCrmWorkspace({
                 </button>
               ) : null}
             </div>
-            {canManageLeads ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-10 gap-1.5"
-                onClick={() => setModal({ kind: "note" })}
-              >
-                <StickyNote className="h-4 w-4" aria-hidden />
-                Add Note
-              </Button>
-            ) : null}
             <MoreMenu items={moreItems} />
           </div>
         </div>
       </header>
+
+      {/* ------------------------------------------------------------------ */}
+      {/* Status strip — Source / Next Action / Journey / Application         */}
+      {/* ------------------------------------------------------------------ */}
+      <div
+        className="grid gap-4 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4 xl:gap-5"
+        data-testid="lead-status-strip"
+      >
+        <SourceIntelligenceCard
+          compact
+          className="h-full rounded-[14px]"
+          intelligence={buildSourceIntelligenceView({
+            lead,
+            attributions: sourceAttributions,
+            intakeReceipts,
+            primaryChanges: primarySourceChanges,
+            closingSourceLabel:
+              sourceAttributions.find((row) => row.source_id === lead.closing_source_id)
+                ?.source_name ??
+              (lead.closing_source_id
+                ? (activeSources.find((row) => row.id === lead.closing_source_id)?.name ?? null)
+                : null),
+          })}
+          historySources={
+            sourceAttributions
+              .map((row) => {
+                const match = activeSources.find((source) => source.id === row.source_id);
+                return match
+                  ? match
+                  : row.source_id && row.source_name
+                    ? {
+                        id: row.source_id,
+                        code: row.source_code ?? row.source_id,
+                        name: row.source_name,
+                        category: "OTHER",
+                        is_active: true,
+                      }
+                    : null;
+              })
+              .filter(Boolean) as AdmissionLeadSourceOption[]
+          }
+          canManageClosing={canManageLeadSources}
+          canChangePrimary={canManageLeadSources}
+          institutionId={institutionId}
+          sourceOptions={activeSources}
+          currentPrimarySourceId={
+            lead.primary_source_id ??
+            sourceAttributions.find((row) => row.is_primary)?.source_id ??
+            ""
+          }
+          showLeadLink={false}
+          timeZone={timeZone}
+        />
+
+        <AdmissionsSectionCard title="Next Action" className="h-full rounded-[14px]">
+          {nextActionAt ? (
+            <div className="space-y-2">
+              <AdmissionsStatusBadge
+                label={nextActionOverdue ? "Overdue" : "Upcoming"}
+                tone={nextActionOverdue ? "danger" : "warning"}
+              />
+              <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+                {nextFollowup
+                  ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[nextFollowup.follow_up_type]} · ${nextFollowup.summary}`
+                  : "Follow-up planned"}
+              </p>
+              <p
+                className={cn(
+                  "m-0 text-sm",
+                  nextActionOverdue
+                    ? "font-semibold text-[var(--issm-danger)]"
+                    : "text-[var(--issm-muted)]",
+                )}
+              >
+                {nextActionOverdue ? "Overdue · " : "Due "}
+                {formatDateTime(nextActionAt, timeZone)}
+              </p>
+              {nextFollowup?.assigned_to_name ? (
+                <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                  Owner: {nextFollowup.assigned_to_name}
+                </p>
+              ) : lead.assigned_to_name ? (
+                <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+                  Lead owner: {lead.assigned_to_name}
+                </p>
+              ) : null}
+              {canAddFollowup ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-10"
+                  onClick={() => setModal({ kind: "followup" })}
+                >
+                  Add Follow-up
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="m-0 text-sm text-[var(--issm-muted)]">No follow-up scheduled.</p>
+              {canAddFollowup ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-10"
+                  onClick={() => setModal({ kind: "followup" })}
+                >
+                  Add Follow-up
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </AdmissionsSectionCard>
+
+        <LeadAdmissionJourneyPreview
+          className="h-full rounded-[14px]"
+          steps={admissionJourneySteps}
+          previousCounsellorHint={previousCounsellorHint}
+          timeZone={timeZone}
+          applicationHref={
+            lead.converted_application_id
+              ? `/admissions/applications/${lead.converted_application_id}`
+              : null
+          }
+          canConvert={canConvertLead}
+          onConvert={() => setModal({ kind: "convert" })}
+        />
+
+        <AdmissionsSectionCard title="Application" className="h-full rounded-[14px]">
+          <dl className="m-0 divide-y divide-[var(--issm-line)]">
+            <InfoRow
+              label="Application"
+              value={
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <AdmissionsStatusBadge
+                    label={journey.label}
+                    tone={journey.label === "Not Applied" ? "neutral" : "success"}
+                  />
+                  {lead.converted_application_id ? (
+                    <Link
+                      href={`/admissions/applications/${lead.converted_application_id}`}
+                      className="text-sm font-semibold text-[var(--issm-brand)]"
+                    >
+                      Open
+                    </Link>
+                  ) : canConvertLead ? (
+                    <button
+                      type="button"
+                      className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--issm-brand)]"
+                      onClick={() => setModal({ kind: "convert" })}
+                    >
+                      Convert
+                    </button>
+                  ) : null}
+                </span>
+              }
+            />
+            <InfoRow
+              label="Admission Outcome"
+              value={
+                <AdmissionsStatusBadge
+                  label={lead.status === "CONVERTED" ? "Confirmed" : "Not Confirmed"}
+                  tone={lead.status === "CONVERTED" ? "success" : "neutral"}
+                />
+              }
+            />
+          </dl>
+        </AdmissionsSectionCard>
+      </div>
 
       {/* ------------------------------------------------------------------ */}
       {/* Two-column layout                                                  */}
@@ -2311,69 +2532,81 @@ export function LeadCrmWorkspace({
               {/* ------------------------- Activity ------------------------- */}
               {tab === "activity" ? (
                 <div className="space-y-4">
-                  <TabHeading
-                    title="Activity timeline"
-                    description="Assignment, follow-up, call, task, intake and source activity, newest first."
-                  />
-                  <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {DATE_PRESETS.map((preset) => (
-                        <Chip
-                          key={preset.id}
-                          active={datePreset === preset.id}
-                          onClick={() => {
-                            setDatePreset(preset.id);
-                            resetPaging();
-                          }}
-                        >
-                          {preset.label}
-                        </Chip>
-                      ))}
-                      {datePreset === "custom" ? (
-                        <span className="flex flex-wrap items-center gap-2">
-                          <Input
-                            aria-label="From date"
-                            type="date"
-                            value={customFrom}
-                            onChange={(event) => {
-                              setCustomFrom(event.target.value);
+                  <TabHeading title="Activity timeline" />
+                  <div className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/30 p-3">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div
+                        className="inline-flex max-w-full flex-wrap rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-0.5"
+                        role="group"
+                        aria-label="Date range"
+                      >
+                        {DATE_PRESETS.map((preset) => (
+                          <Chip
+                            key={preset.id}
+                            active={datePreset === preset.id}
+                            onClick={() => {
+                              setDatePreset(preset.id);
                               resetPaging();
                             }}
-                            className="h-8 w-auto"
-                          />
-                          <span className="text-xs text-[var(--issm-muted)]">to</span>
-                          <Input
-                            aria-label="To date"
-                            type="date"
-                            value={customTo}
-                            onChange={(event) => {
-                              setCustomTo(event.target.value);
-                              resetPaging();
-                            }}
-                            className="h-8 w-auto"
-                          />
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {ACTIVITY_KINDS.map((kind) => (
-                        <Chip
-                          key={kind}
-                          active={kindFilter.includes(kind)}
-                          onClick={() => toggleKind(kind)}
-                        >
-                          {ACTIVITY_KIND_LABELS[kind]}
-                        </Chip>
-                      ))}
+                          >
+                            {preset.label}
+                          </Chip>
+                        ))}
+                      </div>
                       {hasActiveFilters ? (
                         <button
                           type="button"
                           onClick={clearFilters}
-                          className="min-h-8 cursor-pointer px-2 text-xs font-semibold text-[var(--issm-brand)] underline-offset-2 hover:underline"
+                          className="min-h-8 shrink-0 cursor-pointer self-start px-1 text-xs font-semibold text-[var(--issm-brand)] underline-offset-2 hover:underline sm:self-center"
                         >
-                          Clear all
+                          Clear filters
                         </button>
                       ) : null}
+                    </div>
+                    {datePreset === "custom" ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          aria-label="From date"
+                          type="date"
+                          value={customFrom}
+                          onChange={(event) => {
+                            setCustomFrom(event.target.value);
+                            resetPaging();
+                          }}
+                          className="h-8 w-auto"
+                        />
+                        <span className="text-xs text-[var(--issm-muted)]">to</span>
+                        <Input
+                          aria-label="To date"
+                          type="date"
+                          value={customTo}
+                          onChange={(event) => {
+                            setCustomTo(event.target.value);
+                            resetPaging();
+                          }}
+                          className="h-8 w-auto"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="space-y-1.5 border-t border-[var(--issm-line)] pt-3">
+                      <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                        Activity type
+                      </p>
+                      <div
+                        className="flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label="Activity type"
+                      >
+                        {ACTIVITY_KINDS.map((kind) => (
+                          <ActivityFilterToggle
+                            key={kind}
+                            active={kindFilter.includes(kind)}
+                            onClick={() => toggleKind(kind)}
+                          >
+                            {ACTIVITY_KIND_LABELS[kind]}
+                          </ActivityFilterToggle>
+                        ))}
+                      </div>
                     </div>
                   </div>
                   <AdmissionsTimeline
@@ -2716,15 +2949,40 @@ export function LeadCrmWorkspace({
           </section>
 
           {canManageLeadOps ? (
-            <WhatsAppManualComposer
-              leadId={lead.id}
-              leadName={admissionLeadDisplayName(lead) || lead.lead_number}
-              mobile={lead.mobile}
-              templates={whatsappTemplates}
-              consentStatus={whatsappConsentStatus}
-              recentJobs={communicationJobs}
-              canManage={canManageLeadOps}
-            />
+            <div className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow-soft)]">
+              <button
+                type="button"
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left"
+                aria-expanded={templateWhatsAppOpen}
+                onClick={() => setTemplateWhatsAppOpen((open) => !open)}
+              >
+                <span>
+                  <span className="block text-sm font-bold text-[var(--issm-ink)]">
+                    WhatsApp message
+                  </span>
+                  <span className="block text-xs text-[var(--issm-muted)]">
+                    Queue an approved template. Never sends from the browser.
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs font-semibold text-[var(--issm-brand)]">
+                  {templateWhatsAppOpen ? "Hide" : "Open"}
+                </span>
+              </button>
+              {templateWhatsAppOpen ? (
+                <div className="border-t border-[var(--issm-line)] p-4">
+                  <WhatsAppManualComposer
+                    leadId={lead.id}
+                    leadName={admissionLeadDisplayName(lead) || lead.lead_number}
+                    mobile={lead.mobile}
+                    templates={whatsappTemplates}
+                    consentStatus={whatsappConsentStatus}
+                    recentJobs={communicationJobs}
+                    canManage={canManageLeadOps}
+                    embedded
+                  />
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           {canManageLeadOps || canViewCommunicationHistory ? (
@@ -2772,66 +3030,75 @@ export function LeadCrmWorkspace({
           </AdmissionsSectionCard>
 
           {canManageLeadOps && whatsappInboxSummary ? (
-            <AdmissionsSectionCard
-              title="Cloud API conversation"
-              description="Optional Lead Ops ISSM inbox — not personal counsellor WhatsApp."
-            >
-              <dl className="m-0 divide-y divide-[var(--issm-line)]">
-                <InfoRow
-                  label="Status"
-                  value={whatsappInboxSummary.status ?? "No conversation yet"}
-                />
-                <InfoRow
-                  label="Last student message"
-                  value={whatsappInboxSummary.lastMessagePreview ?? "—"}
-                />
-                <InfoRow
-                  label="Last student reply"
-                  value={
-                    whatsappInboxSummary.lastInboundAt
-                      ? formatDateTime(whatsappInboxSummary.lastInboundAt, timeZone)
-                      : "—"
-                  }
-                />
-                <InfoRow
-                  label="Assigned counsellor"
-                  value={whatsappInboxSummary.assignedCounsellorName ?? "Unassigned"}
-                />
-                <InfoRow
-                  label="Last outbound status"
-                  value={whatsappInboxSummary.lastOutboundDeliveryStatus ?? "—"}
-                />
-                <InfoRow
-                  label="Consent"
-                  value={
-                    whatsappInboxSummary.consentStatus ??
-                    whatsappConsentStatus ??
-                    "UNKNOWN"
-                  }
-                />
-                <InfoRow
-                  label="CS window"
-                  value={
-                    whatsappInboxSummary.windowOpen
-                      ? `Open until ${formatDateTime(
-                          whatsappInboxSummary.serviceWindowExpiresAt,
-                          timeZone,
-                        )}`
-                      : "Closed — templates only"
-                  }
-                />
-              </dl>
+            <AdmissionsSectionCard title="Cloud API conversation">
               {whatsappInboxSummary.conversationId ? (
-                <div className="mt-3">
-                  <Button asChild size="sm" className="min-h-10">
-                    <Link
-                      href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
-                    >
-                      Open Cloud API conversation
-                    </Link>
+                <>
+                  <dl className="m-0 divide-y divide-[var(--issm-line)]">
+                    <InfoRow
+                      label="Status"
+                      value={whatsappInboxSummary.status ?? "Open"}
+                    />
+                    <InfoRow
+                      label="Last student message"
+                      value={whatsappInboxSummary.lastMessagePreview ?? "—"}
+                    />
+                    <InfoRow
+                      label="Last student reply"
+                      value={
+                        whatsappInboxSummary.lastInboundAt
+                          ? formatDateTime(whatsappInboxSummary.lastInboundAt, timeZone)
+                          : "—"
+                      }
+                    />
+                    <InfoRow
+                      label="Assigned counsellor"
+                      value={whatsappInboxSummary.assignedCounsellorName ?? "Unassigned"}
+                    />
+                    <InfoRow
+                      label="Consent"
+                      value={
+                        whatsappInboxSummary.consentStatus ??
+                        whatsappConsentStatus ??
+                        "UNKNOWN"
+                      }
+                    />
+                    <InfoRow
+                      label="CS window"
+                      value={
+                        whatsappInboxSummary.windowOpen
+                          ? `Open until ${formatDateTime(
+                              whatsappInboxSummary.serviceWindowExpiresAt,
+                              timeZone,
+                            )}`
+                          : "Closed — templates only"
+                      }
+                    />
+                  </dl>
+                  <div className="mt-3">
+                    <Button asChild size="sm" className="min-h-10">
+                      <Link
+                        href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                      >
+                        Open Cloud API conversation
+                      </Link>
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <p className="m-0 text-sm text-[var(--issm-muted)]">No conversation yet.</p>
+                  <p className="m-0 text-xs text-[var(--issm-muted)]">
+                    Consent:{" "}
+                    {whatsappInboxSummary.consentStatus ??
+                      whatsappConsentStatus ??
+                      "UNKNOWN"}{" "}
+                    · Templates only until a student replies.
+                  </p>
+                  <Button asChild size="sm" variant="outline" className="min-h-10">
+                    <Link href="/admissions/whatsapp">Cloud API inbox</Link>
                   </Button>
                 </div>
-              ) : null}
+              )}
             </AdmissionsSectionCard>
           ) : null}
 
@@ -2843,6 +3110,8 @@ export function LeadCrmWorkspace({
                 label="Received"
                 value={formatDateTime(lead.intake_received_at ?? lead.created_at, timeZone)}
               />
+              <InfoRow label="Created" value={formatDateTime(lead.created_at, timeZone)} />
+              <InfoRow label="Updated" value={formatDateTime(lead.updated_at, timeZone)} />
               <InfoRow label="Added / uploaded by" value={lead.added_by_label ?? "Not recorded"} />
               <InfoRow label="Creation method" value={lead.creation_method_label ?? "Not recorded"} />
               <InfoRow
@@ -2854,7 +3123,6 @@ export function LeadCrmWorkspace({
                 label="Form / Campaign"
                 value={lead.external_form_or_campaign ?? "Not recorded"}
               />
-              <InfoRow label="Updated" value={formatDateTime(lead.updated_at, timeZone)} />
             </dl>
             {lead.enquiry_summary ? (
               <p className="m-0 mt-2 rounded-md bg-[var(--issm-bg)] px-3 py-2 text-sm text-[var(--issm-ink)]">
@@ -2874,163 +3142,6 @@ export function LeadCrmWorkspace({
                 </Link>
               </p>
             ) : null}
-          </AdmissionsSectionCard>
-
-          <div className="space-y-2">
-            <SourceIntelligenceCard
-              compact
-              intelligence={buildSourceIntelligenceView({
-                lead,
-                attributions: sourceAttributions,
-                intakeReceipts,
-                closingSourceLabel:
-                  sourceAttributions.find((row) => row.source_id === lead.closing_source_id)
-                    ?.source_name ??
-                  (lead.closing_source_id
-                    ? (activeSources.find((row) => row.id === lead.closing_source_id)?.name ?? null)
-                    : null),
-              })}
-              historySources={
-                sourceAttributions
-                  .map((row) => {
-                    const match = activeSources.find((source) => source.id === row.source_id);
-                    return match
-                      ? match
-                      : row.source_id && row.source_name
-                        ? {
-                            id: row.source_id,
-                            code: row.source_code ?? row.source_id,
-                            name: row.source_name,
-                            category: "OTHER",
-                            is_active: true,
-                          }
-                        : null;
-                  })
-                  .filter(Boolean) as AdmissionLeadSourceOption[]
-              }
-              canManageClosing={canManageLeadSources}
-              showLeadLink={false}
-              timeZone={timeZone}
-            />
-            {canManageLeadSources && activeSources.length > 0 ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="w-full"
-                onClick={() => setModal({ kind: "primary-source" })}
-              >
-                Change primary acquisition source
-              </Button>
-            ) : null}
-          </div>
-
-          <AdmissionsSectionCard title="Next Action">
-            {nextActionAt ? (
-              <div className="space-y-2">
-                <AdmissionsStatusBadge
-                  label={nextActionOverdue ? "Overdue" : "Upcoming"}
-                  tone={nextActionOverdue ? "danger" : "warning"}
-                />
-                <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
-                  {nextFollowup
-                    ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[nextFollowup.follow_up_type]} · ${nextFollowup.summary}`
-                    : "Follow-up planned"}
-                </p>
-                <p
-                  className={cn(
-                    "m-0 text-sm",
-                    nextActionOverdue
-                      ? "font-semibold text-[var(--issm-danger)]"
-                      : "text-[var(--issm-muted)]",
-                  )}
-                >
-                  {nextActionOverdue ? "Overdue · " : "Due "}
-                  {formatDateTime(nextActionAt, timeZone)}
-                </p>
-                {nextFollowup?.assigned_to_name ? (
-                  <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                    Owner: {nextFollowup.assigned_to_name}
-                  </p>
-                ) : lead.assigned_to_name ? (
-                  <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                    Lead owner: {lead.assigned_to_name}
-                  </p>
-                ) : null}
-                {canAddFollowup ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="min-h-10"
-                    onClick={() => setModal({ kind: "followup" })}
-                  >
-                    Add Follow-up
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <AdmissionsStatusBadge label="No follow-up scheduled" tone="neutral" />
-                <p className="m-0 text-sm text-[var(--issm-muted)]">No follow-up scheduled.</p>
-                {canAddFollowup ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="min-h-10"
-                    onClick={() => setModal({ kind: "followup" })}
-                  >
-                    Add Follow-up
-                  </Button>
-                ) : null}
-              </div>
-            )}
-          </AdmissionsSectionCard>
-
-          <LeadAdmissionJourneyPreview
-            steps={admissionJourneySteps}
-            previousCounsellorHint={previousCounsellorHint}
-            timeZone={timeZone}
-            applicationHref={
-              lead.converted_application_id
-                ? `/admissions/applications/${lead.converted_application_id}`
-                : null
-            }
-            canConvert={canConvertLead}
-            onConvert={() => setModal({ kind: "convert" })}
-          />
-
-          <AdmissionsSectionCard title="Application">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <AdmissionsStatusBadge
-                label={journey.label}
-                tone={journey.label === "Not Applied" ? "neutral" : "success"}
-              />
-              {lead.converted_application_id ? (
-                <Link
-                  href={`/admissions/applications/${lead.converted_application_id}`}
-                  className="text-sm font-semibold text-[var(--issm-brand)]"
-                >
-                  Open Application
-                </Link>
-              ) : canConvertLead ? (
-                <button
-                  type="button"
-                  className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--issm-brand)]"
-                  onClick={() => setModal({ kind: "convert" })}
-                >
-                  Convert
-                </button>
-              ) : null}
-            </div>
-          </AdmissionsSectionCard>
-
-          <AdmissionsSectionCard title="Admission Outcome">
-            <AdmissionsStatusBadge
-              label={lead.status === "CONVERTED" ? "Confirmed" : "Not Confirmed"}
-              tone={lead.status === "CONVERTED" ? "success" : "neutral"}
-            />
           </AdmissionsSectionCard>
         </aside>
       </div>
@@ -3090,18 +3201,7 @@ export function LeadCrmWorkspace({
             <Mail className="h-5 w-5" aria-hidden />
             Email
           </button>
-        ) : null}
-        {canWriteCustomEmailContent ? (
-          <button
-            type="button"
-            className={cn(sheetBtn, "cursor-pointer text-[var(--issm-navy)]")}
-            onClick={() => setCustomEmailOpen(true)}
-          >
-            <Mail className="h-5 w-5" aria-hidden />
-            Custom
-          </button>
-        ) : null}
-        {!canSendStudentRecordEmail && hasEmail ? (
+        ) : hasEmail ? (
           <a
             href={`mailto:${lead.email}`}
             className={cn(sheetBtn, "text-[var(--issm-navy)]")}
@@ -3111,12 +3211,7 @@ export function LeadCrmWorkspace({
             <Mail className="h-5 w-5" aria-hidden />
             Open Email
           </a>
-        ) : (
-          <span aria-disabled className={cn(sheetBtn, "text-[var(--issm-muted)] opacity-50")}>
-            <Mail className="h-5 w-5" aria-hidden />
-            Open Email
-          </span>
-        )}
+        ) : null}
         {canAddFollowup ? (
           <button
             type="button"

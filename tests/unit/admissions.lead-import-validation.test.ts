@@ -43,6 +43,9 @@ describe("college lead import validation", () => {
     }
     expect(splitStudentName("Ravi").lastName).toBe(LEAD_IMPORT_SINGLE_NAME_LAST);
     expect(admissionLeadDisplayName({ first_name: "Ravi", last_name: "-" })).toBe("Ravi");
+    expect(
+      admissionLeadDisplayName({ first_name: "nikhilesh", last_name: "b" }),
+    ).toBe("Nikhilesh B");
   });
 
   it("marks missing Name or Mobile as INVALID", () => {

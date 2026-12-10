@@ -11,27 +11,32 @@ export function DashboardSection({
   children,
   className,
 }: {
-  title: string;
+  title?: string;
   description?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
+  const showHeader = Boolean(title || description || action);
   return (
-    <section className={cn("space-y-3", className)} aria-label={title}>
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="m-0 text-[length:var(--issm-adm-section)] font-bold tracking-tight text-[var(--issm-ink)]">
-            {title}
-          </h2>
-          {description ? (
-            <p className="m-0 mt-0.5 max-w-3xl text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)]">
-              {description}
-            </p>
-          ) : null}
+    <section className={cn("space-y-3", className)} aria-label={title || undefined}>
+      {showHeader ? (
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-0">
+            {title ? (
+              <h2 className="m-0 text-[length:var(--issm-adm-section)] font-bold tracking-tight text-[var(--issm-ink)]">
+                {title}
+              </h2>
+            ) : null}
+            {description ? (
+              <p className="m-0 mt-0.5 max-w-3xl text-[length:var(--issm-adm-meta)] text-[var(--issm-muted)]">
+                {description}
+              </p>
+            ) : null}
+          </div>
+          {action}
         </div>
-        {action}
-      </div>
+      ) : null}
       {children}
     </section>
   );
@@ -85,7 +90,7 @@ export function NavChevron({ className }: { className?: string }) {
 /** Horizontal progress bar (0–100) — modal track, ticks, shiny fill to the end. */
 export function ProgressBar({
   value,
-  tone = "brand",
+  tone: _tone = "brand",
   size = "md",
   showTicks = true,
   className,
@@ -100,12 +105,13 @@ export function ProgressBar({
 }) {
   const clamped = Math.max(0, Math.min(100, value));
   const complete = clamped >= 99.5;
-  const fillTone = tone === "success" ? "success" : tone;
 
   return (
     <div
       className={cn("issm-adm-progress-track w-full", className, trackClassName)}
       data-size={size}
+      data-tone="brand"
+      data-variant="dashboard"
       role="progressbar"
       aria-valuenow={Math.round(clamped)}
       aria-valuemin={0}
@@ -114,7 +120,7 @@ export function ProgressBar({
       {showTicks ? <span className="issm-adm-progress-ticks" aria-hidden /> : null}
       <div
         className="issm-adm-progress-fill"
-        data-tone={fillTone === "success" ? undefined : fillTone}
+        data-tone="brand"
         data-complete={complete ? "true" : undefined}
         style={{ width: `${clamped}%` }}
       />
@@ -122,62 +128,126 @@ export function ProgressBar({
   );
 }
 
-/** Simple vertical bar chart for pipeline stock comparisons. */
+function niceAxisMax(rawMax: number) {
+  if (rawMax <= 0) return 10;
+  const exp = Math.floor(Math.log10(rawMax));
+  const magnitude = 10 ** exp;
+  const normalized = rawMax / magnitude;
+  const nice =
+    normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return nice * magnitude;
+}
+
+function axisTicks(axisMax: number, count = 5): number[] {
+  const step = axisMax / count;
+  return Array.from({ length: count + 1 }, (_, index) => Math.round(step * index));
+}
+
+/** Classic vertical column chart (Y ticks + solid bars + category labels). */
 export function BarChart({
   bars,
-  height = 160,
+  height = 220,
   "aria-label": ariaLabel = "Bar chart",
 }: {
   bars: Array<{ label: string; value: number; color: string; href?: string }>;
   height?: number;
   "aria-label"?: string;
 }) {
-  const max = Math.max(...bars.map((bar) => Math.max(0, bar.value)), 1);
+  const values = bars.map((bar) => Math.max(0, bar.value));
+  const axisMax = niceAxisMax(Math.max(...values, 1));
+  const ticks = axisTicks(axisMax);
+  const plotH = Math.max(168, height - 36);
 
   return (
-    <div className="w-full" role="img" aria-label={ariaLabel}>
-      <div className="flex items-end justify-around gap-3 px-1" style={{ height }}>
-        {bars.map((bar) => {
-          const pctHeight = Math.max(4, (Math.max(0, bar.value) / max) * 100);
-          const column = (
-            <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
-              <span className="text-[12px] font-bold tabular-nums text-[var(--issm-ink)]">
-                {bar.value}
-              </span>
-              <div className="relative flex w-full max-w-[3.25rem] flex-1 items-end">
+    <div className="w-full min-w-0" role="img" aria-label={ariaLabel}>
+      <div className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-1 sm:grid-cols-[2.75rem_minmax(0,1fr)]">
+        <div
+          className="relative flex flex-col justify-between py-0.5 pr-1 text-right"
+          style={{ height: plotH }}
+          aria-hidden
+        >
+          {[...ticks].reverse().map((tick) => (
+            <span
+              key={tick}
+              className="text-[10px] tabular-nums leading-none text-[var(--issm-muted)]"
+            >
+              {tick}
+            </span>
+          ))}
+        </div>
+
+        <div className="min-w-0">
+          <div
+            className="relative flex items-end justify-around gap-3 border-b border-l border-[#9aa3b2] px-3 pt-5 sm:gap-5 sm:px-5"
+            style={{ height: plotH }}
+          >
+            {ticks.slice(1).map((tick) => (
+              <span
+                key={`tick-${tick}`}
+                className="pointer-events-none absolute left-0 h-px w-1.5 bg-[#9aa3b2]"
+                style={{ bottom: `${(tick / axisMax) * 100}%` }}
+                aria-hidden
+              />
+            ))}
+
+            {bars.map((bar) => {
+              const value = Math.max(0, bar.value);
+              const pct = axisMax > 0 ? (value / axisMax) * 100 : 0;
+              const column = (
                 <div
-                  className="relative w-full overflow-hidden rounded-t-[2px] border border-[var(--issm-line)] border-b-0"
+                  className="relative w-full max-w-[2.75rem] sm:max-w-[3.25rem]"
                   style={{
-                    height: `${pctHeight}%`,
-                    background: `linear-gradient(180deg, rgba(255,255,255,0.35), transparent 40%), ${bar.color}`,
-                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35)",
+                    height: `${Math.max(pct, value > 0 ? 1 : 0)}%`,
+                    minHeight: value > 0 ? 4 : 0,
                   }}
-                  title={`${bar.label}: ${bar.value}`}
-                />
-              </div>
-              <span className="line-clamp-2 min-h-[2.4em] text-center text-[11px] font-medium leading-tight text-[var(--issm-muted)]">
+                  title={`${bar.label}: ${value}`}
+                >
+                  <span
+                    className="absolute -top-5 left-1/2 z-[1] -translate-x-1/2 text-[11px] font-bold tabular-nums leading-none sm:text-[12px]"
+                    style={{ color: bar.color }}
+                  >
+                    {value}
+                  </span>
+                  <div className="h-full w-full" style={{ backgroundColor: bar.color }} />
+                </div>
+              );
+
+              if (!bar.href) {
+                return (
+                  <div
+                    key={bar.label}
+                    className="flex h-full min-w-0 flex-1 items-end justify-center"
+                  >
+                    {column}
+                  </div>
+                );
+              }
+
+              return (
+                <Link
+                  key={bar.label}
+                  href={bar.href}
+                  prefetch={false}
+                  className="flex h-full min-w-0 flex-1 items-end justify-center no-underline transition hover:opacity-90"
+                >
+                  {column}
+                </Link>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex justify-around gap-3 px-3 sm:gap-5 sm:px-5">
+            {bars.map((bar) => (
+              <span
+                key={`${bar.label}-caption`}
+                className="min-w-0 flex-1 truncate text-center text-[11px] font-medium text-[var(--issm-ink)]"
+                title={bar.label}
+              >
                 {bar.label}
               </span>
-            </div>
-          );
-          if (!bar.href) {
-            return (
-              <div key={bar.label} className="min-w-0 flex-1">
-                {column}
-              </div>
-            );
-          }
-          return (
-            <Link
-              key={bar.label}
-              href={bar.href}
-              prefetch={false}
-              className="min-w-0 flex-1 no-underline transition hover:opacity-90"
-            >
-              {column}
-            </Link>
-          );
-        })}
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );

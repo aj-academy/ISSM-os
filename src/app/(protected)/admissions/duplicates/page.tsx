@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { DuplicateInboxWorkspace } from "@/components/admissions/duplicate-inbox-workspace";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import {
   type AdmissionDateRangePreset,
   resolveDateRangePreset,
@@ -17,11 +19,7 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-export default async function AdmissionsDuplicatesPage({
-  searchParams,
-}: {
-  searchParams: SearchParams;
-}) {
+async function DuplicatesStream({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
@@ -57,10 +55,11 @@ export default async function AdmissionsDuplicatesPage({
   let pageSize = pageSizeRequested;
 
   // First paint: list only. KPI badges load via /api/.../queue-counts (no 6× COUNT on SSR).
+  // GSA / Admissions Admin see all rows; other admissions lead staff see only self-recorded.
   if (configured) {
     try {
-      if (!ctx.canManageLeadOps && !ctx.canManageLeadSources) {
-        loadError = "Duplicate Inbox is available to Admissions ops managers and source managers.";
+      if (!ctx.canManageLeads) {
+        loadError = "Duplicate Inbox is available to Admissions staff with lead access.";
       } else {
         const listed = await listDuplicateInbox({
           page,
@@ -80,28 +79,43 @@ export default async function AdmissionsDuplicatesPage({
     }
   }
 
+  const canResolveDuplicates = ctx.canManageLeadOps || ctx.canManageLeadSources;
+
+  return (
+    <DuplicateInboxWorkspace
+      rows={rows}
+      total={total}
+      page={page}
+      pageSize={pageSize}
+      filters={filters}
+      queueCounts={{
+        TOTAL: 0,
+        NEW_TODAY: 0,
+        VENDOR: 0,
+        IMPORT: 0,
+        INTEGRATION: 0,
+        NEEDS_REVIEW: 0,
+      }}
+      queueCountsUnavailable
+      bootstrapQueueCounts
+      canResolveDuplicates={canResolveDuplicates}
+      loadError={loadError}
+      configured={configured}
+    />
+  );
+}
+
+export default async function AdmissionsDuplicatesPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
   return (
     <>
       <ShellPageChrome pageTitle="Duplicates" />
-      <DuplicateInboxWorkspace
-        rows={rows}
-        total={total}
-        page={page}
-        pageSize={pageSize}
-        filters={filters}
-        queueCounts={{
-          TOTAL: 0,
-          NEW_TODAY: 0,
-          VENDOR: 0,
-          IMPORT: 0,
-          INTEGRATION: 0,
-          NEEDS_REVIEW: 0,
-        }}
-        queueCountsUnavailable
-        bootstrapQueueCounts
-        loadError={loadError}
-        configured={configured}
-      />
+      <Suspense fallback={<AdmissionsRoutePending label="Opening duplicates…" />}>
+        <DuplicatesStream searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }

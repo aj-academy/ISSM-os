@@ -42,8 +42,8 @@ describe("global circular loader", () => {
     expect(css).toContain("--issm-loader-track: #f6c9d6");
     expect(css).toContain("issm-loader-spin 0.8s linear infinite");
     const leads = read("src/app/(protected)/admissions/leads/loading.tsx");
-    expect(leads).toContain("AdmissionsLoadingState");
-    expect(leads).toContain("Loading Lead Desk…");
+    expect(leads).toContain("AdmissionsRoutePending");
+    expect(leads).toContain("Opening Lead Desk");
     expect(read("src/components/admissions/ui/empty-state.tsx")).toContain('variant="section"');
   });
 

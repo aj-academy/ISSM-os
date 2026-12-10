@@ -1,10 +1,11 @@
 /**
  * Deterministic admissions datetime display.
- * Prefer institution IANA timezone; fall back to UTC (never browser-local).
+ * Prefer institution IANA timezone; fall back to Asia/Kolkata (never browser-local).
  * Human text is DD/MM/YY via the shared display formatter.
  */
 
 import {
+  ISSM_DISPLAY_TIME_ZONE,
   formatDisplayDate,
   formatDisplayDateTime,
   formatDisplayTime,
@@ -14,7 +15,7 @@ import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 function resolveDisplayZone(timeZone?: string | null): string {
   const trimmed = timeZone?.trim() ?? "";
   if (trimmed && isValidIanaTimeZone(trimmed)) return trimmed;
-  return "UTC";
+  return ISSM_DISPLAY_TIME_ZONE;
 }
 
 export function formatAdmissionDateTime(
@@ -23,7 +24,7 @@ export function formatAdmissionDateTime(
 ): string {
   return formatDisplayDateTime(value, {
     timeZone: resolveDisplayZone(timeZone),
-    fallbackTimeZone: "UTC",
+    fallbackTimeZone: ISSM_DISPLAY_TIME_ZONE,
   });
 }
 
@@ -34,7 +35,7 @@ export function formatAdmissionDate(
 ): string {
   return formatDisplayDate(value, {
     timeZone: resolveDisplayZone(timeZone),
-    fallbackTimeZone: "UTC",
+    fallbackTimeZone: ISSM_DISPLAY_TIME_ZONE,
   });
 }
 
@@ -46,7 +47,7 @@ export function formatAdmissionClock(
   if (!value) return null;
   const clock = formatDisplayTime(value, {
     timeZone: resolveDisplayZone(timeZone),
-    fallbackTimeZone: "UTC",
+    fallbackTimeZone: ISSM_DISPLAY_TIME_ZONE,
     fallback: "",
   });
   return clock || null;

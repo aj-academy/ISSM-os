@@ -32,14 +32,17 @@ describe("lead attribution list + filters wiring", () => {
     expect(bulkSql).toContain("MANUAL_IMPORT");
   });
 
-  it("leads workspace surfaces Added by and Source / Vendor", () => {
+  it("leads workspace surfaces Added by and Source", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
+    const presentation = read("src/lib/admissions/lead-list-presentation.ts");
     expect(workspace).toContain("Added by");
-    expect(workspace).toContain("Source / Vendor");
+    expect(workspace).toContain("Source:");
+    expect(workspace).toContain("leadListSourceName");
     expect(workspace).toContain("added_by_label");
-    expect(workspace).toContain("creation_method_label");
     expect(workspace).toContain("createdByUserId");
     expect(workspace).toContain("creationMethod");
+    expect(presentation).toContain("ISSM Website");
+    expect(presentation).toContain("Manual Entry");
   });
 
   it("filter panel exposes contributor, vendor, and method (dates live on date bar)", () => {

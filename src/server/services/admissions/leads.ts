@@ -477,27 +477,58 @@ async function hydrateLeadDeskPageRows(
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
   ];
+  const sourceCodes = [
+    ...new Set(
+      rawRows
+        .filter((row) => typeof row.primary_source_id !== "string" || !row.primary_source_id)
+        .map((row) =>
+          typeof row.source === "string" ? row.source.trim().toUpperCase() : "",
+        )
+        .filter(
+          (code) =>
+            code.length > 0 &&
+            code !== "MANUAL_IMPORT" &&
+            code !== "OTHER",
+        ),
+    ),
+  ];
 
-  const [programmeResult, userResult, sourceResult] = await Promise.all([
-    programmeIds.length > 0
+  const labels = leadLabelBucket(institutionId);
+  const missingProgrammeIds = programmeIds.filter((id) => !labels.programmes.has(id));
+  const missingUserIds = userIds.filter((id) => !labels.users.has(id));
+  const missingSourceIds = sourceIds.filter((id) => !labels.sources.has(id));
+  const missingSourceCodes = sourceCodes.filter((code) => !labels.sourcesByCode.has(code));
+
+  const [programmeResult, userResult, sourceResult, sourceByCodeResult] = await Promise.all([
+    missingProgrammeIds.length > 0
       ? supabase
           .from("programmes")
           .select("id, code, name")
           .eq("institution_id", institutionId)
-          .in("id", programmeIds)
+          .in("id", missingProgrammeIds)
       : Promise.resolve({ data: [] as Array<{ id: string; code: string; name: string }>, error: null }),
-    userIds.length > 0
-      ? supabase.from("users").select("id, full_name, email").in("id", userIds)
+    missingUserIds.length > 0
+      ? supabase.from("users").select("id, full_name, email").in("id", missingUserIds)
       : Promise.resolve({
           data: [] as Array<{ id: string; full_name: string; email: string }>,
           error: null,
         }),
-    sourceIds.length > 0
+    missingSourceIds.length > 0
       ? supabase
           .from("admission_lead_sources")
           .select("id, code, name, category")
           .eq("institution_id", institutionId)
-          .in("id", sourceIds)
+          .in("id", missingSourceIds)
+      : Promise.resolve({
+          data: [] as Array<{ id: string; code: string; name: string; category: string }>,
+          error: null,
+        }),
+    missingSourceCodes.length > 0
+      ? supabase
+          .from("admission_lead_sources")
+          .select("id, code, name, category")
+          .eq("institution_id", institutionId)
+          .in("code", missingSourceCodes)
       : Promise.resolve({
           data: [] as Array<{ id: string; code: string; name: string; category: string }>,
           error: null,
@@ -513,38 +544,83 @@ async function hydrateLeadDeskPageRows(
   if (sourceResult.error) {
     logger.warn("Lead desk source hydrate skipped", { code: sourceResult.error.code });
   }
+  if (sourceByCodeResult.error) {
+    logger.warn("Lead desk source-by-code hydrate skipped", {
+      code: sourceByCodeResult.error.code,
+    });
+  }
 
-  const programmesById = new Map(
-    (programmeResult.data ?? []).map((row) => [row.id, { code: row.code, name: row.name }]),
-  );
-  const usersById = new Map(
-    (userResult.data ?? []).map((row) => [
-      row.id,
-      { full_name: row.full_name, email: row.email },
-    ]),
-  );
-  const sourcesById = new Map(
-    (sourceResult.data ?? []).map((row) => [
-      row.id,
-      { code: row.code, name: row.name, category: row.category },
-    ]),
-  );
+  for (const row of programmeResult.data ?? []) {
+    labels.programmes.set(row.id, { code: row.code, name: row.name });
+  }
+  for (const row of userResult.data ?? []) {
+    labels.users.set(row.id, { full_name: row.full_name, email: row.email });
+  }
+  for (const row of [...(sourceResult.data ?? []), ...(sourceByCodeResult.data ?? [])]) {
+    const label = { code: row.code, name: row.name, category: row.category };
+    labels.sources.set(row.id, label);
+    const codeKey = String(row.code ?? "")
+      .trim()
+      .toUpperCase();
+    if (codeKey) labels.sourcesByCode.set(codeKey, label);
+  }
+  const programmesById = labels.programmes;
+  const usersById = labels.users;
+  const sourcesById = labels.sources;
+  const sourcesByCode = labels.sourcesByCode;
 
+  // Journey call-outcome badges are painted client-side after Log call outcome
+  // (no per-page admission_lead_calls hydrate — that made Lead Desk feel slow).
   return rawRows.map((row) => {
     const programmeId = typeof row.programme_id === "string" ? row.programme_id : null;
     const assigneeId =
       typeof row.assigned_to_user_id === "string" ? row.assigned_to_user_id : null;
     const createdById = typeof row.created_by === "string" ? row.created_by : null;
     const sourceId = typeof row.primary_source_id === "string" ? row.primary_source_id : null;
+    const sourceCode =
+      typeof row.source === "string" ? row.source.trim().toUpperCase() : "";
     const createdBy = createdById ? usersById.get(createdById) : null;
+    const sourceLabel =
+      (sourceId ? sourcesById.get(sourceId) : null) ??
+      (sourceCode ? sourcesByCode.get(sourceCode) : null) ??
+      null;
     return mapLeadRow({
       ...row,
       programmes: programmeId ? programmesById.get(programmeId) ?? null : null,
       users: assigneeId ? usersById.get(assigneeId) ?? null : null,
       created_by_user: createdBy ? { full_name: createdBy.full_name } : null,
-      admission_lead_sources: sourceId ? sourcesById.get(sourceId) ?? null : null,
+      admission_lead_sources: sourceLabel,
     });
   });
+}
+
+const HYDRATE_LABEL_TTL_MS = 45_000;
+type ProgrammeLabel = { code: string; name: string };
+type UserLabel = { full_name: string; email: string };
+type SourceLabel = { code: string; name: string; category: string };
+const leadLabelCache = new Map<
+  string,
+  {
+    at: number;
+    programmes: Map<string, ProgrammeLabel>;
+    users: Map<string, UserLabel>;
+    sources: Map<string, SourceLabel>;
+    sourcesByCode: Map<string, SourceLabel>;
+  }
+>();
+
+function leadLabelBucket(institutionId: string) {
+  const current = leadLabelCache.get(institutionId);
+  if (current && Date.now() - current.at < HYDRATE_LABEL_TTL_MS) return current;
+  const fresh = {
+    at: Date.now(),
+    programmes: new Map<string, ProgrammeLabel>(),
+    users: new Map<string, UserLabel>(),
+    sources: new Map<string, SourceLabel>(),
+    sourcesByCode: new Map<string, SourceLabel>(),
+  };
+  leadLabelCache.set(institutionId, fresh);
+  return fresh;
 }
 
 const LEAD_CLOSING_SELECT =
@@ -807,7 +883,7 @@ export async function listLeads(
   } else if (query.assignedToUserId) {
     applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
   } else if (ownerScope.rejectUnassignedQueue) {
-    // Managers (and other non–unassigned viewers) never see unassigned rows in ALL.
+    // Non–unassigned viewers (counsellors/officers) never see unassigned rows in ALL.
     applyBoth((q) => q.not("assigned_to_user_id", "is", null));
   }
 
@@ -1144,6 +1220,244 @@ function throwLeadListReadError(
   throw new AppError("INTERNAL_ERROR");
 }
 
+type LeadDeskQueueFilterQuery = ReturnType<typeof admissionsLeadsListQuerySchema.parse>;
+
+type LeadDeskQueueBadgeFilterPlan = {
+  filters: LeadDeskQueueFilterQuery;
+  closingSourceId: string | null;
+  createdFrom: string | null;
+  createdTo: string | null;
+  importFrom: string | null;
+  importTo: string | null;
+  activityFrom: string | null;
+  activityTo: string | null;
+  followUpFrom: string | null;
+  followUpTo: string | null;
+  todayStart: string;
+  todayEnd: string;
+};
+
+async function buildLeadDeskQueueBadgeFilterPlan(input: {
+  institutionId: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client
+  supabase: any;
+  timeZone: string | null;
+  todayStart: string;
+  todayEnd: string;
+  filters: LeadDeskQueueFilterQuery;
+}): Promise<LeadDeskQueueBadgeFilterPlan> {
+  const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
+  const filters = input.filters;
+  let closingSourceId: string | null = null;
+  if (filters.closingSource && filters.closingSource !== "ALL") {
+    const { data: closingSourceRow } = await input.supabase
+      .from("admission_lead_sources")
+      .select("id")
+      .eq("institution_id", input.institutionId)
+      .ilike("code", filters.closingSource)
+      .maybeSingle();
+    closingSourceId = closingSourceRow?.id ?? null;
+  }
+  const createdRange = resolveDateRangePreset(
+    filters.createdPreset,
+    filters.createdFrom,
+    filters.createdTo,
+    new Date(),
+    input.timeZone,
+  );
+  const importRange = resolveDateRangePreset(
+    filters.importPreset,
+    filters.importFrom,
+    filters.importTo,
+    new Date(),
+    input.timeZone,
+  );
+  const activityRange = resolveDateRangePreset(
+    filters.activityPreset,
+    filters.activityFrom,
+    filters.activityTo,
+    new Date(),
+    input.timeZone,
+  );
+  const followUpRange = resolveDateRangePreset(
+    filters.followUpPreset,
+    filters.followUpFrom,
+    filters.followUpTo,
+    new Date(),
+    input.timeZone,
+  );
+  return {
+    filters,
+    closingSourceId,
+    createdFrom: createdRange.from,
+    createdTo: createdRange.to,
+    importFrom: importRange.from,
+    importTo: importRange.to,
+    activityFrom: activityRange.from,
+    activityTo: activityRange.to,
+    followUpFrom: followUpRange.from,
+    followUpTo: followUpRange.to,
+    todayStart: input.todayStart,
+    todayEnd: input.todayEnd,
+  };
+}
+
+/**
+ * Shared Lead Desk filters for queue badge KPIs.
+ * Intentionally ignores `queue` / `mine` so badges stay a breakdown inside the filter set.
+ */
+function applyLeadDeskQueueBadgeFilterPlan(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  q: any,
+  plan: LeadDeskQueueBadgeFilterPlan | null,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+): any {
+  if (!plan) return q;
+  const filters = plan.filters;
+  let next = q;
+
+  const statusValues =
+    filters.statusValues?.length > 0
+      ? filters.statusValues
+      : filters.status !== "ALL"
+        ? filters.status.split(",").map((value) => value.trim()).filter(Boolean)
+        : [];
+  if (statusValues.length === 1) next = next.eq("status", statusValues[0]);
+  else if (statusValues.length > 1) next = next.in("status", statusValues);
+
+  const sourceValues =
+    filters.sourceValues?.length > 0
+      ? filters.sourceValues
+      : filters.source !== "ALL"
+        ? filters.source.split(",").map((value) => value.trim()).filter(Boolean)
+        : [];
+  if (sourceValues.length === 1) next = next.eq("source", sourceValues[0]);
+  else if (sourceValues.length > 1) next = next.in("source", sourceValues);
+
+  if (plan.closingSourceId) next = next.eq("closing_source_id", plan.closingSourceId);
+
+  const programmeIds =
+    filters.programmeIds?.length > 0
+      ? filters.programmeIds
+      : filters.programmeId
+        ? filters.programmeId.split(",").map((value) => value.trim()).filter(Boolean)
+        : [];
+  if (programmeIds.length === 1) next = next.eq("programme_id", programmeIds[0]);
+  else if (programmeIds.length > 1) next = next.in("programme_id", programmeIds);
+
+  if (filters.assignedToUserIds?.length > 1) {
+    next = next.in("assigned_to_user_id", filters.assignedToUserIds);
+  } else if (filters.assignedToUserId) {
+    next = next.eq("assigned_to_user_id", filters.assignedToUserId.split(",")[0]);
+  }
+
+  if (filters.journey === "NOT_APPLIED") next = next.is("converted_application_id", null);
+  else if (filters.journey === "HAS_APPLICATION") {
+    next = next.not("converted_application_id", "is", null);
+  }
+
+  if (filters.campaign) {
+    const campaignTerm = sanitizeSearchTerm(filters.campaign);
+    next = next.ilike("external_form_or_campaign", `%${campaignTerm}%`);
+  }
+
+  const createdByIds =
+    filters.createdByUserIds?.length > 0
+      ? filters.createdByUserIds
+      : filters.createdByUserId
+        ? filters.createdByUserId.split(",").map((value: string) => value.trim()).filter(Boolean)
+        : [];
+  if (createdByIds.length === 1) next = next.eq("created_by", createdByIds[0]);
+  else if (createdByIds.length > 1) next = next.in("created_by", createdByIds);
+
+  const vendorSourceIds = filters.vendorSourceIds ?? [];
+  if (vendorSourceIds.length === 1) next = next.eq("primary_source_id", vendorSourceIds[0]);
+  else if (vendorSourceIds.length > 1) next = next.in("primary_source_id", vendorSourceIds);
+  else {
+    const vendorCodes =
+      filters.vendorValues?.length > 0
+        ? filters.vendorValues
+        : filters.vendor && filters.vendor !== "ALL"
+          ? filters.vendor.split(",").map((value: string) => value.trim()).filter(Boolean)
+          : [];
+    if (vendorCodes.length === 1) next = next.eq("source", vendorCodes[0]);
+    else if (vendorCodes.length > 1) next = next.in("source", vendorCodes);
+  }
+
+  const creationMethods =
+    filters.creationMethodValues?.length > 0
+      ? filters.creationMethodValues
+      : filters.creationMethod && filters.creationMethod !== "ALL"
+        ? filters.creationMethod.split(",").map((value: string) => value.trim()).filter(Boolean)
+        : [];
+  if (creationMethods.length > 0) {
+    const applyBoth = (fn: (builder: typeof next) => typeof next) => {
+      next = fn(next);
+    };
+    applyCreationMethodFilter(applyBoth, creationMethods);
+  }
+
+  if (plan.createdFrom) next = next.gte("created_at", plan.createdFrom);
+  if (plan.createdTo) next = next.lte("created_at", plan.createdTo);
+
+  if (plan.importFrom || plan.importTo) {
+    next = next.eq("external_provider", "MANUAL_IMPORT");
+    if (plan.importFrom) next = next.gte("created_at", plan.importFrom);
+    if (plan.importTo) next = next.lte("created_at", plan.importTo);
+  }
+
+  if (plan.activityFrom) next = next.gte("updated_at", plan.activityFrom);
+  if (plan.activityTo) next = next.lte("updated_at", plan.activityTo);
+
+  if (plan.followUpFrom || plan.followUpTo) {
+    next = next.not("next_follow_up_at", "is", null);
+    if (plan.followUpFrom) next = next.gte("next_follow_up_at", plan.followUpFrom);
+    if (plan.followUpTo) next = next.lte("next_follow_up_at", plan.followUpTo);
+  }
+
+  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
+  if (filters.followUpDue === "OVERDUE") {
+    next = next
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .lt("next_follow_up_at", plan.todayStart);
+  } else if (filters.followUpDue === "TODAY") {
+    next = next
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gte("next_follow_up_at", plan.todayStart)
+      .lte("next_follow_up_at", plan.todayEnd);
+  } else if (filters.followUpDue === "UPCOMING") {
+    next = next
+      .in("status", openStatuses)
+      .not("next_follow_up_at", "is", null)
+      .gt("next_follow_up_at", plan.todayEnd);
+  }
+
+  if (filters.search) {
+    const term = sanitizeSearchTerm(filters.search);
+    const trimmed = term.trim();
+    const searchColumns = [
+      "lead_number",
+      "first_name",
+      "middle_name",
+      "last_name",
+      "email",
+      "mobile",
+    ];
+    const ilikeFilters = postgrestIlikeOr(searchColumns, term);
+    const phoneDigits = trimmed.replace(/\D/g, "");
+    if (phoneDigits.length >= 7 && phoneDigits.length <= 15 && ilikeFilters) {
+      const canonical = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : phoneDigits;
+      next = next.or(`mobile_canonical.eq."${canonical}",${ilikeFilters}`);
+    } else if (ilikeFilters) {
+      next = next.or(ilikeFilters);
+    }
+  }
+
+  return next;
+}
+
 /**
  * Exact queue KPIs via indexed head counts (service role).
  * Do NOT select all lean rows — PostgREST max_rows (~1000) under-counts 5k desks
@@ -1158,6 +1472,9 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   leadIds: string[] | null;
   /** Dashboard only needs ALL / UNASSIGNED / NEEDS_FOLLOW_UP / OVERDUE. */
   profile?: "full" | "dashboard";
+  /** Lead Desk list filters (queue ignored) so badge totals match the filtered table. */
+  filters?: LeadDeskQueueFilterQuery | null;
+  timeZone?: string | null;
 }) {
   const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
   const userId = input.ctx.session.user.id;
@@ -1181,8 +1498,36 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const access = await loadServiceLeadReadAccess(input.institutionId, userId);
   if (access.empty) return empty;
   const counsellorScoped = input.counsellorScoped || access.assignedToUserId !== null;
+  const hasDeskFilters = Boolean(input.filters);
+  const queueCacheKey =
+    (input.leadIds !== null && input.leadIds.length > 0) || hasDeskFilters
+      ? null
+      : [
+          input.institutionId,
+          userId,
+          profile,
+          access.assignedToUserId ?? "",
+          input.counsellorScoped ? "c1" : "c0",
+          access.includeUnscoped ? "1" : "0",
+          [...access.scopeIds].sort().join(","),
+        ].join("|");
+  if (queueCacheKey) {
+    const cached = readQueueCountCache(queueCacheKey);
+    if (cached) return cached;
+  }
 
   const canViewUnassigned = Boolean(input.ctx.canViewUnassignedLeads);
+  const filterPlan = input.filters
+    ? await buildLeadDeskQueueBadgeFilterPlan({
+        institutionId: input.institutionId,
+        supabase: access.supabase,
+        timeZone: input.timeZone ?? null,
+        todayStart: input.todayStart,
+        todayEnd: input.todayEnd,
+        filters: input.filters,
+      })
+    : null;
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
     let q = access.supabase
@@ -1196,16 +1541,15 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     if (input.counsellorScoped && !access.assignedToUserId) {
       q = q.eq("assigned_to_user_id", userId);
     } else if (!canViewUnassigned) {
-      // Managers and other non-admin viewers: supervisory assigned portfolio only.
       q = q.not("assigned_to_user_id", "is", null);
     }
-    return applyLeadReadAccess(q, access);
+    q = applyLeadReadAccess(q, access);
+    return applyLeadDeskQueueBadgeFilterPlan(q, filterPlan);
   };
 
   const startedAt = Date.now();
   const zero = Promise.resolve({ count: 0, error: null });
   const hideUnassigned = input.counsellorScoped || !canViewUnassigned;
-  // One parallel wave. Dashboard profile skips desk-only buckets (MY/ASSIGNED/QUALIFIED/CONVERTED).
   const results = (await Promise.all(
     profile === "dashboard"
       ? [
@@ -1233,9 +1577,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
           hideUnassigned
             ? zero
             : base().is("assigned_to_user_id", null).in("status", openStatuses),
-          counsellorScoped
-            ? zero
-            : base().not("assigned_to_user_id", "is", null),
+          counsellorScoped ? zero : base().not("assigned_to_user_id", "is", null),
           base().eq("status", "QUALIFIED"),
           base()
             .in("status", openStatuses)
@@ -1256,8 +1598,10 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const failed = results.find((result) => result.error);
   if (failed?.error) {
     const code = failed.error.code ?? "UNKNOWN";
-    const ms = Date.now() - startedAt;
-    logger.error("Admissions lead queue indexed head count failed", { code, ms });
+    logger.error("Admissions lead queue indexed head count failed", {
+      code,
+      ms: Date.now() - startedAt,
+    });
     if (isPostgresStatementTimeout(failed.error)) {
       throw new AppError(
         "INTERNAL_ERROR",
@@ -1270,7 +1614,6 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
         "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
-    // Never coerce a failed count query into a genuine zero.
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
   }
 
@@ -1282,9 +1625,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
     results.map((result) => result.count ?? 0);
 
-  return {
-    // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
-    // Do not coerce with ?? 0 here — failed counts already throw above.
+  const counts = {
     ALL: all,
     MY: mine,
     UNASSIGNED: unassigned,
@@ -1294,6 +1635,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     QUALIFIED: qualified,
     CONVERTED: converted,
   };
+  return queueCacheKey ? writeQueueCountCache(queueCacheKey, counts) : counts;
 }
 
 export type CountLeadQueuesOptions = {
@@ -1303,7 +1645,37 @@ export type CountLeadQueuesOptions = {
   todayEnd?: string;
   /** Command Center only needs ALL / UNASSIGNED / follow-up buckets. */
   profile?: "full" | "dashboard";
+  /**
+   * Lead Desk list filters for badge KPIs (queue/mine ignored).
+   * When set, totals match the filtered table instead of all-time heads.
+   */
+  filters?: Record<string, unknown> | null;
 };
+
+type LeadQueueCountTotals = {
+  ALL: number;
+  MY: number;
+  UNASSIGNED: number;
+  ASSIGNED: number;
+  NEEDS_FOLLOW_UP: number;
+  OVERDUE: number;
+  QUALIFIED: number;
+  CONVERTED: number;
+};
+
+const QUEUE_COUNT_CACHE_MS = 20_000;
+const queueCountCache = new Map<string, { at: number; counts: LeadQueueCountTotals }>();
+
+function readQueueCountCache(key: string): LeadQueueCountTotals | null {
+  const hit = queueCountCache.get(key);
+  if (!hit || Date.now() - hit.at > QUEUE_COUNT_CACHE_MS) return null;
+  return hit.counts;
+}
+
+function writeQueueCountCache(key: string, counts: LeadQueueCountTotals): LeadQueueCountTotals {
+  queueCountCache.set(key, { at: Date.now(), counts });
+  return counts;
+}
 
 /** Compact queue totals for Lead Command Desk summary cards. */
 export async function countLeadQueues(
@@ -1315,7 +1687,7 @@ export async function countLeadQueues(
     suppressCreated?: boolean;
   } | null,
   options?: CountLeadQueuesOptions,
-) {
+): Promise<LeadQueueCountTotals> {
   // Head-only id counts (no joined list select). Avoids 7× listLeads under load (57014).
   requireConfigured();
   const ctx = options?.ctx ?? (await requireAdmissionsUser());
@@ -1324,13 +1696,45 @@ export async function countLeadQueues(
   const institutionId = ctx.session.user.institution_id;
   let todayStart = options?.todayStart;
   let todayEnd = options?.todayEnd;
-  if (!todayStart || !todayEnd) {
+  let timeZone: string | null = null;
+  const deskFilters =
+    options?.filters && typeof options.filters === "object"
+      ? parseOrThrow(admissionsLeadsListQuerySchema, {
+          ...options.filters,
+          // Badge universe ignores the active queue chip.
+          queue: "ALL",
+          mine: false,
+          page: 1,
+          pageSize: 10,
+          skipCount: true,
+          skipAttribution: true,
+        })
+      : null;
+  const needsFilterTz = Boolean(
+    deskFilters &&
+      ((deskFilters.createdPreset && deskFilters.createdPreset !== "ALL") ||
+        deskFilters.createdFrom ||
+        deskFilters.createdTo ||
+        (deskFilters.importPreset && deskFilters.importPreset !== "ALL") ||
+        deskFilters.importFrom ||
+        deskFilters.importTo ||
+        (deskFilters.activityPreset && deskFilters.activityPreset !== "ALL") ||
+        deskFilters.activityFrom ||
+        deskFilters.activityTo ||
+        (deskFilters.followUpPreset && deskFilters.followUpPreset !== "ALL") ||
+        deskFilters.followUpFrom ||
+        deskFilters.followUpTo ||
+        (deskFilters.followUpDue && deskFilters.followUpDue !== "ALL")),
+  );
+  if (!todayStart || !todayEnd || needsFilterTz) {
     const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
     const { resolveInstitutionDateRange } = await import("@/lib/admissions/institution-date-range");
-    const timeZone = await getInstitutionTimezone(institutionId);
-    const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
-    todayStart = todayRange.fromIso!;
-    todayEnd = todayRange.toIso!;
+    timeZone = await getInstitutionTimezone(institutionId);
+    if (!todayStart || !todayEnd) {
+      const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
+      todayStart = todayRange.fromIso!;
+      todayEnd = todayRange.toIso!;
+    }
   }
   const profile = options?.profile ?? "full";
 
@@ -1367,7 +1771,7 @@ export async function countLeadQueues(
   // Service-role indexed heads beat the SECURITY INVOKER queue RPC under load
   // (RPC re-evaluates RLS per row and has hit 57014 on busy QA desks).
   if (isServiceRoleConfigured()) {
-    return countLeadQueuesByIndexedHeadCounts({
+    const counts = await countLeadQueuesByIndexedHeadCounts({
       ctx,
       institutionId,
       counsellorScoped,
@@ -1375,7 +1779,10 @@ export async function countLeadQueues(
       todayEnd,
       leadIds: drillDownLeadIds,
       profile,
+      filters: deskFilters,
+      timeZone,
     });
+    return counts;
   }
 
   const supabase = await createAuthenticatedServerClient();
@@ -1420,7 +1827,7 @@ export async function countLeadQueues(
       }
     } else if (rpcCounts && typeof rpcCounts === "object") {
       const counts = rpcCounts as Record<string, number>;
-      return {
+      const fromRpc = {
         ALL: Number(counts.ALL ?? 0),
         MY: Number(counts.MY ?? 0),
         UNASSIGNED:
@@ -1433,6 +1840,7 @@ export async function countLeadQueues(
         QUALIFIED: Number(counts.QUALIFIED ?? 0),
         CONVERTED: Number(counts.CONVERTED ?? 0),
       };
+      return fromRpc;
     }
   }
 
@@ -1504,7 +1912,7 @@ export async function countLeadQueues(
   const [all, mine, unassigned, assigned, qualified, needsFollowUp, overdue, converted] =
     results.map((result) => result.count ?? 0);
 
-  return {
+  const fromHeads = {
     // For counsellors, ALL == MY (assigned portfolio only) via counsellorScoped queries above.
     // Do not coerce with ?? 0 here — failed counts already throw above.
     ALL: all,
@@ -1516,6 +1924,7 @@ export async function countLeadQueues(
     QUALIFIED: qualified,
     CONVERTED: converted,
   };
+  return fromHeads;
 }
 
 export async function getLead(leadId: string) {
@@ -1750,23 +2159,36 @@ async function recordStaffManualDuplicateAttempt(params: {
   actorUserId: string;
   actorEmail: string | null | undefined;
   sourceCode: string | null;
+  sourceId?: string | null;
   reason: string | null;
+  incomingFirstName?: string | null;
+  incomingLastName?: string | null;
+  incomingMobile?: string | null;
+  incomingEmail?: string | null;
 }) {
   try {
     const { recordDuplicateSubmission } = await import(
       "@/server/services/admissions/lead-duplicate-inbox"
     );
+    const reason = params.reason ?? "DUPLICATE";
     await recordDuplicateSubmission({
       institutionId: params.institutionId,
       duplicateType: "OTHER",
       status: "AUTO_MATCHED",
-      matchReason: `STAFF_MANUAL_DUPLICATE:${params.reason ?? "DUPLICATE"}`,
+      matchReason:
+        reason === "DUPLICATE_RESTRICTED"
+          ? "Staff re-entry matched an existing lead (restricted view)."
+          : "Staff re-entry matched an existing lead.",
       sourceCode: params.sourceCode,
-      vendorLabel: `STAFF:${params.actorUserId}${params.actorEmail ? `:${params.actorEmail}` : ""}`,
+      sourceId: params.sourceId ?? null,
+      vendorLabel: "Staff manual",
       existingLeadId: params.existingLeadId,
       actorUserId: params.actorUserId,
       origin: "INTERNAL",
-      // Minimal PII: no name/email/mobile of the attempted enquiry.
+      incomingFirstName: params.incomingFirstName ?? null,
+      incomingLastName: params.incomingLastName ?? null,
+      incomingMobile: params.incomingMobile ?? null,
+      incomingEmail: params.incomingEmail ?? null,
     });
   } catch {
     // Audit must not block the duplicate response.
@@ -1927,7 +2349,12 @@ export async function createLead(
         actorUserId: ctx.session.user.id,
         actorEmail: ctx.session.user.email,
         sourceCode: data.source,
+        sourceId: catalogueSourceId,
         reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+        incomingFirstName: data.firstName,
+        incomingLastName: data.lastName,
+        incomingMobile: data.mobile,
+        incomingEmail: data.email,
       });
       return {
         outcome: "EXISTING_LEAD",
@@ -1944,7 +2371,12 @@ export async function createLead(
         actorUserId: ctx.session.user.id,
         actorEmail: ctx.session.user.email,
         sourceCode: data.source,
+        sourceId: catalogueSourceId,
         reason: payload.reason ?? "DUPLICATE_RESTRICTED",
+        incomingFirstName: data.firstName,
+        incomingLastName: data.lastName,
+        incomingMobile: data.mobile,
+        incomingEmail: data.email,
       });
       return {
         outcome: "EXISTING_LEAD",
@@ -1976,7 +2408,12 @@ export async function createLead(
       actorUserId: ctx.session.user.id,
       actorEmail: ctx.session.user.email,
       sourceCode: data.source,
+      sourceId: catalogueSourceId,
       reason: payload.reason ?? "DUPLICATE",
+      incomingFirstName: data.firstName,
+      incomingLastName: data.lastName,
+      incomingMobile: data.mobile,
+      incomingEmail: data.email,
     });
     return {
       outcome: "EXISTING_LEAD",

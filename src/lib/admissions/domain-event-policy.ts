@@ -2,7 +2,6 @@
  * Admissions communications + domain-event policy (pure).
  * Mirrors SQL contracts in admissions communications migrations.
  */
-import { safeIntakeErrorMessage } from "@/lib/admissions/intake-policy";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 export const ADMISSION_DOMAIN_EVENT_TYPES = [
@@ -232,7 +231,11 @@ export function safeCommunicationErrorMessage(message: string) {
 
 /** Domain-event outbox error text (URL + secret redaction, bounded). */
 export function safeDomainEventErrorMessage(message: string) {
-  return safeIntakeErrorMessage(message);
+  return String(message ?? "")
+    .replace(/https?:\/\/\S+/gi, "[url]")
+    .replace(/(access_token|token|secret|password|api[_-]?key|key)\s*[=:]\s*\S+/gi, "$1=[redacted]")
+    .replace(/\b(sbp_|EAA)[A-Za-z0-9_-]+/g, "[redacted]")
+    .slice(0, 240);
 }
 
 export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
@@ -265,6 +268,12 @@ export const ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST = [
   "status",
   "event_type",
   "support_email",
+  "fee_deadline",
+  "support_phone",
+  "class_schedule",
+  "event_date",
+  "event_time",
+  "event_location",
 ] as const;
 export type AdmissionTemplateVariable = (typeof ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST)[number];
 

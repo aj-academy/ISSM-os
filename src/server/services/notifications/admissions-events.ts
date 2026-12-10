@@ -13,6 +13,12 @@ import {
   resolveNotificationTemplate,
   type IssmNotificationEventType,
 } from "@/lib/notifications/v1-config";
+import {
+  buildLeadContributionAttribution,
+  formatNewLeadReceivedNotificationBody,
+  resolveLeadSourceDisplayLabel,
+} from "@/lib/admissions/lead-contribution-attribution";
+import { admissionLeadSourceLabel } from "@/types/admissions";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import type { AdmissionDomainEvent } from "@/server/services/admissions/domain-events";
 import {
@@ -135,9 +141,15 @@ async function resolveLeadCounsellorForApplication(
   counsellorUserId: string | null;
   applicationNumber: string | null;
   applicationScopeId: string | null;
+  assignedToUserId: string | null;
 }> {
   if (!applicationId) {
-    return { counsellorUserId: null, applicationNumber: null, applicationScopeId: null };
+    return {
+      counsellorUserId: null,
+      applicationNumber: null,
+      applicationScopeId: null,
+      assignedToUserId: null,
+    };
   }
 
   const [{ data: app }, { data: lead }] = await Promise.all([
@@ -149,7 +161,7 @@ async function resolveLeadCounsellorForApplication(
           .eq("id", applicationId)
           .eq("institution_id", institutionId)
           .maybeSingle(),
-      "id, application_number",
+      "id, application_number, assigned_to_user_id",
     ),
     service
       .from("admission_leads")
@@ -160,10 +172,56 @@ async function resolveLeadCounsellorForApplication(
       .maybeSingle(),
   ]);
 
+  // Prefer live application ownership; fall back to converted-lead assignee for legacy rows.
+  const assignedToUserId = app?.assigned_to_user_id
+    ? String(app.assigned_to_user_id)
+    : lead?.assigned_to_user_id
+      ? String(lead.assigned_to_user_id)
+      : null;
+
   return {
-    counsellorUserId: lead?.assigned_to_user_id ? String(lead.assigned_to_user_id) : null,
+    counsellorUserId: assignedToUserId,
     applicationNumber: app?.application_number ? String(app.application_number) : null,
     applicationScopeId: app?.scope_id ? String(app.scope_id) : null,
+    assignedToUserId,
+  };
+}
+
+/**
+ * Portfolio application alerts: Admissions Admin + Manager (+ GSA/module admin)
+ * and the current eligible assigned counsellor only. Unassigned apps fan out to
+ * portfolio admins/managers, not reviewers/counsellors.
+ */
+async function resolveApplicationPortfolioRecipients(
+  service: ServiceClient,
+  institutionId: string,
+  applicationId: string | null | undefined,
+): Promise<{
+  recipients: string[];
+  applicationNumber: string | null;
+  applicationScopeId: string | null;
+  assignedToUserId: string | null;
+}> {
+  const ownership = await resolveLeadCounsellorForApplication(service, institutionId, applicationId);
+  const { resolveAdmissionsPortfolioRecipientIds, resolveEligibleLeadOwnerRecipientId } =
+    await import("@/server/services/notifications/lead-operational-notifications");
+
+  const [portfolioIds, eligibleOwnerId] = await Promise.all([
+    resolveAdmissionsPortfolioRecipientIds(institutionId, { service }),
+    ownership.assignedToUserId
+      ? resolveEligibleLeadOwnerRecipientId(institutionId, ownership.assignedToUserId, { service })
+      : Promise.resolve(null),
+  ]);
+
+  const recipients = [
+    ...new Set([...portfolioIds, ...(eligibleOwnerId ? [eligibleOwnerId] : [])]),
+  ];
+
+  return {
+    recipients,
+    applicationNumber: ownership.applicationNumber,
+    applicationScopeId: ownership.applicationScopeId,
+    assignedToUserId: ownership.assignedToUserId,
   };
 }
 
@@ -225,7 +283,7 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
     switch (event.event_type) {
       case "LEAD_CREATED": {
         const leadId = typeof payload.lead_id === "string" ? payload.lead_id : event.aggregate_id;
-        const { data: lead } = await selectWithOptionalScopeCol<Record<string, unknown>>(
+        let leadLookup = await selectWithOptionalScopeCol<Record<string, unknown>>(
           (cols) =>
             service
               .from("admission_leads")
@@ -233,8 +291,24 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
               .eq("id", leadId)
               .eq("institution_id", instId)
               .maybeSingle(),
-          "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
+          "id, lead_number, source, external_provider, external_form_or_campaign, primary_source_id, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
         );
+        if (
+          leadLookup.error &&
+          String(leadLookup.error.message ?? "").includes("primary_source_id")
+        ) {
+          leadLookup = await selectWithOptionalScopeCol<Record<string, unknown>>(
+            (cols) =>
+              service
+                .from("admission_leads")
+                .select(cols)
+                .eq("id", leadId)
+                .eq("institution_id", instId)
+                .maybeSingle(),
+            "id, lead_number, source, external_provider, external_form_or_campaign, created_by, first_name, last_name, assigned_to_user_id, deleted_at",
+          );
+        }
+        const lead = leadLookup.data;
         if (!lead || lead.deleted_at) return null;
 
         const externalProvider = String(lead.external_provider ?? "").toUpperCase();
@@ -245,12 +319,41 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
 
         const {
           isTrustedExternalRealLeadOrigin,
-          resolveAdmissionsAdminRecipientIds,
+          resolveAdmissionsPortfolioRecipientIds,
           resolveExternalRealLeadScopeId,
         } = await import("@/server/services/notifications/lead-operational-notifications");
         const createdBy =
           typeof lead.created_by === "string" && lead.created_by ? String(lead.created_by) : null;
         const formOrCampaign = String(lead.external_form_or_campaign ?? "").toUpperCase();
+        const primarySourceId =
+          typeof lead.primary_source_id === "string" && lead.primary_source_id
+            ? String(lead.primary_source_id)
+            : null;
+
+        const [createdByName, primarySource] = await Promise.all([
+          createdBy
+            ? service
+                .from("users")
+                .select("full_name, email")
+                .eq("id", createdBy)
+                .maybeSingle()
+                .then(({ data }) => {
+                  const name = String((data as { full_name?: string | null } | null)?.full_name ?? "").trim();
+                  if (name) return name;
+                  const email = String((data as { email?: string | null } | null)?.email ?? "").trim();
+                  return email || null;
+                })
+            : Promise.resolve(null),
+          primarySourceId
+            ? service
+                .from("admission_lead_sources")
+                .select("code, name, category")
+                .eq("id", primarySourceId)
+                .eq("institution_id", instId)
+                .maybeSingle()
+                .then(({ data }) => data as { code?: string | null; name?: string | null; category?: string | null } | null)
+            : Promise.resolve(null),
+        ]);
 
         let targetScopeId = (lead.scope_id ? String(lead.scope_id) : null) ?? eventScopeId;
         let requiredAdminDataClass: "REAL" | undefined;
@@ -288,13 +391,38 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           }
         }
 
-        const recipients = await resolveAdmissionsAdminRecipientIds(instId, {
+        const recipients = await resolveAdmissionsPortfolioRecipientIds(instId, {
           service,
-          // The creating admin may be the only designated inbox recipient.
+          // The creating admin/manager may be the only designated inbox recipient.
           excludeUserIds: createdBy && formOrCampaign !== "STAFF_MANUAL" ? [createdBy] : [],
           requiredDataClass: requiredAdminDataClass,
         });
         if (recipients.length === 0) return null;
+
+        const sourceCode = lead.source ? String(lead.source) : null;
+        const sourceLabel = admissionLeadSourceLabel(sourceCode);
+        const attribution = buildLeadContributionAttribution({
+          createdBy,
+          createdByName,
+          externalProvider: lead.external_provider ? String(lead.external_provider) : null,
+          externalFormOrCampaign: lead.external_form_or_campaign
+            ? String(lead.external_form_or_campaign)
+            : null,
+          primarySourceName: primarySource?.name ? String(primarySource.name) : null,
+          primarySourceCategory: primarySource?.category ? String(primarySource.category) : null,
+          primarySourceCode: primarySource?.code ? String(primarySource.code) : null,
+          source: sourceCode,
+          sourceLabel,
+        });
+        const displaySource = resolveLeadSourceDisplayLabel({
+          externalProvider: lead.external_provider ? String(lead.external_provider) : null,
+          primarySourceName: primarySource?.name ? String(primarySource.name) : null,
+          primarySourceCategory: primarySource?.category ? String(primarySource.category) : null,
+          source: sourceCode,
+          sourceLabel,
+          fallbackSourceVendorLabel: attribution.sourceVendorLabel,
+        });
+        const addedByLabel = createdByName?.trim() || displaySource || attribution.addedByLabel;
 
         const tpl = resolveNotificationTemplate("NEW_LEAD_RECEIVED");
         return dispatchNotificationEvent(
@@ -306,7 +434,10 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
             sourceEntityId: String(lead.id),
             recipientUserIds: recipients,
             title: tpl.title,
-            bodyText: tpl.body,
+            bodyText: formatNewLeadReceivedNotificationBody({
+              addedByLabel,
+              sourceLabel: displaySource,
+            }),
             ctaPath: `/admissions/leads/${lead.id}`,
             targetType: "ADMISSION_LEAD",
             targetId: String(lead.id),
@@ -456,19 +587,47 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
         return primaryResult ?? removedResult;
       }
 
+      case "APPLICATION_CREATED": {
+        const applicationId =
+          typeof payload.application_id === "string" ? payload.application_id : event.aggregate_id;
+        // Skip CRM conversion creates — submission / status events cover those portfolios.
+        if (payload.converted_from_lead === true) return null;
+
+        const { recipients, applicationNumber, applicationScopeId, assignedToUserId } =
+          await resolveApplicationPortfolioRecipients(service, instId, applicationId);
+        if (recipients.length === 0) return null;
+
+        return dispatchNotificationEvent(
+          {
+            institutionId: instId,
+            scopeId: applicationScopeId ?? eventScopeId,
+            eventType: "APPLICATION_SUBMITTED",
+            sourceEntityType: "ADMISSION_APPLICATION",
+            sourceEntityId: applicationId,
+            recipientUserIds: recipients,
+            title: assignedToUserId ? "Application created" : "New unassigned application",
+            bodyText: applicationNumber
+              ? assignedToUserId
+                ? `Application ${applicationNumber} was created.`
+                : `Unassigned application ${applicationNumber} needs an owner.`
+              : assignedToUserId
+                ? "An admission application was created."
+                : "A new unassigned website application needs an owner.",
+            ctaPath: `/admissions/applications/${applicationId}`,
+            targetType: "ADMISSION_APPLICATION",
+            targetId: applicationId,
+            dedupeKey: event.event_key || `app-created:${applicationId}`,
+            priority: assignedToUserId ? "NORMAL" : "HIGH",
+          },
+          { service },
+        );
+      }
+
       case "APPLICATION_SUBMITTED": {
         const applicationId =
           typeof payload.application_id === "string" ? payload.application_id : event.aggregate_id;
-        const [{ counsellorUserId, applicationNumber, applicationScopeId }, managers] =
-          await Promise.all([
-            resolveLeadCounsellorForApplication(service, instId, applicationId),
-            resolveAdmissionsUsersByRoles(service, instId, [
-              "ADMISSIONS_MANAGER",
-              "ADMISSIONS_ADMIN",
-              "APPLICATION_REVIEWER",
-            ]),
-          ]);
-        const recipients = [...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...managers])];
+        const { recipients, applicationNumber, applicationScopeId } =
+          await resolveApplicationPortfolioRecipients(service, instId, applicationId);
         if (recipients.length === 0) return null;
 
         return dispatchNotificationEvent(
@@ -503,16 +662,8 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
           typeof payload.application_id === "string" ? payload.application_id : null;
         if (!applicationId) return null;
 
-        const [{ counsellorUserId, applicationNumber, applicationScopeId }, managers] =
-          await Promise.all([
-            resolveLeadCounsellorForApplication(service, instId, applicationId),
-            resolveAdmissionsUsersByRoles(service, instId, [
-              "ADMISSIONS_MANAGER",
-              "ADMISSIONS_ADMIN",
-              "APPLICATION_REVIEWER",
-            ]),
-          ]);
-        const recipients = [...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...managers])];
+        const { recipients, applicationNumber, applicationScopeId } =
+          await resolveApplicationPortfolioRecipients(service, instId, applicationId);
         if (recipients.length === 0) return null;
 
         const statusLabel =
@@ -688,17 +839,8 @@ export async function dispatchNotificationsForAdmissionDomainEvent(
       case "STUDENT_HANDOVER_NEEDS_REVIEW": {
         const applicationId =
           typeof payload.application_id === "string" ? payload.application_id : null;
-        const [{ counsellorUserId, applicationNumber, applicationScopeId }, managers] =
-          await Promise.all([
-            resolveLeadCounsellorForApplication(service, instId, applicationId),
-            resolveAdmissionsUsersByRoles(service, instId, [
-              "ADMISSIONS_MANAGER",
-              "ADMISSIONS_ADMIN",
-            ]),
-          ]);
-        const recipients = [
-          ...new Set([...(counsellorUserId ? [counsellorUserId] : []), ...managers]),
-        ];
+        const { recipients, applicationNumber, applicationScopeId } =
+          await resolveApplicationPortfolioRecipients(service, instId, applicationId);
         if (recipients.length === 0) return null;
 
         const targetPath =

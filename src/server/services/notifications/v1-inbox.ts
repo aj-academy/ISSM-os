@@ -12,14 +12,16 @@ import {
   isNotificationsPilotTestScopeOnly,
   isSafeRelativeAppPath,
   isWebPushEnabled,
-  sanitizeNotificationText,
   type NotificationCategory,
   type NotificationPriority,
 } from "@/lib/notifications/v1-config";
+import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
+import { enrichNewLeadNotificationBodies } from "@/server/services/notifications/enrich-new-lead-bodies";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { canAccessAssignedApplication } from "@/server/services/admissions/application-access";
 import { broadcastUserRealtimeSignal } from "@/server/services/notifications/service";
 import { isValidPushEndpointUrl } from "@/server/services/notifications/web-push-crypto";
 import type {
@@ -190,7 +192,7 @@ export async function listOwnNotificationsPaginated(options: {
   }
 
   const total = listRes.count ?? 0;
-  const items: NotificationItemV1[] = (listRes.data ?? []).map((row) => ({
+  const mapped: NotificationItemV1[] = (listRes.data ?? []).map((row) => ({
     id: String(row.id),
     title: String(row.title),
     bodyText: String(row.body_text),
@@ -204,6 +206,11 @@ export async function listOwnNotificationsPaginated(options: {
     readAt: row.read_at ? String(row.read_at) : null,
     createdAt: String(row.created_at),
   }));
+
+  const items = await enrichNewLeadNotificationBodies(
+    session.user.institution_id,
+    mapped,
+  );
 
   return {
     enabled: true,
@@ -354,23 +361,15 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
   } else if (targetType === "ADMISSION_APPLICATION" && targetId) {
     const { data: app } = await supabase
       .from("admission_applications")
-      .select("id")
+      .select("id, assigned_to_user_id")
       .eq("id", targetId)
       .eq("institution_id", ctx.session.user.institution_id)
       .maybeSingle();
     if (!app) return { allowed: false, targetPath: fallback };
 
-    if (ctx.admissionsRole === "COUNSELLOR") {
-      const { data: linkedLead } = await supabase
-        .from("admission_leads")
-        .select("assigned_to_user_id")
-        .eq("institution_id", ctx.session.user.institution_id)
-        .eq("converted_application_id", targetId)
-        .is("deleted_at", null)
-        .maybeSingle();
-      if (linkedLead && String(linkedLead.assigned_to_user_id ?? "") !== ctx.session.user.id) {
-        return { allowed: false, targetPath: fallback };
-      }
+    const assignedTo = (app as { assigned_to_user_id?: string | null }).assigned_to_user_id ?? null;
+    if (!canAccessAssignedApplication(ctx, assignedTo)) {
+      return { allowed: false, targetPath: fallback };
     }
   } else if (targetType === "ADMISSION_INTERVIEW" && targetId) {
     const { data: interview } = await supabase

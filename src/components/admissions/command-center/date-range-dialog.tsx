@@ -156,13 +156,19 @@ export function DateRangeTrigger({
       type="button"
       disabled={disabled}
       onClick={onClick}
+      aria-label={`Date range ${formatSlashDate(from)} to ${formatSlashDate(to)}`}
       className={cn(
-        "inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--issm-line)] bg-white px-3 text-[12px] font-semibold text-[var(--issm-ink)] shadow-sm transition hover:border-[var(--issm-navy)]/30",
+        "inline-flex min-h-10 items-center gap-2 rounded-[2px] border border-[var(--issm-line)] border-l-4 border-l-[var(--issm-navy)] bg-[var(--issm-surface)] px-3 text-[12px] font-semibold text-[var(--issm-ink)] shadow-[var(--issm-shadow-soft)] transition hover:border-[var(--issm-navy)]/40",
         className,
       )}
     >
-      <CalendarRange className="h-3.5 w-3.5 text-[var(--issm-navy)]" aria-hidden />
-      <span className="tabular-nums">
+      <span
+        className="inline-flex h-7 w-7 items-center justify-center rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-navy)]"
+        aria-hidden
+      >
+        <CalendarRange className="h-3.5 w-3.5" />
+      </span>
+      <span className="tabular-nums tracking-tight">
         {formatSlashDate(from)} – {formatSlashDate(to)}
       </span>
     </button>

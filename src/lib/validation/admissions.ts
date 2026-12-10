@@ -559,6 +559,14 @@ export const admissionApplicationIdSchema = z
   })
   .strict();
 
+export const admissionApplicationOwnerAssignSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    assigneeUserId: z.string().uuid("Select a valid assignee."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
 const BUSINESS_ROUND_QUERY_VALUES = [
   "APPLICATION",
   "PRE_SCREENING",
@@ -585,6 +593,8 @@ export const admissionsApplicationsListQuerySchema = z
     businessRound: z.unknown().optional(),
     reachedRound: z.unknown().optional(),
     roundStatus: z.unknown().optional(),
+    submittedFrom: z.unknown().optional(),
+    submittedTo: z.unknown().optional(),
   })
   .strict()
   .transform((input) => {
@@ -655,6 +665,14 @@ export const admissionsApplicationsListQuerySchema = z
       ].includes(roundStatusRaw)
         ? roundStatusRaw
         : "ALL";
+    const submittedFrom =
+      typeof input.submittedFrom === "string" && input.submittedFrom.trim()
+        ? input.submittedFrom.trim()
+        : "";
+    const submittedTo =
+      typeof input.submittedTo === "string" && input.submittedTo.trim()
+        ? input.submittedTo.trim()
+        : "";
     return {
       page,
       pageSize,
@@ -668,6 +686,8 @@ export const admissionsApplicationsListQuerySchema = z
       businessRound: businessRound as string,
       reachedRound: reachedRound as string,
       roundStatus: roundStatus as string,
+      submittedFrom,
+      submittedTo,
     };
   });
 
@@ -1939,6 +1959,8 @@ export const admissionConfirmationListFilterSchema = z
     handoverStatus: confirmationListHandoverSchema,
     search: confirmationListSearchSchema,
     awardingUniversityId: confirmationListUniversitySchema,
+    confirmedFrom: z.string().optional(),
+    confirmedTo: z.string().optional(),
   })
   .strict();
 
@@ -2355,7 +2377,9 @@ export const admissionLeadCallLogSchema = z
   .strict()
   .superRefine((value, ctx) => {
     const needsFollowup =
-      value.createFollowupAfterCall || value.outcome === "CALLBACK_REQUESTED";
+      value.createFollowupAfterCall ||
+      value.outcome === "CALLBACK_REQUESTED" ||
+      value.outcome === "FOLLOW_UP_REQUIRED";
     if (needsFollowup && !value.followupDueAt) {
       ctx.addIssue({
         code: "custom",

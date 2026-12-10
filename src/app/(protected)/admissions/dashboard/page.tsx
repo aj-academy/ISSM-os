@@ -38,6 +38,7 @@ function PrimaryMetricsFallback() {
         detail="Executive counts appear first; charts follow."
         tone="brand"
         align="center"
+        fullScreen
       />
     </div>
   );

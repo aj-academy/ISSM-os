@@ -13,7 +13,6 @@ import { usePathname } from "next/navigation";
 import { IssmAppShell } from "@/components/layout/issm-app-shell";
 import { AdmissionsMobileNavigation } from "@/components/admissions/nav";
 import { AdmissionsNotificationBell } from "@/components/notifications/admissions-notification-bell";
-import { AdmissionsNotificationProvider } from "@/components/notifications/admissions-notification-provider";
 import {
   deriveAdmissionsChrome,
   type AdmissionsChromeState,
@@ -117,13 +116,6 @@ export function AdmissionsAppFrame({
 
   return (
     <AdmissionsChromeContext.Provider value={contextValue}>
-      <AdmissionsNotificationProvider
-        enabled={notificationsEnabled}
-        webPushEnabled={Boolean(notificationConfig?.webPushEnabled)}
-        vapidPublicKey={notificationConfig?.vapidPublicKey ?? null}
-        userId={notificationConfig?.userId ?? ""}
-        institutionId={notificationConfig?.institutionId ?? ""}
-      >
         <div className="issm-adm-frame-with-mobile-nav max-w-[100vw] overflow-x-hidden">
           <IssmAppShell
             module="ADMISSIONS"
@@ -158,7 +150,6 @@ export function AdmissionsAppFrame({
             />
           </Suspense>
         </div>
-      </AdmissionsNotificationProvider>
     </AdmissionsChromeContext.Provider>
   );
 }

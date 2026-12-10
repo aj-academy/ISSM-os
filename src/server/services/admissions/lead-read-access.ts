@@ -21,6 +21,7 @@ export const requireLeadReadSession = cache(async (actorUserId?: string | null) 
 // Use the same institution, reader, and manager checks as Production's
 // admission_leads_select_reader. Every non-manager is assignment-scoped.
 // Request-local cache lets the desk, queue counts, and trends share the lookups.
+// Do not keep a process-wide copy: a later call must still deny a reader who lost access.
 export const loadServiceLeadReadAccess = cache(
   async (institutionId: string, expectedActorUserId?: string | null) => {
     const { supabase: authenticated, actorUserId } = await requireLeadReadSession(expectedActorUserId);

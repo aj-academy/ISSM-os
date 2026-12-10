@@ -90,16 +90,17 @@ describe("Performance Phase 1 — query shape regressions", () => {
     expect(src).toContain("export async function getDashboardSecondaryAnalytics");
     const secondaryStart = src.indexOf("export async function getDashboardSecondaryAnalytics");
     const secondary = src.slice(secondaryStart, secondaryStart + 4000);
-    expect(secondary).toContain("getProgrammePerformanceReport(rawFilters)");
+    expect(secondary).not.toContain("getProgrammePerformanceReport(rawFilters)");
     expect(secondary).toContain("getSourcePerformanceReport(rawFilters)");
     expect(secondary).toContain("getCounsellorPerformanceReport(rawFilters)");
+    expect(secondary).not.toContain("getBusinessJourneyDashboardAnalytics");
+    expect(secondary).not.toContain("loadDashboardSecondaryIntelligence");
     const primaryStart = src.indexOf("export async function getDashboardPrimaryAnalytics");
     const primaryEnd = src.indexOf("export async function getDashboardSecondaryAnalytics");
     const primary = src.slice(primaryStart, primaryEnd > primaryStart ? primaryEnd : primaryStart + 8000);
     expect(primary).not.toContain("getProgrammePerformanceReport(rawFilters)");
     expect(primary).not.toContain("getBusinessJourneyDashboardAnalytics");
     expect(primary).toContain("emptyDeferredBusinessJourney");
-    expect(secondary).toContain("getBusinessJourneyDashboardAnalytics");
   });
 
   it("placement report facts load companies and drives in parallel", () => {
@@ -129,7 +130,7 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
     );
     expect(read("src/app/(protected)/placements/reports/loading.tsx")).toContain("OpsReportSkeleton");
     const dashboardLoading = read("src/app/(protected)/admissions/dashboard/loading.tsx");
-    expect(dashboardLoading).toContain("AdmissionsLoadingState");
+    expect(dashboardLoading).toContain("AdmissionsProgressLoader");
     expect(read("src/components/ux/issm-loader.tsx")).toContain('aria-busy="true"');
     expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
       'aria-busy="true"',

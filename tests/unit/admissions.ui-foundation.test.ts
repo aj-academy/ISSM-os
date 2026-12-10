@@ -238,17 +238,17 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(index).toContain("ADMISSIONS_BUTTON_HIERARCHY");
     expect(skeleton).toContain("AdmissionsSkeletonTable");
     expect(skeleton).toContain("AdmissionsLoadingState");
-    expect(loading).toContain("AdmissionsLoadingState");
+    expect(loading).toContain("AdmissionsRoutePending");
     expect(loading).not.toContain("AdmissionsPageSkeleton");
     expect(loading).not.toContain("Loading Admissions…");
     expect(index).toContain("AdmissionsProgressLoader");
-    expect(dashboardLoading).toContain("AdmissionsLoadingState");
-    expect(dashboardLoading).not.toContain("AdmissionsProgressLoader");
+    expect(dashboardLoading).toContain("AdmissionsProgressLoader");
+    expect(dashboardLoading).toContain('tone="brand"');
     expect(dashboardLoading).not.toContain("issm-adm-spinner");
     expect(dashboardLoading).not.toContain("AdmissionsSkeletonStatRow");
     expect(dashboardLoading).not.toContain("bg-zinc-200");
     expect(read("src/app/(protected)/admissions/imports/loading.tsx")).toContain(
-      "AdmissionsProgressLoader",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/imports/loading.tsx")).not.toContain(
       "AdmissionsLoadingState",
@@ -267,10 +267,10 @@ describe("admissions UI foundation — premium Group A primitives", () => {
       "fullScreen",
     );
     expect(read("src/app/(protected)/admissions/duplicates/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/email-center/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/components/auth/login-form.tsx")).toContain('module === "ADMISSIONS"');
     expect(read("src/components/auth/login-form.tsx")).toContain("Password is required.");
@@ -318,13 +318,13 @@ describe("admissions UI foundation — premium Group A primitives", () => {
     expect(index).toContain("AdmissionsProcessDeskChrome");
     expect(chrome).toContain("AdmissionsBackButton");
     expect(read("src/app/(protected)/admissions/fees/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/selected/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/queues/documents/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/components/admissions/operational-queue-workspace.tsx")).toContain(
       "IssmDataTable",
@@ -351,23 +351,21 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("Five-round admissions funnel");
     expect(commandCenter).toContain("Today's priorities");
     expect(commandCenter).toContain("Today's Action Center");
-    expect(commandCenter).toContain("Admissions Growth Trend");
-    expect(commandCenter).toContain("Admission Bottleneck & Application Age");
-    expect(commandCenter).toContain("not stage-entry duration");
-    expect(commandCenter).toContain("Process queue");
+    expect(commandCenter).toContain("Lead Source Performance");
     expect(commandCenter).toContain("businessJourney");
     expect(commandCenter).toContain("applicationsHrefForBusinessRound");
     expect(commandCenter).toContain("Team performance");
     expect(commandCenter).toContain("Admissions objectives");
     expect(commandCenter).toContain("Lead source performance");
-    expect(commandCenter).toContain("Programme performance");
+    expect(commandCenter).not.toContain("Programme Performance");
+    expect(commandCenter).not.toContain("Application Age");
+    expect(commandCenter).not.toContain("Process Queue");
     expect(commandCenter).toContain("Open My Work");
-    expect(commandCenter).toContain("performance.topProgrammes");
     expect(commandCenter).toContain("performance.topSources");
     expect(commandCenter).toContain("performance.topCounsellors");
     expect(commandCenter).toContain("intelligence");
     expect(reportingService).toContain("loadDashboardPrimaryIntelligence");
-    expect(reportingService).toContain("loadDashboardSecondaryIntelligence");
+    expect(reportingService).not.toContain("loadDashboardSecondaryIntelligence");
     expect(reportingService).toContain("deleted_at");
     expect(commandCenter).toContain('"/admissions/queues/documents"');
     expect(commandCenter).toContain('"/admissions/queues/eligibility"');
@@ -390,7 +388,8 @@ describe("admissions UI foundation — command center", () => {
     expect(commandCenter).toContain("isCounsellor");
     expect(commandCenter).toContain("isReviewer");
     expect(commandCenter).toContain("isPanel");
-    expect(commandCenter).toContain("ClickableSurface");
+    expect(commandCenter).toContain("AnalyticsCard");
+    expect(commandCenter).toContain("BarChart");
     expect(commandCenter).toContain("AdmissionsErrorState");
     expect(commandCenter).toContain("AdmissionsStatCard");
     expect(commandCenter).toContain("AdmissionsKpiGrid");
@@ -433,7 +432,7 @@ describe("admissions UI foundation — lists and detail", () => {
     expect(deskTable).toContain('label: "Assigned"');
     expect(deskTable).toContain('label: "Next Follow-up"');
     expect(deskTable).toContain('label: "Programme"');
-    expect(deskTable).toContain('label: "Source / Vendor"');
+    expect(deskTable).toContain('label: "Source"');
     expect(deskTable).not.toMatch(/\bPriority\b/);
     expect(deskTable).not.toMatch(/Last Contact/);
   });

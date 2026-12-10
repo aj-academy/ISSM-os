@@ -5,27 +5,34 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AdmissionsDrawer, AdmissionsSectionCard } from "@/components/admissions/ui";
+import { ChangePrimarySourceEditor } from "@/components/admissions/change-primary-source-editor";
 import type { SourceAttributionView } from "@/lib/admissions/source-attribution";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 
 function AttributionCell({
   label,
   value,
   hint,
   locked,
+  action,
 }: {
   label: string;
   value: string | null;
   hint?: string | null;
   locked?: boolean;
+  action?: React.ReactNode;
 }) {
   return (
     <div className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-3 py-2.5">
-      <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-        {label}
-        {locked ? (
-          <span className="ml-1 font-medium normal-case text-[var(--issm-muted)]">(locked)</span>
-        ) : null}
-      </p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+          {label}
+          {locked ? (
+            <span className="ml-1 font-medium normal-case text-[var(--issm-muted)]">(locked)</span>
+          ) : null}
+        </p>
+        {action}
+      </div>
       <p className="m-0 mt-1 text-sm font-semibold text-[var(--issm-ink)]">
         {value ?? "Not recorded"}
       </p>
@@ -47,14 +54,20 @@ function SourceDetailsBody({
   attribution,
   showLeadLink,
   canChangePrimary,
-  changePrimarySlot,
+  institutionId,
+  sourceOptions,
+  currentPrimarySourceId,
 }: {
   attribution: SourceAttributionView;
   showLeadLink: boolean;
   canChangePrimary: boolean;
-  changePrimarySlot: React.ReactNode;
+  institutionId: string;
+  sourceOptions: AdmissionLeadSourceOption[];
+  currentPrimarySourceId: string;
 }) {
   const firstReceived = formatWhen(attribution.primaryFirstSeenAt);
+  const showEditor =
+    canChangePrimary && Boolean(attribution.leadId) && Boolean(institutionId);
 
   return (
     <div className="space-y-4">
@@ -69,7 +82,19 @@ function SourceDetailsBody({
                 ? null
                 : "Primary source not recorded"
           }
-          locked={Boolean(attribution.primarySourceLabel)}
+          locked={!showEditor && Boolean(attribution.primarySourceLabel)}
+          action={
+            showEditor && attribution.leadId ? (
+              <ChangePrimarySourceEditor
+                leadId={attribution.leadId}
+                institutionId={institutionId}
+                sources={sourceOptions}
+                currentSourceId={currentPrimarySourceId}
+                currentLabel={attribution.primarySourceLabel}
+                compact
+              />
+            ) : null
+          }
         />
         <AttributionCell
           label="Enrollment Attribution"
@@ -138,8 +163,6 @@ function SourceDetailsBody({
           </Link>
         </Button>
       ) : null}
-
-      {canChangePrimary && changePrimarySlot ? <div>{changePrimarySlot}</div> : null}
     </div>
   );
 }
@@ -149,7 +172,9 @@ export function SourceAttributionPanel({
   compact = false,
   showLeadLink = true,
   canChangePrimary = false,
-  changePrimarySlot = null,
+  institutionId = "",
+  sourceOptions = [],
+  currentPrimarySourceId = "",
   summaryOnly = false,
 }: {
   attribution: SourceAttributionView;
@@ -157,7 +182,9 @@ export function SourceAttributionPanel({
   compact?: boolean;
   showLeadLink?: boolean;
   canChangePrimary?: boolean;
-  changePrimarySlot?: React.ReactNode;
+  institutionId?: string;
+  sourceOptions?: AdmissionLeadSourceOption[];
+  currentPrimarySourceId?: string;
   /** Compact card with details behind a drawer. */
   summaryOnly?: boolean;
 }) {
@@ -166,22 +193,38 @@ export function SourceAttributionPanel({
     attribution.primarySourceLabel ??
     attribution.enrollmentAttributionLabel ??
     (attribution.hasLinkedLead ? "Linked lead · source pending" : "No linked lead");
+  const showEditor =
+    canChangePrimary && Boolean(attribution.leadId) && Boolean(institutionId);
 
   if (summaryOnly) {
     return (
       <>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 shadow-[var(--issm-shadow-soft)]">
-          <div className="min-w-0">
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Source
-            </p>
-            <p className="m-0 mt-0.5 truncate text-sm font-semibold text-[var(--issm-ink)]">
-              {summaryLabel}
-            </p>
+        <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 shadow-[var(--issm-shadow-soft)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <div className="min-w-0">
+                <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  Source
+                </p>
+                <p className="m-0 mt-0.5 truncate text-sm font-semibold text-[var(--issm-ink)]">
+                  {summaryLabel}
+                </p>
+              </div>
+              {showEditor && attribution.leadId ? (
+                <ChangePrimarySourceEditor
+                  leadId={attribution.leadId}
+                  institutionId={institutionId}
+                  sources={sourceOptions}
+                  currentSourceId={currentPrimarySourceId}
+                  currentLabel={summaryLabel}
+                  compact
+                />
+              ) : null}
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => setDetailsOpen(true)}>
+              View source details
+            </Button>
           </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => setDetailsOpen(true)}>
-            View source details
-          </Button>
         </div>
         <AdmissionsDrawer
           open={detailsOpen}
@@ -199,7 +242,9 @@ export function SourceAttributionPanel({
             attribution={attribution}
             showLeadLink={showLeadLink}
             canChangePrimary={canChangePrimary}
-            changePrimarySlot={changePrimarySlot}
+            institutionId={institutionId}
+            sourceOptions={sourceOptions}
+            currentPrimarySourceId={currentPrimarySourceId}
           />
         </AdmissionsDrawer>
       </>
@@ -224,7 +269,9 @@ export function SourceAttributionPanel({
           attribution={attribution}
           showLeadLink={false}
           canChangePrimary={canChangePrimary}
-          changePrimarySlot={changePrimarySlot}
+          institutionId={institutionId}
+          sourceOptions={sourceOptions}
+          currentPrimarySourceId={currentPrimarySourceId}
         />
       </div>
     </AdmissionsSectionCard>

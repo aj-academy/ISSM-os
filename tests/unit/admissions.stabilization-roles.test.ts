@@ -47,14 +47,20 @@ vi.mock("@/server/authz/admissions", () => ({
   requireAdmissionsAssignLeads: async () => {
     if (!h.ctx.canAssignLeads) {
       const { AppError: Err } = await import("@/lib/errors/app-error");
-      throw new Err("FORBIDDEN", "Only a Super Admin or Admissions Admin can assign leads.");
+      throw new Err(
+        "FORBIDDEN",
+        "Only a Super Admin, Admissions Admin, or Admissions Manager can assign leads.",
+      );
     }
     return h.ctx;
   },
   requireAdmissionsReassignLeads: async () => {
     if (!h.ctx.canReassignLeads) {
       const { AppError: Err } = await import("@/lib/errors/app-error");
-      throw new Err("FORBIDDEN", "Only a Super Admin or Admissions Admin can reassign leads.");
+      throw new Err(
+        "FORBIDDEN",
+        "Only a Super Admin, Admissions Admin, or Admissions Manager can reassign leads.",
+      );
     }
     return h.ctx;
   },

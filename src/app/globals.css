@@ -2110,6 +2110,27 @@ textarea:not(:disabled) {
   border-right: none;
 }
 
+/* Fit the lead table in the page: rows scroll, pager stays under them. */
+.lead-desk-datatable .issm-datatable {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 18rem);
+  background: #fff;
+}
+
+.lead-desk-datatable .issm-datatable__toolbar,
+.lead-desk-datatable .issm-datatable__footer {
+  flex-shrink: 0;
+  background: #fff;
+}
+
+.lead-desk-datatable .issm-datatable__scroll {
+  flex: 1 1 auto;
+  min-height: 12rem;
+  max-height: none;
+  background: #fff;
+}
+
 .issm-datatable__scroll {
   position: relative;
   overflow: auto;
@@ -2286,6 +2307,77 @@ textarea:not(:disabled) {
     transparent
   );
   box-shadow: 0 0 10px color-mix(in srgb, var(--issm-brand) 35%, transparent);
+}
+
+/* Dashboard load: bar sits in the vertical middle of the content screen (no card). */
+.issm-adm-progress-stage {
+  min-height: calc(100dvh - 7.5rem);
+  justify-content: center;
+  background: transparent;
+}
+
+@media (max-width: 767px) {
+  .issm-adm-progress-stage {
+    min-height: calc(100dvh - 9.5rem);
+  }
+}
+
+/* Segmented bar: white track, thin border, red block fill — not a card. */
+.issm-adm-progress-track[data-variant="dashboard"] {
+  height: 0.85rem;
+  border-radius: 0;
+  border: 1px solid #1a1a1a;
+  background: #fff;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"][data-size="xl"],
+.issm-adm-progress-track[data-variant="dashboard"][data-size="lg"] {
+  height: 1rem;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-fill,
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-fill[data-complete="true"],
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-indeterminate {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-fill {
+  background: repeating-linear-gradient(
+    90deg,
+    #e81848 0,
+    #e81848 9px,
+    #fff 9px,
+    #fff 11px
+  );
+  transition: width 0.28s steps(24, end);
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-indeterminate {
+  width: 34%;
+  background: repeating-linear-gradient(
+    90deg,
+    #e81848 0,
+    #e81848 9px,
+    #fff 9px,
+    #fff 11px
+  );
+}
+
+.issm-adm-progress-track[data-variant="dashboard"] .issm-adm-progress-ticks {
+  display: none;
+}
+
+.issm-adm-progress-pixel-label {
+  margin: 0;
+  font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #1a1a1a;
 }
 
 @keyframes issm-adm-progress-sweep {

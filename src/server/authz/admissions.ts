@@ -83,10 +83,10 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
-  /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
+  /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN / ADMISSIONS_MANAGER. */
   canAssignLeads: boolean;
   canReassignLeads: boolean;
-  /** Unassigned lead visibility — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN only. */
+  /** Unassigned lead visibility — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN / ADMISSIONS_MANAGER. */
   canViewUnassignedLeads: boolean;
   canAccessDeletionRequests: boolean;
   /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */

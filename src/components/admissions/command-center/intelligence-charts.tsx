@@ -216,18 +216,18 @@ export function StageAgingChart({
 const RISK_TONES = {
   urgent: {
     badge: "bg-[rgba(196,61,75,0.12)] text-[var(--issm-danger)]",
-    bar: "bg-[var(--issm-danger)]",
-    border: "border-[rgba(196,61,75,0.2)]",
+    accent: "border-l-[var(--issm-danger)]",
+    value: "text-[var(--issm-danger)]",
   },
   warning: {
     badge: "bg-[rgba(194,120,3,0.12)] text-[var(--issm-amber)]",
-    bar: "bg-[var(--issm-amber)]",
-    border: "border-[rgba(194,120,3,0.22)]",
+    accent: "border-l-[var(--issm-amber)]",
+    value: "text-[var(--issm-amber)]",
   },
   info: {
     badge: "bg-[rgba(37,99,235,0.12)] text-[#2563eb]",
-    bar: "bg-[#2563eb]",
-    border: "border-[rgba(37,99,235,0.2)]",
+    accent: "border-l-[var(--issm-navy)]",
+    value: "text-[var(--issm-navy)]",
   },
 } as const;
 
@@ -240,41 +240,66 @@ export function LeadRiskMonitor({
 }) {
   if (items.length === 0) {
     return (
-      <div className="rounded-2xl border border-[var(--issm-green)]/25 bg-[rgba(21,128,93,0.06)] px-4 py-6 text-center text-[13px] text-[var(--issm-muted)]">
+      <div className="rounded-[2px] border border-[var(--issm-green)]/25 bg-[rgba(21,128,93,0.06)] px-4 py-6 text-center text-[13px] text-[var(--issm-muted)]">
         No operational alerts right now.
       </div>
     );
   }
-  const max = Math.max(...items.map((item) => item.count), 1);
+  const colClass =
+    items.length >= 5
+      ? "lg:grid-cols-5"
+      : items.length === 4
+        ? "lg:grid-cols-4"
+        : items.length === 3
+          ? "lg:grid-cols-3"
+          : "lg:grid-cols-2";
+
   return (
-    <ul className="m-0 grid gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+    <ul
+      className={cn(
+        "m-0 grid grid-cols-2 gap-2 p-0 sm:grid-cols-3",
+        colClass,
+      )}
+      data-testid="needs-attention-row"
+    >
       {items.map((item) => {
         const tone = RISK_TONES[item.severity] ?? RISK_TONES.info;
+        const active = item.count > 0;
         return (
           <li key={item.key} className="list-none min-w-0">
             <ClickableSurface
               href={linkTo(item.href)}
               data-testid="operational-alert"
               className={cn(
-                "overflow-hidden rounded-2xl border px-3.5 py-3 shadow-[0_8px_18px_rgba(24,38,91,0.05)]",
-                tone.border,
+                "flex h-full min-h-[6.25rem] flex-col border border-[var(--issm-line)] border-l-4 bg-[var(--issm-surface)] px-3 py-3 shadow-[var(--issm-shadow-soft)] transition hover:border-[var(--issm-navy)]/30 hover:shadow-[0_6px_16px_rgba(15,23,42,0.06)]",
+                "rounded-[2px]",
+                tone.accent,
               )}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{item.label}</p>
-                  <p className="m-0 mt-1 line-clamp-2 text-[11px] text-[var(--issm-muted)]">{item.hint}</p>
-                </div>
-                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums", tone.badge)}>
-                  {item.count}
+                <p className="m-0 min-w-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  {item.label}
+                </p>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold tabular-nums",
+                    active ? tone.badge : "bg-[var(--issm-bg)] text-[var(--issm-muted)]",
+                  )}
+                >
+                  {item.severity === "urgent" && active ? "Urgent" : active ? "Open" : "Clear"}
                 </span>
               </div>
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--issm-bg)]">
-                <div
-                  className={cn("h-full rounded-full", tone.bar)}
-                  style={{ width: `${Math.max(8, (item.count / max) * 100)}%` }}
-                />
-              </div>
+              <p
+                className={cn(
+                  "m-0 mt-2 text-[1.5rem] font-bold tabular-nums leading-none",
+                  active ? tone.value : "text-[var(--issm-ink)]",
+                )}
+              >
+                {item.count}
+              </p>
+              <p className="m-0 mt-auto pt-2 line-clamp-2 text-[11px] leading-snug text-[var(--issm-muted)]">
+                {item.hint}
+              </p>
             </ClickableSurface>
           </li>
         );
@@ -283,78 +308,384 @@ export function LeadRiskMonitor({
   );
 }
 
+/** Soft palette matching labelled pie chart reference (outside labels + leader lines). */
+const DISTRIBUTION_PIE_COLORS = [
+  "#2f4b8f",
+  "#e08a3c",
+  "#5f8f4a",
+  "#4a9a96",
+  "#d45d5d",
+  "#d4a017",
+  "#6b7fd7",
+  "#c36b9a",
+  "#3d8b6e",
+  "#b86b3d",
+  "#5a7a9a",
+  "#8a6bb8",
+];
+
+function polarToCartesian(cx: number, cy: number, radius: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + radius * Math.cos(rad),
+    y: cy + radius * Math.sin(rad),
+  };
+}
+
+function pieSlicePath(
+  cx: number,
+  cy: number,
+  radius: number,
+  startAngle: number,
+  endAngle: number,
+) {
+  const start = polarToCartesian(cx, cy, radius, endAngle);
+  const end = polarToCartesian(cx, cy, radius, startAngle);
+  const largeArc = endAngle - startAngle > 180 ? 1 : 0;
+  return [
+    `M ${cx} ${cy}`,
+    `L ${start.x} ${start.y}`,
+    `A ${radius} ${radius} 0 ${largeArc} 0 ${end.x} ${end.y}`,
+    "Z",
+  ].join(" ");
+}
+
+function shortenPieLabel(label: string, max = 22) {
+  const trimmed = label.trim();
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+}
+
+function formatPiePercent(value: number) {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
+}
+
+type PieLabelSide = "left" | "right";
+
+function resolveLabelPositions(
+  entries: Array<{ key: string; midAngle: number; preferredY: number }>,
+  cy: number,
+  minGap: number,
+) {
+  const bySide: Record<PieLabelSide, typeof entries> = { left: [], right: [] };
+  for (const entry of entries) {
+    const side: PieLabelSide = entry.midAngle <= 180 ? "right" : "left";
+    bySide[side].push(entry);
+  }
+
+  const placed = new Map<string, number>();
+  for (const side of ["left", "right"] as const) {
+    const group = [...bySide[side]].sort((a, b) => a.preferredY - b.preferredY);
+    let lastY = Number.NEGATIVE_INFINITY;
+    for (const entry of group) {
+      let y = entry.preferredY;
+      if (y - lastY < minGap) y = lastY + minGap;
+      placed.set(entry.key, y);
+      lastY = y;
+    }
+    // Pull cluster back toward pie center if it drifted too far down.
+    if (group.length > 0) {
+      const firstKey = group[0]!.key;
+      const lastKey = group[group.length - 1]!.key;
+      const firstY = placed.get(firstKey)!;
+      const lastYPlaced = placed.get(lastKey)!;
+      const mid = (firstY + lastYPlaced) / 2;
+      const shift = cy - mid;
+      if (Math.abs(shift) > 1) {
+        for (const entry of group) {
+          placed.set(entry.key, placed.get(entry.key)! + shift * 0.35);
+        }
+      }
+    }
+  }
+  return placed;
+}
+
+/** Shared labelled pie: outside name + % with short colour leader lines. */
+export function DistributionPieChart({
+  items,
+  subtitle,
+  totalLabel = "total",
+  ariaLabel = "Distribution pie chart",
+  compact = false,
+  /** Keep zero-value rows visible (equal slices when every value is 0). */
+  includeZeros = false,
+}: {
+  items: Array<{ key: string; label: string; value: number; href: string }>;
+  subtitle: string;
+  totalLabel?: string;
+  ariaLabel?: string;
+  /** Tighter layout for side-by-side cards. */
+  compact?: boolean;
+  includeZeros?: boolean;
+}) {
+  const parsed = items
+    .map((item) => ({
+      ...item,
+      label: item.label.trim() || "—",
+      value: Math.max(0, item.value),
+    }))
+    .filter((item) => includeZeros || item.value > 0)
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+
+  if (parsed.length === 0) {
+    return <DashboardDataState />;
+  }
+
+  const total = parsed.reduce((sum, item) => sum + item.value, 0);
+  const equalShare = total <= 0;
+  const pieBasis = equalShare ? parsed : parsed.filter((item) => item.value > 0);
+
+  const width = compact ? 420 : 520;
+  const height = compact ? 260 : 300;
+  const cx = width / 2;
+  const cy = height / 2;
+  const radius = compact ? 72 : 88;
+  const leaderInner = radius + 2;
+  const leaderOuter = radius + 18;
+  const labelGap = 8;
+  const labelMinGap = compact ? 28 : 32;
+
+  const rawSlices: Array<{
+    key: string;
+    label: string;
+    value: number;
+    href: string;
+    color: string;
+    startAngle: number;
+    endAngle: number;
+    midAngle: number;
+    percent: number;
+    rim: { x: number; y: number };
+    elbowPreferred: { x: number; y: number };
+    drawSlice: boolean;
+    side: PieLabelSide;
+  }> = [];
+  let cursor = 0;
+  for (let index = 0; index < parsed.length; index += 1) {
+    const item = parsed[index]!;
+    const color = DISTRIBUTION_PIE_COLORS[index % DISTRIBUTION_PIE_COLORS.length]!;
+    const inPie = equalShare || item.value > 0;
+    const share = !inPie
+      ? 0
+      : equalShare
+        ? 1 / pieBasis.length
+        : item.value / total;
+    const startAngle = cursor * 360;
+    const endAngle = (cursor + share) * 360;
+    if (inPie) cursor += share;
+    const midAngle = (startAngle + endAngle) / 2;
+    const rim = polarToCartesian(cx, cy, leaderInner, midAngle);
+    const elbowPreferred = polarToCartesian(cx, cy, leaderOuter, midAngle);
+    const percent = equalShare
+      ? Math.round((1000 / pieBasis.length)) / 10
+      : Math.round((item.value / Math.max(total, 1)) * 1000) / 10;
+    rawSlices.push({
+      ...item,
+      color,
+      startAngle,
+      endAngle,
+      midAngle,
+      percent,
+      rim,
+      elbowPreferred,
+      drawSlice: inPie && share > 0,
+      side: (midAngle <= 180 ? "right" : "left") as PieLabelSide,
+    });
+  }
+
+  const labelYs = resolveLabelPositions(
+    rawSlices
+      .filter((slice) => slice.drawSlice)
+      .map((slice) => ({
+        key: slice.key,
+        midAngle: slice.midAngle,
+        preferredY: slice.elbowPreferred.y,
+      })),
+    cy,
+    labelMinGap,
+  );
+
+  const slices = rawSlices.map((slice) => {
+    const labelY = labelYs.get(slice.key) ?? slice.elbowPreferred.y;
+    const elbowX =
+      slice.side === "right"
+        ? Math.max(slice.elbowPreferred.x, cx + leaderOuter * 0.55)
+        : Math.min(slice.elbowPreferred.x, cx - leaderOuter * 0.55);
+    const textX =
+      slice.side === "right" ? elbowX + labelGap : elbowX - labelGap;
+    const percentLabel = equalShare ? "0%" : formatPiePercent(slice.percent);
+    return {
+      ...slice,
+      elbow: { x: elbowX, y: labelY },
+      textX,
+      labelY,
+      displayLabel: shortenPieLabel(slice.label, compact ? 16 : 22),
+      percentLabel,
+      countLabel: `${slice.value} · ${percentLabel}`,
+    };
+  });
+
+  const drawn = slices.filter((slice) => slice.drawSlice);
+
+  return (
+    <div className="min-w-0 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="m-0 truncate text-[12px] text-[var(--issm-muted)]">{subtitle}</p>
+        <span className="shrink-0 rounded-[2px] bg-[rgba(24,38,91,0.08)] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[var(--issm-navy)]">
+          {equalShare ? 0 : total} {totalLabel}
+        </span>
+      </div>
+
+      <div
+        className={cn(
+          "grid items-center gap-3",
+          compact ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]",
+        )}
+      >
+        <div className="mx-auto w-full max-w-[560px]">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-auto w-full"
+            role="img"
+            aria-label={ariaLabel}
+          >
+            {drawn.map((slice) => (
+              <g key={slice.key}>
+                <a href={slice.href} className="outline-none">
+                  <path
+                    d={pieSlicePath(cx, cy, radius, slice.startAngle, slice.endAngle)}
+                    fill={slice.color}
+                    stroke="#ffffff"
+                    strokeWidth={3}
+                  >
+                    <title>{`${slice.label}: ${slice.value} (${slice.percentLabel})`}</title>
+                  </path>
+                  <path
+                    d={`M ${slice.rim.x} ${slice.rim.y} L ${slice.elbow.x} ${slice.elbow.y}`}
+                    fill="none"
+                    stroke={slice.color}
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                    aria-hidden
+                  />
+                  <circle
+                    cx={slice.elbow.x}
+                    cy={slice.elbow.y}
+                    r={1.6}
+                    fill={slice.color}
+                    aria-hidden
+                  />
+                  <text
+                    x={slice.textX}
+                    y={slice.labelY - 6}
+                    textAnchor={slice.side === "right" ? "start" : "end"}
+                    fill="var(--issm-ink)"
+                    style={{ fontSize: compact ? 11 : 12, fontWeight: 700 }}
+                  >
+                    {slice.displayLabel}
+                  </text>
+                  <text
+                    x={slice.textX}
+                    y={slice.labelY + 9}
+                    textAnchor={slice.side === "right" ? "start" : "end"}
+                    fill="var(--issm-muted)"
+                    style={{ fontSize: compact ? 10 : 11, fontWeight: 600 }}
+                  >
+                    {slice.countLabel}
+                  </text>
+                </a>
+              </g>
+            ))}
+          </svg>
+        </div>
+
+        <ul className="m-0 grid max-h-[16rem] list-none gap-1.5 overflow-auto p-0">
+          {drawn.map((slice) => (
+            <li key={`${slice.key}-legend`} className="min-w-0">
+              <Link
+                href={slice.href}
+                prefetch={false}
+                className="group flex min-w-0 items-center gap-2 no-underline"
+              >
+                <span
+                  className="h-3.5 w-[3px] shrink-0 rounded-full"
+                  style={{ backgroundColor: slice.color }}
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--issm-ink)] group-hover:text-[var(--issm-navy)]">
+                  {slice.label}
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-[var(--issm-muted)]">
+                  <span className="font-bold text-[var(--issm-ink)]">{slice.value}</span>
+                  <span className="mx-1 text-[var(--issm-line)]" aria-hidden>
+                    ·
+                  </span>
+                  <span className="font-semibold">{slice.percentLabel}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** Full pie for integrations / vendors — distinct colours + counts. */
 export function SourceConversionChart({
   rows,
   dateRangeLabel,
   hrefForSource,
+  compact = false,
 }: {
   rows: Array<Record<string, unknown>>;
   dateRangeLabel: string;
-  hrefForSource: (source: string) => string;
+  hrefForSource: (source: string, row: Record<string, unknown>) => string;
+  compact?: boolean;
 }) {
   if (rows.length === 0) {
     return <DashboardDataState />;
   }
 
-  const parsed = rows.map((row) => ({
-    source: String(row.source ?? "OTHER"),
-    leads: Number(row.leads ?? 0),
-    applications: Number(row.applications ?? 0),
-    confirmed: Number(row.confirmedAdmissions ?? row.confirmed ?? 0),
-  }));
-  const maxLeads = Math.max(...parsed.map((row) => row.leads), 1);
-  const totalLeads = parsed.reduce((sum, row) => sum + row.leads, 0);
+  const items = rows
+    .map((row) => {
+      const source = String(row.source ?? "OTHER").trim() || "OTHER";
+      const kind = String(row.kind ?? "").trim().toUpperCase();
+      const label =
+        String(row.label ?? "").trim() ||
+        String(row.source ?? "").trim() ||
+        "OTHER";
+      const vendorId = typeof row.vendorId === "string" ? row.vendorId : "";
+      const integrationId =
+        typeof row.integrationId === "string" ? row.integrationId : "";
+      const key =
+        kind === "VENDOR"
+          ? `vendor:${vendorId || source}`
+          : `integration:${integrationId || source}`;
+      return {
+        key,
+        label,
+        value: Number(row.leads ?? 0),
+        href: hrefForSource(source, row),
+      };
+    })
+    .filter((item) => item.value > 0);
+
+  if (items.length === 0) {
+    return <DashboardDataState />;
+  }
 
   return (
-    <div className="min-w-0 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="m-0 truncate text-[12px] text-[var(--issm-muted)]">{dateRangeLabel}</p>
-        <span className="shrink-0 rounded-full bg-[rgba(24,38,91,0.08)] px-2 py-0.5 text-[11px] font-bold text-[var(--issm-navy)]">
-          {totalLeads} leads
-        </span>
-      </div>
-      <ul className="m-0 grid gap-2.5 p-0">
-        {parsed.map((row, index) => {
-          const share = totalLeads > 0 ? Math.round((row.leads / totalLeads) * 1000) / 10 : 0;
-          return (
-            <li key={row.source} className="list-none min-w-0">
-              <ClickableSurface href={hrefForSource(row.source)} className="rounded-2xl px-3 py-2.5">
-                <div className="mb-2 flex items-center gap-2">
-                  <span
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[10px] font-bold text-white"
-                    style={{ background: sourceColorAt(index) }}
-                    aria-hidden
-                  >
-                    {row.source.slice(0, 2)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="m-0 truncate text-[13px] font-semibold text-[var(--issm-ink)]">{row.source}</p>
-                    <p className="m-0 truncate text-[11px] text-[var(--issm-muted)]">
-                      {row.applications} apps · {row.confirmed} confirmed
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[13px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {row.leads}
-                  </span>
-                  <span className="w-10 shrink-0 text-right text-[11px] font-semibold tabular-nums text-[var(--issm-muted)]">
-                    {share}%
-                  </span>
-                </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-[var(--issm-bg)]">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.max(6, (row.leads / maxLeads) * 100)}%`,
-                      background: sourceColorAt(index),
-                    }}
-                  />
-                </div>
-              </ClickableSurface>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <DistributionPieChart
+      compact={compact}
+      includeZeros={false}
+      subtitle={`Integrations & vendors · ${dateRangeLabel}`}
+      totalLabel="leads"
+      ariaLabel="Lead source pie chart"
+      items={items}
+    />
   );
 }
 

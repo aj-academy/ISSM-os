@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
+import { prefetchAdmissionsHref } from "@/lib/navigation/admissions-prefetch";
 import type { NavLink } from "@/lib/navigation/types";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +18,8 @@ export function AdmissionsSidebarNavItem({
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
+  const router = useRouter();
+
   const content = (
     <>
       <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
@@ -46,15 +50,23 @@ export function AdmissionsSidebarNavItem({
     );
   }
 
+  const warmRoute = () => {
+    prefetchAdmissionsHref((href) => {
+      router.prefetch(href);
+    }, link.href);
+  };
+
   return (
     <Link
       href={link.href}
-      // Admissions keeps closed-group links mounted for a11y; default App Router
-      // prefetch then storms sibling RSC payloads and contends with the clicked route.
+      // Never viewport-prefetch the whole sidebar (RSC storms). Warm on intent only.
       prefetch={false}
       className={className}
       aria-current={active ? "page" : undefined}
       title={collapsed ? link.label : undefined}
+      onMouseEnter={warmRoute}
+      onFocus={warmRoute}
+      onPointerDown={warmRoute}
       onClick={onNavigate}
     >
       {content}

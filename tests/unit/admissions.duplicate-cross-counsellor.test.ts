@@ -54,10 +54,33 @@ describe("institution-wide lead duplicate detection (cross-counsellor)", () => {
     expect(modal).not.toContain("outside your assignment");
   });
 
-  it("staff manual duplicates are recorded in Duplicate Inbox without extra PII", () => {
+  it("staff manual duplicates are recorded in Duplicate Inbox with incoming enquiry fields", () => {
     expect(leads).toContain("recordStaffManualDuplicateAttempt");
     expect(leads).toContain('duplicateType: "OTHER"');
-    expect(leads).toContain("STAFF_MANUAL_DUPLICATE:");
-    expect(leads).toContain("// Minimal PII: no name/email/mobile of the attempted enquiry.");
+    expect(leads).toContain('vendorLabel: "Staff manual"');
+    expect(leads).toContain("incomingFirstName: data.firstName");
+    expect(leads).toContain("incomingMobile: data.mobile");
+    expect(leads).toContain("Staff re-entry matched an existing lead.");
+  });
+
+  it("Duplicate Inbox persists recorded_by and scopes non-admin list to self", () => {
+    const inbox = read("src/server/services/admissions/lead-duplicate-inbox.ts");
+    const page = read("src/app/(protected)/admissions/duplicates/page.tsx");
+    const nav = read("src/lib/navigation/module-links.ts");
+    const migration = read(
+      "supabase/migrations/20261209120000_admissions_duplicate_inbox_recorded_by_scope.sql",
+    );
+    expect(inbox).toContain("recorded_by: input.actorUserId ?? null");
+    expect(inbox).toContain('query = query.eq("recorded_by", ctx.session.user.id)');
+    expect(inbox).toContain("canManageLeadSources");
+    expect(inbox).toContain("canManageLeads");
+    expect(page).toContain("canManageLeads");
+    expect(page).not.toContain(
+      "Duplicate Inbox is available to Admissions ops managers and source managers.",
+    );
+    expect(nav).toContain("const showDuplicateInbox = isOps");
+    expect(migration).toContain("add column if not exists recorded_by");
+    expect(migration).toContain("is_admissions_lead_source_manager()");
+    expect(migration).toContain("recorded_by = (select auth.uid())");
   });
 });

@@ -5,31 +5,28 @@ import type { AdmissionsAccessContext } from "@/server/authz/admissions";
 
 type LeadVisibilityCtx = Pick<
   AdmissionsAccessContext,
-  "canManageLeadOps" | "canViewUnassignedLeads" | "session" | "admissionsRole"
+  "canViewUnassignedLeads" | "session" | "admissionsRole"
 >;
 
 /**
- * Canonical lead isolation.
+ * Canonical lead portfolio isolation.
  *
- * - Unassigned leads: Super Admin / Admissions Admin only (`canViewUnassignedLeads`).
- * - Assigned leads: lead-ops managers (Admin + Manager) may access institution-wide;
- *   counsellors and other non–lead-ops readers only when assigned_to_user_id matches.
+ * - Unassigned leads: Super Admin / Admissions Admin / Admissions Manager
+ *   (`canViewUnassignedLeads`).
+ * - Assigned leads: those portfolio roles institution-wide; everyone else only
+ *   when assignee matches.
+ * - Officers / reviewers do NOT receive institution-wide assigned portfolio browse.
  * - Imported-by / created-by never grants visibility.
- * Fail closed: missing/unknown assignment never grants access for non-admins.
+ * Fail closed: missing/unknown assignment never grants access for non-portfolio roles.
  */
 export function canAccessAssignedLead(
   ctx: LeadVisibilityCtx,
   assignedToUserId: string | null | undefined,
 ): boolean {
+  if (ctx.canViewUnassignedLeads) return true;
   const assigned = assignedToUserId ?? null;
-  if (assigned == null) {
-    return Boolean(ctx.canViewUnassignedLeads);
-  }
-  // Belt-and-suspenders: COUNSELLOR staff role never receives institution-wide lead access.
-  if (ctx.admissionsRole === "COUNSELLOR" || !ctx.canManageLeadOps) {
-    return assigned === ctx.session.user.id;
-  }
-  return true;
+  if (assigned == null) return false;
+  return assigned === ctx.session.user.id;
 }
 
 export function assertCanAccessAssignedLead(
@@ -43,10 +40,10 @@ export function assertCanAccessAssignedLead(
 }
 
 function mustForcePortfolioScope(ctx: LeadVisibilityCtx): boolean {
-  return ctx.admissionsRole === "COUNSELLOR" || !ctx.canManageLeadOps;
+  return !ctx.canViewUnassignedLeads;
 }
 
-/** Force counsellor/portfolio list scope onto the current assignee. */
+/** Force non-portfolio list scope onto the current assignee. */
 export function resolveCounsellorListOwnerFilter(
   ctx: LeadVisibilityCtx,
   requestedAssignedToUserId?: string | null,
@@ -59,14 +56,14 @@ export function resolveCounsellorListOwnerFilter(
   }
   return {
     forcedOwnerId: requestedAssignedToUserId ?? null,
-    rejectUnassignedQueue: !ctx.canViewUnassignedLeads,
+    rejectUnassignedQueue: false,
   };
 }
 
 export function isCounsellorLeadScoped(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "admissionsRole">,
+  ctx: Pick<AdmissionsAccessContext, "canViewUnassignedLeads" | "admissionsRole">,
 ): boolean {
-  return ctx.admissionsRole === "COUNSELLOR" || !ctx.canManageLeadOps;
+  return !ctx.canViewUnassignedLeads;
 }
 
 /** True when the caller must not see or count unassigned leads. */

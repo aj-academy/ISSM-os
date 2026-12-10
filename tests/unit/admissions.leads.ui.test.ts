@@ -62,7 +62,7 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("PanelRightOpen");
     expect(contactActions).toContain("WhatsAppBrandIcon");
     expect(contactActions).toContain("Mail");
-    expect(contactActions).toContain("Smartphone");
+    expect(contactActions).toContain("Phone");
     expect(contactActions).toContain("tel:");
     expect(workspace).toContain("LeadListContactActions");
     expect(workspace).toContain("LeadRowMoreMenu");
@@ -112,7 +112,7 @@ describe("admissions leads UI contracts", () => {
     expect(listPage).toContain("skipCount: true");
     expect(listPage).toContain("bootstrapClient");
     expect(listPage).not.toContain("query.page + 1");
-    expect(listPage).toContain("prefetchDeskPage");
+    expect(workspace).toContain("prefetchDeskPage");
     expect(listPage).toContain("desk-bootstrap");
     expect(listPage).not.toContain("countLeadQueues");
     expect(listPage).not.toContain("LeadQueueSummaryCardsStreamed");

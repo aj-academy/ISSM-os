@@ -118,6 +118,7 @@ export function DuplicateInboxWorkspace({
   queueCounts,
   queueCountsUnavailable = false,
   bootstrapQueueCounts = false,
+  canResolveDuplicates = false,
   loadError,
   configured,
 }: {
@@ -130,6 +131,8 @@ export function DuplicateInboxWorkspace({
   queueCountsUnavailable?: boolean;
   /** When true, mount fetches KPI badges via JSON (SSR skipped the COUNT fan-out). */
   bootstrapQueueCounts?: boolean;
+  /** Ops managers / Admissions Admin / GSA can mark reviewed. */
+  canResolveDuplicates?: boolean;
   loadError?: string;
   configured: boolean;
 }) {
@@ -460,6 +463,7 @@ export function DuplicateInboxWorkspace({
                   <option value="INTEGRATION">Integration</option>
                   <option value="VENDOR">Vendor</option>
                   <option value="WITHIN_FILE">Within file</option>
+                  <option value="OTHER">Staff / other</option>
                 </select>
               </div>
             }
@@ -510,7 +514,11 @@ export function DuplicateInboxWorkspace({
             {liveRows.length === 0 && !liveFilters.search.trim() && !listPending ? (
               <AdmissionsEmptyState
                 title="No duplicate submissions"
-                description="When a vendor or import matches an existing lead, it appears here for college review."
+                description={
+                  canResolveDuplicates
+                    ? "When a vendor, import, or staff re-entry matches an existing lead, it appears here for review."
+                    : "Duplicates you attempt to add appear here. Admissions Admin can see every institution duplicate."
+                }
               />
             ) : (
               <IssmDataTable
@@ -576,7 +584,9 @@ export function DuplicateInboxWorkspace({
                         {row.source_code ? admissionLeadSourceLabel(row.source_code) : "—"}
                       </div>
                       <div className="text-[11px] text-[var(--issm-muted)]">
-                        {row.vendor_label ?? row.duplicate_type}
+                        {row.vendor_label === "Staff manual" || row.duplicate_type === "OTHER"
+                          ? row.vendor_label ?? "Staff / other"
+                          : (row.vendor_label ?? row.duplicate_type)}
                       </div>
                     </td>
                     <td className="whitespace-nowrap text-[11px]">
@@ -629,7 +639,9 @@ export function DuplicateInboxWorkspace({
                             </Link>
                           </Button>
                         ) : null}
-                        {row.status !== "RESOLVED" && row.status !== "NOT_DUPLICATE" ? (
+                        {canResolveDuplicates &&
+                        row.status !== "RESOLVED" &&
+                        row.status !== "NOT_DUPLICATE" ? (
                           <Button
                             type="button"
                             size="sm"

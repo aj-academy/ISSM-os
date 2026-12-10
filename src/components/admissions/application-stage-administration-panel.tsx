@@ -4,7 +4,12 @@ import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import { ADMISSION_BUSINESS_ROUND_LABELS } from "@/lib/admissions/business-journey";
 import {
   STAGE_EXCEPTION_APPROVAL,
@@ -29,6 +34,7 @@ export function ApplicationStageAdministrationPanel({
   evidence,
   history,
   embedded = false,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
@@ -37,8 +43,10 @@ export function ApplicationStageAdministrationPanel({
   history: StageExceptionEvent[];
   /** Skip section-card chrome when hosted in a modal/drawer. */
   embedded?: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -68,7 +76,7 @@ export function ApplicationStageAdministrationPanel({
       if (result.ok) {
         setMessage(result.message);
         setChoice("");
-        router.refresh();
+        refresh();
       } else {
         setError(result.fieldErrors?.reason ?? result.message);
       }
@@ -102,15 +110,13 @@ export function ApplicationStageAdministrationPanel({
         </div>
 
         <form data-issm-confirm="save" action={onSubmit} className="space-y-2">
-          <label htmlFor="stage-exception-target" className="text-xs font-semibold uppercase">
-            Target destination
-          </label>
-          <select
-            id="stage-exception-target"
-            className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-            value={choice}
-            onChange={(event) => setChoice(event.target.value)}
-          >
+          <AdmissionsField id="stage-exception-target" label="Target destination">
+            <select
+              id="stage-exception-target"
+              className={admissionsControlClassName}
+              value={choice}
+              onChange={(event) => setChoice(event.target.value)}
+            >
             <option value="">Select a permitted stage</option>
             {options.map((option) => (
               <option key={`${option.action}:${option.stageId}`} value={`${option.action}:${option.stageId}`}>
@@ -118,7 +124,8 @@ export function ApplicationStageAdministrationPanel({
                 {ADMISSION_BUSINESS_ROUND_LABELS[option.stageId as AdmissionStageExceptionStage]}
               </option>
             ))}
-          </select>
+            </select>
+          </AdmissionsField>
           {options.length === 0 ? (
             <p className="m-0 text-sm text-[var(--issm-muted)]">
               No administrative exception is available. Assessment, interview, payment, offer,
@@ -139,19 +146,18 @@ export function ApplicationStageAdministrationPanel({
               <p className="m-0 mt-1">{selected.consequence}</p>
             </div>
           ) : null}
-          <label htmlFor="stage-exception-reason" className="text-xs font-semibold uppercase">
-            Reason
-          </label>
-          <textarea
-            id="stage-exception-reason"
-            name="reason"
-            required
-            minLength={10}
-            maxLength={1000}
-            rows={3}
-            className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-            placeholder="Why this exception is allowed"
-          />
+          <AdmissionsField id="stage-exception-reason" label="Reason" required>
+            <textarea
+              id="stage-exception-reason"
+              name="reason"
+              required
+              minLength={10}
+              maxLength={1000}
+              rows={3}
+              className={admissionsTextareaClassName}
+              placeholder="Why this exception is allowed"
+            />
+          </AdmissionsField>
           {error ? (
             <p className="m-0 text-sm text-red-700" role="alert">
               {error}

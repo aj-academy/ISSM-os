@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PUBLIC_ENV_KEYS, SERVER_ONLY_ENV_KEYS } from "@/lib/env/public";
+import { PUBLIC_ENV_KEYS } from "@/lib/env/public";
+import { SERVER_ONLY_ENV_KEYS } from "@/lib/env/server-only-keys";
 
 describe("environment separation", () => {
   it("keeps privileged keys off the NEXT_PUBLIC_ prefix", () => {

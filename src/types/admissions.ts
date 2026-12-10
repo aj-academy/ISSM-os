@@ -459,6 +459,8 @@ export type AdmissionApplication = {
   awarding_university_id: string | null;
   /** Operational campus stamp for academics handover; optional at intake. */
   campus_id?: string | null;
+  /** Current portfolio owner. Null = unassigned (admin-only). */
+  assigned_to_user_id?: string | null;
   application_number: string;
   status: AdmissionApplicationStatus;
   application_channel?: AdmissionApplicationChannel | null;
@@ -502,6 +504,18 @@ export type AdmissionApplicationListItem = AdmissionApplication & {
   business_round_status?: string | null;
 };
 
+export type AdmissionApplicationFeePaymentSummary = {
+  status: "PAID";
+  gateway: string | null;
+  gateway_status_code: string | null;
+  amount_paid: string | null;
+  currency: string;
+  payment_reference: string | null;
+  bank_ref_no: string | null;
+  application_ref: string | null;
+  paid_at: string | null;
+};
+
 export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
   applicant_date_of_birth: string | null;
   applicant_alternate_mobile: string | null;
@@ -510,6 +524,7 @@ export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
   intake_id: string;
   cycle_id: string;
   programme_id: string;
+  application_fee_payment?: AdmissionApplicationFeePaymentSummary | null;
 };
 
 export type AdmissionApplicantListItem = AdmissionApplicant & {
@@ -531,6 +546,25 @@ export type AdmissionApplicationsListQuery = {
   roundStatus: string;
 };
 
+/** First-letter caps per word (e.g. "nikhilesh b" → "Nikhilesh B"). */
+export function admissionPersonNameTitleCase(value: string): string {
+  return value
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) =>
+      word
+        .split(/([-'])/)
+        .map((segment) => {
+          if (segment === "-" || segment === "'") return segment;
+          if (!segment) return segment;
+          return segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase();
+        })
+        .join(""),
+    )
+    .join(" ");
+}
+
 export function admissionApplicantDisplayName(row: {
   first_name: string;
   middle_name?: string | null;
@@ -542,6 +576,7 @@ export function admissionApplicantDisplayName(row: {
   return [row.first_name, row.middle_name, lastPart]
     .map((part) => part?.trim())
     .filter(Boolean)
+    .map((part) => admissionPersonNameTitleCase(part as string))
     .join(" ");
 }
 
@@ -881,6 +916,8 @@ export type AdmissionLeadListItem = AdmissionLead & {
   /** Derived creation channel label (Manual Entry, Excel Import, Collegedunia, …). */
   creation_method_label?: string | null;
   creation_method_code?: string | null;
+  /** Latest logged call outcome for Lead Desk Journey column. */
+  last_call_outcome?: AdmissionLeadCallOutcome | null;
 };
 
 export type AdmissionLeadFollowup = {
@@ -2749,16 +2786,64 @@ export const ADMISSION_LEAD_CALL_OUTCOMES = [
   "NO_ANSWER",
   "BUSY",
   "CALLBACK_REQUESTED",
+  "VOICEMAIL",
+  "NOT_INTERESTED",
+  "INTERESTED",
+  "WRONG_NUMBER",
+  "FOLLOW_UP_REQUIRED",
+  "CALL_DISCONNECTED",
+  "SWITCH_OFF",
 ] as const;
 export type AdmissionLeadCallOutcome = (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number];
 
 export const ADMISSION_LEAD_CALL_OUTCOME_LABELS: Record<AdmissionLeadCallOutcome, string> = {
   ATTEMPTED: "Attempted",
   CONNECTED: "Connected",
-  NO_ANSWER: "No answer",
+  NO_ANSWER: "No Answer",
   BUSY: "Busy",
-  CALLBACK_REQUESTED: "Callback requested",
+  CALLBACK_REQUESTED: "Call Back Requested",
+  VOICEMAIL: "Voicemail",
+  NOT_INTERESTED: "Not Interested",
+  INTERESTED: "Interested",
+  WRONG_NUMBER: "Wrong Number",
+  FOLLOW_UP_REQUIRED: "Follow-Up Required",
+  CALL_DISCONNECTED: "Call Disconnected",
+  SWITCH_OFF: "Switch Off",
 };
+
+/** Lead Desk “Log call outcome” dropdown only — labels with short guidance text. */
+export const LEAD_LIST_CALL_OUTCOME_OPTIONS: ReadonlyArray<{
+  value: AdmissionLeadCallOutcome;
+  label: string;
+  description: string;
+}> = [
+  { value: "NO_ANSWER", label: "No Answer", description: "Recipient did not answer." },
+  { value: "BUSY", label: "Busy", description: "Recipient's line was busy." },
+  { value: "VOICEMAIL", label: "Voicemail", description: "Call went to voicemail." },
+  {
+    value: "CALLBACK_REQUESTED",
+    label: "Call Back Requested",
+    description: "Recipient asked to be contacted later.",
+  },
+  {
+    value: "NOT_INTERESTED",
+    label: "Not Interested",
+    description: "Recipient declined the offer.",
+  },
+  { value: "INTERESTED", label: "Interested", description: "Recipient showed interest." },
+  { value: "WRONG_NUMBER", label: "Wrong Number", description: "Incorrect contact number." },
+  {
+    value: "FOLLOW_UP_REQUIRED",
+    label: "Follow-Up Required",
+    description: "Further communication is needed.",
+  },
+  {
+    value: "CALL_DISCONNECTED",
+    label: "Call Disconnected",
+    description: "Call ended unexpectedly.",
+  },
+  { value: "SWITCH_OFF", label: "Switch Off", description: "" },
+];
 
 export const ADMISSION_CRM_TASK_STATUSES = [
   "OPEN",
@@ -3270,6 +3355,18 @@ export type AdmissionCommunicationTemplate = {
   whatsapp_language: string | null;
   variable_map: Record<string, string>;
   version: number;
+  /** CRM product category for Template Manager filtering. */
+  product_category?: string | null;
+  /** Meta WhatsApp category: MARKETING | UTILITY | AUTHENTICATION. */
+  meta_category?: string | null;
+  /** Lifecycle status. APPROVED only after provider confirmation/sync. */
+  meta_status?: string | null;
+  usage_notes?: string | null;
+  audience_notes?: string | null;
+  primary_language?: string | null;
+  meta_template_id?: string | null;
+  meta_last_synced_at?: string | null;
+  meta_rejection_reason?: string | null;
   created_at: string;
   updated_at: string;
 };

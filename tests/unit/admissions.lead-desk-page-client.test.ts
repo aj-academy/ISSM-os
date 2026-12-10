@@ -17,6 +17,33 @@ describe("Lead Desk page client + keyset list path", () => {
     expect(client).toContain("/api/admissions/leads/desk");
     expect(client).toContain("signal");
     expect(client).toContain("leadDeskCursorFromRows");
+    expect(client).toContain('code: "UNAUTHENTICATED"');
+    expect(client).toContain("isLeadDeskAuthFailure");
+    expect(client).toContain("response.status === 401");
+    // 401 must not fall through to the server-action fallback.
+    const authBranch = client.slice(
+      client.indexOf("response.status === 401"),
+      client.indexOf("Fallback: server action"),
+    );
+    expect(authBranch).toContain("UNAUTHENTICATED");
+    expect(authBranch).not.toContain("fetchLeadDeskPageAction");
+  });
+
+  it("desk-page and desk-bootstrap APIs return safe error codes", () => {
+    const page = read("src/app/api/admissions/leads/desk-page/route.ts");
+    const boot = read("src/app/api/admissions/leads/desk-bootstrap/route.ts");
+    expect(page).toContain("code: safe.code");
+    expect(boot).toContain("code: safe.code");
+    expect(page).toContain('safe.code === "UNAUTHENTICATED" ? 401');
+  });
+
+  it("Lead Desk surfaces Retry vs Sign in and defers bootstrap", () => {
+    const workspace = read("src/components/admissions/leads-workspace.tsx");
+    expect(workspace).toContain("skipAttribution: true");
+    expect(workspace).toContain("setClientListError");
+    expect(workspace).toContain("signInHref");
+    expect(workspace).toContain("requestIdleCallback");
+    expect(workspace).toContain("isLeadDeskAuthFailure");
   });
 
   it("listLeads supports keyset cursor and stable id order", () => {

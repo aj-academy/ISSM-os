@@ -96,7 +96,7 @@ describe("admissions premium Lead Desk", () => {
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     const deskConfig = read("src/lib/admissions/lead-desk-table.ts");
     expect(deskConfig).toContain("LEAD_DESK_DEFAULT_PAGE_SIZE");
-    expect(deskConfig).toContain("= 100");
+    expect(deskConfig).toContain("= 50");
     expect(deskConfig).toContain("[10, 20, 50, 100, 200]");
     expect(workspace).toContain("fetchLeadDeskPageClient");
     expect(workspace).toContain("AbortController");
@@ -159,6 +159,11 @@ describe("admissions premium Lead Desk", () => {
     expect(cards).toContain("badgeActivePink");
     expect(cards).not.toContain('from "next/link"');
     expect(cards).toContain("cursor-default");
+    expect(cards).toContain("filtersActive");
+    expect(cards).toContain("lead-queue-filtered-badge");
+    expect(workspace).toContain("filtersActive={hasExtraLeadFilters}");
+    expect(workspace).toContain("queueBadgeFilterKey");
+    expect(workspace).toContain("countsOnly: true");
     expect(workspace).not.toContain('aria-label="Quick lead filters"');
     expect(workspace).toContain("LeadDeskDateRangeBar");
     expect(workspace).toContain("LAST_30_DAYS");
@@ -167,22 +172,23 @@ describe("admissions premium Lead Desk", () => {
     expect(dateBar).toContain("Quick");
     expect(dateBar).toContain("End");
     expect(dateBar).toContain("Go");
-    expect(dateBar).toContain('data-testid="lead-desk-date-range"');
+    expect(dateBar).toContain('testId = "lead-desk-date-range"');
+    expect(dateBar).toContain("data-testid={testId}");
     const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
     expect(listPage).toContain('?? "LAST_30_DAYS"');
     expect(listPage).toContain("skipAttribution: true");
     expect(listPage).toContain("skipCount: true");
     expect(listPage).toContain("bootstrapClient");
     expect(listPage).not.toContain("query.page + 1");
-    expect(listPage).toContain("prefetchDeskPage");
+    expect(workspace).toContain("prefetchDeskPage");
     expect(listPage).toContain("desk-bootstrap");
-    expect(listPage).toContain("AdmissionsLoadingState");
+    expect(listPage).toContain("AdmissionsRoutePending");
     expect(listPage).not.toContain("LeadsWorkspaceSkeleton");
     expect(listPage).not.toContain("animate-pulse");
     expect(workspace).toContain("AdmissionsLoadingState");
     expect(workspace).toContain("Loading leads…");
     expect(read("src/app/(protected)/admissions/leads/loading.tsx")).toContain(
-      "AdmissionsLoadingState",
+      "AdmissionsRoutePending",
     );
     expect(read("src/app/(protected)/admissions/leads/loading.tsx")).not.toContain(
       "AdmissionsPageSkeleton",
@@ -208,6 +214,10 @@ describe("admissions premium Lead Desk", () => {
     expect(bootstrapRoute).toContain("countLeadQueues");
     expect(bootstrapRoute).toContain("listLeads");
     expect(bootstrapRoute).toContain("skipList");
+    expect(bootstrapRoute).toContain("filters: listFields");
+    const leadsService = read("src/server/services/admissions/leads.ts");
+    expect(leadsService).toContain("applyLeadDeskQueueBadgeFilterPlan");
+    expect(leadsService).toContain("buildLeadDeskQueueBadgeFilterPlan");
     expect(read("src/lib/admissions/lead-desk-page-client.ts")).toContain(
       "/api/admissions/leads/desk-bootstrap",
     );
@@ -239,7 +249,7 @@ describe("admissions premium Lead Desk", () => {
   });
 
   it("ships dedicated mobile cards with icon actions and Open Profile", () => {
-    expect(workspace).toContain('layout="icons"');
+    expect(workspace).toContain('layout="mobile-priority"');
     expect(workspace).toContain("Open Profile");
     expect(workspace).toContain("Quick View");
     expect(workspace).toContain("min-[1025px]:hidden");

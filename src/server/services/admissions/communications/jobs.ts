@@ -40,7 +40,7 @@ import {
   loadInstitutionUser,
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
-import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
+import { loadWhatsAppConsentBundle } from "@/server/services/admissions/communications/whatsapp-consent";
 import type {
   AdmissionCommunicationJob,
   AdmissionCommunicationJobStatus,
@@ -396,7 +396,7 @@ export async function createManualJob(input: {
     );
     const { data: waTemplateMeta } = await service
       .from("admission_communication_templates")
-      .select("code")
+      .select("code, meta_category, meta_status")
       .eq("id", input.templateId)
       .eq("institution_id", institutionId)
       .maybeSingle();
@@ -410,16 +410,21 @@ export async function createManualJob(input: {
     if (!qaGate.allowed) {
       throw new AppError("FORBIDDEN", qaGate.message);
     }
-    const consentStatus = await loadWhatsAppConsentStatus({
+    const consentBundle = await loadWhatsAppConsentBundle({
       institutionId,
       leadId: recipient.leadId,
     });
     const gate = evaluateWhatsAppSendGate({
       channelEnabled: enabled,
       liveEnabled: security.liveEnabled,
-      consentStatus,
+      consentStatus: consentBundle.status,
       hasAccessToken: Boolean(accessToken),
       hasPhoneNumberId: Boolean(phoneNumberId),
+      metaCategory:
+        typeof waTemplateMeta?.meta_category === "string" ? waTemplateMeta.meta_category : null,
+      marketingConsentStatus: consentBundle.marketingStatus,
+      metaStatus: typeof waTemplateMeta?.meta_status === "string" ? waTemplateMeta.meta_status : null,
+      requireMetaApproved: true,
     });
     if (!gate.allowed) {
       throw new AppError("VALIDATION_ERROR", gate.message);
@@ -593,16 +598,30 @@ export async function retryCommunicationJob(jobId: string): Promise<AdmissionCom
       secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
     const phoneNumberId =
       security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
-    const consentStatus = await loadWhatsAppConsentStatus({
+    const consentBundle = await loadWhatsAppConsentBundle({
       institutionId,
       leadId: existing.lead_id,
     });
+    const { data: retryTemplateMeta } = await createServiceRoleClient()
+      .from("admission_communication_templates")
+      .select("meta_category, meta_status")
+      .eq("id", existing.template_id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
     const gate = evaluateWhatsAppSendGate({
       channelEnabled: enabled,
       liveEnabled: security.liveEnabled,
-      consentStatus,
+      consentStatus: consentBundle.status,
       hasAccessToken: Boolean(accessToken),
       hasPhoneNumberId: Boolean(phoneNumberId),
+      metaCategory:
+        typeof retryTemplateMeta?.meta_category === "string"
+          ? retryTemplateMeta.meta_category
+          : null,
+      marketingConsentStatus: consentBundle.marketingStatus,
+      metaStatus:
+        typeof retryTemplateMeta?.meta_status === "string" ? retryTemplateMeta.meta_status : null,
+      requireMetaApproved: true,
     });
     if (!gate.allowed) {
       throw new AppError("VALIDATION_ERROR", gate.message);

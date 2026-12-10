@@ -3,15 +3,17 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useTransition,
   type ComponentProps,
+  type MouseEvent,
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, PanelRightOpen } from "lucide-react";
+import { Check, Copy, Download, PanelRightOpen, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import {
@@ -28,6 +30,7 @@ import {
 } from "@/components/admissions/lead-desk-date-range-bar";
 import { LeadDeskSubnav } from "@/components/admissions/lead-desk-subnav";
 import { LeadQueueSummaryCards } from "@/components/admissions/lead-queue-cards";
+import { ChangePrimarySourceEditor } from "@/components/admissions/change-primary-source-editor";
 import type { AdmissionDateRangePreset } from "@/lib/admissions/date-range-presets";
 import {
   AdmissionsBackButton,
@@ -58,6 +61,7 @@ import {
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
 import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
+import { LeadListPostCallHost } from "@/components/admissions/lead-list-call-outcome-modal";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
 import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
@@ -72,9 +76,12 @@ import {
   fetchLeadDeskBootstrapClient,
   fetchLeadDeskDrawerClient,
   fetchLeadDeskPageClient,
+  isLeadDeskAuthFailure,
   leadDeskCursorFromRows,
+  type LeadDeskClientErrorCode,
   type LeadDeskPageCursor,
 } from "@/lib/admissions/lead-desk-page-client";
+import { loginHrefWithReturn, MODULE_LOGIN } from "@/lib/modules/paths";
 import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
@@ -87,6 +94,7 @@ import {
 import {
   formatLeadListSource,
   leadListJourney,
+  leadListSourceName,
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
@@ -101,6 +109,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const BASE = "/admissions/leads";
+/** Skip repeat KPI/page-2 fetches when Lead Desk remounts within this window. */
+let deskMetaWarmedAt = 0;
 
 type StaffOption = { id: string; full_name: string; email: string; role_code: string };
 type ProgrammeOption = { id: string; code: string; name: string };
@@ -116,6 +126,24 @@ export type LeadQueueCounts = {
   QUALIFIED: number;
   CONVERTED: number;
 };
+
+/** Last badge totals, so a remount does not flash dashes while counts refresh. */
+let rememberedQueueCounts: LeadQueueCounts | null = null;
+
+/** Session-local Journey call outcomes (avoid slow list hydrate; keep badges after refresh). */
+const rememberedCallOutcomes = new Map<
+  string,
+  import("@/types/admissions").AdmissionLeadCallOutcome
+>();
+
+function withRememberedCallOutcomes(rows: AdmissionLeadListItem[]): AdmissionLeadListItem[] {
+  if (rememberedCallOutcomes.size === 0) return rows;
+  return rows.map((row) => {
+    const remembered = rememberedCallOutcomes.get(row.id);
+    if (!remembered || row.last_call_outcome) return row;
+    return { ...row, last_call_outcome: remembered };
+  });
+}
 
 function formatDateTime(value: string | null, timeZone?: string | null) {
   return formatAdmissionDateTime(value, timeZone);
@@ -143,9 +171,9 @@ function followUpLabel(
   value: string | null,
   timeZone?: string | null,
 ): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "—", tone: "neutral" };
+  if (!value) return { label: "", tone: "neutral" };
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "—", tone: "neutral" };
+  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
   const trimmed = timeZone?.trim() ?? "";
   const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
   const formatted = formatDateTime(value, zone);
@@ -157,26 +185,51 @@ function followUpLabel(
   return { label: formatted, tone: "neutral" };
 }
 
-function LeadListActionIcon({
-  title,
-  disabled,
-  className,
-  children,
-  ...props
-}: ComponentProps<"button"> & { title: string }) {
+function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
+  const [copied, setCopied] = useState(false);
+  const display = mobile.trim();
+  const canCopy = Boolean(display);
+
+  async function copyNumber(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canCopy) return;
+    try {
+      await navigator.clipboard.writeText(display);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      title={title}
-      disabled={disabled}
-      className={cn("h-8 w-8 shrink-0 px-0", className)}
-      {...props}
-    >
-      {children}
-      <span className="sr-only">{title}</span>
-    </Button>
+    <span className="flex items-center gap-1 whitespace-nowrap text-[12px] leading-snug">
+      <span className="font-medium text-[var(--issm-muted)]">Mob No : </span>
+      <span className="text-[var(--issm-ink)]" title={display || undefined}>
+        {display}
+      </span>
+      {canCopy ? (
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] transition-colors",
+            copied
+              ? "text-[var(--issm-green)]"
+              : "text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-ink)]",
+          )}
+          title={copied ? "Copied" : "Copy mobile number"}
+          aria-label={copied ? "Mobile number copied" : "Copy mobile number"}
+          onClick={(event) => void copyNumber(event)}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+          )}
+        </button>
+      ) : null}
+    </span>
   );
 }
 
@@ -327,6 +380,7 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeads,
   canManageLeadOps = false,
   canAssignLeads = false,
+  canManageLeadSources = false,
   canViewUnassignedLeads = false,
   activeSources: activeSourcesProp = [],
   sourceExtrasByLeadId = {},
@@ -400,6 +454,8 @@ function AdmissionsLeadsWorkspaceView({
   canManageLeadOps?: boolean;
   /** Assign / reassign ownership — Admin + GSA only (not Manager). */
   canAssignLeads?: boolean;
+  /** Pencil edit primary source — Global Super Admin / Admissions Admin. */
+  canManageLeadSources?: boolean;
   /** Unassigned queue visibility — Admin + GSA only (not Manager). */
   canViewUnassignedLeads?: boolean;
   configured: boolean;
@@ -448,10 +504,21 @@ function AdmissionsLeadsWorkspaceView({
   const [mobileSelectPending, setMobileSelectPending] = useState(false);
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
-  const [emailComposerKey, setEmailComposerKey] = useState(0);
   const [isNavPending, startNav] = useTransition();
   const [isListPending, setIsListPending] = useState(false);
+  const [clientListError, setClientListError] = useState<{
+    message: string;
+    code?: LeadDeskClientErrorCode;
+  } | null>(null);
+  const [clientMetaError, setClientMetaError] = useState<{
+    message: string;
+    code?: LeadDeskClientErrorCode;
+  } | null>(null);
   const isBusy = isNavPending || isListPending;
+  const admissionsSignInHref = loginHrefWithReturn("/admissions/leads", MODULE_LOGIN.ADMISSIONS);
+  const ssrAuthFailure =
+    Boolean(loadError) &&
+    /sign in required|session expired|unauthor/i.test(loadError ?? "");
   const [liveDeskId, setLiveDeskId] = useState(deskId || "");
   const [liveDeskData, setLiveDeskData] = useState<LeadWorkspaceDeskData | null>(deskData);
   const [liveDeskLoading, setLiveDeskLoading] = useState(false);
@@ -461,6 +528,9 @@ function AdmissionsLeadsWorkspaceView({
   const [appliedFilters, setAppliedFilters] = useState(filters);
   // Page windows are fetched client-side (no RSC). Keep rows visible; cache neighbors.
   const [liveLeads, setLiveLeads] = useState(leads);
+  const [sourceOverrides, setSourceOverrides] = useState<
+    Record<string, { sourceId: string; sourceName: string }>
+  >({});
   const [livePage, setLivePage] = useState(page);
   const [livePageSize, setLivePageSize] = useState(pageSize);
   const [liveListTotal, setLiveListTotal] = useState(total);
@@ -496,7 +566,7 @@ function AdmissionsLeadsWorkspaceView({
     // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
     // with the provisional empty RSC payload.
     if (leads.length > 0 || !bootstrapClient) {
-      setLiveLeads(leads);
+      setLiveLeads(withRememberedCallOutcomes(leads));
     }
     if (listTotalExactProp) {
       setLiveListTotal(total);
@@ -785,7 +855,7 @@ function AdmissionsLeadsWorkspaceView({
     const key = `${deskFiltersCacheKey(nextFilters)}|${safePage}|${safeSize}`;
     const cached = pageCacheRef.current.get(key);
     if (cached) {
-      setLiveLeads(cached.rows);
+      setLiveLeads(withRememberedCallOutcomes(cached.rows));
       setLiveListTotal(cached.total);
       setLiveListTotalExact(cached.totalExact);
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
@@ -799,18 +869,32 @@ function AdmissionsLeadsWorkspaceView({
     const abort = new AbortController();
     pageAbortRef.current = abort;
     if (options?.showPending) setIsListPending(true);
+    setClientListError(null);
     try {
       const cursor = resolveForwardCursor(nextFilters, safePage, safeSize);
       const result = await fetchLeadDeskPageClient(
         buildDeskListInput(nextFilters, safePage, safeSize, {
           cursor,
+          skipAttribution: true,
           skipCount: reuseTotal,
         }),
         abort.signal,
       );
       if (gen !== pageFetchGenRef.current || abort.signal.aborted) return;
-      if (!result.ok) return;
-      setLiveLeads(result.rows);
+      if (!result.ok) {
+        if (result.code === "ABORTED" || result.message === "aborted") return;
+        setClientListError({
+          message:
+            result.message?.trim() ||
+            (isLeadDeskAuthFailure(result)
+              ? "Sign in required."
+              : "Leads could not be loaded. Check your connection and try again."),
+          code: result.code,
+        });
+        return;
+      }
+      setClientListError(null);
+      setLiveLeads(withRememberedCallOutcomes(result.rows));
       if (result.totalExact) {
         setLiveListTotal(result.total);
         setLiveListTotalExact(true);
@@ -827,7 +911,12 @@ function AdmissionsLeadsWorkspaceView({
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
       void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
     } catch {
-      // Keep current rows visible on failure / abort.
+      if (gen === pageFetchGenRef.current && !abort.signal.aborted) {
+        setClientListError({
+          message: "Leads could not be loaded. Check your connection and try again.",
+          code: "NETWORK",
+        });
+      }
     } finally {
       if (options?.showPending && gen === pageFetchGenRef.current) {
         setIsListPending(false);
@@ -894,6 +983,45 @@ function AdmissionsLeadsWorkspaceView({
     void goToDeskPage(query.page, query.pageSize);
   }
 
+  const publishQueueRef = useRef(queueSync?.publish);
+  useLayoutEffect(() => {
+    publishQueueRef.current = queueSync?.publish;
+  }, [queueSync]);
+
+  useLayoutEffect(() => {
+    if (!rememberedQueueCounts) return;
+    publishQueueRef.current?.({ counts: rememberedQueueCounts, unavailable: false });
+  }, []);
+
+  // Badge KPIs follow desk filters (date/status/source/…) but ignore the active queue chip.
+  const queueBadgeFilterKey = useMemo(
+    () => deskFiltersCacheKey({ ...appliedFilters, queue: "ALL" }),
+    [appliedFilters],
+  );
+
+  useEffect(() => {
+    if (!configured || loadError) return;
+    let cancelled = false;
+    void (async () => {
+      const meta = await fetchLeadDeskBootstrapClient({
+        ...buildDeskListInput(appliedFilters, 1, livePageSize, {
+          skipAttribution: true,
+          skipCount: true,
+        }),
+        queue: "ALL",
+        countsOnly: true,
+      });
+      if (cancelled || !meta.ok || !meta.queueCounts || meta.queueCountsUnavailable) return;
+      rememberedQueueCounts = meta.queueCounts;
+      publishQueueRef.current?.({ counts: meta.queueCounts, unavailable: false });
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // livePageSize only affects request shape; badge totals do not depend on page size.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by queueBadgeFilterKey
+  }, [configured, loadError, queueBadgeFilterKey]);
+
   // Debounced mobile/search draft → silent list fetch (no RSC).
   useEffect(() => {
     const trimmed = searchDraft.trim();
@@ -930,6 +1058,7 @@ function AdmissionsLeadsWorkspaceView({
     if (!configured || loadError) return;
     const shouldBootstrap = bootstrapClient || leads.length === 0;
     if (!shouldBootstrap) return;
+    if (leads.length > 0 && Date.now() - deskMetaWarmedAt < 30_000) return;
 
     const abort = new AbortController();
     const startPage = Math.max(1, page);
@@ -990,7 +1119,8 @@ function AdmissionsLeadsWorkspaceView({
           const page1 = await page1Promise;
           if (abort.signal.aborted) return;
           if (page1.ok) {
-            setLiveLeads(page1.rows);
+            setClientListError(null);
+            setLiveLeads(withRememberedCallOutcomes(page1.rows));
             setLivePage(page1.page);
             setLivePageSize(page1.pageSize);
             setLiveListTotal(page1.total);
@@ -1001,6 +1131,15 @@ function AdmissionsLeadsWorkspaceView({
               total: page1.total,
               totalExact: Boolean(page1.totalExact),
               nextCursor: page1.nextCursor ?? leadDeskCursorFromRows(page1.rows),
+            });
+          } else if (page1.code !== "ABORTED" && page1.message !== "aborted") {
+            setClientListError({
+              message:
+                page1.message?.trim() ||
+                (isLeadDeskAuthFailure(page1)
+                  ? "Sign in required."
+                  : "Leads could not be loaded. Check your connection and try again."),
+              code: page1.code,
             });
           }
           if (!abort.signal.aborted) setIsListPending(false);
@@ -1029,52 +1168,92 @@ function AdmissionsLeadsWorkspaceView({
       })();
     }
 
-    void (async () => {
-      try {
-        const meta = await fetchLeadDeskBootstrapClient(
-          {
-            ...buildDeskListInput(filters, startPage, startSize, {
-              skipAttribution: true,
-              skipCount: false,
-            }),
-            createMode,
-            skipList: true,
-          },
-          abort.signal,
-        );
-        if (abort.signal.aborted || !meta.ok) return;
-        if (meta.totalExact || meta.total > 0) {
-          setLiveListTotal(meta.total);
-          setLiveListTotalExact(Boolean(meta.totalExact));
-          deferred?.publishListTotal({
-            total: meta.total,
-            totalExact: Boolean(meta.totalExact),
-          });
-          for (const [key, cached] of pageCacheRef.current) {
-            if (!key.startsWith(`${filterKey}|`)) continue;
-            pageCacheRef.current.set(key, {
-              ...cached,
+    const runMetaBootstrap = () => {
+      void (async () => {
+        try {
+          const meta = await fetchLeadDeskBootstrapClient(
+            {
+              ...buildDeskListInput(filters, startPage, startSize, {
+                skipAttribution: true,
+                skipCount: true,
+              }),
+              createMode,
+              skipList: true,
+              skipCounts: true,
+            },
+            abort.signal,
+          );
+          if (abort.signal.aborted) return;
+          if (!meta.ok) {
+            if (meta.code === "ABORTED" || meta.message === "aborted") return;
+            setClientMetaError({
+              message:
+                meta.message?.trim() ||
+                (isLeadDeskAuthFailure(meta)
+                  ? "Sign in required."
+                  : "Lead Desk totals and filters could not be refreshed."),
+              code: meta.code,
+            });
+            return;
+          }
+          setClientMetaError(null);
+          if (meta.totalExact || meta.total > 0) {
+            setLiveListTotal(meta.total);
+            setLiveListTotalExact(Boolean(meta.totalExact));
+            deferred?.publishListTotal({
               total: meta.total,
               totalExact: Boolean(meta.totalExact),
             });
+            for (const [key, cached] of pageCacheRef.current) {
+              if (!key.startsWith(`${filterKey}|`)) continue;
+              pageCacheRef.current.set(key, {
+                ...cached,
+                total: meta.total,
+                totalExact: Boolean(meta.totalExact),
+              });
+            }
+          }
+          if (meta.queueCounts) {
+            queueSync?.publish({
+              counts: meta.queueCounts,
+              unavailable: meta.queueCountsUnavailable,
+            });
+          }
+          if (meta.catalogues) {
+            deferred?.publishCatalogues(meta.catalogues);
+          }
+          shellBootstrapDoneRef.current = true;
+          deskMetaWarmedAt = Date.now();
+        } catch {
+          if (!abort.signal.aborted) {
+            setClientMetaError({
+              message: "Lead Desk totals and filters could not be refreshed.",
+              code: "NETWORK",
+            });
           }
         }
-        if (meta.queueCounts) {
-          queueSync?.publish({
-            counts: meta.queueCounts,
-            unavailable: meta.queueCountsUnavailable,
-          });
-        }
-        if (meta.catalogues) {
-          deferred?.publishCatalogues(meta.catalogues);
-        }
-        shellBootstrapDoneRef.current = true;
-      } catch {
-        // Meta is non-blocking — rows already painted from SSR or page 1.
-      }
-    })();
+      })();
+    };
 
-    return () => abort.abort();
+    // Defer KPIs/catalogues until after first paint so list rows stay interactive.
+    let idleId: number | null = null;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const scheduleMeta = () => {
+      if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+        idleId = window.requestIdleCallback(() => runMetaBootstrap(), { timeout: 1200 });
+      } else {
+        timeoutId = setTimeout(runMetaBootstrap, 0);
+      }
+    };
+    scheduleMeta();
+
+    return () => {
+      abort.abort();
+      if (idleId != null && typeof window !== "undefined" && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timeoutId != null) clearTimeout(timeoutId);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only progressive bootstrap
   }, []);
 
@@ -1309,22 +1488,53 @@ function AdmissionsLeadsWorkspaceView({
   }
 
   const quickQueues = useMemo(() => {
+    const counts = effectiveQueueCounts;
+    const countOf = (key: keyof LeadQueueCounts) =>
+      effectiveQueueUnavailable || !counts ? null : (counts[key] ?? 0);
     const allLabel = canManageLeadOps ? "All" : "My Assigned Leads";
-    const entries: Array<{ key: string; label: string }> = [
-      { key: "ALL", label: allLabel },
+    const entries: Array<{ key: string; label: string; count?: number | null }> = [
+      { key: "ALL", label: allLabel, count: countOf("ALL") },
     ];
     if (canViewUnassignedLeads) {
-      entries.push({ key: "UNASSIGNED", label: "Unassigned Leads" });
+      entries.push({
+        key: "UNASSIGNED",
+        label: "Unassigned Leads",
+        count: countOf("UNASSIGNED"),
+      });
     }
     if (canManageLeadOps) {
-      entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
+      entries.push({
+        key: "ASSIGNED",
+        label: "Assigned Leads",
+        count: countOf("ASSIGNED"),
+      });
     }
-    entries.push({ key: "MY", label: "My Leads" });
+    entries.push({ key: "MY", label: "My Leads", count: countOf("MY") });
+    entries.push({
+      key: "NEEDS_FOLLOW_UP",
+      label: "Needs Follow-up",
+      count: countOf("NEEDS_FOLLOW_UP"),
+    });
+    entries.push({
+      key: "OVERDUE",
+      label: "Overdue",
+      count: countOf("OVERDUE"),
+    });
+    entries.push({
+      key: "CONVERTED",
+      label: "Converted",
+      count: countOf("CONVERTED"),
+    });
     if (canManageLeadOps) {
       entries.push({ key: "HISTORY", label: "Assignment History" });
     }
     return entries;
-  }, [canManageLeadOps, canViewUnassignedLeads]);
+  }, [
+    canManageLeadOps,
+    canViewUnassignedLeads,
+    effectiveQueueCounts,
+    effectiveQueueUnavailable,
+  ]);
 
   const activeFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; clear: Partial<typeof filters> }> = [];
@@ -1656,19 +1866,103 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
       {loadError ? (
         <AdmissionsErrorState
-          title="Unable to load leads"
+          title={ssrAuthFailure ? "Sign in required" : "Unable to load leads"}
           description={
             loadError.trim() ||
             "Leads could not be loaded. Check your connection and try again."
           }
-          onRetry={() => {
-            // Hard refresh the RSC payload so Retry never reuses a failed render.
-            router.refresh();
-          }}
+          signInHref={ssrAuthFailure ? admissionsSignInHref : null}
+          onRetry={
+            ssrAuthFailure
+              ? undefined
+              : () => {
+                  // Hard refresh the RSC payload so Retry never reuses a failed render.
+                  router.refresh();
+                }
+          }
           retryLabel="Retry"
         />
       ) : null}
-      {!loadError && secondaryError ? (
+      {!loadError && clientListError ? (
+        <AdmissionsErrorState
+          title={
+            isLeadDeskAuthFailure(clientListError) ? "Sign in required" : "Unable to load leads"
+          }
+          description={clientListError.message}
+          signInHref={
+            isLeadDeskAuthFailure(clientListError) ? admissionsSignInHref : null
+          }
+          onRetry={
+            isLeadDeskAuthFailure(clientListError)
+              ? undefined
+              : () => {
+                  void loadDeskPage(appliedFilters, livePage, livePageSize, {
+                    clearCache: true,
+                    showPending: true,
+                  });
+                }
+          }
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!loadError && !clientListError && clientMetaError ? (
+        <AdmissionsErrorState
+          title={
+            isLeadDeskAuthFailure(clientMetaError)
+              ? "Sign in required"
+              : "Lead Desk totals could not refresh"
+          }
+          description={clientMetaError.message}
+          signInHref={
+            isLeadDeskAuthFailure(clientMetaError) ? admissionsSignInHref : null
+          }
+          onRetry={
+            isLeadDeskAuthFailure(clientMetaError)
+              ? undefined
+              : () => {
+                  setClientMetaError(null);
+                  void (async () => {
+                    const meta = await fetchLeadDeskBootstrapClient({
+                      ...buildDeskListInput(appliedFilters, livePage, livePageSize, {
+                        skipAttribution: true,
+                        skipCount: false,
+                      }),
+                      createMode,
+                      skipList: true,
+                    });
+                    if (!meta.ok) {
+                      setClientMetaError({
+                        message:
+                          meta.message?.trim() ||
+                          "Lead Desk totals and filters could not be refreshed.",
+                        code: meta.code,
+                      });
+                      return;
+                    }
+                    if (meta.totalExact || meta.total > 0) {
+                      setLiveListTotal(meta.total);
+                      setLiveListTotalExact(Boolean(meta.totalExact));
+                      deferred?.publishListTotal({
+                        total: meta.total,
+                        totalExact: Boolean(meta.totalExact),
+                      });
+                    }
+                    if (meta.queueCounts) {
+                      queueSync?.publish({
+                        counts: meta.queueCounts,
+                        unavailable: meta.queueCountsUnavailable,
+                      });
+                    }
+                    if (meta.catalogues) {
+                      deferred?.publishCatalogues(meta.catalogues);
+                    }
+                  })();
+                }
+          }
+          retryLabel="Retry"
+        />
+      ) : null}
+      {!loadError && !clientListError && secondaryError ? (
         <AdmissionsErrorState
           title="Some lead filters could not be loaded"
           description={secondaryError}
@@ -1923,6 +2217,7 @@ function AdmissionsLeadsWorkspaceView({
               }
               queueCountsUnavailable={effectiveQueueUnavailable}
               activeQueue={appliedFilters.queue}
+              filtersActive={hasExtraLeadFilters}
               searchParams={{
                 ...(appliedFilters.search ? { q: appliedFilters.search } : {}),
                 ...(appliedFilters.status && appliedFilters.status !== "ALL"
@@ -1980,10 +2275,33 @@ function AdmissionsLeadsWorkspaceView({
                 canSelectLeads={canSelectLeads}
                 canAssignLeads={canAssignLeads}
                 canManageLeads={canManageLeads}
-                canSendStudentRecordEmail={canSendStudentRecordEmail}
+                canManageLeadSources={canManageLeadSources}
                 institutionId={institutionId}
                 selectedLeadIds={selectedLeadIds}
                 sourceExtrasByLeadId={sourceExtrasByLeadId}
+                activeSources={activeSources}
+                sourceOverrides={sourceOverrides}
+                onPrimarySourceChanged={(payload) => {
+                  setSourceOverrides((prev) => ({
+                    ...prev,
+                    [payload.leadId]: {
+                      sourceId: payload.sourceId,
+                      sourceName: payload.sourceName,
+                    },
+                  }));
+                  setLiveLeads((prev) =>
+                    prev.map((row) =>
+                      row.id === payload.leadId
+                        ? {
+                            ...row,
+                            primary_source_id: payload.sourceId,
+                            primary_source_name: payload.sourceName,
+                          }
+                        : row,
+                    ),
+                  );
+                  router.refresh();
+                }}
                 onToggleLead={toggleLead}
                 onSelectByCount={selectByCount}
                 onClearSelection={clearLeadSelection}
@@ -2001,15 +2319,6 @@ function AdmissionsLeadsWorkspaceView({
                   setComposeLead(lead);
                   setComposeChannel("whatsapp");
                 }}
-                onEmailCompose={
-                  canSendStudentRecordEmail
-                    ? (lead) => {
-                        setComposeLead(lead);
-                        setComposeChannel("email");
-                        setEmailComposerKey((value) => value + 1);
-                      }
-                    : undefined
-                }
                 onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
@@ -2164,8 +2473,9 @@ function AdmissionsLeadsWorkspaceView({
                 const name = admissionLeadDisplayName(lead);
                 const fu = followUpLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
+                const sourceOverride = sourceOverrides[lead.id];
                 const sourceView = formatLeadListSource(
-                  lead.source_vendor_label ?? admissionLeadSourceLabel(lead.source),
+                  sourceOverride?.sourceName ?? leadListSourceName(lead),
                   sourceExtrasByLeadId[lead.id],
                 );
                 return (
@@ -2184,13 +2494,27 @@ function AdmissionsLeadsWorkspaceView({
                             onChange={() => toggleLead(lead.id)}
                           />
                         ) : null}
-                        <div className="min-w-0">
-                          <p className="m-0 issm-adm-truncate-name text-[15px] font-bold text-[var(--issm-ink)]">
-                            {name}
-                          </p>
-                          <p className="m-0 mt-0.5 font-mono text-[11px] text-[var(--issm-muted)]">
-                            {lead.lead_number}
-                          </p>
+                        <div className="min-w-0 space-y-0.5">
+                          <button
+                            type="button"
+                            className="block w-full space-y-0.5 text-left"
+                            onClick={() => openDesk(lead.id)}
+                            aria-label={`Open lead ${lead.lead_number || name}`}
+                          >
+                            <span className="block whitespace-nowrap text-[12px] leading-snug">
+                              <span className="font-medium text-[var(--issm-muted)]">ID : </span>
+                              <span className="font-mono text-[11px] font-semibold text-[var(--issm-brand)]">
+                                {(lead.lead_number ?? "").trim()}
+                              </span>
+                            </span>
+                            <span className="block text-[12px] leading-snug">
+                              <span className="font-medium text-[var(--issm-muted)]">Name : </span>
+                              <span className="text-[15px] font-semibold text-[var(--issm-ink)]">
+                                {name}
+                              </span>
+                            </span>
+                          </button>
+                          <MobileLeadMobNoRow mobile={lead.mobile ?? ""} />
                         </div>
                       </div>
                       <AdmissionsStatusBadge
@@ -2207,22 +2531,82 @@ function AdmissionsLeadsWorkspaceView({
                             ? `${lead.programme_code}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`
                             : lead.programme_name}
                         </p>
-                      ) : (
-                        <p className="m-0 text-[var(--issm-muted)]">No programme</p>
-                      )}
-                      <p className="m-0 text-[12px] text-[var(--issm-muted)]" title={sourceView.title}>
-                        Source / Vendor: {sourceView.primary}
-                        {sourceView.badge ? ` ${sourceView.badge}` : ""}
-                        {lead.creation_method_label ? ` · ${lead.creation_method_label}` : ""}
+                      ) : null}
+                      <p
+                        className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]"
+                        title={sourceView.title}
+                      >
+                        <span>
+                          Source: {sourceView.primary}
+                          {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                        </span>
+                        {canManageLeadSources ? (
+                          <ChangePrimarySourceEditor
+                            leadId={lead.id}
+                            institutionId={institutionId}
+                            sources={activeSources}
+                            currentSourceId={
+                              sourceOverride?.sourceId ?? lead.primary_source_id ?? ""
+                            }
+                            currentLabel={sourceView.primary}
+                            compact
+                            refreshOnSuccess={false}
+                            onSuccess={(payload) => {
+                              setSourceOverrides((prev) => ({
+                                ...prev,
+                                [payload.leadId]: {
+                                  sourceId: payload.sourceId,
+                                  sourceName: payload.sourceName,
+                                },
+                              }));
+                              setLiveLeads((prev) =>
+                                prev.map((row) =>
+                                  row.id === payload.leadId
+                                    ? {
+                                        ...row,
+                                        primary_source_id: payload.sourceId,
+                                        primary_source_name: payload.sourceName,
+                                      }
+                                    : row,
+                                ),
+                              );
+                              router.refresh();
+                            }}
+                          />
+                        ) : null}
                       </p>
                       <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                        Added by: {lead.added_by_label ?? "—"}
+                        Added by: {lead.added_by_label ?? ""}
                       </p>
-                      <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-                        Assigned:{" "}
-                        {lead.assigned_to_name ?? (
-                          <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
-                        )}
+                      <p className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]">
+                        <span>
+                          Assigned:{" "}
+                          {lead.assigned_to_name ?? (
+                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                          )}
+                        </span>
+                        {canAssignLeads && lead.status !== "CONVERTED" ? (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
+                            onClick={() =>
+                              setAssignTarget({
+                                mode: "single",
+                                leadId: lead.id,
+                                leadLabel: `${name} · ${lead.lead_number}`,
+                                currentOwnerId: lead.assigned_to_user_id,
+                                currentOwnerName: lead.assigned_to_name,
+                              })
+                            }
+                            aria-label={lead.assigned_to_name ? "Reassign lead" : "Assign lead"}
+                          >
+                            <Pencil
+                              className="h-3.5 w-3.5 fill-[var(--issm-brand)] stroke-[var(--issm-brand)]"
+                              aria-hidden
+                            />
+                            {lead.assigned_to_name ? "Reassign" : "Assign"}
+                          </button>
+                        ) : null}
                       </p>
                       <p
                         className={cn(
@@ -2237,11 +2621,14 @@ function AdmissionsLeadsWorkspaceView({
                       {journey.href ? (
                         <Link
                           href={journey.href}
-                          className="inline-block text-[12px] font-semibold text-[var(--issm-navy)] no-underline hover:underline"
+                          className="inline-flex no-underline"
+                          title="Open linked application"
                         >
-                          {journey.label}
+                          <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
                         </Link>
-                      ) : null}
+                      ) : (
+                        <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
+                      )}
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--issm-line)] pt-3">
@@ -2250,46 +2637,29 @@ function AdmissionsLeadsWorkspaceView({
                         leadId={lead.id}
                         mobile={lead.mobile}
                         email={lead.email}
-                        layout="icons"
+                        leadLabel={`${name} · ${lead.lead_number}`}
+                        leadStatus={lead.status}
+                        layout="mobile-priority"
+                        showCopy={false}
+                        showEmail={false}
                         onWhatsAppCompose={() => {
                           setComposeLead(lead);
                           setComposeChannel("whatsapp");
                         }}
-                        onEmailCompose={
-                          canSendStudentRecordEmail
-                            ? () => {
-                                setComposeLead(lead);
-                                setComposeChannel("email");
-                                setEmailComposerKey((value) => value + 1);
-                              }
-                            : undefined
-                        }
                       />
-                      <LeadListActionIcon title="Quick View" onClick={() => openDesk(lead.id)}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11 gap-1.5"
+                        onClick={() => openDesk(lead.id)}
+                      >
                         <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
-                      </LeadListActionIcon>
+                        Quick View
+                      </Button>
                       <Button asChild size="sm" className="min-h-11">
                         <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
                       </Button>
-                      {canAssignLeads && lead.status !== "CONVERTED" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="min-h-11"
-                          onClick={() =>
-                            setAssignTarget({
-                              mode: "single",
-                              leadId: lead.id,
-                              leadLabel: `${name} · ${lead.lead_number}`,
-                              currentOwnerId: lead.assigned_to_user_id,
-                              currentOwnerName: lead.assigned_to_name,
-                            })
-                          }
-                        >
-                          {lead.assigned_to_user_id ? "Reassign" : "Assign"}
-                        </Button>
-                      ) : null}
                       <LeadRowMoreMenu
                         leadId={lead.id}
                         leadLabel={`${name} · ${lead.lead_number}`}
@@ -2298,6 +2668,7 @@ function AdmissionsLeadsWorkspaceView({
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
                         onArchived={refreshDeskAfterArchive}
+                        showLabel
                       />
                     </div>
                   </article>
@@ -2407,7 +2778,7 @@ function AdmissionsLeadsWorkspaceView({
 
       {composeLead && canSendStudentRecordEmail ? (
         <StudentEmailComposer
-          key={emailComposerKey}
+          key={`lead-email-${composeLead.id}`}
           open={composeChannel === "email"}
           onClose={() => {
             setComposeChannel(null);
@@ -2425,6 +2796,30 @@ function AdmissionsLeadsWorkspaceView({
           institutionSenderLabel={institutionSenderLabel}
         />
       ) : null}
+      <LeadListPostCallHost
+        onSaved={(result) => {
+          // Instant Journey badge + status — no list reload (keeps Lead Desk snappy).
+          if (result.callOutcome) {
+            rememberedCallOutcomes.set(result.leadId, result.callOutcome);
+          }
+          if (result.leadStatus || result.callOutcome) {
+            setLiveLeads((rows) =>
+              rows.map((row) =>
+                row.id === result.leadId
+                  ? {
+                      ...row,
+                      ...(result.leadStatus ? { status: result.leadStatus } : null),
+                      ...(result.callOutcome
+                        ? { last_call_outcome: result.callOutcome }
+                        : null),
+                    }
+                  : row,
+              ),
+            );
+          }
+        }}
+      />
+
       <LeadDeleteDialog
         open={bulkDeleteOpen}
         onClose={() => setBulkDeleteOpen(false)}

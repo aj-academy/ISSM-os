@@ -15,6 +15,7 @@ export { AdmissionsSummaryCard } from "./summary-card";
 export { AdmissionsActionCard } from "./action-card";
 export { AdmissionsKpiGrid, AdmissionsFormGrid } from "./kpi-grid";
 export { AdmissionsEmptyState, AdmissionsErrorState, AdmissionsLoadingState } from "./empty-state";
+export { AdmissionsRoutePending } from "./route-pending";
 export { AdmissionsProgressLoader } from "./progress-loader";
 export {
   AdmissionsSkeleton,

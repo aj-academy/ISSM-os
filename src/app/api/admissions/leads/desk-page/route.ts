@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false as const,
+        code: safe.code,
         message: safe.message,
         rows: [],
         total: 0,

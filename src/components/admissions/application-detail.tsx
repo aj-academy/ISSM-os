@@ -1,19 +1,28 @@
 "use client";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
-import { useActionState, useState } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsApplicationProgress,
   AdmissionsBackButton,
+  AdmissionsField,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   AdmissionsTabs,
   AdmissionsTimeline,
+  admissionsControlClassName,
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
+import { IssmLoader } from "@/components/ux/issm-loader";
+import { fetchApplicationTabClient } from "@/lib/admissions/application-tab-client";
+import {
+  detailTabFromJourneyTabId,
+  type ApplicationDetailTabId,
+} from "@/lib/admissions/application-tab-ids";
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { ApplicationDocumentsPanel } from "@/components/admissions/application-documents-panel";
 import { ApplicationEligibilityPanel } from "@/components/admissions/application-eligibility-panel";
 import { ApplicationAssessmentPanel } from "@/components/admissions/application-assessment-panel";
@@ -25,6 +34,7 @@ import {
   ApplicationDetailMoreMenu,
   type ApplicationDetailMoreAction,
 } from "@/components/admissions/application-detail-more-menu";
+import { ApplicationOwnerAssignDialog } from "@/components/admissions/application-owner-assign-dialog";
 import {
   ApplicationWorkflowOverlay,
   workflowOverlayFromTabId,
@@ -32,6 +42,7 @@ import {
 } from "@/components/admissions/application-workflow-overlay";
 import type { MetAttemptStaffRow, MetPublishedTestOption } from "@/lib/admissions/met-runner";
 import { assessmentResultsFromApplication } from "@/lib/admissions/assessment-results-summary";
+import { formatApplicationFeeAmount } from "@/lib/admissions/website-application-contract";
 import { evaluateR1Progression, type R1DecisionValue } from "@/lib/admissions/r1-progression";
 import {
   stageEvidenceFromPanels,
@@ -98,9 +109,11 @@ function StageContactActions({
 import {
   businessJourneySnapshotFromPanels,
   deriveBusinessJourney,
+  type BusinessJourneyResult,
 } from "@/lib/admissions/business-journey";
 import { blockersFromStages } from "@/lib/admissions/application-next-action";
 import type { SourceAttributionView } from "@/lib/admissions/source-attribution";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   cancelApplicationAction,
   submitApplicationAction,
@@ -152,17 +165,147 @@ type UniversityOption = {
   code: string;
 };
 
-function formatDateTime(value: string | null) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  const hh = String(date.getHours()).padStart(2, "0");
-  const min = String(date.getMinutes()).padStart(2, "0");
-  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+function formatDateTime(value: string | null, timeZone?: string | null) {
+  return formatDisplayDateTime(value, { timeZone: timeZone ?? undefined });
 }
+
+function formatDateOnly(value: string | null, timeZone?: string | null) {
+  return formatDisplayDate(value, { timeZone: timeZone ?? undefined });
+}
+
+const EMPTY_DOCUMENT_COMPLETENESS: AdmissionDocumentCompleteness = {
+  requiredTotal: 0,
+  requiredVerified: 0,
+  requiredMissing: 0,
+  requiredRejected: 0,
+  requiredUnderReview: 0,
+  state: "COMPLETE",
+  summary: "No documents required",
+};
+
+const EMPTY_ELIGIBILITY: AdmissionEligibilityReviewDetail = {
+  review: null,
+  rules: [],
+  results: [],
+  events: [],
+  documentCompleteness: EMPTY_DOCUMENT_COMPLETENESS,
+};
+
+const EMPTY_ASSESSMENT: AdmissionApplicationAssessmentPanel = {
+  mappings: [],
+  attempts: [],
+  eligibilityStatus: null,
+  canSchedule: false,
+};
+
+const EMPTY_INTERVIEW: AdmissionApplicationInterviewPanel = {
+  rounds: [],
+  interviews: [],
+  eligibilityStatus: null,
+  assessmentReady: false,
+  canSchedule: false,
+};
+
+const EMPTY_COUNSELLOR: AdmissionApplicationCounsellorPanel = { discussion: null };
+const EMPTY_FEE: AdmissionApplicationFeePanel = { discussion: null };
+
+const EMPTY_SELECTION: AdmissionApplicationSelectionPanel = {
+  readiness: {
+    applicationReady: false,
+    documentsReady: false,
+    eligibilityReady: false,
+    assessmentReady: false,
+    interviewReady: false,
+    ready: false,
+    applicationStatus: null,
+    documentsSummary: "",
+    eligibilityStatus: null,
+    eligibilityCondition: null,
+    assessmentSummary: "",
+    interviewSummary: "",
+    interviewRecommendation: null,
+    blockers: [],
+  },
+  decision: null,
+  events: [],
+  interviewRecommendation: null,
+};
+
+const EMPTY_OFFER: AdmissionApplicationOfferPanel = {
+  offers: [],
+  confirmation: {
+    selectionSelected: false,
+    hasActiveOrAcceptedOffer: false,
+    offerAccepted: false,
+    ready: false,
+    summary: "",
+    offerId: null,
+    offerNumber: null,
+  },
+  selectionDecision: null,
+};
+
+const EMPTY_CONFIRMATION: AdmissionApplicationConfirmationPanel = {
+  readiness: {
+    applicationReady: false,
+    documentsReady: false,
+    eligibilityReady: false,
+    assessmentReady: false,
+    interviewReady: false,
+    selectionReady: false,
+    offerReady: false,
+    capacityReady: false,
+    ready: false,
+    applicationStatus: null,
+    documentsSummary: "",
+    eligibilityStatus: null,
+    eligibilityCondition: null,
+    assessmentSummary: "",
+    interviewSummary: "",
+    selectionDecision: null,
+    offerStatus: null,
+    offerId: null,
+    offerNumber: null,
+    seatCapacity: null,
+    confirmedSeats: 0,
+    remainingSeats: null,
+    blockers: [],
+  },
+  confirmation: null,
+  events: [],
+  canConfirm: false,
+};
+
+const EMPTY_HANDOVER: AdmissionApplicationHandoverPanel = {
+  readiness: {
+    confirmationConfirmed: false,
+    confirmationId: null,
+    admissionNumber: null,
+    applicantId: null,
+    applicantEmail: null,
+    applicantMobile: null,
+    linkedUserId: null,
+    programmeOfferingId: null,
+    programmeId: null,
+    institutionId: null,
+    existingStudentLikely: false,
+    ready: false,
+    summary: "",
+    identityNotes: [],
+    blockers: [],
+    identity: null,
+    mappingPresent: false,
+    mappingId: null,
+    handover: null,
+    handoverStatus: null,
+    registerNumberPreview: null,
+    canExecute: false,
+    reconciliation: null,
+  },
+  handover: null,
+  events: [],
+  canExecute: false,
+};
 
 function formatNamedCode(name: string | null | undefined, code: string | null | undefined) {
   const label = (name ?? "").trim();
@@ -183,7 +326,7 @@ export function AdmissionsApplicationDetail({
   canUploadDocuments,
   canVerifyDocuments,
   canRequestDocuments = false,
-  formAttachments = [],
+  formAttachments: formAttachmentsProp = [],
   canReviewEligibility,
   canScheduleAssessments,
   canEvaluateAssessments,
@@ -192,38 +335,46 @@ export function AdmissionsApplicationDetail({
   canManageSelection,
   canManageOffers,
   canManageConfirmations,
-  documentChecklist,
-  documentCompleteness,
-  eligibilityDetail,
-  assessmentPanel,
-  interviewPanel,
-  counsellorPanel,
-  selectionPanel,
-  feePanel,
-  offerPanel,
-  confirmationPanel,
-  handoverPanel,
-  eligiblePanelMembers,
+  documentChecklist: documentChecklistProp = [],
+  documentCompleteness: documentCompletenessProp = EMPTY_DOCUMENT_COMPLETENESS,
+  eligibilityDetail: eligibilityDetailProp = EMPTY_ELIGIBILITY,
+  assessmentPanel: assessmentPanelProp = EMPTY_ASSESSMENT,
+  interviewPanel: interviewPanelProp = EMPTY_INTERVIEW,
+  counsellorPanel: counsellorPanelProp = EMPTY_COUNSELLOR,
+  selectionPanel: selectionPanelProp = EMPTY_SELECTION,
+  feePanel: feePanelProp = EMPTY_FEE,
+  offerPanel: offerPanelProp = EMPTY_OFFER,
+  confirmationPanel: confirmationPanelProp = EMPTY_CONFIRMATION,
+  handoverPanel: handoverPanelProp = EMPTY_HANDOVER,
+  eligiblePanelMembers: eligiblePanelMembersProp = [],
   institutionTimeZone = null,
-  interviewInvitationTemplates = [],
-  communicationJobs = [],
+  interviewInvitationTemplates: interviewInvitationTemplatesProp = [],
+  communicationJobs: communicationJobsProp = [],
   canRetryCommunications = false,
   canSendStudentRecordEmail = false,
   canScheduleStudentRecordEmail = false,
   canWriteCustomEmailContent = false,
-  metPublishedTests = [],
-  metAttempts = [],
-  metEmailTemplates = [],
+  metPublishedTests: metPublishedTestsProp = [],
+  metAttempts: metAttemptsProp = [],
+  metEmailTemplates: metEmailTemplatesProp = [],
   r1Decision = null,
   canWaiveR1 = false,
   canManageStages = false,
-  stageEvents = [],
+  stageEvents: stageEventsProp = [],
   sourceAttribution,
-  timelineItems = [],
+  canChangePrimarySource = false,
+  leadSourceOptions = [],
+  currentPrimarySourceId = "",
+  timelineItems: timelineItemsProp = [],
   roleLabel,
   offeringUniversities = [],
   canChangeAwardingUniversity = false,
   documentRecoveryEnabled = false,
+  canAssignOwner = false,
+  ownerStaffOptions = [],
+  currentOwnerName = null,
+  deferTabPanels = false,
+  initialBusinessJourney = null,
 }: {
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
@@ -247,18 +398,18 @@ export function AdmissionsApplicationDetail({
   canManageSelection: boolean;
   canManageOffers: boolean;
   canManageConfirmations: boolean;
-  documentChecklist: AdmissionDocumentChecklistItem[];
-  documentCompleteness: AdmissionDocumentCompleteness;
-  eligibilityDetail: AdmissionEligibilityReviewDetail;
-  assessmentPanel: AdmissionApplicationAssessmentPanel;
-  interviewPanel: AdmissionApplicationInterviewPanel;
-  counsellorPanel: AdmissionApplicationCounsellorPanel;
-  selectionPanel: AdmissionApplicationSelectionPanel;
-  feePanel: AdmissionApplicationFeePanel;
-  offerPanel: AdmissionApplicationOfferPanel;
-  confirmationPanel: AdmissionApplicationConfirmationPanel;
-  handoverPanel: AdmissionApplicationHandoverPanel;
-  eligiblePanelMembers: EligiblePanelMember[];
+  documentChecklist?: AdmissionDocumentChecklistItem[];
+  documentCompleteness?: AdmissionDocumentCompleteness;
+  eligibilityDetail?: AdmissionEligibilityReviewDetail;
+  assessmentPanel?: AdmissionApplicationAssessmentPanel;
+  interviewPanel?: AdmissionApplicationInterviewPanel;
+  counsellorPanel?: AdmissionApplicationCounsellorPanel;
+  selectionPanel?: AdmissionApplicationSelectionPanel;
+  feePanel?: AdmissionApplicationFeePanel;
+  offerPanel?: AdmissionApplicationOfferPanel;
+  confirmationPanel?: AdmissionApplicationConfirmationPanel;
+  handoverPanel?: AdmissionApplicationHandoverPanel;
+  eligiblePanelMembers?: EligiblePanelMember[];
   institutionTimeZone?: string | null;
   interviewInvitationTemplates?: Array<{ id: string; name: string; channel: string }>;
   communicationJobs?: AdmissionCommunicationJob[];
@@ -277,11 +428,78 @@ export function AdmissionsApplicationDetail({
   canManageStages?: boolean;
   stageEvents?: StageExceptionEvent[];
   sourceAttribution: SourceAttributionView;
+  canChangePrimarySource?: boolean;
+  leadSourceOptions?: AdmissionLeadSourceOption[];
+  currentPrimarySourceId?: string;
   timelineItems?: ApplicationTimelineItem[];
   roleLabel: string;
+  canAssignOwner?: boolean;
+  ownerStaffOptions?: Array<{
+    id: string;
+    full_name: string;
+    email: string;
+    role_code: string;
+  }>;
+  currentOwnerName?: string | null;
+  /** When true, lifecycle tab payloads load on demand via tab API. */
+  deferTabPanels?: boolean;
+  /** Slim journey from shell — used until full panels are available. */
+  initialBusinessJourney?: BusinessJourneyResult | null;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [activeTab, setActiveTab] = useState<ApplicationDetailTabId>(() => {
+    if (typeof window === "undefined") return "overview";
+    return detailTabFromJourneyTabId(new URLSearchParams(window.location.search).get("tab"));
+  });
+  const [loadedTabs, setLoadedTabs] = useState<Set<ApplicationDetailTabId>>(
+    () => new Set(deferTabPanels ? [] : [
+      "overview",
+      "documents",
+      "eligibility",
+      "assessment",
+      "interview",
+      "counselling",
+      "selection",
+      "fees",
+      "offer",
+      "confirmation",
+      "handover",
+      "communications",
+      "history",
+    ]),
+  );
+  const [tabLoading, setTabLoading] = useState<ApplicationDetailTabId | null>(null);
+  const tabAbortRef = useRef<AbortController | null>(null);
+  const loadedTabsRef = useRef(loadedTabs);
+  useEffect(() => {
+    loadedTabsRef.current = loadedTabs;
+  }, [loadedTabs]);
+
+  const [documentChecklist, setDocumentChecklist] = useState(documentChecklistProp);
+  const [documentCompleteness, setDocumentCompleteness] = useState(documentCompletenessProp);
+  const [formAttachments, setFormAttachments] = useState(formAttachmentsProp);
+  const [eligibilityDetail, setEligibilityDetail] = useState(eligibilityDetailProp);
+  const [assessmentPanel, setAssessmentPanel] = useState(assessmentPanelProp);
+  const [interviewPanel, setInterviewPanel] = useState(interviewPanelProp);
+  const [counsellorPanel, setCounsellorPanel] = useState(counsellorPanelProp);
+  const [selectionPanel, setSelectionPanel] = useState(selectionPanelProp);
+  const [feePanel, setFeePanel] = useState(feePanelProp);
+  const [offerPanel, setOfferPanel] = useState(offerPanelProp);
+  const [confirmationPanel, setConfirmationPanel] = useState(confirmationPanelProp);
+  const [handoverPanel, setHandoverPanel] = useState(handoverPanelProp);
+  const [eligiblePanelMembers, setEligiblePanelMembers] = useState(eligiblePanelMembersProp);
+  const [interviewInvitationTemplates, setInterviewInvitationTemplates] = useState(
+    interviewInvitationTemplatesProp,
+  );
+  const [communicationJobs, setCommunicationJobs] = useState(communicationJobsProp);
+  const [metPublishedTests, setMetPublishedTests] = useState(metPublishedTestsProp);
+  const [metAttempts, setMetAttempts] = useState(metAttemptsProp);
+  const [metEmailTemplates, setMetEmailTemplates] = useState(metEmailTemplatesProp);
+  const [stageEvents, setStageEvents] = useState(stageEventsProp);
+  const [timelineItems, setTimelineItems] = useState(timelineItemsProp);
+  const shellJourney = initialBusinessJourney;
+  const [ownerDialogOpen, setOwnerDialogOpen] = useState(false);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
   const [customEmailOpen, setCustomEmailOpen] = useState(false);
   const [emailComposerKey, setEmailComposerKey] = useState(0);
@@ -350,6 +568,128 @@ export function AdmissionsApplicationDetail({
   const mobileDigits = (application.applicant_mobile ?? "").replace(/\D/g, "");
   const whatsappHref = mobileDigits.length >= 8 ? `https://wa.me/${mobileDigits}` : null;
 
+  const applyTabPayload = useCallback((tab: ApplicationDetailTabId, payload: Record<string, unknown>) => {
+    if (tab === "overview") {
+      if (payload.eligibilityDetail) {
+        setEligibilityDetail(payload.eligibilityDetail as AdmissionEligibilityReviewDetail);
+      }
+      if (payload.assessmentPanel) {
+        setAssessmentPanel(payload.assessmentPanel as AdmissionApplicationAssessmentPanel);
+      }
+      if (payload.metAttempts) setMetAttempts(payload.metAttempts as MetAttemptStaffRow[]);
+      if (payload.stageEvents) setStageEvents(payload.stageEvents as StageExceptionEvent[]);
+    }
+    if (tab === "documents") {
+      if (payload.documentChecklist) {
+        setDocumentChecklist(payload.documentChecklist as AdmissionDocumentChecklistItem[]);
+      }
+      if (payload.documentCompleteness) {
+        setDocumentCompleteness(payload.documentCompleteness as AdmissionDocumentCompleteness);
+      }
+      if (payload.formAttachments) {
+        setFormAttachments(payload.formAttachments as AdmissionFormAttachment[]);
+      }
+    }
+    if (tab === "eligibility" && payload.eligibilityDetail) {
+      setEligibilityDetail(payload.eligibilityDetail as AdmissionEligibilityReviewDetail);
+    }
+    if (tab === "assessment") {
+      if (payload.assessmentPanel) {
+        setAssessmentPanel(payload.assessmentPanel as AdmissionApplicationAssessmentPanel);
+      }
+      if (payload.metAttempts) setMetAttempts(payload.metAttempts as MetAttemptStaffRow[]);
+      if (payload.metPublishedTests) {
+        setMetPublishedTests(payload.metPublishedTests as MetPublishedTestOption[]);
+      }
+      if (payload.metEmailTemplates) {
+        setMetEmailTemplates(payload.metEmailTemplates as Array<{ id: string; name: string }>);
+      }
+    }
+    if (tab === "interview") {
+      if (payload.interviewPanel) {
+        setInterviewPanel(payload.interviewPanel as AdmissionApplicationInterviewPanel);
+      }
+      if (payload.eligiblePanelMembers) {
+        setEligiblePanelMembers(payload.eligiblePanelMembers as EligiblePanelMember[]);
+      }
+      if (payload.interviewInvitationTemplates) {
+        setInterviewInvitationTemplates(
+          payload.interviewInvitationTemplates as Array<{
+            id: string;
+            name: string;
+            channel: string;
+          }>,
+        );
+      }
+    }
+    if (tab === "counselling" && payload.counsellorPanel) {
+      setCounsellorPanel(payload.counsellorPanel as AdmissionApplicationCounsellorPanel);
+    }
+    if (tab === "selection" && payload.selectionPanel) {
+      setSelectionPanel(payload.selectionPanel as AdmissionApplicationSelectionPanel);
+    }
+    if (tab === "fees" && payload.feePanel) {
+      setFeePanel(payload.feePanel as AdmissionApplicationFeePanel);
+    }
+    if (tab === "offer" && payload.offerPanel) {
+      setOfferPanel(payload.offerPanel as AdmissionApplicationOfferPanel);
+    }
+    if (tab === "confirmation" && payload.confirmationPanel) {
+      setConfirmationPanel(payload.confirmationPanel as AdmissionApplicationConfirmationPanel);
+    }
+    if (tab === "handover" && payload.handoverPanel) {
+      setHandoverPanel(payload.handoverPanel as AdmissionApplicationHandoverPanel);
+    }
+    if (tab === "communications" && payload.communicationJobs) {
+      setCommunicationJobs(payload.communicationJobs as AdmissionCommunicationJob[]);
+    }
+    if (tab === "history" && payload.timelineItems) {
+      setTimelineItems(payload.timelineItems as ApplicationTimelineItem[]);
+    }
+  }, []);
+
+  const loadTab = useCallback(
+    async (tab: ApplicationDetailTabId, options?: { force?: boolean }) => {
+      if (!deferTabPanels) return;
+      if (!options?.force && loadedTabsRef.current.has(tab)) return;
+      tabAbortRef.current?.abort();
+      const abort = new AbortController();
+      tabAbortRef.current = abort;
+      setTabLoading(tab);
+      const result = await fetchApplicationTabClient(application.id, tab, abort.signal);
+      if (abort.signal.aborted) return;
+      setTabLoading(null);
+      if (!result.ok || !result.payload) return;
+      applyTabPayload(tab, result.payload);
+      setLoadedTabs((prev) => {
+        const next = new Set(prev);
+        next.add(tab);
+        return next;
+      });
+    },
+    [application.id, applyTabPayload, deferTabPanels],
+  );
+
+  const refreshActiveTab = useCallback(() => {
+    if (deferTabPanels) {
+      void loadTab(activeTab, { force: true });
+      return;
+    }
+    router.refresh();
+  }, [activeTab, deferTabPanels, loadTab, router]);
+
+  useEffect(() => {
+    if (!deferTabPanels) return;
+    let active = true;
+    // Defer so loadTab's loading setState is not synchronous inside the effect.
+    queueMicrotask(() => {
+      if (active) void loadTab(activeTab);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, deferTabPanels, loadTab]);
+
   const stageEvidence = stageEvidenceFromPanels({
     applicationStatus: application.status,
     r1Decided: r1Decision != null,
@@ -367,37 +707,82 @@ export function AdmissionsApplicationDetail({
     handoverStatus: handoverPanel.handover?.status ?? null,
     events: stageEvents,
   });
-  const businessJourney = deriveBusinessJourney(
-    businessJourneySnapshotFromPanels({
-      application,
-      documentCompleteness,
-      eligibilityDetail,
-      assessmentPanel,
-      interviewPanel,
-      selectionPanel,
-      offerPanel,
-      confirmationPanel,
-      handoverPanel,
-      counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
-      feeDiscussionStatus: feePanel.discussion?.status ?? null,
-      metAttempts: r1MetAttempts,
-      r1Decision: r1Decision?.decision ?? null,
-      stageWaivers: stageEvidence.activeWaivers,
-    }),
-  );
+
+  const panelsReadyForJourney =
+    !deferTabPanels ||
+    loadedTabs.has("overview") ||
+    loadedTabs.has("assessment") ||
+    loadedTabs.has("interview") ||
+    loadedTabs.has("confirmation");
+
+  const businessJourney: BusinessJourneyResult =
+    panelsReadyForJourney || !shellJourney
+      ? deriveBusinessJourney(
+          businessJourneySnapshotFromPanels({
+            application,
+            documentCompleteness,
+            eligibilityDetail,
+            assessmentPanel,
+            interviewPanel,
+            selectionPanel,
+            offerPanel,
+            confirmationPanel,
+            handoverPanel,
+            counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
+            feeDiscussionStatus: feePanel.discussion?.status ?? null,
+            metAttempts: r1MetAttempts,
+            r1Decision: r1Decision?.decision ?? null,
+            stageWaivers: stageEvidence.activeWaivers,
+          }),
+        )
+      : shellJourney;
+
+  useEffect(() => {
+    if (!deferTabPanels || !businessJourney.nextAction?.tabId) return;
+    const prefetch = detailTabFromJourneyTabId(businessJourney.nextAction.tabId);
+    if (prefetch === activeTab || loadedTabs.has(prefetch)) return;
+    const handle = window.setTimeout(() => {
+      void loadTab(prefetch);
+    }, 400);
+    return () => window.clearTimeout(handle);
+  }, [activeTab, businessJourney.nextAction?.tabId, deferTabPanels, loadTab, loadedTabs]);
+
   const stages = businessJourney.rounds;
   const nextAction = businessJourney.nextAction;
   const currentStage = businessJourney.currentRound;
   const blockers = blockersFromStages(stages);
   const docsSummary = documentCompleteness.summary;
 
+  function selectDetailTab(tabId: string) {
+    const next = detailTabFromJourneyTabId(tabId);
+    setActiveTab(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === "overview") params.delete("tab");
+    else params.set("tab", next);
+    const qs = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
+    );
+    void loadTab(next);
+  }
+
   function openNextActionWorkflow() {
     const kind = workflowOverlayFromTabId(nextAction.tabId);
     if (!kind) {
-      router.push(`?tab=${nextAction.tabId}`);
+      selectDetailTab(nextAction.tabId);
       return;
     }
     openWorkflowOverlay(kind);
+  }
+
+  function wrapTabContent(tab: ApplicationDetailTabId, content: React.ReactElement | null) {
+    if (!deferTabPanels) return content;
+    if (tabLoading === tab && !loadedTabs.has(tab)) {
+      return <IssmLoader variant="section" label="Loading section…" />;
+    }
+    return content;
   }
 
   function handleMoreAction(action: ApplicationDetailMoreAction) {
@@ -489,7 +874,7 @@ export function AdmissionsApplicationDetail({
     id: item.id,
     title: item.title,
     detail: item.detail,
-    meta: [formatDateTime(item.occurredAt), item.actorLabel, item.status]
+    meta: [formatDateTime(item.occurredAt, institutionTimeZone), item.actorLabel, item.status]
       .filter(Boolean)
       .join(" · "),
     tone: item.tone,
@@ -517,7 +902,9 @@ export function AdmissionsApplicationDetail({
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
               Date of birth
             </dt>
-            <dd className="m-0">{application.applicant_date_of_birth ?? "—"}</dd>
+            <dd className="m-0">
+              {formatDateOnly(application.applicant_date_of_birth, institutionTimeZone)}
+            </dd>
           </div>
         </dl>
       </AdmissionsSectionCard>
@@ -566,16 +953,86 @@ export function AdmissionsApplicationDetail({
           </div>
           <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
-            <dd className="m-0">{formatDateTime(application.created_at)}</dd>
+            <dd className="m-0">{formatDateTime(application.created_at, institutionTimeZone)}</dd>
           </div>
           <div>
             <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
               Submitted
             </dt>
-            <dd className="m-0">{formatDateTime(application.submitted_at)}</dd>
+            <dd className="m-0">{formatDateTime(application.submitted_at, institutionTimeZone)}</dd>
           </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+              Portfolio owner
+            </dt>
+            <dd className="m-0">
+              {currentOwnerName ??
+                (application.assigned_to_user_id ? "Assigned counsellor" : "Unassigned")}
+            </dd>
+          </div>
+          {application.application_fee_payment ? (
+            <div>
+              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
+                Application Fee
+              </dt>
+              <dd className="m-0 flex flex-wrap items-center gap-2 font-semibold">
+                <AdmissionsStatusBadge
+                  label={
+                    formatApplicationFeeAmount(
+                      application.application_fee_payment.amount_paid,
+                      application.application_fee_payment.currency,
+                    )
+                      ? `PAID ${formatApplicationFeeAmount(
+                          application.application_fee_payment.amount_paid,
+                          application.application_fee_payment.currency,
+                        )}`
+                      : "PAID"
+                  }
+                  tone="success"
+                />
+                {application.application_fee_payment.gateway ||
+                application.application_fee_payment.gateway_status_code ? (
+                  <span className="text-xs font-normal text-[var(--issm-muted)]">
+                    {[
+                      application.application_fee_payment.gateway,
+                      application.application_fee_payment.gateway_status_code,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  </span>
+                ) : null}
+                {application.application_fee_payment.payment_reference ? (
+                  <span className="font-mono text-xs font-normal text-[var(--issm-muted)]">
+                    Ref: {application.application_fee_payment.payment_reference}
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </AdmissionsSectionCard>
+      {canAssignOwner ? (
+        <AdmissionsSectionCard title="Ownership" className="md:col-span-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="m-0 text-sm text-[var(--issm-muted)]">
+              Direct website applications stay admin-only until assigned. Assignment does not create
+              a lead or applicant.
+            </p>
+            <Button type="button" variant="outline" onClick={() => setOwnerDialogOpen(true)}>
+              {application.assigned_to_user_id ? "Reassign owner" : "Assign owner"}
+            </Button>
+          </div>
+          <ApplicationOwnerAssignDialog
+            open={ownerDialogOpen}
+            onClose={() => setOwnerDialogOpen(false)}
+            applicationId={application.id}
+            applicationLabel={application.application_number}
+            currentOwnerId={application.assigned_to_user_id ?? null}
+            currentOwnerName={currentOwnerName}
+            staffOptions={ownerStaffOptions}
+          />
+        </AdmissionsSectionCard>
+      ) : null}
       {canManageApplications ? (
         <AdmissionsSectionCard title="Application actions" className="md:col-span-2">
           <div className="space-y-4">
@@ -589,72 +1046,69 @@ export function AdmissionsApplicationDetail({
                   <form data-issm-confirm="save" action={updateAction} className="space-y-3">
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="id" value={application.id} />
-                    <p className="text-xs font-semibold uppercase">Campus</p>
-                    <p className="text-sm font-semibold" data-campus-readonly="true">
-                      {campusLabel || "—"}
-                    </p>
-                    <label
-                      htmlFor="admissionProgramOfferingId"
-                      className="text-xs font-semibold uppercase"
-                    >
-                      Programme offering
-                    </label>
-                    <select
-                      id="admissionProgramOfferingId"
-                      name="admissionProgramOfferingId"
-                      required
-                      className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                      defaultValue={application.admission_program_offering_id}
-                    >
-                      {openOfferings.map((offering) => (
-                        <option key={offering.id} value={offering.id}>
-                          {offering.label}
-                        </option>
-                      ))}
-                      {!openOfferings.some(
-                        (offering) => offering.id === application.admission_program_offering_id,
-                      ) ? (
-                        <option value={application.admission_program_offering_id}>
-                          Current offering (may no longer be OPEN)
-                        </option>
-                      ) : null}
-                    </select>
-                    <label
-                      htmlFor="awardingUniversityId"
-                      className="text-xs font-semibold uppercase"
-                    >
-                      Awarding University
-                    </label>
-                    {offeringUniversities.length === 0 ? (
-                      <p className="text-sm text-amber-800">
-                        No ACTIVE awarding universities are mapped to this offering. Configure
-                        them in Admissions Setup.
+                    <AdmissionsField id="draft-campus" label="Campus">
+                      <p className="m-0 text-sm font-semibold" data-campus-readonly="true">
+                        {campusLabel || "—"}
                       </p>
-                    ) : (
+                    </AdmissionsField>
+                    <AdmissionsField
+                      id="admissionProgramOfferingId"
+                      label="Programme offering"
+                      required
+                    >
                       <select
-                        id="awardingUniversityId"
-                        name="awardingUniversityId"
-                        required={offeringUniversities.length > 1}
-                        className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                        defaultValue={
-                          application.awarding_university_id ??
-                          (offeringUniversities.length === 1
-                            ? offeringUniversities[0].id
-                            : "")
-                        }
+                        id="admissionProgramOfferingId"
+                        name="admissionProgramOfferingId"
+                        required
+                        className={admissionsControlClassName}
+                        defaultValue={application.admission_program_offering_id}
                       >
-                        {offeringUniversities.length > 1 ? (
-                          <option value="" disabled>
-                            Select awarding university
-                          </option>
-                        ) : null}
-                        {offeringUniversities.map((university) => (
-                          <option key={university.id} value={university.id}>
-                            {university.name}
+                        {openOfferings.map((offering) => (
+                          <option key={offering.id} value={offering.id}>
+                            {offering.label}
                           </option>
                         ))}
+                        {!openOfferings.some(
+                          (offering) => offering.id === application.admission_program_offering_id,
+                        ) ? (
+                          <option value={application.admission_program_offering_id}>
+                            Current offering (may no longer be OPEN)
+                          </option>
+                        ) : null}
                       </select>
-                    )}
+                    </AdmissionsField>
+                    <AdmissionsField id="awardingUniversityId" label="Awarding University">
+                      {offeringUniversities.length === 0 ? (
+                        <p className="m-0 text-sm text-amber-800">
+                          No ACTIVE awarding universities are mapped to this offering. Configure
+                          them in Admissions Setup.
+                        </p>
+                      ) : (
+                        <select
+                          id="awardingUniversityId"
+                          name="awardingUniversityId"
+                          required={offeringUniversities.length > 1}
+                          className={admissionsControlClassName}
+                          defaultValue={
+                            application.awarding_university_id ??
+                            (offeringUniversities.length === 1
+                              ? offeringUniversities[0].id
+                              : "")
+                          }
+                        >
+                          {offeringUniversities.length > 1 ? (
+                            <option value="" disabled>
+                              Select awarding university
+                            </option>
+                          ) : null}
+                          {offeringUniversities.map((university) => (
+                            <option key={university.id} value={university.id}>
+                              {university.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </AdmissionsField>
                     {updateResult && !updateResult.ok ? (
                       <p className="text-sm text-red-700" role="alert">
                         {updateResult.message}
@@ -704,7 +1158,7 @@ export function AdmissionsApplicationDetail({
             ) : null}
 
             {canEditAwardingUniversity ? (
-              <form data-issm-confirm="save" action={univAction} className="space-y-3 rounded border border-[var(--issm-border)] p-3">
+              <form data-issm-confirm="save" action={univAction} className="space-y-3 rounded-[2px] border border-[var(--issm-line)] p-3">
                 <input type="hidden" name="institutionId" value={institutionId} />
                 <input type="hidden" name="applicationId" value={application.id} />
                 <p className="m-0 text-sm font-semibold">Change awarding university</p>
@@ -712,35 +1166,38 @@ export function AdmissionsApplicationDetail({
                   Issued or accepted offers must be withdrawn before university can change. A new
                   offer and acceptance are required afterward.
                 </p>
-                {offeringUniversities.length === 0 ? (
-                  <p className="text-sm text-amber-800">
-                    No ACTIVE awarding universities mapped to this offering.
-                  </p>
-                ) : (
-                  <select
-                    name="awardingUniversityId"
-                    required
-                    className="h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
-                    defaultValue={application.awarding_university_id ?? ""}
-                  >
-                    <option value="" disabled>
-                      Select awarding university
-                    </option>
-                    {offeringUniversities.map((university) => (
-                      <option key={university.id} value={university.id}>
-                        {university.name}
+                <AdmissionsField id="change-awardingUniversityId" label="Awarding University" required>
+                  {offeringUniversities.length === 0 ? (
+                    <p className="m-0 text-sm text-amber-800">
+                      No ACTIVE awarding universities mapped to this offering.
+                    </p>
+                  ) : (
+                    <select
+                      id="change-awardingUniversityId"
+                      name="awardingUniversityId"
+                      required
+                      className={admissionsControlClassName}
+                      defaultValue={application.awarding_university_id ?? ""}
+                    >
+                      <option value="" disabled>
+                        Select awarding university
                       </option>
-                    ))}
-                  </select>
-                )}
-                <label className="block text-xs font-semibold uppercase">
-                  Reason (optional)
+                      {offeringUniversities.map((university) => (
+                        <option key={university.id} value={university.id}>
+                          {university.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </AdmissionsField>
+                <AdmissionsField id="change-university-reason" label="Reason (optional)">
                   <input
+                    id="change-university-reason"
                     name="reason"
                     maxLength={500}
-                    className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                    className={admissionsControlClassName}
                   />
-                </label>
+                </AdmissionsField>
                 {univResult && !univResult.ok ? (
                   <p className="text-sm text-red-700" role="alert">
                     {univResult.message}
@@ -801,6 +1258,7 @@ export function AdmissionsApplicationDetail({
         canRequestDocuments={canRequestDocuments}
         formAttachments={formAttachments}
         documentRecoveryEnabled={documentRecoveryEnabled}
+        onRefresh={refreshActiveTab}
       />
     );
   }
@@ -814,6 +1272,7 @@ export function AdmissionsApplicationDetail({
         canReview={canReviewEligibility}
         embedded={opts?.embedded}
         identityLabel={opts?.showIdentity ? identityLabel : undefined}
+        onRefresh={refreshActiveTab}
       />
     );
   }
@@ -838,6 +1297,7 @@ export function AdmissionsApplicationDetail({
           notices={communicationJobs}
           canSend={canManageApplications && canScheduleAssessments}
           applicationReady={application.status !== "DRAFT" && application.status !== "CANCELLED"}
+          onRefresh={refreshActiveTab}
         />
         <ApplicationAssessmentPanel
           applicationId={application.id}
@@ -845,6 +1305,7 @@ export function AdmissionsApplicationDetail({
           panel={assessmentPanel}
           canSchedule={canScheduleAssessments}
           canEvaluate={canEvaluateAssessments}
+          onRefresh={refreshActiveTab}
         />
       </div>
     );
@@ -870,6 +1331,7 @@ export function AdmissionsApplicationDetail({
           institutionTimeZone={institutionTimeZone}
           canSchedule={canScheduleInterviews}
           canManage={canManageInterviews}
+          onRefresh={refreshActiveTab}
         />
       </div>
     );
@@ -882,6 +1344,7 @@ export function AdmissionsApplicationDetail({
         institutionId={institutionId}
         panel={counsellorPanel}
         canManage={canManageApplications}
+        onRefresh={refreshActiveTab}
       />
     );
   }
@@ -893,6 +1356,7 @@ export function AdmissionsApplicationDetail({
         institutionId={institutionId}
         panel={selectionPanel}
         canManage={canManageSelection}
+        onRefresh={refreshActiveTab}
       />
     );
   }
@@ -905,6 +1369,7 @@ export function AdmissionsApplicationDetail({
         panel={feePanel}
         canManage={canManageApplications}
         selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
+        onRefresh={refreshActiveTab}
       />
     );
   }
@@ -925,6 +1390,7 @@ export function AdmissionsApplicationDetail({
           institutionId={institutionId}
           panel={offerPanel}
           canManage={canManageOffers}
+          onRefresh={refreshActiveTab}
         />
       </div>
     );
@@ -953,6 +1419,7 @@ export function AdmissionsApplicationDetail({
           programmeName={application.programme_name}
           intakeName={application.intake_name}
           offerNumber={acceptedOffer?.offer_number ?? offerPanel.confirmation.offerNumber}
+          onRefresh={refreshActiveTab}
         />
       </div>
     );
@@ -965,6 +1432,7 @@ export function AdmissionsApplicationDetail({
         institutionId={institutionId}
         panel={handoverPanel}
         canManage={canManageConfirmations}
+        onRefresh={refreshActiveTab}
       />
     );
   }
@@ -1017,6 +1485,7 @@ export function AdmissionsApplicationDetail({
         evidence={stageEvidence}
         history={stageEvents}
         embedded
+        onRefresh={refreshActiveTab}
       />
     ) : workflowOverlay === "journey" ? (
       <AdmissionsApplicationProgress
@@ -1141,35 +1610,14 @@ export function AdmissionsApplicationDetail({
         </div>
       ) : null}
 
-      <SourceAttributionPanel attribution={sourceAttribution} summaryOnly />
-
-      <ApplicationAssessmentResultsSummary
-        summary={assessmentResultsFromApplication({
-          canScheduleAssessments,
-          canEvaluateAssessments,
-          metAttempts,
-          panel: assessmentPanel,
-          r1Decision: r1Decision?.decision ?? null,
-          r1WaiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
-        })}
-        onViewDetails={() => openWorkflowOverlay("assessment")}
-        assignCounsellorHref={
-          sourceAttribution.leadId
-            ? `/admissions/leads/${sourceAttribution.leadId}`
-            : null
-        }
+      <SourceAttributionPanel
+        attribution={sourceAttribution}
+        summaryOnly
+        canChangePrimary={canChangePrimarySource}
+        institutionId={institutionId}
+        sourceOptions={leadSourceOptions}
+        currentPrimarySourceId={currentPrimarySourceId}
       />
-
-      {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
-        <ApplicationR1ProgressionPanel
-          applicationId={application.id}
-          institutionId={institutionId}
-          evaluation={r1Evaluation}
-          canCompleteR1={canEvaluateAssessments}
-          canWaiveR1={canWaiveR1}
-          waiverReason={r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null}
-        />
-      ) : null}
 
       <ApplicationWorkflowOverlay
         kind={workflowOverlay}
@@ -1192,75 +1640,117 @@ export function AdmissionsApplicationDetail({
       <AdmissionsTabs
         defaultTabId="overview"
         syncToUrl
+        onTabChange={(tabId) => setActiveTab(detailTabFromJourneyTabId(tabId))}
         tabs={[
           {
             id: "overview",
             label: "Overview",
-            content: overview,
+            content: (
+              <div className="space-y-3">
+                {overview}
+                {deferTabPanels && tabLoading === "overview" && !loadedTabs.has("overview") ? (
+                  <IssmLoader variant="section" label="Loading assessment status…" />
+                ) : (
+                  <>
+                    <ApplicationAssessmentResultsSummary
+                      summary={assessmentResultsFromApplication({
+                        canScheduleAssessments,
+                        canEvaluateAssessments,
+                        metAttempts,
+                        panel: assessmentPanel,
+                        r1Decision: r1Decision?.decision ?? null,
+                        r1WaiverReason:
+                          r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
+                      })}
+                      onViewDetails={() => openWorkflowOverlay("assessment")}
+                      assignCounsellorHref={
+                        sourceAttribution.leadId
+                          ? `/admissions/leads/${sourceAttribution.leadId}`
+                          : null
+                      }
+                    />
+                    {application.status !== "DRAFT" && application.status !== "CANCELLED" ? (
+                      <ApplicationR1ProgressionPanel
+                        applicationId={application.id}
+                        institutionId={institutionId}
+                        evaluation={r1Evaluation}
+                        canCompleteR1={canEvaluateAssessments}
+                        canWaiveR1={canWaiveR1}
+                        waiverReason={
+                          r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null
+                        }
+                        onRefresh={refreshActiveTab}
+                      />
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ),
           },
           {
             id: "documents",
             label: "Documents",
             badge: `${documentCompleteness.requiredVerified}/${documentCompleteness.requiredTotal}`,
-            content: renderDocumentsPanel(),
+            content: wrapTabContent("documents", renderDocumentsPanel()),
           },
           {
             id: "eligibility",
             label: "Eligibility",
-            content: renderEligibilityPanel(),
+            content: wrapTabContent("eligibility", renderEligibilityPanel()),
           },
           {
             id: "assessment",
             label: "Assessment",
-            content: renderAssessmentPanel(),
+            content: wrapTabContent("assessment", renderAssessmentPanel()),
           },
           {
             id: "interview",
             label: "Interview",
-            content: renderInterviewPanel(),
+            content: wrapTabContent("interview", renderInterviewPanel()),
           },
           {
             id: "counselling",
             label: "Counselling",
-            content: renderCounsellingPanel(),
+            content: wrapTabContent("counselling", renderCounsellingPanel()),
           },
           {
             id: "selection",
             label: "Selection",
-            content: renderSelectionPanel(),
+            content: wrapTabContent("selection", renderSelectionPanel()),
           },
           {
             id: "fees",
             label: "Fees",
-            content: renderFeesPanel(),
+            content: wrapTabContent("fees", renderFeesPanel()),
           },
           {
             id: "offer",
             label: "Offer",
-            content: renderOfferPanel(),
+            content: wrapTabContent("offer", renderOfferPanel()),
           },
           {
             id: "confirmation",
             label: "Confirmation",
-            content: renderConfirmationPanel(),
+            content: wrapTabContent("confirmation", renderConfirmationPanel()),
           },
           {
             id: "handover",
             label: "Handover",
-            content: renderHandoverPanel(),
+            content: wrapTabContent("handover", renderHandoverPanel()),
           },
           {
             id: "communications",
             label: "Communications",
-            content: renderCommunicationsPanel(),
+            content: wrapTabContent("communications", renderCommunicationsPanel()),
           },
           {
             id: "history",
             label: "History",
-            content: (
+            content: wrapTabContent(
+              "history",
               <AdmissionsSectionCard title="Activity timeline">
                 {renderHistoryPanel()}
-              </AdmissionsSectionCard>
+              </AdmissionsSectionCard>,
             ),
           },
         ]}

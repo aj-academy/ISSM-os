@@ -12,8 +12,10 @@ import {
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { listAdmissionConfirmations } from "@/server/services/admissions/admission-confirmations";
+import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { listAwardingUniversities } from "@/server/services/admissions/awarding-universities";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
 
@@ -31,11 +33,29 @@ export default async function AdmissionsConfirmedPage({
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
+  const commandFilters = parseCommandCenterFilters(params);
+  const explicitDateWindow = Boolean(
+    first(params.datePreset) || first(params.from) || first(params.to),
+  );
+  let confirmedWindow: { confirmedFrom?: string; confirmedTo?: string } = {};
+  if (configured && explicitDateWindow && commandFilters.datePreset !== "ALL") {
+    const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null);
+    const range = resolveInstitutionDateRange({
+      preset: commandFilters.datePreset,
+      customFrom: commandFilters.from,
+      customTo: commandFilters.to,
+      timeZone,
+    });
+    if (range.fromIso && range.toIso) {
+      confirmedWindow = { confirmedFrom: range.fromIso, confirmedTo: range.toIso };
+    }
+  }
   const query = admissionConfirmationListFilterSchema.parse({
     status: first(params.status),
     handoverStatus: first(params.handoverStatus),
     search: first(params.search),
     awardingUniversityId: first(params.awardingUniversityId),
+    ...confirmedWindow,
   });
 
   let loadError: string | undefined;
@@ -43,7 +63,6 @@ export default async function AdmissionsConfirmedPage({
   let universities: Array<{ id: string; code: string; name: string }> = [];
 
   if (configured) {
-    const commandFilters = parseCommandCenterFilters(params);
     let drillError: string | undefined;
     let drill: Awaited<ReturnType<typeof commandCenterDrillDownForParams>> = null;
     if (!isCommandCenterFilterEmpty(commandFilters)) {
@@ -90,7 +109,7 @@ export default async function AdmissionsConfirmedPage({
   return (
     <>
       <ShellPageChrome
-        pageTitle="Confirmed Admissions"
+        pageTitle="Confirmed Admissions"
       />
 
       <ConfirmedAdmissionsWorkspace

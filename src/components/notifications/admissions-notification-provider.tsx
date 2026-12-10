@@ -12,6 +12,8 @@ import {
 } from "react";
 import { RealtimeClient, type RealtimeChannel } from "@supabase/realtime-js";
 import { NOTIFICATIONS_LOGOUT_EVENT } from "@/lib/notifications/client-device";
+import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
+import { NotificationArrivalToasts } from "@/components/notifications/notification-arrival-toast";
 import type { NotificationItemV1 } from "@/types/notifications";
 
 export type NotificationRealtimeStatus = "disabled" | "connecting" | "connected" | "fallback";
@@ -70,8 +72,11 @@ export function AdmissionsNotificationProvider({
   const [realtimeStatus, setRealtimeStatus] = useState<NotificationRealtimeStatus>(
     enabled ? "connecting" : "disabled",
   );
+  const [arrivals, setArrivals] = useState<NotificationItemV1[]>([]);
 
   const activeOwnerRef = useRef(`${institutionId}:${userId}`);
+  const knownIdsRef = useRef<Set<string>>(new Set());
+  const inboxReadyRef = useRef(false);
   const lastFetchAtRef = useRef(0);
   const fetchingRef = useRef(false);
 
@@ -80,6 +85,13 @@ export function AdmissionsNotificationProvider({
     setUnreadCount(0);
     setError(null);
     setLoading(false);
+    setArrivals([]);
+    knownIdsRef.current = new Set();
+    inboxReadyRef.current = false;
+  }, []);
+
+  const dismissArrival = useCallback((id: string) => {
+    setArrivals((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -115,9 +127,28 @@ export function AdmissionsNotificationProvider({
         resetLocalState();
         return;
       }
-      setItems(Array.isArray(data.items) ? data.items : []);
+      const nextItems = Array.isArray(data.items) ? data.items : [];
+      setItems(nextItems);
       setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
       lastFetchAtRef.current = Date.now();
+      if (!inboxReadyRef.current) {
+        knownIdsRef.current = new Set(nextItems.map((item) => item.id));
+        inboxReadyRef.current = true;
+      } else {
+        const known = knownIdsRef.current;
+        const fresh = nextItems.filter((item) => !known.has(item.id) && !item.readAt);
+        knownIdsRef.current = new Set(nextItems.map((item) => item.id));
+        if (fresh.length > 0) {
+          setArrivals((prev) => {
+            const seen = new Set(prev.map((item) => item.id));
+            const added = fresh.filter((item) => !seen.has(item.id));
+            return [...added, ...prev].slice(0, 4);
+          });
+          for (let index = 0; index < fresh.length; index += 1) {
+            playNotificationArrivalBeeps();
+          }
+        }
+      }
     } catch {
       if (activeOwnerRef.current === ownerSnapshot) {
         setError("Network error while loading notifications.");
@@ -329,6 +360,7 @@ export function AdmissionsNotificationProvider({
   return (
     <AdmissionsNotificationContext.Provider value={value}>
       {children}
+      <NotificationArrivalToasts items={arrivals} onClose={dismissArrival} />
     </AdmissionsNotificationContext.Provider>
   );
 }

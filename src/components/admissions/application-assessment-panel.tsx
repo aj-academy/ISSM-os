@@ -6,7 +6,11 @@ import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+} from "@/components/admissions/ui";
 import {
   cancelAssessmentAction,
   markAssessmentNoShowAction,
@@ -35,14 +39,17 @@ export function ApplicationAssessmentPanel({
   panel,
   canSchedule,
   canEvaluate,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationAssessmentPanel;
   canSchedule: boolean;
   canEvaluate: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +62,7 @@ export function ApplicationAssessmentPanel({
     if (result.ok) {
       setError(null);
       setMessage(result.message);
-      router.refresh();
+      refresh();
     } else {
       setMessage(null);
       setError(result.message);
@@ -149,21 +156,19 @@ export function ApplicationAssessmentPanel({
                   <input type="hidden" name="institutionId" value={institutionId} />
                   <input type="hidden" name="applicationId" value={applicationId} />
                   <input type="hidden" name="programAssessmentId" value={mapping.id} />
-                  <label className="text-xs font-semibold uppercase">
-                    Schedule at
+                  <AdmissionsField label="Schedule at">
                     <input
                       type="datetime-local"
                       name="scheduledAt"
                       required
-                      className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                      className={admissionsControlClassName}
                     />
-                  </label>
-                  <label className="text-xs font-semibold uppercase">
-                    Mode
+                  </AdmissionsField>
+                  <AdmissionsField label="Mode">
                     <select
                       name="mode"
                       defaultValue="OFFLINE"
-                      className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                      className={admissionsControlClassName}
                     >
                       {ADMISSION_ASSESSMENT_MODES.map((mode) => (
                         <option key={mode} value={mode}>
@@ -171,14 +176,10 @@ export function ApplicationAssessmentPanel({
                         </option>
                       ))}
                     </select>
-                  </label>
-                  <label className="text-xs font-semibold uppercase md:col-span-2">
-                    Venue / link
-                    <input
-                      name="venueOrLink"
-                      className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                    />
-                  </label>
+                  </AdmissionsField>
+                  <AdmissionsField label="Venue / link" className="md:col-span-2">
+                    <input name="venueOrLink" className={admissionsControlClassName} />
+                  </AdmissionsField>
                   <div className="md:col-span-2">
                     <Button type="submit" disabled={schedulePending} loading={schedulePending} loadingLabel="Scheduling…">
                       Schedule attempt
@@ -239,8 +240,9 @@ export function ApplicationAssessmentPanel({
                         <input type="hidden" name="institutionId" value={institutionId} />
                         <input type="hidden" name="applicationId" value={applicationId} />
                         <input type="hidden" name="id" value={attempt.id} />
-                        <label className="text-xs font-semibold uppercase">
-                          Score (max {attempt.maximum_marks}, pass {attempt.pass_marks})
+                        <AdmissionsField
+                          label={`Score (max ${attempt.maximum_marks}, pass ${attempt.pass_marks})`}
+                        >
                           <input
                             type="number"
                             name="score"
@@ -249,17 +251,16 @@ export function ApplicationAssessmentPanel({
                             max={attempt.maximum_marks}
                             step="0.01"
                             defaultValue={attempt.score ?? ""}
-                            className="mt-1 h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                            className={admissionsControlClassName}
                           />
-                        </label>
-                        <label className="text-xs font-semibold uppercase">
-                          Remarks
+                        </AdmissionsField>
+                        <AdmissionsField label="Remarks">
                           <input
                             name="remarks"
                             defaultValue={attempt.remarks ?? ""}
-                            className="mt-1 h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                            className={admissionsControlClassName}
                           />
-                        </label>
+                        </AdmissionsField>
                         <Button type="submit">
                           {attempt.result === "PENDING" ? "Record result" : "Correct result"}
                         </Button>

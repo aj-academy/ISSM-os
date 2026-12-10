@@ -11,13 +11,15 @@ const eligibility = read("src/components/admissions/application-eligibility-pane
 const assessment = read("src/components/admissions/application-assessment-panel.tsx");
 const setup = read("src/components/admissions/eligibility-assessment-setup-panel.tsx");
 const detailPage = read("src/app/(protected)/admissions/applications/[applicationId]/page.tsx");
+const tabLoader = read("src/server/services/admissions/application-detail-tab.ts");
 const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
 
 describe("admissions eligibility + assessment UI contracts", () => {
   it("shows eligibility and assessment panels on application detail", () => {
-    expect(detailPage).toContain("getEligibilityReview");
-    expect(detailPage).toContain("getApplicationAssessmentPanel");
+    expect(detailPage).toContain("deferTabPanels");
     expect(detailPage).toContain("canReviewEligibility");
+    expect(tabLoader).toContain("getEligibilityReview");
+    expect(tabLoader).toContain("getApplicationAssessmentPanel");
     expect(detail).toContain("ApplicationEligibilityPanel");
     expect(detail).toContain("ApplicationAssessmentPanel");
     expect(eligibility).toContain("Start eligibility review");

@@ -534,6 +534,29 @@ async function loadStageAging(input: {
   };
 }
 
+/** Open Duplicate Inbox rows visible to the current user (RLS-scoped). */
+async function countOpenDuplicateSubmissions(institutionId: string): Promise<number> {
+  const supabase = await createAuthenticatedServerClient();
+  const { count, error } = await supabase
+    .from("admission_lead_duplicate_submissions")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .in("status", ["AUTO_MATCHED", "NEEDS_REVIEW"]);
+  if (error || typeof count !== "number") return 0;
+  return count;
+}
+
+function duplicateLeadRiskItem(count: number): LeadRiskItem {
+  return {
+    key: "duplicates",
+    label: "Open duplicate submissions",
+    count,
+    severity: count > 0 ? "warning" : "info",
+    hint: "Duplicate Inbox rows still open (auto-matched or needs review)",
+    href: "/admissions/duplicates",
+  };
+}
+
 async function loadLeadRisk(input: {
   institutionId: string;
   todayStart: string;
@@ -588,12 +611,14 @@ async function loadLeadRisk(input: {
     { count: unassigned },
     { count: overdueFollowUps },
     { count: awaitingFirstContact },
+    openDuplicates,
   ] = await Promise.all([
     input.counsellorLeadOwnerId && input.unassigned === undefined
       ? Promise.resolve({ count: 0 })
       : unassignedQuery,
     overdueQuery,
     awaitingQuery,
+    countOpenDuplicateSubmissions(input.institutionId),
   ]);
 
   return [
@@ -621,6 +646,7 @@ async function loadLeadRisk(input: {
       hint: "Proven condition: status=NEW and created_at > 3 days ago. Does not prove missed contact — first-contact timestamps are not stored.",
       href: "/admissions/leads?leadStatus=NEW",
     },
+    duplicateLeadRiskItem(openDuplicates),
     {
       key: "pending_confirmation",
       label: "Urgent pending admission actions",
@@ -741,23 +767,25 @@ export async function loadDashboardPrimaryIntelligence(
   const dateRangeLabel =
     range.fromIso && range.toIso ? range.label : "Last 30 Days";
 
-  // Period counts only on the primary path — leadRisk duplicates Wave queue counts and
-  // stays on secondary. All three period counts run in parallel (lead count prefers RPC).
-  const [newLeads, submittedApplications, confirmedAdmissions, communicationHealth] = await Promise.all([
-    countLeadsInRange(
-      input.institutionId,
-      fromIso,
-      toIso,
-      input.counsellorLeadOwnerId,
-      input.actorUserId,
-      input.canViewUnassignedLeads,
-    ),
-    countApplicationsInRange(input.institutionId, fromIso, toIso),
-    countConfirmationsInRange(input.institutionId, fromIso, toIso),
-    input.includeCommunicationHealth
-      ? loadCommunicationHealth(input.institutionId).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  // Period counts + open Duplicate Inbox count on the primary path (Pipeline Overview bar).
+  // Other leadRisk cards stay on secondary so they do not duplicate Wave queue counts.
+  const [newLeads, submittedApplications, confirmedAdmissions, communicationHealth, openDuplicates] =
+    await Promise.all([
+      countLeadsInRange(
+        input.institutionId,
+        fromIso,
+        toIso,
+        input.counsellorLeadOwnerId,
+        input.actorUserId,
+        input.canViewUnassignedLeads,
+      ),
+      countApplicationsInRange(input.institutionId, fromIso, toIso),
+      countConfirmationsInRange(input.institutionId, fromIso, toIso),
+      input.includeCommunicationHealth
+        ? loadCommunicationHealth(input.institutionId).catch(() => null)
+        : Promise.resolve(null),
+      countOpenDuplicateSubmissions(input.institutionId),
+    ]);
 
   return {
     status: "ok",
@@ -786,7 +814,7 @@ export async function loadDashboardPrimaryIntelligence(
       sampledApplicationCount: 0,
       eligibleApplicationCount: null,
     },
-    leadRisk: [],
+    leadRisk: [duplicateLeadRiskItem(openDuplicates)],
     communicationHealth,
   };
 }

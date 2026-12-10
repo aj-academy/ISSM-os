@@ -9,6 +9,8 @@ import {
   Laptop,
   Smartphone,
   Trash2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +18,12 @@ import {
   getOrCreateNotificationDeviceId,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/client-device";
+import {
+  NOTIFICATION_SOUND_MUTE_EVENT,
+  isNotificationSoundMuted,
+  playNotificationArrivalBeeps,
+  setNotificationSoundMuted,
+} from "@/lib/notifications/arrival-beep";
 import { formatNotificationTimeIst } from "@/lib/notifications/v1-config";
 import type { NotificationPreferenceRow, PushDeviceItem } from "@/types/notifications";
 import { cn } from "@/lib/utils";
@@ -41,6 +49,52 @@ export function AdmissionsNotificationSettings({
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [soundDemoPlayed, setSoundDemoPlayed] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(() =>
+    typeof window === "undefined" ? false : isNotificationSoundMuted(),
+  );
+
+  useEffect(() => {
+    function onMuteChange(event: Event) {
+      const detail = (event as CustomEvent<{ muted?: boolean }>).detail;
+      if (typeof detail?.muted === "boolean") {
+        setSoundMuted(detail.muted);
+        return;
+      }
+      setSoundMuted(isNotificationSoundMuted());
+    }
+    window.addEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+    return () => window.removeEventListener(NOTIFICATION_SOUND_MUTE_EVENT, onMuteChange);
+  }, []);
+
+  function onPlayNotificationSound() {
+    // Second click (while sound is on) mutes and stops playback.
+    if (soundDemoPlayed && !soundMuted) {
+      setNotificationSoundMuted(true);
+      setSoundMuted(true);
+      setStatusMessage("Notification sound muted.");
+      setErrorMessage(null);
+      return;
+    }
+    setNotificationSoundMuted(false);
+    setSoundMuted(false);
+    playNotificationArrivalBeeps({ force: true });
+    setSoundDemoPlayed(true);
+    setStatusMessage("Spaceline notification sound played twice. Click again to mute.");
+    setErrorMessage(null);
+  }
+
+  function onToggleNotificationSoundMute() {
+    const next = !soundMuted;
+    setNotificationSoundMuted(next);
+    setSoundMuted(next);
+    setStatusMessage(next ? "Notification sound muted." : "Notification sound unmuted.");
+    setErrorMessage(null);
+    if (!next) {
+      playNotificationArrivalBeeps({ force: true });
+      setSoundDemoPlayed(true);
+    }
+  }
 
   const loadSettings = useCallback(async () => {
     if (!enabled) return;
@@ -296,6 +350,62 @@ export function AdmissionsNotificationSettings({
           {errorMessage}
         </div>
       ) : null}
+
+      <section className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="m-0 text-sm font-bold text-[var(--issm-navy)]">Notification sound</h2>
+            <p className="mt-1 text-xs text-[var(--issm-muted)]">
+              New in-app notifications play a Spaceline-style chime twice (Samsung Galaxy–inspired).
+              Click play to hear it; click again to mute. Mute also stops arrival sounds until you
+              unmute. Browsers may stay silent until you click once on the page.
+            </p>
+            {soundMuted ? (
+              <p className="mt-2 text-xs font-semibold text-[var(--issm-danger)]">
+                Sound is muted for this browser.
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={onToggleNotificationSoundMute}
+              aria-pressed={soundMuted}
+              data-testid="notification-sound-mute"
+            >
+              {soundMuted ? (
+                <>
+                  <VolumeX className="h-4 w-4" aria-hidden />
+                  Unmute
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-4 w-4" aria-hidden />
+                  Mute
+                </>
+              )}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={onPlayNotificationSound}
+              data-testid="notification-sound-demo"
+            >
+              <Volume2 className="h-4 w-4" aria-hidden />
+              {soundMuted
+                ? "Unmute & play"
+                : soundDemoPlayed
+                  ? "Click again to mute"
+                  : "Play notification sound"}
+            </Button>
+          </div>
+        </div>
+      </section>
 
       {/* Browser Push & Current Device */}
       <section className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">

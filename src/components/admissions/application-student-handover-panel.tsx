@@ -6,7 +6,11 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import {
   resolveHandoverReviewAction,
   type AdmissionsStudentHandoverActionResult,
@@ -43,13 +47,16 @@ export function ApplicationStudentHandoverPanel({
   institutionId,
   panel,
   canManage,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationHandoverPanel;
   canManage: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   void institutionId;
   const { readiness, handover, events } = panel;
   const confirmationId = readiness.confirmationId;
@@ -61,7 +68,7 @@ export function ApplicationStudentHandoverPanel({
   const [reviewResult, reviewAction, reviewPending] = useActionState(
     async (_prev: AdmissionsStudentHandoverActionResult | null, formData: FormData) => {
       const next = await resolveHandoverReviewAction(formData);
-      router.refresh();
+      refresh();
       return next;
     },
     null,
@@ -230,17 +237,17 @@ export function ApplicationStudentHandoverPanel({
               email or deactivate the wrong user). Then record what you changed. Identity is
               re-checked with the standard rules; accounts are never linked manually here.
             </p>
-            <label className="block text-sm">
-              Review note
+            <AdmissionsField id="handover-review-note" label="Review note" required>
               <textarea
+                id="handover-review-note"
                 name="reason"
                 required
                 minLength={5}
                 maxLength={500}
                 rows={3}
-                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white p-2 text-sm"
+                className={admissionsTextareaClassName}
               />
-            </label>
+            </AdmissionsField>
             <Button type="submit" disabled={reviewPending} loading={reviewPending} loadingLabel="Checking…">
               Re-check identity
             </Button>

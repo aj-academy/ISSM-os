@@ -59,8 +59,9 @@ describe("leads premium UI corrections", () => {
     expect(workspace).toContain('key: "UNASSIGNED"');
     expect(workspace).toContain('label: "Unassigned Leads"');
     expect(workspace).toContain("if (canManageLeadOps)");
-    expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
-    expect(workspace).toContain('layout="icons"');
+    expect(workspace).toContain("canViewUnassignedLeads");
+    expect(workspace).toContain('key: "UNASSIGNED"');
+    expect(workspace).toContain('layout="mobile-priority"');
     expect(workspace).toContain("LeadCommunicationComposerShell");
     expect(workspace).toContain("StudentEmailComposer");
     expect(workspace).toContain("deskListTotal");

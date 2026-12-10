@@ -3,13 +3,14 @@
  * (see tests/helpers/intake-harness.ts for the SQL-mirroring fake store).
  */
 import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
   describeIntakeReceiptDisposition,
   classifyProviderNetworkFailure,
   isAutoRetryableIntakeResult,
   isRetryEligibleOutcome,
-  safeIntakeErrorMessage,
 } from "@/lib/admissions/intake-policy";
+import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import { resolveIntakeSource } from "@/lib/admissions/lead-intake-helpers";
 import { classifyMetaGraphFailure, metaFieldDataToRecord } from "@/lib/admissions/meta-lead-payload";
 import {

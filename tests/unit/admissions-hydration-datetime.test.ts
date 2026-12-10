@@ -12,16 +12,16 @@ function read(file: string) {
 }
 
 describe("admissions hydration datetime", () => {
-  it("formats the same UTC text on every host timezone", () => {
+  it("formats the same Asia/Kolkata text on every host timezone", () => {
     const iso = "2026-10-24T00:30:00.000Z";
-    expect(formatAdmissionDateTime(iso)).toBe("24/10/26, 00:30");
+    expect(formatAdmissionDateTime(iso)).toBe("24/10/26, 06:00");
     expect(formatAdmissionDate(iso)).toBe("24/10/26");
-    expect(formatAdmissionClock(iso)).toBe("00:30");
+    expect(formatAdmissionClock(iso)).toBe("06:00");
     expect(formatAdmissionDateTime(null)).toBe("—");
     expect(formatAdmissionClock("")).toBeNull();
   });
 
-  it("formats the institution zone and ignores an invalid zone", () => {
+  it("formats the institution zone and falls back to Asia/Kolkata for invalid zones", () => {
     const iso = "2026-10-23T18:30:00.000Z";
     expect(formatAdmissionDateTime(iso, "Asia/Kolkata")).toBe("24/10/26, 00:00");
     expect(formatAdmissionDate(iso, "Asia/Kolkata")).toBe("24/10/26");
@@ -29,12 +29,12 @@ describe("admissions hydration datetime", () => {
     expect(formatAdmissionDateTime(iso, "America/Los_Angeles")).toBe("23/10/26, 11:30");
     expect(formatAdmissionDateTime(iso, "Europe/Paris")).toBe("23/10/26, 20:30");
     expect(formatAdmissionDateTime(iso, "Pacific/Auckland")).toBe("24/10/26, 07:30");
-    expect(formatAdmissionDateTime(iso, "Not/AZone")).toBe("23/10/26, 18:30");
-    expect(formatAdmissionDateTime(iso, "  ")).toBe("23/10/26, 18:30");
+    expect(formatAdmissionDateTime(iso, "Not/AZone")).toBe("24/10/26, 00:00");
+    expect(formatAdmissionDateTime(iso, "  ")).toBe("24/10/26, 00:00");
   });
 
   it("normalizes midnight hour 24 to 00 so server and client text match", () => {
-    expect(formatAdmissionDateTime("2026-10-24T00:00:00.000Z")).toBe("24/10/26, 00:00");
+    expect(formatAdmissionDateTime("2026-10-24T00:00:00.000Z")).toBe("24/10/26, 05:30");
   });
 
   it("refuses assessment creation that skips the code allocator", () => {
@@ -83,7 +83,10 @@ describe("admissions hydration datetime", () => {
       "src/app/(protected)/admissions/integrations/history/page.tsx",
     ]) {
       const source = read(file);
-      expect(source, file).toContain("getInstitutionTimezone(ctx.session.user.institution_id)");
+      expect(source, file).toContain("ctx.session.user.institution_id");
+      expect(source, file).toMatch(
+        /getInstitutionTimezone\((?:ctx\.session\.user\.institution_id|institutionId)\)/,
+      );
       expect(source, file).toContain("timeZone={timeZone}");
       expect(source, file).not.toMatch(/params\.(timeZone|timezone)/);
     }

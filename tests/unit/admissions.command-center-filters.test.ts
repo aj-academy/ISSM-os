@@ -301,6 +301,24 @@ describe("command center filters", () => {
     expect(href).toContain("programmeId=" + PROGRAMME_A);
     expect(href).toContain("source=WEBSITE");
     expect(href).toContain("queue=UNASSIGNED");
+    expect(href).toContain("createdPreset=ALL");
+  });
+
+  it("sends the dashboard date window with the default last 7 days", () => {
+    const filters = parseCommandCenterFilters({});
+    expect(filters.datePreset).toBe("LAST_7_DAYS");
+    expect(withCommandCenterFilters("/admissions/leads", filters)).toContain(
+      "createdPreset=LAST_7_DAYS",
+    );
+    expect(withCommandCenterFilters("/admissions/applications", filters)).toContain(
+      "datePreset=LAST_7_DAYS",
+    );
+    expect(
+      withCommandCenterFilters("/admissions/confirmed?status=CONFIRMED", filters),
+    ).toContain("datePreset=LAST_7_DAYS");
+    expect(withCommandCenterFilters("/admissions/leads?queue=OVERDUE", filters)).toContain(
+      "createdPreset=ALL",
+    );
   });
 });
 

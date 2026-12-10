@@ -21,36 +21,43 @@ function ProgressBar({ task }: { task: UploadTask }) {
   const transferring = task.phase === "uploading" || task.phase === "preparing";
   const done = task.phase === "completed";
   const failed = task.phase === "failed" || task.phase === "cancelled";
-  if (transferring && task.percent != null) {
-    return (
+  const percent = transferring && task.percent != null ? task.percent : done ? 100 : failed ? 100 : null;
+  return (
+    <div className="space-y-1.5">
       <div
-        className="h-2 overflow-hidden rounded-full bg-[var(--issm-brand-soft)]"
+        className="issm-adm-progress-track w-full"
+        data-variant="dashboard"
+        data-size="lg"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={task.percent}
+        aria-valuenow={percent ?? undefined}
         aria-label={uploadStatusLabel(task)}
+        aria-valuetext={uploadStatusLabel(task)}
       >
-        <div className="h-full bg-[var(--issm-brand)]" style={{ width: `${task.percent}%` }} />
+        <div
+          className="issm-adm-progress-fill"
+          style={{
+            width: `${percent ?? (transferring ? 28 : 100)}%`,
+            ...(failed
+              ? {
+                  background:
+                    "repeating-linear-gradient(90deg, #c62828 0, #c62828 9px, #fff 9px, #fff 11px)",
+                }
+              : done
+                ? {
+                    background:
+                      "repeating-linear-gradient(90deg, #12805c 0, #12805c 9px, #fff 9px, #fff 11px)",
+                  }
+                : undefined),
+          }}
+        />
       </div>
-    );
-  }
-  return (
-    <div
-      className="h-2 overflow-hidden rounded-full bg-[var(--issm-brand-soft)]"
-      role="progressbar"
-      aria-label={uploadStatusLabel(task)}
-      aria-valuetext={uploadStatusLabel(task)}
-    >
-      <div
-        className={
-          done
-            ? "h-full w-full bg-[var(--issm-green)]"
-            : failed
-              ? "h-full w-full bg-[var(--issm-danger)]"
-              : "h-full w-full bg-[var(--issm-brand)]"
-        }
-      />
+      {percent != null ? (
+        <p className="m-0 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--issm-ink)]">
+          {failed ? "FAILED" : done ? "DONE" : "LOADING"} {percent} %
+        </p>
+      ) : null}
     </div>
   );
 }

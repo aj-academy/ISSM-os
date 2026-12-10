@@ -6,7 +6,11 @@ import { useActionState, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+} from "@/components/admissions/ui";
 import {
   cancelInterviewAction,
   markInterviewNoShowAction,
@@ -56,6 +60,7 @@ export function ApplicationInterviewPanel({
   institutionTimeZone = null,
   canSchedule,
   canManage,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
@@ -65,8 +70,10 @@ export function ApplicationInterviewPanel({
   institutionTimeZone?: string | null;
   canSchedule: boolean;
   canManage: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +121,7 @@ export function ApplicationInterviewPanel({
       setError(null);
       setMessage(result.message);
       setRescheduleId(null);
-      router.refresh();
+      refresh();
     } else {
       setMessage(null);
       setError(result.message);
@@ -179,12 +186,11 @@ export function ApplicationInterviewPanel({
             <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="panelUserIds" value={selectedPanel.join(",")} />
             <div className="grid gap-2 md:grid-cols-2">
-              <label className="text-xs font-semibold uppercase">
-                Round
+              <AdmissionsField label="Round">
                 <select
                   name="interviewRoundId"
                   required
-                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                  className={admissionsControlClassName}
                   defaultValue={panel.rounds[0]?.id}
                 >
                   {panel.rounds.map((round) => (
@@ -193,24 +199,24 @@ export function ApplicationInterviewPanel({
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="text-xs font-semibold uppercase">
-                Schedule at{institutionTimeZone ? ` (${institutionTimeZone})` : ""}
+              </AdmissionsField>
+              <AdmissionsField
+                label={`Schedule at${institutionTimeZone ? ` (${institutionTimeZone})` : ""}`}
+              >
                 <input
                   type="datetime-local"
                   name="scheduledAt"
                   required
                   disabled={!institutionTimeZone}
-                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                  className={admissionsControlClassName}
                 />
-              </label>
-              <label className="text-xs font-semibold uppercase">
-                Mode
+              </AdmissionsField>
+              <AdmissionsField label="Mode">
                 <select
                   name="mode"
                   value={mode}
                   onChange={(event) => setMode(event.target.value as "OFFLINE" | "ONLINE")}
-                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                  className={admissionsControlClassName}
                 >
                   {ADMISSION_INTERVIEW_MODES.map((value) => (
                     <option key={value} value={value}>
@@ -218,38 +224,31 @@ export function ApplicationInterviewPanel({
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="text-xs font-semibold uppercase">
-                Duration (minutes)
+              </AdmissionsField>
+              <AdmissionsField label="Duration (minutes)">
                 <input
                   type="number"
                   name="durationMinutes"
                   min={5}
                   max={480}
                   placeholder="Optional"
-                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                  className={admissionsControlClassName}
                 />
-              </label>
+              </AdmissionsField>
               {mode === "OFFLINE" ? (
-                <label className="text-xs font-semibold uppercase md:col-span-2">
-                  Venue
-                  <input
-                    name="venue"
-                    required
-                    className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                  />
-                </label>
+                <AdmissionsField label="Venue" className="md:col-span-2">
+                  <input name="venue" required className={admissionsControlClassName} />
+                </AdmissionsField>
               ) : (
-                <label className="text-xs font-semibold uppercase md:col-span-2">
-                  Meeting link (https)
+                <AdmissionsField label="Meeting link (https)" className="md:col-span-2">
                   <input
                     name="meetingLink"
                     type="url"
                     required
                     placeholder="https://"
-                    className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                    className={admissionsControlClassName}
                   />
-                </label>
+                </AdmissionsField>
               )}
             </div>
 
@@ -265,7 +264,7 @@ export function ApplicationInterviewPanel({
                 onChange={(event) => setFacultyQuery(event.target.value)}
                 placeholder="Search faculty or staff by name, department, or designation"
                 aria-label="Search panel members"
-                className="h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                className={admissionsControlClassName}
               />
               {visiblePanel.length === 0 ? (
                 <p className="text-sm text-[var(--issm-muted)]">
@@ -301,12 +300,11 @@ export function ApplicationInterviewPanel({
             </div>
 
             {interviewInvitationTemplates.length > 0 ? (
-              <label className="block text-xs font-semibold uppercase">
-                Invitation template
+              <AdmissionsField label="Invitation template">
                 <select
                   name="templateId"
                   defaultValue={defaultTemplateId}
-                  className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm normal-case"
+                  className={admissionsControlClassName}
                 >
                   {interviewInvitationTemplates.map((template) => (
                     <option key={template.id} value={template.id}>
@@ -314,7 +312,7 @@ export function ApplicationInterviewPanel({
                     </option>
                   ))}
                 </select>
-              </label>
+              </AdmissionsField>
             ) : (
               <p className="text-sm text-amber-800">
                 No active interview EMAIL template is configured. Schedule still works; Schedule
@@ -445,14 +443,9 @@ export function ApplicationInterviewPanel({
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="applicationId" value={applicationId} />
                     <input type="hidden" name="id" value={interview.id} />
-                    <label className="text-xs font-semibold uppercase">
-                      Cancel reason
-                      <input
-                        name="reason"
-                        required
-                        className="mt-1 h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                      />
-                    </label>
+                    <AdmissionsField label="Cancel reason">
+                      <input name="reason" required className={admissionsControlClassName} />
+                    </AdmissionsField>
                     <Button type="submit" variant="outline">
                       Cancel interview
                     </Button>
@@ -469,22 +462,20 @@ export function ApplicationInterviewPanel({
                     <input type="hidden" name="institutionId" value={institutionId} />
                     <input type="hidden" name="applicationId" value={applicationId} />
                     <input type="hidden" name="id" value={interview.id} />
-                    <label className="text-xs font-semibold uppercase">
-                      New schedule
+                    <AdmissionsField label="New schedule">
                       <input
                         type="datetime-local"
                         name="scheduledAt"
                         required
                         defaultValue={toDatetimeLocalValue(interview.scheduled_at, institutionTimeZone)}
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                        className={admissionsControlClassName}
                       />
-                    </label>
-                    <label className="text-xs font-semibold uppercase">
-                      Mode
+                    </AdmissionsField>
+                    <AdmissionsField label="Mode">
                       <select
                         name="mode"
                         defaultValue={interview.mode}
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                        className={admissionsControlClassName}
                       >
                         {ADMISSION_INTERVIEW_MODES.map((value) => (
                           <option key={value} value={value}>
@@ -492,33 +483,26 @@ export function ApplicationInterviewPanel({
                           </option>
                         ))}
                       </select>
-                    </label>
-                    <label className="text-xs font-semibold uppercase">
-                      Venue
+                    </AdmissionsField>
+                    <AdmissionsField label="Venue">
                       <input
                         name="venue"
                         defaultValue={interview.venue ?? ""}
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                        className={admissionsControlClassName}
                       />
-                    </label>
-                    <label className="text-xs font-semibold uppercase">
-                      Meeting link (https)
+                    </AdmissionsField>
+                    <AdmissionsField label="Meeting link (https)">
                       <input
                         name="meetingLink"
                         type="url"
                         defaultValue={interview.meeting_link ?? ""}
                         placeholder="Leave unchanged to keep the current link"
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                        className={admissionsControlClassName}
                       />
-                    </label>
-                    <label className="text-xs font-semibold uppercase md:col-span-2">
-                      Reason
-                      <input
-                        name="reason"
-                        required
-                        className="mt-1 h-9 w-full rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
-                      />
-                    </label>
+                    </AdmissionsField>
+                    <AdmissionsField label="Reason" className="md:col-span-2">
+                      <input name="reason" required className={admissionsControlClassName} />
+                    </AdmissionsField>
                     <div className="md:col-span-2">
                       <Button type="submit">Save reschedule</Button>
                     </div>

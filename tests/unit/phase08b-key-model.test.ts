@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PUBLIC_ENV_KEYS, SERVER_ONLY_ENV_KEYS } from "@/lib/env/public";
+import { PUBLIC_ENV_KEYS } from "@/lib/env/public";
+import { SERVER_ONLY_ENV_KEYS } from "@/lib/env/server-only-keys";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");

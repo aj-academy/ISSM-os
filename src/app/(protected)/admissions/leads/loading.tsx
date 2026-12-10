@@ -1,9 +1,5 @@
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
 export default function AdmissionsLeadsLoading() {
-  return (
-    <div aria-busy="true">
-      <AdmissionsLoadingState label="Loading Lead Desk…" />
-    </div>
-  );
+  return <AdmissionsRoutePending label="Opening Lead Desk…" />;
 }

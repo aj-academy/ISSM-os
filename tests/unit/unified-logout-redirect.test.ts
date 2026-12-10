@@ -29,9 +29,13 @@ describe("unified application-wide logout to common login", () => {
 
   it("AuthIdentityGuard routes signed-out tabs to /login?reason=signed_out instead of module reload", () => {
     const guard = read("src/components/auth/auth-identity-guard.tsx");
+    expect(guard).toContain("trySilentSessionRefreshOnce");
+    expect(guard).toContain("refreshSession");
+    expect(guard).toContain("refreshAttemptedRef");
     expect(guard).toContain("isLocalSignOutInProgress()");
     expect(guard).toContain('window.location.replace("/login?reason=signed_out")');
   });
+
 
   it("proxy sets no-store Cache-Control on protected module responses", () => {
     const proxy = read("src/proxy.ts");

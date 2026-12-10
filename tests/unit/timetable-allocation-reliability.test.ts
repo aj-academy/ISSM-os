@@ -101,6 +101,7 @@ describe("Timetable allocation reliability", () => {
     expect(options.sections).toEqual([
       {
         id: "sec-1",
+        campusId: "camp-1",
         label: "Section A",
         batchId: "batch-1",
         semesterId: "sem-1",
@@ -109,6 +110,7 @@ describe("Timetable allocation reliability", () => {
       },
       {
         id: "sec-unmapped",
+        campusId: "camp-1",
         label: "Section B (New)",
         batchId: "batch-1",
         semesterId: "sem-1",
@@ -380,7 +382,10 @@ describe("Timetable allocation reliability", () => {
   });
 
   it("closes room concurrency, assignment remapping race, symmetric rescheduled DRAFT checks, statement lock ordering, and full rollback", () => {
-    const sql = read("supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql");
+    const sql = read("supabase/migrations/20261204120000_timetable_concurrency_and_scope_hardening.sql").replace(
+      /\r\n/g,
+      "\n",
+    );
     const forwardSql = sql.split("-- COMPLETE SELF-CONTAINED ROLLBACK PROCEDURE")[0] ?? "";
     const rollbackSql = sql.slice(forwardSql.length);
 

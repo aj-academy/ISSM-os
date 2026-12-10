@@ -1,11 +1,5 @@
-import { AdmissionsPageSkeleton } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function AdmissionsReportsLoading() {
-  return (
-    <AdmissionsPageSkeleton
-      label="Loading Reports"
-      showStats
-      showTable
-    />
-  );
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening reports…" />;
 }

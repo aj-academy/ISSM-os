@@ -280,10 +280,51 @@ export function commandCenterFiltersHref(pathname: string, filters: CommandCente
   return query ? `${pathname}?${query}` : pathname;
 }
 
+const STOCK_LEAD_QUEUES = new Set([
+  "UNASSIGNED",
+  "ASSIGNED",
+  "NEEDS_FOLLOW_UP",
+  "OVERDUE",
+  "QUALIFIED",
+  "CONVERTED",
+  "HISTORY",
+]);
+
+/** Copy the dashboard date onto the list that should show the same rows. */
+function stampDashboardDateWindow(url: URL, filters: CommandCenterFilters) {
+  if (filters.datePreset === "ALL") return;
+  if (url.pathname.startsWith("/admissions/leads")) {
+    if (url.searchParams.has("createdPreset")) return;
+    const queue = url.searchParams.get("queue") ?? "";
+    if (STOCK_LEAD_QUEUES.has(queue)) {
+      url.searchParams.set("createdPreset", "ALL");
+      return;
+    }
+    url.searchParams.set("createdPreset", filters.datePreset);
+    if (filters.datePreset === "CUSTOM") {
+      if (filters.from) url.searchParams.set("createdFrom", filters.from);
+      if (filters.to) url.searchParams.set("createdTo", filters.to);
+    }
+    return;
+  }
+  if (
+    url.pathname === "/admissions/applications" ||
+    url.pathname.startsWith("/admissions/confirmed")
+  ) {
+    if (url.searchParams.has("datePreset")) return;
+    url.searchParams.set("datePreset", filters.datePreset);
+    if (filters.datePreset === "CUSTOM") {
+      if (filters.from) url.searchParams.set("from", filters.from);
+      if (filters.to) url.searchParams.set("to", filters.to);
+    }
+  }
+}
+
 /** Preserve dashboard filters on a drill-down link without replacing a stage the link already names. */
 export function withCommandCenterFilters(href: string, filters: CommandCenterFilters): string {
-  if (isCommandCenterFilterEmpty(filters)) return href;
   const url = new URL(href, "https://issm.local");
+  stampDashboardDateWindow(url, filters);
+  if (isCommandCenterFilterEmpty(filters)) return `${url.pathname}${url.search}`;
   const extra = commandCenterFiltersToSearchParams(filters);
   extra.forEach((value, key) => {
     if (key === "stage" && (url.searchParams.has("businessRound") || url.searchParams.has("reachedRound"))) {
@@ -294,17 +335,12 @@ export function withCommandCenterFilters(href: string, filters: CommandCenterFil
   if (url.pathname.startsWith("/admissions/leads")) {
     if (filters.unassigned && filters.counsellorIds.length === 0 && !url.searchParams.has("queue")) {
       url.searchParams.set("queue", "UNASSIGNED");
+      url.searchParams.set("createdPreset", "ALL");
+      url.searchParams.delete("createdFrom");
+      url.searchParams.delete("createdTo");
     }
     if (filters.counsellorIds.length === 1 && !url.searchParams.has("assignedToUserId")) {
       url.searchParams.set("assignedToUserId", filters.counsellorIds[0]!);
-    }
-    if (filters.datePreset !== "ALL" && !url.searchParams.has("createdPreset")) {
-      const preset = filters.datePreset === "LAST_MONTH" ? "LAST_MONTH" : filters.datePreset;
-      url.searchParams.set("createdPreset", preset);
-      if (filters.datePreset === "CUSTOM") {
-        if (filters.from) url.searchParams.set("createdFrom", filters.from);
-        if (filters.to) url.searchParams.set("createdTo", filters.to);
-      }
     }
   }
   return `${url.pathname}${url.search}`;

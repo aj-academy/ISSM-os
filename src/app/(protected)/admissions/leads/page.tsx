@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { getServerEnv } from "@/lib/env/server";
@@ -57,7 +57,7 @@ export default async function AdmissionsLeadsPage({
       <ShellPageChrome pageTitle="Leads" />
       <Suspense
         fallback={
-          <AdmissionsLoadingState label="Loading Lead Desk…" />
+          <AdmissionsRoutePending label="Opening Lead Desk…" />
         }
       >
         <AdmissionsLeadsWorkspaceLoader searchParams={searchParams} ctx={ctx} />
@@ -168,10 +168,21 @@ async function AdmissionsLeadsWorkspaceLoader({
           }
         : null;
 
-      // SSR critical path = current page only (skipCount/skipAttribution). Next page warms
-      // on the client via prefetchDeskPage — do not await a second listLeads for HTML.
-      // Exact totals/KPIs stay on client desk-bootstrap (skipList).
-      const page1Promise = listLeads(
+      // First open returns the shell. The client loads page 1. History, a deep-linked
+      // desk, and the duplicate check still run here because the client does not.
+      const openedFromDashboard = Boolean(
+        first(params.createdPreset) || first(params.queue) || first(params.search),
+      );
+      const deferListToClient =
+        !openedFromDashboard &&
+        query.queue !== "HISTORY" &&
+        !deskId &&
+        !draftMobile &&
+        !draftEmail &&
+        !drillOpts;
+      const page1Promise = deferListToClient
+        ? Promise.resolve(leads)
+        : listLeads(
         {
           ...query,
           page: query.page,
@@ -334,6 +345,7 @@ async function AdmissionsLeadsWorkspaceLoader({
       canManageLeads={ctx.canManageLeads}
       canManageLeadOps={ctx.canManageLeadOps}
       canAssignLeads={ctx.canAssignLeads}
+      canManageLeadSources={ctx.canManageLeadSources}
       canViewUnassignedLeads={ctx.canViewUnassignedLeads}
       activeSources={[]}
       sourceExtrasByLeadId={sourceExtrasByLeadId}

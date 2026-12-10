@@ -20,10 +20,26 @@ function requireConfigured() {
   if (!isPublicSupabaseConfigured()) throw new AppError("INTERNAL_ERROR");
 }
 
+/** Any admissions lead worker can open Duplicate Inbox (scoped list below). */
 function assertCanViewDuplicateInbox(ctx: AdmissionsAccessContext) {
-  if (!ctx.canManageLeadOps && !ctx.canManageLeadSources) {
-    throw new AppError("FORBIDDEN", "Duplicate Inbox is available to Admissions ops managers.");
+  if (!ctx.canManageLeads) {
+    throw new AppError("FORBIDDEN", "Duplicate Inbox is available to Admissions staff.");
   }
+}
+
+/** Resolve / mark reviewed — ops managers and Admissions Admin / GSA only. */
+function assertCanResolveDuplicateInbox(ctx: AdmissionsAccessContext) {
+  if (!ctx.canManageLeadOps && !ctx.canManageLeadSources) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Admissions managers and admins can resolve duplicate submissions.",
+    );
+  }
+}
+
+/** GSA / MODULE_ADMIN / ADMISSIONS_ADMIN see every institution row. */
+function canViewAllDuplicateInbox(ctx: AdmissionsAccessContext) {
+  return ctx.canManageLeadSources;
 }
 
 export type DuplicateInboxStatus = "AUTO_MATCHED" | "NEEDS_REVIEW" | "RESOLVED" | "NOT_DUPLICATE";
@@ -78,6 +94,8 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     existing_lead_id: input.existingLeadId ?? null,
     attribution_id: input.attributionId ?? null,
     received_at: input.receivedAt ?? new Date().toISOString(),
+    // Drives user-scoped Duplicate Inbox visibility for non-admin staff.
+    recorded_by: input.actorUserId ?? null,
   };
 
   const { data, error } = await supabase
@@ -260,13 +278,18 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
   let query = supabase
     .from("admission_lead_duplicate_submissions")
     .select(
-      "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at",
+      "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at, recorded_by",
       // Estimated: exact total is not worth multi-second desk latency on this inbox.
       { count: "estimated" },
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .order("received_at", { ascending: false })
     .range(from, to);
+
+  // Defense in depth with RLS: non-admins only see duplicates they recorded.
+  if (!canViewAllDuplicateInbox(ctx)) {
+    query = query.eq("recorded_by", ctx.session.user.id);
+  }
 
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   if (input.duplicateType && input.duplicateType !== "ALL") {
@@ -450,11 +473,16 @@ export async function countDuplicateInboxQueues() {
   const startToday = new Date();
   startToday.setUTCHours(0, 0, 0, 0);
 
-  const base = () =>
-    supabase
+  const seeAll = canViewAllDuplicateInbox(ctx);
+  const actorUserId = ctx.session.user.id;
+  const base = () => {
+    let q = supabase
       .from("admission_lead_duplicate_submissions")
       .select("id", { count: "estimated", head: true })
       .eq("institution_id", institutionId);
+    if (!seeAll) q = q.eq("recorded_by", actorUserId);
+    return q;
+  };
 
   // KPI cards are directional; estimated counts avoid 6× exact COUNT under load.
   const [all, today, vendor, importDup, integration, needsReview] = await Promise.all([
@@ -484,6 +512,7 @@ export async function resolveDuplicateSubmission(input: {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanViewDuplicateInbox(ctx);
+  assertCanResolveDuplicateInbox(ctx);
   const supabase = await createAuthenticatedServerClient();
   const { data: before, error: beforeError } = await supabase
     .from("admission_lead_duplicate_submissions")

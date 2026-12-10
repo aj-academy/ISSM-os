@@ -1013,6 +1013,8 @@ export async function listAdmissionConfirmations(
     if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
       countQuery = countQuery.eq("status", data.status);
     }
+    if (data.confirmedFrom) countQuery = countQuery.gte("confirmed_at", data.confirmedFrom);
+    if (data.confirmedTo) countQuery = countQuery.lte("confirmed_at", data.confirmedTo);
     if (data.awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
       countQuery = countQuery.is("awarding_university_id", null);
     } else if (data.awardingUniversityId) {
@@ -1045,6 +1047,8 @@ export async function listAdmissionConfirmations(
         if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
           query = query.eq("status", data.status);
         }
+        if (data.confirmedFrom) query = query.gte("confirmed_at", data.confirmedFrom);
+        if (data.confirmedTo) query = query.lte("confirmed_at", data.confirmedTo);
         // Authoritative confirmation university (not live application university).
         if (data.awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
           query = query.is("awarding_university_id", null);

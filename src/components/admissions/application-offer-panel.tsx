@@ -6,7 +6,12 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import {
   acceptOfferAction,
   createOfferAction,
@@ -49,13 +54,16 @@ export function ApplicationOfferPanel({
   institutionId,
   panel,
   canManage,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationOfferPanel;
   canManage: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const selected = panel.selectionDecision === "SELECTED";
@@ -72,7 +80,7 @@ export function ApplicationOfferPanel({
     if (result.ok) {
       setError(null);
       setMessage(result.message);
-      router.refresh();
+      refresh();
     } else {
       setMessage(null);
       setError(result.message);
@@ -111,32 +119,21 @@ export function ApplicationOfferPanel({
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
             <p className="text-sm font-semibold">Create offer draft</p>
-            <label className="block text-xs font-semibold uppercase">
-              Valid until
+            <AdmissionsField label="Valid until">
               <input
                 type="datetime-local"
                 name="validUntil"
                 required
                 defaultValue={defaultValidUntil()}
-                className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                className={admissionsControlClassName}
               />
-            </label>
-            <label className="block text-xs font-semibold uppercase">
-              Conditions
-              <textarea
-                name="conditionsText"
-                rows={3}
-                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-              />
-            </label>
-            <label className="block text-xs font-semibold uppercase">
-              Instructions
-              <textarea
-                name="instructionsText"
-                rows={3}
-                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-              />
-            </label>
+            </AdmissionsField>
+            <AdmissionsField label="Conditions">
+              <textarea name="conditionsText" rows={3} className={admissionsTextareaClassName} />
+            </AdmissionsField>
+            <AdmissionsField label="Instructions">
+              <textarea name="instructionsText" rows={3} className={admissionsTextareaClassName} />
+            </AdmissionsField>
             <Button type="submit" disabled={createPending} loading={createPending} loadingLabel="Creating…">
               Create draft offer
             </Button>

@@ -99,11 +99,14 @@ export function LeadQueueSummaryCards({
   queueCounts,
   queueCountsUnavailable = false,
   activeQueue,
+  filtersActive = false,
   searchParams: _searchParams,
 }: {
   queueCounts: LeadQueueCounts;
   queueCountsUnavailable?: boolean;
   activeQueue?: string;
+  /** When true, badge totals reflect the active Lead Desk filters (not all-time). */
+  filtersActive?: boolean;
   /** Retained for streamed page wiring; badges are not links. */
   searchParams?: Record<string, string | string[] | undefined>;
 }) {
@@ -111,19 +114,32 @@ export function LeadQueueSummaryCards({
     <div
       className="flex flex-wrap items-center justify-start gap-1.5"
       data-testid="lead-queue-cards"
-      aria-label="Lead queue totals"
+      aria-label={filtersActive ? "Filtered lead queue totals" : "Lead queue totals"}
     >
       <LeadDeskQueueCountsPublisher
         counts={queueCounts}
         unavailable={queueCountsUnavailable}
       />
+      {filtersActive ? (
+        <span
+          className="inline-flex items-center rounded-[2px] border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]"
+          title="Badge counts match the current date range and filters"
+          data-testid="lead-queue-filtered-badge"
+        >
+          Filtered
+        </span>
+      ) : null}
       {summaryCardDefinitions.map((card) => {
         const active = (activeQueue || "ALL") === card.key;
         const count = queueCounts[card.key as keyof LeadQueueCounts] ?? 0;
         return (
           <span
             key={card.key}
-            title={card.hint}
+            title={
+              filtersActive
+                ? `${card.hint} (within current filters)`
+                : card.hint
+            }
             className={cn(
               "inline-flex cursor-default items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[11px] font-semibold",
               active ? badgeToneClass[card.tone] : badgeIdleClass[card.tone],

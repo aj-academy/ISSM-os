@@ -42,6 +42,7 @@ export function LeadAdmissionJourneyPreview({
   onConvert,
   previousCounsellorHint = null,
   timeZone = null,
+  className,
 }: {
   steps: LeadAdmissionJourneyStep[];
   applicationHref?: string | null;
@@ -49,6 +50,7 @@ export function LeadAdmissionJourneyPreview({
   onConvert?: () => void;
   previousCounsellorHint?: LeadPreviousCounsellorHint | null;
   timeZone?: string | null;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const current =
@@ -63,9 +65,9 @@ export function LeadAdmissionJourneyPreview({
 
   return (
     <>
-      <AdmissionsSectionCard title="Admission Journey">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 space-y-1">
+      <AdmissionsSectionCard title="Admission Journey" className={className}>
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="min-w-0 space-y-1">
             <p className="m-0 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
               Current Stage
             </p>
@@ -90,7 +92,13 @@ export function LeadAdmissionJourneyPreview({
               </p>
             ) : null}
           </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => setOpen(true)}
+          >
             View Journey
           </Button>
         </div>

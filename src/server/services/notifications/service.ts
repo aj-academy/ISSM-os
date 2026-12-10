@@ -15,12 +15,12 @@ import {
   realtimeTopicForUser,
   resolveNotificationTemplate,
   safePushCopyForEvent,
-  sanitizeNotificationText,
   type IssmNotificationEventType,
   type NotificationCategory,
   type NotificationPriority,
   type NotificationTargetType,
 } from "@/lib/notifications/v1-config";
+import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { readVapidConfigFromEnv } from "@/server/services/notifications/web-push-crypto";
 

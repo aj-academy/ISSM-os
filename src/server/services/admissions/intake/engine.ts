@@ -24,9 +24,9 @@ import {
   describeIntakeReceiptDisposition,
   isAutoRetryableIntakeResult,
   isRetryEligibleOutcome,
-  safeIntakeErrorMessage,
   type AdmissionIntakeProviderFailure,
 } from "@/lib/admissions/intake-policy";
+import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
   canonicalIntakeMobile,
   isAcceptableIntakeSourceCode,
@@ -286,6 +286,11 @@ export type IntakeEngineDeps = {
 export type IntakeProcessOptions = {
   /** Operator-initiated: not bound by the automatic attempt cap. */
   manual?: boolean;
+  /**
+   * Request-path deferred recovery pass. Must not schedule another deferred
+   * retry, so a transient failure cannot recurse through `after()`.
+   */
+  deferred?: boolean;
 };
 
 type ValidatedPayload = {

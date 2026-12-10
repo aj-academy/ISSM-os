@@ -1,10 +1,5 @@
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
-import { AdmissionsLoadingState } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function EmailCenterLoading() {
-  return (
-    <AutomationShell>
-      <AdmissionsLoadingState label="Loading Email Center…" />
-    </AutomationShell>
-  );
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening email-center…" />;
 }
