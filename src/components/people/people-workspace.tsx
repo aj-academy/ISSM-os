@@ -543,6 +543,11 @@ export function PeopleWorkspace({
           },
           {
             kind: "link",
+            href: "/academics/admin/faculty/import",
+            label: "Import Faculty",
+          },
+          {
+            kind: "link",
             href: "/academics/admin/mappings",
             label: "Teaching Assignments",
           },

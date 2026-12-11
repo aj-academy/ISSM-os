@@ -161,12 +161,6 @@ export function SuperAdminUsersWorkspace({
         getValue: (row) => userStatusLabel(row.status),
       },
       {
-        key: "data_class",
-        label: "Classification",
-        sortable: false,
-        getValue: (row) => dataClassBadgeMeta(row.data_class).label,
-      },
-      {
         key: "platform_roles",
         label: "Platform Role",
         sortable: false,
@@ -497,18 +491,18 @@ export function SuperAdminUsersWorkspace({
               <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">{row.full_name}</td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">{row.email}</td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">
-                <div>{userStatusLabel(row.status)}</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span>{userStatusLabel(row.status)}</span>
+                  {(() => {
+                    const badge = dataClassBadgeMeta(row.data_class);
+                    return <AdmissionsStatusBadge label={badge.label} tone={badge.tone} />;
+                  })()}
+                </div>
                 {row.invitation_status_label ? (
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     {row.invitation_status_label}
                   </div>
                 ) : null}
-              </td>
-              <td className="px-3 py-2.5">
-                {(() => {
-                  const badge = dataClassBadgeMeta(row.data_class);
-                  return <AdmissionsStatusBadge label={badge.label} tone={badge.tone} />;
-                })()}
               </td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">
                 {platformRolesSummary(row.platform_roles)}
