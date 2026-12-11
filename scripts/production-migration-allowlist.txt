@@ -119,3 +119,7 @@
 20261210110000_user_campus_multi_membership.sql
 20261210120000_placements_multi_campus_membership.sql
 20261210130000_academics_multi_campus_rls_and_overview_rpc.sql
+
+# PR #419 scoped bulk_lead_import capability (counsellor grant without Lead Ops elevation).
+# NIKHILESH: apply-one only after QA verify + explicit Production write approval.
+20261211170000_admissions_bulk_lead_import_capability.sql
