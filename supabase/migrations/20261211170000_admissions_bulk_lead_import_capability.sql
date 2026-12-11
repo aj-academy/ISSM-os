@@ -2,11 +2,20 @@
 -- Does not elevate counsellors to Lead Ops (assign/reassign/settings/export).
 --
 -- Precedence: Lead Ops manager OR explicit allowed override for bulk_lead_import.
+-- Ownership: non–Lead-Ops importers may only create/read/update their own batches
+-- (uploaded_by = auth.uid()) and rows belonging to those batches. Assignment for
+-- scoped importers is forced to FIXED_STAFF → self (no spoofing / reassignment).
 --
 -- Rollback (after app no longer reads these objects):
+--   drop trigger if exists guard_admission_lead_import_batch_ownership_biud
+--     on public.admission_lead_import_batches;
+--   drop function if exists public.guard_admission_lead_import_batch_ownership();
+--   drop function if exists public.admissions_can_access_import_batch(uuid);
 --   drop function if exists public.is_admissions_bulk_lead_importer();
 --   drop function if exists public.has_admissions_staff_capability(text);
 --   drop table if exists public.admission_staff_capability_overrides;
+--   -- restore prior import RLS / get_admission_lead_import_page from
+--   -- 20261203190000_admissions_bulk_import_page_rpc_and_staging_bucket.sql
 
 create table if not exists public.admission_staff_capability_overrides (
   id uuid primary key default gen_random_uuid(),
@@ -95,13 +104,125 @@ grant execute on function public.is_admissions_bulk_lead_importer() to authentic
 comment on function public.is_admissions_bulk_lead_importer() is
   'Lead Ops managers plus staff with an allowed bulk_lead_import capability override.';
 
--- Import write / staging paths: allow scoped importers without full Lead Ops.
+-- Own-batch access for scoped importers; Lead Ops retain institution-wide access.
+create or replace function public.admissions_can_access_import_batch(p_batch_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1
+    from public.admission_lead_import_batches b
+    where b.id = p_batch_id
+      and b.institution_id = (select public.current_app_user_institution_id())
+      and (
+        (select public.is_admissions_lead_ops_manager())
+        or (
+          (select public.is_admissions_bulk_lead_importer())
+          and b.uploaded_by = (select auth.uid())
+        )
+      )
+  );
+$$;
+
+revoke all on function public.admissions_can_access_import_batch(uuid) from public, anon;
+grant execute on function public.admissions_can_access_import_batch(uuid) to authenticated;
+
+-- Force ownership + self-assignment for non–Lead-Ops importers (blocks spoofing).
+create or replace function public.guard_admission_lead_import_batch_ownership()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_is_ops boolean := public.is_admissions_lead_ops_manager();
+begin
+  if v_uid is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if not v_is_ops then
+    if not public.has_admissions_staff_capability('bulk_lead_import') then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+
+    -- Always stamp the authenticated actor; reject spoofed uploaders.
+    new.uploaded_by := v_uid;
+    -- Scoped importers may only create leads assigned to themselves.
+    new.assignment_strategy := 'FIXED_STAFF';
+    new.fixed_assignee_user_id := v_uid;
+
+    if tg_op = 'UPDATE' then
+      if old.uploaded_by is distinct from v_uid then
+        raise exception 'forbidden' using errcode = '42501';
+      end if;
+      if new.confirmed_by is not null and new.confirmed_by is distinct from v_uid then
+        raise exception 'forbidden' using errcode = '42501';
+      end if;
+    end if;
+  else
+    -- Lead Ops: still require a real uploader in-institution; default to actor when null.
+    if new.uploaded_by is null then
+      new.uploaded_by := v_uid;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.guard_admission_lead_import_batch_ownership()
+  from public, anon, authenticated;
+
+drop trigger if exists guard_admission_lead_import_batch_ownership_biud
+  on public.admission_lead_import_batches;
+create trigger guard_admission_lead_import_batch_ownership_biud
+before insert or update on public.admission_lead_import_batches
+for each row execute function public.guard_admission_lead_import_batch_ownership();
+
+-- SELECT: Lead Ops see all institution batches; scoped importers see only own uploads.
+-- Removes broad leads-reader visibility of import history.
+drop policy if exists admission_lead_import_batches_select on public.admission_lead_import_batches;
+create policy admission_lead_import_batches_select
+  on public.admission_lead_import_batches for select to authenticated
+  using (
+    institution_id = (select public.current_app_user_institution_id())
+    and (
+      (select public.is_admissions_lead_ops_manager())
+      or (
+        (select public.is_admissions_bulk_lead_importer())
+        and uploaded_by = (select auth.uid())
+      )
+    )
+  );
+
+drop policy if exists admission_lead_import_rows_select on public.admission_lead_import_rows;
+create policy admission_lead_import_rows_select
+  on public.admission_lead_import_rows for select to authenticated
+  using (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.admissions_can_access_import_batch(batch_id))
+  );
+
+-- INSERT / UPDATE batches: importer capability + own-batch for non–Lead-Ops.
 drop policy if exists admission_lead_import_batches_insert on public.admission_lead_import_batches;
 create policy admission_lead_import_batches_insert
   on public.admission_lead_import_batches for insert to authenticated
   with check (
     institution_id = (select public.current_app_user_institution_id())
     and (select public.is_admissions_bulk_lead_importer())
+    and (
+      (select public.is_admissions_lead_ops_manager())
+      or (
+        uploaded_by = (select auth.uid())
+        and assignment_strategy = 'FIXED_STAFF'
+        and fixed_assignee_user_id = (select auth.uid())
+      )
+    )
   );
 
 drop policy if exists admission_lead_import_batches_update on public.admission_lead_import_batches;
@@ -110,10 +231,22 @@ create policy admission_lead_import_batches_update
   using (
     institution_id = (select public.current_app_user_institution_id())
     and (select public.is_admissions_bulk_lead_importer())
+    and (
+      (select public.is_admissions_lead_ops_manager())
+      or uploaded_by = (select auth.uid())
+    )
   )
   with check (
     institution_id = (select public.current_app_user_institution_id())
     and (select public.is_admissions_bulk_lead_importer())
+    and (
+      (select public.is_admissions_lead_ops_manager())
+      or (
+        uploaded_by = (select auth.uid())
+        and assignment_strategy = 'FIXED_STAFF'
+        and fixed_assignee_user_id = (select auth.uid())
+      )
+    )
   );
 
 drop policy if exists admission_lead_import_rows_insert on public.admission_lead_import_rows;
@@ -121,7 +254,7 @@ create policy admission_lead_import_rows_insert
   on public.admission_lead_import_rows for insert to authenticated
   with check (
     institution_id = (select public.current_app_user_institution_id())
-    and (select public.is_admissions_bulk_lead_importer())
+    and (select public.admissions_can_access_import_batch(batch_id))
   );
 
 drop policy if exists admission_lead_import_rows_update on public.admission_lead_import_rows;
@@ -129,13 +262,14 @@ create policy admission_lead_import_rows_update
   on public.admission_lead_import_rows for update to authenticated
   using (
     institution_id = (select public.current_app_user_institution_id())
-    and (select public.is_admissions_bulk_lead_importer())
+    and (select public.admissions_can_access_import_batch(batch_id))
   )
   with check (
     institution_id = (select public.current_app_user_institution_id())
-    and (select public.is_admissions_bulk_lead_importer())
+    and (select public.admissions_can_access_import_batch(batch_id))
   );
 
+-- Staging storage remains path-scoped to {institution_id}/{auth.uid()}/...
 drop policy if exists admissions_lead_import_staging_insert on storage.objects;
 create policy admissions_lead_import_staging_insert
   on storage.objects for insert to authenticated
@@ -166,7 +300,7 @@ create policy admissions_lead_import_staging_delete
     and (storage.foldername(name))[2] = (select auth.uid()::text)
   );
 
--- Page RPC: preserve P0 pagination/scope semantics; allow scoped importers for own batches.
+-- Page RPC: preserve P0 pagination/scope semantics; scoped importers only own batches.
 create or replace function public.get_admission_lead_import_page(
   p_batch_id uuid,
   p_institution_id uuid,

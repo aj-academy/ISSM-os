@@ -198,9 +198,9 @@ const outPath = path.join(ROOT, "scripts/qa/_bulk-import-capability-qa-report.js
 writeFileSync(outPath, JSON.stringify(report, null, 2));
 console.log(JSON.stringify({ ok: true, reportPath: "scripts/qa/_bulk-import-capability-qa-report.json", report }, null, 2));
 
-// Keep report file for operator; temp marker cleanup if present
+// Keep report file for operator; clean stray temp markers if present
 try {
-  unlinkSync(path.join(ROOT, "scripts/qa/_tmp-verify-jacob.mjs"));
+  unlinkSync(path.join(ROOT, "scripts/qa/_tmp-verify-bulk-import.mjs"));
 } catch {
   // ignore
 }

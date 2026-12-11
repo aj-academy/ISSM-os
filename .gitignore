@@ -81,3 +81,7 @@ data/local-demo/
 .qa-snapshots/
 
 scripts/qa/.collegedunia-retry-evidence.json
+
+# Client-specific capability grants (PII) — never commit
+scripts/qa/*.client-grant.local.sql
+scripts/qa/*-client-grant.local.sql
