@@ -99,6 +99,7 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
           lease_token: null,
           lease_expires_at: null,
           last_heartbeat_at: null,
+          scope_id: "scope-test-a",
           ...batchOverrides,
         },
       ],
@@ -109,6 +110,7 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
         row_number: i + 1,
         status: "VALID",
         created_lead_id: null,
+        scope_id: "scope-test-a",
         normalized_payload: {
           firstName: "Lead",
           lastName: String(i + 1),
