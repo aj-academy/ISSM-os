@@ -334,14 +334,25 @@ async function processRow(
       });
       return;
     }
-    if (batch.uploaded_by) {
-      await service
+    const leadPatch: Record<string, unknown> = {};
+    if (batch.uploaded_by) leadPatch.created_by = batch.uploaded_by;
+    // Service-role intake bypasses operational scope assignment; stamp the
+    // validated parent-batch scope explicitly (never invent a REAL default).
+    if (batch.scope_id) leadPatch.scope_id = batch.scope_id;
+    if (Object.keys(leadPatch).length > 0) {
+      let leadUpdate = service
         .from("admission_leads")
-        .update({ created_by: batch.uploaded_by })
+        .update(leadPatch)
         .eq("id", intake.leadId)
         .eq("institution_id", institutionId)
-        .is("created_by", null)
         .is("deleted_at", null);
+      if (leadPatch.created_by) {
+        leadUpdate = leadUpdate.is("created_by", null);
+      }
+      if (leadPatch.scope_id) {
+        leadUpdate = leadUpdate.is("scope_id", null);
+      }
+      await leadUpdate;
     }
     await markRow(service, institutionId, row.id, {
       status: "ACCEPTED",
