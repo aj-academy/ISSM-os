@@ -9,6 +9,10 @@ import {
   USERS_DIRECTORY_DATA_CLASSES,
 } from "@/lib/super-admin/users-directory-page";
 import {
+  CAMPUS_ALL_VALUE,
+  resolveCampusView,
+} from "@/lib/campus/view-context";
+import {
   canSubmitModuleAdminInvite,
   INVITE_BOTH_CAMPUSES_VALUE,
   moduleSupportsDualCampusInvite,
@@ -142,19 +146,50 @@ describe("Global Super Admin classification display & filtering contracts", () =
     expect(usersUi).not.toContain('aria-label="Classification"');
     expect(usersUi).not.toContain("dataClassFilter");
 
-    // Campus filter wired with All Campuses, Both Campuses, No Campus Assigned, and Clear Filters
+    // Campus filter wired with All, Both Campuses, No Campus Assigned, and Clear Filters
     expect(usersUi).toContain('aria-label="Campus"');
-    expect(usersUi).toContain("All Campuses");
+    expect(usersUi).toContain('<option value="ALL">All</option>');
     expect(usersUi).toContain("Both Campuses");
     expect(usersUi).toContain("No Campus Assigned");
     expect(usersUi).toContain("Clear Filters");
     expect(usersPage).toContain("campus: first(params.campus)");
     expect(usersPage).toContain("campusFilter:");
+    expect(usersPage).toContain("ignoreSidebarCampus: true");
 
     // Internal classification & REAL/TEST isolation preserved in server layer
     expect(platformAccess).toContain("data_class: DataClass");
     expect(platformAccess).toContain("data_class_evidence: string | null");
     expect(platformAccess).toContain("resolveStoredDataClass");
+  });
+
+  it("enables All option in sidebar CampusSelector ONLY for Global Super Admin", () => {
+    const campuses = [
+      { id: "11111111-1111-4111-8111-111111111111", code: "ALU", name: "Alagappa", displayOrder: 1, status: "ACTIVE" },
+      { id: "22222222-2222-4222-8222-222222222222", code: "MUST", name: "Malaysian", displayOrder: 2, status: "ACTIVE" },
+    ];
+    const gsaDefault = resolveCampusView({ isGlobalSuperAdmin: true, campuses });
+    expect(gsaDefault?.allowAllOption).toBe(true);
+    expect(gsaDefault?.selected).toBeNull();
+
+    const gsaResetAll = resolveCampusView({
+      isGlobalSuperAdmin: true,
+      campuses,
+      cookieCampusId: campuses[0].id,
+      requestedCampusId: CAMPUS_ALL_VALUE,
+    });
+    expect(gsaResetAll?.allowAllOption).toBe(true);
+    expect(gsaResetAll?.selected).toBeNull();
+
+    const staffView = resolveCampusView({
+      isGlobalSuperAdmin: false,
+      allowStaffSelector: true,
+      campuses,
+    });
+    expect(staffView?.allowAllOption).toBeFalsy();
+
+    const campusRoute = read("src/app/api/campus-view/route.ts");
+    expect(campusRoute).toContain("Only Global Super Admin can view all campuses.");
+    expect(campusRoute).toContain("status: 403");
   });
 
   it("filters Users directory by single campus, Both Campuses, and No Campus Assigned accurately", () => {

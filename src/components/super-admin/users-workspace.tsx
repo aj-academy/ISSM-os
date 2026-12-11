@@ -487,7 +487,7 @@ export function SuperAdminUsersWorkspace({
             className="h-9 w-full rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-sm"
             aria-label="Campus"
           >
-            <option value="ALL">All Campuses</option>
+            <option value="ALL">All</option>
             {campuses.map((campus) => (
               <option key={campus.id} value={campus.id}>
                 {campus.name}

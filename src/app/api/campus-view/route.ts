@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CAMPUS_COOKIE } from "@/lib/campus/view-context";
+import { CAMPUS_ALL_VALUE, CAMPUS_COOKIE } from "@/lib/campus/view-context";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -18,6 +18,34 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as { campusId?: unknown };
     const campusId = typeof body.campusId === "string" ? body.campusId.trim() : "";
+
+    if (campusId.toUpperCase() === CAMPUS_ALL_VALUE) {
+      const session = await requireActiveUser();
+      if (!isGlobalSuperAdminRole(session.roles)) {
+        return NextResponse.json(
+          { ok: false as const, message: "Only Global Super Admin can view all campuses." },
+          { status: 403, headers: NO_STORE },
+        );
+      }
+      const response = NextResponse.json(
+        {
+          ok: true as const,
+          campusId: null,
+          campusCode: CAMPUS_ALL_VALUE,
+          campusName: "All",
+        },
+        { status: 200, headers: NO_STORE },
+      );
+      response.cookies.set(CAMPUS_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+        secure: process.env.NODE_ENV === "production",
+      });
+      return response;
+    }
+
     if (!UUID_RE.test(campusId)) {
       return NextResponse.json(
         { ok: false as const, message: "Choose an active campus in your institution." },

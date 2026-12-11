@@ -1,5 +1,6 @@
 export const CAMPUS_QUERY_PARAM = "campus";
 export const CAMPUS_COOKIE = "issm_campus_view";
+export const CAMPUS_ALL_VALUE = "ALL" as const;
 
 export type CampusOption = {
   id: string;
@@ -21,6 +22,8 @@ export type CampusView = {
    * indicator: read-only campus name. Not a switcher and not an awarding university.
    */
   interaction: CampusViewInteraction;
+  /** True only for Global Super Admin — enables the institution-wide "All" option. */
+  allowAllOption?: boolean;
 };
 
 /**
@@ -46,14 +49,23 @@ export function resolveCampusView(input: {
       (left, right) =>
         left.displayOrder - right.displayOrder || left.name.localeCompare(right.name),
     );
-  const requested = active.find((campus) => campus.id === input.requestedCampusId) ?? null;
-  const remembered = active.find((campus) => campus.id === input.cookieCampusId) ?? null;
+  const requestedIsAll =
+    input.isGlobalSuperAdmin &&
+    typeof input.requestedCampusId === "string" &&
+    input.requestedCampusId.trim().toUpperCase() === CAMPUS_ALL_VALUE;
+  const requested = requestedIsAll
+    ? null
+    : (active.find((campus) => campus.id === input.requestedCampusId) ?? null);
+  const remembered = requestedIsAll
+    ? null
+    : (active.find((campus) => campus.id === input.cookieCampusId) ?? null);
   const selected = requested ?? remembered;
   return {
     campuses: active,
     selected,
     selectionRequired: selected == null,
     interaction: "selector",
+    ...(input.isGlobalSuperAdmin ? { allowAllOption: true } : {}),
   };
 }
 

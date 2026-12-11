@@ -1478,6 +1478,7 @@ export async function listOperationalPlatformUsers(input?: {
   role?: string;
   category?: string;
   campusFilter?: string;
+  ignoreSidebarCampus?: boolean;
   sortKey?: string | null;
   sortDirection?: "asc" | "desc" | null;
 }): Promise<PlatformUserPage> {
@@ -1501,7 +1502,7 @@ export async function listOperationalPlatformUsers(input?: {
   const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
-  const campusId = await selectedOperationalCampusId();
+  const campusId = input?.ignoreSidebarCampus ? null : await selectedOperationalCampusId();
   const status = directoryQuery.status;
   const dataClass = directoryQuery.dataClass;
   const moduleFilter = directoryQuery.module;
