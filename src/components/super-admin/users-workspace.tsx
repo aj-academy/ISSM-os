@@ -34,8 +34,6 @@ import {
 import {
   clearAllSoftDeskCaches,
 } from "@/lib/academics/soft-desk-page-cache";
-import { AdmissionsStatusBadge } from "@/components/admissions/ui";
-import { dataClassBadgeMeta } from "@/lib/identity/data-class";
 import { resolveUserCampusEditPolicy } from "@/lib/super-admin/campus-membership-policy";
 import {
   getPlatformUserDetailAction,
@@ -138,7 +136,13 @@ export function SuperAdminUsersWorkspace({
   const statusFilter = activeParams.get("status") ?? "ALL";
   const moduleFilter = activeParams.get("module") ?? "ALL";
   const roleFilter = activeParams.get("role") ?? "ALL";
-  const dataClassFilter = activeParams.get("dataClass") ?? "ALL";
+  const campusFilter = activeParams.get("campus") ?? "ALL";
+  const hasActiveFilters =
+    statusFilter !== "ALL" ||
+    moduleFilter !== "ALL" ||
+    roleFilter !== "ALL" ||
+    campusFilter !== "ALL" ||
+    Boolean(search.trim());
   const pageRow = users.find((row) => row.id === selectedId) ?? null;
   const selected = pageRow ?? (selectedRow?.id === selectedId ? selectedRow : null);
   const editPolicy = selected ? resolveUserCampusEditPolicy(detail ?? selected) : null;
@@ -210,7 +214,19 @@ export function SuperAdminUsersWorkspace({
       status: patch.status,
       module: patch.module,
       role: patch.role,
-      dataClass: patch.dataClass,
+      campus: patch.campus,
+      resetPage: true,
+    });
+  }
+
+  function clearFilters() {
+    commitParams({
+      status: "ALL",
+      module: "ALL",
+      role: "ALL",
+      campus: "ALL",
+      dataClass: "ALL",
+      search: "",
       resetPage: true,
     });
   }
@@ -397,6 +413,17 @@ export function SuperAdminUsersWorkspace({
       {loadError ? <p className="shrink-0 text-sm text-destructive">{loadError}</p> : null}
 
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+        {hasActiveFilters ? (
+          <Button
+            type="button"
+            size="compact"
+            variant="outline"
+            className="rounded-[2px]"
+            onClick={clearFilters}
+          >
+            Clear Filters
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="compact"
@@ -453,17 +480,21 @@ export function SuperAdminUsersWorkspace({
           </select>
         </label>
         <label className="text-sm md:col-span-3">
-          <span className="mb-1 block text-muted-foreground">Classification</span>
+          <span className="mb-1 block text-muted-foreground">Campus</span>
           <select
-            value={dataClassFilter}
-            onChange={(event) => updateParams({ dataClass: event.target.value })}
+            value={campusFilter}
+            onChange={(event) => updateParams({ campus: event.target.value })}
             className="h-9 w-full rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-sm"
-            aria-label="Classification"
+            aria-label="Campus"
           >
             <option value="ALL">All</option>
-            <option value="REAL">Real</option>
-            <option value="TEST">Test</option>
-            <option value="UNKNOWN">Unknown</option>
+            {campuses.map((campus) => (
+              <option key={campus.id} value={campus.id}>
+                {campus.name}
+              </option>
+            ))}
+            {campuses.length >= 2 ? <option value="BOTH">Both Campuses</option> : null}
+            <option value="NONE">No Campus Assigned</option>
           </select>
         </label>
       </div>
@@ -491,13 +522,7 @@ export function SuperAdminUsersWorkspace({
               <td className="px-3 py-2.5 font-medium text-[var(--issm-ink)]">{row.full_name}</td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">{row.email}</td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span>{userStatusLabel(row.status)}</span>
-                  {(() => {
-                    const badge = dataClassBadgeMeta(row.data_class);
-                    return <AdmissionsStatusBadge label={badge.label} tone={badge.tone} />;
-                  })()}
-                </div>
+                <div>{userStatusLabel(row.status)}</div>
                 {row.invitation_status_label ? (
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     {row.invitation_status_label}
@@ -737,12 +762,6 @@ export function SuperAdminUsersWorkspace({
                     <span className="text-muted-foreground">Institution</span>
                     <br />
                     {detail.institution_name ?? "—"}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Classification</span>
-                    <br />
-                    {dataClassBadgeMeta(detail.data_class).label}
-                    {detail.data_class_evidence ? ` (${detail.data_class_evidence})` : ""}
                   </p>
                   <p className="sm:col-span-2">
                     <span className="text-muted-foreground">Campuses</span>

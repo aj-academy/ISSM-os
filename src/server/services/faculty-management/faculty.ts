@@ -222,7 +222,7 @@ export async function listFaculty(
 /**
  * Academic Staff Directory (Option A):
  * Combines Teaching Faculty (`faculty_profiles`), Academic Leadership (`ACADEMICS MODULE_ADMIN`),
- * and Program Coordinators (`FACULTY_COORDINATOR`) on the selected server-validated campus.
+ * and Academic Coordinators (`FACULTY_COORDINATOR`) on the selected server-validated campus.
  * Uses only the authenticated Supabase client under live RLS + REAL/TEST isolation,
  * never synthesizes `faculty_profiles`, and deduplicates strictly by `user_id`.
  */

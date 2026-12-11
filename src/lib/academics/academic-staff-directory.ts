@@ -176,8 +176,8 @@ export function buildAcademicStaffDirectory(input: {
 
     const roleLabels: string[] = [];
     if (entry.isAcademicHead) roleLabels.push("Academic Head");
-    if (entry.isCoordinator) roleLabels.push("Program Coordinator");
-    if (fp) roleLabels.push("Teaching Faculty");
+    if (entry.isCoordinator) roleLabels.push("Academic Coordinator");
+    if (fp) roleLabels.push("Faculty");
 
     const hasTeaching = fp !== null;
     const hasLeadershipOrCoord = entry.isAcademicHead || entry.isCoordinator;
@@ -193,17 +193,17 @@ export function buildAcademicStaffDirectory(input: {
     if (entry.isAcademicHead && hasTeaching) {
       primaryRoleLabel = designation
         ? `Academic Head · ${designation}`
-        : "Academic Head · Teaching Faculty";
+        : "Academic Head · Faculty";
     } else if (entry.isAcademicHead) {
       primaryRoleLabel = "Academic Head";
     } else if (entry.isCoordinator && hasTeaching) {
       primaryRoleLabel = designation
-        ? `Program Coordinator · ${designation}`
-        : "Program Coordinator · Teaching Faculty";
+        ? `Academic Coordinator · ${designation}`
+        : "Academic Coordinator · Faculty";
     } else if (entry.isCoordinator) {
-      primaryRoleLabel = "Program Coordinator";
+      primaryRoleLabel = "Academic Coordinator";
     } else {
-      primaryRoleLabel = designation ?? "Teaching Faculty";
+      primaryRoleLabel = designation ?? "Faculty";
     }
 
     const campusIds = [...(input.effectiveCampusByUser.get(entry.user_id) ?? [])];
@@ -219,7 +219,7 @@ export function buildAcademicStaffDirectory(input: {
       official_email: fp?.official_email || meta?.email || "",
       phone: fp?.phone ?? meta?.phone ?? null,
       department: fp?.department ?? null,
-      designation: designation ?? (entry.isAcademicHead ? "Academic Head" : entry.isCoordinator ? "Program Coordinator" : null),
+      designation: designation ?? (entry.isAcademicHead ? "Academic Head" : entry.isCoordinator ? "Academic Coordinator" : null),
       role_labels: roleLabels,
       primary_role_label: primaryRoleLabel,
       status: effectiveStatus,
@@ -239,7 +239,7 @@ export function buildAcademicStaffDirectory(input: {
     allStaff: allStatusFiltered.length,
     teachingFaculty: allStatusFiltered.filter((row) => row.has_teaching_profile).length,
     leadershipAndCoordinators: allStatusFiltered.filter((row) =>
-      row.role_labels.some((label) => label === "Academic Head" || label === "Program Coordinator"),
+      row.role_labels.some((label) => label === "Academic Head" || label === "Academic Coordinator"),
     ).length,
   };
 
@@ -247,7 +247,7 @@ export function buildAcademicStaffDirectory(input: {
     if (input.view === "teaching") return row.has_teaching_profile;
     if (input.view === "leadership") {
       return row.role_labels.some(
-        (label) => label === "Academic Head" || label === "Program Coordinator",
+        (label) => label === "Academic Head" || label === "Academic Coordinator",
       );
     }
     return true;

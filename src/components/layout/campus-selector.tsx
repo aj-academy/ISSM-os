@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CAMPUS_QUERY_PARAM, type CampusView } from "@/lib/campus/view-context";
+import {
+  CAMPUS_ALL_VALUE,
+  CAMPUS_QUERY_PARAM,
+  type CampusView,
+} from "@/lib/campus/view-context";
 import { clearAllSoftDeskCaches, softReplaceUrl } from "@/lib/academics/soft-desk-page-cache";
 
 export const CAMPUS_CHANGED_EVENT = "issm:campus-changed";
@@ -10,7 +14,9 @@ export const CAMPUS_CHANGED_EVENT = "issm:campus-changed";
 async function postCampusSwitch(
   campusId: string,
   signal: AbortSignal,
-): Promise<{ ok: true; campusId: string; campusName?: string } | { ok: false; message: string }> {
+): Promise<
+  { ok: true; campusId: string | null; campusName?: string } | { ok: false; message: string }
+> {
   const response = await fetch("/api/campus-view", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -19,7 +25,7 @@ async function postCampusSwitch(
     cache: "no-store",
   });
   const payload = (await response.json().catch(() => null)) as
-    | { ok?: boolean; campusId?: string; campusName?: string; message?: string }
+    | { ok?: boolean; campusId?: string | null; campusName?: string; message?: string }
     | null;
   if (!response.ok || !payload?.ok) {
     return {
@@ -29,7 +35,7 @@ async function postCampusSwitch(
   }
   return {
     ok: true,
-    campusId: payload.campusId ?? campusId,
+    campusId: payload.campusId === undefined ? campusId : payload.campusId,
     campusName: payload.campusName,
   };
 }
@@ -55,12 +61,16 @@ export function CampusSelectorView({
         Campus
         <select
           aria-label="Campus"
-          value={view.selected?.id ?? ""}
+          value={view.selected?.id ?? (view.allowAllOption ? CAMPUS_ALL_VALUE : "")}
           disabled={pending || view.campuses.length === 0}
           onChange={(event) => onChoose(event.target.value)}
           className="mt-1 h-8 w-full cursor-pointer rounded border border-[var(--issm-line)] bg-white px-2 text-[12px] text-[var(--issm-ink)]"
         >
-          <option value="">Select a campus</option>
+          {view.allowAllOption ? (
+            <option value={CAMPUS_ALL_VALUE}>All</option>
+          ) : (
+            <option value="">Select a campus</option>
+          )}
           {view.campuses.map((campus) => (
             <option key={campus.id} value={campus.id}>
               {campus.name}
@@ -71,6 +81,11 @@ export function CampusSelectorView({
       {view.selected ? (
         <p className="mt-1 text-[11px] font-semibold text-[var(--issm-navy)]" data-testid="campus-viewing-badge">
           Viewing: {view.selected.name}
+          {pending ? " (switching…)" : ""}
+        </p>
+      ) : view.allowAllOption && view.campuses.length > 0 ? (
+        <p className="mt-1 text-[11px] font-semibold text-[var(--issm-navy)]" data-testid="campus-viewing-badge">
+          Viewing: All
           {pending ? " (switching…)" : ""}
         </p>
       ) : (
@@ -102,7 +117,13 @@ export function CampusSelector({ view }: { view: CampusView }) {
   const switchSeqRef = useRef(0);
 
   const effectiveOptimisticId =
-    optimisticCampusId && optimisticCampusId !== view.selected?.id ? optimisticCampusId : null;
+    optimisticCampusId === CAMPUS_ALL_VALUE
+      ? view.selected != null
+        ? CAMPUS_ALL_VALUE
+        : null
+      : optimisticCampusId && optimisticCampusId !== view.selected?.id
+        ? optimisticCampusId
+        : null;
 
   useEffect(() => {
     if (!requested || requested === view.selected?.id || syncedRequest.current === requested) return;
@@ -145,6 +166,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
 
   function choose(campusId: string) {
     if (!campusId) return;
+    if (campusId === CAMPUS_ALL_VALUE && !view.allowAllOption) return;
     const seq = ++switchSeqRef.current;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -155,8 +177,13 @@ export function CampusSelector({ view }: { view: CampusView }) {
     setSwitching(true);
 
     const params = new URLSearchParams(searchParams.toString());
-    params.set(CAMPUS_QUERY_PARAM, campusId);
-    softReplaceUrl(`${pathname}?${params.toString()}`);
+    if (campusId === CAMPUS_ALL_VALUE) {
+      params.delete(CAMPUS_QUERY_PARAM);
+    } else {
+      params.set(CAMPUS_QUERY_PARAM, campusId);
+    }
+    const qs = params.toString();
+    softReplaceUrl(qs ? `${pathname}?${qs}` : pathname);
 
     void postCampusSwitch(campusId, controller.signal)
       .then((result) => {
@@ -184,9 +211,12 @@ export function CampusSelector({ view }: { view: CampusView }) {
       });
   }
 
-  const optimisticSelected = effectiveOptimisticId
-    ? view.campuses.find((campus) => campus.id === effectiveOptimisticId) ?? view.selected
-    : view.selected;
+  const optimisticSelected =
+    effectiveOptimisticId === CAMPUS_ALL_VALUE
+      ? null
+      : effectiveOptimisticId
+        ? view.campuses.find((campus) => campus.id === effectiveOptimisticId) ?? view.selected
+        : view.selected;
 
   const effectiveView: CampusView = {
     ...view,

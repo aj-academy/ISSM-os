@@ -138,7 +138,7 @@ describe("Academic Staff Directory (Option A) reconciliation and isolation", () 
     expect(reconciledMatches[0].id).toBe("fp-alu-6");
     expect(reconciledMatches[0].has_teaching_profile).toBe(true);
     expect(reconciledMatches[0].staff_category).toBe("TEACHING_FACULTY");
-    expect(reconciledMatches[0].role_labels).toEqual(["Teaching Faculty"]);
+    expect(reconciledMatches[0].role_labels).toEqual(["Faculty"]);
     expect(reconciledMatches[0].primary_role_label).toBe("Assistant Professor");
 
     // Academic Head & Coordinator appear as directory-only non-teaching entries
@@ -149,7 +149,7 @@ describe("Academic Staff Directory (Option A) reconciliation and isolation", () 
 
     const coordinator = allView.items.find((row) => row.user_id === COORD_ALU_ID);
     expect(coordinator?.has_teaching_profile).toBe(false);
-    expect(coordinator?.role_labels).toEqual(["Program Coordinator"]);
+    expect(coordinator?.role_labels).toEqual(["Academic Coordinator"]);
   });
 
   it("excludes non-teaching Academic Head and Coordinator from Teaching Faculty view", () => {
@@ -203,7 +203,7 @@ describe("Academic Staff Directory (Option A) reconciliation and isolation", () 
     });
     const targetBefore = before.items.find((row) => row.user_id === TRANSITION_FAC_ID);
     expect(targetBefore?.has_teaching_profile).toBe(false);
-    expect(targetBefore?.role_labels).toEqual(["Program Coordinator"]);
+    expect(targetBefore?.role_labels).toEqual(["Academic Coordinator"]);
 
     const after = buildAcademicStaffDirectory({
       facultyProfiles: aluFacultyProfiles,
@@ -248,7 +248,7 @@ describe("Academic Staff Directory (Option A) reconciliation and isolation", () 
     const matches = dualRole.items.filter((row) => row.user_id === TRANSITION_FAC_ID);
     expect(matches).toHaveLength(1);
     expect(matches[0].staff_category).toBe("DUAL_ROLE");
-    expect(matches[0].role_labels).toEqual(["Program Coordinator", "Teaching Faculty"]);
+    expect(matches[0].role_labels).toEqual(["Academic Coordinator", "Faculty"]);
   });
 
   it("shows dual-campus Academic Head in MUST without duplicating or mixing ALU staff", () => {

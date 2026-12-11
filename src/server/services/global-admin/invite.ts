@@ -25,7 +25,9 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
   assignModuleAdmin,
   grantModuleAccessForUser,
+  syncUserCampusMemberships,
 } from "@/server/services/global-admin/platform-access";
+import { moduleSupportsDualCampusInvite } from "@/lib/super-admin/invite-module-admin-form";
 import {
   ensureAuthAppUser,
   syncAppUserStatus,
@@ -44,6 +46,8 @@ export type PlatformInviteInput = {
   moduleAdminFor?: OsModule[];
   /** Required when any selected role is Module Admin. */
   campusId?: string | null;
+  /** Optional multi-campus selection (e.g. Both Campuses) for eligible dual-campus modules. */
+  campusIds?: string[] | null;
 };
 
 export type PlatformInviteResult = {
@@ -232,7 +236,7 @@ async function assignOnboardingRole(input: {
   actorUserId: string;
   module: OsModule;
   role: OnboardingModuleRole;
-  campusId: string;
+  campusIds: string[];
 }) {
   if (input.role !== "MODULE_ADMIN") {
     throw new AppError(
@@ -243,11 +247,20 @@ async function assignOnboardingRole(input: {
   if (input.userId === input.actorUserId) {
     throw new AppError("VALIDATION_ERROR", "You cannot assign yourself as a module admin.");
   }
+  const primaryCampusId = input.campusIds[0] ?? "";
   await assignModuleAdmin({
     userId: input.userId,
     module: input.module,
-    campusId: input.campusId,
+    campusId: primaryCampusId,
   });
+  if (input.campusIds.length > 1) {
+    await syncUserCampusMemberships({
+      userId: input.userId,
+      campusIds: input.campusIds,
+      mode: "replace",
+      module: input.module,
+    });
+  }
 }
 
 /**
@@ -268,10 +281,26 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
 
   const modules = [...new Set(input.modules.filter(isOsModule))];
   const moduleRoles = normalizeModuleRoles(modules, input.moduleRoles, input.moduleAdminFor);
-  const campusId = input.campusId?.trim() ?? "";
+  const rawCampusIds = Array.isArray(input.campusIds)
+    ? input.campusIds.map((id) => String(id ?? "").trim()).filter(Boolean)
+    : [];
+  const primaryCampusId = input.campusId?.trim() ?? "";
+  const requestedCampusIds = [
+    ...new Set(rawCampusIds.length > 0 ? rawCampusIds : primaryCampusId ? [primaryCampusId] : []),
+  ];
   const needsCampus = Object.values(moduleRoles).includes("MODULE_ADMIN");
-  if (needsCampus && !campusId) {
+  if (needsCampus && requestedCampusIds.length === 0) {
     throw new AppError("VALIDATION_ERROR", "Campus is required for a module admin.");
+  }
+  if (requestedCampusIds.length > 1) {
+    const dualEligible =
+      modules.length === 1 && moduleSupportsDualCampusInvite(modules[0]);
+    if (!dualEligible) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Multi-campus invites are only supported for Academics or Placements module admins.",
+      );
+    }
   }
 
   if (!isServiceRoleConfigured()) {
@@ -279,6 +308,22 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
       "INTERNAL_ERROR",
       "User provisioning requires a configured development Supabase project.",
     );
+  }
+
+  if (requestedCampusIds.length > 1) {
+    const preflightService = createServiceRoleClient();
+    const { data: activeCampuses, error: campusCheckError } = await preflightService
+      .from("campuses")
+      .select("id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("status", "ACTIVE")
+      .in("id", requestedCampusIds);
+    if (campusCheckError || (activeCampuses ?? []).length !== requestedCampusIds.length) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Every selected campus must be an active campus in your institution.",
+      );
+    }
   }
 
   const actorScope = await loadActorDataClass(session.user.id);
@@ -375,7 +420,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
         actorUserId: session.user.id,
         module: osModule,
         role,
-        campusId,
+        campusIds: requestedCampusIds,
       });
     } catch (error) {
       failedModules.push({
@@ -419,6 +464,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
       email,
       modules: grantedModules,
       module_roles: appliedRoles,
+      campus_ids: requestedCampusIds,
       delivery: identity.delivery,
       reused: identity.reused,
       provisioned: identity.provisioned,
