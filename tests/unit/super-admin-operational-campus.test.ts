@@ -109,13 +109,25 @@ describe("Super Admin operational campus oversight", () => {
     );
   });
 
-  it("rejects a user detail outside the selected campus", () => {
-    expect(access).toContain("operationalPersonIncluded");
-    expect(access).toContain('throw new AppError("NOT_FOUND", "User not found.")');
+  it("allows institution-wide GSA user detail across campuses while enforcing GSA, institution, REAL/TEST, and non-GSA boundaries", () => {
+    const detailSection = access.slice(
+      access.indexOf("export async function getPlatformUserDetail"),
+      access.indexOf("export async function revokeModuleAccess"),
+    );
+    expect(detailSection).toContain("await requireGlobalSuperAdmin()");
+    expect(detailSection).toContain("await assertSameInstitution(session.user.institution_id, userId)");
+    expect(detailSection).toContain('.eq("institution_id", session.user.institution_id)');
+    expect(detailSection).toContain('.eq("id", userId)');
+    expect(detailSection).toContain("filterAuditLogsByDataClass");
+    expect(detailSection).toContain('throw new AppError("NOT_FOUND", "User not found.")');
+    expect(detailSection).not.toContain("selectedOperationalCampusId()");
     expect(access).not.toContain("listPlatformUsers(500)");
-    expect(access).toContain('.eq("id", userId)');
     expect(access).toContain("current_campus_id");
     expect(access).toContain("user_campus_access");
+
+    const campusRoute = read("src/app/api/campus-view/route.ts");
+    expect(campusRoute).toContain("Only Global Super Admin can view all campuses.");
+    expect(campusRoute).toContain("status: 403");
   });
 
   it("fails closed when the campus list cannot be loaded and stays in the caller institution", () => {
