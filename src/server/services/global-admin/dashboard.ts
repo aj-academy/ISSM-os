@@ -132,9 +132,21 @@ export async function getGlobalSuperAdminDashboard(
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
 
+  // Campus catalog must fail closed before any users/audit/platform reads.
+  const campusView = await loadSuperAdminCampusView();
+  const selectedCampus = campusView?.selected ?? null;
+  const selectedCampusId = selectedCampus?.id ?? null;
+
+  if (options?.expectAllCampuses === true && selectedCampusId) {
+    throw new AppError("CONFLICT", "Campus view changed. Retry the switch.");
+  }
+  const expectedCampusId = parseExpectedCampusId(options?.expectedCampusId);
+  if (expectedCampusId && expectedCampusId !== selectedCampusId) {
+    throw new AppError("CONFLICT", "Campus view changed. Retry the switch.");
+  }
+
   const tParallel = Date.now();
-  const [campusView, userScopeOptions, auditRes] = await Promise.all([
-    loadSuperAdminCampusView(),
+  const [userScopeOptions, auditRes] = await Promise.all([
     resolveInstitutionalUserScopeOptions(supabase, institutionId, session.user.id),
     supabase
       .from("audit_logs")
@@ -147,25 +159,6 @@ export async function getGlobalSuperAdminDashboard(
       .limit(12),
   ]);
   const parallelMs = Date.now() - tParallel;
-
-  const selectedCampus = campusView?.selected ?? null;
-  const selectedCampusId = selectedCampus?.id ?? null;
-
-  if (options?.expectAllCampuses === true && selectedCampusId) {
-    throw new AppError("CONFLICT", "Campus view changed. Retry the switch.");
-  }
-  const expectedCampusId = parseExpectedCampusId(options?.expectedCampusId);
-  if (expectedCampusId && expectedCampusId !== selectedCampusId) {
-    throw new AppError("CONFLICT", "Campus view changed. Retry the switch.");
-  }
-  if (
-    options?.expectedCampusId !== undefined &&
-    options?.expectedCampusId !== null &&
-    !expectedCampusId &&
-    options?.expectAllCampuses !== true
-  ) {
-    // Non-UUID expected campus id is ignored; cookie remains source of truth.
-  }
 
   const { data: rawAuditRows, error: auditError } = auditRes;
   const auditRows =

@@ -57,7 +57,7 @@ import {
   filterAuditLogsByDataClass,
   resolveInstitutionalUserScopeOptions,
 } from "@/server/identity/user-scope";
-import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
+import { listActiveCampuses, loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -1462,8 +1462,9 @@ export async function listOperationalPlatformUsers(input?: {
   const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
-  // GSA Users directory is institution-wide and independent of sidebar campus selection.
-  // Controlled exclusively by the explicit table-level Campus filter (no cookie inheritance).
+  // Fail closed if the campus catalog cannot be loaded, but do not inherit sidebar campus
+  // scope. The GSA Users directory is controlled exclusively by its table Campus filter.
+  await listActiveCampuses();
   const campusId: string | null = null;
   const status = directoryQuery.status;
   const dataClass = directoryQuery.dataClass;

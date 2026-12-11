@@ -79,6 +79,7 @@ describe("GSA campus-switch performance contracts", () => {
       access.indexOf("export async function getPlatformUserDetail"),
     );
     expect(listSection).toContain("const campusId: string | null = null");
+    expect(listSection).toContain("await listActiveCampuses()");
     expect(listSection).not.toContain("await selectedOperationalCampusId()");
     expect(listSection).toContain("campusFilter");
   });
