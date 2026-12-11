@@ -276,7 +276,7 @@ describe("Global Super Admin classification display & filtering contracts", () =
     ]);
   });
 
-  it("supports Both Campuses invite only for dual-campus eligible modules (Academics & Placements)", () => {
+  it("supports All Campuses invite (BOTH value) only for dual-campus eligible modules (Academics & Placements)", () => {
     const campuses = [
       { id: "11111111-1111-4111-8111-111111111111" },
       { id: "22222222-2222-4222-8222-222222222222" },
@@ -285,12 +285,19 @@ describe("Global Super Admin classification display & filtering contracts", () =
     expect(moduleSupportsDualCampusInvite("PLACEMENTS")).toBe(true);
     expect(moduleSupportsDualCampusInvite("ADMISSIONS")).toBe(false);
 
-    const academicsBoth = resolveInviteCampus({
+    const inviteUi = read("src/components/super-admin/invite-user-wizard.tsx");
+    expect(inviteUi).toContain(">All Campuses</option>");
+    expect(inviteUi).toContain("INVITE_BOTH_CAMPUSES_VALUE");
+    expect(inviteUi).not.toContain(">Both Campuses</option>");
+    // Users directory filter keeps its own Both Campuses label (not the invite form).
+    expect(read("src/components/super-admin/users-workspace.tsx")).toContain("Both Campuses");
+
+    const academicsAll = resolveInviteCampus({
       campuses,
       selectedCampusId: INVITE_BOTH_CAMPUSES_VALUE,
       module: "ACADEMICS",
     });
-    expect(academicsBoth.ok).toBe(true);
+    expect(academicsAll.ok).toBe(true);
     expect(
       resolveInviteCampusIds({
         campuses,
@@ -299,12 +306,12 @@ describe("Global Super Admin classification display & filtering contracts", () =
       }),
     ).toEqual(campuses.map((c) => c.id));
 
-    const admissionsBoth = resolveInviteCampus({
+    const admissionsAll = resolveInviteCampus({
       campuses,
       selectedCampusId: INVITE_BOTH_CAMPUSES_VALUE,
       module: "ADMISSIONS",
     });
-    expect(admissionsBoth.ok).toBe(false);
+    expect(admissionsAll.ok).toBe(false);
 
     expect(
       canSubmitModuleAdminInvite({

@@ -20,7 +20,8 @@ export type InviteCampusResolution =
  * - Zero campuses: cannot invite.
  * - One campus: use it automatically (no prompt).
  * - Multiple: require an explicit selection from the active campus master, or
- *   "BOTH" when inviting an Academics or Placements Module Admin with >= 2 active campuses.
+ *   "BOTH" (UI label: All Campuses) when inviting an Academics or Placements
+ *   Module Admin with >= 2 active institution campuses. Assigns every active campus.
  */
 export function resolveInviteCampus(input: {
   campuses: ReadonlyArray<{ id: string }>;

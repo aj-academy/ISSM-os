@@ -53,7 +53,8 @@ export function InviteUserWizard({
   const [submitted, setSubmitted] = useState(false);
 
   // Single active campus resolves automatically; multiple campuses require selection.
-  const canSelectBothCampuses =
+  // "All Campuses" reuses BOTH invitation semantics (all active institution campuses).
+  const canSelectAllCampuses =
     campuses.length >= 2 && moduleSupportsDualCampusInvite(module);
   const campusResolution = useMemo(
     () => resolveInviteCampus({ campuses, selectedCampusId: campusId, module }),
@@ -264,6 +265,7 @@ export function InviteUserWizard({
                     campusId === INVITE_BOTH_CAMPUSES_VALUE &&
                     !moduleSupportsDualCampusInvite(nextModule)
                   ) {
+                    // Admissions and other single-campus modules cannot keep All Campuses.
                     setCampusId("");
                   }
                 }}
@@ -297,14 +299,14 @@ export function InviteUserWizard({
                     required
                   >
                     <option value="">Select a campus</option>
+                    {canSelectAllCampuses ? (
+                      <option value={INVITE_BOTH_CAMPUSES_VALUE}>All Campuses</option>
+                    ) : null}
                     {campuses.map((campus) => (
                       <option key={campus.id} value={campus.id}>
                         {campus.name}
                       </option>
                     ))}
-                    {canSelectBothCampuses ? (
-                      <option value={INVITE_BOTH_CAMPUSES_VALUE}>Both Campuses</option>
-                    ) : null}
                   </select>
                 )}
               </label>

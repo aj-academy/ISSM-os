@@ -46,7 +46,7 @@ export type PlatformInviteInput = {
   moduleAdminFor?: OsModule[];
   /** Required when any selected role is Module Admin. */
   campusId?: string | null;
-  /** Optional multi-campus selection (e.g. Both Campuses) for eligible dual-campus modules. */
+  /** Optional multi-campus selection (UI: All Campuses / value BOTH) for eligible dual-campus modules. */
   campusIds?: string[] | null;
 };
 
